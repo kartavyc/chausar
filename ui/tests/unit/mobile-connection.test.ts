@@ -296,3 +296,77 @@ it("never sends a pending read after a broken greeting or a refused login", asyn
   expect(sockets).toHaveLength(2);
   expect(sockets.flatMap((s) => s.sent)).toEqual([]);
 });
+
+it("pauses a silent desktop startup after six retries and needs a fresh click each time", () => {
+  desktop();
+  vi.advanceTimersByTime(200_000);
+  expect(sockets).toHaveLength(7);
+  expect(engine.status).toEqual({ state: "connecting", since: null, attempt: 6, paused: true });
+  for (const type of ["online", "pageshow", "offline"]) window.dispatchEvent(new Event(type));
+  document.dispatchEvent(new Event("visibilitychange"));
+  (navigator as Navigator & { connection?: EventTarget }).connection?.dispatchEvent(new Event("change"));
+  vi.advanceTimersByTime(200_000);
+  expect(sockets).toHaveLength(7);
+  engine.retryNow();
+  vi.advanceTimersByTime(200_000);
+  expect(sockets).toHaveLength(8);
+  expect(engine.status).toMatchObject({ paused: true });
+  engine.retryNow();
+  sockets.at(-1)!.greet();
+  vi.advanceTimersByTime(31_000);
+  sockets.at(-1)!.close();
+  expect(engine.status).toMatchObject({ state: "connecting", attempt: 1 });
+  vi.advanceTimersByTime(500);
+  expect(sockets).toHaveLength(10);
+  expect(new Set(sockets.map((s) => s.url))).toEqual(new Set(["wss://local.invalid/rpc"]));
+});
+
+it("bounds reconnect even if every desktop handshake succeeds but workspace reads hang", async () => {
+  desktop();
+  const read = engine.call("workspaces.list", {}, { repeatable: true });
+  sockets[0]!.greet();
+  const action = engine.call("workflows.archive", { id: "example" });
+  vi.advanceTimersByTime(10_000);
+  await expect(action).rejects.toMatchObject({ code: "uncertain" });
+  for (let i = 1; i <= 6; i++) {
+    vi.advanceTimersToNextTimer();
+    sockets[i]!.greet();
+    vi.advanceTimersByTime(10_000);
+  }
+  vi.advanceTimersByTime(120_000);
+  expect(sockets).toHaveLength(7);
+  expect(engine.status).toMatchObject({ state: "connecting", paused: true });
+  await expect(engine.call("workflows.archive", { id: "second" })).rejects.toMatchObject({
+    code: "unavailable",
+  });
+  engine.retryNow();
+  const last = sockets.at(-1)!;
+  last.greet();
+  const id = JSON.parse(last.sent[0]!).id;
+  last.receive({ id, ok: [] });
+  await expect(read).resolves.toEqual([]);
+  vi.advanceTimersByTime(30_000);
+  expect(engine.status.state).toBe("online");
+  expect(sockets.flatMap((s) => s.sent).filter((m) => m.includes("workflows.archive"))).toHaveLength(1);
+});
+
+it("checks the exact saved login again before reconnect, credential handoff and replay", async () => {
+  for (const phase of ["retry", "open", "hello"]) {
+    engine.close();
+    let valid = true;
+    engine = new Engine({ url: "https://local.invalid", token: "fixture" }, () => valid);
+    engine.open();
+    const read = engine.call("people.me", {}, { repeatable: true });
+    sockets.at(-1)!.close();
+    if (phase === "retry") valid = false;
+    engine.retryNow();
+    const socket = sockets.at(-1)!;
+    if (phase === "open") valid = false;
+    socket.onopen?.();
+    valid = false;
+    socket.greet();
+    await expect(read).rejects.toMatchObject({ code: "auth_required" });
+    expect(socket.sent).toHaveLength(phase === "hello" ? 1 : 0);
+    expect(engine.status.state).toBe("denied");
+  }
+});

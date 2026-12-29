@@ -21,6 +21,8 @@ struct Budget {
 enum Pending {
     #[default]
     None,
+    Watching(u64),
+    Checking(u64),
     Timer(u64),
     Hidden,
     Prompt(u64),
@@ -30,6 +32,9 @@ enum Pending {
 #[derive(Clone, Copy)]
 pub enum Event {
     Terminated,
+    Check(u64),
+    Healthy(u64),
+    Timeout(u64),
     Timer(u64),
     Answer(u64, bool),
     Focused,
@@ -39,6 +44,8 @@ pub enum Event {
 #[derive(Debug, PartialEq)]
 pub enum Action {
     Wait(Duration, u64),
+    Probe(u64),
+    Monitor(u64),
     Reload,
     Ask(u64),
 }
@@ -57,6 +64,17 @@ impl Recovery {
         if let Some(window) = self.windows.get_mut(label) {
             window.pending = Pending::None;
         }
+    }
+
+    // Registered at webview creation, on navigation and before requesting a
+    // reload. Neither a successful navigate() nor a load event proves a paint.
+    pub fn watch(&mut self, label: &str) -> Option<u64> {
+        if self.stopped {
+            return None;
+        }
+        self.next += 1;
+        self.windows.entry(label.to_owned()).or_default().pending = Pending::Watching(self.next);
+        Some(self.next)
     }
 
     pub fn waiting_for_focus(&self, label: &str) -> bool {
@@ -82,8 +100,38 @@ impl Recovery {
         } else {
             self.windows.get_mut(label)?
         };
+        let event = match (&window.pending, event) {
+            (Pending::Checking(expected), Event::Timeout(id)) if *expected == id => {
+                if !visible {
+                    self.next += 1;
+                    window.pending = Pending::Watching(self.next);
+                    return Some(Action::Monitor(self.next));
+                }
+                Event::Terminated
+            }
+            (_, event) => event,
+        };
         match (&window.pending, event) {
-            (Pending::None, Event::Terminated) => {
+            (Pending::Watching(expected), Event::Check(id)) if *expected == id => {
+                // Background webviews may have script execution suspended.
+                if !visible {
+                    return Some(Action::Monitor(id));
+                }
+                window.pending = Pending::Checking(id);
+                return Some(Action::Probe(id));
+            }
+            (Pending::Checking(expected), Event::Healthy(id)) if *expected == id => {
+                // Only macOS reports process termination. Elsewhere, continue
+                // checking the visible renderer after its first paint.
+                if !cfg!(target_os = "macos") {
+                    self.next += 1;
+                    window.pending = Pending::Watching(self.next);
+                    return Some(Action::Monitor(self.next));
+                }
+                window.pending = Pending::None;
+                return None;
+            }
+            (Pending::None | Pending::Watching(_) | Pending::Checking(_), Event::Terminated) => {
                 if let Some(&seconds) = [1, 5].get(window.attempts) {
                     window.attempts += 1;
                     self.next += 1;
@@ -99,7 +147,8 @@ impl Recovery {
                 window.pending = if yes { Pending::None } else { Pending::Later };
                 return yes.then_some(Action::Reload);
             }
-            (Pending::Hidden, Event::Focused) | (Pending::None, Event::ReloadFailed) => {}
+            (Pending::Hidden, Event::Focused)
+            | (Pending::None | Pending::Watching(_), Event::ReloadFailed) => {}
             _ => return None,
         }
         if !visible {

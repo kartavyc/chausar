@@ -177,8 +177,8 @@ function Computer({ current, busy, pending }: { current?: string } & Busy) {
   if (status.state === "connecting")
     return (
       <div className="flex items-center gap-2 p-3 text-sm">
-        <Spinner />
-        {t("Connecting to {name}", { name: engine.link.url })}
+        {!status.paused && <Spinner />}
+        {status.paused ? t("Automatic retries paused") : t("Connecting to {name}", { name: engine.link.url })}
         <Button size="sm" onClick={engine.retryNow}>
           {t("Try now")}
         </Button>

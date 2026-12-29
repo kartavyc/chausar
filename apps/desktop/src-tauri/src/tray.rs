@@ -306,7 +306,7 @@ fn open(app: &AppHandle, connection: &Arc<Conn>, launch: Value) -> bool {
     let builder = crate::window(app, &format!("main-{n}"), WebviewUrl::default())
         .initialization_script(crate::permissions::local_script(&format!(
             "window.__CHAUSAR_TRAY_WINDOW__=true;
-             if(!sessionStorage.getItem('chausar.tray.started')) {{
+             if(!new URLSearchParams(location.search).has('recover') && !sessionStorage.getItem('chausar.tray.started')) {{
                  sessionStorage.setItem('chausar.tray.started','1');
                  window.__CHAUSAR_TRAY__={launch};
              }}"

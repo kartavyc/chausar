@@ -1,10 +1,15 @@
 import { WifiOff } from "lucide-react";
 import { useState } from "react";
 import { type Status, useEngine, useStatus } from "@/engine";
+import { privateOnly } from "@/engine/network";
+import { type Server, canSeparate, openServer, selectComputer } from "@/engine/servers";
+import { availableComputers, localComputer } from "@/features/agents/computer-list";
 import { t } from "@/i18n";
 import { Button } from "@/kit/button";
 import { duration } from "@/kit/format";
 import { useNow } from "@/kit/time";
+import { go } from "./router";
+import { serverLabel } from "./server-choice";
 
 type Connecting = Extract<Status, { state: "connecting" }>;
 
@@ -15,13 +20,14 @@ export function ConnectionHelp() {
         ? t(
             "Check that the computer running Chausar is awake. If you use a private network, reconnect to it.",
           )
-        : t("Check Wi-Fi or mobile data. Chausar will retry when the network returns.")}
+        : t("Check Wi-Fi or mobile data, then try again.")}
     </p>
   );
 }
 
 export function Attempt({ status }: { status: Connecting }) {
   const now = useNow(true);
+  if (status.paused) return <span className="text-sm text-fg2">{t("Automatic retries paused")}</span>;
   const wait = status.nextAt ? Math.ceil((status.nextAt - now) / 1000) : 0;
   return (
     <span className="nums text-sm text-fg2">
@@ -40,7 +46,7 @@ function Interrupted({ status, since }: { status: Connecting; since: number }) {
   const engine = useEngine();
   const [more, setMore] = useState(false);
   const now = useNow(true);
-  if (now - since < 1000) return null;
+  if (!status.paused && now - since < 1000) return null;
   return (
     <div className="shrink-0 border-b border-line bg-inner px-4 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -70,5 +76,39 @@ function Interrupted({ status, since }: { status: Connecting; since: number }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** A fresh document cannot infer a desk from the last computer used elsewhere. */
+export function RecoverWindow({ saved }: { saved: Server[] }) {
+  const [failed, setFailed] = useState(false);
+  const host = window.__CHAUSAR__!;
+  const compact = new URLSearchParams(window.location.search).get("compact") === "1";
+  const choices = availableComputers(saved, host, privateOnly());
+  const separate = saved.filter((s) => s.login && canSeparate(s.url, [s]));
+  return (
+    <main className="mx-auto flex h-full max-w-sm flex-col gap-3 overflow-y-auto px-6 py-6">
+      <h1 className="mt-auto text-lg font-semibold">{t("Choose a computer")}</h1>
+      {[...choices, ...separate].map((server) => (
+        <Button
+          key={server.id}
+          className="h-auto min-h-8 whitespace-normal break-all last:mb-auto"
+          onClick={() => {
+            if (server.login) return setFailed(!openServer(server));
+            if (!selectComputer(server)) return setFailed(true);
+            go(compact ? "/?compact=1" : "/", { replace: true });
+          }}
+        >
+          {server.login
+            ? serverLabel(server)
+            : localComputer(server, host)
+              ? t("This computer")
+              : new URL(server.url).host}
+        </Button>
+      ))}
+      {failed && (
+        <p role="alert">{t("Could not save this choice. Check storage on this device and try again.")}</p>
+      )}
+    </main>
   );
 }

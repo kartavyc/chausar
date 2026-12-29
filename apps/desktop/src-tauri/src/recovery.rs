@@ -1,9 +1,6 @@
-//! Bringing back a window whose renderer died. The rules are portable so every system
-//! tests them. Only macOS can report the death: Tauri has no such hook elsewhere.
-#[cfg(target_os = "macos")]
-mod mac;
-#[cfg(any(target_os = "macos", test))]
+//! A window may fail before a page load event, or after a successful navigation
+//! but before the app draws. The native timer also covers a missing JS callback.
 mod policy;
+mod window;
 
-#[cfg(target_os = "macos")]
-pub use mac::{install, navigating, stop};
+pub use window::{install, stop};

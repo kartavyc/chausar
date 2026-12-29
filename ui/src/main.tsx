@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { boot } from "./engine/servers";
+import { boot, refreshDesktop } from "./engine/servers";
 import { rememberBeforeChatLink } from "./features/agents/open-computer";
 import { watchPrefs } from "./kit/prefs";
 import { App } from "./shell/app";
@@ -14,6 +14,7 @@ const root = document.getElementById("root");
 // A start that breaks, or a shell that throws while drawing, shows plain words and a way on,
 // never an empty window.
 try {
+  await refreshDesktop();
   boot({ windowOnly: window.__CHAUSAR_TRAY_WINDOW__ });
   watchPrefs();
   openDesktopTray();

@@ -10,7 +10,7 @@ import type { Input, OpName, Output } from "./ops";
 export type Link = { url: string; token: string };
 export type Status =
   /** First connection, or coming back after a drop. `since` is when we last had the engine. */
-  | { state: "connecting"; since: number | null; attempt: number; nextAt?: number }
+  | { state: "connecting"; since: number | null; attempt: number; nextAt?: number; paused?: boolean }
   | { state: "online"; version: string }
   /** The engine refused this login or could not agree on a wire version. */
   | { state: "denied"; message: string; incompatible?: boolean };
@@ -64,6 +64,7 @@ type Frame = {
 type Pending = {
   frame: string;
   repeatable: boolean;
+  startup?: boolean;
   sent: boolean;
   resolve(v: unknown): void;
   reject(e: unknown): void;
@@ -71,6 +72,8 @@ type Pending = {
 
 const PING_TIMEOUT = 6_000;
 const MAX_WAIT = 15_000;
+const DESKTOP_RETRIES = 6;
+const STABLE_AFTER = 30_000;
 const HELLO_TIMEOUT = 10_000;
 
 // Safari lacks the connection API. The regular browser lifecycle events still work there.
@@ -83,6 +86,7 @@ export class Engine {
   private lastSeq: number | null = null;
   private lastSeen: number | null = null;
   private attempt = 0;
+  private connectedAt = 0;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private handshake: ReturnType<typeof setTimeout> | undefined;
   private resubscribe: ReturnType<typeof setTimeout> | undefined;
@@ -95,7 +99,10 @@ export class Engine {
   private channels = new Map<string, Set<(s: Signal) => void>>();
   status: Status = { state: "connecting", since: null, attempt: 0 };
 
-  constructor(readonly link: Link) {}
+  constructor(
+    readonly link: Link,
+    private readonly stillSaved?: () => boolean,
+  ) {}
 
   open() {
     if (!this.closed) return;
@@ -161,6 +168,7 @@ export class Engine {
       const p: Pending = {
         frame,
         repeatable: opts.repeatable ?? false,
+        startup: opts.repeatable && ["system.operations", "workspaces.list", "people.me"].includes(op),
         sent: false,
         resolve: resolve as (v: unknown) => void,
         reject,
@@ -176,8 +184,7 @@ export class Engine {
         { once: true },
       );
       if (this.status.state === "online") {
-        this.send(frame);
-        p.sent = true;
+        this.submit(id, p);
       } else if (this.status.state === "denied") {
         this.pending.delete(id);
         reject(
@@ -243,6 +250,13 @@ export class Engine {
     return false;
   }
 
+  // A removal or replacement in a second window can beat its storage event.
+  private loginValid() {
+    if (!this.stillSaved || this.stillSaved()) return true;
+    this.refused(t("This device no longer has access. Check the invitation on that computer."));
+    return false;
+  }
+
   private connect() {
     if (this.closed || this.status.state !== "connecting") return;
     clearTimeout(this.handshake);
@@ -250,7 +264,7 @@ export class Engine {
     this.socket = null;
     old?.close();
     this.setStatus({ state: "connecting", since: this.lastSeen, attempt: this.attempt });
-    if (!this.allowed()) return;
+    if (!this.allowed() || !this.loginValid()) return;
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.link.url.replace(/^http/, "ws").replace(/\/$/, "") + "/rpc");
@@ -262,7 +276,7 @@ export class Engine {
     // Some networks accept a socket without returning the authenticated hello.
     this.handshake = setTimeout(() => this.expire(ws), HELLO_TIMEOUT);
     ws.onopen = () => {
-      if (this.socket === ws && this.allowed())
+      if (this.socket === ws && this.allowed() && this.loginValid())
         ws.send(JSON.stringify({ token: this.link.token, protocol: offer }));
     };
     ws.onmessage = (m) => {
@@ -292,7 +306,12 @@ export class Engine {
     clearTimeout(this.handshake);
     clearTimeout(this.resubscribe);
     this.socket = null;
-    if (this.status.state === "online") this.lastSeen = Date.now();
+    if (this.status.state === "online") {
+      this.lastSeen = Date.now();
+      // A server that accepts hello and immediately drops the socket is
+      // still the same outage. Only a sustained connection earns a new budget.
+      if (this.lastSeen - this.connectedAt >= STABLE_AFTER) this.attempt = 0;
+    }
     for (const [id, p] of this.pending) {
       if (!p.sent) continue;
       if (p.repeatable) {
@@ -309,6 +328,10 @@ export class Engine {
       }
     }
     if (!retry || this.closed || this.status.state === "denied") return;
+    if (window.__CHAUSAR__ && this.attempt >= DESKTOP_RETRIES) {
+      this.setStatus({ state: "connecting", since: this.lastSeen, attempt: this.attempt, paused: true });
+      return;
+    }
     const wait = Math.min(MAX_WAIT, 250 * 2 ** Math.min(this.attempt, 6)) * (0.75 + Math.random() / 2);
     this.attempt++;
     this.setStatus({
@@ -382,6 +405,7 @@ export class Engine {
       this.refused("", true);
       return;
     }
+    if (!this.loginValid()) return;
     this.probe = choice?.revision === 2 && choice.features.includes("probe");
     clearTimeout(this.handshake);
     // A lower sequence means a different or restored database at the same address.
@@ -390,13 +414,25 @@ export class Engine {
       for (const l of this.resetListeners) l();
     }
     this.lastSeq ??= hello.seq;
-    this.attempt = 0;
+    this.connectedAt = Date.now();
+    if (!window.__CHAUSAR__) this.attempt = 0;
     this.setStatus({ state: "online", version: hello.version });
     this.follow(0);
-    for (const p of this.pending.values()) {
-      if (p.sent) continue;
-      this.send(p.frame);
-      p.sent = true;
+    for (const [id, p] of this.pending) {
+      if (!p.sent) this.submit(id, p);
+    }
+  }
+
+  private submit(id: number, p: Pending) {
+    const ws = this.socket;
+    this.send(p.frame);
+    p.sent = true;
+    // A hello alone cannot open the desk if the server never answers its
+    // first reads. Only retire the socket that actually sent this read.
+    if (window.__CHAUSAR__ && ws && p.startup) {
+      setTimeout(() => {
+        if (this.pending.get(id) === p) this.expire(ws);
+      }, HELLO_TIMEOUT);
     }
   }
 
@@ -424,7 +460,10 @@ export class Engine {
   /** After sleep or a network change the socket can look open and be dead. Ask, and reconnect if silent. */
   private nudge = () => {
     if (this.closed || document.visibilityState === "hidden") return;
-    if (this.status.state !== "online") return this.retryNow();
+    if (this.status.state !== "online") {
+      if (this.status.state === "connecting" && !this.status.paused && !this.socket) this.retryNow();
+      return;
+    }
     void this.checkConnection();
   };
 

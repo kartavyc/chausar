@@ -609,8 +609,8 @@ export const hi = {
   "No connection. This action was not sent.": "कनेक्शन नहीं है। यह अनुरोध नहीं भेजा गया।",
   "Check that the computer running Chausar is awake. If you use a private network, reconnect to it.":
     "जिस कंप्यूटर पर चौसर चल रहा है, उसे चालू रखें। निजी नेटवर्क इस्तेमाल करते हैं तो उससे फिर जुड़ें।",
-  "Check Wi-Fi or mobile data. Chausar will retry when the network returns.":
-    "वाई-फ़ाई या मोबाइल डेटा जाँचें। नेटवर्क वापस आते ही चौसर दोबारा कोशिश करेगा।",
+  "Check Wi-Fi or mobile data, then try again.": "वाई-फ़ाई या मोबाइल डेटा जाँचकर फिर कोशिश करें।",
+  "Automatic retries paused": "अपने आप फिर कोशिश करना रोक दिया गया है",
   "Next try in {n}s": "{n} सेकंड बाद फिर कोशिश होगी",
   "Connecting, try {n}": "जुड़ रहे हैं, कोशिश {n}",
   "Chausar is not responding": "चौसर से जवाब नहीं मिल रहा है",

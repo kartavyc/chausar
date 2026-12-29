@@ -22,7 +22,7 @@ import { store, useStore } from "@/kit/store";
 import { Engine, type EngineError, type Signal, type Status, asError } from "./client";
 import type { Input, OpName, Output } from "./ops";
 import { listenForQueryEvents } from "./query-events";
-import type { Server } from "./servers";
+import { type Server, loginStillSaved } from "./servers";
 import { listenForReads } from "./read-counts";
 import { topicsFor } from "./topics";
 
@@ -32,8 +32,13 @@ const WorkspaceContext = createContext<Workspace | null>(null);
 
 /** Everything below talks to this server. Remounts when the server changes. */
 export function EngineProvider({ server, children }: { server: Server; children: ReactNode }) {
+  // Another window saving its server list creates fresh objects even for
+  // unchanged credentials. Keep this desk's connection and retry budget.
+  const { id, url, token } = server;
+  const loginKey = server.login?.key;
   const value = useMemo(() => {
-    const engine = new Engine(server);
+    const identity = { id, url, token, login: loginKey ? { key: loginKey } : undefined };
+    const engine = new Engine({ url, token }, () => loginStillSaved(identity));
     const client = new QueryClient({
       defaultOptions: {
         queries: {
@@ -48,8 +53,9 @@ export function EngineProvider({ server, children }: { server: Server; children:
         mutations: { networkMode: "always" },
       },
     });
-    return { engine, client, server };
-  }, [server]);
+    return { engine, client };
+  }, [id, url, token, loginKey]);
+  const connection = useMemo(() => ({ engine: value.engine, server }), [value.engine, server]);
 
   useEffect(() => {
     const { engine, client } = value;
@@ -95,7 +101,7 @@ export function EngineProvider({ server, children }: { server: Server; children:
   }, [value]);
 
   return (
-    <EngineContext value={value}>
+    <EngineContext value={connection}>
       <WorkspaceContext value={null}>
         <QueryClientProvider client={value.client}>{children}</QueryClientProvider>
       </WorkspaceContext>

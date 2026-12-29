@@ -448,7 +448,7 @@ pub mod desktop {
             let result = crate::window(&app, &label, WebviewUrl::default())
                 .initialization_script(crate::permissions::local_script(
                     r#"
-                    if(!sessionStorage.getItem('chausar.screen.started')) {
+                    if(!new URLSearchParams(location.search).has('recover') && !sessionStorage.getItem('chausar.screen.started')) {
                         sessionStorage.setItem('chausar.screen.started','1');
                         history.replaceState(null,'','/chat/new');
                         window.__CHAUSAR_SCREEN__=true;

@@ -3,7 +3,7 @@
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Url, Webview, ipc::Invoke};
 
-fn app_label(label: &str) -> bool {
+pub(crate) fn app_label(label: &str) -> bool {
     label == "main"
         || crate::dock::is_dock(label)
         || label.strip_prefix("main-").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))

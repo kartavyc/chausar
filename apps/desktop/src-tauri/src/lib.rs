@@ -81,12 +81,12 @@ fn desktop_link(engine: &Engine, conn: Conn) -> Value {
 
 /// Runs before any page script in the app's own pages: hands the UI its engine. Pages from
 /// anywhere else (the webview never should show one) get nothing. After an engine change the
-/// shell stores the new link for the session and reloads.
+/// shell updates the connection in place, without replaying the launch route.
 fn init_script(app: &AppHandle) -> String {
     let engine = app.state::<Arc<Engine>>();
     let link = engine.conn().map(|c| desktop_link(&engine, c));
     permissions::local_script(&format!(
-        "window.__CHAUSAR_GRAPHICS_RECOVERY__={};var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
+        "window.__CHAUSAR_GRAPHICS_RECOVERY__={};window.__CHAUSAR_NATIVE__=true;var l={};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
         rendering::recovery(),
         link.map(|l| l.to_string()).unwrap_or_else(|| "null".into()),
         cfg!(target_os = "macos"),
@@ -233,10 +233,7 @@ fn relink(app: &AppHandle) {
     let engine = app.state::<Arc<Engine>>();
     let Some(c) = engine.conn() else { return };
     let link = desktop_link(&engine, c);
-    let script = permissions::local_script(&format!(
-        "sessionStorage.setItem('chausar.link',{});location.reload();",
-        serde_json::to_string(&link.to_string()).unwrap_or_default()
-    ));
+    let script = permissions::local_script(&format!("window.__CHAUSAR_RELINK__?.({link});"));
     for w in app.webview_windows().values() {
         if w.url().is_ok_and(|url| permissions::local(w.label(), &url)) {
             let _ = w.eval(&script);
@@ -345,7 +342,6 @@ fn quit(app: &AppHandle) {
     });
 }
 fn disconnect_then_exit(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
     recovery::stop(app);
     let e = app.state::<Arc<Engine>>().inner().clone();
     let app = app.clone();
@@ -355,7 +351,6 @@ fn disconnect_then_exit(app: &AppHandle) {
     });
 }
 fn stop_then_exit(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
     recovery::stop(app);
     let e = app.state::<Arc<Engine>>().inner().clone();
     let app = app.clone();
@@ -598,7 +593,8 @@ pub fn run() {
         }
     }
     #[cfg(target_os = "macos")]
-    let builder = recovery::install(app_menu::mac::install(builder));
+    let builder = app_menu::mac::install(builder);
+    let builder = recovery::install(builder);
     builder
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
@@ -874,14 +870,13 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(app),
-            #[cfg(target_os = "macos")]
             RunEvent::ExitRequested { code: Some(_), .. } => recovery::stop(app),
             RunEvent::Exit => {
+                recovery::stop(app);
                 app.state::<local_engines::Children>().shutdown();
                 #[cfg(target_os = "macos")]
                 {
                     quit_guard::close();
-                    recovery::stop(app);
                     selection_reader::close();
                     awake::mac::close(app);
                 }

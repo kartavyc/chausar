@@ -18,6 +18,7 @@ import {
   store,
   useStore,
 } from "@/kit";
+import { Offline } from "@/shell/connection";
 import { Asleep, useAsleep } from "@/shell/asleep";
 import { useAgentAccess, useCan, useHostDraft } from "@/shell/role";
 import { PanelSlot } from "@/shell/panel-scope";
@@ -47,7 +48,9 @@ export default function AgentDock() {
   const server = useCurrentServer();
   const ws = useWorkspace();
   const { team, query } = useAgents();
+  const status = useStatus();
   if (query.error) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} />;
+  if (status.state === "connecting" && (!me || !query.data || !targetScope)) return <Offline />;
   if (!me || !query.data || !targetScope) return <Waiting rows={3} />;
   const scope = JSON.stringify([server.url, ws.id, me.device_id ?? me.role]);
   return <Dock key={targetScope} team={team} scope={scope} targetScope={targetScope} />;
@@ -56,7 +59,6 @@ export default function AgentDock() {
 function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targetScope: string }) {
   const ws = useWorkspace();
   const server = useCurrentServer();
-  const status = useStatus();
   const can = useCan();
   const prefs = useStore(settings, (all) => all[scope] ?? initial);
   const set = (patch: Partial<DockPrefs>) =>
@@ -222,12 +224,8 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
           choose={(id) => canLeaveChat(sending) && remember(active.id, id)}
         />
       )}
+      <Offline />
       <Asleep />
-      {status.state !== "online" && (
-        <p role="status" className="px-3 py-2 text-sm text-fg2">
-          {t("Reconnecting. Replies may be out of date.")}
-        </p>
-      )}
       <div className="flex min-h-0 flex-1">
         <PanelSlot room={chat || active?.id}>
           <main className="flex min-w-0 flex-1 flex-col">

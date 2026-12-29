@@ -234,9 +234,6 @@ pub mod mac {
                 }
             })
             .on_page_load(|view, page| {
-                if page.event() == PageLoadEvent::Started {
-                    crate::recovery::navigating(view);
-                }
                 if page.event() == PageLoadEvent::Finished
                     && !crate::dock::is_dock(view.label())
                     && permissions::local(view.label(), page.url())

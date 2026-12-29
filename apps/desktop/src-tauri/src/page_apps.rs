@@ -23,7 +23,7 @@ use registry::{Grant, LauncherAccess, Registry};
 const UNAVAILABLE: &str = "unavailable";
 const FAILED: &str = "failed";
 const SCHEME: &str = "chausar-page";
-const LOCATION: &str = "chausar-page://localhost/index.html";
+pub(crate) const LOCATION: &str = "chausar-page://localhost/index.html";
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -71,7 +71,7 @@ impl Session {
     }
 }
 
-fn selector(label: &str) -> Option<&str> {
+pub(crate) fn selector(label: &str) -> Option<&str> {
     label.strip_prefix("page-app-").filter(|id| valid_id(id))
 }
 
@@ -79,7 +79,7 @@ pub(crate) fn label(id: &str) -> String {
     format!("page-app-{id}")
 }
 
-fn shell_url(url: &Url) -> bool {
+pub(crate) fn shell_url(url: &Url) -> bool {
     let origin = if cfg!(windows) {
         url.scheme() == "http" && url.host_str() == Some("chausar-page.localhost")
     } else {

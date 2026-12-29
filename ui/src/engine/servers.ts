@@ -21,6 +21,8 @@ export type Server = {
 type Saved = { servers: Server[]; current: string | null };
 declare global {
   interface Window {
+    __CHAUSAR_NATIVE__?: boolean;
+    __CHAUSAR_RELINK__?: (link: NonNullable<Window["__CHAUSAR__"]>) => void;
     __CHAUSAR__?: {
       url: string;
       token: string;
@@ -83,7 +85,7 @@ servers.subscribe(() => {
   // window adds a second one. Removal must not open a sibling or the host.
   if (live?.login && !choice.selected?.login) windowComputer.set({ selected: live });
   else if (prior.login && live?.login?.key !== prior.login.key) windowComputer.set({ disconnected: true });
-  else if (choice.selected && !live) windowComputer.set({});
+  else if (choice.selected && !live) windowComputer.set({ disconnected: true });
 });
 
 export type Link = { url: string; token: string; name?: string };
@@ -183,6 +185,25 @@ export function addServer(s: Link, open = true): Server {
   return server;
 }
 
+export function loginStillSaved(server: Pick<Server, "url" | "id" | "token"> & { login?: { key: string } }) {
+  const host = window.__CHAUSAR__;
+  if (!host) return true;
+  if (host.url === server.url) return !server.login && host.token === server.token;
+  if (host.token === server.token) return false;
+  try {
+    const disk = JSON.parse(localStorage.getItem(savedKey) ?? "null") as Saved | null;
+    return !!disk?.servers.some(
+      (s) =>
+        s.id === server.id &&
+        s.url === server.url &&
+        s.token === server.token &&
+        s.login?.key === server.login?.key,
+    );
+  } catch {
+    return false;
+  }
+}
+
 function findSaved(target: string | Server) {
   const saved = servers.get();
   const server = saved.servers.find((s) => (typeof target === "string" ? s.id === target : same(s, target)));
@@ -278,10 +299,27 @@ function takePaired() {
   localStorage.removeItem(PAIRED);
 }
 
+// The native initialization script lives for the lifetime of a webview. Its
+// original port can belong to somebody else by the time the document returns.
+export async function refreshDesktop() {
+  if (!window.__CHAUSAR_NATIVE__) return;
+  const bridge = window.__TAURI__ as { core: { invoke(name: "engine"): Promise<Link> } } | undefined;
+  if (!bridge) throw new Error("Desktop connection unavailable");
+  const { url, token } = await bridge.core.invoke("engine");
+  window.__CHAUSAR__ = { ...window.__CHAUSAR__, url, token, platform: "desktop", name: "This computer" };
+}
+
+export function recovering() {
+  const { pathname, search } = window.location;
+  return (
+    !!window.__CHAUSAR__ && pathname === "/" && (search === "?recover=1" || search === "?compact=1&recover=1")
+  );
+}
+
 export function boot({ windowOnly = false } = {}) {
   // Earlier built-in pages kept private health and approval snapshots here.
   for (const key of ["health", "approvals"]) localStorage.removeItem("chausar.cache." + key);
-  takePaired();
+  if (!inShell()) takePaired();
   if (window.__CHAUSAR__) {
     // Opening the dock must not move a remote workspace back to this computer.
     const dock = new URLSearchParams(window.location.search).get("compact") === "1";
@@ -295,15 +333,34 @@ export function boot({ windowOnly = false } = {}) {
     }
     const host = addServer(
       window.__CHAUSAR__,
-      !login && !windowOnly && (!dock || !selectedServer(servers.get())),
+      !recovering() && !login && !windowOnly && (!dock || !selectedServer(servers.get())),
     );
-    if (windowOnly) selectComputer(host);
+    // A shared default belongs to another window. A recovery URL never
+    // chooses a remote login or inherits its route, even in the dock.
+    if (recovering()) windowComputer.set({ disconnected: true });
+    else if (windowOnly) selectComputer(host);
     if (login) {
       const selected = servers.get().servers.find((s) => s.login?.key === login);
       windowComputer.set(
         selected && idOf(selected.url) !== idOf(host.url) ? { selected } : { disconnected: true },
       );
     }
+    window.__CHAUSAR_RELINK__ = (link) => {
+      const prior = window.__CHAUSAR__;
+      const saved = servers.get();
+      const active = selectedServer(saved);
+      if (!prior || (prior.url === link.url && prior.token === link.token)) return;
+      const following = active?.url === prior.url && active.token === prior.token;
+      window.__CHAUSAR__ = link;
+      // Never reload a remote desk, change the shared default or write a
+      // stale copy of a login removed in another window.
+      if (!savedUnchanged(saved)) {
+        if (following) windowComputer.set({ disconnected: true });
+        return;
+      }
+      const replacement = addServer(link, false);
+      if (following) selectComputer(replacement);
+    };
     windowComputer.subscribe(() => {
       const { selected, disconnected } = windowComputer.get();
       // A reload after forgetting a login must not apply its address to the host.
@@ -335,6 +392,7 @@ export function boot({ windowOnly = false } = {}) {
       if (event.key === null && event.storageArea === localStorage) window.location.replace("/");
     });
   }
+  if (recovering()) return;
   // Out of the address bar and the history at once, whatever comes of it.
   if (new URLSearchParams(window.location.search).has(chatLinkParameter)) {
     // A shared chat address can only refer to an existing login.

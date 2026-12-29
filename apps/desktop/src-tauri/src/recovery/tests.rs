@@ -150,3 +150,81 @@ fn a_hidden_window_still_reloads_within_its_budget() {
     assert_eq!(book.handle("compact", Terminated, false), None);
     assert!(book.waiting_for_focus("compact"));
 }
+
+#[test]
+fn an_unpainted_first_document_and_silent_reloads_share_the_crash_limit() {
+    let mut book = Recovery::default();
+    for seconds in [1, 5] {
+        let id = book.watch("main").unwrap();
+        assert_eq!(book.handle("main", Check(id), true), Some(Probe(id)));
+        let Some(Wait(delay, timer)) = book.handle("main", Timeout(id), true) else { panic!() };
+        assert_eq!(delay, Duration::from_secs(seconds));
+        assert_eq!(book.handle("main", Terminated, true), None);
+        assert_eq!(book.handle("main", Timer(timer), true), Some(Reload));
+    }
+    let id = book.watch("main").unwrap();
+    assert_eq!(book.handle("main", Check(id), true), Some(Probe(id)));
+    let Some(Ask(prompt)) = book.handle("main", Timeout(id), true) else { panic!() };
+    assert_eq!(book.handle("main", Healthy(id), true), None);
+    assert_eq!(book.handle("main", Answer(prompt, true), true), Some(Reload));
+    let next = book.watch("main").unwrap();
+    assert_eq!(book.handle("main", Check(next), true), Some(Probe(next)));
+    assert!(matches!(book.handle("main", Timeout(next), true), Some(Ask(_))));
+}
+
+#[test]
+fn a_healthy_replacement_cancels_the_watch_but_does_not_reset_the_budget() {
+    let mut book = Recovery::default();
+    let first = book.watch("main").unwrap();
+    book.handle("main", Check(first), true);
+    let Some(Wait(_, timer)) = book.handle("main", Terminated, true) else { panic!() };
+    let current = book.watch("main").unwrap();
+    assert_eq!(book.handle("main", Timer(timer), true), None);
+    assert_eq!(book.handle("main", Check(current), true), Some(Probe(current)));
+    assert_eq!(book.handle("main", Timeout(first), true), None);
+    book.handle("main", Healthy(current), true);
+    assert_eq!(book.handle("main", Timeout(current), true), None);
+    let Some(Wait(delay, _)) = book.handle("main", Terminated, true) else { panic!() };
+    assert_eq!(delay, Duration::from_secs(5));
+}
+
+#[test]
+fn obsolete_paint_checks_cannot_affect_another_window_or_a_new_document() {
+    let mut book = Recovery::default();
+    let old = book.watch("compact").unwrap();
+    book.closed("compact");
+    let new = book.watch("compact").unwrap();
+    assert_eq!(book.handle("compact", Check(old), true), None);
+    assert_eq!(book.handle("compact", Check(new), true), Some(Probe(new)));
+    assert_eq!(book.handle("main", Timeout(new), true), None);
+    assert_eq!(book.handle("compact", Healthy(old), true), None);
+    assert_eq!(book.handle("compact", Timeout(old), true), None);
+    assert!(matches!(book.handle("compact", Timeout(new), true), Some(Wait(_, _))));
+    let pending = book.watch("main").unwrap();
+    book.navigating("main");
+    assert_eq!(book.handle("main", Check(pending), true), None);
+    book.stop();
+    assert_eq!(book.watch("main"), None);
+}
+
+#[test]
+fn suspended_script_execution_is_not_a_crash() {
+    let mut book = Recovery::default();
+    let id = book.watch("main").unwrap();
+    assert_eq!(book.handle("main", Check(id), false), Some(Monitor(id)));
+    assert_eq!(book.handle("main", Timeout(id), false), None);
+    assert_eq!(book.handle("main", Check(id), true), Some(Probe(id)));
+    let Some(Monitor(resumed)) = book.handle("main", Timeout(id), false) else { panic!() };
+    assert_ne!(resumed, id);
+    assert_eq!(book.handle("main", Check(resumed), true), Some(Probe(resumed)));
+    assert_eq!(book.handle("main", Healthy(id), true), None);
+    let next = book.handle("main", Healthy(resumed), true);
+    if cfg!(target_os = "macos") {
+        assert_eq!(next, None);
+    } else {
+        let Some(Monitor(fresh)) = next else { panic!() };
+        assert_ne!(fresh, id);
+        assert_eq!(book.handle("main", Timeout(id), true), None);
+        assert_eq!(book.handle("main", Check(fresh), true), Some(Probe(fresh)));
+    }
+}

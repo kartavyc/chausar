@@ -21,12 +21,12 @@ import {
 import type { Workspace } from "@/contracts";
 import { chatLinkParameter, chatLinkTarget } from "@/engine/chat-link";
 import { usePrivateOnly } from "@/engine/network";
-import { type Server, currentServer, servers, windowComputer } from "@/engine/servers";
+import { type Server, currentServer, recovering, servers, windowComputer } from "@/engine/servers";
 import { t } from "@/i18n";
 import { Logo } from "@/kit/logo";
 import { Button } from "@/kit/button";
 import { cx } from "@/kit/cx";
-import { Offline } from "./connection";
+import { Offline, RecoverWindow } from "./connection";
 import { stepRow, useShortcut } from "@/kit/keys";
 import { ConfirmHost, Sheet, TipProvider } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
@@ -92,7 +92,9 @@ export function App() {
   return (
     <TipProvider key={language}>
       <ComputerFrame server={server}>
-        {shared ? (
+        {!server && recovering() ? (
+          <RecoverWindow saved={saved.servers} />
+        ) : shared ? (
           <ChatLinkGate
             key={connection.revision}
             target={chatLinkTarget(path, query)}
@@ -152,8 +154,20 @@ function Gate({ server }: { server: Server }) {
         <ReturnHome server={server} />
       </main>
     );
-  const error = workspaces.error ?? operations.error;
-  return <Opening server={server} error={error} />;
+  const unavailable = operations.data && !operations.data.has("workspaces.list");
+  const error =
+    workspaces.error ??
+    operations.error ??
+    (unavailable
+      ? new Error(t("These versions of Chausar cannot connect. Update the app and server."))
+      : null);
+  return (
+    <Opening
+      server={server}
+      error={error}
+      retry={() => void (operations.error || unavailable ? operations : workspaces).refetch()}
+    />
+  );
 }
 
 const SharedArchive = lazy(() => import("@/features/chat/shared-archive"));
@@ -204,7 +218,7 @@ function Shell() {
   const needed = decision ?? (lastDecision === false && status.state === "connecting" ? false : undefined);
   const { query } = usePlace();
   // Nothing for a moment is calmer than the app flashing past before the first start.
-  if (needed === undefined) return null;
+  if (needed === undefined) return status.state === "connecting" ? <Offline /> : null;
   if (needed && first) return <first.Screen />;
   return (
     <>

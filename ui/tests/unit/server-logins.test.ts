@@ -165,3 +165,75 @@ it("does not resume a cached page after the window chose a different member", as
   expect(document.documentElement.hidden).toBe(true);
   expect(b.location.replace).toHaveBeenCalledWith("/");
 });
+
+it("a recovered desk or dock waits for a choice without changing another window's computer", async () => {
+  const { a, old, load, disk } = await desktop();
+  const before = disk.getItem(savedKey);
+  for (const path of ["/?recover=1", "/?compact=1&recover=1"]) {
+    const recovered = await load(storage(), path);
+    expect(recovered.read()).toBeNull();
+    expect(recovered.selectComputer(old)).toBe(true);
+    expect(recovered.read()).toEqual(old);
+    expect(disk.getItem(savedKey)).toBe(before);
+    a.changed();
+    expect(a.read()).toEqual(old);
+  }
+});
+
+it("uses only this window's separated login on recovery and stops on stale credentials", async () => {
+  const { a, session, load, disk } = await desktop();
+  a.addSeparateLogin(second, a.servers.get());
+  const b = await load(session, "/?recover=1");
+  const active = b.read()!;
+  expect(active.token).toBe(second.token);
+  expect(b.loginStillSaved(active)).toBe(true);
+  const saved = b.servers.get();
+  disk.setItem(
+    savedKey,
+    JSON.stringify({ ...saved, servers: saved.servers.filter((s) => s.id !== active.id) }),
+  );
+  expect(b.loginStillSaved(active)).toBe(false);
+  expect(b.openServer(active)).toBe(false);
+  expect((await load(session, "/?recover=1")).read()).toBeNull();
+  expect((await load(storage(), "/?recover=1")).read()).toBeNull();
+});
+
+it("rebinds the installed host in place without moving a remote window or reloading its route", async () => {
+  const { a, old } = await desktop();
+  expect(a.selectComputer(old)).toBe(true);
+  const moved = { ...shell, url: "http://127.0.0.1:4663" };
+  window.__CHAUSAR_RELINK__!(moved);
+  expect(a.read()).toEqual(old);
+  expect(a.loginStillSaved({ ...old, token: moved.token })).toBe(false);
+  expect(a.selectComputer(a.servers.get().servers.find((s) => s.url === moved.url)!)).toBe(true);
+  window.__CHAUSAR_RELINK__!(shell);
+  expect(a.read()?.url).toBe(shell.url);
+  expect(a.location.replace).not.toHaveBeenCalled();
+});
+
+it("refreshes a webview's stale injected address only from the native engine command", async () => {
+  const { a } = await desktop();
+  const invoke = vi.fn().mockResolvedValue({ url: "http://127.0.0.1:4800", token: "fixture-new" });
+  Object.assign(window, { __TAURI__: { core: { invoke } } });
+  await a.refreshDesktop();
+  expect(invoke).not.toHaveBeenCalled();
+  window.__CHAUSAR_NATIVE__ = true;
+  await a.refreshDesktop();
+  expect(invoke).toHaveBeenCalledWith("engine");
+  expect(window.__CHAUSAR__).toMatchObject({ url: "http://127.0.0.1:4800", token: "fixture-new" });
+});
+
+it("never moves a recovered window when another window boots or replaces the login", async () => {
+  const { old, load } = await desktop();
+  const a = await load(storage(), "/?recover=1");
+  expect(a.selectComputer(old)).toBe(true);
+  const other = await load(storage());
+  a.changed();
+  expect(a.read()).toEqual(old);
+  expect(other.read()?.url).toBe(shell.url);
+  other.addServer(second);
+  expect(a.loginStillSaved(old)).toBe(false);
+  a.changed();
+  expect(a.read()).toBeNull();
+  expect(other.read()?.token).toBe(second.token);
+});
