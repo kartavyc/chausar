@@ -2,6 +2,23 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review the skill {title}": "{title} कौशल जाँचें",
+  "Check the app in Connections and its skills in Marketplace before trying again.":
+    "फिर कोशिश करने से पहले कनेक्शन में ऐप और मार्केटप्लेस में उसके कौशल जाँचें।",
+  "Check the source address or ask its publisher for a corrected list.":
+    "स्रोत का पता जाँचें या उसके प्रकाशक से सही सूची माँगें।",
+  "Check unfinished app installations": "ऐप के अधूरे इंस्टॉलेशन जाँचें",
+  "Open Installed in Marketplace to review and undo the unfinished installation.":
+    "अधूरा इंस्टॉलेशन जाँचने और वापस लेने के लिए मार्केटप्लेस में इंस्टॉल किए गए आइटम खोलें।",
+  "Part of the app installation still needs attention.": "ऐप का इंस्टॉलेशन अभी अधूरा है।",
+  "Review this app and its skills separately.": "इस ऐप और उसके कौशल की अलग-अलग जाँच करें।",
+  "The new app and its new skills were undone. Review the package before trying again.":
+    "नया ऐप और उसके नए कौशल हटा दिए गए। दोबारा कोशिश करने से पहले पैकेज जाँचें।",
+  "The source changed. Check the saved list again.": "स्रोत बदल गया। सहेजी गई सूची फिर जाँचें।",
+  "The unfinished installation changed.": "अधूरा इंस्टॉलेशन बदल गया।",
+  "Undo an unfinished app installation": "ऐप का अधूरा इंस्टॉलेशन वापस लें",
+  "Use a public index address without a password, query or fragment.":
+    "सार्वजनिक सूची का पता दें जिसमें पासवर्ड, क्वेरी या फ़्रैगमेंट न हो।",
   "A draft: look it over and publish it to switch it on.": "यह मसौदा है। इसे जाँचें और चालू करने के लिए प्रकाशित करें।",
   "A part of it was deleted outside the marketplace.": "इसका एक हिस्सा मार्केटप्लेस के बाहर से हटा दिया गया है।",
   "Agents can use it.": "एजेंट इसे इस्तेमाल कर सकते हैं।",
@@ -328,8 +345,6 @@ export const hi: Words = {
   "Only packages from files have dependencies.": "सिर्फ़ फ़ाइलों से आए पैकेज की निर्भरताएँ होती हैं।",
   "Open a conversation": "बातचीत खोलें",
   "Open it again and agree to what it shows now.": "इसे फिर खोलें और जो अब दिखता है उस पर सहमत हों।",
-  "Packages read without encryption could be changed on the way.":
-    "बिना एन्क्रिप्शन पढ़े गए पैकेज रास्ते में बदले जा सकते हैं।",
   "Pause a playbook": "प्लेबुक रोकें",
   "Payments recorded since leave nothing to bill for this month.":
     "बाद में दर्ज भुगतानों के बाद इस महीने बिल करने को कुछ नहीं बचता।",
@@ -374,7 +389,7 @@ export const hi: Words = {
   "Switch a playbook on": "प्लेबुक चालू करें",
   "Tax cannot be added: {why}.": "टैक्स जोड़ा नहीं जा सकता: {why}।",
   "Tax is to be added, but no answer gives its rate.": "टैक्स जोड़ा जाना है, पर कोई जवाब उसकी दर नहीं देता।",
-  "That address answered {res}.": "उस पते ने {res} जवाब दिया।",
+  "That address answered {status}.": "उस पते ने {status} जवाब दिया।",
   "That address did not answer.": "उस पते ने जवाब नहीं दिया।",
   "That address does not hold a list of Chausar packages.": "उस पते पर Chausar पैकेज की कोई सूची नहीं है।",
   "That billing rule no longer exists.": "वह बिल नियम अब नहीं है।",

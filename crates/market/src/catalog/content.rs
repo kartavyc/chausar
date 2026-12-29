@@ -185,7 +185,11 @@ pub fn server(p: &Package) -> Result<ServerFile> {
 pub fn same_setup(old: &Package, new: &Package) -> Result<bool> {
     let a = server(old)?;
     let b = server(new)?;
-    Ok(a.name == b.name && a.transport == b.transport && a.sign_in == b.sign_in && a.values == b.values)
+    Ok(old.manifest.needs.packages == new.manifest.needs.packages
+        && a.name == b.name
+        && a.transport == b.transport
+        && a.sign_in == b.sign_in
+        && a.values == b.values)
 }
 
 pub const SETUP_CHANGED: &str =

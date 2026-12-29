@@ -1,3 +1,4 @@
+import { LastRead } from "./app-packages";
 import { ImportSkill } from "./import-skill";
 import { ImportRepository } from "./import-repository";
 import { useRef, useState } from "react";
@@ -19,7 +20,6 @@ import {
   Segmented,
   Select,
   Status,
-  Time,
   confirm,
   toast,
 } from "@/kit";
@@ -68,17 +68,8 @@ export function Sources() {
                   stack
                   sub={
                     <>
-                      <span>
-                        {s.problem ? (
-                          said(s.problem)
-                        ) : s.read_at ? (
-                          <>
-                            {s.location} · {t("Read")} <Time at={s.read_at} />
-                          </>
-                        ) : (
-                          s.location
-                        )}
-                      </span>
+                      <span className="block wrap-anywhere">{s.location}</span>
+                      <LastRead source={s} />
                       {s.kind === "address" && owner && can("market.source_refresh") && (
                         <span className="mt-2 block">
                           <Checkbox
@@ -92,7 +83,7 @@ export function Sources() {
                   }
                   meta={
                     s.problem ? (
-                      <Status tone="trouble">{t("Not read")}</Status>
+                      <Status tone="trouble">{t("Refresh failed")}</Status>
                     ) : s.organisation ? (
                       <span className="text-mute">{t("Your organisation")}</span>
                     ) : null

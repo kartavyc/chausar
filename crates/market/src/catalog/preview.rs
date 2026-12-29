@@ -37,6 +37,8 @@ pub struct MarketListing {
     pub licence: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed: Option<MarketInstalledRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companion_skills: Vec<String>,
     /// A newer version from the same source and publisher.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<String>,
@@ -270,7 +272,8 @@ async fn installed(c: &Ctx, e: &Entry, h: &Here) -> Option<MarketInstalledRef> {
         Body::Files(_) => {
             // The copy it was installed from; the same package in another source is listed apart.
             let r = h.installed.iter().find(|r| {
-                r.kind == e.kind.as_str()
+                r.state == "installed"
+                    && r.kind == e.kind.as_str()
                     && r.package_id == e.id
                     && r.source["id"].as_str() == Some(e.source.id.as_str())
             })?;
@@ -366,6 +369,13 @@ pub async fn listing(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> MarketListi
         installed,
         update,
         fits: fits(e, h),
+        companion_skills: e
+            .package()
+            .filter(|_| e.kind == PackageKind::Mcp)
+            .into_iter()
+            .flat_map(|p| &p.manifest.needs.packages)
+            .filter_map(|dep| dep.strip_prefix("skill/").map(str::to_owned))
+            .collect(),
     }
 }
 

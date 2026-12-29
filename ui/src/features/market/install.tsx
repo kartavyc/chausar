@@ -54,6 +54,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     (d.about as { files?: unknown } | undefined)?.files,
     d.kind === "agent" && d.files.some(({ path }) => path === portraitFile),
   );
+  const paired = d.kind === "mcp" && d.parts?.some((p) => p.kind === "skill");
   const powers = d.total ?? d.powers;
   const [values, setValues] = useState<Record<string, string>>({});
   const [made, setMade] = useState<Installed | null>(null);
@@ -198,6 +199,13 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
           <p className="text-sm text-fg2 wrap-anywhere">
             {t("Workspace · {name}", { name: ws.name })} · {t("Version {version}", { version: done.version })}
           </p>
+          {paired && (
+            <p className="text-sm text-fg2">
+              {t(
+                "New skills wait for your review. No tools are selected. Sign in and choose access separately in Connections.",
+              )}
+            </p>
+          )}
           {done.with.length > 0 && (
             <p className="text-fg2">{t("Also installed: {names}", { names: done.with.join(", ") })}</p>
           )}
@@ -251,14 +259,23 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
           </p>
           <TemplatePortrait src={portrait} />
           <PackageReview d={d} />
-          {(d.kind === "skill" || d.parts?.some((p) => p.kind === "skill")) && (
+          {paired && (
+            <p role="status" className="text-sm text-fg2">
+              {adding
+                ? t("Saving the reviewed skills and app…")
+                : t(
+                    "New skills wait for your review. No tools are selected. Sign in and choose access separately in Connections.",
+                  )}
+            </p>
+          )}
+          {!paired && (d.kind === "skill" || d.parts?.some((p) => p.kind === "skill")) && (
             <p className="text-sm text-fg2">
               {t(
                 "Agents using the workspace defaults get these skills. Review individual access after installing.",
               )}
             </p>
           )}
-          {(d.kind === "mcp" || d.parts?.some((p) => p.kind === "mcp")) && (
+          {!paired && (d.kind === "mcp" || d.parts?.some((p) => p.kind === "mcp")) && (
             <p className="text-sm text-fg2">
               {t("Every tool this server lists can be used, including tools it adds later.")}{" "}
               {t("Use Manage to restrict tools before checking the server.")}
@@ -336,7 +353,11 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               {t("After it is installed, Chausar walks you through what it still needs.")}
             </p>
           )}
-          {error && <p className="text-fail">{said(error.message)}</p>}
+          {error && (
+            <p role="alert" className="text-fail">
+              {said(error.message)}
+            </p>
+          )}
           {error?.recovery && <p className="text-fg2">{said(error.recovery)}</p>}
         </div>
       )}

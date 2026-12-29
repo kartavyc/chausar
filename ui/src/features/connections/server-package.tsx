@@ -23,7 +23,8 @@ export function ServerPackage({
   const listing =
     candidate &&
     packages.data?.items.find(
-      (item) => item.kind === "mcp" && "market:mcp/" + item.id === s.origin && item.installed,
+      (item) =>
+        item.kind === "mcp" && "market:mcp/" + item.id === s.origin.split(":mkp_")[0] && item.installed,
     );
   const installation = listing && listing.installed?.installation;
   const saved = useOp(

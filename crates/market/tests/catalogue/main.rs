@@ -10,6 +10,7 @@ mod custom;
 mod every;
 mod kinds;
 mod life;
+mod paired;
 mod removal;
 mod sources;
 mod tables;

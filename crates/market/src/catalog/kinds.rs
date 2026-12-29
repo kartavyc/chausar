@@ -106,7 +106,7 @@ pub fn skill_name(md: &str) -> Result<String> {
 }
 
 /// The transport with the owner's values put where the server reads them.
-fn fill(s: &content::ServerFile, values: &BTreeMap<String, String>) -> Result<Value> {
+pub(super) fn fill(s: &content::ServerFile, values: &BTreeMap<String, String>) -> Result<Value> {
     let mut t = s.transport.clone();
     for v in &s.values {
         let Some(given) = values.get(&v.name).map(|x| x.trim()).filter(|x| !x.is_empty()) else {

@@ -1,6 +1,7 @@
 //! Installing, updating, going back and removing. Everything that could stop an install is
 //! checked before anything is written; a part that fails takes every part made so far away again.
 
+pub(super) mod paired;
 mod removal;
 mod template;
 
@@ -74,6 +75,11 @@ pub fn plan_hash(plan: &[&Entry]) -> String {
     match plan {
         [one] => one.package().map(|p| p.hash.clone()).unwrap_or_default(),
         all => {
+            if all.last().is_some_and(|x| x.kind == PackageKind::Mcp) {
+                let reviewed: Vec<_> =
+                    all.iter().map(|x| json!([x.source.id, x.identity, x.hash()])).collect();
+                return package::sha256(&json!(reviewed).to_string());
+            }
             let mut text = String::new();
             for x in all {
                 let hash = x.package().map(|p| p.hash.as_str()).unwrap_or_default();
@@ -102,6 +108,21 @@ pub fn order<'a>(all: &'a [Entry], first: &'a Entry, installed: &[store::Row]) -
         let p = e.package().ok_or_else(|| Error::invalid("Only packages from files have dependencies."))?;
         for dep in &p.manifest.needs.packages {
             let (k, id) = dep.split_once('/').unwrap_or_default();
+            // Companion apps have a single review and only bring leaf skills from
+            // the same source. A nested app must go through its own setup.
+            if e.kind == PackageKind::Mcp {
+                let skill = sources::pick(all, PackageKind::Skill, id, Some(&e.source.id))?;
+                if k != "skill"
+                    || !skill.package().is_some_and(|s| s.manifest.needs.packages.is_empty())
+                    || seen.len() != 1
+                {
+                    return Err(Error::invalid("Review this app and its skills separately."));
+                }
+                if !out.iter().any(|x| x.kind == skill.kind && x.id == skill.id) {
+                    out.push(skill);
+                }
+                continue;
+            }
             // Keep an agent's skill in the reviewed plan even when we can reuse its
             // installation. Its files still determine what the new agent may read.
             let have = installed.iter().any(|r| r.kind == k && r.package_id == id);
@@ -205,7 +226,8 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
             }
         }
     }
-    let template::Reserved { fresh, kept } = template::reserve(c, &o, &plan, &here.installed).await?;
+    let paired = e.kind == PackageKind::Mcp && plan.len() > 1;
+    let template::Reserved { fresh, kept } = template::reserve(c, &o, &plan, &here.installed, paired).await?;
     let mut done: Vec<(String, Vec<Made>)> = vec![];
     let mut skills = BTreeMap::new();
     for k in &kept {
@@ -217,7 +239,12 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
     for (x, rid) in &fresh {
         let xp = x.package().expect("checked above");
         let values = if rid == &main { i.values.clone() } else { BTreeMap::new() };
-        match kinds::make(&o, xp, &values).await {
+        let made = if paired {
+            paired::make(&o, xp, rid, &main, &values).await
+        } else {
+            kinds::make(&o, xp, &values).await
+        };
+        match made {
             Ok(mut made) => {
                 if x.kind == PackageKind::Skill {
                     skills.insert(format!("skill/{}", x.id), made[0].clone());
@@ -262,6 +289,9 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
         Ok(())
     }));
     if let Err(err) = result {
+        if paired {
+            return Err(paired::abort(&o, &main, err).await);
+        }
         let mut left = vec![];
         for (_, made) in done.iter().rev() {
             for m in made.iter().rev() {
@@ -297,6 +327,20 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
 pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstalled> {
     let plan = Plan::read(c, id)?;
     let with = plan.linked().map(|r| r.title.clone()).collect();
+    let mut steps = vec![];
+    if plan.row.kind == "mcp" && plan.row.state == "installed" {
+        for skill in plan.linked().filter(|r| r.kind == "skill") {
+            if let [item] = skill.items.as_slice() {
+                let health = kinds::part_health(c, item, false).await;
+                steps.push(MarketStep {
+                    action: "open".into(),
+                    label: format!("Review the skill {title}", title = skill.title),
+                    target: Some(item.id.clone()),
+                    done: health.state == kinds::HealthState::Working,
+                });
+            }
+        }
+    }
     let row = plan.row;
     let removal = (row.state == "installed").then_some(plan.review);
     if matches!(c.actor, chausar_kernel::Actor::Person { .. }) {
@@ -307,7 +351,6 @@ pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstall
     let (all, _) = sources::all(c).await?;
     let here = preview::here(c, &all).await?;
     let p = package::parse(row.files.clone())?;
-    let mut steps = vec![];
     for conn in &super::connectors(&p, &row, &here) {
         let name = here.connectors.get(conn).cloned().unwrap_or_else(|| conn.clone());
         steps.push(MarketStep {

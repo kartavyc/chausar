@@ -69,6 +69,7 @@ pub(super) struct Kept {
     pub installation: String,
     pub item: Made,
     hash: String,
+    origin: String,
     pub package: String,
 }
 
@@ -79,7 +80,7 @@ impl Kept {
             "SELECT EXISTS(SELECT 1 FROM skills s JOIN skill_versions v ON v.skill_id=s.id
              WHERE s.workspace_id=? AND s.id=? AND s.state='active' AND s.origin=?
                AND v.state='current' AND v.version=?)",
-            params![ws, self.item.id, format!("market:{}", self.package), self.item.version],
+            params![ws, self.item.id, self.origin, self.item.version],
             |r| r.get(0),
         )?;
         if !valid
@@ -93,7 +94,7 @@ impl Kept {
     }
 }
 
-async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row) -> Result<Kept> {
+async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row, paired: bool) -> Result<Kept> {
     let [item] = row.items.as_slice() else { return Err(changed()) };
     if !same_source(row, e)
         || e.hash().as_ref() != Some(&row.hash)
@@ -107,7 +108,10 @@ async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row) -> Result<Kept> {
     if skill["workspace_id"] != ws || skill["id"] != item.id.as_str() {
         return Err(changed());
     }
+    let origin = format!("market:skill/{}", e.id);
+    let scoped = format!("playbook:{origin}:{}", row.id);
     let kept = Kept {
+        origin: if paired && skill["origin"] == scoped { scoped } else { origin },
         installation: row.id.clone(),
         item: item.clone(),
         hash: row.hash.clone(),
@@ -161,6 +165,7 @@ pub(super) async fn reserve<'a>(
     hands: &Ctx,
     plan: &[&'a Entry],
     installed: &[store::Row],
+    paired: bool,
 ) -> Result<Reserved<'a>> {
     let ws = c.workspace()?;
     let mut kept = vec![];
@@ -170,11 +175,12 @@ pub(super) async fn reserve<'a>(
             .iter()
             .find(|r| r.kind == "skill" && x.kind == PackageKind::Skill && r.package_id == x.id)
         {
-            kept.push(kept_skill(hands, x, row).await?);
+            kept.push(kept_skill(hands, x, row, paired).await?);
         } else {
             fresh.push((*x, new_id("mkp")));
         }
     }
+    let group = paired.then(|| &fresh.last().expect("main app").1);
     // Reserve the whole plan together. Two windows may have reviewed the same empty
     // workspace, but only one can claim the template, even if it needs no new skills.
     c.write(|tx| {
@@ -191,10 +197,13 @@ pub(super) async fn reserve<'a>(
             let xp = x.package().expect("checked above");
             let publisher = json!({"id": xp.manifest.publisher.id, "name": xp.manifest.publisher.name, "key": x.identity.key()});
             tx.execute(
-                "INSERT INTO market_packages(id, workspace_id, kind, package_id, version, title, publisher, source, state, hash, files, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'installing', ?9, ?10, ?11, ?11)",
-                params![rid, ws, x.kind.as_str(), x.id, x.version, x.title, publisher.to_string(), json!({"id": x.source.id, "title": x.source.title}).to_string(), xp.hash, serde_json::to_string(&xp.files)?, tx.now],
+                "INSERT INTO market_packages(id, workspace_id, kind, package_id, version, title, publisher, source, state, hash, files, created_at, updated_at, app_install)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'installing', ?9, ?10, ?11, ?11, ?12)",
+                params![rid, ws, x.kind.as_str(), x.id, x.version, x.title, publisher.to_string(), json!({"id": x.source.id, "title": x.source.title}).to_string(), xp.hash, serde_json::to_string(&xp.files)?, tx.now, group],
             )?;
+        }
+        if let Some(main) = group {
+            tx.emit(chausar_kernel::NewEvent::new(ws, "market", "app_started", main, json!({})))?;
         }
         Ok(())
     })?;

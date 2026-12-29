@@ -437,9 +437,20 @@ fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, from: Source<'_>) -> Result<O
         for (k, v) in &secrets {
             ctx.k.vault().put(tx, k, &Secret::new(v.clone()))?;
         }
+        // Apps with companion skills start closed. The reservation suffix only
+        // narrows access. Never expose an unrestricted server between operations.
+        let origin = i.origin.unwrap_or_else(|| "owner".into());
+        let selection = if origin.starts_with("market:mcp/") && origin.contains(":mkp_") {
+            Some(serde_json::to_string(&selection::McpSelection {
+                version: new_id("sel"),
+                tools: vec![],
+            })?)
+        } else {
+            None
+        };
         tx.execute(
-            "INSERT INTO mcp_servers(id,workspace_id,name,title,transport,state,tools,effects,origin,created_at,updated_at) VALUES(?,?,?,?,?,'added','[]','{}',?,?,?)",
-            params![id, ws, name, i.name.trim(), serde_json::to_string(&stored)?, i.origin.unwrap_or_else(|| "owner".into()), tx.now, tx.now],
+            "INSERT INTO mcp_servers(id,workspace_id,name,title,transport,state,tools,effects,origin,created_at,updated_at,selection) VALUES(?,?,?,?,?,'added','[]','{}',?,?,?,?)",
+            params![id, ws, name, i.name.trim(), serde_json::to_string(&stored)?, origin, tx.now, tx.now, selection],
         )?;
         if let Some(parent) = parent {
             selection::inherit(tx, parent, &id)?;

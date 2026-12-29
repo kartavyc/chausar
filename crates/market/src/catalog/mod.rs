@@ -19,6 +19,7 @@ pub mod ops;
 pub mod package;
 pub mod powers;
 pub mod preview;
+mod refresh;
 mod repository;
 pub mod share;
 pub mod shipped;
@@ -35,6 +36,7 @@ use kinds::{Health, HealthState};
 pub fn migrations() -> Vec<Migration> {
     let mut list = store::migrations();
     list.extend(community::MIGRATIONS);
+    list.push(Migration { module: "market_catalog", version: 4, sql: include_str!("refresh.sql") });
     list
 }
 

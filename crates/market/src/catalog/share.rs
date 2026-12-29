@@ -275,7 +275,7 @@ pub async fn source_add(c: &Ctx, i: MarketSourceAdd) -> Result<store::Source> {
     let loc = i.location.trim().to_string();
     let title = i.title.clone().filter(|t| !t.trim().is_empty());
     let id = new_id("msr");
-    let (title, kept) = match i.kind.as_str() {
+    let (title, kept, etag) = match i.kind.as_str() {
         "folder" => {
             let p = std::path::Path::new(&loc);
             if !p.is_absolute() || !p.is_dir() {
@@ -287,18 +287,23 @@ pub async fn source_add(c: &Ctx, i: MarketSourceAdd) -> Result<store::Source> {
                     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(loc.clone())
                 }),
                 vec![],
+                None,
             )
         }
         "address" => {
-            let packages = sources::fetch_address(&loc).await?;
-            (title.unwrap_or_else(|| super::powers::host(&loc)), packages)
+            let fetched = super::refresh::fetch(&loc, None).await?;
+            (
+                title.unwrap_or_else(|| super::powers::host(&loc)),
+                fetched.packages.unwrap_or_default(),
+                fetched.etag,
+            )
         }
         _ => return Err(Error::invalid("A source is a folder or an address.")),
     };
     c.write(|tx| {
         tx.execute(
-            "INSERT INTO market_sources(id, workspace_id, kind, location, title, organisation, read_at, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?7)",
-            params![id, ws, i.kind, loc, title, i.organisation as i64, tx.now],
+            "INSERT INTO market_sources(id, workspace_id, kind, location, title, organisation, read_at, created_at, etag) VALUES (?1,?2,?3,?4,?5,?6,?7,?7,?8)",
+            params![id, ws, i.kind, loc, title, i.organisation as i64, tx.now, etag],
         )?;
         keep(tx, &ws, &id, &kept)?;
         tx.emit(NewEvent::new(&ws, "market", "source_added", &id, json!({})))?;
@@ -329,18 +334,36 @@ pub async fn source_refresh(c: &Ctx, id: &str) -> Result<store::Source> {
         .find(|s| s.id == id)
         .ok_or_else(|| Error::not_found("source", id))?;
     if s.kind == "address" {
-        let got = sources::fetch_address(&s.location).await;
+        let (etag, revision) = c.read(|db| {
+            Ok(db.query_row(
+                "SELECT etag, refresh_revision FROM market_sources WHERE workspace_id=? AND id=?",
+                params![ws, id],
+                |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)),
+            )?)
+        })?;
+        let got = super::refresh::fetch(&s.location, etag.as_deref()).await;
         c.write(|tx| {
+            // A late response must not undo a later refresh or restore a removed source.
+            let changed = tx.execute(
+                "UPDATE market_sources SET refresh_revision=refresh_revision+1
+                 WHERE workspace_id=? AND id=? AND location=? AND refresh_revision=?",
+                params![ws, id, s.location, revision],
+            )?;
+            if changed != 1 {
+                return Err(Error::conflict("The source changed. Check the saved list again."));
+            }
             match &got {
-                Ok(ps) => {
-                    keep(tx, &ws, id, ps)?;
+                Ok(copy) => {
+                    if let Some(packages) = &copy.packages {
+                        keep(tx, &ws, id, packages)?;
+                    }
                     tx.execute(
-                        "UPDATE market_sources SET problem=NULL, read_at=? WHERE id=?",
-                        params![tx.now, id],
+                        "UPDATE market_sources SET problem=NULL, read_at=?, etag=? WHERE workspace_id=? AND id=?",
+                        params![tx.now, copy.etag, ws, id],
                     )?;
                 }
                 Err(e) => {
-                    tx.execute("UPDATE market_sources SET problem=? WHERE id=?", params![e.message, id])?;
+                    tx.execute("UPDATE market_sources SET problem=? WHERE workspace_id=? AND id=?", params![e.message, ws, id])?;
                 }
             }
             tx.emit(NewEvent::new(&ws, "market", "source_read", id, json!({})))?;

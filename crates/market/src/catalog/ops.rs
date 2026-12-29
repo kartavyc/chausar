@@ -247,6 +247,7 @@ fn rollback_facts(c: Ctx, v: Value) -> Facts {
 }
 
 pub fn register(s: &mut Setup) {
+    life::paired::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("market.search", "Look in the marketplace")
@@ -356,7 +357,10 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: MarketSourceAdd| async move { share::source_add(&c, i).await },
     );
     o.add(
-        Op::new(Effect::Fetch, "market.source_refresh", "Read a source again").ui_only().timeout(60),
+        Op::new(Effect::Fetch, "market.source_refresh", "Read a source again")
+            .ui_only()
+            .owner_only()
+            .timeout(60),
         |c: Ctx, i: ById| async move { share::source_refresh(&c, &i.id).await },
     );
     o.add(

@@ -1,4 +1,23 @@
 export const appHi = {
+  "Showing the last saved list. You can still review these packages.":
+    "पिछली सहेजी गई सूची दिख रही है। आप अब भी ये पैकेज जाँच सकते हैं।",
+  "Last checked successfully": "पिछली सफल जाँच",
+  "Refresh failed": "सूची अपडेट नहीं हुई",
+  "App packages": "ऐप के पैकेज",
+  "Manage sources": "स्रोत सँभालें",
+  "Review the app and included skills": "ऐप और साथ के कौशल जाँचें",
+  "Installation undone. Review the app again to retry.":
+    "इंस्टॉलेशन वापस लिया गया। फिर कोशिश करने के लिए ऐप दोबारा जाँचें।",
+  "Installing {title}": "{title} इंस्टॉल हो रहा है",
+  "Unfinished installation · {title}": "अधूरा इंस्टॉलेशन · {title}",
+  "Saved {n} of {total}": "{total} में से {n} सहेजे गए",
+  "Undo the unfinished installation of {title}?": "{title} का अधूरा इंस्टॉलेशन वापस लें?",
+  "Remove only this attempt’s new server and pending skills. Existing accounts and skills stay.":
+    "सिर्फ़ इस बार जोड़ा गया नया सर्वर और समीक्षा के लिए रखे नए कौशल हटाएँ। पुराने खाते और कौशल बने रहेंगे।",
+  "Undo installation": "इंस्टॉलेशन वापस लें",
+  "Saving the reviewed skills and app…": "जाँचे गए कौशल और ऐप सहेज रहे हैं…",
+  "New skills wait for your review. No tools are selected. Sign in and choose access separately in Connections.":
+    "नए कौशल आपकी समीक्षा की प्रतीक्षा करेंगे। कोई टूल नहीं चुना गया है। कनेक्शन में साइन इन करें और अलग से पहुँच चुनें।",
   "Browse this category": "इस श्रेणी के ऐप देखें",
   "Tools from the last check": "पिछली जाँच में मिले टूल",
   "This list comes from the service. Check which tools your agent can use below.":

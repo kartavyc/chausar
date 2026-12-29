@@ -1,3 +1,4 @@
+import { AppInstalls } from "./app-packages";
 import { CreativeStarts } from "./creative-starts";
 import { FileSkills, ImportSkill, useFileSkills } from "./import-skill";
 import { ArrowUpRight, BookOpen, SlidersHorizontal } from "lucide-react";
@@ -111,6 +112,7 @@ export default function MarketScreen() {
         </div>
       }
     >
+      {owner && (shown === "apps" || shown === "installed") && <AppInstalls key={ws.id} />}
       {shown === "installed" && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="text-fg2 wrap-anywhere">{t("Workspace · {name}", { name: ws.name })}</span>

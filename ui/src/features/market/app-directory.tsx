@@ -1,3 +1,4 @@
+import { AppPackages } from "./app-packages";
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { ChevronRight, Globe2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -217,6 +218,7 @@ function Directory() {
           />
         </>
       )}
+      {filter === "all" && category === "all" && <AppPackages query={query} />}
       {filter !== "added" && (
         <>
           {listings.length > 0 && (
