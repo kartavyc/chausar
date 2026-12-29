@@ -2,16 +2,21 @@ use super::*;
 use chausar_kernel::DAY;
 
 impl Watch {
-    async fn review(&self, server: &Value, depot: &str) {
+    async fn review(&self, server: &Value, arguments: Value) {
         let owner = testkit::owner(&self.k);
         let types = call(&owner, "mcp.event_types", json!({"id":server})).await;
         let event = &types[0];
-        let draft = call(&owner, "routines.save", json!({
-            "id":self.id,"title":"New parcels","schedule":{"every":"1m"},"do":{"op":"fixture.check"},
-            "paused":true,"check":{"mcp_event":{"server_id":server,"name":event["name"],
-                "connection":event["connection"],"definition":event["definition"],"arguments":{"depot":depot}
-            }}
-        })).await;
+        let draft = call(
+            &owner,
+            "routines.save",
+            json!({
+                "id":self.id,"title":"New parcels","schedule":{"every":"1m"},"do":{"op":"fixture.check"},
+                "paused":true,"check":{"mcp_event":{"server_id":server,"name":event["name"],
+                    "connection":event["connection"],"definition":event["definition"],"arguments":arguments
+                }}
+            }),
+        )
+        .await;
         call(&owner, "routines.resume", json!({"id":self.id,"hash":draft["hash"],"read":true})).await;
     }
 }
@@ -40,7 +45,7 @@ async fn reactivation_discards_old_positions_but_only_starts_work_for_new_parcel
         w.settled(2, "failed").await;
         w.paused().await;
         assert_eq!(w.service.polls.lock().unwrap().len(), 2);
-        w.review(server, "north").await;
+        w.review(server, json!({"depot":"north"})).await;
         w.queue([page("opaque-a", false, &[1]), page("opaque-b", false, &[1, 2])]);
         w.tick(3, "quiet").await;
         assert_eq!(w.actions(), 1);
@@ -102,7 +107,7 @@ async fn changed_selector_installation_or_credential_has_independent_parcel_ids(
         match change {
             "south" => {
                 *w.service.mode.lock().unwrap() = "south";
-                w.review(id, "south").await;
+                w.review(id, json!({"depot":"south"})).await;
             }
             "installation" => {
                 let listed = call(&owner, "mcp.event_servers", json!({})).await;
@@ -114,7 +119,7 @@ async fn changed_selector_installation_or_credential_has_independent_parcel_ids(
                     }}),
                 )
                 .await;
-                w.review(&other["id"], "north").await;
+                w.review(&other["id"], json!({"depot":"north"})).await;
             }
             _ => {
                 // Simulate a replacement account grant on the same installation.
@@ -130,7 +135,7 @@ async fn changed_selector_installation_or_credential_has_independent_parcel_ids(
                         Ok(())
                     })
                     .unwrap();
-                w.review(id, "north").await;
+                w.review(id, json!({"depot":"north"})).await;
             }
         }
         w.tick(2, "done").await;
@@ -138,4 +143,21 @@ async fn changed_selector_installation_or_credential_has_independent_parcel_ids(
         assert_eq!(*w.service.polls.lock().unwrap(), [Value::Null, Value::Null]);
         w.close().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reordered_filter_still_selects_the_same_parcels_after_review() {
+    let w = Watch::new().await;
+    let owner = testkit::owner(&w.k);
+    let r = call(&owner, "routines.pause", json!({"id":w.id})).await;
+    let server = &r["check"]["mcp_event"]["server_id"];
+    *w.service.mode.lock().unwrap() = "filter";
+    w.review(server, json!({"depot":"north","filter":{"zone":1,"aisle":2}})).await;
+    w.queue([page("opaque-a", false, &[1]), page("opaque-b", false, &[1])]);
+    w.tick(1, "done").await;
+    call(&owner, "routines.pause", json!({"id":w.id})).await;
+    w.review(server, json!({"filter":{"aisle":2,"zone":1},"depot":"north"})).await;
+    w.tick(2, "quiet").await;
+    assert_eq!(w.actions(), 1);
+    w.close().await;
 }

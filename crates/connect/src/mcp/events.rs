@@ -154,7 +154,7 @@ fn source(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<String> {
     for name in headers.keys() {
         fields.insert(name, revision(&format!("header:{name}"))?);
     }
-    Ok(crate::content_hash(&json!([
+    let mut identity = json!([
         s.workspace_id,
         s.id,
         s.account_of,
@@ -165,7 +165,10 @@ fn source(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<String> {
         fields,
         watch.name,
         watch.arguments
-    ])))
+    ]);
+    // Reordering fields in a selector does not select a different stream.
+    identity.sort_all_objects();
+    Ok(crate::content_hash(&identity))
 }
 
 async fn types(

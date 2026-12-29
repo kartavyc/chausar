@@ -90,14 +90,18 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
         }
         "events/poll" => {
             assert_eq!(fields["mcp-name"], "parcel.created");
-            let depot = if *fixture.mode.lock().unwrap() == "south" { "south" } else { "north" };
+            let mode = *fixture.mode.lock().unwrap();
+            let depot = if mode == "south" { "south" } else { "north" };
             assert_eq!(fields["mcp-param-depot"], depot);
-            assert_eq!(params["arguments"], json!({"depot":depot}));
+            let mut arguments = json!({"depot":depot});
+            if mode == "filter" {
+                arguments["filter"] = json!({"zone":1,"aisle":2});
+            }
+            assert_eq!(params["arguments"], arguments);
             let limit = params["maxEvents"].as_u64().unwrap() as usize;
             assert!((1..=10).contains(&limit));
             fixture.limits.lock().unwrap().push(limit);
             assert_eq!(params["maxAgeMs"], 172_800_000);
-            let mode = *fixture.mode.lock().unwrap();
             let n = {
                 let mut polls = fixture.polls.lock().unwrap();
                 polls.push(params["cursor"].clone());

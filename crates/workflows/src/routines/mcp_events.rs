@@ -149,7 +149,9 @@ pub(super) fn keep(k: &Kernel, tx: &Tx, r: &Routine, batch: Batch) -> Result<Val
         .get_in(tx, &name)?
         .map(|secret| serde_json::from_str::<Progress>(secret.expose()))
         .transpose()?
-        .filter(|state| state.watch == key)
+        // A save can reorder equivalent JSON fields without pausing. Only
+        // the IDs survive here. The cursor and timing come from this poll.
+        .filter(|state| state.watch == key || state.source.as_ref() == Some(&source))
         .unwrap_or_default();
     let mut events = vec![];
     for event in batch.events {
