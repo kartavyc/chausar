@@ -183,15 +183,20 @@ async fn a_request_from_before_the_switch_is_taken_back() {
 /// The owner sees why the work broke off.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owner_sees_why_it_was_stopped() {
-    switch_while_writing(true).await;
+    switch_while_writing(true, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tool_interrupted_before_any_text_still_explains_the_change_on_resume() {
-    switch_while_writing(false).await;
+    switch_while_writing(false, false).await;
 }
 
-async fn switch_while_writing(with_text: bool) {
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_finished_before_any_text_still_explains_the_change_on_resume() {
+    switch_while_writing(false, true).await;
+}
+
+async fn switch_while_writing(with_text: bool, finished: bool) {
     let writing = Step::Emit(TurnEvent::ToolStarted {
         call: "before_switch".into(),
         name: "write".into(),
@@ -199,6 +204,13 @@ async fn switch_while_writing(with_text: bool) {
         input: json!({}),
     });
     let mut steps = vec![writing];
+    if finished {
+        steps.push(Step::Emit(TurnEvent::ToolEnded {
+            call: "before_switch".into(),
+            ok: true,
+            output: json!({"result":"private tool result"}),
+        }));
+    }
     if with_text {
         steps.push(say("I write the file now."));
     }
@@ -210,9 +222,24 @@ async fn switch_while_writing(with_text: bool) {
     let conv = d.chat().await;
     let run = text(&d.say(&conv, "Note it").await, "run_id");
     d.turns(1).await;
-    while d.said(&conv).await.len() < 2 {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    let expected = if finished { "done" } else { "running" };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let page = d.ok("messages.list", json!({ "conversation_id": conv })).await;
+            let ready = page
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|m| m["parts"].as_array().unwrap())
+                .any(|p| p["call"] == "before_switch" && p["state"] == expected);
+            if ready && (!with_text || page.to_string().contains("I write the file now.")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("provider step recorded before plan switch");
     d.plan_first(&lead, true).await;
     d.until(&run, "done").await;
     let page = d.ok("messages.list", json!({ "conversation_id": conv })).await;
@@ -222,8 +249,9 @@ async fn switch_while_writing(with_text: bool) {
         .iter()
         .flat_map(|m| m["parts"].as_array().unwrap())
         .find(|p| p["call"] == "before_switch")
-        .expect("interrupted tool");
-    assert_eq!(step["state"], "interrupted");
+        .expect("provider tool");
+    assert_eq!(step["state"], if finished { "done" } else { "interrupted" });
+    assert!(d.heard().contains("Check what happened before repeating any work."), "{}", d.heard());
     let page = page.to_string();
     assert!(page.contains("The plan comes first now, so this was stopped where it was."), "{page}");
     assert!(d.heard().contains("The plan comes first now"), "{}", d.heard());

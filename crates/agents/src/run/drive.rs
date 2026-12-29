@@ -329,19 +329,20 @@ pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
         params![run.id, run.turn, kind::RESUME],
     )?;
     let unseen = crate::plan::unseen(tx, run)?;
-    // A program can report a tool before writing any text. These observations
-    // have no run_calls row. Keep the reason for stopping without replaying
-    // the program's inputs or treating an observation as a receipt.
-    let interrupted_tool: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
-         WHERE m.run_id=? AND m.turn=? AND p.body->>'$.type'='tool' AND p.body->>'$.state'='interrupted')",
-        params![run.id, run.turn],
-        |r| r.get(0),
-    )?;
-    if !calls.is_empty() || !said.is_empty() || interrupted_tool {
+    // Provider step IDs cannot identify host calls. Give the host's specific
+    // instructions when available. Otherwise even a completed observation
+    // before the first word needs a reason to resume, but is not a receipt.
+    let observed_tool = calls.is_empty()
+        && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
+         WHERE m.run_id=? AND m.turn=? AND p.body->>'$.type'='tool')",
+            params![run.id, run.turn],
+            |r| r.get::<_, bool>(0),
+        )?;
+    if !calls.is_empty() || !said.is_empty() || observed_tool || unseen {
         let mut t = format!("{why} Continue where you left off; what you were asked is repeated here.");
-        if interrupted_tool {
-            t += "\nA tool was interrupted. Check what happened before repeating any work.";
+        if observed_tool {
+            t += "\nA tool was reported. Check what happened before repeating any work.";
         }
         let endings =
             calls.iter().map(|c| Ok((c, outside::ending(tx, run, c)?))).collect::<Result<Vec<_>>>()?;
