@@ -165,7 +165,8 @@ test("the same job on a second agent drops the first preview, preserves receipts
   )) as Task;
   expect(second.run_id).not.toEqual(first.run_id);
   await expect(chip).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("button", { name: "Conversations", exact: true }).click();
+  const history = page.getByRole("button", { name: "Conversations", exact: true });
+  await history.click();
   const row = page.getByRole("link", { name: /Tasks in Stock review/ });
   await expect(row).toHaveAccessibleName(/open task/);
   await expect(jobs.getByText("Here is a short answer.")).toHaveCount(0);
@@ -179,7 +180,9 @@ test("the same job on a second agent drops the first preview, preserves receipts
   await page.screenshot({ path: info.outputPath("attempts.png") });
   await before.click();
   await expect(page).toHaveURL(new RegExp(first.run_id!));
+  await expect(history).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Close panel" }).click();
+  await history.click();
   await expect(chip).toHaveAccessibleName(/New result/, { timeout: 15000 });
   await expect(row).toHaveAccessibleName(/New result/);
   await chip.click();

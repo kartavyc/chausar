@@ -58,13 +58,26 @@ import { useOpenUnread } from "./open-unread";
 import { ChatAlertButton } from "./chat-alert-control";
 
 type Filter = "all" | "team" | "active" | "unread" | "archived";
+// /chat and /chat/:id mount separate screens. Carry the explicit inline list
+// selection across that single navigation, without changing links or saving searches.
+let opening:
+  | { server: string; workspace: string; path: string; filter: Filter; text: string; jump: string | null }
+  | undefined;
+
 function useListState() {
   const server = useCurrentServer();
   const workspace = useWorkspace();
   const { path, query } = usePlace();
   // /chat is the history destination (including Show chats for an agent).
   // A direct launch into a conversation or a blank composer starts focused.
-  const [historyOpen, setHistoryOpen] = useState(path === "/chat");
+  const fromHistory =
+    opening?.server === server.id && opening.workspace === workspace.id && opening.path === path
+      ? opening
+      : undefined;
+  const [historyOpen, setHistoryOpen] = useState(path === "/chat" || !!fromHistory);
+  useLayoutEffect(() => {
+    opening = undefined;
+  }, [path]);
   const destination = path === "/chat" ? (query.get("agent") ?? "") : undefined;
   const [previous, remember] = useState(destination);
   if (previous !== destination) {
@@ -72,15 +85,21 @@ function useListState() {
     if (destination !== undefined) setHistoryOpen(true);
   }
   const queryAgent = query.get("agent")?.trim() || null;
-  const [filter, setFilter] = useState<Filter>("all");
-  const [text, setText] = useState("");
+  const [filter, setFilter] = useState<Filter>(fromHistory?.filter ?? "all");
+  const [text, setText] = useState(fromHistory?.text ?? "");
   const storedAgent = useSyncExternalStore(
     subscribeChatAgentFilter,
     () => getChatAgentFilter(server.id, workspace.id),
     () => null,
   );
   const agentId = queryAgent ?? storedAgent;
-  const jumpingRef = useRef<string | null>(null);
+  const jumpingRef = useRef<string | null>(fromHistory?.jump ?? null);
+  const openRow = (id: string, keyboard: boolean) => {
+    const jump = keyboard ? id : null;
+    jumpingRef.current = jump;
+    if (path === "/chat")
+      opening = { server: server.id, workspace: workspace.id, path: `/chat/${id}`, filter, text, jump };
+  };
 
   useEffect(() => {
     if (queryAgent) setChatAgentFilter(server.id, workspace.id, queryAgent);
@@ -111,7 +130,18 @@ function useListState() {
     [server.id, workspace.id],
   );
 
-  return { filter, setFilter, text, setText, agentId, setAgentId, jumpingRef, historyOpen, setHistoryOpen };
+  return {
+    filter,
+    setFilter,
+    text,
+    setText,
+    agentId,
+    setAgentId,
+    jumpingRef,
+    openRow,
+    historyOpen,
+    setHistoryOpen,
+  };
 }
 const ListState = createContext<ReturnType<typeof useListState> | null>(null);
 // Keep the filter while changing chats, but forget searches on leaving this
@@ -157,7 +187,7 @@ export function ConversationList({
     unread: t("Unread"),
     archived: t("Archived"),
   };
-  const { filter, setFilter, text, setText, agentId, setAgentId } = useListNavigation();
+  const { filter, setFilter, text, setText, agentId, setAgentId, jumpingRef } = useListNavigation();
   const candidateAgent = agentId ? agentsById.get(agentId) : undefined;
   const activeAgent =
     candidateAgent && candidateAgent.workspace_id === workspace.id && !candidateAgent.hidden
@@ -216,6 +246,25 @@ export function ConversationList({
     order === "unread_group" ? visible : [],
     retainedId,
   );
+
+  // A cached conversation can load before the page knows the list fits.
+  // Only consume the keyboard jump once its row mounts. Leave a search or
+  // another control alone if the person moved focus while the list loaded.
+  useLayoutEffect(() => {
+    if (!current || jumpingRef.current !== current || query.isPending) return;
+    jumpingRef.current = null;
+    const row = list.current?.querySelector<HTMLElement>('[data-chat-link][aria-current="page"]');
+    const active = document.activeElement;
+    if (
+      active !== document.body &&
+      active !== row &&
+      !active?.matches("#main [data-chat-main] textarea[data-message]")
+    )
+      return;
+    if (!row?.getClientRects().length) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  }, [current, jumpingRef, query.isPending]);
 
   useLayoutEffect(() => {
     const root = list.current;
@@ -409,7 +458,7 @@ type ItemProps = {
   onOpen?: () => void;
 };
 function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
-  const { jumpingRef } = useListNavigation();
+  const { openRow } = useListNavigation();
   const draft = useHasDraft(draftKey);
   const teamDraft = useHasTeamDraft(draftKey, c);
   const excerpts = useStore(previews, (p) => p.excerpts);
@@ -483,7 +532,8 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
               data-chat-link=""
               title={cleanText(c.title) || t("New conversation")}
               onClick={(e) => {
-                jumpingRef.current = !on && !onOpen && e.detail === 0 ? c.id : null;
+                if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                if (!on && !onOpen && e.currentTarget.closest("aside")) openRow(c.id, e.detail === 0);
                 onOpen?.();
               }}
               aria-current={on ? "page" : undefined}

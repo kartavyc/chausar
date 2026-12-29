@@ -97,26 +97,6 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
   // header drops keyboard focus just before the composer appears.
   const { query } = usePlace();
   const [pinVisit, setPinVisit] = useState(0);
-  const { jumpingRef } = useListNavigation();
-  const loaded = c?.id;
-  useLayoutEffect(() => {
-    if (!loaded) return;
-    if (jumpingRef.current === loaded) {
-      const link = document.querySelector<HTMLAnchorElement>('#main a[data-chat-link][aria-current="page"]');
-      // The composer may have just taken its default focus. If the person
-      // moved elsewhere while waiting (for example to search), leave it there.
-      const active = document.activeElement;
-      const restore =
-        active === document.body ||
-        active === link ||
-        active?.matches("#main [data-chat-main] textarea[data-message]");
-      if (restore && link?.getClientRects().length) {
-        link.focus({ preventScroll: true });
-        link.scrollIntoView({ block: "nearest" });
-      }
-    }
-    jumpingRef.current = null;
-  }, [loaded, jumpingRef]);
   return (
     <ChatPage
       current={id}
@@ -350,6 +330,10 @@ function ChatPage({
                     onKeyDown={(event) => {
                       if (
                         event.key === "Escape" &&
+                        !event.shiftKey &&
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
                         event.currentTarget.contains(event.target as Node) &&
                         !event.defaultPrevented &&
                         !event.nativeEvent.isComposing

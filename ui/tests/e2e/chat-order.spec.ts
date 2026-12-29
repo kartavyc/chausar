@@ -139,6 +139,7 @@ test("an old unread chat moves ahead of a full page and loading more keeps stabl
     .poll(async () => ((await app.call("conversations.get", { id: old.id }, ws)) as Conversation).unread)
     .toBe(0);
   await expect(unreadHeading).toBeVisible();
+  await expect(links).toHaveCount(202);
   await expect(links.first()).toHaveText(old.title);
   await page.getByRole("link", { name: "Filed chat 2", exact: true }).click();
   await expect(unreadHeading).toHaveCount(0);

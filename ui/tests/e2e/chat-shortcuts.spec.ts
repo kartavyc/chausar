@@ -122,3 +122,30 @@ test("the command palette can move focus to chat and the browser keeps control o
   await page.keyboard.press("Control+i");
   await expect(filter).toBeFocused();
 });
+
+test("choosing from desktop history keeps the search and keyboard row for that visit only", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("History navigation");
+  const chat = (await app.call("conversations.create", { title: "Friday orders" }, ws)) as Conversation;
+  await app.call("conversations.create", { title: "Monday orders" }, ws);
+  await app.open(page, "/chat", ws);
+  const history = page.getByRole("button", { name: "Conversations", exact: true });
+  const search = page.getByRole("textbox", { name: "Search conversations" });
+  const selected = page.getByRole("link", { name: chat.title, exact: true });
+  const other = page.getByRole("link", { name: "Monday orders", exact: true });
+  await search.fill("Friday");
+  await expect(other).toBeHidden();
+  await selected.press("Enter");
+  await expect(page).toHaveURL(app.url + "/chat/" + chat.id);
+  await expect(history).toHaveAttribute("aria-expanded", "true");
+  await expect(selected).toBeFocused();
+  await expect(search).toHaveValue("Friday");
+  await expect(other).toBeHidden();
+  await page.reload();
+  await expect(history).toHaveAttribute("aria-expanded", "false");
+  await history.click();
+  await expect(search).toHaveValue("");
+  await expect(other).toBeVisible();
+});
