@@ -4,6 +4,7 @@ use super::agent_waits::AgentWork;
 use super::library::pick;
 use crate::def::{Choice, Definition, Field, Kind};
 use crate::engine::flow::{Answer, Signal};
+use crate::engine::origin::{self, WorkflowStartHost, WorkflowStartRoute};
 use crate::engine::store::{self, Cause, Mode, Options, Run, RunError, Source, Step, Wait, WaitKind};
 use crate::engine::{jobs, start};
 use crate::graph::Plan;
@@ -92,6 +93,10 @@ pub struct RunRow {
     pub state: RunState,
     pub mode: Mode,
     pub cause: Cause,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_on: Option<WorkflowStartHost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<WorkflowStartRoute>,
     pub error: Option<RunError>,
     /// What it is waiting for, most urgent first.
     pub waits: Vec<RunWait>,
@@ -128,6 +133,10 @@ pub struct WorkflowRunGet {
 pub struct WorkflowRunView {
     #[serde(flatten)]
     pub run: Run,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_on: Option<WorkflowStartHost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<WorkflowStartRoute>,
     /// The original routine occurrence, including on a child workflow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_log: Option<crate::routines::Log>,
@@ -461,7 +470,11 @@ fn current(tx: &Connection, r: &Run) -> Result<bool> {
 
 fn row(r: &Row) -> rusqlite::Result<RunRow> {
     let error: Option<String> = r.get("error")?;
+    let mut cause = db::json_col(r, "cause")?;
+    let script = r.get::<_, Option<String>>("script_start")?.and_then(|v| serde_json::from_str(&v).ok());
     Ok(RunRow {
+        started_on: origin::read(r)?,
+        via: origin::route(&mut cause, r.get("retry")?, script),
         id: r.get("id")?,
         workflow_id: r.get("workflow_id")?,
         routine_id: r.get("routine_id")?,
@@ -469,7 +482,7 @@ fn row(r: &Row) -> rusqlite::Result<RunRow> {
         version: r.get("version")?,
         state: db::enum_col(r, "state")?,
         mode: db::enum_col(r, "mode")?,
-        cause: db::json_col(r, "cause")?,
+        cause,
         error: error.and_then(|e| serde_json::from_str(&e).ok()),
         waits: vec![],
         cost_micros: r.get("cost")?,
@@ -478,7 +491,17 @@ fn row(r: &Row) -> rusqlite::Result<RunRow> {
         created_at: r.get("created_at")?,
     })
 }
-const ROW: &str = "SELECT r.*, coalesce((SELECT sum(cost_micros) FROM workflow_steps s WHERE s.run_id=r.id),0) AS cost FROM workflow_runs r";
+fn row_select() -> String {
+    format!(
+        "SELECT r.*, {}, r.options->>'$.retry_of' IS NOT NULL AS retry,
+        (SELECT CASE WHEN json_valid(l.provenance) THEN l.provenance->'$.script' END
+         FROM routine_log l WHERE l.run_id=r.id
+            AND l.routine_id=r.routine_id AND l.source=r.cause->>'$.source' LIMIT 1) AS script_start,
+        coalesce((SELECT sum(cost_micros) FROM workflow_steps s WHERE s.run_id=r.id),0) AS cost
+        FROM workflow_runs r",
+        origin::COLUMNS
+    )
+}
 
 /// What a run waits for, those that need a person first.
 pub(super) fn waits(c: &Connection, run_id: &str, work: &mut AgentWork) -> Result<Vec<RunWait>> {
@@ -544,7 +567,7 @@ pub fn needing_you(c: &Connection, ws: &str) -> Result<HashMap<String, u32>> {
 /// The latest real run of every workflow.
 pub fn last_runs(c: &Connection, ws: &str) -> Result<HashMap<String, RunRow>> {
     let mut q = c.prepare_cached(&format!(
-        "{ROW} WHERE r.workspace_id=? AND r.rowid IN (SELECT max(rowid) FROM workflow_runs WHERE workspace_id=?1 AND mode='live' AND parent_step_id IS NULL AND workflow_id IS NOT NULL GROUP BY workflow_id)"
+        "{} WHERE r.workspace_id=? AND r.rowid IN (SELECT max(rowid) FROM workflow_runs WHERE workspace_id=?1 AND mode='live' AND parent_step_id IS NULL AND workflow_id IS NOT NULL GROUP BY workflow_id)", row_select()
     ))?;
     let rows: Vec<RunRow> = q.query_map([ws], row)?.collect::<rusqlite::Result<_>>()?;
     Ok(rows.into_iter().filter_map(|r| Some((r.workflow_id.clone()?, r))).collect())
@@ -582,9 +605,9 @@ fn runs(ctx: &Ctx, i: WorkflowRunsQuery) -> Result<WorkflowRunsPage> {
                 .optional()?.ok_or_else(|| Error::not_found("run", id))?,
         };
         let mut q = c.prepare_cached(&format!(
-            "{ROW} WHERE r.workspace_id=?1 AND (?2 IS NULL OR r.workflow_id=?2) AND (?3 IS NULL OR r.routine_id=?3)
+            "{} WHERE r.workspace_id=?1 AND (?2 IS NULL OR r.workflow_id=?2) AND (?3 IS NULL OR r.routine_id=?3)
              AND (?4='[]' OR r.state IN (SELECT value FROM json_each(?4))) AND (?5 OR r.mode='live') AND (?6 IS NULL OR r.created_at<?6)
-             AND r.parent_step_id IS NULL AND (?8 IS NULL OR (r.created_at, r.rowid) < (?8, ?9)) ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?7"
+             AND r.parent_step_id IS NULL AND (?8 IS NULL OR (r.created_at, r.rowid) < (?8, ?9)) ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?7", row_select()
         ))?;
         let mut runs: Vec<RunRow> = q
             .query_map(params![ws, i.workflow_id, i.routine_id, states, i.trials, i.before, limit, at, rowid], row)?
@@ -641,7 +664,7 @@ fn pass_at(path: &str, inside: &str) -> Option<u32> {
 fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|c| {
-        let run = mine(c, &ws, &i.id)?;
+        let mut run = mine(c, &ws, &i.id)?;
         let definition = store::definition(c, &run.hash)?;
         let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND iter=? ORDER BY created_at, rowid")?;
         let mut steps = vec![];
@@ -679,13 +702,19 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
                 steps.push(shown(s));
             }
         }
-        let mut kids = c.prepare_cached(&format!("{ROW} WHERE r.parent_step_id IN (SELECT id FROM workflow_steps WHERE run_id=?) ORDER BY r.created_at LIMIT 200"))?;
+        let mut kids = c.prepare_cached(&format!("{} WHERE r.parent_step_id IN (SELECT id FROM workflow_steps WHERE run_id=?) ORDER BY r.created_at LIMIT 200", row_select()))?;
         let children = kids.query_map([&run.id], row)?.collect::<rusqlite::Result<_>>()?;
         let cost = c.query_row("SELECT coalesce(sum(cost_micros),0) FROM workflow_steps WHERE run_id=?", [&run.id], |r| r.get(0))?;
+        let routine_log = crate::routines::for_run(c, &run)?;
+        let script = routine_log.as_ref()
+            .filter(|log| log.run_id.as_ref() == Some(&run.id) && Some(&log.routine_id) == run.routine_id.as_ref())
+            .and_then(|log| log.provenance.as_ref()?.script);
         Ok(WorkflowRunView {
+            started_on: origin::for_run(c, &ws, &run.id)?,
+            via: origin::route(&mut run.cause, run.options.retry_of.is_some(), script),
             waits,
             receipts: external::of_run(c, &run.id)?.into_iter().map(|r| r.for_reader(ctx)).collect(),
-            routine_log: crate::routines::for_run(c, &run)?,
+            routine_log,
             run,
             definition,
             steps,

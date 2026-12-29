@@ -260,3 +260,83 @@ async fn a_workflow_request_links_to_its_caller_and_removal_keeps_only_history()
     assert_eq!(e.code, Code::NotFound);
     assert_eq!(last(&b, &r["id"], "done").await, entry);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_local_script_request_is_labelled_as_one_even_after_edits_and_restarts() {
+    let b = Bench::new().await;
+    let mut body = json!({"title":"Order count","schedule":{"every":"1h"},"do":{"op":"shop.items"}});
+    let saved = b.op("routines.save", body.clone()).await;
+    let id = &saved["id"];
+    let input = json!({"id":id,"key":"one-press"});
+    let script = b.owner().with_local_script();
+    let stale = script.call("routines.run_now", json!({"id":id,"expected":"older"})).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    let forged = json!({"id":id,"script":"request","started_on":"another_server"});
+    assert_eq!(b.owner().call("routines.run_now", forged).await.unwrap_err().code, Code::InvalidInput);
+    assert!(b.op("routines.history", json!({"id":id})).await.as_array().unwrap().is_empty());
+
+    let run = script.call("routines.run_now", input.clone()).await.unwrap();
+    let entry = last(&b, id, "done").await;
+    assert_eq!(entry["provenance"]["script"], "request");
+    assert_eq!(entry["provenance"]["by"], "owner");
+    assert_eq!(entry["started_on"], "this_server");
+    body["id"] = id.clone();
+    body["title"] = json!("New order count");
+    b.op("routines.save", body).await;
+    let b = Bench { k: crash(&b.k, &b.w).await, w: b.w };
+    assert_eq!(b.op("routines.run_now", input).await["id"], run["id"]);
+    assert_eq!(last(&b, id, "done").await, entry);
+    let view = b.view(run["id"].as_str().unwrap()).await;
+    let page = b.op("workflows.runs", json!({"routine_id":id})).await;
+    for row in [&view, &page["runs"][0]] {
+        assert_eq!(row["via"], "script_request");
+        assert_eq!(row["started_on"], "this_server");
+        assert_eq!(row["title"], "Order count");
+        assert!(!row.to_string().contains("one-press"));
+    }
+    let remote = b.owner().with_local_script().with_remote_origin(true);
+    let ordinary = remote.call("routines.run_now", json!({"id":id,"key":"agent-call:script"})).await.unwrap();
+    assert!(last(&b, id, "done").await["provenance"]["script"].is_null());
+    assert!(b.view(ordinary["id"].as_str().unwrap()).await["via"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn legacy_history_needs_a_matching_local_transition_and_never_guesses_after_a_restore() {
+    let b = Bench::new().await;
+    let routine = b
+        .op(
+            "routines.save",
+            json!({"title":"Packing list","schedule":{"every":"1h"},
+        "do":{"op":"shop.items"}}),
+        )
+        .await;
+    let run = b.op("routines.run_now", json!({"id":routine["id"]})).await;
+    let id = run["id"].as_str().unwrap();
+    last(&b, &routine["id"], "done").await;
+    let original = b.sql("SELECT value FROM settings WHERE key='engine.lineage'");
+    b.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE settings SET value='lin_synthetic_restore' WHERE key='engine.lineage'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(b.view(id).await["started_on"].is_null());
+    b.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE settings SET value=? WHERE key='engine.lineage'", [&original[0]])?;
+            tx.execute("UPDATE workflow_runs SET cause=json_remove(cause,'$.start_mark') WHERE id=?", [id])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(b.view(id).await["started_on"], "this_server");
+    b.k.db()
+        .write(|tx| {
+            tx.execute("DELETE FROM transitions WHERE entity_id=? AND event='start'", [id])?;
+            Ok(())
+        })
+        .unwrap();
+    let view = b.view(id).await;
+    assert!(view["started_on"].is_null());
+    assert!(view["routine_log"]["started_on"].is_null());
+    assert!(b.op("workflows.runs", json!({})).await["runs"][0]["started_on"].is_null());
+}

@@ -190,6 +190,14 @@ async fn exact_owner_grant_allows_one_scoped_send_per_delivery_id() {
     assert_eq!(f.runs(), 0);
     let started = call(&f.agent, "routines.webhook_deliver", event.clone()).await;
     assert_eq!(started["status"], "started");
+    let view = call(&f.owner, "workflows.run_get", json!({"id":started["run_id"]})).await;
+    let page = call(&f.owner, "workflows.runs", json!({"workflow_id":f.routine})).await;
+    for entry in [&view, &page["runs"][0]] {
+        assert_eq!(entry["via"], "agent_webhook");
+        assert_eq!(entry["started_on"], "this_server");
+        assert!(entry["cause"]["key"].is_null());
+        assert!(!entry.to_string().contains(id(&grant["id"])));
+    }
     let (input, hands): (String, String) = f
         .owner
         .read(|db| {

@@ -145,8 +145,7 @@ impl<'a, 't> Flow<'a, 't> {
     /// Queued to running: the start is marked done and whatever follows it is lined up.
     pub fn begin(&mut self) -> Result<()> {
         self.advance_run(RunEvent::Start, None)?;
-        self.tx
-            .execute("UPDATE workflow_runs SET started_at=? WHERE id=?", params![self.tx.now, self.run.id])?;
+        super::origin::started(self.tx, &self.run.workspace_id, &self.run.id)?;
         self.run.started_at = Some(self.tx.now);
         if let Some(m) = self.plan.def.settings.timeout_minutes.filter(|m| *m > 0) {
             self.tx.enqueue(

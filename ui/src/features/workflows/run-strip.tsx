@@ -28,7 +28,7 @@ import { handsLine } from "./hands";
 import { useNames } from "./names";
 import { over } from "./overlay";
 import { RunOrigin } from "./run-origin";
-import { causeWords, needsYou, runState, runWords } from "./words";
+import { needsYou, runState, runWords } from "./words";
 
 type Query = ComponentProps<typeof Load<WorkflowRunView>>["query"];
 
@@ -58,12 +58,8 @@ export function RunStrip({
     <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5">
       <StateLabel state={runState(r)} words={runWords} />
       <span className="nums min-w-0 flex-1 truncate text-sm text-mute narrow:sr-only">
-        {r.mode === "dry"
-          ? t("Trial. Nothing is sent.")
-          : r.hands?.length === 0
-            ? causeWords(r.cause)
-            : handsLine(r.hands, names)}{" "}
-        · <Time at={r.created_at} />
+        {r.mode === "live" && r.hands?.length !== 0 && <>{handsLine(r.hands, names)} · </>}
+        <Time at={r.created_at} />
         {r.started_at && (
           <>
             {" · "}

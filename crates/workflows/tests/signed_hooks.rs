@@ -327,6 +327,7 @@ async fn github_runs_for_one_item_keep_their_order_through_approval_and_restart(
     assert_eq!(hook.github(&comment, "again", false).await.1["duplicate"], true);
     assert_eq!((state(&b.k, &second).await, state(&b.k, &third).await), ("queued".into(), "queued".into()));
 
+    assert!(b.view(&second).await["started_on"].is_null());
     let k = crash(&b.k, &b.w).await;
     until(&k, &first, &["waiting"]).await;
     assert_eq!(state(&k, &second).await, "queued", "an open question keeps its turn after a restart");
@@ -334,7 +335,7 @@ async fn github_runs_for_one_item_keep_their_order_through_approval_and_restart(
         answer(&k, run, true).await;
         until(&k, run, &["done"]).await;
         if let Some(next) = next {
-            until(&k, next, &["waiting"]).await;
+            assert_eq!(until(&k, next, &["waiting"]).await["started_on"], "this_server");
         }
     }
     let sent = b.w.done.lock().unwrap().clone();
@@ -369,4 +370,54 @@ async fn a_github_run_that_failed_gives_up_its_turn_and_continues_only_when_the_
     answer(&b.k, &first, true).await;
     until(&b.k, &first, &["done"]).await;
     assert_eq!(b.w.done(), ["send team opened"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_keeps_its_origin_after_republication_without_exposing_the_delivery_key() {
+    let b = Bench::new().await;
+    let hook = Hook::live(&b, json!({"on":"webhook","check":"signature"})).await;
+    let payload = json!({"source":"manual","via":"script_request","started_on":"another_server",
+        "by":"owner","provenance":{"script":"check"}});
+    let body = payload.to_string();
+    let delivery = "agent-call:invented:private-reference";
+    let headers = hook.standard(delivery, b.k.now() / 1000, body.as_bytes(), false);
+    let (status, accepted) = hook.post(&headers, body.as_bytes()).await;
+    assert_eq!(status, 202);
+    let run = accepted["run_id"].as_str().unwrap();
+    let original = b.until(run, &["done"]).await;
+    let wf = &original["workflow_id"];
+    let forged = json!({"id":wf,"via":"webhook","started_on":"another_server"});
+    let rejected = b.owner().call("workflows.run", forged).await.unwrap_err();
+    assert_eq!(rejected.code, Code::InvalidInput);
+    let manual = b
+        .op(
+            "workflows.run",
+            json!({
+                "id":wf,"trigger_node":"in","input":payload,"key":"call:fake"
+            }),
+        )
+        .await;
+    let direct = b.view(manual["id"].as_str().unwrap()).await;
+    assert_eq!(direct["cause"]["source"], "manual");
+    assert!(direct["via"].is_null());
+    assert_eq!(direct["started_on"], "this_server");
+    b.op(
+        "workflows.save",
+        json!({"id":wf,"title":"Changed","definition":{
+        "nodes":[common::start(), node("done","end",json!({}))],"edges":lines("start>done")}}),
+    )
+    .await;
+    b.op("workflows.publish", json!({"id":wf})).await;
+    let b = Bench { k: crash(&b.k, &b.w).await, w: b.w };
+    let view = b.view(run).await;
+    let page = b.op("workflows.runs", json!({"workflow_id":wf})).await;
+    let row = page["runs"].as_array().unwrap().iter().find(|r| r["id"] == run).unwrap();
+    for entry in [&original, &view, row] {
+        assert_eq!(entry["via"], "webhook");
+        assert_eq!(entry["started_on"], "this_server");
+        assert_eq!(entry["cause"], json!({"source":"webhook","by":"system:workflows"}));
+        assert_eq!(entry["version"], 1);
+        assert!(!entry.to_string().contains(&hook.secret));
+    }
+    assert!(!row.to_string().contains(delivery));
 }

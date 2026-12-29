@@ -81,9 +81,15 @@ export function routineOrigin(log: RoutineLog, names: Names) {
     return t("Deadline reached · {time}", { time: occurrence(log.due_at, p?.schedule?.timezone) });
   if (log.outcome === "completed" && p?.caller_run_id) return t("The agent reported success.");
   if (log.source === "test") return t("Test in a separate conversation");
+  if (log.source === "manual" && p?.script === "request" && p.by === "owner" && !p.trial)
+    return t("Requested by a local script");
   if (log.source !== "schedule") return requestedBy(p?.by, names);
   const missed = p?.missed ?? 0;
   let line = scheduleLine(p?.schedule, log.due_at);
+  if (p?.script === "check" && p.by === "system:routines" && p.schedule && !p.trial) {
+    if (log.run_id) line = t("Started by a scheduled script check") + " · " + line;
+    else if (log.outcome === "quiet") line = t("The script found no work to do") + " · " + line;
+  }
   if (missed > 0) {
     line += " · " + missedTimes(missed);
     if (p?.catch_up === "skip") line += " · " + t("Missed times left out");

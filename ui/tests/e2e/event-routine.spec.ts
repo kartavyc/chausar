@@ -100,7 +100,9 @@ test("an event starts one run only after review, through the right filters and c
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(button("Replace secret")).toBeVisible();
   expect((await page.content()).includes(next)).toBe(false);
-  expect((await post(next)).status).toBe(202);
+  const accepted = await post(next);
+  expect(accepted.status).toBe(202);
+  const { run_id } = (await accepted.json()) as { run_id: string };
   expect(await (await post(next)).json()).toMatchObject({ duplicate: true });
   await button("Edit").click();
   await dialog.getByLabel("Matches text").last().fill("Mysuru");
@@ -118,8 +120,14 @@ test("an event starts one run only after review, through the right filters and c
   await button("Pause").click();
   await expect(button("Switch on")).toBeVisible();
   expect((await post(next, "lead.created", "Mysuru")).status).toBe(404);
+  await page.goto(app.url + "/workflows/runs/" + run_id);
+  const main = page.getByRole("main");
+  await expect(main).toContainText("A verified web request started this run");
+  await expect(main).toContainText("Started on this Chausar server");
+  expect((await page.content()).includes(next)).toBe(false);
   for (const read of [
     await routines(),
+    await app.call("workflows.runs", { workflow_id: first!.id }, ws),
     await app.call("workflows.get", { id: first!.id }, ws),
     await app.call("workflows.hooks", {}, ws),
     await app.call("activity.list", {}, ws),

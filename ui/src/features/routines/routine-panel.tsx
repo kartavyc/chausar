@@ -6,6 +6,7 @@ import { handsLine, notOwners, sentences } from "@/features/workflows/hands";
 import { useNames } from "@/features/workflows/names";
 import { QuestionCard } from "@/features/workflows/question";
 import { ReadFirst, Reads } from "@/features/workflows/read-first";
+import { startPlace } from "@/features/workflows/words";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
@@ -406,6 +407,7 @@ function Detail({
                     <span className="block whitespace-normal wrap-anywhere text-pretty">
                       <span className="block">
                         {owner && fileWatchReason(r, x)} {routineOrigin(x, names)}
+                        {x.run_id && <> · {startPlace(x.started_on)}</>}
                       </span>
                       {x.outcome === "skipped"
                         ? t("An earlier run was still open.")

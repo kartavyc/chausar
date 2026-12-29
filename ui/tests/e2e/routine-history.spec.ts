@@ -223,6 +223,14 @@ for (const language of ["en", "hi"] as const) {
       );
     }
     await app.open(page, reply.routine, reply.ws);
+    // The fixture asked through the authenticated local script endpoint before the edit.
+    const history = page.getByRole("list", { name: language === "hi" ? "इतिहास" : "History", exact: true });
+    await expect(history).toContainText(
+      language === "hi" ? "स्थानीय स्क्रिप्ट ने अनुरोध किया" : "Requested by a local script",
+    );
+    await expect(history).toContainText(
+      language === "hi" ? "इसी Chausar सर्वर पर शुरू हुआ" : "Started on this Chausar server",
+    );
     const open = page.getByRole("button", {
       name: language === "hi" ? "जवाब खोलें" : "Open reply",
       exact: true,

@@ -2,6 +2,7 @@
 //! The caller cannot supply an identity, a schedule snapshot or a parent run.
 use super::Routine;
 use crate::def::CatchUp;
+use crate::engine::origin::{self, WorkflowStartHost};
 use crate::engine::store::{Run, Source};
 use crate::schedule::Schedule;
 use chausar_kernel::event::NewEvent;
@@ -14,6 +15,9 @@ use serde_json::json;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "RoutineProvenance")]
 pub struct Provenance {
+    /// How a script was involved, independent of the authenticated caller and schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<RoutineScriptStart>,
     /// Authenticated caller, independent of the authors of the routine.
     pub by: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,6 +48,15 @@ pub struct Provenance {
     /// Delay from the latest due time to admission, for materially late timer runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub late_by_minutes: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineScriptStart {
+    /// The owner-authenticated local script transport made the request.
+    Request,
+    /// A scheduled check ran the approved script and followed its decision.
+    Check,
 }
 
 impl Provenance {
@@ -151,6 +164,8 @@ pub struct Log {
     /// `schedule`, `manual`, `test`, `agent` or `workflow`.
     pub source: String,
     pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_on: Option<WorkflowStartHost>,
     /// Dedicated conversation for this occurrence, when available in routine history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
@@ -188,12 +203,14 @@ pub enum LogOutcome {
 
 // Old logs sometimes say "manual" for an agent. Recover only the actor
 // recorded by the engine for that routine and workspace, never today's settings.
-const SELECT: &str = "SELECT l.*, w.cause->>'$.by' AS caller,
-    EXISTS(SELECT 1 FROM workflow_steps s WHERE s.run_id=w.id AND s.workspace_id=w.workspace_id
+fn select() -> String {
+    format!("SELECT l.*, {}, r.cause->>'$.by' AS caller,
+    EXISTS(SELECT 1 FROM workflow_steps s WHERE s.run_id=r.id AND s.workspace_id=r.workspace_id
        AND s.node_id='work' AND s.iter='' AND s.kind IN ('agent','model')
        AND s.state NOT IN ('ready','skipped')) AS agent_step
-    FROM routine_log l JOIN routines r ON r.id=l.routine_id
-    LEFT JOIN workflow_runs w ON w.id=l.run_id AND w.routine_id=r.id AND w.workspace_id=r.workspace_id";
+    FROM routine_log l JOIN routines owner ON owner.id=l.routine_id
+    LEFT JOIN workflow_runs r ON r.id=l.run_id AND r.routine_id=owner.id AND r.workspace_id=owner.workspace_id", origin::COLUMNS)
+}
 
 fn load(r: &Row) -> rusqlite::Result<Log> {
     let mut source: String = r.get("source")?;
@@ -220,6 +237,7 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
         outcome: db::enum_col(r, "outcome")?,
         source,
         run_id: r.get("run_id")?,
+        started_on: origin::read(r)?,
         thread_id: None,
         agent_step: r.get("agent_step")?,
         handoffs: vec![],
@@ -230,8 +248,10 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
 }
 
 pub fn history(c: &Connection, id: &str, from: Ms, limit: u32) -> Result<Vec<Log>> {
-    let mut q =
-        c.prepare_cached(&format!("{SELECT} WHERE l.routine_id=? AND l.at>=? ORDER BY l.id DESC LIMIT ?"))?;
+    let mut q = c.prepare_cached(&format!(
+        "{} WHERE l.routine_id=? AND l.at>=? ORDER BY l.id DESC LIMIT ?",
+        select()
+    ))?;
     let mut logs = q.query_map(params![id, from, limit], load)?.collect::<rusqlite::Result<Vec<_>>>()?;
     for entry in &mut logs {
         super::handoffs::explain(c, entry)?;
@@ -240,7 +260,7 @@ pub fn history(c: &Connection, id: &str, from: Ms, limit: u32) -> Result<Vec<Log
 }
 
 pub(crate) fn for_run(c: &Connection, run: &Run) -> Result<Option<Log>> {
-    let mut q = c.prepare_cached(&format!("{SELECT} WHERE l.run_id=? AND w.workspace_id=? LIMIT 1"))?;
+    let mut q = c.prepare_cached(&format!("{} WHERE l.run_id=? AND r.workspace_id=? LIMIT 1", select()))?;
     let mut log = q.query_row([&run.root_run_id, &run.workspace_id], load).optional()?;
     if let Some(entry) = &mut log {
         super::handoffs::explain(c, entry)?;

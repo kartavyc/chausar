@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { useCan, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
 import type { Names } from "./names";
+import { causeWords, startPlace } from "./words";
 
 const link = "underline underline-offset-2";
 
@@ -33,11 +34,13 @@ function AgentRequest({ caller, by, workspace }: { caller: string; by: string; w
 export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }) {
   const can = useCan();
   const owner = useOwner();
+  const place = run.started_at != null && <span>{startPlace(run.started_on)}</span>;
   const retryOf = run.options?.retry_of;
   if (retryOf) {
     return (
       <div className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 pb-1 text-sm text-fg2">
         <span>{t("New attempt with published settings")}</span>
+        {place}
         <Link className={link} to={`/workflows/runs/${encodeURIComponent(retryOf)}`}>
           {t("Open the original run")}
         </Link>
@@ -47,10 +50,11 @@ export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }
   const log = run.routine_log;
   const p = log?.provenance;
   let text: string | undefined;
-  if (log) text = routineOrigin(log, names);
-  else if (run.mode === "live" && ["manual", "workflow", "agent"].includes(run.cause.source))
+  if (run.mode === "dry") text = t("Trial. Nothing is sent.");
+  else if (log) text = routineOrigin(log, names);
+  else if (["manual", "workflow", "agent"].includes(run.cause.source))
     text = requestedBy(run.cause.by, names);
-  else if (run.cause.source === "schedule" && run.mode === "live") {
+  else if (run.cause.source === "schedule") {
     // A trial or a manual start can contain arbitrary example timestamps.
     const input = run.input as { scheduled_for_utc?: string; timezone?: string; missed?: number } | null;
     const node = run.definition.nodes?.find((n) => n.id === run.trigger_node);
@@ -62,15 +66,14 @@ export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }
     }
   }
   const child = run.parent_step_id && run.root_run_id !== run.id;
-  if (!text && !child) return null;
+  text ??= causeWords(run.cause, run.via);
   return (
     <div className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 pb-1 text-sm text-fg2">
-      {text && (
-        <span className="min-w-0 wrap-anywhere">
-          {owner && fileWatchRunReason(run)} {text} ·{" "}
-          {t("Recorded {time}", { time: occurrence(log?.at ?? run.created_at) })}
-        </span>
-      )}
+      <span className="min-w-0 wrap-anywhere">
+        {owner && fileWatchRunReason(run)} {text} ·{" "}
+        {t("Recorded {time}", { time: occurrence(log?.at ?? run.created_at) })}
+      </span>
+      {place}
       {log && can("routines.get") && can("routines.history") && (
         <Link className={link} to={`/routines?open=${encodeURIComponent(log.routine_id)}`}>
           {t("Routine history")}

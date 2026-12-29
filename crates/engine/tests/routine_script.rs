@@ -127,8 +127,13 @@ async fn catch_up_uses_the_approved_check_once_and_remembers_the_reported_batch_
     let log = settled(&c, &id, "schedule", c.k.now()).await;
     assert_eq!(log["outcome"], "done", "{log}");
     assert_eq!(log["provenance"]["missed"], 2);
+    assert_eq!(log["provenance"]["script"], "check");
+    assert_eq!(log["started_on"], "this_server");
+    assert!(!log.to_string().contains(SCRIPT));
     assert_eq!(log["note"], REPORT);
     let run = call(&c, "workflows.run_get", json!({"id":log["run_id"]})).await;
+    assert_eq!(run["via"], "scheduled_script");
+    assert_eq!(run["started_on"], "this_server");
     assert_eq!(run["input"]["check"], "orchid-17");
     assert_eq!(run["input"]["missed"], 2);
     assert_eq!(run["routine_log"]["id"], log["id"]);
@@ -143,6 +148,8 @@ async fn catch_up_uses_the_approved_check_once_and_remembers_the_reported_batch_
     let c = restart(c, &model, 1).await;
     let quiet = settled(&c, &id, "schedule", c.k.now()).await;
     assert_eq!(quiet["outcome"], "quiet", "{quiet}");
+    assert_eq!(quiet["provenance"]["script"], "check");
+    assert!(quiet["started_on"].is_null());
     assert!(quiet["run_id"].is_null() && quiet["thread_id"].is_null());
     let after = review(&c, &id).await;
     assert_eq!(after["state"], "approved");
@@ -151,6 +158,10 @@ async fn catch_up_uses_the_approved_check_once_and_remembers_the_reported_batch_
     let history = call(&c, "routines.history", json!({"id":id})).await;
     assert_eq!(history.as_array().unwrap().len(), 2);
     assert_eq!(history[1]["run_id"], log["run_id"]);
+    assert_eq!(history[1]["provenance"], log["provenance"]);
+    let rows = call(&c, "workflows.runs", json!({"routine_id":id})).await;
+    assert_eq!(rows["runs"][0]["via"], "scheduled_script");
+    assert_eq!(rows["runs"][0]["started_on"], "this_server");
     assert_work(&c, 1);
     assert_eq!(model.seen().len(), 1);
     c.k.shutdown().await;
@@ -184,6 +195,7 @@ async fn restart_rechecks_edited_bytes_and_withdrawal_blocks_new_work_but_preser
     let run = call(&c, "routines.run_now", request.clone()).await;
     let done = settled(&c, &id, "manual", c.k.now()).await;
     assert_eq!(done["run_id"], run["id"]);
+    assert!(done["provenance"]["script"].is_null());
     assert_eq!(done["outcome"], "done", "{done}");
     assert!(model.last().unwrap().text().contains("recount-41"));
     let live = call(&c, "routines.get", json!({"id":id})).await;

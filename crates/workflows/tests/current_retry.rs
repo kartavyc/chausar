@@ -67,6 +67,9 @@ async fn a_reviewed_attempt_reuses_the_send_and_requests_its_own_approval() {
     assert_eq!(next["input"], previous["input"]);
     assert_eq!(next["options"]["retry_of"], original);
     let new_wait = b.until(attempt, &["waiting"]).await;
+    assert_eq!(new_wait["via"], "retry");
+    assert_eq!(new_wait["started_on"], "this_server");
+    assert_eq!(b.op("workflows.runs", json!({"workflow_id":id})).await["runs"][0]["via"], "retry");
     assert_ne!(new_wait["waits"][0]["key"], first["waits"][0]["key"]);
     assert_eq!(step(&new_wait, "first")["pinned"], true);
     assert_eq!(step(&new_wait, "first")["output"], step(&previous, "first")["output"]);

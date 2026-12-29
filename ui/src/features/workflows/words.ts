@@ -24,7 +24,14 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
-import type { CompareOp, NodeKind, WorkflowSchedule, WorkflowRunCause, WorkflowRunWait } from "@/contracts";
+import type {
+  CompareOp,
+  NodeKind,
+  WorkflowSchedule,
+  WorkflowRunCause,
+  WorkflowRunRow,
+  WorkflowRunWait,
+} from "@/contracts";
 import { t, tn } from "@/i18n";
 import type { StateWords, Tone } from "@/kit";
 import { type Config, type Step, find } from "./model";
@@ -157,18 +164,33 @@ export function stepState(s: { state: string; wait?: Held | null }): {
   }
 }
 
-export function causeWords(c: WorkflowRunCause): string {
+export function startPlace(host: WorkflowRunRow["started_on"]) {
+  if (host === "this_server") return t("Started on this Chausar server");
+  if (host === "another_server") return t("Started on another Chausar server");
+  return t("Start location unknown");
+}
+
+export function causeWords(c: WorkflowRunCause, via?: WorkflowRunRow["via"]): string {
+  if (via === "retry") return t("New attempt with published settings");
+  if (via === "script_request" && c.source === "manual" && c.by === "owner")
+    return t("Requested by a local script");
+  if (via === "scheduled_script" && c.source === "schedule" && c.by === "system:routines")
+    return t("Started by a scheduled script check");
   const by = c.by.split(":")[0];
   switch (c.source) {
     case "manual":
       if (by === "agent") return t("Started by an agent");
       if (by === "workflow") return t("From another workflow");
-      return by === "owner" || by === "person" ? t("Started by hand") : t("Started by Chausar");
+      if (c.by === "owner") return t("Requested by the owner");
+      if (by === "person") return t("Requested by {who}", { who: t("another person") });
+      return by === "system" ? t("Started by Chausar") : t("Requester not recorded");
     case "agent":
       return t("Started by an agent");
     case "schedule":
       return t("Scheduled");
     case "webhook":
+      if (via === "agent_webhook") return t("An agent sent an event through the webhook");
+      if (via === "webhook") return t("A verified web request started this run");
       return t("From a web call");
     case "object":
       return t("A record changed");
@@ -180,8 +202,10 @@ export function causeWords(c: WorkflowRunCause): string {
       return t("From another workflow");
     case "routine":
       return t("Routine");
-    default:
+    case "test":
       return t("Test");
+    default:
+      return t("Start source unknown");
   }
 }
 

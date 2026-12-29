@@ -22,7 +22,7 @@ mod tracked;
 mod watch;
 pub mod week;
 
-pub use history::{Log, LogOutcome, history};
+pub use history::{Log, LogOutcome, RoutineScriptStart, history};
 pub(crate) use history::{Provenance, active, continuing, for_run};
 pub use tick::{definition, ended, run_now};
 pub(crate) use tick::{for_source, request_run};

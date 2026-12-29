@@ -1,5 +1,6 @@
 //! A routine's time has come: look, then do it or let it be.
 
+use super::history::RoutineScriptStart;
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
@@ -367,6 +368,9 @@ impl JobHandler for TickJob {
                         tx.execute("UPDATE routines SET seen=? WHERE id=?", params![mark, r.id])?;
                     }
                 }
+                if matches!(&seen, Some(Ok(look)) if look.approval.is_some()) {
+                    start.script = Some(RoutineScriptStart::Check);
+                }
                 match seen {
                     // The earlier run ended between the two checks.
                     None if r.body.check.is_some() => return Ok(Outcome::Again { at: p.at }),
@@ -492,6 +496,9 @@ pub(crate) async fn request_run(
     trial: bool,
 ) -> Result<Run> {
     let mut start = Provenance { trial, ends_at: r.body.ends_at, ..Provenance::requested(&ctx.actor) };
+    if !trial && ctx.is_local_script() {
+        start.script = Some(RoutineScriptStart::Request);
+    }
     // A retry can arrive after the first run finished, or while its check is
     // in flight. Check again under the writer lock before starting anything.
     let key = request_key(request, trial);

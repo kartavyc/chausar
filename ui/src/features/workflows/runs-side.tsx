@@ -6,7 +6,7 @@ import { History } from "lucide-react";
 import { useState } from "react";
 import { go } from "@/shell/router";
 import { Side } from "./side";
-import { causeWords, inTheWay, runState, runWords } from "./words";
+import { causeWords, inTheWay, runState, runWords, startPlace } from "./words";
 
 /** What it did before. Choosing one shows it on the canvas. */
 export function RunsSide({
@@ -110,7 +110,7 @@ export function RunRow({
   to?: string;
 }) {
   const wait = r.waits[0];
-  const cause = r.mode === "dry" ? t("Trial, nothing was sent") : causeWords(r.cause);
+  const cause = r.mode === "dry" ? t("Trial, nothing was sent") : causeWords(r.cause, r.via);
   const reason =
     r.state === "failed" && wait?.kind === "receipt"
       ? t("Check this action before continuing the run.")
@@ -118,7 +118,15 @@ export function RunRow({
   return (
     <Row
       title={named ? r.title : <Time at={r.created_at} />}
-      sub={reason ? `${cause} · ${reason}` : cause}
+      sub={
+        <>
+          <span className="block whitespace-normal wrap-anywhere">
+            {cause}
+            {r.started_at != null && <> · {startPlace(r.started_on)}</>}
+          </span>
+          {reason}
+        </>
+      }
       meta={
         <>
           {r.finished_at && r.started_at && (!named || details) ? (
