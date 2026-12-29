@@ -273,6 +273,7 @@ test("a failed run still leads to the lost order receipt before any retry", asyn
     await app.restart();
     await app.open(page, "/workflows", ws);
     await page.getByRole("button", { name: "Look around first", exact: true }).click();
+    await expect(page).toHaveURL(app.url + "/workflows");
     const list = page.getByRole("list", { name: "Waiting for you" });
     await list.getByRole("link", { name: title }).click();
     const button = (name: string) => page.getByRole("button", { name, exact: true });

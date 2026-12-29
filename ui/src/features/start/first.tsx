@@ -97,9 +97,10 @@ export function First() {
   const { url } = useCurrentServer();
   const choices = useRef<HTMLHeadingElement>(null);
   const language = useStore(prefs, (p) => p.language);
-  const start = (to = "/") => {
+  const start = (to?: string) => {
     prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, url])] }));
-    go(to);
+    // Exploring dismisses setup where the owner arrived, including a link to a pending decision.
+    if (to) go(to);
   };
   const header = (
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3 px-1">
