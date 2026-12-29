@@ -27,7 +27,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { type Conversation, useAction, useHas, useWorkspace } from "@/engine";
+import { type Conversation, useAction, useHas, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, IconButton, Input, Menu, type MenuItem, confirm, toast } from "@/kit";
 import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
@@ -53,7 +53,8 @@ import { MemoryService } from "./memory-service";
 import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
 import { DeleteChat } from "./delete-chat";
 import { ClearConversation } from "./clear-conversation";
-import { isMemberChat } from "./member-memory";
+import { isMemberChat, memberThreadOps } from "./member-memory";
+import { MemberThreads } from "./member-threads";
 import { useConversationLink } from "./copy-chat-link";
 
 /** Everything that can be done to a conversation. */
@@ -131,10 +132,21 @@ export function ConversationMenu({
   const chats = access("chat");
   const manages = access("manage");
   const edits = chats && can("conversations.update");
-  const mayDownload = edits && can("messages.list") && can("conversations.get");
+  const mayDownload = !isMemberChat(c) && edits && can("messages.list") && can("conversations.get");
   const download = useChatDownload(c, mayDownload);
   const copyLink = useConversationLink(c);
   const mayOpenPrivate = useMayOpenPrivate(c);
+  const [threadsFor, showThreads] = useState<string>();
+  const threadSupport = useHasAll(memberThreadOps);
+  const threadScope =
+    mayOpenPrivate &&
+    threadSupport &&
+    memberThreadOps.every(can) &&
+    available.length > 0 &&
+    ((c.kind === "direct" && !c.channel_id) || (current === id && canOpenPrivateFromRoom(c)))
+      ? JSON.stringify([ws, self, id, available.map((a) => a.id)])
+      : undefined;
+  if (threadsFor && threadsFor !== threadScope) showThreads(undefined);
   const roomScope =
     mayOpenPrivate && current === id && canOpenPrivateFromRoom(c) && available.length > 0
       ? JSON.stringify([ws, self, id, available.map((a) => a.id)])
@@ -221,6 +233,7 @@ export function ConversationMenu({
     },
     "separator",
     mayOpenPrivate &&
+      !isMemberChat(c) &&
       c.kind === "direct" &&
       !c.channel_id &&
       !!agent &&
@@ -236,6 +249,11 @@ export function ConversationMenu({
       hint: t("Choose an agent"),
       icon: LockKeyhole,
       onSelect: () => choosePrivate(roomScope),
+    },
+    threadScope !== undefined && {
+      label: t("My private chats"),
+      icon: LockKeyhole,
+      onSelect: () => showThreads(threadScope),
     },
     mayStart &&
       !isMemberChat(c) && {
@@ -447,6 +465,15 @@ export function ConversationMenu({
           items={items}
         />
       )}
+      {threadScope && threadsFor === threadScope && (
+        <MemberThreads
+          key={threadScope}
+          chat={c}
+          agents={available}
+          beside={current !== id || c.kind === "group"}
+          close={() => showThreads(undefined)}
+        />
+      )}
       {roomScope && privateFor === roomScope && (
         <PrivateRoomChat chat={c} agents={available} close={() => choosePrivate(undefined)} />
       )}
@@ -458,7 +485,7 @@ export function ConversationMenu({
           close={() => startSide(undefined)}
         />
       )}
-      {renaming && <Rename c={c} onClose={() => setRenaming(false)} />}
+      {renaming && <Rename key={id} c={c} onClose={() => setRenaming(false)} />}
     </>
   );
 }

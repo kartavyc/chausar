@@ -40,6 +40,17 @@ import { teammateHi } from "./teammate-hi";
 
 export const hi = {
   ...composerHi,
+  "Start a private chat": "निजी चैट शुरू करें",
+  "List my private chats with an agent": "एजेंट के साथ मेरी निजी चैट दिखाएँ",
+  "Find the original team message": "टीम का मूल संदेश खोजें",
+  "My private chats": "मेरी निजी चैट",
+  "My private chats with {name}": "{name} के साथ मेरी निजी चैट",
+  "Each chat has its own messages and memories.": "हर चैट के संदेश और यादें अलग रहते हैं।",
+  "New private chat name": "नई निजी चैट का नाम",
+  "Start private chat": "निजी चैट शुरू करें",
+  "Private follow-up": "निजी बातचीत",
+  "Private follow-up {n}": "निजी बातचीत {n}",
+  "The original message changed or is no longer available.": "मूल संदेश बदल गया है या अब उपलब्ध नहीं है।",
   "Private chat": "निजी चैट",
   "Open private chat": "निजी चैट खोलें",
   "Private chat with {name}": "{name} के साथ निजी चैट",

@@ -105,7 +105,7 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
                THEN pause.paused_until END AS alerts_paused_until
              {FROM} LEFT JOIN channel_alert_preferences pause ON ?7 AND pause.conversation_id=c.id
                AND pause.reader=coalesce(?1,'owner')
-             WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
+             WHERE c.workspace_id=?3 AND c.member_thread IS NULL AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
              OR (?7 AND c.routine_run_id IS NOT NULL AND
                  CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))
              AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=coalesce(c.channel_id,c.id) AND x.agent_id=?6))
@@ -126,7 +126,8 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
         ])?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
-            if !title.is_empty() && !row.get::<_, String>("title")?.to_lowercase().contains(&title) {
+            if !title.is_empty() && (row.get::<_, String>("origin")?.starts_with(crate::queue::openai::member::PREFIX)
+                || !row.get::<_, String>("title")?.to_lowercase().contains(&title)) {
                 continue;
             }
             let id: String = row.get("id")?;

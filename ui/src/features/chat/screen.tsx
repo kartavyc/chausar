@@ -24,7 +24,8 @@ import { ChatUsage, nearSummary } from "./usage";
 import { ConversationMenu } from "./menu";
 import { NewChat } from "./new-chat";
 import { TeamButton } from "./team";
-import { useMay, useRole } from "@/shell/role";
+import { useConversationAccess, useMay, useRole } from "@/shell/role";
+import { isMemberChat, useCheckingPrivateAccess } from "./member-memory";
 import { openPanel } from "@/shell/panel";
 import { Beside } from "@/features/plans/beside";
 import { DesktopHeader } from "./desktop-header";
@@ -87,11 +88,18 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
   const q = useOp(
     "conversations.get",
     { id },
-    { topics: ["messages", "runs", "agents", "devices", "workspaces"] },
+    { topics: ["messages", "runs", "agents", "devices", "workspaces", "providers"] },
   );
   const up = !desktopChat() && narrow ? { to: "/chat", label: t("Chat") } : undefined;
   const workspace = useWorkspace();
-  const c = !q.error && q.data?.id === id && q.data.workspace_id === workspace.id ? q.data : undefined;
+  const role = useRole();
+  const access = useConversationAccess(q.data);
+  const checking = useCheckingPrivateAccess(isMemberChat(q.data), q);
+  const hidden = isMemberChat(q.data) && (role !== "member" || !access("chat"));
+  const c =
+    !checking && !hidden && !q.error && q.data?.id === id && q.data.workspace_id === workspace.id
+      ? q.data
+      : undefined;
   const find = useFindHere(c);
   useRoutineVisit(!q.error && c?.routine_run_id && c.id === id ? id : undefined);
   // Keep the same Page and list throughout loading. Remounting the
@@ -115,6 +123,8 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
           pinVisit={pinVisit}
           find={find}
         />
+      ) : checking ? (
+        <Waiting className="px-5" />
       ) : q.error ? (
         <ErrorNote
           className="m-6"

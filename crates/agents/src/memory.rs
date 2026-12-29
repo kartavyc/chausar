@@ -440,7 +440,7 @@ pub fn erase(tx: &Tx, id: &str) -> Result<Forgotten> {
     }
     let still_in = match fts_query(&m.text, true) {
         Some(q) => {
-            let mut s = tx.prepare_cached("SELECT m.id FROM messages_fts f JOIN messages m ON m.seq=f.rowid WHERE messages_fts MATCH ? AND m.workspace_id=? LIMIT 20")?;
+            let mut s = tx.prepare_cached("SELECT m.id FROM messages_fts f JOIN messages m ON m.seq=f.rowid JOIN conversations c ON c.id=m.conversation_id WHERE messages_fts MATCH ? AND m.workspace_id=? AND c.origin NOT GLOB 'model-client:*' LIMIT 20")?;
             s.query_map([&q, &m.workspace_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         }
         None => vec![],

@@ -48,13 +48,14 @@ pub(super) fn chat_visible(k: &Kernel, db: &Connection, actor: &Actor, chat: &st
     if matches!(actor, Actor::System { .. }) {
         return Ok(true);
     }
-    visible_for(db, chat, |ws| reader_key(k, db, actor, ws))
+    visible_for(db, chat, |ws| reader_key(k, db, actor, ws), Some((k, actor)))
 }
 
 pub(super) fn visible_for(
     db: &Connection,
     chat: &str,
     resolve: impl Fn(&str) -> Result<Option<String>>,
+    requester: Option<(&Kernel, &Actor)>,
 ) -> Result<bool> {
     for (id, ws, binding, deleted) in roots(db, chat)? {
         let Some(binding) = binding else { return Ok(false) };
@@ -73,9 +74,16 @@ pub(super) fn visible_for(
             "SELECT agent_id FROM conversation_agents WHERE conversation_id=? GROUP BY conversation_id HAVING count(*)=1",
         )?.query_row([id], |r| r.get(0)).optional()?;
         if !agent.is_some_and(|agent| {
-            super::member::matches(&binding, &ws, &reader, &agent)
-                || binding.strip_suffix(super::mcp::ORIGIN_SUFFIX).unwrap_or(&binding)
-                    == origin(&ws, &reader, &agent)
+            if super::member::matches(&binding, &ws, &reader, &agent) {
+                // Recheck the live grant and provider even on direct message reads,
+                // cached deep links and event replay. Worker checks have only a Tx.
+                return requester.is_none_or(|(k, actor)| {
+                    super::member::binding(&k.ctx(actor.clone(), Some(&ws)), db, &agent)
+                        .is_ok_and(|current| current == binding)
+                });
+            }
+            binding.strip_suffix(super::mcp::ORIGIN_SUFFIX).unwrap_or(&binding)
+                == origin(&ws, &reader, &agent)
         }) {
             return Ok(false);
         }

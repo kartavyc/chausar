@@ -8,7 +8,7 @@ import { Panel } from "@/shell/panel";
 import { useConversationAccess, useMay, useRole } from "@/shell/role";
 import { usePlace } from "@/shell/router";
 import { ConversationView } from "./conversation";
-import { isMemberChat } from "./member-memory";
+import { isMemberChat, useCheckingPrivateAccess } from "./member-memory";
 import { ConversationMenu } from "./menu";
 import { AgentModel } from "./agent-model";
 import { ProviderHelpThread } from "./provider-help";
@@ -21,14 +21,18 @@ export default function ConversationPanel({ id }: PanelProps) {
   const q = useOp(
     "conversations.get",
     { id },
-    { topics: ["messages", "runs", "agents", "devices", "workspaces"] },
+    { topics: ["messages", "runs", "agents", "devices", "workspaces", "providers"] },
   );
   const role = useRole();
   const access = useConversationAccess(q.data);
   const { byId } = useAgents();
+  const checking = useCheckingPrivateAccess(isMemberChat(q.data), q);
   const hidden = isMemberChat(q.data) && (role !== "member" || !access("chat"));
   const ws = useWorkspace();
-  const c = !q.error && !hidden && q.data?.id === id && q.data.workspace_id === ws.id ? q.data : undefined;
+  const c =
+    !checking && !q.error && !hidden && q.data?.id === id && q.data.workspace_id === ws.id
+      ? q.data
+      : undefined;
   const title =
     c && isMemberChat(c)
       ? t("Private chat with {name}", { name: agentName(byId.get(c.agent_ids[0] ?? "")) })
@@ -51,7 +55,11 @@ export default function ConversationPanel({ id }: PanelProps) {
     <Panel
       flush
       tabTitle={c ? title : null}
-      title={title}
+      title={
+        c && isMemberChat(c) && cleanText(c.title) && c.title !== byId.get(c.agent_ids[0] ?? "")?.name
+          ? cleanText(c.title) + " · " + title
+          : title
+      }
       openAs={c ? followUpFull(query, id) : undefined}
       actions={
         c && (
@@ -66,6 +74,8 @@ export default function ConversationPanel({ id }: PanelProps) {
         <ProviderHelpThread value={helperThread}>
           <ConversationView key={id} conversation={c} beside goTo={source === id ? reply : undefined} />
         </ProviderHelpThread>
+      ) : checking ? (
+        <Waiting className="px-5" />
       ) : q.error ? (
         <ErrorNote className="m-5" error={q.error} onRetry={() => void q.refetch()} />
       ) : (hidden && role) || (q.data && !hidden) ? (

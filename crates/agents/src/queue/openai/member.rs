@@ -27,7 +27,7 @@ pub(super) fn matches(binding: &str, ws: &str, reader: &str, agent: &str) -> boo
     reader != "owner" && binding.starts_with(&prefix(ws, reader, agent))
 }
 
-fn binding(c: &Ctx, db: &Connection, agent: &str) -> Result<String> {
+pub(super) fn binding(c: &Ctx, db: &Connection, agent: &str) -> Result<String> {
     let ws = c.workspace()?;
     let Actor::Person { device_id, role: Role::Member } = &c.actor else { return Err(nothing_here()) };
     if c.approval().is_some()
@@ -77,12 +77,15 @@ pub(crate) fn audience(c: &Ctx, db: &Connection, chat: &Conversation) -> Result<
     Ok(chat.origin.clone())
 }
 
+mod threads;
+pub(crate) use threads::check_title;
+
 fn open(c: &Ctx, agent: String) -> Result<ById> {
     let ws = c.workspace()?;
     c.write(|tx| {
         let origin = binding(c, tx, &agent)?;
         let id = tx.prepare_cached(
-            "SELECT id FROM conversations WHERE workspace_id=? AND origin=? AND state='open' ORDER BY created_at,id LIMIT 1",
+            "SELECT id FROM conversations WHERE workspace_id=? AND origin=? AND member_thread IS NULL AND state='open' ORDER BY created_at,id LIMIT 1",
         )?.query_row(params![ws, origin], |row| row.get::<_,String>(0)).optional()?;
         let id = match id {
             Some(id) => id,
@@ -150,6 +153,7 @@ pub(crate) fn for_turn(c: &Ctx, tx: &Tx, run: &Run, route: &str) -> Result<Strin
 }
 
 pub(super) fn register(s: &mut Setup) {
+    threads::register(s);
     s.ops.add(
         Op::write("conversations.open_member_chat", "Open a private chat with an agent").ui_only().for_team(),
         |c: Ctx, agent: ById| async move { open(&c, agent.id) },

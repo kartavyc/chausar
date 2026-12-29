@@ -36,6 +36,9 @@ fn revision(c: &Ctx, db: &Connection, input: &RecordRange) -> Result<RecordRevis
     let snapshot = db.unchecked_transaction()?;
     check_access(c, &snapshot, ws, id)?;
     let chat = conversation::in_workspace(&snapshot, ws, id)?;
+    if chat.origin.starts_with(crate::queue::openai::member::PREFIX) {
+        return Err(nothing_here());
+    }
     let through = input.through.unwrap_or(i64::MAX);
     // Modification times can coincide, and a part can change independently
     // of its message. Include the actual stored parts and length-prefix fields.

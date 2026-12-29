@@ -1,4 +1,5 @@
 import { MessageSquare, SquarePen, Users } from "lucide-react";
+import { isMemberChat } from "./member-memory";
 import { RecentSwitcher } from "./recent-switcher";
 import { chatActions, newKey } from "./shortcuts";
 import { t } from "@/i18n";
@@ -61,7 +62,10 @@ export default defineFeature({
       hits: (out, text) =>
         out
           .filter(
-            (c) => (c.kind !== "group" || c.channel_id) && c.title.toLowerCase().includes(text.toLowerCase()),
+            (c) =>
+              !isMemberChat(c) &&
+              (c.kind !== "group" || c.channel_id) &&
+              c.title.toLowerCase().includes(text.toLowerCase()),
           )
           .map((c) => ({ id: c.id, title: c.title || t("Conversation"), to: `/chat/${c.id}` })),
     }),

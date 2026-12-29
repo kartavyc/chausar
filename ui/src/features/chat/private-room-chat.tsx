@@ -19,7 +19,7 @@ import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
 import { useCan, useConversationAccess, useMay, useRole } from "@/shell/role";
 import { Link, go, usePlace } from "@/shell/router";
-import { isMemberChat, memberMemoryOps } from "./member-memory";
+import { isMemberChat, memberMemoryOps, memberThreadOps, useCheckingPrivateAccess } from "./member-memory";
 import { usePanelChat } from "./side-panel-chat";
 import { threadChannel } from "./thread-list";
 
@@ -50,7 +50,7 @@ export function useMayOpenPrivate(chat: Conversation) {
     ws.state === "active" &&
     chat.state === "open" &&
     !chat.parent_id &&
-    !chat.origin?.startsWith("model-client:") &&
+    (!chat.origin?.startsWith("model-client:") || isMemberChat(chat)) &&
     can("conversations.open_member_chat") &&
     can("conversations.get") &&
     can("messages.list") &&
@@ -78,7 +78,7 @@ export async function openRoomPrivateChat(
   chat: Conversation,
   agent: string,
   signal: AbortSignal,
-  message?: string,
+  message?: Message,
 ) {
   const fresh = await call("conversations.get", { id: chat.id }, signal);
   signal.throwIfAborted();
@@ -95,23 +95,32 @@ export async function openRoomPrivateChat(
       message: t("The team changed elsewhere. Reopen to see the latest team."),
     });
   if (message) {
-    const source = await call("messages.get", { id: message }, signal);
+    const source = await call("messages.get", { id: message.id }, signal);
     signal.throwIfAborted();
     if (
-      source.id !== message ||
+      source.id !== message.id ||
+      source.updated_at !== message.updated_at ||
+      source.workspace_id !== chat.workspace_id ||
       source.conversation_id !== chat.id ||
       !followUpAgents(source, [{ id: agent } as Agent]).length
     )
       throw new EngineError({ code: "conflict", message: t("Could not reach that message.") });
+    return call(
+      "conversations.start_member_thread",
+      {
+        agent_id: agent,
+        title: t("Private follow-up {n}", { n: message.seq }),
+        source: { room_id: chat.id, message_id: message.id, expected_updated_at: message.updated_at },
+      },
+      signal,
+    );
   }
-  // Only the agent crosses over. The engine resolves the current reader and
-  // checks their grant again, even when they already have a private chat.
   return call("conversations.open_member_chat", { id: agent }, signal);
 }
 
 const followUpKey = "follow-up";
 
-/** The way back is only two ids in this window's address. Nothing about the source is saved. */
+/** Keep old panel and full-screen links working. The saved anchor takes priority. */
 export function followUpPlace(search: string, room: string, chat: string, message: string) {
   const query = new URLSearchParams(search);
   // A second return to the same message must scroll to it again.
@@ -142,7 +151,7 @@ export function PrivateRoomChat({
   chat: Conversation;
   agents: Agent[];
   /** The message being followed up, when it was started from one. */
-  source?: string;
+  source?: Message;
   opener?: HTMLElement | null;
   close: () => void;
 }) {
@@ -164,7 +173,7 @@ export function PrivateRoomChat({
       if (abort.signal.aborted) return;
       opened.current = true;
       close();
-      if (source) go(followUpPlace(window.location.search, chat.id, target.id, source));
+      if (source) go(followUpPlace(window.location.search, chat.id, target.id, source.id));
       else openPanel("conversation", target.id);
     } catch (e) {
       if (!abort.signal.aborted) setError(asError(e));
@@ -217,13 +226,21 @@ export function PrivateRoomChat({
 export function usePrivateFollowUp(chat: Conversation) {
   const may = useMayOpenPrivate(chat);
   const reads = useMay("messages.get");
+  const supported = useHasAll(memberThreadOps);
+  const can = useCan();
   const { byId, self } = useWho();
   const ws = useWorkspace();
   const main = usePanelChat();
   const available = chat.agent_ids
     .flatMap((id) => byId.get(id) ?? [])
     .filter((a) => a.workspace_id === chat.workspace_id && !a.hidden && a.state === "active");
-  const enabled = may && reads && main === chat.id && canOpenPrivateFromRoom(chat);
+  const enabled =
+    may &&
+    reads &&
+    supported &&
+    memberThreadOps.every(can) &&
+    main === chat.id &&
+    canOpenPrivateFromRoom(chat);
   const [source, choose] = useState<{ message: Message; opener: HTMLElement | null; scope: string }>();
   const scope = JSON.stringify([ws.id, self, chat.id, available.map((a) => a.id)]);
   const agents = source ? followUpAgents(source.message, available) : [];
@@ -239,7 +256,7 @@ export function usePrivateFollowUp(chat: Conversation) {
         key={source.message.id}
         chat={chat}
         agents={agents}
-        source={source.message.id}
+        source={source.message}
         opener={source.opener}
         close={() => choose(undefined)}
       />
@@ -249,16 +266,60 @@ export function usePrivateFollowUp(chat: Conversation) {
 
 /** The way back to the team message, for as long as this reader can still open that team chat. */
 export function FollowUpSource({ chat }: { chat: Conversation }) {
-  const from = followUpSource(usePlace().query, chat.id);
+  const legacy = followUpSource(usePlace().query, chat.id);
   const may = useMay("conversations.get");
-  const enabled = !!from && may && isMemberChat(chat);
+  const supported = useHasAll(memberThreadOps);
+  const access = useMay("conversations.member_thread_source");
+  const reads = useMay("messages.get");
+  const allowed = may && reads && isMemberChat(chat);
+  const link = useOp(
+    "conversations.member_thread_source",
+    { id: chat.id },
+    {
+      enabled: allowed && supported && access,
+      topics: ["messages", "agents", "providers", "devices", "workspaces", "privacy"],
+    },
+  );
+  const checking = useCheckingPrivateAccess(allowed && supported && access, link);
+  const saved = !checking && supported && access && !link.error ? link.data : undefined;
+  const from =
+    saved?.follow_up && saved.room_id && saved.message_id
+      ? { room: saved.room_id, message: saved.message_id }
+      : !supported || saved?.is_default
+        ? legacy
+        : undefined;
+  const enabled = !!from && allowed;
   const q = useOp(
     "conversations.get",
     { id: from?.room ?? "" },
     { enabled, topics: ["conversations", "agents", "devices", "workspaces"] },
   );
+  const original = useOp(
+    "messages.get",
+    { id: from?.message ?? "" },
+    {
+      enabled: enabled && !saved?.follow_up,
+      topics: ["conversations", "agents", "devices", "workspaces"],
+    },
+  );
   const room = enabled && !q.error ? q.data : undefined;
-  if (!from || room?.id !== from.room || room.workspace_id !== chat.workspace_id || !threadChannel(room))
+  if (allowed && saved?.follow_up && !from)
+    return (
+      <p className="px-4 py-2 text-xs text-fg2">
+        {t("The original message changed or is no longer available.")}
+      </p>
+    );
+  if (
+    !from ||
+    room?.id !== from.room ||
+    room.workspace_id !== chat.workspace_id ||
+    !canOpenPrivateFromRoom(room) ||
+    (!saved?.follow_up &&
+      (original.error ||
+        original.data?.id !== from.message ||
+        original.data.conversation_id !== room.id ||
+        original.data.state !== "complete"))
+  )
     return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-xs text-fg2">

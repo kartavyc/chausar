@@ -1,3 +1,4 @@
+import { isMemberChat } from "./member-memory";
 import { JobLink, useJobActivity, type Activity } from "./job-activity";
 import { desktopChat, historyDestination } from "./history-layout";
 import { useChatMark } from "./mark-chat";
@@ -231,7 +232,7 @@ export function ConversationList({
   const typed = useDeferredValue(text.trim());
   const search = typed.toLowerCase();
   const matches = (c: Conversation) => {
-    if (c.workspace_id !== workspace.id) return false;
+    if (c.workspace_id !== workspace.id || (typed && isMemberChat(c))) return false;
     if (activeAgent && !c.agent_ids.includes(activeAgent.id)) return false;
     if (filter === "archived") return c.state === "archived";
     if (filter === "team") return c.kind === "group";

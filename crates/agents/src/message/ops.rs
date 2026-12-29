@@ -335,6 +335,7 @@ pub(crate) fn register(s: &mut Setup) {
                             snippet(messages_fts,0,'[',']','…',16), messages.created_at, messages.device_id
                      FROM messages_fts f JOIN messages ON messages.seq=f.rowid JOIN conversations c ON c.id=messages.conversation_id
                      WHERE messages_fts MATCH ?1 AND messages.workspace_id=?2
+                       AND (?3 IS NOT NULL OR c.origin NOT GLOB 'model-client:member:*')
                        AND (?3 IS NULL OR messages.conversation_id=?3) AND (?4 IS NULL OR messages.agent_id=?4)
                        AND (?5 OR (NOT {TEAM_POST} AND NOT EXISTS (
                            SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0 AND p.body->>'$.type'='automated_update')))

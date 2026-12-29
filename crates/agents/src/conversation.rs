@@ -860,6 +860,12 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let old = in_workspace(tx, &ws, &i.id)?;
+                if old.origin.starts_with(crate::queue::openai::member::PREFIX) {
+                    crate::queue::openai::member::audience(&c, tx, &old)?;
+                    if let Some(title) = &i.title {
+                        crate::queue::openai::member::check_title(title)?;
+                    }
+                }
                 if (i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids) || i.about.is_some())
                     && (crate::skill::session::tagged(&old.origin)
                         || crate::queue::openai::private_chat(tx, &i.id)?)

@@ -2,6 +2,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Agent, Conversation, Message, Role } from "@/contracts";
+import { MemberThreads } from "@/features/chat/member-threads";
 import { FollowUpSource, usePrivateFollowUp } from "@/features/chat/private-room-chat";
 import type { Dialog } from "@/kit";
 import { prefs } from "@/kit/prefs";
@@ -19,6 +20,13 @@ const { call, go, state } = vi.hoisted(() => ({
     workspace: { id: "workshop", state: "active" },
     main: "team" as string | undefined,
     query: "",
+    link: { is_default: true, follow_up: false } as {
+      is_default: boolean;
+      follow_up: boolean;
+      room_id?: string;
+      message_id?: string;
+    },
+    threads: [] as { id: string; title: string; is_default: boolean; follow_up: boolean }[],
     room: {} as { data?: unknown; error?: unknown },
     agents: [] as Agent[],
   },
@@ -27,7 +35,13 @@ vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
   useCall: () => call,
   useHasAll: () => state.supported,
-  useOp: (_op: string, _input: unknown, options: { enabled: boolean }) => (options.enabled ? state.room : {}),
+  useOp: (op: string, _input: unknown, options: { enabled?: boolean }) => {
+    if (options.enabled === false) return {};
+    if (op === "conversations.member_thread_source") return { data: state.link, isFetchedAfterMount: true };
+    if (op === "conversations.member_threads") return { data: state.threads, isFetchedAfterMount: true };
+    if (op === "messages.get") return { data: reply };
+    return state.room;
+  },
   useWorkspace: () => state.workspace,
 }));
 vi.mock("@/features/agents/use-agents", () => ({
@@ -73,6 +87,8 @@ const room = {
 } as Conversation;
 const reply = {
   id: "reply",
+  seq: 23,
+  updated_at: 710,
   conversation_id: "team",
   workspace_id: "workshop",
   sender: { kind: "agent", agent_id: "Guide" },
@@ -150,7 +166,14 @@ it("opens the reply's own agent once, keeps the way back and never sends or copi
   expect(call.mock.calls.map(([op, input]) => [op, input])).toEqual([
     ["conversations.get", { id: "team" }],
     ["messages.get", { id: "reply" }],
-    ["conversations.open_member_chat", { id: "Guide" }],
+    [
+      "conversations.start_member_thread",
+      {
+        agent_id: "Guide",
+        title: "Private follow-up 23",
+        source: { room_id: "team", message_id: "reply", expected_updated_at: 710 },
+      },
+    ],
   ]);
   expect(go).toHaveBeenCalledTimes(1);
   const to = new URL(go.mock.calls[0]![0], "http://local");
@@ -180,6 +203,7 @@ it.each([
   ["a viewer", () => (state.role = "viewer")],
   ["view-only access", () => (state.level = "view")],
   ["a missing permission", () => (state.may = (op) => op !== "conversations.open_member_chat")],
+  ["no branch support", () => (state.may = (op) => op !== "conversations.start_member_thread")],
   ["an older engine", () => (state.supported = false)],
   ["a sleeping workspace", () => (state.asleep = true)],
   ["another workspace", () => (state.workspace = { id: "other", state: "active" })],
@@ -218,7 +242,7 @@ it("closes an open choice when access ends and does not navigate from a late ans
   const late = new Promise<{ id: string }>((resolve) => (answer = resolve));
   const now = call.getMockImplementation()!;
   call.mockImplementation((op: string, input: { id: string }) =>
-    op === "conversations.open_member_chat" ? late : now(op, input),
+    op === "conversations.start_member_thread" ? late : now(op, input),
   );
   await show();
   await press("Offer");
@@ -238,8 +262,9 @@ it("stays in the team chat when the message moved or the engine refuses", async 
   const now = call.getMockImplementation()!;
   for (const [refused, result] of [
     ["messages.get", () => Promise.resolve({ ...reply, conversation_id: "elsewhere" })],
+    ["messages.get", () => Promise.resolve({ ...reply, updated_at: 711 })],
     ["messages.get", () => Promise.reject({ code: "not_found", message: "Gone" })],
-    ["conversations.open_member_chat", () => Promise.reject({ code: "not_found", message: "Gone" })],
+    ["conversations.start_member_thread", () => Promise.reject({ code: "not_found", message: "Gone" })],
   ] as const) {
     call.mockClear();
     call.mockImplementation((op: string, input: { id: string }) =>
@@ -293,4 +318,87 @@ it.each([
   state.query = "follow-up=private:team:reply";
   await source({ ...member, origin: "person:reader" });
   expect(dom.body.textContent).toBe("");
+});
+
+it("restores the saved source with no URL hint, ignores a forged hint and hides stale links", async () => {
+  state.room = { data: room };
+  state.link = { is_default: false, follow_up: true, room_id: "team", message_id: "original" };
+  const render = () => act(async () => root.render(<FollowUpSource chat={member} />));
+  for (const query of ["", "follow-up=private:team:forged"]) {
+    state.query = query;
+    await render();
+    expect(dom.body.find((el) => el.tagName === "A")[0]?.getAttribute("href")).toBe(
+      "/chat/team?message=original",
+    );
+  }
+  state.link = { is_default: false, follow_up: true };
+  await render();
+  expect(dom.body.find((el) => el.tagName === "A")).toHaveLength(0);
+  expect(dom.body.textContent).toContain("no longer available");
+  state.link = { is_default: false, follow_up: false };
+  await render();
+  expect(dom.body.textContent).toBe("");
+});
+
+it("rechecks the selected private thread before switching and never falls back to the default", async () => {
+  state.threads = [{ id: "named", title: "Blue samples", is_default: false, follow_up: false }];
+  const close = vi.fn();
+  const showPicker = () =>
+    act(async () =>
+      root.render(<MemberThreads chat={member} agents={[agent("Guide")]} beside={false} close={close} />),
+    );
+  await showPicker();
+  expect(dom.body.textContent).toContain("Start private chat");
+  for (const changes of [
+    { origin: "owner" },
+    { agent_ids: ["Lead"] },
+    { state: "paused" },
+    { workspace_id: "another" },
+    { agent_access: "view" },
+  ]) {
+    call.mockResolvedValueOnce({ ...member, id: "named", state: "open", agent_ids: ["Guide"], ...changes });
+    await press("Blue samples");
+    expect(close).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+  }
+  call.mockResolvedValueOnce({ ...member, id: "named", state: "open", agent_ids: ["Guide"] });
+  await press("Blue samples", 3);
+  expect(call).toHaveBeenCalledTimes(6);
+  expect(call.mock.lastCall?.slice(0, 2)).toEqual(["conversations.get", { id: "named" }]);
+  expect(go).toHaveBeenCalledExactlyOnceWith("/chat/named");
+  expect(close).toHaveBeenCalledTimes(1);
+  prefs.set({ ...originalPrefs, language: "hi" });
+  await showPicker();
+  expect(dom.body.textContent).toContain("निजी चैट शुरू करें");
+});
+
+it("starts one named private chat without copying a shared title or sending a message", async () => {
+  const close = vi.fn();
+  await act(async () =>
+    root.render(<MemberThreads chat={room} agents={[agent("Guide")]} beside={false} close={close} />),
+  );
+  const input = dom.body.find((el) => el.tagName === "INPUT")[0]!;
+  const form = dom.body.find((el) => el.tagName === "FORM")[0]!;
+  const props = Object.entries(input).find(([key]) =>
+    key.startsWith("__reactProps"),
+  )?.[1] as ComponentProps<"input">;
+  await act(() => void dispatch(dom.body, form, "submit"));
+  expect(call).not.toHaveBeenCalled();
+  await act(() => props.onChange?.({ target: { value: "  Blue samples  " } } as never));
+  call.mockResolvedValueOnce({ id: "new-thread" }).mockResolvedValueOnce({
+    ...member,
+    id: "new-thread",
+    state: "open",
+    agent_ids: ["Guide"],
+  });
+  await act(async () => {
+    dispatch(dom.body, form, "submit");
+    dispatch(dom.body, form, "submit");
+  });
+  expect(call.mock.calls.map(([op, input]) => [op, input])).toEqual([
+    ["conversations.start_member_thread", { agent_id: "Guide", title: "Blue samples" }],
+    ["conversations.get", { id: "new-thread" }],
+  ]);
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(go).toHaveBeenCalledExactlyOnceWith("/chat/new-thread");
 });

@@ -326,7 +326,16 @@ test("a member follows up a team message privately and returns to it", async ({ 
   };
   fresh.ai.asked = [];
   await follow();
-  const chat = (await first.call("conversations.open_member_chat", { id: agent.id }, ws)) as { id: string };
+  const original = (await first.call("conversations.open_member_chat", { id: agent.id }, ws)) as {
+    id: string;
+  };
+  const threads = (await first.call(
+    "conversations.member_threads",
+    { id: agent.id },
+    ws,
+  )) as Ops["conversations.member_threads"]["output"];
+  const chat = threads.find((thread) => thread.follow_up)!;
+  expect(chat.id).not.toBe(original.id);
   expect(new URL(page.url()).searchParams.get("panel")).toBe("conversation:" + chat.id);
   await expect(panel.locator("textarea[data-message]")).toHaveValue("");
   await expect(panel.getByText(/lavender/i)).toHaveCount(0);
@@ -345,7 +354,16 @@ test("a member follows up a team message privately and returns to it", async ({ 
   const history = JSON.stringify(await fresh.call("messages.list", { conversation_id: room.id }, ws));
   expect(history).not.toMatch(/saffron/i);
 
+  const human = page.locator("[data-chat-main] article").filter({ hasText: question }).first();
+  await human.getByRole("button", { name: "More for this message" }).click();
+  await action.click();
+  await dialog.getByRole("button", { name: agent.name }).click();
+  await expect(panel.getByRole("link", { name: "Go to the original message" })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("panel")).not.toBe("conversation:" + chat.id);
+  await expect(panel.getByText("Saffron confirmed.", { exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close panel" }).click();
   await follow();
+  expect(new URL(page.url()).searchParams.get("panel")).toBe("conversation:" + chat.id);
   await expect(panel.getByText("Saffron confirmed.", { exact: true })).toBeVisible();
   await grant("view");
   await expect(panel.getByText("Saffron confirmed.", { exact: true })).toHaveCount(0);
@@ -353,4 +371,50 @@ test("a member follows up a team message privately and returns to it", async ({ 
   await menu();
   await expect(page.getByRole("menuitem", { name: "Copy message" })).toBeVisible();
   await expect(action).toHaveCount(0);
+});
+
+test("a member can name, rename and reopen separate private chats from one shared bot", async ({
+  fresh,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { ws, agent, shared, first, second } = await setup(fresh);
+  await openDesktop(page, fresh, first.token, ws, shared.id);
+  const menu = () =>
+    page.getByRole("main").getByRole("button", { name: "More for this conversation" }).click();
+  const picker = page.getByRole("dialog", { name: "My private chats with Paper guide" });
+  const show = async () => {
+    await menu();
+    await page.getByRole("menuitem", { name: "My private chats" }).click();
+    await expect(picker).toBeVisible();
+  };
+  const start = async (title: string) => {
+    await show();
+    await picker.getByRole("textbox", { name: "New private chat name" }).fill(title);
+    await picker.getByRole("button", { name: "Start private chat" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator("[data-chat-main] textarea[data-message]")).toHaveValue("");
+    return new URL(page.url()).pathname;
+  };
+  const a = await start("Sample A");
+  await menu();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const rename = page.getByRole("dialog", { name: "Rename conversation" });
+  await rename.getByRole("textbox", { name: "Name" }).fill("Saffron order");
+  await rename.getByRole("button", { name: "Save" }).click();
+  await expect(rename).toHaveCount(0);
+  const question = "Check the saffron stock.";
+  fresh.ai.turns = [{ when: question, steps: [() => ({ text: "Saffron stock checked." })] }];
+  await page.locator("[data-chat-main] textarea[data-message]").fill(question);
+  await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Saffron stock checked.", { exact: true })).toBeVisible();
+  const b = await start("Teal order");
+  expect(b).not.toBe(a);
+  await expect(page.getByText("Saffron stock checked.", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await show();
+  await picker.getByRole("button", { name: "Saffron order" }).click();
+  await expect(page).toHaveURL("http://tauri.localhost" + a);
+  await expect(page.getByText("Saffron stock checked.", { exact: true })).toBeVisible();
+  expect(await second.call("conversations.member_threads", { id: agent.id }, ws)).toEqual([]);
 });

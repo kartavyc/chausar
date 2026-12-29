@@ -26,9 +26,18 @@ pub(crate) fn private_chat(db: &Connection, id: &str) -> Result<bool> {
 }
 
 pub(crate) fn current_reader(tx: &Tx, chat: &str, device: &str) -> Result<bool> {
-    privacy::visible_for(tx, chat, |ws| {
-        if tx.member_can_write(device, ws)? { Ok(Some(tx.chat_reader_key(ws, device)?)) } else { Ok(None) }
-    })
+    privacy::visible_for(
+        tx,
+        chat,
+        |ws| {
+            if tx.member_can_write(device, ws)? {
+                Ok(Some(tx.chat_reader_key(ws, device)?))
+            } else {
+                Ok(None)
+            }
+        },
+        None,
+    )
 }
 
 /// A model-client transcript can only be used for chat replies by its bound bot and reader.
