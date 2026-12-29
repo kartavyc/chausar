@@ -20,8 +20,9 @@ use sha2::{Digest, Sha256};
 pub(crate) mod background;
 pub(crate) mod deferred;
 mod experiments;
-mod history;
+pub(crate) mod history;
 mod idle;
+pub(crate) mod local;
 mod policy;
 mod reading;
 #[cfg(test)]
@@ -126,6 +127,9 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
                 return Ok(false);
             }
         }
+        if !manual && measured && pressure && s.id.is_some() {
+            s.replay = local::prepared(tx, run, r, &s)?;
+        }
         // Consume this request before dispatch. A later click is a new request.
         if manual {
             tx.execute(
@@ -135,7 +139,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         }
         Ok(true)
     })?;
-    if !allowed {
+    if !allowed || s.replay.is_some() {
         return Ok(s);
     }
     s.compact_next = false;
@@ -150,7 +154,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
             Ok(Some(new)) => {
                 c.write(|tx| {
                     let there = tx.execute(
-                        "UPDATE agent_sessions SET session=?, usage=json_remove(usage,'$.context_tokens'), updated_at=? WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session=? AND seen_upto=?",
+                        "UPDATE agent_sessions SET session=?, usage=json_set(json_remove(usage,'$.context_tokens','$.prepared_replay'),'$.native_shortened',1), updated_at=? WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session=? AND seen_upto=?",
                         params![new, tx.now, chat, a.id, r.provider_id, id, s.seen_upto],
                     )?;
                     if there == 0 {
@@ -453,6 +457,7 @@ pub(crate) fn register(s: &mut Setup) {
     policy::register(s);
     experiments::register(s);
     background::register(s);
+    local::register(s);
     deferred::register(s);
     s.ops.add(
         Op::read("conversations.context", "How full a conversation is").describe(

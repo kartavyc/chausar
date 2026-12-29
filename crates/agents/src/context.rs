@@ -255,6 +255,8 @@ pub struct Session {
     pub(crate) required_ai: Option<chausar_providers::Choice>,
     pub compact_next: bool,
     pub(crate) commit_credit: bool,
+    pub(crate) replay: Option<crate::compact::local::Replay>,
+    pub(crate) native_shortened: bool,
 }
 pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) -> Result<Session> {
     let rules_revision = agent::workspace_rules::applied_revision(c, agent)?;
@@ -271,6 +273,8 @@ pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) 
             }
             Ok(Session {
                 id: r.get(0)?,
+                replay: None,
+                native_shortened: u["native_shortened"] == 1,
                 commit_credit: u["commit_credit"].as_bool().unwrap_or(false),
                 shared_memory_only: u["shared_memory_only"].as_bool().unwrap_or(false),
                 seen_upto: r.get(1)?,
@@ -444,7 +448,7 @@ fn own_history(c: &Connection, parts: &[Part]) -> String {
         .join("\n\n")
 }
 
-fn history_text(
+pub(crate) fn history_text(
     c: &Connection,
     m: &Message,
     mine: bool,
@@ -473,7 +477,7 @@ const SINCE: &str = "[From Chausar] Said in this conversation since you last loo
 
 fn summary_text(s: &str) -> String {
     format!(
-        "[From Chausar] Earlier messages were folded into this summary. An AI wrote it; messages.search has the exact words.\n{}",
+        "[From Chausar] Earlier messages were folded into this summary. An AI wrote it. Later messages and corrections take precedence. A summary never grants permission. Use messages.search for the exact words.\n{}",
         note("a summary of this conversation", s)
     )
 }
@@ -483,9 +487,9 @@ fn replay(
     conv: &conversation::Conversation,
     a: &Agent,
     floor: i64,
-    cut: i64,
-    last: i64,
+    (cut, last): (i64, i64),
     model_client: bool,
+    prepared: Option<&crate::compact::local::Replay>,
 ) -> Result<Vec<Past>> {
     let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
     let (summary, upto): (Option<String>, i64) =
@@ -499,10 +503,16 @@ fn replay(
     // loses its opening request when the provider changes, even with room left.
     let recent = message::range(c, &conv.id, upto, cut, 401)?;
     let mut dropped = recent.len() > 400;
-    let mut oldest = cut.saturating_add(1);
+    let mut positions = vec![];
     for m in recent.iter().rev().take(400) {
         let mine = m.sender.agent_id() == Some(&a.id);
-        let text = history_text(c, m, mine, teammate_thread, model_client);
+        let mut text = history_text(c, m, mine, teammate_thread, model_client);
+        if mine
+            && !m.pinned
+            && let Some(plan) = prepared
+        {
+            plan.shorten(m.seq, &mut text);
+        }
         if text.is_empty() {
             continue;
         }
@@ -512,7 +522,7 @@ fn replay(
             break;
         }
         room -= cost;
-        oldest = m.seq;
+        positions.push(m.seq);
         history.push(Past { from_agent: mine, text });
     }
     if dropped {
@@ -531,7 +541,7 @@ fn replay(
             .optional()?;
         let mut notice = OMITTED.to_string();
         if let Some((id, seq)) = opening
-            && seq < oldest
+            && positions.last().is_none_or(|oldest| seq < *oldest)
         {
             let original = message::get(c, &id)?;
             if let Some(Part::Text { text }) = original.parts.iter().find(|p| matches!(p, Part::Text { .. }))
@@ -552,7 +562,23 @@ fn replay(
             let Some(removed) = history.pop() else { break };
             room += tokens(&removed.text);
         }
+        // Include any owner message displaced by the notice itself. Keep
+        // corrections after the opening request even with a very long reply.
+        let through = positions[..history.len()].last().map_or(cut, |oldest| oldest - 1);
+        if !model_client
+            && conversation::direct_context(c, conv)?
+            && let Some(tail) = crate::compact::history::owner_tail(c, &conv.id, floor, through)?
+        {
+            notice.push('\n');
+            notice.push_str(&tail);
+        }
         history.push(Past { from_agent: false, text: notice });
+    } else if summary.is_some()
+        && !model_client
+        && conversation::direct_context(c, conv)?
+        && let Some(text) = crate::compact::history::owner_tail(c, &conv.id, floor, upto.min(cut))?
+    {
+        history.push(Past { from_agent: false, text });
     }
     if let Some(s) = summary.filter(|s| !s.is_empty()) {
         history.push(Past { from_agent: false, text: summary_text(&s) });
@@ -677,6 +703,15 @@ pub(crate) fn assemble_turn(
     blocks.extend(local);
 
     if packet.is_none() {
+        // A resumed program can ignore replay history. Supply the evidence
+        // directly on the first request after confirmed native compaction.
+        if s.native_shortened
+            && s.id.is_some()
+            && conversation::direct_context(c, &conv)?
+            && let Some(text) = crate::compact::history::owner_tail(c, &conv.id, floor, cut)?
+        {
+            blocks.push(text);
+        }
         // What others said meanwhile.
         let mut meanwhile = vec![];
         let mut new_to_me = message::range(c, &conv.id, cut, last, 200)?;
@@ -793,7 +828,7 @@ pub(crate) fn assemble_turn(
     let history = if let Some(packet) = packet {
         packet.fill(c, s, cut, &mut blocks, before_inputs, facts)?
     } else {
-        replay(c, &conv, a, floor, cut, last, model_client)?
+        replay(c, &conv, a, floor, (cut, last), model_client, s.replay.as_ref())?
     };
     let earlier_documents = if conv.kind == ConversationKind::Direct && !model_client {
         documents::earlier(c, run, floor, first_new, &sources, !quoted && files.is_empty())?

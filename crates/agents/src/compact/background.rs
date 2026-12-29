@@ -30,7 +30,7 @@ struct Request {
     expires: Ms,
 }
 
-fn eligible(run: &Run) -> bool {
+pub(super) fn eligible(run: &Run) -> bool {
     run.kind == RunKind::Chat
         && run.actor == Actor::Owner
         && run.state == RunState::Done
@@ -45,10 +45,13 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
     if !eligible(run) || super::deferred::pending(tx, &run.conversation_id)?.is_some() {
         return Ok(());
     }
+    let caps = r.runtime.capabilities();
+    if caps.sessions {
+        return super::local::consider(tx, run, r);
+    }
     let ws = &run.workspace_id;
     let Some(consent) = background_review::stamp(tx, ws, &run.agent_id, &run.id)? else { return Ok(()) };
-    let caps = r.runtime.capabilities();
-    if caps.sessions || caps.executes {
+    if caps.executes {
         return Ok(());
     }
     let policy = policy::read(tx, ws)?;
@@ -128,13 +131,14 @@ impl Request {
             || db
                 .prepare_cached(
                     "SELECT 1 FROM events WHERE seq>?1 AND
-                     ((workspace_id=?2 AND topic='messages' AND json_extract(data,'$.conversation_id')=?3)
+                     ((topic='settings' AND entity_id=?5)
+                      OR (workspace_id=?2 AND topic='messages' AND json_extract(data,'$.conversation_id')=?3)
                       OR (workspace_id=?2 AND topic='conversations' AND entity_id=?3 AND kind IN ('context_compaction_requested','context_compacted'))
                       OR (workspace_id=?2 AND topic='workspaces' AND entity_id=?2 AND kind='updated')
                       OR (topic='providers' AND entity_id=(
                           SELECT provider FROM messages WHERE run_id=?4 ORDER BY seq DESC LIMIT 1)))",
                 )?
-                .exists(params![self.mark, ws, id, run.id])?
+                .exists(params![self.mark, ws, id, run.id, policy::SERVER])?
         {
             return Ok(false);
         }

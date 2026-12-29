@@ -70,7 +70,7 @@ impl Origin {
         Ok(Self { provider, proof })
     }
 
-    pub(super) fn verified(&self, db: &Connection) -> Result<Option<String>> {
+    pub(crate) fn verified(&self, db: &Connection) -> Result<Option<String>> {
         let current = destination(db, &self.provider)?;
         // A directly registered runtime has no sign-in store. Only there can
         // the provider ID alone identify an otherwise unmarked binding.

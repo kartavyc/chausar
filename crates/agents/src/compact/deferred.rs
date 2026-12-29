@@ -356,11 +356,13 @@ async fn native(
     let restored = job.write(|tx| {
         if check(tx).is_ok()
             && tx.execute(
-                "UPDATE agent_sessions SET session=?,updated_at=?
+                "UPDATE agent_sessions SET session=?,updated_at=?,
+             usage=json_set(json_remove(usage,'$.prepared_replay'),'$.native_shortened',?)
              WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session IS NULL AND seen_upto=?",
                 params![
                     updated.as_deref().unwrap_or(session),
                     tx.now,
+                    updated.is_some(),
                     request.chat,
                     request.agent,
                     client.provider_id,

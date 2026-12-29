@@ -913,8 +913,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     } else if s.id == now.id {
         s
     } else {
-        Session { id: now.id.filter(|_| s.id.is_some()), ..Session::default() }
+        Session { id: now.id.clone().filter(|_| s.id.is_some()), ..Session::default() }
     };
+    let s = compact::local::open(tx, run, r, s, &now)?;
     let mut inputs = context::undelivered(tx, &run.id)?;
     if inputs.iter().any(|i| i.reference.as_deref().is_some_and(|key| key.starts_with("question:qst_"))) {
         crate::own::question::routine::check(&ctx.k, tx, run)?;
@@ -1186,8 +1187,8 @@ impl Turn<'_> {
             if decided.state == RunState::Done
                 && !crate::queue::openai::private_chat(tx, &run.conversation_id)?
             {
-                if !self.r.runtime.capabilities().sessions {
-                    compact::background::consider(tx, &decided, &self.r, told.history_mark)?;
+                if compact::background::consider(tx, &decided, &self.r, told.history_mark).is_err() {
+                    tracing::debug!(run = %decided.id, "background compaction unavailable");
                 }
                 crate::next_message::consider(tx, &decided, &self.r)?;
                 if self.agent.profile.finish_check
