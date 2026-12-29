@@ -3,7 +3,7 @@
 //! uninterrupted grant, account, sender, assignment and conversation.
 use super::*;
 use crate::adapters::chat::discord::Scope;
-use crate::connection::{self, ConnectionState};
+use crate::connection;
 use chausar_kernel::kernel::{MessagingScope, MessagingScopes};
 use chausar_kernel::{Actor, Ctx};
 use rusqlite::Connection as Db;
@@ -76,15 +76,23 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
     };
     // Use the provider-verified event, not the current thread's last sender,
     // a display name, or an import. Recheck the identity and contact as well.
-    let filter = if exact.is_some() { "AND m.id=?2 AND t.state='open' AND e.entity_id=?3" } else { "" };
+    // A dispatch guard can run more than once per request. Never scan
+    // the workspace event history to recheck a single recipient.
+    let (index, filter) = if exact.is_some() {
+        ("INDEXED BY events_entity", "AND m.id=?2 AND t.state='open' AND e.entity_id=?3")
+    } else {
+        ("", "")
+    };
     let mut q = db.prepare_cached(&format!(
         "SELECT t.*, i.id AS identity, i.address AS sender, i.person_id AS contact,
-           m.meta->>'$.discord_scope' AS discord_scope, m.meta->>'$.telegram_topic' AS topic,
+           m.meta->>'$.discord_scope' AS discord_scope, m.meta->>'$.telegram_topic' AS group_topic,
            e.entity_id AS recipient, max(e.seq) AS arrived
-         FROM inbox_threads t JOIN inbox_messages m ON m.thread_id=t.id AND m.workspace_id=t.workspace_id
+         FROM inbox_threads t JOIN connections c ON c.id=t.connection_id AND c.workspace_id=t.workspace_id
+           AND c.connector=t.channel AND c.state='ready' AND c.orphaned=0
+         JOIN inbox_messages m ON m.thread_id=t.id AND m.workspace_id=t.workspace_id
          JOIN inbox_identities i ON i.id=m.identity_id AND i.channel=t.channel AND i.workspace_id=t.workspace_id
          JOIN inbox_people p ON p.id=i.person_id AND p.workspace_id=t.workspace_id
-         JOIN events e ON e.workspace_id=t.workspace_id AND e.topic='inbox'
+         JOIN events e {index} ON e.workspace_id=t.workspace_id AND e.topic='inbox'
            AND e.actor='system:connect.poll' AND e.data->>'$.message_id'=m.id
          WHERE t.workspace_id=?1 AND t.channel IN ('slack','discord','telegram')
            AND m.direction='in' AND m.author=i.id AND p.opted_out_at IS NULL
@@ -96,7 +104,7 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
              OR (t.channel='discord' AND e.kind='discord_message' AND e.entity_id=t.id)
              OR (t.channel='telegram' AND e.kind='telegram_routed' AND e.data->>'$.thread_id'=t.id
                  AND e.data->>'$.sender_id'=e.entity_id))
-         GROUP BY t.id,i.id,e.entity_id,discord_scope,topic"
+         GROUP BY t.id,i.id,e.entity_id,discord_scope,group_topic"
     ))?;
     let mut rows = match &exact {
         Some(r) => {
@@ -120,11 +128,7 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
         let Some(cid) = &t.connection_id else { continue };
         let c = connection::get(db, ws, cid)?;
         let Some(account) = &c.account else { continue };
-        if c.orphaned
-            || c.state != ConnectionState::Ready
-            || c.connector != t.channel
-            || account.id.is_empty()
-        {
+        if account.id.trim().is_empty() {
             continue;
         }
         let sender: String = row.get("sender")?;
@@ -158,7 +162,7 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
             }
             "telegram" => {
                 let g: String = row.get("recipient")?;
-                if let Some(topic) = row.get::<_, Option<String>>("topic")?.filter(|s| !s.is_empty()) {
+                if let Some(topic) = row.get::<_, Option<String>>("group_topic")?.filter(|s| !s.is_empty()) {
                     place = format!("{place}:{topic}");
                 }
                 let Some(agent) = pairing::telegram::memory_agent(ctx, db, &g, &t.id, &sender, &place)?
@@ -180,7 +184,8 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
             continue;
         }
         let epoch: i64 = db.query_row(
-            "SELECT coalesce(max(seq),0) FROM events WHERE workspace_id=?1 AND
+            "SELECT coalesce(max(seq),0) FROM events INDEXED BY events_entity
+             WHERE workspace_id=?1 AND entity_id IN (?2,?3,?4) AND
              ((entity_id=?2 AND topic='inbox' AND kind='assigned') OR
               (entity_id=?3 AND topic='connections' AND kind='state') OR
               (entity_id=?4 AND topic='inbox' AND kind='opted_out'))",

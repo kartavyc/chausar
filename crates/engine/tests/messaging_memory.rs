@@ -121,8 +121,9 @@ impl Studio {
             ..Default::default()
         };
         self.queue.lock().unwrap().push((id.into(), item));
+        self.c.k.clock().advance(6 * SECOND);
         testkit::eventually(&format!("file fixture {n}"), || {
-            self.c.k.clock().advance(6 * SECOND);
+            self.c.k.clock().advance(SECOND / 5);
             self.c
                 .read(|db| {
                     Ok(db
@@ -214,7 +215,7 @@ impl Studio {
 
     async fn seen(&self, marker: &str, linked: bool) {
         testkit::eventually(marker, || {
-            self.c.k.clock().advance(6 * SECOND);
+            self.c.k.clock().advance(SECOND / 5);
             self.model.seen().iter().any(|s| s.text().contains(marker))
         })
         .await;
@@ -228,6 +229,23 @@ impl Studio {
         assert!(!turn.text().contains("Direct private canary"));
         assert!(!turn.system.contains("Cobalt pickup"));
         assert!(turn.tools.is_empty());
+    }
+
+    async fn draft(&self, thread: &str, text: &str) {
+        testkit::eventually("local Slack draft", || {
+            self.c.k.clock().advance(SECOND / 5);
+            self.c
+                .read(|db| {
+                    Ok(db
+                        .prepare_cached(
+                            "SELECT 1 FROM inbox_outbox o JOIN inbox_messages m ON m.id=o.id
+                     WHERE o.thread_id=? AND o.state='draft' AND m.text=?",
+                        )?
+                        .exists([thread, text])?)
+                })
+                .unwrap()
+        })
+        .await;
     }
 
     async fn view(&self) -> Value {
@@ -259,6 +277,10 @@ impl Studio {
 async fn one_business_across_three_apps_only_selected_reviews_receive_current_notes() {
     let s = Studio::new().await;
     s.note().await;
+    s.c.write(|tx| {
+        tx.execute("UPDATE connections SET belongs_type='client',belongs_id='record2',belongs_title='Paper studio' WHERE id='other'",[])?;
+        Ok(())
+    }).unwrap();
     let primary = s.slack("studio", 1, "C1:100").await;
     s.slack("studio", 2, "C1:200").await;
     s.slack("other", 3, "C1:100").await;
@@ -272,11 +294,16 @@ async fn one_business_across_three_apps_only_selected_reviews_receive_current_no
     let before = s.view().await;
     assert_eq!(before["scopes"].as_array().unwrap().len(), 5, "{before}");
     let input = s.save(&before);
+    let mut mixed = input.clone();
+    mixed["scopes"] =
+        Value::Array(before["scopes"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect());
+    assert!(s.c.call(SAVE, mixed).await.is_err());
     let saved = op(&s.c, SAVE, input.clone()).await;
     assert_eq!(saved["selected_scopes"].as_array().unwrap().len(), 3);
     assert!(s.c.call(SAVE, input).await.is_err());
     s.arrive("studio", 15, "C1:100", "U1", "Slack pickup", json!({})).await;
     s.seen("Slack pickup", true).await;
+    s.draft(&primary, "Collect it before 4 pm.").await;
     s.discord(16, "Discord pickup").await;
     s.seen("Discord pickup", true).await;
     s.telegram(17, "Telegram pickup").await;
@@ -287,7 +314,31 @@ async fn one_business_across_three_apps_only_selected_reviews_receive_current_no
     s.seen("Different thread", false).await;
     s.arrive("other", 20, "C1:100", "U1", "Different account", json!({})).await;
     s.seen("Different account", false).await;
+    // Revocation after agents.ask has committed must also affect work
+    // waiting on a model slot, even if the same sender is approved again.
+    let live = s.c.k.ext::<chausar_agents::run::live::Live>().unwrap();
+    let count = chausar_agents::run::live::Live::default().permits.available_permits() as u32;
+    let held = live.permits.clone().acquire_many_owned(count).await.unwrap();
+    s.discord(22, "Queued before revocation").await;
+    testkit::eventually("waiting Discord review", || {
+        s.c.read(|db| {
+            Ok(db
+                .prepare(
+                    "SELECT 1 FROM runs r JOIN run_inputs i ON i.run_id=r.id
+             WHERE r.state='working' AND i.text LIKE '%Queued before revocation%'",
+                )?
+                .exists([])?)
+        })
+        .unwrap()
+    })
+    .await;
     s.discord_access(json!({"action":"revoke"})).await;
+    drop(held);
+    s.seen("Queued before revocation", false).await;
+    s.discord(23, "chausar allow review").await;
+    s.discord_access(json!({"action":"approve","agent_id":s.agent})).await;
+    s.discord(24, "Fresh permission without link").await;
+    s.seen("Fresh permission without link", false).await;
     let changed = s.view().await;
     assert_eq!(changed["needs_review"], true);
     assert_eq!(changed["selected_scopes"].as_array().unwrap().len(), 2);
@@ -318,14 +369,16 @@ async fn one_business_across_three_apps_only_selected_reviews_receive_current_no
 async fn local_owner_only_and_forgetting_the_original_stops_recall() {
     let s = Studio::new().await;
     let memory = s.note().await;
-    s.slack("studio", 1, "C1:100").await;
+    let thread = s.slack("studio", 1, "C1:100").await;
     let input = s.save(&s.view().await);
     let other = op(&s.c, "workspaces.create", json!({"name":"Other studio","kind":"business"})).await;
     let away = s.c.k.ctx(Actor::Owner, other["id"].as_str());
+    let paired = s.c.clone().with_paired(true);
+    let remote = s.c.clone().with_remote_origin(true);
     for level in ["suggest", "prepare", "within_limits", "autonomous"] {
         op(&s.c, "agents.update", json!({"id":s.agent,"autonomy":level})).await;
         let agent = testkit::agent(&s.c.k, s.agent.as_str().unwrap());
-        for denied in [&agent, &away] {
+        for denied in [&agent, &away, &paired, &remote] {
             assert!(denied.call(READ, json!({"id":s.room})).await.is_err());
             assert!(denied.call(SAVE, input.clone()).await.is_err());
         }
@@ -333,6 +386,7 @@ async fn local_owner_only_and_forgetting_the_original_stops_recall() {
     op(&s.c, SAVE, s.save(&s.view().await)).await;
     s.arrive("studio", 2, "C1:100", "U1", "Before forgetting", json!({})).await;
     s.seen("Before forgetting", true).await;
+    s.draft(&thread, "Collect it before 4 pm.").await;
     op(
         &s.c,
         "conversations.forget_channel_memory",
@@ -342,6 +396,7 @@ async fn local_owner_only_and_forgetting_the_original_stops_recall() {
     .await;
     s.arrive("studio", 3, "C1:100", "U1", "After forgetting", json!({})).await;
     s.seen("After forgetting", false).await;
+    s.draft(&thread, "Please confirm pickup hours.").await;
     assert_eq!(s.view().await["needs_review"], true);
     s.c.k.shutdown().await;
 }
@@ -360,12 +415,19 @@ async fn repeating_work_returns_to_its_team_chat_without_messaging_access() {
     for n in 1..=2 {
         s.c.k.clock().advance(3600 * SECOND);
         testkit::eventually("scheduled team chat reply",||{
-            s.c.k.clock().advance(SECOND);
+            s.c.k.clock().advance(SECOND / 5);
             s.c.read(|db|Ok(db.query_row(
-                "SELECT count(*) FROM runs WHERE conversation_id=? AND actor->>'$.workflow_id'=? AND state='done'",
-                params![s.room.as_str(),routine["id"].as_str()],|r|r.get::<_,i64>(0))?==n)).unwrap()
+                "SELECT count(*) FROM routine_log WHERE routine_id=? AND source='schedule' AND outcome='done'",
+                [routine["id"].as_str()],|r|r.get::<_,i64>(0))?==n)).unwrap()
         }).await;
     }
+    s.c.read(|db| {
+        let count: i64 = db.query_row(
+            "SELECT count(*) FROM runs WHERE conversation_id=? AND actor->>'$.workflow_id'=? AND state='done'",
+            params![s.room.as_str(),routine["id"].as_str()], |r| r.get(0))?;
+        assert_eq!(count, 2);
+        Ok(())
+    }).unwrap();
     assert!(s.model.seen().iter().all(|s| !s.text().contains("Cobalt pickup")));
     op(&s.c, "routines.pause", json!({"id":routine["id"]})).await;
     s.c.k.shutdown().await;

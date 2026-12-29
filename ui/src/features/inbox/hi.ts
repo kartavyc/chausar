@@ -8,6 +8,8 @@ import { voiceNoteHi } from "./voice-note-hi";
 
 export const hi = {
   ...discordAccessHi,
+  "To reuse team notes here, open the agent’s team chat settings and choose Link messaging apps.":
+    "यहाँ टीम की यादें इस्तेमाल करने के लिए एजेंट की टीम चैट की सेटिंग्स खोलें और मैसेजिंग ऐप जोड़ें चुनें।",
   ...phoneAbandonHi,
   ...phoneMediaHi,
   ...phoneConversationHi,

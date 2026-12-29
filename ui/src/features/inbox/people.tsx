@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Person, Thread } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, List, Load, Row, SearchField, Select, Switch } from "@/kit";
 import { agentName } from "@/features/agents/names";
@@ -79,7 +79,21 @@ export function Assign({
           }
         />
       )}
+      {(thread.channel === "slack" ||
+        thread.channel === "discord" ||
+        (thread.channel === "telegram" && thread.group_chat)) && <MemoryHint />}
     </div>
+  );
+}
+
+function MemoryHint() {
+  const me = useOp("people.me", {}, { topics: ["devices"] });
+  const available = useHasAll(["conversations.messaging_memory", "conversations.save_messaging_memory"]);
+  if (!available || me.error || !me.data?.host_owner) return null;
+  return (
+    <p className="w-full text-xs text-mute">
+      {t("To reuse team notes here, open the agent’s team chat settings and choose Link messaging apps.")}
+    </p>
   );
 }
 
