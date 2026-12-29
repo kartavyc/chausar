@@ -70,6 +70,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Computers | Reorder servers by mouse or keyboard. Verify unread counts and updated number keys after reload. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 7 | numbered.png |
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 4 | recovered.png |
+| Browser → Share a tab in a side chat | Check saved, queued and private side chats. Share one tab with one chat. Change the parent into a team before sending and recover the draft. | browser-side-entry | 5 | side-busy.png main-busy.png side-picker.png side-mention.png side-result.png |
 | People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
 | Work → Overview | Open a finished task and its evidence. Change the task and check the overview again. | work-overview | 2 | proof.png |
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
@@ -342,6 +343,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Connect a tool from chat | Keep credentials separate and grant access to one reviewed tool for the agent that requested it. | tool-access | 5 | |
 | Chat → Two open questions | Answer one question, restart the local engine and finish the same task from its remaining question. | chat-live-questions | 1 | |
 | Settings → Reviewers | Try a backup reviewer, an explicit request for human review and an exhausted list. Check which changes require the owner. | automatic-review | 3 | |
+| Settings → Review accounts in a packaged app | Supply the development review port to both builds. Only the development engine may replace the provider list. Neither list request may contact that port. | review-fixture-boundary | 1 | |
 | Routines → Daily task review | Choose the agent, review only stale work and keep the check paused on restart. Repeat in Hindi. | daily-task-review | 2 | |
 | Apps → Repair a local tool server | Check the replacement program and its digest. Keep its tools unavailable while the owner reviews the change. | mcp-program-repair | 1 | |
 | Apps → Review a web plugin | Review the proposed tools on a wide or narrow screen. Check cancellation, local programs and member restrictions. | plugin-file | 4 | |
@@ -357,6 +359,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Dashboards → Update an existing link | Review all pages, publish the chosen revision at the same URL and check its existing protection. | dashboard-share-update | 1 | |
 | Connections → Answer a tool | Choose reviewed form values once and keep them out of chat. Check titled choices and empty selections in Hindi. | mcp-forms | 3 | |
 | Dashboard → Edit a chart | Create a chart, reload and edit the original card. Keep a Hindi draft when another editor saves. | dashboard-chart-editor | 2 | |
+| Dashboard → Follow a chart from chat | Inspect all twelve chart types in English and Hindi at desktop and phone widths. Reopen the dashboard, inspect the data and return to the original reply. | dashboard-owner-charts | 4 | reply.png dashboard.png chat-hint.png dashboard-hint.png |
 | Chat → Work with results | Search, select and quote rows without sending a message or executing instructions embedded in the results. | chat-tool-table | 1 | |
 | Computer → Hand back control | Require a current review before handing control back. Both languages use a simulated desktop. | computer-hand-back-reaction | 2 | |
 | Market → Open a public preview | Check the guest summary and the app handoff, then revoke the link and retry both paths. | market-public-preview | 2 | |
@@ -416,7 +419,13 @@ node scripts/check-outcomes.mjs --references --markdown "$out/results.json" "$ou
 node scripts/check-outcomes.mjs --scenarios --markdown "$out/results.json" "$out/files" > "$out/scenarios.md"
 ```
 
-Use the development engine for the simulated Recall participant and recovery checks. A release engine rejects their loopback provider. To check that boundary, point `CHAUSAR_BIN` at the bundled engine and `CHAUSAR_UI` at its matching UI build, then run `CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts` from the UI directory. Both attempts must leave the local test server untouched.
+Use the development engine for the full suite above. The simulated Recall participant and the AI background reviewer depend on development-only providers. The packaged engine must reject both. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
+
+```sh
+CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts review-fixture-boundary.spec.ts
+```
+
+Both checks must leave the local test services untouched. Keep the packaged engine results separate from checks with simulated providers.
 
 Use `node scripts/check-outcomes.mjs --files` to list just the test files above. For a release, check the whole suite. Ask someone else to break each new promise with a change of account, a late response, a restart or a cancellation. Record the failing case before changing the product. Keep real-provider checks, OS permissions, signed distribution and commercial outcomes separate. No automated local result establishes those.
 

@@ -761,9 +761,9 @@
       },
       {
         "id": "OB-browser-009",
-        "status": "partial",
-        "file": "ui/tests/e2e/browser-chat-busy.spec.ts",
-        "note": "Two scripted chats see different hints for the same tab. Explicit selection passes only the reviewed excerpt and grants the intended chat access. A second chat is refused. Engine checks cover two-minute expiry, active runs, channel and messaging isolation. Sharing across every side-thread entry point still needs verification."
+        "status": "tested",
+        "file": "ui/tests/e2e/browser-side-entry.spec.ts",
+        "note": "Main, saved and queued personal side chats see which chat is using a tab. The engine checks the two-minute busy signal. A reviewed tab mention shares one tab with one chat. Changing the parent into a team blocks sending and keeps the draft. Channels and messaging remain isolated. Side mentions exclude element excerpts."
       },
       {
         "id": "OB-browser-010",
@@ -1343,9 +1343,9 @@
       },
       {
         "id": "OB-dashboards-004",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-chart-editor.spec.ts",
-        "note": "All twelve formats have offline and protected report fixtures. Desktop checks cover creating, reopening and editing the original chart and preserving a Hindi draft across a conflicting save. Mobile rendering remains unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-owner-charts.spec.ts",
+        "note": "All twelve reply chart types open in chat and on a saved dashboard. English and Hindi checks exercise desktop and phone-size web layouts, scroll hints, source links and CSV data. The editor keeps a Hindi draft across a conflicting save. Native mobile widgets are tracked separately."
       },
       {
         "id": "OB-dashboards-005",
