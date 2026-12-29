@@ -44,6 +44,7 @@ import { reviewedAccess } from "./tool-access";
 import { Powers } from "./powers";
 import { SharedAi } from "./required-ai";
 import { AgentNotifications } from "./notification-level";
+import { OpeningPlanSwitch } from "./opening-plans";
 import { AgentPreferences } from "./preferences";
 import { Face } from "./use-agents";
 import { FirstTaskLink } from "./first-task";
@@ -194,18 +195,10 @@ export function AgentAbout({ a }: { a: Agent }) {
             onChange={(plan_first) => save({ plan_first })}
           />
           {a.brief_plan !== undefined && (
-            <Switch
-              label={t("Start longer work with a short plan")}
-              checked={a.brief_plan}
-              disabled={!owner || !!a.plan_first || update.isPending}
-              hint={
-                a.plan_first
-                  ? t("Waiting for your approval takes priority. This choice stays saved.")
-                  : t(
-                      "The AI decides when to show a few steps and keep going. Your usual approvals still apply.",
-                    )
-              }
-              onChange={(brief_plan) => save({ brief_plan })}
+            <OpeningPlanSwitch
+              agent={a}
+              disabled={!owner || update.isPending}
+              save={(brief_plan) => save({ brief_plan })}
             />
           )}
           <Switch
@@ -237,6 +230,7 @@ export function AgentAbout({ a }: { a: Agent }) {
 
 /** The same, as text, for someone who works here but does not own it. */
 function AboutRead({ a }: { a: Agent }) {
+  const inheritsPlan = useHas("agents.opening_plans") && !a.brief_plan && !a.brief_plan_off;
   const yes = (v: boolean) => (v ? t("Yes") : t("No"));
   return (
     <div>
@@ -260,7 +254,9 @@ function AboutRead({ a }: { a: Agent }) {
               ? null
               : a.plan_first
                 ? t("Plan approval takes priority")
-                : yes(a.brief_plan),
+                : inheritsPlan
+                  ? t("Server default")
+                  : yes(a.brief_plan),
           ],
           [t("Read new messages at once instead of after the work in progress"), yes(a.steer ?? true)],
           [t("Let commands it runs use the internet"), yes(a.network ?? false)],

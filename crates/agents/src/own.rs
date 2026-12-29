@@ -105,7 +105,7 @@ pub(crate) fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::read("runs.plan", "Set your plan").describe("Show your steps to the owner and keep them current. Pass the whole list each time, with one step `active`. If the owner requires a plan first, this asks for their yes, and nothing that changes anything works until they give it."),
-        |c: Ctx, i: PlanSet| async move { plan::set(&c, i.steps) },
+        |c: Ctx, i: PlanSet| async move { plan::set(&c, i.steps).await },
     );
     o.add(
         Op::read("runs.report", "Say you are stuck").describe("Use only when you cannot get further by yourself: say what is in the way and what would clear it. Then give a short answer and end your turn."),

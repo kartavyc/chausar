@@ -176,6 +176,10 @@ export const hi = {
   Ultrafast: "बहुत तेज़",
   "Faster tiers can cost more. OpenRouter may use a slower tier and charges for the tier it uses.":
     "ज़्यादा रफ़्तार पर खर्च बढ़ सकता है। OpenRouter कम रफ़्तार वाला विकल्प इस्तेमाल कर सकता है और शुल्क इस्तेमाल किए गए विकल्प के हिसाब से लेता है।",
+  "Summary timing for this server": "इस सर्वर पर सार कब बनाएँ",
+  "Applies to workspaces on this server unless they have their own timing.":
+    "इस सर्वर पर जिन कार्यस्थानों में सार बनाने का समय अलग से नहीं चुना गया है, उन पर यह लागू होगा।",
+  "Server default · {timing}": "सर्वर की डिफ़ॉल्ट सेटिंग · {timing}",
   "Summary timing for this workspace": "इस कार्यस्थान में सार कब बनाएँ",
   "At {percent}% of a reported session limit, or above about {tokens} tokens of chat history without a session.":
     "सत्र की बताई गई सीमा के {percent}% पर, या सत्र न होने पर बातचीत का इतिहास लगभग {tokens} टोकन से ज़्यादा होने पर।",

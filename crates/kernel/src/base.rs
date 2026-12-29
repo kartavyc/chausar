@@ -447,6 +447,8 @@ pub const CHAT_DELIVERY: &str = "messages.delivery_default";
 pub const COMMIT_ATTRIBUTION: &str = "agents.commit_attribution";
 /// Server consent and exceptions for agent-requested fresh chat context.
 pub const AGENT_STARTED_CHATS: &str = "agents.agent_started_chats";
+/// Optional outlines and reading time for longer work.
+pub const OPENING_PLANS: &str = "agents.opening_plans";
 /// The owner's text for every agent on this server, also managed by the agents module.
 pub const SERVER_GUIDANCE: &str = "agents.server_guidance";
 
@@ -974,6 +976,7 @@ pub(crate) fn register(s: &mut Setup) {
             || i.key == CHAT_DELIVERY
             || i.key == COMMIT_ATTRIBUTION
             || i.key == AGENT_STARTED_CHATS
+            || i.key == OPENING_PLANS
             || i.key == SERVER_GUIDANCE
             || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
@@ -1003,6 +1006,7 @@ pub(crate) fn register(s: &mut Setup) {
             || i.key == CHAT_DELIVERY
             || i.key == COMMIT_ATTRIBUTION
             || i.key == AGENT_STARTED_CHATS
+            || i.key == OPENING_PLANS
             || i.key == SERVER_GUIDANCE
             || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY

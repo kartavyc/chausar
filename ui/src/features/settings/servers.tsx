@@ -7,6 +7,8 @@ import { useState } from "react";
 import type { Server, WakeList, Worker } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { Experiments } from "./experiments";
+import { ServerSummarySettings } from "@/features/ai/chat-summary-settings";
+import { OpeningPlans } from "@/features/agents/opening-plans";
 import { AgentStartedChats } from "@/features/agents/agent-started-chats";
 import { CommitAttribution } from "@/features/agents/commit-attribution";
 import { ServerGuidance } from "@/features/agents/server-guidance";
@@ -103,6 +105,8 @@ export function Servers() {
         <ChatDeliverySetting />
       </SettingTarget>
       <AgentStartedChats />
+      <OpeningPlans />
+      <ServerSummarySettings />
       <Experiments />
       {adding && (
         <AddServer

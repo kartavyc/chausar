@@ -54,8 +54,8 @@ pub struct AgentCreate {
     pub steer: Option<bool>,
     pub origin: Option<String>,
     /// Ask for a brief opening plan in longer work. The stricter plan_first still takes priority.
-    #[serde(default)]
-    pub brief_plan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_plan: Option<bool>,
     /// Flag possible gaps after a tool reply. AI checks also need background review consent. No retries.
     #[serde(default)]
     pub finish_check: bool,
@@ -352,6 +352,7 @@ pub(crate) fn register(s: &mut Setup) {
     })));
     chausar_kernel::agent_limit::register(s);
     super::defaults::register(s);
+    super::opening::register(s);
     super::required_ai::register(s);
     super::guidance::register(s);
     super::server_guidance::register(s);

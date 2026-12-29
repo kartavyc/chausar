@@ -20,6 +20,7 @@ pub(crate) mod guidance;
 mod instruction_history;
 pub(crate) mod management;
 pub use management::{AgentManagement, ManagementMode};
+pub(crate) mod opening;
 mod ops;
 pub(crate) mod portrait;
 pub(crate) mod profile_proposal;
@@ -122,6 +123,9 @@ pub struct Profile {
     /// Ask the AI to show a short plan at the start of longer work. Does not grant permission.
     #[serde(default)]
     pub brief_plan: bool,
+    /// Explicitly opted out of the server's opening plans.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brief_plan_off: bool,
     /// Flag possible gaps after a tool reply. AI checks also need background review consent. No retries.
     #[serde(default)]
     pub finish_check: bool,
@@ -430,7 +434,8 @@ pub(crate) fn profile_of(i: &AgentCreate) -> Profile {
         budget: i.budget.clone().unwrap_or_default(),
         notify: i.notify.unwrap_or_default(),
         plan_first: i.plan_first.unwrap_or(false),
-        brief_plan: i.brief_plan,
+        brief_plan: i.brief_plan.unwrap_or(false),
+        brief_plan_off: i.brief_plan == Some(false),
         finish_check: i.finish_check,
         steer: i.steer.unwrap_or(true),
         dir: String::new(),
@@ -473,7 +478,10 @@ pub(crate) fn patched(old: &Agent, i: &AgentUpdate) -> (String, Option<String>, 
     p.budget = i.budget.clone().unwrap_or(p.budget);
     p.notify = i.notify.unwrap_or(p.notify);
     p.plan_first = i.plan_first.unwrap_or(p.plan_first);
-    p.brief_plan = i.brief_plan.unwrap_or(p.brief_plan);
+    if let Some(on) = i.brief_plan {
+        p.brief_plan = on;
+        p.brief_plan_off = !on;
+    }
     p.finish_check = i.finish_check.unwrap_or(p.finish_check);
     p.steer = i.steer.unwrap_or(p.steer);
     (name, folder, p)

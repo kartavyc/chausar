@@ -20,6 +20,7 @@ const NO_SWITCH: &str = "chausar.agents/3";
 
 pub fn as_create(a: &Agent, name: String) -> AgentCreate {
     let p = a.profile.clone();
+    let brief_plan = p.own_plan();
     AgentCreate {
         name,
         role: Some(p.role),
@@ -43,7 +44,7 @@ pub fn as_create(a: &Agent, name: String) -> AgentCreate {
         budget: Some(p.budget),
         notify: Some(p.notify),
         plan_first: Some(p.plan_first),
-        brief_plan: p.brief_plan,
+        brief_plan,
         finish_check: p.finish_check,
         steer: Some(p.steer),
         origin: None,

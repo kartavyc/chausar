@@ -223,7 +223,7 @@ fn withdraw(tx: &Tx, run: &str, gone: &Gone) -> Result<bool> {
 
 /// What `runs.plan` does next, decided in the transaction that saved the plan.
 enum Next {
-    Nothing,
+    Nothing(u64),
     /// The same plan is with the owner already.
     Waits,
     /// The program in this turn has tools of its own. They go first, and the turn with them.
@@ -232,7 +232,7 @@ enum Next {
 }
 /// Set the run's plan, and put it to the owner when nothing may change before their yes. A plan that
 /// reads differently is another plan: it takes back the open question, and a yes to the old one.
-pub fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
+pub async fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
     let run = run::current(c)?;
     if steps.is_empty() || steps.len() > 30 {
         return Err(Error::invalid("A plan has 1 to 30 steps."));
@@ -255,7 +255,13 @@ pub fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
         tx.execute("UPDATE runs SET plan_gate=NULL WHERE id=? AND plan_gate NOT LIKE ?", [&run.id, &other])?;
         tx.emit(NewEvent::new(&run.workspace_id, "runs", "plan", &run.id, json!({})))?;
         if !closed(tx, &run.agent_id, &run.id)? {
-            return Ok(Next::Nothing);
+            let pause = if run.plan.is_empty() && now.plan_gate.is_none() {
+                let agent = crate::agent::in_workspace(tx, &run.workspace_id, &run.agent_id)?;
+                crate::agent::opening::pause(tx, &now, &agent.profile)?.unwrap_or(0)
+            } else {
+                0
+            };
+            return Ok(Next::Nothing(pause));
         }
         for w in &now.waiting {
             let Some(id) = asked_by(&w.key).filter(|q| named(q) == Some(mine.as_str())) else { continue };
@@ -274,7 +280,17 @@ pub fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
     })?;
     live::signal(&c.k, &run, step);
     let id = match next {
-        Next::Nothing => return Ok(told("Noted.")),
+        Next::Nothing(seconds) => {
+            // Give the reader a moment with the first outline. Only this tool
+            // response waits. Never schedule a continuation or answer a question.
+            if seconds > 0 {
+                tokio::select! {
+                    _ = c.cancel.cancelled() => return Err(Error::new(Code::Cancelled, "This work was stopped.")),
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(seconds)) => {}
+                }
+            }
+            return Ok(told("Noted."));
+        }
         Next::Waits => {
             return Ok(told(
                 "Noted. The owner has not answered yet, and nothing starts before they say yes. End your turn.",

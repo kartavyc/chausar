@@ -97,8 +97,25 @@ fn may(a: Autonomy) -> &'static str {
     }
 }
 
+/// A resumed program may retain these instructions. Bind the decision to
+/// the same agent and run used to assemble the turn.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PromptPreferences {
+    pub(crate) commit_credit: bool,
+    pub(crate) opening_plan: bool,
+}
+
+impl PromptPreferences {
+    pub(crate) fn read(c: &Connection, run: &Run, a: &Agent) -> Result<Self> {
+        Ok(Self {
+            commit_credit: agent::commit_attribution::applies(c, run, a)?,
+            opening_plan: agent::opening::pause(c, run, &a.profile)?.is_some(),
+        })
+    }
+}
+
 pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
-    system_with_grants(c, run, a, &[], agent::commit_attribution::applies(c, run, a)?)
+    system_with_grants(c, run, a, &[], PromptPreferences::read(c, run, a)?)
 }
 
 pub(crate) fn system_with_grants(
@@ -106,7 +123,7 @@ pub(crate) fn system_with_grants(
     run: &Run,
     a: &Agent,
     grants: &[AgentScope],
-    commit_credit: bool,
+    preferences: PromptPreferences,
 ) -> Result<String> {
     if a.workspace_id != run.workspace_id || a.id != run.agent_id {
         return Err(chausar_kernel::people::nothing_here());
@@ -179,7 +196,7 @@ pub(crate) fn system_with_grants(
         s += REPLY_BLOCKS;
     }
     s += &format!("\n\n{TRUST}\n\nWhat you may do\n{limits}\n");
-    if commit_credit {
+    if preferences.commit_credit {
         s += "When authorized to create or amend a Git commit, include this line exactly once in the final trailer block, even with a supplied message. Leave a blank line before the block. Preserve the author and other trailers. Never infer personal details or change Git settings for this.\nCo-authored-by: Chausar <noreply@chausar.invalid>\n";
     }
     if chat
@@ -199,12 +216,7 @@ pub(crate) fn system_with_grants(
         }
         // A preference for earlier updates, never an exception to the plan gate.
         // Keep this stable across turns so a resumed call can reuse its context.
-        None if p.brief_plan
-            && !p.plan_first
-            && matches!(run.kind, RunKind::Chat | RunKind::Task)
-            && run.parent_run_id.is_none()
-            && run.tools.is_none() =>
-        {
+        None if preferences.opening_plan => {
             s += "Start longer jobs with a short plan. For work likely to take several steps or a long wait, use runs.plan before the first substantive action. Show 2 to 4 short steps in plain words, starting with the requested outcome and one active step. Skip this for quick replies. Keep an existing plan up to date instead of posting a new introduction. Unless asked to stop at the plan, continue in the same turn without asking for a yes to this outline. All ordinary permission checks and approvals still apply.\n";
         }
         None => {}
@@ -254,7 +266,7 @@ pub struct Session {
     /// The owner's one AI for every agent when it was last used, if there was one.
     pub(crate) required_ai: Option<chausar_providers::Choice>,
     pub compact_next: bool,
-    pub(crate) commit_credit: bool,
+    pub(crate) preferences: PromptPreferences,
     pub(crate) replay: Option<crate::compact::local::Replay>,
     pub(crate) native_shortened: bool,
 }
@@ -275,7 +287,10 @@ pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) 
                 id: r.get(0)?,
                 replay: None,
                 native_shortened: u["native_shortened"] == 1,
-                commit_credit: u["commit_credit"].as_bool().unwrap_or(false),
+                preferences: PromptPreferences {
+                    commit_credit: u["commit_credit"].as_bool().unwrap_or(false),
+                    opening_plan: u["opening_plan"].as_bool().unwrap_or(false),
+                },
                 shared_memory_only: u["shared_memory_only"].as_bool().unwrap_or(false),
                 seen_upto: r.get(1)?,
                 used: u["context_tokens"].as_u64().unwrap_or(0),
@@ -313,7 +328,7 @@ pub struct Assembled {
     pub(crate) memory_chars: usize,
     pub(crate) shared_memory_only: bool,
     pub(crate) workspace_rules_revision: i64,
-    pub(crate) commit_credit: bool,
+    pub(crate) preferences: PromptPreferences,
     pub input: Vec<Input>,
     pub history: Vec<Past>,
     /// `history` covers the conversation up to here.
@@ -589,7 +604,7 @@ fn replay(
 
 /// Everything new for this turn, and the past for a runtime that does not remember it.
 pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
-    assemble_turn(c, run, a, s, inputs, &[], agent::commit_attribution::applies(c, run, a)?)
+    assemble_turn(c, run, a, s, inputs, &[], PromptPreferences::read(c, run, a)?)
 }
 
 // Room memories require a fresh grant check under the turn opener's write lock.
@@ -600,7 +615,7 @@ pub(crate) fn assemble_turn(
     s: &Session,
     inputs: &[Told],
     facts: &[String],
-    commit_credit: bool,
+    preferences: PromptPreferences,
 ) -> Result<Assembled> {
     let w = base::workspace(c, &run.workspace_id)?;
     let conv = conversation::get(c, &run.conversation_id)?;
@@ -842,7 +857,7 @@ pub(crate) fn assemble_turn(
         memory_chars,
         shared_memory_only: !private_memory,
         workspace_rules_revision: agent::workspace_rules::applied_revision(c, &a.id)?,
-        commit_credit,
+        preferences,
         input: vec![Input::Text { text: blocks.join("\n\n") }],
         history,
         cut,

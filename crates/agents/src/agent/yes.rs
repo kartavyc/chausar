@@ -97,6 +97,10 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
     let looser =
         |new: Option<u64>, old: Option<u64>| old.is_some() && new.is_none_or(|n| n > old.unwrap_or(0));
     let w = was.cloned().unwrap_or_default();
+    let opening = |p: &Profile| match p.own_plan() {
+        Some(on) => yes_no(on, "Yes", "No"),
+        None => "Server default".into(),
+    };
     let scope = |profile: &Profile| match profile.management.mode {
         super::ManagementMode::Off => Shown::new("Note", "This agent cannot manage other agents."),
         super::ManagementMode::Chat => Shown::new(
@@ -183,11 +187,7 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
             yes_no(w.plan_first, "Shows its plan and waits for your yes", "No plan approval required"),
             was.is_some() && w.plan_first && !p.plan_first,
         ),
-        line(
-            Shown::new("Ask for a short opening plan", yes_no(p.brief_plan, "Yes", "No")),
-            yes_no(w.brief_plan, "Yes", "No"),
-            false,
-        ),
+        line(Shown::new("Ask for a short opening plan", opening(p)), opening(&w), false),
         line(
             Shown::new("Check replies before marking work finished", yes_no(p.finish_check, "Yes", "No")),
             yes_no(w.finish_check, "Yes", "No"),

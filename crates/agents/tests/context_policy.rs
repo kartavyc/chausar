@@ -329,3 +329,45 @@ async fn a_budget_that_cannot_cover_an_extra_request_explains_why_without_queuin
     assert!(seen[2].text().contains("First label"));
     assert!(!seen[2].text().contains("Second label"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_workspace_can_pin_the_same_timing_and_rejoin_only_the_reviewed_server_default() {
+    let d = Desk::new(Scripted::echo()).await;
+    let host = d.k.ctx(Actor::Owner, None);
+    let first = d.ok(GET, json!({})).await;
+    assert_eq!(first["scope"], "inherited");
+    assert_eq!(first["server_timing"], "standard");
+    assert_eq!(host.call(GET, json!({})).await.unwrap()["scope"], "server");
+    let pin = json!({"previous":"standard","timing":"standard","expected_scope":"inherited","expected_server":"standard"});
+    assert!(host.call(SET, pin.clone()).await.is_err());
+    assert_eq!(d.ok(SET, pin.clone()).await["scope"], "workspace");
+    assert!(d.call(SET, pin).await.is_err());
+    let change = json!({"previous":"standard","timing":"earlier","expected_scope":"server"});
+    assert!(d.call(SET, change.clone()).await.is_err());
+    assert!(host.clone().with_paired(true).call(SET, change.clone()).await.is_err());
+    host.call(SET, change).await.unwrap();
+    let current = d.ok(GET, json!({})).await;
+    assert_eq!(current["timing"], "standard");
+    assert_eq!(current["server_timing"], "earlier");
+    assert!(d.call(SET, json!({"previous":"standard","timing":"standard","expected_scope":"workspace","expected_server":"standard","inherit":true})).await.is_err());
+    assert!(d.call(SET, json!({"previous":"standard","timing":"earlier","inherit":true})).await.is_err());
+    let rejoin = json!({"previous":"standard","timing":"earlier","expected_scope":"workspace","expected_server":"earlier","inherit":true});
+    assert!(host.call(SET, rejoin.clone()).await.is_err());
+    assert_eq!(d.ok(SET, rejoin).await["scope"], "inherited");
+    drop(host);
+    let d = d.restart().await;
+    assert_eq!(d.ok(GET, json!({})).await["timing"], "earlier");
+    assert!(d.brain.seen().is_empty());
+    let chat = d.chat().await;
+    d.brain.uses(Usage { context_tokens: Some(69_000), context_window: Some(100_000), ..Default::default() });
+    ask(&d, &chat, "Record order number one.").await;
+    ask(&d, &chat, "Check the first order.").await;
+    assert_eq!(d.brain.compactions(), 1);
+    d.k.ctx(Actor::Owner, None)
+        .call(SET, json!({"previous":"earlier","timing":"later","expected_scope":"server"}))
+        .await
+        .unwrap();
+    assert_eq!(d.ok("conversations.context", json!({"id":chat})).await["policy"]["percent"], 90);
+    ask(&d, &chat, "Next order.").await;
+    assert_eq!(d.brain.compactions(), 1);
+}
