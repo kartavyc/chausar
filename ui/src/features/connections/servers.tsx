@@ -27,7 +27,7 @@ import { Directory, ImportServers, type Destination } from "./directory";
 import { useOwner } from "@/shell/role";
 import { ManageOffers } from "./offer-management";
 import { OfferedHere } from "./workspace-offers";
-import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
+import { checkFailure } from "./startup-recovery";
 
 /** What a server is doing, in the words the rest of Connections uses. */
 export function serverState(
@@ -122,11 +122,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
                 title={s.title}
                 stack
                 sub={
-                  (s.transport.kind === "http"
-                    ? s.last_error?.split("\n")[0]
-                    : owner && canReviewStartup(s) && s.state === "failed"
-                      ? said((startupRecovery(s.last_error) ?? previousStartupFailure).message)
-                      : undefined) ??
+                  (owner ? said(checkFailure(s)?.message) : undefined) ??
                   (s.enabled && s.state === "ready"
                     ? t("{n} tools · {where}", { n: s.tools.length, where: summary(s) })
                     : summary(s))
@@ -189,7 +185,7 @@ export function Add({
   const [token, setToken] = useState("");
   const [pairs, setPairs] = useState<{ key: string; value: string }[]>([]);
   const workspace = useWorkspace();
-  const check = useAction("mcp.test");
+  const check = useAction("mcp.test", { quiet: true });
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
   const call = useCall();

@@ -211,3 +211,90 @@ async fn an_older_failure_record_does_not_resurface_raw_output() {
     assert_eq!(ctx.call("mcp.output", input).await.unwrap(), json!([]));
     k.shutdown().await;
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_non_executable_program_is_not_missing_and_never_runs_until_fixed() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("fixture");
+    std::fs::write(&program, concat!("#!/usr/bin/env python3\n", include_str!("fixtures/mcp_server.py")))
+        .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let k = kernel(None).await;
+    let ctx = testkit::owner(&k);
+    let server = ctx
+        .call(
+            "mcp.add",
+            json!({
+                "name":"Local fixture","transport":{"kind":"stdio","command":program}
+            }),
+        )
+        .await
+        .unwrap();
+    let input = json!({"id":server["id"]});
+    let e = ctx.call("mcp.test", input.clone()).await.unwrap_err();
+    assert_eq!(e.message, "This computer denied permission to start the tool server.");
+    assert!(e.detail.is_none() && e.data.is_none());
+    assert_eq!(ctx.call("mcp.list", json!({})).await.unwrap()[0]["last_error"], e.message);
+    assert_eq!(ctx.call("mcp.output", input.clone()).await.unwrap(), json!([]));
+    assert_eq!(std::fs::metadata(&program).unwrap().permissions().mode() & 0o111, 0);
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(ctx.call("mcp.test", input).await.unwrap()["state"], "ready");
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_listing_is_distinct_from_an_empty_listing_and_preserves_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("listing.py");
+    let fixture = include_str!("fixtures/mcp_server.py")
+        .replace("    elif m == \"tools/list\":\n", "    elif m == \"tools/list\":\n        continue\n");
+    std::fs::write(&program, fixture).unwrap();
+    let k = kernel(None).await;
+    let ctx = testkit::owner(&k);
+    let s = ctx
+        .call(
+            "mcp.add",
+            json!({
+                "name":"Quiet tools","transport":{"kind":"stdio","command":"python3","args":[program]}
+            }),
+        )
+        .await
+        .unwrap();
+    let input = json!({"id":s["id"]});
+    let selected = ctx.call("mcp.select_tools", json!({"id":s["id"],"tools":[]})).await.unwrap();
+    let error = tokio::time::timeout(Duration::from_secs(45), ctx.call("mcp.test", input.clone()))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, Code::Timeout);
+    assert_eq!(error.message, "The tool server connected but did not list its tools in time.");
+    assert_eq!(
+        ctx.call("mcp.output", input.clone()).await.unwrap(),
+        json!(["The program produced no error output during startup."])
+    );
+    let fixture = include_str!("fixtures/mcp_server.py")
+        .replace("for line in sys.stdin:", "checks = 0\nfor line in sys.stdin:")
+        .replace(
+            "    elif m == \"tools/list\":\n",
+            r#"    elif m == "tools/list":
+        checks += 1
+        if checks == 1:
+            reply(id, {"tools": []})
+            continue
+"#,
+        );
+    std::fs::write(&program, fixture).unwrap();
+    let empty = ctx.call("mcp.test", input.clone()).await.unwrap();
+    assert_eq!(empty["state"], "ready");
+    assert!(empty["last_error"].is_null());
+    assert_eq!(empty["tools"], json!([]));
+    assert!(empty.get("withheld").is_none());
+    assert_eq!(ctx.call("mcp.output", input.clone()).await.unwrap(), json!([]));
+    let listed = ctx.call("mcp.test", input).await.unwrap();
+    assert_eq!(listed["tools"], json!([]));
+    assert_eq!(listed["withheld"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["selection"], selected["selection"]);
+    k.shutdown().await;
+}

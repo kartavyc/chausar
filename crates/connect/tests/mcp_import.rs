@@ -116,16 +116,43 @@ async fn manual_retry_is_immediate_and_permissions_follow_unchanged_definitions_
 #[tokio::test(flavor = "multi_thread")]
 async fn startup_output_never_echoes_a_stored_key() {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("server.py");
-    let fixture = include_str!("fixtures/mcp_server.py");
-    std::fs::write(&script,format!("import os,sys\nprint(os.environ['NOTES_KEY'], file=sys.stderr)\nprint('running',file=sys.stderr)\n{fixture}")).unwrap();
+    let folder = dir.path().join("program");
+    std::fs::create_dir(&folder).unwrap();
+    let script = folder.join("server.py");
+    // Keep the readiness flag outside the reviewed program directory so
+    // the retry uses exactly the same program and saved access.
+    std::fs::write(
+        &script,
+        concat!(
+            r#"import os, sys, pathlib
+print(os.environ['NOTES_KEY'], file=sys.stderr, flush=True)
+if not (pathlib.Path(__file__).parent.parent / "ready").exists():
+    sys.exit(1)
+"#,
+            include_str!("fixtures/mcp_server.py")
+        ),
+    )
+    .unwrap();
     let k = kernel(None).await;
     let ctx = testkit::owner(&k);
-    let server = ctx.call("mcp.add", json!({"name":"notes","transport":{"kind":"stdio","command":"python3","args":[script],"env":{"NOTES_KEY":"private-echo"}}})).await.unwrap();
-    let id = &server["id"];
-    ctx.call("mcp.test", json!({"id":id})).await.unwrap();
-    let output = ctx.call("mcp.output", json!({"id":id})).await.unwrap();
+    let server = ctx
+        .call(
+            "mcp.add",
+            json!({"name":"notes","transport":{
+                "kind":"stdio","command":"python3","args":[script],"env":{"NOTES_KEY":"private-echo"}
+            }}),
+        )
+        .await
+        .unwrap();
+    let input = json!({"id":server["id"]});
+    let error = ctx.call("mcp.test", input.clone()).await.unwrap_err();
+    assert!(!error.message.contains("private-echo") && error.detail.is_none());
+    let output = ctx.call("mcp.output", input.clone()).await.unwrap();
     assert_eq!(output, json!(["The program wrote to its error output."]));
+    std::fs::write(dir.path().join("ready"), "").unwrap();
+    ctx.call("mcp.test", input.clone()).await.unwrap();
+    assert_eq!(ctx.call("mcp.output", input).await.unwrap(), json!([]));
+    assert!(!in_db(&k, "private-echo"));
     k.shutdown().await;
 }
 

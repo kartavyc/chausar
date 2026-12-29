@@ -244,6 +244,7 @@ fn load_row(db: &rusqlite::Connection, r: &rusqlite::Row, compare: bool) -> rusq
     let name: String = r.get("name")?;
     let origin: String = r.get("origin")?;
     let transport = json_col(r, "transport")?;
+    let title: String = r.get("title")?;
     let mut last_error: Option<String> = r.get("last_error")?;
     if matches!(transport, Transport::Stdio { .. }) {
         // Older engines persisted raw stderr and sometimes the configured command.
@@ -251,15 +252,20 @@ fn load_row(db: &rusqlite::Connection, r: &rusqlite::Row, compare: bool) -> rusq
             if LocalFailure::known(&message) { message } else { LocalFailure::Previous.error().message }
         });
     }
-    let reconnect_epoch =
-        if matches!(transport, Transport::Http { .. }) { reconnect::unpack(&mut last_error) } else { None };
+    let reconnect_epoch = if matches!(transport, Transport::Http { .. }) {
+        let epoch = reconnect::unpack(&mut last_error);
+        last_error = last_error.map(|message| diagnostics::remote_message(&title, &message));
+        epoch
+    } else {
+        None
+    };
     Ok(McpServer {
         reconnect_epoch,
         account_of: accounts::parent(&name, &origin),
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
         name,
-        title: r.get("title")?,
+        title,
         transport,
         state: enum_col(r, "state")?,
         tools,
@@ -770,6 +776,13 @@ fn record_failure(ctx: &Ctx, s: &McpServer, why: &str, local: bool) -> Result<()
         if let Some(asking) = server.asking {
             return Err(crate::mcp_place::not_handed_over(&server.title, &asking));
         }
+        let remote;
+        let why = if local {
+            why
+        } else {
+            remote = diagnostics::remote_message(&server.title, why);
+            &remote
+        };
         let saved = reconnect::diagnostic(why, server.reconnect_epoch.as_deref())?;
         tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![saved, s.id])?;
         tx.advance::<McpServerMachine>(&s.id, McpServerEvent::Fail, (!local).then_some(why))?;
@@ -799,7 +812,11 @@ async fn start(
                 return Err(crate::mcp_place::program_changed());
             }
             let crate::mcp_place::Place::Program { path: Some(found), .. } = &place else {
-                return Err(LocalFailure::Missing.error());
+                return Err(if crate::mcp_place::execution_denied(ctx, s).await {
+                    LocalFailure::Permission.error()
+                } else {
+                    LocalFailure::Missing.error()
+                });
             };
             let mut cmd = tokio::process::Command::new(found);
             // Only the plain things from Chausar's own environment: a key Chausar was started with
@@ -827,7 +844,10 @@ async fn start(
                 .max_line_length(result::WIRE_LIMIT)
                 .stderr(std::process::Stdio::piped())
                 .spawn()
-                .map_err(|_| LocalFailure::Spawn.error())?;
+                .map_err(|e| match e.kind() {
+                    std::io::ErrorKind::PermissionDenied => LocalFailure::Permission.error(),
+                    _ => LocalFailure::Spawn.error(),
+                })?;
             if let Some(err) = err {
                 output.read(err);
             }
@@ -864,13 +884,7 @@ async fn start(
                     .serve_with_ct(t, stop)
                     .await
                     .map(|c| (c, expires))
-                    .map_err(|e| {
-                        if reconnect::startup(&e) {
-                            reconnect::required(ctx, s)
-                        } else {
-                            legacy_sse::initialize_error(s, e)
-                        }
-                    });
+                    .map_err(|e| reconnect::initialize_error(ctx, s, &e));
             }
             let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone())
                 // A lost session is ambiguous after dispatch. Never automatically
@@ -891,13 +905,11 @@ async fn start(
             let http = routing::HttpClient::new(http, &extra, live);
             let t =
                 rmcp::transport::StreamableHttpClientTransport::with_client(http, cfg.custom_headers(extra));
-            forms::Session::new(ctx, s).serve(t).await.map(|c| (c, expires)).map_err(|e| {
-                if reconnect::startup(&e) {
-                    reconnect::required(ctx, s)
-                } else {
-                    Error::unavailable(format!("Could not reach {}.", s.title))
-                }
-            })
+            forms::Session::new(ctx, s)
+                .serve(t)
+                .await
+                .map(|c| (c, expires))
+                .map_err(|e| reconnect::initialize_error(ctx, s, &e))
         }
     }
 }
@@ -944,16 +956,14 @@ fn service_error(ctx: &Ctx, server: &McpServer, e: rmcp::ServiceError) -> Error 
         return reconnect::required(ctx, server);
     }
     let title = &server.title;
-    let legacy = matches!(server.transport, Transport::Http { legacy_sse: true, .. });
-    let detail = (!legacy).then(|| e.to_string());
-    let timed_out = matches!(e, rmcp::ServiceError::Timeout { .. })
-        || detail.as_ref().is_some_and(|text| text.to_ascii_lowercase().contains("timeout"));
-    let error = if timed_out {
+    // RPC messages, HTTP bodies and decoder errors can contain private data.
+    if reconnect::forbidden(&e) {
+        diagnostics::forbidden()
+    } else if matches!(e, rmcp::ServiceError::Timeout { .. }) {
         Error::new(Code::Timeout, format!("{title} did not answer in time."))
     } else {
         Error::unavailable(format!("{title} had a problem."))
-    };
-    if let Some(detail) = detail { error.detail(detail) } else { error }
+    }
 }
 
 /// Connect, list what the server offers and remember its tools.
@@ -994,26 +1004,20 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     let tools = match tokio::time::timeout(deadline, client.list_all_tools()).await {
         Ok(Ok(t)) => t,
         Ok(Err(e)) => {
-            let err = if local {
-                if matches!(e, rmcp::ServiceError::Timeout { .. }) {
-                    LocalFailure::ToolsSilent.error()
-                } else {
-                    LocalFailure::Tools.error()
-                }
-            } else if reconnect::response(&e) {
+            let err = if !local && reconnect::response(&e) {
                 return Err(reconnect::on_client(ctx, hub, s, client, version).await);
+            } else if !local && reconnect::forbidden(&e) {
+                diagnostics::forbidden()
+            } else if matches!(e, rmcp::ServiceError::Timeout { .. }) {
+                LocalFailure::ToolsSilent.error()
             } else {
-                service_error(ctx, s, e)
+                LocalFailure::Tools.error()
             };
             hub.mcp.discovery_failed(ctx, s, client, version, &err).await;
             return Err(err);
         }
         Err(_) => {
-            let err = if local {
-                LocalFailure::ToolsSilent.error()
-            } else {
-                Error::new(Code::Timeout, format!("{} did not list its tools in time.", s.title))
-            };
+            let err = LocalFailure::ToolsSilent.error();
             hub.mcp.discovery_failed(ctx, s, client, version, &err).await;
             return Err(err);
         }

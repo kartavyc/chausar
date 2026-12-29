@@ -35,7 +35,7 @@ import { ServerAccounts, tokenAccount } from "./server-accounts";
 import { ServerLibrary, Output } from "./resources";
 import { ProgramRepair } from "./program-repair";
 import { usesLegacySse } from "./http-transport";
-import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
+import { checkFailure, emptyTools } from "./startup-recovery";
 
 const kinds: Effect[] = ["read", "fetch", "write", "act", "delete", "send", "publish", "spend", "admin"];
 const label = (effect: Effect) =>
@@ -83,6 +83,8 @@ export function ServerDetails({
               s.id,
               s.name,
               s.enabled,
+              s.state,
+              s.reconnect_epoch,
               s.signed_in,
               s.asking?.seen,
               s.offered?.current,
@@ -187,16 +189,9 @@ function Detail({
   const allowed = !s.offered || s.offered.current;
   const active = s.enabled && allowed;
   const available = active && !s.asking && !pending;
-  const failure =
-    owner && canReviewStartup(s) && s.state === "failed"
-      ? (startupRecovery(s.last_error) ?? previousStartupFailure)
-      : undefined;
-  const checkError =
-    test.error && (http || (owner && !startupRecovery(test.error.message)))
-      ? !http && ["missing", "unavailable", "timeout"].includes(test.error.code)
-        ? previousStartupFailure
-        : test.error
-      : undefined;
+  const failure = owner && !waiting && !test.isPending ? checkFailure(s, test.error) : undefined;
+  const localFailure = failure && !http && s.state === "failed";
+  const checked = s.state === "ready" && !failure;
   const check = () => test.mutate({ id: s.id }, { onError: refresh });
   const answer = async (asking: McpAsking, give: boolean) => {
     if (
@@ -235,12 +230,6 @@ function Detail({
             </p>
           )}
         </div>
-        {http && s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
-          <p className="mt-2 wrap-anywhere text-fail">{said(s.last_error.split("\n")[0] ?? "")}</p>
-        )}
-        {checkError && !failure && !s.asking && (
-          <ErrorNote error={checkError} className="mt-2 wrap-anywhere" />
-        )}
       </div>
       {s.asking && (
         <div className="space-y-2 rounded-md border border-line p-3 wrap-anywhere">
@@ -281,20 +270,18 @@ function Detail({
             label={t("On")}
             hint={t("When it is off, nothing starts it and agents do not see its tools.")}
           />
-          {http && !s.asking && active && (s.state === "failed" || s.reconnect_epoch) && (
-            <p className="text-sm text-fg2">
-              {s.signed_in
-                ? t("Sign out, then sign in again to restore access.")
-                : s.transport.kind === "http" && Object.keys(s.transport.headers ?? {}).length
-                  ? t(
-                      "Check the address and key. Add a new account with a fresh token or replace this connection.",
-                    )
-                  : t("Check the address or sign in, then retry the check.")}
+          {test.isPending && (
+            <p role="status" className="text-sm text-fg2">
+              {http
+                ? t("Waiting for the server to list its tools.")
+                : t(
+                    "Waiting for the program to start and list its tools. Each step can take up to 30 seconds.",
+                  )}
             </p>
           )}
           {failure && <ErrorNote error={failure} className="wrap-anywhere" />}
           <div className="flex flex-wrap gap-1.5">
-            {!reviewAccess && (
+            {!reviewAccess && checked && (
               <OfferServer server={s} disabled={pending || waiting || !!s.asking || !allowed} />
             )}
             <Button
@@ -303,7 +290,7 @@ function Detail({
               busy={test.isPending}
               onClick={check}
             >
-              {failure ? t("Retry check") : t("Check")}
+              {failure && !reconnect && !needsLogin ? t("Retry check") : t("Check")}
             </Button>
             {browser && !device && !s.signed_in && (
               <Button
@@ -347,10 +334,10 @@ function Detail({
               </Button>
             </ServerPackage>
           </div>
-          {failure && hasOutput && available && (
+          {localFailure && hasOutput && available && (
             <Output key={JSON.stringify([s.workspace_id, s.id, s.updated_at])} id={s.id} />
           )}
-          {failure && available && s.transport.kind === "stdio" && !s.offered && !s.account_of && (
+          {localFailure && available && s.transport.kind === "stdio" && !s.offered && !s.account_of && (
             <ProgramRepair
               key={JSON.stringify([s.updated_at, s.transport.command])}
               id={s.id}
@@ -416,7 +403,7 @@ function Detail({
         !needsLogin &&
         active &&
         !s.asking &&
-        s.state === "ready" &&
+        checked &&
         !waiting &&
         !pending && <ServerLibrary id={s.id} />}
       {owner && !needsLogin && allowed && (
@@ -428,13 +415,13 @@ function Detail({
       <Section title={t("Its tools")}>
         {needsLogin ? (
           <p className="text-fg2">{t("Sign in to see this account’s tools.")}</p>
+        ) : !checked && s.tools.length > 0 ? (
+          <p className="text-fg2">
+            {t("The previous tool list is unavailable until the server passes a check.")}
+          </p>
         ) : s.tools.length === 0 ? (
           <Empty title={t("No tools yet")}>
-            {s.state === "ready"
-              ? s.withheld?.length
-                ? t("All listed tools are blocked. Choose tools to allow access.")
-                : t("No tools available for agents. Check the server to refresh its list.")
-              : s.enabled && !s.asking && t("Check the server to see what it offers.")}
+            {active && !s.asking && owner && !waiting && !pending && !failure && emptyTools(s)}
           </Empty>
         ) : (
           <List>

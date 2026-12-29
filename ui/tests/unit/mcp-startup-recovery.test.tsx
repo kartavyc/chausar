@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { McpServer, Workspace } from "@/contracts";
-import { Engine, EngineProvider, WorkspaceScope } from "@/engine";
+import { Engine, EngineError, EngineProvider, WorkspaceScope } from "@/engine";
 import ServerPanel from "@/features/connections/server-panel";
 import { prefs } from "@/kit/prefs";
 import { openPanel } from "@/shell/panel";
@@ -318,4 +318,97 @@ it("takes removal to the exact package, keeping its dependency checks in the way
   expect(openPanel).toHaveBeenCalledWith("package", "mcp/fixture@folder");
   expect(inputs("mcp.remove")).toHaveLength(0);
   expect(inputs("market.remove")).toHaveLength(0);
+});
+
+for (const language of ["en", "hi"] as const) {
+  const hi = language === "hi";
+  it(`explains a denied launch in ${language} without implying that a check can change permissions`, async () => {
+    prefs.set((p) => ({ ...p, language }));
+    current.last_error = "This computer denied permission to start the tool server.";
+    await render();
+    expect(host.textContent).toContain(hi ? "शुरू करने की अनुमति नहीं दी" : "denied permission to start");
+    expect(host.textContent).toContain(hi ? "वर्किंग फ़ोल्डर खोल सकते हैं" : "open its working folder");
+    expect(inputs("mcp.test")).toHaveLength(0);
+    await click(hi ? "फिर से जाँचें" : "Retry check");
+    await until(() =>
+      expect(host.textContent).toContain(hi ? "प्रोग्राम ने एजेंटों" : "The program listed no tools"),
+    );
+    expect(inputs("mcp.test")).toHaveLength(1);
+    expect(inputs("mcp.select_tools")).toHaveLength(0);
+  });
+
+  it(`separates a remote refusal from a lost sign-in in ${language}`, async () => {
+    prefs.set((p) => ({ ...p, language }));
+    current = {
+      ...failed,
+      signed_in: true,
+      transport: { kind: "http", url: "https://notes.orchard.example/mcp" },
+      last_error: "The tool server refused access to this account.",
+    };
+    await render();
+    expect(host.textContent).toContain(hi ? "सर्वर के मालिक से पूछें" : "with the server owner");
+    expect(host.textContent).not.toContain(hi ? "साइन आउट करें, फिर" : "Sign out, then");
+    expect(button(hi ? "सर्वर के संदेश दिखाएँ" : "Show server output")).toBeUndefined();
+    await click(hi ? "फिर से जाँचें" : "Retry check");
+    await until(() => expect(host.textContent).toContain(hi ? "सर्वर ने एजेंटों" : "The server listed no tools"));
+    expect(command).toHaveBeenCalledWith("mcp.test", { id: current.id }, { workspace: workspace.id });
+    expect(inputs("mcp.sign_out")).toHaveLength(0);
+    expect(inputs("mcp.sign_in")).toHaveLength(0);
+  });
+}
+
+it("does not echo old HTTP diagnostics or suggest discarding a healthy login for network trouble", async () => {
+  current = {
+    ...failed,
+    signed_in: true,
+    transport: { kind: "http", url: "https://notes.orchard.example/mcp" },
+    last_error: "Private fixture output\nHTTP 401 Unauthorized: synthetic",
+  };
+  await render();
+  expect(host.textContent).toContain("The tool server failed its last check.");
+  expect(host.textContent).not.toContain("Private fixture");
+  expect(host.textContent).not.toContain("Sign out, then");
+  expect(inputs("mcp.output")).toHaveLength(0);
+});
+
+it("distinguishes a silent program from missing diagnostics and hides failed reads", async () => {
+  await render();
+  await until(() => expect(button("Show server output")).toBeDefined());
+  command.mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "private output detail" }));
+  await click("Show server output");
+  await until(() => expect(host.textContent).toContain("Could not read the server output summary."));
+  expect(host.textContent).not.toContain("private output detail");
+  command.mockResolvedValueOnce(["The program produced no error output during startup.", "raw fixture"]);
+  await click("Show server output");
+  await until(() => expect(host.textContent).toContain("waiting for input or sign-in"));
+  expect(host.textContent).not.toContain("No recent output.");
+  expect(host.textContent).not.toContain("raw fixture");
+  expect(inputs("mcp.test")).toHaveLength(0);
+});
+
+it("never displays private check errors from older engines and allows an immediate recheck", async () => {
+  current = {
+    ...failed,
+    state: "ready",
+    last_error: null,
+    signed_in: true,
+    transport: { kind: "http", url: "https://notes.orchard.example/mcp" },
+  };
+  await render();
+  await until(() => expect(button("Check")).toBeDefined());
+  command.mockRejectedValueOnce(
+    new EngineError({
+      code: "unavailable",
+      message: "private failure",
+      recovery: "private recovery",
+    }),
+  );
+  await click("Check");
+  await until(() => expect(button("Retry check")).toBeDefined());
+  expect(host.textContent).not.toContain("private failure");
+  expect(host.textContent).not.toContain("private recovery");
+  await click("Retry check");
+  await until(() => expect(host.textContent).toContain("The server listed no tools"));
+  expect(inputs("mcp.test")).toHaveLength(2);
+  expect(inputs("mcp.sign_out")).toHaveLength(0);
 });

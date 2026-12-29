@@ -1,4 +1,21 @@
 export const resourcesHi = {
+  "Could not check {name}": "{name} की जाँच नहीं हो सकी",
+  "Could not read the server output summary. Try again.": "सर्वर के संदेशों का सार नहीं पढ़ सके। फिर कोशिश करें।",
+  "The program produced no error output during startup. Check whether it is waiting for input or sign-in.":
+    "शुरू होते समय प्रोग्राम ने कोई त्रुटि संदेश नहीं दिया। जाँचें कि उसे किसी इनपुट या साइन इन का इंतज़ार तो नहीं है।",
+  "Check the address and network connection, then retry the check.": "पता और नेटवर्क कनेक्शन जाँचें, फिर से जाँच करें।",
+  "The server could not verify this account.": "सर्वर इस खाते की पुष्टि नहीं कर सका।",
+  "Check this account’s token with the service, then retry the check.":
+    "सेवा में इस खाते का टोकन जाँचें, फिर से जाँच करें।",
+  "Waiting for the server to list its tools.": "सर्वर से टूल की सूची का इंतज़ार है।",
+  "Waiting for the program to start and list its tools. Each step can take up to 30 seconds.":
+    "प्रोग्राम शुरू होने और टूल की सूची मिलने का इंतज़ार है। हर चरण में 30 सेकंड तक लग सकते हैं।",
+  "The previous tool list is unavailable until the server passes a check.":
+    "सर्वर की जाँच सफल होने तक टूल की पिछली सूची उपलब्ध नहीं है।",
+  "The server listed no tools for agents. Check the account and the service’s tool settings, then check again.":
+    "सर्वर ने एजेंटों के लिए कोई टूल नहीं दिखाया। खाता और सेवा में टूल की सेटिंग देखें, फिर से जाँचें।",
+  "The program listed no tools for agents. Check which tools are enabled in the program, then check again.":
+    "प्रोग्राम ने एजेंटों के लिए कोई टूल नहीं दिखाया। देखें कि प्रोग्राम में कौन से टूल चालू हैं, फिर से जाँचें।",
   "Replace local program": "लोकल प्रोग्राम बदलें",
   "Choose a trusted standalone MCP program with its dependencies included. Use an executable file, not a script or an installer.":
     "ऐसा भरोसेमंद MCP प्रोग्राम चुनें जिसमें सभी ज़रूरी चीज़ें शामिल हों। सीधे चलने वाली फ़ाइल चुनें, स्क्रिप्ट या इंस्टॉलर नहीं।",

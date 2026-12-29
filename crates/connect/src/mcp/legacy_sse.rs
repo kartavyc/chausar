@@ -9,7 +9,6 @@ use chausar_kernel::{Error, Result, Secret};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Response, StatusCode};
 use rmcp::model::{ClientJsonRpcMessage, ServerJsonRpcMessage};
-use rmcp::service::ClientInitializeError;
 use rmcp::{RoleClient, transport::Transport};
 use std::collections::HashMap;
 use std::fmt;
@@ -44,16 +43,6 @@ impl std::error::Error for WireError {}
 
 fn unavailable(s: &McpServer) -> Error {
     Error::unavailable(format!("Could not reach {}.", s.title))
-}
-
-pub(super) fn initialize_error(s: &McpServer, e: ClientInitializeError) -> Error {
-    if matches!(e, ClientInitializeError::TransportError { error, .. }
-        if matches!(error.error.downcast_ref::<WireError>(), Some(WireError::Http(StatusCode::UNAUTHORIZED))))
-    {
-        s.require_sign_in().recovery("Use sign in on this server in Connections.")
-    } else {
-        unavailable(s)
-    }
 }
 
 pub(super) async fn connect(
@@ -118,6 +107,9 @@ pub(super) async fn connect(
     live.check()?;
     let response =
         http.get(address.clone()).headers(get_headers).send().await.map_err(|_| unavailable(server))?;
+    if response.status() == StatusCode::FORBIDDEN {
+        return Err(super::diagnostics::forbidden());
+    }
     if response.status() == StatusCode::UNAUTHORIZED {
         return Err(server.require_sign_in().recovery("Use sign in on this server in Connections."));
     }

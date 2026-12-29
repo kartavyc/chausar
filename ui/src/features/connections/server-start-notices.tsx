@@ -5,15 +5,17 @@ import { said } from "@/i18n/said";
 import { dismissToast, toast } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
-import { canReviewStartup, previousStartupFailure, startupRecovery } from "./startup-recovery";
+import { checkFailure } from "./startup-recovery";
 
 export function ServerStartNotices() {
   const owner = useOwner() === true;
   const { id: workspace } = useWorkspace();
   const call = useCall();
-  const session = useRef<{ controller: AbortController; notice?: { toast: number; server: string } } | null>(
-    null,
-  );
+  const session = useRef<{
+    controller: AbortController;
+    reading?: { server: string };
+    notice?: { toast: number; server: string };
+  } | null>(null);
   useLayoutEffect(() => {
     const current = { controller: new AbortController() };
     session.current = current;
@@ -27,27 +29,41 @@ export function ServerStartNotices() {
   useEvents((event) => {
     const current = session.current;
     if (!owner || !current || event.workspace_id !== workspace || event.topic !== "mcp_servers") return;
-    if (event.kind !== "startup_failed") {
-      const state = (event.data as { to?: unknown } | null)?.to;
-      if (
-        current.notice?.server === event.entity_id &&
-        ((event.kind === "state" && (state === "ready" || state === "removed")) || event.kind === "updated")
-      ) {
+    const transition = event.data as { to?: unknown; reason?: unknown } | null;
+    const state = transition?.to;
+    // Local failures have a separate owner notice. HTTP checks use their
+    // existing transition, but never use its text for display.
+    const remote = event.kind === "state" && state === "failed" && !!transition?.reason;
+    if ((event.kind === "state" && (state === "ready" || state === "removed")) || event.kind === "updated") {
+      if (current.reading?.server === event.entity_id) current.reading = undefined;
+      if (current.notice?.server === event.entity_id) {
         dismissToast(current.notice.toast);
         current.notice = undefined;
       }
-      return;
     }
+    if (!remote && event.kind !== "startup_failed") return;
     const { signal } = current.controller;
-    // The event carries no diagnostic text. Recheck the saved server before
-    // showing a notice, as it may have been removed, switched off or fixed.
+    // A newer check or a switch-off can invalidate an outstanding read.
+    const reading = { server: event.entity_id };
+    current.reading = reading;
     void call("mcp.list", {}, signal)
       .then((servers) => {
         const server = servers.find((s) => s.id === event.entity_id);
-        if (signal.aborted || !server || !canReviewStartup(server) || server.state !== "failed") return;
-        const failure = startupRecovery(server.last_error) ?? previousStartupFailure;
+        if (signal.aborted || reading !== current.reading || !server || server.state !== "failed") return;
+        if (remote !== (server.transport.kind === "http")) return;
+        // Signing out deliberately also transitions a server to failed.
+        if (
+          remote &&
+          !server.reconnect_epoch &&
+          server.last_error === `${server.title} needs you to sign in.`
+        )
+          return;
+        const failure = checkFailure(server);
+        if (!failure) return;
         const id = toast({
-          title: t("{name} could not start", { name: server.title }),
+          title: remote
+            ? t("Could not check {name}", { name: server.title })
+            : t("{name} could not start", { name: server.title }),
           about: said(failure.message),
           about_key: "mcp-startup",
           tone: "trouble",

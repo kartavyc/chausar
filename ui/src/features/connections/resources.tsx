@@ -93,7 +93,9 @@ export function Output({ id }: { id: string }) {
       <Button size="sm" busy={request.state === "pending"} onClick={open ? reset : show}>
         {open ? t("Hide server output") : t("Show server output")}
       </Button>
-      {request.state === "error" && <ErrorNote error={request.error} />}
+      {request.state === "error" && (
+        <ErrorNote error={{ message: t("Could not read the server output summary. Try again.") }} />
+      )}
       {open &&
         (!Array.isArray(request.value) || !request.value.every((line) => typeof line === "string") ? (
           <Invalid />
@@ -124,6 +126,12 @@ function outputHint(line: unknown): string[] {
     case "The program reported that an address is already in use.":
       return [
         t("The program reported that an address is already in use. Check whether another copy is running."),
+      ];
+    case "The program produced no error output during startup.":
+      return [
+        t(
+          "The program produced no error output during startup. Check whether it is waiting for input or sign-in.",
+        ),
       ];
     case "The program wrote to its error output.":
       return [t("The program wrote to its error output.")];

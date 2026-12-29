@@ -1,6 +1,7 @@
 //! A failed installation keeps the same outage until discovery commits a new catalogue.
 //! Store its opaque ID with the existing diagnostic, which discovery clears atomically.
 use super::*;
+use reqwest::StatusCode;
 use rmcp::service::ClientInitializeError;
 use rmcp::transport::{DynamicTransportError, streamable_http_client::StreamableHttpError};
 
@@ -28,31 +29,49 @@ pub(super) fn unpack(message: &mut Option<String>) -> Option<String> {
 
 // Only transport evidence counts. JSON-RPC errors, tool content and diagnostic bodies
 // can say anything. rmcp 3.15 represents a challenge-less 401 with this fixed prefix.
-fn unauthorized(error: &DynamicTransportError) -> bool {
+fn status(error: &DynamicTransportError) -> Option<StatusCode> {
     use legacy_sse::WireError;
     if let Some(WireError::Http(status)) = error.error.downcast_ref::<WireError>() {
-        return *status == reqwest::StatusCode::UNAUTHORIZED;
+        return Some(*status);
     }
-    match error.error.downcast_ref::<StreamableHttpError<reqwest::Error>>() {
-        Some(StreamableHttpError::AuthRequired(_)) => true,
-        Some(StreamableHttpError::UnexpectedServerResponse(text)) => {
-            text.starts_with("HTTP 401 Unauthorized: ")
+    match error.error.downcast_ref::<StreamableHttpError<reqwest::Error>>()? {
+        StreamableHttpError::AuthRequired(_) => Some(StatusCode::UNAUTHORIZED),
+        StreamableHttpError::InsufficientScope(_) => Some(StatusCode::FORBIDDEN),
+        StreamableHttpError::UnexpectedServerResponse(text)
+            if text.starts_with("HTTP 401 Unauthorized: ") =>
+        {
+            Some(StatusCode::UNAUTHORIZED)
         }
-        Some(StreamableHttpError::HttpStatus(e)) => e.status == 401,
-        _ => false,
+        StreamableHttpError::UnexpectedServerResponse(text) if text.starts_with("HTTP 403 Forbidden: ") => {
+            Some(StatusCode::FORBIDDEN)
+        }
+        StreamableHttpError::HttpStatus(e) => StatusCode::from_u16(e.status).ok(),
+        _ => None,
     }
 }
 
-pub(super) fn startup(e: &ClientInitializeError) -> bool {
+fn startup(e: &ClientInitializeError) -> Option<StatusCode> {
     match e {
-        ClientInitializeError::TransportError { error, .. } => unauthorized(error),
+        ClientInitializeError::TransportError { error, .. } => status(error),
         ClientInitializeError::LegacyFallbackFailed { fallback, .. } => startup(fallback),
-        _ => false,
+        _ => None,
+    }
+}
+
+pub(super) fn initialize_error(ctx: &Ctx, s: &McpServer, e: &ClientInitializeError) -> Error {
+    match startup(e) {
+        Some(StatusCode::UNAUTHORIZED) => required(ctx, s),
+        Some(StatusCode::FORBIDDEN) => diagnostics::forbidden(),
+        _ => Error::unavailable(format!("Could not reach {}.", s.title)),
     }
 }
 
 pub(super) fn response(e: &rmcp::ServiceError) -> bool {
-    matches!(e, rmcp::ServiceError::TransportSend(error) if unauthorized(error))
+    matches!(e, rmcp::ServiceError::TransportSend(error) if status(error) == Some(StatusCode::UNAUTHORIZED))
+}
+
+pub(super) fn forbidden(e: &rmcp::ServiceError) -> bool {
+    matches!(e, rmcp::ServiceError::TransportSend(error) if status(error) == Some(StatusCode::FORBIDDEN))
 }
 
 // A delayed response must not fail a replacement session or a later discovery.
@@ -153,10 +172,13 @@ mod tests {
     fn only_a_transport_challenge_can_report_a_lost_login() {
         type Http = StreamableHttpError<reqwest::Error>;
         let challenge = Http::AuthRequired(AuthRequiredError::new("Bearer".into()));
-        assert!(startup(&ClientInitializeError::TransportError {
-            error: wire(challenge),
-            context: "init".into()
-        }));
+        assert_eq!(
+            startup(&ClientInitializeError::TransportError {
+                error: wire(challenge),
+                context: "init".into()
+            }),
+            Some(StatusCode::UNAUTHORIZED)
+        );
         for (status, expected) in [
             ("HTTP 401 Unauthorized: login needed", true),
             ("HTTP 400 Bad Request: HTTP 401 Unauthorized: login needed", false),
@@ -167,7 +189,7 @@ mod tests {
         }
         let denied = legacy_sse::WireError::Http(reqwest::StatusCode::UNAUTHORIZED);
         assert!(response(&rmcp::ServiceError::TransportSend(wire(denied))));
-        assert!(!startup(&ClientInitializeError::ConnectionClosed("401 unauthorized".into())));
+        assert_eq!(startup(&ClientInitializeError::ConnectionClosed("401 unauthorized".into())), None);
         assert!(!response(&rmcp::ServiceError::McpError(rmcp::ErrorData::internal_error(
             "401 unauthorized",
             None
@@ -225,7 +247,7 @@ mod tests {
         let rows = ctx.call("mcp.list", json!({})).await.unwrap();
         let row = |id: &str| rows.as_array().unwrap().iter().find(|s| s["id"] == id).unwrap();
         assert!(row(&base.id).get("reconnect_epoch").is_none());
-        assert_eq!(row(id)["last_error"], "Offline");
+        assert_eq!(row(id)["last_error"], "The tool server failed its last check.");
         assert_eq!(row(id)["reconnect_epoch"], epoch);
         ctx.write(|tx| {
             tx.execute(

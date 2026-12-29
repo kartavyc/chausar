@@ -155,7 +155,29 @@ pub fn place_with(t: &Transport, path_env: Option<&str>, values: &BTreeMap<Strin
 
 /// The file `command` names, as the system would find it: through PATH when it has no slash.
 fn find(command: &str, cwd: Option<&Path>, path_env: Option<&str>) -> Option<PathBuf> {
-    let real = |p: PathBuf| p.canonicalize().ok().filter(|r| r.is_file() && runnable(r));
+    find_matching(command, cwd, path_env, runnable)
+}
+
+// Keep a non-executable file out of the approved place, even when reporting
+// why the search failed. Never fall back to starting it through a shell.
+pub(crate) async fn execution_denied(ctx: &Ctx, s: &McpServer) -> bool {
+    let path = path_env(ctx, &s.id, &s.transport);
+    let Transport::Stdio { command, cwd, .. } = &s.transport else { return false };
+    let (command, cwd) = (command.clone(), cwd.clone());
+    tokio::task::spawn_blocking(move || {
+        find_matching(&command, cwd.as_deref().map(Path::new), path.as_deref(), |p| !runnable(p)).is_some()
+    })
+    .await
+    .unwrap_or(false)
+}
+
+fn find_matching(
+    command: &str,
+    cwd: Option<&Path>,
+    path_env: Option<&str>,
+    accept: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let real = |p: PathBuf| p.canonicalize().ok().filter(|r| r.is_file() && accept(r));
     if command.contains('/') {
         let p = Path::new(command);
         return real(if p.is_absolute() { p.to_path_buf() } else { cwd?.join(p) });

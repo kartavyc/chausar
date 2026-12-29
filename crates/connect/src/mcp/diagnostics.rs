@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 pub(super) enum Failure {
     Missing,
     Spawn,
+    Permission,
     Integrity,
     Exited,
     Handshake,
@@ -23,9 +24,10 @@ pub(super) enum Failure {
 }
 
 impl Failure {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Missing,
         Self::Spawn,
+        Self::Permission,
         Self::Integrity,
         Self::Exited,
         Self::Handshake,
@@ -52,6 +54,7 @@ impl Failure {
             match self {
                 Self::Missing => "The tool server program could not be found.",
                 Self::Integrity => "The installed tool server program is missing or has changed.",
+                Self::Permission => "This computer denied permission to start the tool server.",
                 Self::Spawn => "The tool server program could not be started.",
                 Self::Exited => "The tool server closed its connection before answering.",
                 Self::Handshake => "The tool server did not complete the MCP startup exchange.",
@@ -64,6 +67,7 @@ impl Failure {
         )
         .recovery(match self {
             Self::Integrity => "Review the tool server and its replacement program again.",
+            Self::Permission => "Check whether you can run this program and open its working folder.",
             Self::Missing | Self::Spawn => "Check the installation, program permissions and working folder.",
             Self::Exited | Self::Handshake | Self::Silent => {
                 "Check that the program is set up as an MCP server using standard input and output."
@@ -73,6 +77,35 @@ impl Failure {
             }
         });
         if matches!(self, Self::Missing) { error.data(json!({"need": "program"})) } else { error }
+    }
+}
+
+pub(super) fn forbidden() -> Error {
+    Error::new(Code::Denied, "The tool server refused access to this account.")
+        .recovery("Check which account has access with the server owner, then retry the check.")
+}
+
+// Only recognized diagnostics may cross the storage boundary, including on
+// reads from older engines. A server response is never a diagnosis.
+pub(super) fn remote_message(title: &str, message: &str) -> String {
+    if [
+        format!("Could not reach {title}."),
+        format!("{title} did not start within 30 seconds."),
+        format!("{title} needs you to sign in."),
+        format!("The sign-in to {title} has expired."),
+        format!("{title} could not refresh the sign-in."),
+        forbidden().message,
+        Failure::Tools.error().message,
+        Failure::ToolsSilent.error().message,
+        Failure::Routing.error().message,
+        "Use Streamable HTTP for tools that require routing headers.".to_owned(),
+    ]
+    .iter()
+    .any(|known| known == message)
+    {
+        message.to_owned()
+    } else {
+        Failure::Previous.error().message
     }
 }
 
@@ -161,8 +194,12 @@ impl Output {
             .filter(|(_, seen)| *seen)
             .map(|(hint, _)| hint.message.to_string())
             .collect();
-        if lines.is_empty() && summary.wrote {
-            lines.push("The program wrote to its error output.".into());
+        if lines.is_empty() {
+            lines.push(if summary.wrote {
+                "The program wrote to its error output.".into()
+            } else {
+                "The program produced no error output during startup.".into()
+            });
         }
         lines
     }

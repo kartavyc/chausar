@@ -371,6 +371,12 @@ export const hi: Words = {
   "The local MCP program could not be checked.": "इस कंप्यूटर के MCP प्रोग्राम की जाँच नहीं हो सकी।",
   "MCP address": "MCP पता",
   "This tool declares invalid routing headers.": "इस टूल के रूटिंग हेडर मान्य नहीं हैं।",
+  "This computer denied permission to start the tool server.": "इस कंप्यूटर ने टूल सर्वर शुरू करने की अनुमति नहीं दी।",
+  "Check whether you can run this program and open its working folder.":
+    "जाँचें कि आप यह प्रोग्राम चला सकते हैं और इसका वर्किंग फ़ोल्डर खोल सकते हैं।",
+  "The tool server refused access to this account.": "टूल सर्वर ने इस खाते को पहुँच देने से मना कर दिया।",
+  "Check which account has access with the server owner, then retry the check.":
+    "सर्वर के मालिक से पूछें कि किस खाते को पहुँच मिली है, फिर से जाँचें।",
   "The tool server program could not be found.": "टूल सर्वर का प्रोग्राम नहीं मिला।",
   "The tool server program could not be started.": "टूल सर्वर का प्रोग्राम शुरू नहीं हो सका।",
   "The tool server closed its connection before answering.": "टूल सर्वर ने जवाब देने से पहले कनेक्शन बंद कर दिया।",
@@ -1210,7 +1216,6 @@ export const hi: Words = {
   "{title} cannot sign Chausar up by itself.": "{title} खुद Chausar को साइन अप नहीं कर सकता।",
   "{title} could not refresh the sign-in.": "{title} साइन इन ताज़ा नहीं कर सका।",
   "{title} did not accept Chausar's sign-up.": "{title} ने Chausar का साइन अप नहीं माना।",
-  "{title} did not list its tools in time.": "{title} ने समय पर अपने टूल नहीं बताए।",
   "{title} did not start within 30 seconds.": "{title} 30 सेकंड में शुरू नहीं हुआ।",
   "{title} failed to start a moment ago.": "{title} अभी कुछ देर पहले शुरू नहीं हो सका।",
   "{title} had a problem.": "{title} में एक समस्या हुई।",
