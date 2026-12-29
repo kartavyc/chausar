@@ -809,9 +809,9 @@
       },
       {
         "id": "OB-browser-017",
-        "status": "partial",
-        "file": "crates/browser/src/ops.rs",
-        "note": "Agents can read visit history. I found no switch to recall past browsing automatically on later visits."
+        "status": "tested",
+        "file": "ui/tests/e2e/browser-memory.spec.ts",
+        "note": "Browsing memory is off by default. Only the owner can opt in per server. Up to five public domain names from the last seven days can appear in the same agent, workspace, chat and browser profile. Turning it off resets recall and keeps history. Tab sharing and owner takeover do not carry recall."
       },
       {
         "id": "OB-browser-018",
@@ -1104,8 +1104,8 @@
       {
         "id": "OB-communications-018",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-meeting-online.spec.ts",
-        "note": "An owner can approve an exact group message and request a separate speaker transcript. Automatic replies to participant questions and a private meeting summary still need work."
+        "file": "ui/tests/e2e/chat-meeting-drafts.spec.ts",
+        "note": "A simulated participant can address Chausar in captions. The owner reviews a reply, saves private summary notes or uses labeled transcript excerpts if generation fails. The owner must paste chat mentions, confirm sending and save notes on this device. Live Meet and automatic participant chat intake remain unverified."
       },
       {
         "id": "OB-communications-019",

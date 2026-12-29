@@ -64,6 +64,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Search → Other workspaces | Choose where to search, open a matching message or file, preserve the draft and reject stale results or revoked access. | workspace-search | 5 | |
 | Workflows → Repair a connection | Repair an approval answer, reconnect a Repeat and retain the original connection on an invalid drop. | workflow-connections | 5 | |
 | Watching → Product availability | Choose a specific variant, see a local restock alert, restart and stop watching. | product-stock | 1 | |
+| Watching → Check the shop address | A stock watch refuses an unsupported address without creating a watch or fetching the page. The packaged engine also refuses the simulated local shop. | product-stock-origin | 1 | |
 | Routines → MCP events | Discover events on a local server, save a paused routine and review the event choice before activation in both languages. | mcp-event-routine | 2 | |
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 2 | conflict.png |
@@ -71,6 +72,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 4 | recovered.png |
 | Browser → Share a tab in a side chat | Check saved, queued and private side chats. Share one tab with one chat. Change the parent into a team before sending and recover the draft. | browser-side-entry | 5 | side-busy.png main-busy.png side-picker.png side-mention.png side-result.png |
+| Browser → Remember previous sites | Enable recall on one server, switch it off in Hindi and refuse a paired member in settings and through the engine. | browser-memory | 2 | |
 | People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
 | Work → Overview | Open a finished task and its evidence. Change the task and check the overview again. | work-overview | 2 | proof.png |
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
@@ -419,13 +421,13 @@ node scripts/check-outcomes.mjs --references --markdown "$out/results.json" "$ou
 node scripts/check-outcomes.mjs --scenarios --markdown "$out/results.json" "$out/files" > "$out/scenarios.md"
 ```
 
-Use the development engine for the full suite above. The simulated Recall participant and the AI background reviewer depend on development-only providers. The packaged engine must reject both. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
+Use the development engine for the full suite above. The simulated meeting participant, AI reviewer and local shop rely on development-only settings. The packaged engine must refuse all three. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
 
 ```sh
-CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts review-fixture-boundary.spec.ts
+CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts review-fixture-boundary.spec.ts product-stock-origin.spec.ts
 ```
 
-Both checks must leave the local test services untouched. Keep the packaged engine results separate from checks with simulated providers.
+All three checks must leave the local test services untouched. Keep the packaged engine results separate from checks with simulated providers.
 
 Use `node scripts/check-outcomes.mjs --files` to list just the test files above. For a release, check the whole suite. Ask someone else to break each new promise with a change of account, a late response, a restart or a cancellation. Record the failing case before changing the product. Keep real-provider checks, OS permissions, signed distribution and commercial outcomes separate. No automated local result establishes those.
 
