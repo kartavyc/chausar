@@ -143,12 +143,16 @@ fn destination(tx: &Tx, ws: &str, id: &str, requested: Option<&str>) -> Result<(
     access::check_chat(tx, ws, &people, id)?;
     // agents.ask can create a missing lead for a direct chat. A new lead
     // cannot already belong to a group, and review must never create one.
-    let who = match requested.filter(|name| !name.is_empty()) {
-        Some(name) => Some(agent::find(tx, ws, name)?.id),
+    let who = match requested.filter(|id| !id.is_empty()) {
+        Some(id) => Some(id.to_owned()),
         None => agent::lead_id(tx, ws)?,
     };
-    if let Some(agent) = &who {
-        access::check(tx, ws, &people, agent)?;
+    if let Some(id) = &who {
+        // A routine saves an ID. A new agent with that display name cannot replace it.
+        if agent::in_workspace(tx, ws, id)?.state == agent::AgentState::Archived {
+            return Err(chausar_kernel::people::nothing_here());
+        }
+        access::check(tx, ws, &people, id)?;
     }
     super::channel::check_destination(tx, ws, id, who.as_deref().unwrap_or_default())
 }

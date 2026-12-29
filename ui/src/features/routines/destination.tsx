@@ -38,17 +38,18 @@ export function useReportChat(id?: string | null) {
     : undefined;
 }
 
-// Like agents.ask, prefer an exact ID over a name and default to the
-// workspace lead. A discussion projects its main chat's current roster.
+// Only the saved ID or the workspace lead can report. A discussion
+// projects its main chat's current roster.
 function acceptsReport(chat: Conversation, requested: string | null | undefined, agents?: Agent[]) {
   if (chat.state === "archived" || chat.channel_state === "archived" || chat.agent_access === "view")
     return false;
   if (!requested && chat.kind !== "group") return true;
-  const team = agents?.filter((a) => a.workspace_id === chat.workspace_id && a.state !== "archived");
-  const who = requested?.trim().replace(/^@+/, "");
-  const agent = requested
-    ? (team?.find((a) => a.id === who) ?? team?.find((a) => a.name.toLowerCase() === who?.toLowerCase()))
-    : team?.find((a) => a.lead);
+  const agent = agents?.find(
+    (a) =>
+      a.workspace_id === chat.workspace_id &&
+      a.state !== "archived" &&
+      (requested ? a.id === requested : a.lead),
+  );
   return !!agent && (chat.kind !== "group" || chat.agent_ids.includes(agent.id));
 }
 
@@ -64,12 +65,12 @@ export function useReportDestination(action: RoutineAction) {
   const chat = current && acceptsReport(current, requested, team) ? current : undefined;
   const label = !("prompt" in action)
     ? undefined
-    : !id
+    : id == null
       ? t("A separate conversation for each run")
       : chat
         ? chat.title || t("The conversation")
         : t("Conversation unavailable");
-  return { id, label, ready: !id || !!chat };
+  return { id, label, ready: id == null || !!chat };
 }
 
 export function useOccurrenceChat(log: RoutineLog) {
