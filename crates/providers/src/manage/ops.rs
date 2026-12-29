@@ -564,7 +564,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     op!(
         Op::new(Effect::Admin, "providers.disconnect", "Switch off an AI provider")
             .describe(
-                "Agents can no longer use it. Its saved key is deleted, and so is a sign-in made only for Chausar. The program itself stays signed in."
+                "Agents can no longer use it. Its saved key is deleted. A named Codex connection keeps its local sign-in and history until removed."
             )
             .ui_only(),
         |d, c, i: SavedConnection| {
@@ -577,6 +577,9 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 c.k.vault().remove_prefix(tx, &roster::key_name(&i.id))?;
                 Ok((store::disconnect(tx, &i.id)?, d.backend(&i.id).ok()))
             })?;
+            if p.codex_account.is_some() && let Some(entry) = d.hub.entry(&i.id) {
+                entry.signing_in.lock().unwrap_or_else(|e| e.into_inner()).take();
+            }
             if let Some(b) = previous {
                 b.cancel_sign_in().await;
                 b.stop().await;

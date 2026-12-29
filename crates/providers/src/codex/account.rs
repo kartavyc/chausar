@@ -48,6 +48,21 @@ impl Codex {
         Ok(codex)
     }
 
+    // The wire protocol names Codex. Waits, recovery and sign-in actions need
+    // the exact provider ID, including for errors from the shared RPC code.
+    pub(super) fn account_error(&self, mut error: Error) -> Error {
+        if let Some(named) = &self.named
+            && let Some(data) = &mut error.data
+        {
+            for field in ["provider", "need"] {
+                if data[field] == ID {
+                    data[field] = Value::String(named.id.clone());
+                }
+            }
+        }
+        error
+    }
+
     pub(super) fn check_registered(&self) -> Result<()> {
         if let Some(named) = &self.named {
             named.db.read(|db| store::get(db, &named.id))?;

@@ -11,6 +11,7 @@ use std::{
     fs,
     io::{BufRead, Write},
     path::PathBuf,
+    sync::Arc,
 };
 
 #[path = "codex_recovery/accounts.rs"]

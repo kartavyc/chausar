@@ -120,3 +120,20 @@ async fn switched_login_cannot_receive_a_prompt_or_replace_a_reviewed_account() 
     assert_eq!(fresh["connected"], false);
     c.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sign_in_errors_name_the_selected_login() {
+    use chausar_providers::testkit::{Tools, request};
+    let (c, id) = start().await;
+    let hub = c.k.ext::<ProviderHub>().unwrap();
+    let resolved = hub.resolve(&c.k, c.workspace().unwrap(), &pick(&id)).unwrap();
+    let dir = folder(c.k.home(), &id);
+    fs::write(dir.join("mode"), "signed-out").unwrap();
+    let (turn, _keep) = request("Private", &c.k.home().dir("tmp").unwrap(), Tools::none());
+    let (events, _read) = tokio::sync::mpsc::channel(16);
+    let error = resolved.runtime.turn(turn, events).await.unwrap_err();
+    assert_eq!(error.code, chausar_kernel::Code::AuthRequired);
+    assert_eq!(error.data.unwrap()["provider"], id);
+    assert_eq!(fs::read_to_string(dir.join("calls")).unwrap().matches("turn/start").count(), 1);
+    c.k.shutdown().await;
+}

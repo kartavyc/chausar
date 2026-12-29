@@ -430,6 +430,88 @@ impl Runtime for Codex {
     }
     async fn turn_tracked(
         &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+    ) -> Result<Ended> {
+        self.run_turn(req, events, receipts).await.map_err(|e| self.account_error(e))
+    }
+
+    async fn compact(&self, session: &str) -> Result<Option<String>> {
+        if !ours(session) {
+            return Ok(None); // not here to shorten: the next turn starts anew from our messages
+        }
+        let s = self.server().await?;
+        let (thread, _) = split(session);
+        let p = json!({ "threadId": thread, "excludeTurns": true, "approvalPolicy": "never", "sandbox": "read-only", "config": s.settings(None, false, true) });
+        s.call("thread/resume", p).await.map_err(|e| failed(e, &s.peer))?;
+        let Some(mut news) = s.follow(thread) else {
+            return Err(Error::conflict("Codex is already working in this conversation."));
+        };
+        let guard = Leave { server: s.clone(), thread: thread.into(), turn: None };
+        s.call("thread/compact/start", json!({ "threadId": thread }))
+            .await
+            .map_err(|e| failed(e, &s.peer))?;
+        let mut map = Mapper::default();
+        let wait = async {
+            while let Some(note) = news.recv().await {
+                let Note::Event(method, params) = note else { continue };
+                if let (_, Some(f)) = map.on(&method, &params) {
+                    return Some(f);
+                }
+            }
+            None
+        };
+        let finish = tokio::time::timeout(Duration::from_secs(300), wait).await;
+        let out = match finish {
+            Ok(Some(Finish::Completed)) => Ok(Some(session_of(thread, STALE))),
+            Ok(Some(Finish::Failed(e))) => Err(self.explain(&s, &e, None).await),
+            Ok(_) => Err(fault::lost(ID, NAME)),
+            Err(_) => Err(fault::down(ID, NAME).detail("compaction took over five minutes")),
+        };
+        guard.now().await;
+        out
+    }
+
+    async fn forget(&self, session: &str) -> Result<bool> {
+        Ok(self.remove_session(session).await? == SessionRemoval::Deleted)
+    }
+
+    async fn remove_session(&self, session: &str) -> Result<SessionRemoval> {
+        // Kept in the owner's own Codex folder, which Chausar no longer opens: say it is still there.
+        if !ours(session) {
+            return Ok(SessionRemoval::Retained);
+        }
+        let s = self.server().await?;
+        if self.named.is_some() {
+            let login = Login::read(s.clone(), self.changed.subscribe()).await?;
+            self.check_login(&login.account, false)?;
+        }
+        let thread = json!({ "threadId": split(session).0 });
+        match s.call("thread/delete", thread.clone()).await {
+            Ok(_) => Ok(SessionRemoval::Deleted),
+            Err(CallError::Refused(e)) if e.code == -32601 => match s.call("thread/archive", thread).await {
+                Ok(_) => Ok(SessionRemoval::Archived),
+                Err(CallError::Refused(e)) if e.message.contains("already archived") => {
+                    Ok(SessionRemoval::Archived)
+                }
+                Err(CallError::Refused(e)) if e.code == -32601 => Ok(SessionRemoval::Retained),
+                Err(e) => Err(failed(e, &s.peer)),
+            },
+            Err(CallError::Refused(e))
+                if e.message.contains("not found") || e.message.contains("no rollout") =>
+            {
+                // This may also be a thread already archived on disk.
+                Ok(SessionRemoval::Retained)
+            }
+            Err(e) => Err(failed(e, &s.peer)),
+        }
+    }
+}
+
+impl Codex {
+    async fn run_turn(
+        &self,
         mut req: TurnRequest,
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
@@ -616,77 +698,6 @@ impl Runtime for Codex {
         };
         guard.now().await;
         out.map_err(settle)
-    }
-
-    async fn compact(&self, session: &str) -> Result<Option<String>> {
-        if !ours(session) {
-            return Ok(None); // not here to shorten: the next turn starts anew from our messages
-        }
-        let s = self.server().await?;
-        let (thread, _) = split(session);
-        let p = json!({ "threadId": thread, "excludeTurns": true, "approvalPolicy": "never", "sandbox": "read-only", "config": s.settings(None, false, true) });
-        s.call("thread/resume", p).await.map_err(|e| failed(e, &s.peer))?;
-        let Some(mut news) = s.follow(thread) else {
-            return Err(Error::conflict("Codex is already working in this conversation."));
-        };
-        let guard = Leave { server: s.clone(), thread: thread.into(), turn: None };
-        s.call("thread/compact/start", json!({ "threadId": thread }))
-            .await
-            .map_err(|e| failed(e, &s.peer))?;
-        let mut map = Mapper::default();
-        let wait = async {
-            while let Some(note) = news.recv().await {
-                let Note::Event(method, params) = note else { continue };
-                if let (_, Some(f)) = map.on(&method, &params) {
-                    return Some(f);
-                }
-            }
-            None
-        };
-        let finish = tokio::time::timeout(Duration::from_secs(300), wait).await;
-        let out = match finish {
-            Ok(Some(Finish::Completed)) => Ok(Some(session_of(thread, STALE))),
-            Ok(Some(Finish::Failed(e))) => Err(self.explain(&s, &e, None).await),
-            Ok(_) => Err(fault::lost(ID, NAME)),
-            Err(_) => Err(fault::down(ID, NAME).detail("compaction took over five minutes")),
-        };
-        guard.now().await;
-        out
-    }
-
-    async fn forget(&self, session: &str) -> Result<bool> {
-        Ok(self.remove_session(session).await? == SessionRemoval::Deleted)
-    }
-
-    async fn remove_session(&self, session: &str) -> Result<SessionRemoval> {
-        // Kept in the owner's own Codex folder, which Chausar no longer opens: say it is still there.
-        if !ours(session) {
-            return Ok(SessionRemoval::Retained);
-        }
-        let s = self.server().await?;
-        if self.named.is_some() {
-            let login = Login::read(s.clone(), self.changed.subscribe()).await?;
-            self.check_login(&login.account, false)?;
-        }
-        let thread = json!({ "threadId": split(session).0 });
-        match s.call("thread/delete", thread.clone()).await {
-            Ok(_) => Ok(SessionRemoval::Deleted),
-            Err(CallError::Refused(e)) if e.code == -32601 => match s.call("thread/archive", thread).await {
-                Ok(_) => Ok(SessionRemoval::Archived),
-                Err(CallError::Refused(e)) if e.message.contains("already archived") => {
-                    Ok(SessionRemoval::Archived)
-                }
-                Err(CallError::Refused(e)) if e.code == -32601 => Ok(SessionRemoval::Retained),
-                Err(e) => Err(failed(e, &s.peer)),
-            },
-            Err(CallError::Refused(e))
-                if e.message.contains("not found") || e.message.contains("no rollout") =>
-            {
-                // This may also be a thread already archived on disk.
-                Ok(SessionRemoval::Retained)
-            }
-            Err(e) => Err(failed(e, &s.peer)),
-        }
     }
 }
 

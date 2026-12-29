@@ -204,7 +204,11 @@ impl Backend for Codex {
     }
     async fn stop(&self) {
         if let Some(s) = self.live.lock().await.take() {
-            s.peer.stop();
+            if self.named.is_some() {
+                s.peer.stop_and_wait().await;
+            } else {
+                s.peer.stop();
+            }
         }
     }
 }
