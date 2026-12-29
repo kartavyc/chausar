@@ -190,7 +190,7 @@ export function VideoFiles({ r }: { r: Render }) {
       )}
       {can("content.asset_get") && (
         <Button size="sm" kind="ghost" onClick={() => set(true)}>
-          {t("Watch")}
+          {t("Watch video")}
         </Button>
       )}
       <Download id={id} name={stem ? stem + ".mp4" : undefined} label={t("Download MP4")} />

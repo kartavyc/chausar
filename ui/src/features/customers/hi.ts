@@ -90,7 +90,6 @@ export const hi = {
   "Deal unchanged for {n} days": "सौदे में {n} दिन से कोई बदलाव नहीं",
   "Open deal": "सौदा जारी है",
   "Expected close {date}": "सौदा तय होने की उम्मीद {date} तक",
-  "Updated {date}": "{date} को बदलाव हुआ",
   "Commitment kept": "वादा पूरा हुआ",
   "Marked missed": "वादा चूकने के रूप में दर्ज",
   "Due {date}": "तय तारीख {date}",
@@ -165,7 +164,6 @@ export const hi = {
   "No customers yet": "अभी कोई ग्राहक नहीं",
   Active: "सक्रिय",
   Gone: "छोड़ गए",
-  Export: "निर्यात",
   "Forget this person": "इस व्यक्ति को भूल जाएँ",
   "Forget {name}?": "{name} को भूल जाएँ?",
   "Everything below is removed from Chausar, and they are never contacted again. This cannot be undone.":
@@ -186,7 +184,6 @@ export const hi = {
   Phone: "फ़ोन",
   Notes: "टिप्पणियाँ",
   Since: "कब से",
-  State: "स्थिति",
   GSTIN: "GSTIN",
   "Customers appear here as you add them, import a file or win a deal.":
     "ग्राहक यहाँ तब दिखेंगे जब आप उन्हें जोड़ेंगे, फ़ाइल आयात करेंगे या कोई सौदा जीतेंगे।",

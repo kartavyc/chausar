@@ -9,7 +9,6 @@ export const teammateHi = {
   "The profile will be visible in {workspace}. The first assignment opens as an unsent draft.":
     "प्रोफ़ाइल {workspace} में दिखाई देगी। पहले काम का ड्राफ़्ट खुलेगा और अभी कुछ नहीं भेजा जाएगा।",
   "Add and open draft": "जोड़ें और ड्राफ़्ट खोलें",
-  "Job title": "पद",
   "Standing instructions": "हमेशा लागू रहने वाले निर्देश",
   "Starts with suggestions only. It can use workspace chats, tasks and memory. No extra tools or skills.":
     "शुरू में यह केवल सुझाव देगा। यह कार्यस्थान की चैट, काम और मेमोरी का उपयोग कर सकता है। कोई अतिरिक्त टूल या कौशल नहीं मिलेगा।",

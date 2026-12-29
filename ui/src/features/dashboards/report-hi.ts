@@ -14,7 +14,6 @@ export const reportHi = {
   "Add report": "रिपोर्ट जोड़ें",
   "Edit report": "रिपोर्ट बदलें",
   "Remove report": "रिपोर्ट हटाएँ",
-  "Remove {name}?": "{name} हटाएँ?",
   "This removes the report from the dashboard. Copies already downloaded or shared by link stay as they are.":
     "डैशबोर्ड से रिपोर्ट हट जाएगी। पहले से डाउनलोड या लिंक से साझा की गई प्रतियाँ वैसी ही रहेंगी।",
   "Discard report changes?": "रिपोर्ट के बदलाव छोड़ें?",

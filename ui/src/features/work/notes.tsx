@@ -51,7 +51,7 @@ export default function MyNotes() {
   return <Notebook key={scope} scope={scope} />;
 }
 
-const labels = () => ({ open: t("Open"), later: t("Later"), done: t("Done") });
+const labels = () => ({ open: t("To do"), later: t("Later"), done: t("Done") });
 function Notebook({ scope }: { scope: string }) {
   const [book, setBook] = useState<Book>();
   const [error, fail] = useState("");

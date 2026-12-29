@@ -244,7 +244,7 @@ function Dispute({ m }: { m: Memory }) {
   return (
     <li className="rounded-lg border border-line p-3">
       <div className="flex gap-3 narrow:flex-col">
-        {side(m, t("Set aside"))}
+        {side(m, t("Already set aside"))}
         {rival && side(rival, t("Used now"))}
       </div>
       {can("memory.update") && can("memory.forget") ? (

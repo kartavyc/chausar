@@ -1,4 +1,5 @@
 export const hi = {
+  "Listening for events": "चालू है",
   "Review final replies for a linked app": "जुड़े हुए ऐप पर भेजने के लिए अंतिम जवाबों की समीक्षा करें",
   "Messaging app": "संदेश भेजने वाला ऐप",
   "Choose a linked {app} conversation or turn off sharing.": "जुड़ी हुई {app} चैट चुनें या साझा करना बंद करें।",
@@ -177,13 +178,10 @@ export const hi = {
   "Review recurring work without switching workspaces.": "कार्यक्षेत्र बदले बिना नियमित काम देखें।",
   "Open the schedule for {name}": "{name} का कार्यक्रम खोलें",
   "Routine scope": "कहाँ के काम दिखाएँ",
-  "This workspace": "यह कार्यक्षेत्र",
-  "All workspaces": "सभी कार्यक्षेत्र",
   "Find routines": "नियमित काम खोजें",
   "Find a workspace, routine or instruction": "कार्यक्षेत्र, नियमित काम या निर्देश खोजें",
   "Routine status": "नियमित काम की स्थिति",
   "All statuses": "सभी स्थितियाँ",
-  "In progress": "चल रहा है",
   "1 routine": "1 नियमित काम",
   "{n} routines": "{n} नियमित काम",
   "Only the owner can manage these routines.": "सिर्फ़ मालिक ये काम बदल सकते हैं।",
@@ -241,7 +239,6 @@ export const hi = {
   "Last event": "पिछली घटना",
   "Let an app notify your agent when something happens, such as a new enquiry or a paid order.":
     "नई पूछताछ आने या ऑर्डर का भुगतान होने जैसी घटना की जानकारी ऐप सीधे आपके एजेंट को दे सकता है।",
-  Listening: "चालू है",
   "Match all of these exactly": "इन सभी का हूबहू मिलान ज़रूरी है",
   "Matching event": "मेल खाती घटना",
   "No apps are starting routines yet": "अभी किसी ऐप से नियमित काम शुरू नहीं होता",

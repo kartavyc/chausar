@@ -30,7 +30,6 @@ export const preflightHi = {
     "यह वर्कफ़्लो किसी से समीक्षा नहीं माँगता। काम की अनुमतियाँ फिर भी लागू होती हैं।",
   "Connected steps": "जुड़े हुए कदम",
   "Other actions may depend on the run.": "चलाते समय दूसरे काम भी हो सकते हैं।",
-  Assigned: "ज़िम्मेदारी",
   "Answering a question never grants permission. Chausar checks each action when it runs. Existing permissions may already cover it.":
     "सवाल का जवाब देने से अनुमति नहीं मिलती। चौसर हर काम करने से पहले जाँचता है। हो सकता है उसकी अनुमति पहले से हो।",
   "No tool or AI actions on these paths.": "इन रास्तों पर कोई टूल या एआई नहीं चलता।",

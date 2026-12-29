@@ -67,7 +67,6 @@ export const hi = {
   "Forget them": "उन्हें भूल जाएँ",
   "In the file": "फ़ाइल में",
   "Left out on purpose": "जान-बूझकर छोड़ा गया",
-  "Not looked at yet": "अभी देखा नहीं गया",
   "These parts of Chausar may hold something about them, and are not in the file yet:":
     "Chausar के इन हिस्सों में उनके बारे में कुछ हो सकता है, और ये अभी फ़ाइल में नहीं हैं:",
   "Not in this file": "इस फ़ाइल में नहीं",

@@ -1,5 +1,6 @@
 /** Video editing and soundtrack choices. */
 export const videoHi = {
+  "Watch video": "वीडियो देखें",
   "File {id}": "फ़ाइल {id}",
   "Caption appearance changed.": "कैप्शन का रूप बदल गया है।",
   "Edit brief": "संपादन के निर्देश",
@@ -56,10 +57,8 @@ export const videoHi = {
     "{time} के अंदर ऐसा हिस्सा चुनें जिसमें बदलाव की अवधि भी आ जाए।",
   "Shift later clips on this track": "इस ट्रैक की बाद की क्लिप भी खिसकाएँ",
   "Change the source range first.": "पहले मूल फ़ाइल का हिस्सा बदलें।",
-  "Preview version {n}": "संस्करण {n} की झलक देखें",
   "Export version {n}": "संस्करण {n} निर्यात करें",
   "Check framing": "फ़्रेम जाँचें",
-  Watch: "देखें",
   "Download MP4": "MP4 डाउनलोड करें",
   "Download SRT": "SRT डाउनलोड करें",
   "Transition length": "बदलाव की अवधि",

@@ -86,7 +86,7 @@ const roomWords: Record<Room, string> = {
   kitchen: "Kitchen",
   bathroom: "Bathroom",
   balcony: "Balcony",
-  view: "View",
+  view: "View from the property",
   amenity: "Amenity",
   entrance: "Entrance",
   plot: "Plot",

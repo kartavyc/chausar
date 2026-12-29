@@ -12,7 +12,6 @@ export const permissionLimitsHi = {
 
 export const hi = {
   "The request changed. Go back and check the limits again.": "अनुरोध बदल गया है। वापस जाकर सीमाएँ फिर से जाँचें।",
-  "Draft revision": "मसौदे का संस्करण",
   "Expected version": "अपेक्षित संस्करण",
   "Expected revision": "अपेक्षित संस्करण",
 
@@ -70,14 +69,6 @@ export const hi = {
   "Workspace default account": "कार्यस्थान का डिफ़ॉल्ट खाता",
   "Account default": "खाते का डिफ़ॉल्ट",
   "Default reasoning": "तर्क का डिफ़ॉल्ट स्तर",
-  "Everything its permissions allow": "वह सब जिसकी इसकी अनुमतियाँ इजाज़त देती हैं",
-  "Suggest: looks and recommends, changes nothing": "सिर्फ़ सुझाव: देखता है और सलाह देता है, कुछ बदलता नहीं",
-  "Prepare: does the work inside Chausar, asks before anything leaves it":
-    "तैयारी: Chausar के अंदर काम करता है और बाहर कुछ भेजने से पहले पूछता है",
-  "Within limits: also acts outside Chausar where a rule allows it":
-    "तय सीमा में: नियम की इजाज़त होने पर Chausar के बाहर भी काम करता है",
-  "Autonomous: asks only for spending, deleting and new permissions":
-    "अपने आप: सिर्फ़ खर्च करने, मिटाने और नई अनुमतियों के लिए पूछता है",
   Empty: "खाली",
   "Emails moved": "ईमेल दूसरे फ़ोल्डर में ले गए",
   "Move emails": "ईमेल ले जाएँ",
@@ -173,7 +164,6 @@ export const hi = {
   "You said no": "आपने मना किया",
   "Not answered in time": "समय पर जवाब नहीं मिला",
   "No longer needed": "अब ज़रूरत नहीं",
-  Sent: "भेज दिया",
   Published: "प्रकाशित हुआ",
   Paid: "भुगतान हो गया",
   Deleted: "हटा दिया",
@@ -223,7 +213,6 @@ export const hi = {
     "आपके हाँ कहने के बाद इससे होने वाला काम बदल गया, इसलिए कुछ नहीं किया गया।",
   "After you said yes, something changed, so nothing was done.":
     "आपके हाँ कहने के बाद कुछ बदल गया, इसलिए कुछ नहीं किया गया।",
-  "Ask again": "फिर से पूछें",
   "Asked again": "फिर से पूछने को कहा",
   "Please ask me again, with how it is now: {what}": "अब जैसा है, वैसा दिखाकर मुझसे फिर पूछें: {what}",
   "Only the owner can answer this.": "इसका जवाब सिर्फ़ मालिक दे सकते हैं।",

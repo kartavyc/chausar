@@ -7,7 +7,7 @@ export function StopShortcut({ combo, platform }: { combo: string; platform: str
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
       {mac ? (
-        ["Control", "Option", "Command", t("Period")].map((key, i) => (
+        ["Control", "Option", "Command", t("Period key")].map((key, i) => (
           <span className="inline-flex items-center gap-1.5" key={key}>
             {i > 0 && <span aria-hidden>+</span>}
             <kbd className="rounded border border-line-strong bg-surface px-1.5 py-0.5 font-sans text-xs font-medium text-fg">

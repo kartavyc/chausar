@@ -1,4 +1,5 @@
 export const historyHi = {
+  "Change in value": "बदलाव",
   "Save {n}": "सहेज {n}",
   "Saved numbers": "सहेजे गए आँकड़े",
   "Compare up to 60 recent saves. Pinned replies and live tables stay out of history.":
@@ -23,9 +24,6 @@ export const historyHi = {
   "Previously {name}": "पहले {name}",
   "Only part of the groups were saved. Totals cover all records.":
     "कुछ समूह ही सहेजे थे। कुल में सभी रिकॉर्ड शामिल हैं।",
-  Earlier: "पहले",
-  Later: "बाद में",
-  Change: "बदलाव",
   "Show more figures": "और आँकड़े देखें",
   "Compare saved numbers": "सहेजे गए आँकड़ों की तुलना करें",
   "Compare dates and set a schedule": "तारीखों की तुलना करें और समय तय करें",

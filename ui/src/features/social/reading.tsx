@@ -39,7 +39,7 @@ export const formatNames = () => ({
   story: t("Story"),
   carousel: t("Carousel"),
   text: t("Text post"),
-  short: t("Short"),
+  short: t("Short video"),
   video: t("Video"),
 });
 export const sourceNames = () => ({

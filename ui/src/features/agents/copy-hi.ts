@@ -20,5 +20,4 @@ export const copyHi = {
   "Choose any repeating checks to copy. They stay paused until you turn them on. Chats and one-time reminders stay separate.":
     "जिन नियमित जाँचों की कॉपी बनानी है, उन्हें चुनें। आपके चालू करने तक वे रुकी रहेंगी। चैट और एक बार के रिमाइंडर अलग रहेंगे।",
   "Check the agent list": "एजेंट की सूची देखें",
-  "Review again": "फिर से देखें",
 };

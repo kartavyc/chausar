@@ -37,7 +37,6 @@ export const linkReviewHi = {
   "Navigation link only": "सिर्फ़ नेविगेशन में लिंक है",
   "No body link found in this crawl": "इस जाँच में मुख्य लेख में लिंक नहीं मिला",
   Source: "स्रोत",
-  Destination: "गंतव्य",
   "Link text": "लिंक का टेक्स्ट",
   "Reader’s next step": "पाठक का अगला कदम",
   Clicks: "क्लिक",
@@ -59,7 +58,6 @@ export const linkReviewHi = {
   "Where to add a link": "लिंक कहाँ जोड़ें",
   "Check the page before adding a link. Keep useful menus and choose text that explains the next step.":
     "लिंक जोड़ने से पहले पेज जाँचें। उपयोगी मेन्यू रखें और लिंक में अगला कदम साफ़ लिखें।",
-  "{n} selected": "{n} चुने",
   "Download plan": "योजना डाउनलोड करें",
   "Add link text to every selected page.": "हर चुने पेज पर लिंक का टेक्स्ट जोड़ें।",
   "Find a source page": "स्रोत पेज खोजें",

@@ -7,7 +7,6 @@ export const watchHi = {
     "सभी मान एक पैमाने पर नहीं दिख सकते। हर राशि अपनी इकाई में है।",
   "No recorded value": "मान दर्ज नहीं है",
   "All recorded values are zero.": "दर्ज किए गए सभी मान शून्य हैं।",
-  "Enter a whole number.": "पूर्ण संख्या दर्ज करें।",
   "Now {amount}": "अभी {amount}",
   Total: "कुल",
 };

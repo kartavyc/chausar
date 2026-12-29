@@ -1,4 +1,5 @@
 export const workingHi = {
+  "Lead agent": "मुख्य एजेंट",
   "Open a web page": "वेब पेज खोलें",
   "Read a web page": "वेब पेज पढ़ें",
   "Some fields are omitted.": "कुछ फ़ील्ड नहीं दिखाए गए हैं।",
@@ -22,7 +23,6 @@ export const workingHi = {
   "Next groups": "अगले समूह",
   "{done} of {n} finished": "{n} में से {done} पूरे",
   "This group is no longer available.": "यह समूह अब उपलब्ध नहीं है।",
-  Lead: "मुख्य एजेंट",
   "Asked by {agent}": "{agent} ने सौंपा",
   "Open chat": "चैट खोलें",
   "Task and handoff": "काम देखें या किसी और को दें",

@@ -5,7 +5,7 @@ import { useCurrentServer, useOp, useAction } from "@/engine";
 import { HookFilters } from "@/features/workflows/hook-filters";
 import { HookSecret, HookValue } from "@/features/workflows/hook-secret";
 import { useNames } from "@/features/workflows/names";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import {
   Button,
   CopyButton,
@@ -24,6 +24,8 @@ import {
 import { go, useQueryValue } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { WebhookAccess } from "./webhook-access";
+
+const listening = () => (language() === "hi" ? t("Listening for events") : t("Listening"));
 
 function sample(rules: HookFilter[]) {
   const root: Record<string, unknown> = Object.create(null);
@@ -219,7 +221,7 @@ function Setup({
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Status tone={live ? "done" : "quiet"}>
-            {live ? t("Listening") : row.enabled ? t("Earlier version is live") : t("Off")}
+            {live ? listening() : row.enabled ? t("Earlier version is live") : t("Off")}
           </Status>
           {row.last_at && (
             <span className="text-sm text-mute">
@@ -349,7 +351,7 @@ export function WebRoutines() {
                 onOpen={() => setSelected(w.id)}
                 meta={
                   <Status tone={w.enabled ? "done" : "quiet"}>
-                    {w.enabled ? (w.unpublished ? t("Earlier version is live") : t("Listening")) : t("Off")}
+                    {w.enabled ? (w.unpublished ? t("Earlier version is live") : listening()) : t("Off")}
                   </Status>
                 }
               />

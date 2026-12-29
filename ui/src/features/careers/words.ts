@@ -146,7 +146,7 @@ export const SOURCE = {
 } satisfies Record<SourceState, StateWords[string]>;
 
 export const ROLE = {
-  open: ["done", "Open"],
+  open: ["done", "Open now"],
   stale: ["quiet", "Old"],
   closed: ["quiet", "Closed", CircleSlash],
 } satisfies Record<RoleState, StateWords[string]>;

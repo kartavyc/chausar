@@ -16,7 +16,6 @@ export const copiesHi = {
   "Download a separate copy from OpenAI on GitHub. Chausar checks the files and starts the program in a temporary folder to test it. Your other apps and sign-in stay as they are.":
     "GitHub पर OpenAI से एक अलग प्रति डाउनलोड करें। Chausar फ़ाइलों की जाँच करता है और अस्थायी फ़ोल्डर में प्रोग्राम चलाकर उसे परखता है। आपके दूसरे ऐप और साइन इन नहीं बदलते।",
   "Official release": "आधिकारिक संस्करण",
-  "Check for updates": "अपडेट जाँचें",
   "Check again": "फिर से जाँचें",
   "Hourly checks on": "हर घंटे जाँच चालू है",
   "Hourly checks off": "हर घंटे जाँच बंद है",
@@ -34,7 +33,6 @@ export const copiesHi = {
   "Hourly checks will run when a Chausar copy is selected.": "Chausar की प्रति चुनने पर हर घंटे जाँच होगी।",
   "Next check due {when}": "अगली जाँच का समय {when}",
   "{n} MB": "{n} एमबी",
-  "Release notes": "इस संस्करण की जानकारी",
   "Already downloaded": "डाउनलोड हो चुका है",
   "Download {version}": "{version} डाउनलोड करें",
   "Download Codex {version}?": "Codex {version} डाउनलोड करें?",

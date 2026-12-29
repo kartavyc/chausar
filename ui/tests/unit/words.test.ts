@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { dailyHi } from "@/i18n/daily-hi";
 import { hi as shared } from "@/i18n/hi";
 
 const src = join(import.meta.dirname, "../../src");
@@ -13,6 +14,38 @@ const files = (dir: string): string[] =>
 const holes = (s: string) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).toSorted();
 
 describe("Hindi", () => {
+  it("gives each English key the same meaning regardless of feature load order", () => {
+    // Inspect the imported packs before Object.assign hides any disagreement.
+    // Two meanings need distinct keys, e.g. "Lead" and "Lead agent".
+    const translations = new Map<string, Record<string, string>>();
+    const packs = { daily: { hi: dailyHi }, shared: { hi: shared }, ...areas };
+    for (const [path, { hi: words }] of Object.entries(packs)) {
+      for (const [key, value] of Object.entries(words)) {
+        const sources: Record<string, string> = translations.get(key) ?? {};
+        sources[path] = value;
+        translations.set(key, sources);
+      }
+    }
+    const conflicts = [...translations].filter(([, sources]) => new Set(Object.values(sources)).size > 1);
+    expect(Object.fromEntries(conflicts)).toEqual({});
+  });
+  it("distinguishes delivery, money, people and actions from their status", () => {
+    expect(hi).toMatchObject({
+      Sending: "भेजा जा रहा है",
+      Sent: "भेजा गया",
+      Paid: "भुगतान हो गया",
+      "Waiting for payment": "भुगतान बाकी",
+      "Mark as sent": "भेजा गया दर्ज करें",
+      State: "स्थिति",
+      "State or region": "राज्य या क्षेत्र",
+      Lead: "संभावित ग्राहक",
+      "Lead agent": "मुख्य एजेंट",
+      "Set aside": "अलग रखें",
+      "Already set aside": "अलग रखा गया",
+      Listening: "सुन रहे हैं",
+      "Listening for events": "चालू है",
+    });
+  });
   it("has every word the app itself shows", () => {
     // Every feature folder, so a new one cannot be forgotten, besides the shell and the kit.
     const all = [

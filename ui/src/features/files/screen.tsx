@@ -17,7 +17,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import type { Entry, File } from "@/contracts";
 import { useAction, useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { useFiles } from "@/engine/files";
-import { t, tn } from "@/i18n";
+import { language, t, tn } from "@/i18n";
 import {
   Button,
   ContextMenu,
@@ -407,7 +407,7 @@ function LinkDropped({ paths, done, may }: { paths: string[]; done: () => void; 
                 done();
               }}
             >
-              {t("Link")}
+              {language() === "hi" ? t("Link folders") : t("Link")}
             </Button>
           )}
         </>

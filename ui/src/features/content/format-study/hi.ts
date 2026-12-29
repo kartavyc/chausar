@@ -50,7 +50,6 @@ export const formatStudyHi = {
   Platform: "प्लैटफ़ॉर्म",
   "Series name": "शृंखला का नाम",
   "Post ID": "पोस्ट आईडी",
-  Distribution: "प्रचार",
   "How the post works": "पोस्ट की बनावट",
   "Describe the structure in order. Choose Absent only if you checked the entire post.":
     "बनावट क्रम से बताएँ। पूरी पोस्ट देखने पर ही ‘मौजूद नहीं’ चुनें।",

@@ -18,8 +18,6 @@ export const computerHi = {
   "Move computer": "कंप्यूटर की जगह बदलें",
   "{name} moved to position {position}": "{name} अब क्रम में {position} पर है",
   "Open latest chat with {name}": "{name} के साथ पिछली चैट खोलें",
-  Latest: "पिछली चैट",
-  Idle: "खाली",
   "No recent direct chat. Choose New chat to start one.": "हाल में कोई सीधी चैट नहीं हुई। शुरू करने के लिए नई चैट चुनें।",
   "All computers": "सभी कंप्यूटर",
   "Agents on all computers": "सभी कंप्यूटरों पर एजेंट",

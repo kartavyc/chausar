@@ -339,7 +339,6 @@ export const hi = {
   "No default AI is available here. Review your connections first.":
     "यहाँ कोई डिफ़ॉल्ट AI उपलब्ध नहीं है। पहले अपने कनेक्शन जाँचें।",
   "Chat previews": "चैट की झलकियाँ",
-  Privacy: "गोपनीयता",
   "Reset previews": "झलकियाँ रीसेट करें",
   "These display choices apply across workspaces in this app or browser profile. Reset turns both previews on.":
     "ये विकल्प इस ऐप या ब्राउज़र प्रोफ़ाइल के सभी कार्यस्थलों पर लागू होते हैं। रीसेट करने से दोनों झलकियाँ चालू हो जाएँगी।",
@@ -352,7 +351,6 @@ export const hi = {
   "Only this window changed. Check your browser’s storage settings before relying on this choice.":
     "यह बदलाव केवल इसी विंडो में हुआ है। इस पर भरोसा करने से पहले अपने ब्राउज़र की स्टोरेज सेटिंग जाँचें।",
   "Notice previews": "सूचनाओं की झलकियाँ",
-  "Saved on this device": "इस डिवाइस पर सेव किया गया",
   "Refresh counts": "गिनती अपडेट करें",
   "For this login in {name}. Clearing app or browser data can remove local work. Copies you shared or downloaded are separate.":
     "{name} में इस लॉगिन के लिए। ऐप या ब्राउज़र का डेटा साफ़ करने से यहाँ का काम मिट सकता है। साझा या डाउनलोड की हुई प्रतियाँ अलग हैं।",
@@ -381,7 +379,6 @@ export const hi = {
     "कार्रवाई पूरी नहीं हुई। इस डिवाइस की स्टोरेज जाँचें और फिर कोशिश करें।",
   "Reconnect to confirm this login before opening its local recordings.":
     "इस लॉगिन की रिकॉर्डिंग खोलने से पहले दोबारा जुड़ें और लॉगिन की पुष्टि करें।",
-  "My notes": "मेरे नोट्स",
   "Review, export or delete local notes.": "इस डिवाइस के नोट्स देखें, निर्यात करें या मिटाएँ।",
   ...usageHi,
   "Check the activity strip setting again. It may have changed in another window.":
@@ -426,7 +423,6 @@ export const hi = {
   "Personal workspace access": "निजी वर्कस्पेस की पहुँच",
   "Owners can read all chats. Give an extra device only to the same person. It can read their earlier work.":
     "मालिक सभी चैट पढ़ सकते हैं। दूसरा डिवाइस केवल उसी व्यक्ति को दें। उससे उनका पिछला काम पढ़ा जा सकता है।",
-  "Access for {name}": "{name} की पहुँच",
   "An earlier login can read this personal workspace. Access has not changed. Check the device with {name} or remove access.":
     "एक पुराने लॉगिन को इस निजी वर्कस्पेस की पहुँच है। पहुँच नहीं बदली है। {name} से डिवाइस की पुष्टि करें या पहुँच हटाएँ।",
   "An old invitation cannot be used here. Cancel it under Unused codes.":
@@ -436,7 +432,6 @@ export const hi = {
     "यह लॉगिन {personal} और {shared} पढ़ सकता है। व्यक्ति के साथ डिवाइस जाँचने के बाद ही पुष्टि करें।",
   "Confirm device": "डिवाइस की पुष्टि करें",
   Confirmed: "पुष्टि हुई",
-  "Needs review": "जाँच ज़रूरी है",
   "Limit access": "पहुँच सीमित करें",
   "Several starter chats match. Check the chats in {name} before continuing.":
     "कई शुरुआती चैट मिलीं। आगे बढ़ने से पहले {name} में चैट जाँचें।",
@@ -463,7 +458,6 @@ export const hi = {
     "अपडेट की सेटिंग दूसरी विंडो में बदली गई है। उसे देखकर फिर कोशिश करें।",
   "Chausar could not read or save the update preference.": "Chausar अपडेट की सेटिंग पढ़ या सहेज नहीं पाया।",
   "Chausar checks only when you ask.": "Chausar आपके कहने पर ही अपडेट खोजता है।",
-  "Check for updates": "अपडेट खोजें",
   "Checking for updates…": "अपडेट खोज रहे हैं…",
   "Chausar is up to date.": "आपके पास Chausar का सबसे नया संस्करण है।",
   "Version {version} is available.": "संस्करण {version} उपलब्ध है।",
@@ -538,7 +532,6 @@ export const hi = {
   "New device": "नया डिवाइस",
   "Cancel code": "कोड रद्द करें",
   "Saved teams": "सहेजी हुई टीमें",
-  "Workspace unavailable": "कार्यक्षेत्र उपलब्ध नहीं है",
   "Restore the workspace first": "पहले कार्यक्षेत्र वापस लाएँ",
   "Both connected": "दोनों जुड़ गए",
   "Cancel unused codes first": "पहले बचे हुए कोड रद्द करें",
@@ -568,7 +561,6 @@ export const hi = {
   "Choose two different names.": "दो अलग नाम चुनें।",
   "Use a different name for the shared workspace.": "साझा कार्यक्षेत्र के लिए कोई और नाम चुनें।",
   "{name} · Personal": "{name} · निजी",
-  "Team chat": "टीम की बातचीत",
   "{name}’s notes": "{name} के नोट",
   "A member or viewer can see every workspace. Limit their access in Phones and computers before starting.":
     "कोई सदस्य या दर्शक सारे कार्यक्षेत्र देख सकता है। शुरू करने से पहले फ़ोन और कंप्यूटर में उनकी पहुँच सीमित करें।",
@@ -595,7 +587,6 @@ export const hi = {
   "Create spaces and codes": "कार्यक्षेत्र और कोड बनाएं",
   "First person": "पहला व्यक्ति",
   "Second person": "दूसरा व्यक्ति",
-  "Shared workspace": "साझा कार्यक्षेत्र",
   "Only new workspaces are included. Both codes work once for five minutes. No messages will be sent.":
     "सिर्फ़ नए कार्यक्षेत्र शामिल हैं। हर कोड पाँच मिनट में एक बार चल सकता है। कोई संदेश नहीं भेजा जाएगा।",
   "Preparing chat": "बातचीत तैयार हो रही है",
@@ -609,16 +600,13 @@ export const hi = {
     "हर कोड उसी व्यक्ति को दें जिसका नाम है। अलग ब्राउज़र प्रोफ़ाइल या उनके डिवाइस पर {address} खोलकर कोड लिखें।",
   "This address only works on this computer. Use separate browser profiles here.":
     "यह पता इसी कंप्यूटर पर चलता है। यहाँ अलग ब्राउज़र प्रोफ़ाइल इस्तेमाल करें।",
-  Connected: "जुड़ गया",
   "Copy code for {name}": "{name} का कोड कॉपी करें",
-  "Expires in {n}s": "{n} सेकंड में ख़त्म होगा",
   "Could not finish setup. Try again.": "तैयारी पूरी नहीं हो पाई। फिर कोशिश करें।",
   "This page will open when Chausar reconnects": "चौसर से फिर जुड़ने पर यह पन्ना खुलेगा",
   "Return to the open page": "पिछले पन्ने पर वापस जाएँ",
   "Installation requested. Check your device to finish.":
     "इंस्टॉल करने का अनुरोध किया गया। प्रक्रिया पूरी करने के लिए अपना डिवाइस जाँचें।",
   "No connection. This action was not sent.": "कनेक्शन नहीं है। यह अनुरोध नहीं भेजा गया।",
-  "Try again once Chausar reconnects.": "चौसर से फिर जुड़ने पर दोबारा कोशिश करें।",
   "Check that the computer running Chausar is awake. If you use a private network, reconnect to it.":
     "जिस कंप्यूटर पर चौसर चल रहा है, उसे चालू रखें। निजी नेटवर्क इस्तेमाल करते हैं तो उससे फिर जुड़ें।",
   "Check Wi-Fi or mobile data. Chausar will retry when the network returns.":
@@ -709,7 +697,6 @@ export const hi = {
     "किसी दूसरे Chausar से बनी फ़ाइल। यह सोई हुई आती है: जब तक आप देखकर चालू न करें कि क्या शुरू होगा, इसमें कुछ नहीं चलता।",
   "Choose the file": "फ़ाइल चुनें",
   "Sending {name}": "{name} भेजी जा रही है",
-  Sent: "भेजा गया",
   "Checking the whole file": "पूरी फ़ाइल जाँची जा रही है",
   Made: "बनी",
   Records: "रिकॉर्ड",
@@ -771,7 +758,6 @@ export const hi = {
   "Hide the log": "लॉग छिपाएँ",
   "Show the log": "लॉग दिखाएँ",
   "Back up or export": "बैकअप लें या फ़ाइल बनाएँ",
-  "Connect an AI": "AI जोड़ें",
   "Connect a phone or another computer": "फ़ोन या दूसरा कंप्यूटर जोड़ें",
   // Phones and computers
   "Phones and computers": "फ़ोन और कंप्यूटर",
@@ -779,7 +765,6 @@ export const hi = {
   "Only this computer so far. Add your phone to answer from anywhere.":
     "अभी सिर्फ़ यह कंप्यूटर। कहीं से भी जवाब देने के लिए अपना फ़ोन जोड़ें।",
   "{name} was removed": "{name} हटा दिया गया",
-  "Remove {name}?": "{name} को हटाएँ?",
   "It is signed out at once. It can only come back with a new code.":
     "यह तुरंत साइन आउट हो जाएगा। फिर सिर्फ़ नए कोड से जुड़ सकेगा।",
   "Change {name}": "{name} बदलें",
@@ -1001,7 +986,6 @@ export const hi = {
   "Stop watching for now": "अभी के लिए देखना रोकें",
   "Stop watching": "देखना बंद करें",
   "A page": "कोई पेज",
-  Watching: "निगरानी",
   "A product variant": "उत्पाद का कोई विकल्प",
   "Choose what to watch, including a product variant you want back in stock.":
     "चुनें कि किस पर नज़र रखनी है, जैसे किसी उत्पाद का विकल्प जिसका स्टॉक लौटने का आपको इंतज़ार है।",
@@ -1023,7 +1007,6 @@ export const hi = {
     "कनेक्शन में Exa या Firecrawl चाहिए, महीने की सीमा के साथ।",
   "Daily briefing": "रोज़ की ब्रीफ़िंग",
   Looked: "देखा",
-  Watch: "नज़र रखें",
   Servers: "सर्वर",
   "Add a server": "सर्वर जोड़ें",
   "No server yet.": "अभी कोई सर्वर नहीं।",
@@ -1055,7 +1038,6 @@ export const hi = {
   "1 at work now": "1 अभी काम पर",
   "{n} at work now": "{n} अभी काम पर",
   "nothing at work now": "अभी कुछ काम पर नहीं",
-  "Take it back": "वापस लें",
   "{name} is added": "{name} जोड़ा गया",
   Address: "पता",
   "Pairing code": "जोड़ने का कोड",

@@ -31,7 +31,7 @@ import { Recordings } from "./recordings";
 import { host } from "./words";
 
 const words: StateWords = {
-  agent: ["quiet", "Open"],
+  agent: ["quiet", "Open now"],
   asked: ["needs", "Needs you"],
   person: ["quiet", "You"],
   closed: ["done", "Closed"],

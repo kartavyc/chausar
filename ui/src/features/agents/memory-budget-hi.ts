@@ -47,6 +47,5 @@ export const memoryBudgetHi = {
   "What should {name} remember?": "{name} को क्या याद रखना चाहिए?",
   "This agent’s AI can use the note in your chats. Leave out passwords, codes and keys.":
     "इस एजेंट का AI आपकी चैट में यह नोट इस्तेमाल कर सकता है। पासवर्ड, कोड या कुंजी न लिखें।",
-  "Needs review": "समीक्षा बाकी है",
   "Older version": "पुराना संस्करण",
 };

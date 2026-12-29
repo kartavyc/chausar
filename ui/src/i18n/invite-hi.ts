@@ -61,7 +61,7 @@ export const inviteHi = {
   "All current and future workspaces": "मौजूदा और भविष्य के सभी कार्यस्थान",
   "The server owner can see work in all these spaces, including personal chats.":
     "सर्वर मालिक व्यक्तिगत चैट सहित इन सभी कार्यस्थानों का काम देख सकता है।",
-  "Expires in {n}s": "{n} सेकंड में समाप्त होगा",
+  "Expires in {n}s": "{n} सेकंड में ख़त्म होगा",
   "Copy invitation for {name}": "{name} के लिए निमंत्रण कॉपी करें",
   "Link for this computer": "इस कंप्यूटर के लिए लिंक",
   "Invitation link": "निमंत्रण लिंक",

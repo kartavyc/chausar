@@ -6,7 +6,6 @@ export const hi = {
   "Status unknown": "स्थिति पता नहीं है",
   "Waiting for an answer in T3 Code": "T3 Code में जवाब का इंतज़ार है",
   "Recorded status": "दर्ज स्थिति",
-  "Last checked": "पिछली जाँच में स्थिति",
   Environment: "एनवायरनमेंट",
   Thread: "थ्रेड",
   "Connection default": "कनेक्शन का डिफ़ॉल्ट",

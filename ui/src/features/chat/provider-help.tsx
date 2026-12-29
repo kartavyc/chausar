@@ -3,7 +3,7 @@
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { type ToolPart, useHas } from "@/engine";
-import { t, tn } from "@/i18n";
+import { language, t, tn } from "@/i18n";
 import { cx, StateIcon, type Tone } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { usePanelNotes } from "@/shell/panel-tabs";
@@ -40,9 +40,9 @@ function role(x: unknown) {
 function action(x: unknown) {
   switch (x) {
     case "read":
-      return t("Read a file");
+      return language() === "hi" ? t("Reading a file") : t("Read a file");
     case "search":
-      return t("Search files");
+      return language() === "hi" ? t("Searching files") : t("Search files");
     case "edit":
       return t("Edit a file");
     case "web":
@@ -50,7 +50,7 @@ function action(x: unknown) {
     case "command":
       return t("Run a command");
     case "tool":
-      return t("Use a tool");
+      return language() === "hi" ? t("Using a tool") : t("Use a tool");
   }
 }
 

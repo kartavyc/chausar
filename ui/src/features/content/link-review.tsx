@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Download, FileText, SearchCheck } from "lucide-react";
-import { t, tn } from "@/i18n";
+import { language, t, tn } from "@/i18n";
 import { Button, Checkbox, Field, Input, Page, Waiting, count, cx } from "@/kit";
 import { csv } from "@/kit/view/cells";
 import { go } from "@/shell/router";
@@ -84,7 +84,7 @@ function save(rows: Change[], crawl: boolean) {
   const plan = csv(
     [
       t("Source"),
-      t("Destination"),
+      language() === "hi" ? t("Destination page") : t("Destination"),
       t("Link text"),
       t("Reader’s next step"),
       t("Clicks"),

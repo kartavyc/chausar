@@ -1,5 +1,4 @@
 export const historyHi = {
-  "Review selection": "चयन जाँचें",
   "Back to all messages": "सभी संदेशों पर लौटें",
   "Only selected messages": "सिर्फ़ चुने हुए संदेश",
   "Select all messages": "सभी संदेश चुनें",
@@ -14,7 +13,6 @@ export const historyHi = {
     "आयात के लिए कोई संदेश नहीं मिला। ChatGPT, Codex, Claude या Grok की निर्यात फ़ाइल चुनें।",
   "This chat file could not be read.": "यह चैट फ़ाइल पढ़ी नहीं जा सकी।",
   "Check your chats before trying again.": "फिर कोशिश करने से पहले अपनी चैट देखें।",
-  "Try again once Chausar reconnects.": "चौसर के फिर से जुड़ने पर दोबारा कोशिश करें।",
   "This device could not check the chat file for duplicates.":
     "यह डिवाइस जाँच नहीं सका कि चैट फ़ाइल पहले आयात हुई है या नहीं।",
   "This conversation was already imported here.": "यह चैट यहाँ पहले ही आयात हो चुकी है।",
@@ -50,7 +48,6 @@ export const historyHi = {
     "सिर्फ़ टेक्स्ट शामिल है। टूल गतिविधि, फ़ाइलें और छिपे संदेश शामिल नहीं हैं। सहेजने से पहले निजी जानकारी जाँच लें।",
   "Chat export": "निर्यात की हुई चैट",
   "Choose chat files": "चैट की फ़ाइलें चुनें",
-  "Choose a conversation": "एक चैट चुनें",
   "Chat title": "चैट का शीर्षक",
   "Save to {name} · {agents}": "{name} में सहेजें · {agents}",
   "Everyone with access to this workspace can read saved messages. No reply starts. Your next request can include this history.":
@@ -58,7 +55,6 @@ export const historyHi = {
   "Filter messages": "संदेश छाँटें",
   "Select matching": "मेल खाते संदेश चुनें",
   "Select page": "इस पेज के संदेश चुनें",
-  "Clear selection": "चयन साफ़ करें",
   "No matching messages": "कोई संदेश नहीं मिला",
   Previous: "पिछला",
   Next: "अगला",

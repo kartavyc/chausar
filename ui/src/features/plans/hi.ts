@@ -234,7 +234,6 @@ export const hi = {
   "{name} is not connected": "{name} जुड़ा नहीं है",
   "You already have an agent called {name}": "आपके पास {name} नाम का एजेंट पहले से है",
   "Give the one in the plan another name.": "योजना वाले को दूसरा नाम दें।",
-  "Write it": "इसे लिखें",
   "Can do": "कर सकते हैं",
   "Has done": "कर चुके हैं",
   Likes: "पसंद है",
@@ -249,9 +248,7 @@ export const hi = {
   "Risk you would take": "कितना जोखिम लेंगे",
   "{amount} once": "{amount} एक बार",
   "{amount} an hour": "घंटे के {amount}",
-  "{amount} a day": "दिन के {amount}",
   "{amount} a week": "हफ़्ते के {amount}",
-  "{amount} a month": "महीने के {amount}",
   "{amount} a year": "साल के {amount}",
   "You have not said this.": "आपने यह नहीं कहा है।",
   "You have not said this in those words.": "आपने यह इन शब्दों में नहीं कहा है।",
@@ -324,14 +321,6 @@ export const hi = {
   "Starts by itself later": "बाद में अपने आप शुरू होगा",
   "Waits until it is asked": "कहे जाने तक रुका रहेगा",
   "Starts nothing": "कुछ शुरू नहीं करता",
-  "Suggest: looks and recommends, changes nothing": "सुझाव: देखता और सलाह देता है, कुछ नहीं बदलता",
-  "Prepare: does the work inside Chausar, asks before anything leaves it":
-    "तैयारी: Chausar के अंदर काम करता है, कुछ बाहर जाने से पहले पूछता है",
-  "Within limits: also acts outside Chausar where a rule allows it":
-    "सीमा के अंदर: जहाँ नियम इजाज़त दे, वहाँ Chausar के बाहर भी काम करता है",
-  "Autonomous: asks only for spending, deleting and new permissions":
-    "अपने आप: सिर्फ़ ख़र्च, मिटाने और नई अनुमति के लिए पूछता है",
-  "Everything its permissions allow": "जो कुछ उसकी अनुमतियाँ करने दें",
   "All active skills except playbook skills": "प्लेबुक की स्किल को छोड़कर सभी चालू स्किल",
   "Every skill you have accepted": "हर स्किल जो आपने मानी है",
   "Its own folder": "उसका अपना फ़ोल्डर",

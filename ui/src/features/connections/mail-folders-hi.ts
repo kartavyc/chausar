@@ -47,7 +47,6 @@ export const mailFoldersHi = {
   "Refresh folders": "फ़ोल्डर फिर जाँचें",
   "Folder change": "फ़ोल्डर में बदलाव",
   "Parent folder": "जिस फ़ोल्डर में बनाना है",
-  "Top level": "सबसे ऊपर",
   "New folder name": "फ़ोल्डर का नया नाम",
   "There are no regular folders available to rename.": "नाम बदलने के लिए कोई सामान्य फ़ोल्डर उपलब्ध नहीं है।",
   "There are no regular folders available to delete.": "हटाने के लिए कोई सामान्य फ़ोल्डर उपलब्ध नहीं है।",

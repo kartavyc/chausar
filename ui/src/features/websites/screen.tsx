@@ -152,7 +152,7 @@ function NewSite({ onClose }: { onClose: () => void }) {
           <Field label={t("City")}>
             <Input value={f.city} onChange={set("city")} required />
           </Field>
-          <Field label={t("State")} optional>
+          <Field label={t("State or region")} optional>
             <Input value={f.state} onChange={set("state")} />
           </Field>
           <Field label={t("Where it will live")} optional hint={t("The domain alone, like www.example.in.")}>

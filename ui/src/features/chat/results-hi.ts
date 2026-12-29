@@ -7,7 +7,6 @@ export const resultsHi = {
   "Copied · Version {n}": "कॉपी की गई · संस्करण {n}",
   "Restored · Version {n}": "वापस लाई गई · संस्करण {n}",
   "File history in this chat": "इस चैट में फ़ाइल का इतिहास",
-  "Back to results": "नतीजों पर वापस जाएँ",
   "History of {file}": "{file} का इतिहास",
   "Moved to trash": "ट्रैश में भेजा गया",
   "Files and results": "फ़ाइलें और नतीजे",

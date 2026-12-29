@@ -21,7 +21,6 @@ export const offersHi = {
   "No workspace offers": "कार्यस्थानों के लिए कोई प्रस्ताव नहीं",
   "No workspaces have this offer": "यह प्रस्ताव किसी कार्यस्थान के लिए उपलब्ध नहीं है",
   "Includes future workspaces": "आगे बनने वाले कार्यस्थानों के लिए भी",
-  "Workspace unavailable": "कार्यस्थान उपलब्ध नहीं है",
   "Awaiting setup": "सेटअप बाकी है",
   "Remove this offer?": "यह प्रस्ताव हटाएँ?",
   "This takes the offer back everywhere and switches off every server set up from it.":
@@ -38,7 +37,6 @@ export const offersHi = {
     "हर कार्यस्थान अपनी पहुँच की जानकारी और अनुमतियों से अलग सेटअप करता है।",
   "Tools to offer": "प्रस्ताव में शामिल करने वाले टूल",
   "The server’s tools changed. Choose them again.": "सर्वर के टूल बदल गए हैं। उन्हें फिर चुनें।",
-  "Clear selection": "चुनाव हटाएँ",
   "Offered to this workspace": "इस कार्यस्थान के लिए प्रस्ताव",
   "Set up here": "यहाँ सेट अप करें",
   "Set up {name} here": "यहाँ {name} सेट अप करें",

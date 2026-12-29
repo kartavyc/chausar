@@ -8,7 +8,7 @@ const views = [
   ["/outreach/sequences", "Sequences"],
   ["/outreach/do-not-contact", "Do not contact"],
   ["/outreach/consent", "Consent"],
-  ["/outreach/sending", "Sending"],
+  ["/outreach/sending", "Sending settings"],
 ] as const;
 
 /** The five views of outreach share a name and a line to move between them. */

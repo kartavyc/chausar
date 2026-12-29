@@ -54,7 +54,6 @@ export const pluginHi = {
   "Choose plugin file": "प्लगइन की फ़ाइल चुनें",
   "Check the address before adding it. Chausar reads the file on this device and skips prompts, pictures and instructions.":
     "जोड़ने से पहले पता जाँचें। चौसर इसी डिवाइस पर फ़ाइल पढ़ता है और सवाल, तस्वीरें और निर्देश छोड़ देता है।",
-  "Workspace · {name}": "कार्यस्थल · {name}",
   "Could not check your existing connections.": "पहले से जुड़े कनेक्शन जाँचे नहीं जा सके।",
   "This address is already here. Its account and permissions will stay as they are.":
     "यह पता पहले से जुड़ा है। इसके खाते और अनुमतियों में कोई बदलाव नहीं होगा।",

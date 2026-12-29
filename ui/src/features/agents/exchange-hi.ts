@@ -22,7 +22,6 @@ export const exchangeHi = {
   "Download agent": "एजेंट डाउनलोड करें",
   "Add one agent": "एक एजेंट जोड़ें",
   "Add {n} agents": "{n} एजेंट जोड़ें",
-  "Workspace · {name}": "कार्यक्षेत्र · {name}",
   "No task has started. Open an agent to check its settings.":
     "कोई काम शुरू नहीं हुआ है। सेटिंग जाँचने के लिए एजेंट खोलें।",
   "Bring an agent here": "एजेंट यहाँ लाएँ",

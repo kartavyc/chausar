@@ -152,13 +152,11 @@ export const hi = {
   Hide: "छिपाएँ",
   Show: "दिखाएँ",
   "Applies to all chats in this workspace.": "यह इस कार्यस्थान की सभी बातचीत पर लागू होता है।",
-  Earlier: "पहले",
   Standard: "सामान्य",
   Fast: "तेज़",
   Ultrafast: "बहुत तेज़",
   "Faster tiers can cost more. OpenRouter may use a slower tier and charges for the tier it uses.":
     "ज़्यादा रफ़्तार पर खर्च बढ़ सकता है। OpenRouter कम रफ़्तार वाला विकल्प इस्तेमाल कर सकता है और शुल्क इस्तेमाल किए गए विकल्प के हिसाब से लेता है।",
-  Later: "बाद में",
   "Summary timing for this workspace": "इस कार्यस्थान में सार कब बनाएँ",
   "At {percent}% of a reported session limit, or above about {tokens} tokens of chat history without a session.":
     "सत्र की बताई गई सीमा के {percent}% पर, या सत्र न होने पर बातचीत का इतिहास लगभग {tokens} टोकन से ज़्यादा होने पर।",
@@ -220,8 +218,6 @@ export const hi = {
   "This account is unavailable. Remove it or reopen the list.":
     "यह खाता उपलब्ध नहीं है। इसे हटाएँ या सूची फिर से खोलें।",
   "Update the server to review new backup accounts.": "नए वैकल्पिक खातों की समीक्षा के लिए सर्वर अपडेट करें।",
-  "Move {name} up": "{name} को ऊपर करें",
-  "Move {name} down": "{name} को नीचे करें",
   "Choose another account": "दूसरा खाता चुनें",
   "Add backup": "विकल्प जोड़ें",
   "Backups changed elsewhere. Close and reopen this list.": "विकल्प कहीं और से बदल गए हैं। सूची बंद करके फिर खोलें।",
@@ -253,7 +249,6 @@ export const hi = {
     "मौजूदा खाता बदले बिना दूसरी API कुंजी इस्तेमाल करें। एजेंट या चैट के लिए उसके लेबल से उसे चुनें।",
   "Enter the label and key": "लेबल और कुंजी भरें",
   "AI service": "AI सेवा",
-  "Account label": "खाते का लेबल",
   "Your label is visible to teammates. It does not verify who owns the key.":
     "टीम के सदस्य आपका लेबल देख सकते हैं। इससे कुंजी के मालिक की पुष्टि नहीं होती।",
   "Check the connection before using it.": "इस्तेमाल से पहले कनेक्शन जाँचें।",
@@ -276,7 +271,6 @@ export const hi = {
     "Chausar मॉडल ढूँढने के लिए {models} और अनुरोध भेजने के लिए {endpoint} जोड़ता है।",
   "The key is sent in the {header} header.": "कुंजी {header} हेडर में भेजी जाती है।",
   "The key is sent as a Bearer token.": "कुंजी Bearer टोकन के रूप में भेजी जाती है।",
-  "Remove {name}?": "{name} हटाएँ?",
   "All workspaces lose this connection. Agents using it will need another AI.":
     "सभी कार्यक्षेत्रों से यह कनेक्शन हट जाएगा। इसे इस्तेमाल करने वाले एजेंटों को दूसरी AI सेवा चाहिए होगी।",
   "Model set by you · {model}": "आपका चुना हुआ मॉडल · {model}",
@@ -348,7 +342,6 @@ export const hi = {
     "इसकी कुंजी हटा दी जाएगी। इसे इस्तेमाल करने वाले एजेंट तब तक रुकेंगे जब तक आप दूसरा न चुनें।",
   "Work in progress stops. If no tool has run, it can continue with a backup account you listed.":
     "चल रहा काम रुक जाएगा। अगर तब तक कोई टूल नहीं चला है, तो वह आपकी सूची के वैकल्पिक खाते से आगे बढ़ सकता है।",
-  "Remove it": "इसे हटाएँ",
   "Usual choice": "सामान्य पसंद",
   "More for {name}": "{name} के लिए और",
   "Not in use": "इस्तेमाल में नहीं",

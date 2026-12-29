@@ -1,4 +1,5 @@
 export const hi = {
+  "Period key": "बिंदु की कुंजी",
   "Ask about one window": "एक विंडो के बारे में पूछें",
   "Review window again": "विंडो फिर से जाँचें",
   "Review the window again before sending.": "भेजने से पहले विंडो फिर से जाँचें।",
@@ -175,11 +176,8 @@ export const hi = {
     "कोई साथी या अप्रयुक्त निमंत्रण पाने वाला यह वर्कस्पेस खोल सकता है। कंप्यूटर के काम ऐसे वर्कस्पेस में शुरू करें जो साझा न हो।",
   "Control ends after one minute without activity. App permissions stay in place.":
     "एक मिनट तक कोई काम नहीं होने पर नियंत्रण छूट जाता है। ऐप की अनुमतियाँ बनी रहती हैं।",
-  "Find an app": "ऐप ढूँढें",
   "No matching apps": "कोई ऐप नहीं मिला",
-  Period: "पूर्ण विराम",
   "this computer": "इस कंप्यूटर",
-  Unavailable: "उपलब्ध नहीं है",
   "Use computer": "कंप्यूटर इस्तेमाल करें",
   "Computer settings": "कंप्यूटर की सेटिंग",
   "You took control.": "आपने नियंत्रण लिया।",
@@ -216,7 +214,6 @@ export const hi = {
   "Not in use": "इस्तेमाल में नहीं",
   "An agent is in control": "नियंत्रण एक एजेंट के पास है",
   "Handed to you": "आपको सौंपा गया",
-  Stopped: "रोका गया",
   "Stop now": "अभी रोकें",
   "Allow again": "फिर से अनुमति दें",
   "Hand back": "वापस सौंपें",

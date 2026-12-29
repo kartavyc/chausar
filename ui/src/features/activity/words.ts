@@ -85,7 +85,7 @@ const states: Record<string, string> = {
   not_done: "Not done",
   archived: "Archived",
   active: "Active",
-  open: "Open",
+  open: "Open now",
   draft: "Draft",
   ready: "Ready",
   published: "Published",

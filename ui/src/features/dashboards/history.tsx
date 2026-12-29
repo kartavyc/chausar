@@ -308,7 +308,7 @@ function Comparison({
                   <Amount label={comparing ? t("Later") : t("Saved")} value={now && readingText(now)} />
                   {comparing && (
                     <Amount
-                      label={t("Change")}
+                      label={t("Change in value")}
                       value={
                         diff !== undefined && Math.abs(diff) <= Number.MAX_SAFE_INTEGER
                           ? (diff > 0 ? "+" : "") + readingText({ value: diff, currency: r.currency })

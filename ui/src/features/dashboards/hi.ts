@@ -142,8 +142,6 @@ export const hi = {
   "Open in Records": "रिकॉर्ड में खोलें",
   "Last change": "पिछला बदलाव",
   "Pin to dashboard": "डैशबोर्ड पर पिन करें",
-  Title: "शीर्षक",
-  Overview: "एक नज़र में",
   "Open dashboard": "डैशबोर्ड खोलें",
   "Dashboard name": "डैशबोर्ड का नाम",
   Destination: "कहाँ पिन करें",
@@ -283,8 +281,6 @@ export const hi = {
   Invoice: "बिल",
   Late: "देर से",
   "Let agents change it": "एजेंटों को बदलने दें",
-  Link: "लिंक",
-  "Link copied": "लिंक कॉपी हो गया",
   "Link made": "लिंक बन गया",
   "Snapshot links no longer work": "स्नैपशॉट के लिंक अब काम नहीं करते",
   "Stops snapshot links only. Manage live viewers separately.":
@@ -365,7 +361,6 @@ export const hi = {
   "Anyone who has the link can see this page, without signing in, until you close the link. It keeps these numbers and does not update.":
     "लिंक वाला कोई भी बिना साइन इन किए यह पेज देख सकता है, जब तक आप लिंक बंद न करें। इसमें ये आंकड़े रहते हैं और यह अपने आप नहीं बदलता।",
   "A whole number": "एक पूरी संख्या",
-  "AI usage": "AI का इस्तेमाल",
   "About {widget}": "{widget} के बारे में",
   "Add a comment": "टिप्पणी जोड़ें",
   "Add up": "जोड़ें",
@@ -388,7 +383,6 @@ export const hi = {
   "From lead to customer": "संभावित ग्राहक से ग्राहक तक",
   Funnel: "फ़नल",
   "Give it a title first": "पहले इसे शीर्षक दें",
-  "Go back to version {n}?": "रूप {n} पर वापस जाएँ?",
   "Going back makes a new version. Nothing is lost.": "वापस जाने से एक नया रूप बनता है। कुछ खोता नहीं।",
   "Group by": "इसके हिसाब से समूह",
   "How many leads were reached, qualified and became customers, and the share that became customers.":

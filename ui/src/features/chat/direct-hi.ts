@@ -26,5 +26,4 @@ export const directHi = {
   "No AI or workspace search. This person can see when you are here or typing. The server operator can read stored messages.":
     "AI या कार्यस्थान की खोज में नहीं दिखेगा। सामने वाला देख सकता है कि आप कब यहाँ हैं या लिख रहे हैं। सर्वर चलाने वाले सहेजे गए संदेश पढ़ सकते हैं।",
   "Typing…": "लिख रहे हैं…",
-  "{n} unread": "{n} अनपढ़े",
 };

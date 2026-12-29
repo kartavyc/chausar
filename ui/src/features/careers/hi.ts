@@ -357,7 +357,6 @@ export const hi = {
   // An application
   Application: "आवेदन",
   "Approved {day}": "{day} को मंज़ूर",
-  CV: "सीवी",
   "Cover letter": "कवर लेटर",
   "Answers on the form": "फ़ॉर्म के जवाब",
   "What the employer also asks for": "नियोक्ता और क्या माँगता है",
@@ -451,7 +450,6 @@ export const hi = {
   Interview: "इंटरव्यू",
   Resting: "रुका हुआ",
   "They said no": "उन्होंने मना किया",
-  Offer: "ऑफ़र",
   "Being prepared": "तैयार हो रहा है",
   "With them to send": "उनके भेजने के लिए",
   "Sent, confirmed": "भेजा गया, पुष्टि हुई",
@@ -501,11 +499,8 @@ export const hi = {
   "Worldwide remote only": "सिर्फ़ दुनिया में कहीं से भी किए जा सकने वाले काम",
 
   // Terms
-  Price: "क़ीमत",
   "Interview promise": "इंटरव्यू का वादा",
-  Deadline: "समय-सीमा",
   Guarantee: "गारंटी",
-  Refunds: "रिफ़ंड",
   Renewal: "नवीनीकरण",
   // Jobs
   "Posted {day}": "{day} को लगाई गई",
@@ -577,7 +572,6 @@ export const hi = {
     "कभी नहीं बताया जाता। लोगों से कहा जाता है कि कोई व्यक्ति समझाएगा।",
   Decided: "तय",
   "Not decided": "तय नहीं",
-  "Needs review": "जाँच बाकी है",
   "From now on it is not stated, and people are told a person will explain.":
     "अब से यह नहीं बताया जाएगा, और लोगों से कहा जाएगा कि कोई व्यक्ति समझाएगा।",
   "Stop stating it": "बताना बंद करें",
@@ -890,7 +884,6 @@ export const hi = {
   "A message you have not written is not sent. It becomes work for a person instead.":
     "जो संदेश आपने नहीं लिखा, वह नहीं भेजा जाता। वह किसी व्यक्ति का काम बन जाता है।",
   "Not written": "नहीं लिखा गया",
-  "Write it": "लिखें",
   "Write the message first": "पहले संदेश लिखें",
   "What they read": "वे क्या पढ़ेंगे",
   "These are filled in for each person: {blanks}. Save it empty to stop sending it.":
@@ -919,7 +912,6 @@ export const hi = {
   "No answers yet.": "अभी कोई जवाब नहीं है।",
   "Write the question first": "पहले सवाल लिखें",
   "Write the answer first": "पहले जवाब लिखें",
-  "Take it away": "हटा दें",
   "What they ask": "वे क्या पूछते हैं",
   "What they are told, word for word": "उन्हें क्या बताया जाता है, शब्दशः",
   "Ways to open a first email": "पहला ईमेल शुरू करने के तरीके",
@@ -1020,7 +1012,6 @@ export const hi = {
   "From one stage to the next": "एक चरण से अगले तक",
   "Left out of the steps": "चरणों से बाहर रखे गए",
   Money: "पैसा",
-  "Needs you": "आपकी ज़रूरत",
   "No assistant works in the service yet.": "अभी कोई सहायक इस सेवा में काम नहीं करता।",
   "No price decided yet": "अभी कोई कीमत तय नहीं",
   "No report has been made for this person yet.": "इस व्यक्ति की अभी कोई रिपोर्ट नहीं बनी।",
@@ -1051,7 +1042,6 @@ export const hi = {
   "Waiting on others": "दूसरों का इंतज़ार",
   "Waiting on the person": "व्यक्ति का इंतज़ार",
   "Waiting on us": "हमारा इंतज़ार",
-  Week: "हफ़्ता",
   "Weekly report": "साप्ताहिक रिपोर्ट",
   "Weekly reports": "साप्ताहिक रिपोर्टें",
   "Went further": "आगे बढ़े",

@@ -1,4 +1,5 @@
 export const hi = {
+  "View from the property": "बाहर का नज़ारा",
   "Website link": "वेबसाइट का लिंक",
   "Contact links": "संपर्क के लिंक",
   "This address works only on this computer while Chausar runs. No sign-in is needed. To share elsewhere, hand over a zip or publish on a Chausar others can reach.":
@@ -6,7 +7,6 @@ export const hi = {
   "Anyone who can reach this Chausar and has the link can see the website without signing in.":
     "जिसकी पहुँच इस चौसर तक है और जिसके पास लिंक है, वह बिना साइन इन किए वेबसाइट देख सकता है।",
   "No published version": "अभी कोई संस्करण प्रकाशित नहीं है",
-  "Link copied": "लिंक कॉपी हुआ",
   "Copy link": "लिंक कॉपी करें",
   "Review a new link": "नया लिंक बनाने से पहले देखें",
   "Review version {n}": "संस्करण {n} की समीक्षा करें",
@@ -56,7 +56,6 @@ export const hi = {
   "Office area": "दफ़्तर का इलाका",
   "Where people find the office, like Baner, Pune.": "लोग दफ़्तर कहाँ पाएँ, जैसे बाणेर, पुणे।",
   City: "शहर",
-  State: "राज्य",
   "Where it will live": "यह कहाँ चलेगी",
   "The domain alone, like www.example.in.": "सिर्फ़ डोमेन, जैसे www.example.in।",
   "Also in Hindi": "हिंदी में भी",
@@ -81,7 +80,6 @@ export const hi = {
   "Not ready": "तैयार नहीं",
   "Ready to hand over": "सौंपने के लिए तैयार",
   "Handed over": "सौंप दी गई",
-  "Put away": "रख दी गई",
 
   // The site's page
   "Version {n} built. {b} problems stop a handover.": "संस्करण {n} बन गया। {b} समस्याएँ सौंपने से रोकती हैं।",
@@ -111,7 +109,6 @@ export const hi = {
   Home: "होम",
   "All listings": "सभी लिस्टिंग",
   Contact: "संपर्क",
-  Privacy: "निजता",
   "The website": "वेबसाइट",
   Page: "पेज",
   Language: "भाषा",
@@ -146,7 +143,6 @@ export const hi = {
   "Show them": "उन्हें दिखाएँ",
   "{n} approved": "{n} मंज़ूर",
   "Approve all {n} waiting": "राह देख रहे सभी {n} मंज़ूर करें",
-  Needed: "ज़रूरी",
   "If you want them": "चाहें तो",
   "Left out of the site until they are approved.": "मंज़ूर होने तक साइट से बाहर रहते हैं।",
   "Saved and approved": "सहेजा और मंज़ूर किया",
@@ -157,10 +153,7 @@ export const hi = {
   "Nothing written yet.": "अभी कुछ नहीं लिखा गया।",
   Approve: "मंज़ूर करें",
   "Turn down": "नामंज़ूर करें",
-  "Write it": "लिखें",
   Approved: "मंज़ूर",
-  "Waiting for you": "आपकी राह देख रहा है",
-  "Turned down": "नामंज़ूर",
   Missing: "नहीं है",
 
   // Pictures
@@ -192,7 +185,6 @@ export const hi = {
   Kitchen: "रसोई",
   Bathroom: "बाथरूम",
   Balcony: "बालकनी",
-  View: "नज़ारा",
   Amenity: "सुविधा",
   Entrance: "प्रवेश",
   Plot: "प्लॉट",
@@ -244,7 +236,6 @@ export const hi = {
   "Kept in Chausar": "Chausar में रखा है",
   "Nothing built yet.": "अभी कुछ नहीं बना।",
   "{n} problems": "{n} समस्याएँ",
-  Passed: "पास",
   "Hand over": "सौंपें",
   "Go back to version {n}?": "संस्करण {n} पर वापस जाएँ?",
   "Its details and approved words come back and are built as a new version. Words added since are set aside, not deleted.":

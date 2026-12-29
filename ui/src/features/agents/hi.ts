@@ -15,6 +15,7 @@ import { requiredAiHi } from "./required-ai-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
 import { chatLinkHi } from "./chat-link-hi";
 export const hi = {
+  "Read skill": "हुनर पढ़ें",
   "Tool calls": "टूल के इस्तेमाल",
   "tool calls": "टूल के इस्तेमाल",
   "Up to {n} tool calls for each piece of work": "हर काम के लिए टूल का अधिकतम {n} बार इस्तेमाल",
@@ -141,7 +142,6 @@ export const hi = {
     "सिर्फ़ {name} को यह कॉपी मिलेगी। यह बाहरी जानकारी है।",
   "Compare with existing notes": "मौजूदा नोट से मिलाएँ",
   "This note is already saved.": "यह नोट पहले ही सहेजा गया है।",
-  "Back to results": "नतीजों पर लौटें",
   "Save private note": "निजी नोट सहेजें",
   "Memory bank": "मेमोरी बैंक",
   "User ID": "यूज़र आईडी",
@@ -271,7 +271,6 @@ export const hi = {
   "This agent is no longer here": "यह एजेंट अब यहाँ नहीं है",
   Message: "संदेश",
   Show: "दिखाएँ",
-  About: "परिचय",
   "What it knows": "इसे क्या पता है",
   "Make a copy": "प्रति बनाएँ",
   "Delete {name}?": "{name} को हटाएँ?",
@@ -381,7 +380,6 @@ export const hi = {
   "Its steps, version {n}": "इसके क़दम, संस्करण {n}",
   "No version of it is in use.": "इसका कोई संस्करण इस्तेमाल में नहीं है।",
   "Accepted. Agents can use it now.": "मान लिया। एजेंट अब इसे इस्तेमाल कर सकते हैं।",
-  "Turned down": "मना किया",
   "It changed after you read it.": "आपके पढ़ने के बाद यह बदल गया।",
   "Below is version {n}, as it is now. Read it before you accept it.":
     "नीचे संस्करण {n} है, जैसा अभी है। मानने से पहले इसे पढ़ें।",
@@ -408,13 +406,10 @@ export const hi = {
   "Go back to this one": "इस पर वापस जाएँ",
   "From this work": "इस काम से",
   "From this work, {n} times": "इस काम से, {n} बार",
-  Why: "क्यों",
   "In use": "इस्तेमाल में",
   "Used before": "पहले इस्तेमाल हुआ",
-  "Waiting for you": "आपका इंतज़ार",
   Versions: "संस्करण",
   "Version {n}": "संस्करण {n}",
-  Skill: "स्किल",
   "What your agents know": "आपके एजेंट को क्या पता है",
   "You said it": "आपने कहा",
   "A record shows it": "एक रिकॉर्ड में यह है",
@@ -438,7 +433,6 @@ export const hi = {
   "Each goes against something better known, so no agent uses it. Say which is right.":
     "हर एक किसी बेहतर पता बात के ख़िलाफ़ है, इसलिए कोई एजेंट इसे इस्तेमाल नहीं करता। बताइए कौन-सा सही है।",
   Settled: "तय हो गया",
-  "Set aside": "अलग रखा गया",
   "Used now": "अभी इस्तेमाल में",
   "The set-aside one is right": "अलग रखा गया सही है",
   "It is right": "यह सही है",
@@ -537,14 +531,10 @@ export const hi = {
     "एजेंट का सूचना स्तर बदल गया है। फिर से कोशिश करने से पहले मेनू देखें।",
   Details: "विवरण",
   "Arrange {name}": "{name} के विकल्प",
-  Unpin: "ऊपर से हटाएँ",
-  "Move up": "ऊपर ले जाएँ",
-  "Move down": "नीचे ले जाएँ",
   "1 hidden agent": "1 छिपा एजेंट",
   "{n} hidden agents": "{n} छिपे एजेंट",
   "Nothing is running": "कुछ नहीं चल रहा",
   "Stop everything?": "सब कुछ रोकें?",
-  "Stop everything": "सब कुछ रोकें",
   "It stops even while an AI is answering, and what an agent started for another goes with it. Messages waiting in a conversation stay until you carry on there. Routines and workflows keep their own schedule.":
     "यह तब भी रोकता है जब AI जवाब दे रहा हो, और एजेंट ने दूसरे के लिए जो शुरू किया वह भी रुक जाता है। बातचीत में इंतज़ार करते संदेश तब तक रुके रहते हैं जब तक आप वहाँ आगे न बढ़ाएँ। रूटीन और वर्कफ़्लो अपने समय पर चलते रहते हैं।",
   "Stopped 1 piece of work": "1 काम रोका गया",

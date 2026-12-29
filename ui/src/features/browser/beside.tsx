@@ -284,7 +284,7 @@ function Picker({
                             ? t("You have control")
                             : active
                               ? t("Watching")
-                              : t("Open")}
+                              : t("Open now")}
                       </span>
                       {picking === tab.id ? (
                         <Spinner />

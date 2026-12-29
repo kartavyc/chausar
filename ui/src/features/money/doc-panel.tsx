@@ -60,7 +60,7 @@ function Doc({ o }: { o: Obj }) {
       <Facts
         rows={[
           [t("For"), who],
-          [t("Number"), o.fields.number as string | undefined],
+          [t("Document number"), o.fields.number as string | undefined],
           [t("Good until"), day(o.fields.valid_until)],
           [t("Ordered"), day(o.fields.ordered_on)],
           [t("Spent"), day(o.fields.spent_on)],

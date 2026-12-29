@@ -19,7 +19,6 @@ export const pageRoutineHi = {
   "Removed routine": "हटाया गया नियमित काम",
   "Added to version {n}. Check it again to use it here.":
     "संस्करण {n} में जोड़ा गया था। यहाँ इस्तेमाल करने के लिए इसे फिर से जाँचें।",
-  "Take off": "पेज से हटाएँ",
   "This routine changed. Choose it again to read it as it is now.":
     "यह नियमित काम बदल गया है। इसका मौजूदा रूप पढ़ने के लिए इसे फिर से चुनें।",
   "No other routine reports in the chat this page came from.":

@@ -33,7 +33,7 @@ function RunPage({ id }: { id: string }) {
   return q.data ? (
     <Run key={id} run={q.data} query={q} onRound={setIter} />
   ) : (
-    <Page title={t("Run")} up={{ to: "/workflows", label: t("Workflows") }}>
+    <Page title={t("Workflow run")} up={{ to: "/workflows", label: t("Workflows") }}>
       <Load query={q}>{() => null}</Load>
     </Page>
   );

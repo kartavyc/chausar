@@ -1,5 +1,6 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
+  "Workflow run": "वर्कफ़्लो का काम",
   ...preflightHi,
   "Trial result": "आज़माइश का नतीजा",
   "Run result": "रन का नतीजा",
@@ -194,7 +195,6 @@ export const hi = {
   "Copy and cut include the selected steps’ settings on your clipboard. Cut also removes the steps.":
     "कॉपी और कट करने पर चुने हुए कदमों की सेटिंग भी क्लिपबोर्ड में आती हैं। कट करने पर कदम हट भी जाते हैं।",
   "Select all steps": "सभी कदम चुनें",
-  "Clear selection": "चयन हटाएँ",
   Cut: "कट करें",
   Paste: "पेस्ट करें",
   "Try different inputs": "अलग जानकारी डालकर आज़माएँ",
@@ -347,7 +347,6 @@ export const hi = {
   "What should be different?": "क्या अलग होना चाहिए?",
   "For example: ask me first when the amount is over 10,000": "जैसे: रकम 10,000 से ज़्यादा हो तो पहले मुझसे पूछो",
   "Write what should be different.": "लिखें कि क्या अलग होना चाहिए।",
-  "Ask again": "फिर पूछें",
   "Suggest a change": "बदलाव सुझाएँ",
   "What would change": "क्या बदलेगा",
   "Nothing would be different.": "कुछ नहीं बदलेगा।",
@@ -430,7 +429,6 @@ export const hi = {
   "Make it live": "चालू करें",
   "The answer": "जवाब",
   Fields: "खाने",
-  Title: "नाम",
   Body: "मुख्य बात",
   Status: "हालत",
   "Run it": "चलाएँ",
@@ -502,7 +500,6 @@ export const hi = {
   "The run has not come here yet.": "यह अभी यहाँ तक नहीं आया है।",
   "Times round": "कितनी बार चला",
   "Which ones": "कौन से",
-  All: "सभी",
   None: "कोई नहीं",
   "It started one other run": "इसने एक और वर्कफ़्लो चलाया",
   "It started {n} other runs": "इसने {n} और वर्कफ़्लो चलाए",
@@ -617,7 +614,6 @@ export const hi = {
   "At the same time": "एक साथ",
   "How many items to work on at once, up to 20.": "एक साथ कितनी चीज़ों पर काम हो, 20 तक।",
   "If one item fails": "अगर एक चीज़ न हो पाए",
-  "Stop everything": "सब रोक दें",
   "Go on with the others": "बाकी जारी रखें",
   "What to wait for": "किसका इंतज़ार करना है",
   "Some time": "कुछ समय",
@@ -675,7 +671,6 @@ export const hi = {
   "Make up for each missed time": "छूटी हुई हर बार के लिए चलाएँ",
   "Where it comes in": "कहाँ आता है",
   Anywhere: "कहीं भी",
-  From: "किससे",
   "Part of the name or address.": "नाम या पते का कोई हिस्सा।",
   "Has the words": "इसमें ये शब्द हों",
   "Only when": "सिर्फ़ तब जब",
@@ -772,7 +767,6 @@ export const hi = {
 
   // Tools and values
   "Show {n} more settings": "{n} और सेटिंग दिखाएँ",
-  "Not set": "तय नहीं",
   "A value from an earlier step": "पहले के कदम का मान",
   "Choose a value, or write it out as JSON": "मान चुनें, या JSON में लिखें",
   "Choose a tool": "टूल चुनें",

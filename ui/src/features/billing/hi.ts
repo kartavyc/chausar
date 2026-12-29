@@ -79,7 +79,6 @@ export const hi = {
     "इसी खाते और सर्वर के लिए जारी टोकन डालें। इसे तिजोरी में सहेजा जाएगा।",
   "Verify and connect": "जाँचकर जोड़ें",
   "Refresh to check the billing account.": "बिलिंग खाता जाँचने के लिए रीफ़्रेश करें।",
-  "Review plan": "प्लान देखें",
   "Manage subscription": "सदस्यता सँभालें",
   "Buy credits": "क्रेडिट खरीदें",
   "Grant credits": "क्रेडिट दें",

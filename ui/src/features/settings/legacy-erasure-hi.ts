@@ -36,7 +36,6 @@ export const legacyErasureHi = {
   "Only the workspace owner can finish this cleanup.": "सिर्फ़ कार्यक्षेत्र का मालिक ही यह सफ़ाई पूरी कर सकता है।",
   "The engine did not confirm cleanup.": "इंजन ने सफ़ाई की पुष्टि नहीं की।",
   "Retry for this same record when the engine is ready.": "इंजन तैयार होने पर इसी रिकॉर्ड के लिए दोबारा कोशिश करें।",
-  "Retry cleanup": "सफ़ाई दोबारा चलाएँ",
   "Resume cleanup": "सफ़ाई जारी रखें",
   "The engine could not load eligible records.": "इंजन सफ़ाई के लिए योग्य रिकॉर्ड लोड नहीं कर सका।",
   "Waiting for the engine to reconnect.": "इंजन के दोबारा जुड़ने का इंतज़ार है।",

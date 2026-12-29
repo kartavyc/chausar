@@ -124,7 +124,6 @@ export const hi = {
     "फिर से शुरू करने से पहले WAHA से डिवाइस जोड़ने की इस कोशिश का सत्र हटाएँ।",
   "If you can confirm this session belongs to the pairing attempt, you can remove it in WAHA and retry here.":
     "अगर आप पुष्टि कर सकें कि यह सत्र डिवाइस जोड़ने की इसी कोशिश का है, तो इसे WAHA में हटाकर यहाँ फिर कोशिश करें।",
-  "Retry cleanup": "सत्र हटाने की फिर कोशिश करें",
   "Clear pairing attempt": "डिवाइस जोड़ने का सत्र हटाएँ",
   "Pairing attempt cleared. You can start again.": "इस कोशिश का सत्र हट गया। आप फिर से शुरू कर सकते हैं।",
   "Reconnect to Chausar to check the link.": "लिंक जाँचने के लिए Chausar से फिर जुड़ें।",
@@ -226,8 +225,6 @@ export const hi = {
   "All connections": "सभी कनेक्शन",
   "Browse MCP servers": "MCP सर्वर खोजें",
   "Add another account": "दूसरा खाता जोड़ें",
-  "Set up {name}": "{name} जोड़ें",
-  "Find an app": "ऐप खोजें",
   "Only a public search sends the app name to registry.modelcontextprotocol.io. Check the address before sharing access.":
     "सार्वजनिक खोज करने पर ही ऐप का नाम registry.modelcontextprotocol.io को भेजा जाता है। पहुँच देने से पहले पता जाँच लें।",
   "Search public MCP directory": "सार्वजनिक MCP सूची में खोजें",
@@ -271,7 +268,6 @@ export const hi = {
   Account: "खाता",
   "Needs your account": "आपका खाता चाहिए",
   "No account needed": "खाते की ज़रूरत नहीं",
-  Checked: "जाँचा गया",
   "Against the official documentation": "आधिकारिक दस्तावेज़ों से मिलाकर",
   "Not tried yet": "अभी आज़माया नहीं गया",
   "Not fully checked": "पूरी तरह जाँचा नहीं गया",
@@ -304,7 +300,6 @@ export const hi = {
   "Sign in in the browser window. This page updates when you are done.":
     "ब्राउज़र की विंडो में साइन इन करें। पूरा होते ही यह पेज बदल जाएगा।",
   "Open sign-in": "साइन इन खोलें",
-  Connected: "जुड़ा हुआ",
   "Sign-in did not finish.": "साइन इन पूरा नहीं हुआ।",
   "Waiting for sign-in": "साइन इन का इंतज़ार",
   "Reads, without asking": "बिना पूछे पढ़ता है",
@@ -332,11 +327,9 @@ export const hi = {
     "किसी ग्राहक का खाता अपने आप कभी नहीं चुना जाता। उससे जाने वाला नया संदेश उसी ग्राहक के बारे में होना चाहिए। ग्राहक हटा दिया जाए तो जब तक आप न बताएँ कि यह किसका है, यह कुछ नहीं भेजेगा।",
   "Nothing found": "कुछ नहीं मिला",
   "Search records": "रिकॉर्ड खोजें",
-  "Kind of record": "रिकॉर्ड की क़िस्म",
   "Belongs to nobody": "किसी का नहीं",
   "Tool server": "टूल सर्वर",
   "This tool server no longer exists.": "यह टूल सर्वर अब नहीं है।",
-  "Signed in": "साइन इन है",
   "When it is off, nothing starts it and agents do not see its tools.":
     "बंद होने पर इसे कोई शुरू नहीं करता और एजेंट इसके टूल नहीं देखते।",
   "Sign out": "साइन आउट",
@@ -378,7 +371,6 @@ export const hi = {
   "Separated by spaces.": "स्पेस से अलग किए हुए।",
   "Add program": "प्रोग्राम जोड़ें",
   "Switched off": "बंद किया हुआ",
-  "an agent": "किसी एजेंट",
   "a workflow": "किसी वर्कफ़्लो",
   "the system": "सिस्टम",
   nobody: "किसी का नहीं",

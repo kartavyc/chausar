@@ -222,7 +222,7 @@ function JobRow({
         <span className="line-clamp-2 block wrap-anywhere">{cleanText(job.title)}</span>
         <span className="mt-1 flex flex-wrap gap-x-2 text-xs text-fg2">
           <StateLabel state={job.state} />
-          {!parent && <span>{t("Lead")}</span>}
+          {!parent && <span>{t("Lead agent")}</span>}
         </span>
         {(step || status(job)) && (
           <span className="block truncate text-xs text-fg2">{cleanText(step) || status(job)}</span>

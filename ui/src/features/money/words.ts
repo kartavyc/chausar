@@ -23,5 +23,5 @@ export const WORDS: StateWords = {
   ended: ["quiet", "Ended"],
   unmatched: ["needs", "Not matched yet"],
   matched: ["done", "Matched"],
-  ignored: ["quiet", "Set aside"],
+  ignored: ["quiet", "Already set aside"],
 };

@@ -63,8 +63,8 @@ export function BriefingSettings() {
           )}
         </p>
         <div className="mt-2 flex flex-wrap gap-4">
-          {time(t("From"), s.quiet_from, "quiet_from")}
-          {time(t("Until"), s.quiet_to, "quiet_to")}
+          {time(t("Quiet from"), s.quiet_from, "quiet_from")}
+          {time(t("Quiet until"), s.quiet_to, "quiet_to")}
         </div>
       </div>
     </div>

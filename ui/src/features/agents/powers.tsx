@@ -6,7 +6,7 @@ import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Budget, OperationInfo, Policy } from "@/contracts";
 import { type Agent, type AgentUpdate, useAction, useOp, useOperations } from "@/engine";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 import {
   Button,
@@ -318,7 +318,7 @@ function Skills({ a }: { a: Agent }) {
                     actions={
                       <>
                         <Button size="sm" onClick={() => setReading(s.id)}>
-                          {t("Read")}
+                          {language() === "hi" ? t("Read skill") : t("Read")}
                         </Button>
                         {edit && (
                           <Button size="sm" disabled={busy} onClick={() => toggle(a, s)}>

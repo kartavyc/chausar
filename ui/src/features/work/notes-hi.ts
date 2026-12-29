@@ -78,7 +78,6 @@ export const notesHi = {
     "दूसरी विंडो में नोट बदल गए। नए बदलाव देखने के लिए मेरे नोट फिर खोलें।",
   "Could not save on this device. Check available space and browser storage.":
     "इस डिवाइस पर नहीं सहेज सके। खाली जगह और ब्राउज़र की स्टोरेज जाँचें।",
-  "My notes": "मेरे नोट",
   "Sign in on a paired device to use notes.": "नोट इस्तेमाल करने के लिए जुड़े हुए डिवाइस पर साइन इन करें।",
   "Could not open notes. Allow storage on this device and try again.":
     "नोट नहीं खुले। इस डिवाइस पर स्टोरेज की अनुमति देकर फिर कोशिश करें।",

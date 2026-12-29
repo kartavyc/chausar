@@ -3,7 +3,6 @@ export const accessHi = {
   "Ask before using": "इस्तेमाल से पहले पूछें",
   "Block this tool": "यह टूल रोकें",
   "Allow without asking": "बिना पूछे अनुमति दें",
-  "Access for {name}": "{name} की अनुमति",
   "All agents and workflows": "सभी एजेंट और वर्कफ़्लो",
   "Tool access": "टूल की अनुमति",
   "Who this covers": "किस पर लागू होगा",

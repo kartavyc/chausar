@@ -64,7 +64,11 @@ function Assignment({
   const selected = job.id === current;
   const name = agentName(agents.get(job.agent_id));
   // Non-task run titles can be taken directly from prompts or agent messages.
-  const label = job.task_id ? cleanText(job.title) : !job.parent_run_id ? t("Lead") : t("Delegated reply");
+  const label = job.task_id
+    ? cleanText(job.title)
+    : !job.parent_run_id
+      ? t("Lead agent")
+      : t("Delegated reply");
   const branch = branches.get(job.id);
   return (
     <li>

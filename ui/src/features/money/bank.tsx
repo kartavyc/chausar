@@ -2,7 +2,7 @@
 import { type ChangeEvent, useState } from "react";
 import type { BankLine as StatementLine, ImportResult, Mapping } from "@/contracts";
 import { useAction, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import {
   Button,
   Dialog,
@@ -65,7 +65,7 @@ function BankStatement({ panel }: { panel: boolean }) {
           options={[
             { value: "unmatched", label: t("Not matched") },
             { value: "matched", label: t("Matched") },
-            { value: "ignored", label: t("Set aside") },
+            { value: "ignored", label: language() === "hi" ? t("Already set aside") : t("Set aside") },
             { value: "all", label: t("All") },
           ]}
         />

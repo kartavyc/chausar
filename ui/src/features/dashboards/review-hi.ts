@@ -85,7 +85,6 @@ export const reviewHi = {
   "The original agent is working on a draft. You can close this window.":
     "पेज बनाने वाला एजेंट मसौदा तैयार कर रहा है। आप यह विंडो बंद कर सकते हैं।",
   "The agent could not make a draft.": "एजेंट मसौदा नहीं बना सका।",
-  "Request stopped": "अनुरोध रोक दिया गया",
   "Stop request": "अनुरोध रोकें",
   "The previous draft is no longer waiting for review.": "पिछला मसौदा अब जाँच के लिए उपलब्ध नहीं है।",
   "The dashboard changed since this request. Check the current version before asking again.":

@@ -45,7 +45,6 @@ export const savedSigninsHi = {
     "प्रविष्टि अभी भी वैसी ही है जैसी साइन-इन बदलने की आपकी कोशिश रुकने से पहले थी। अपनी पसंद की जानकारी भरकर आप इसे फिर बदल सकते हैं।",
   "The entry from your interrupted replacement is no longer in the list. Check the site address before adding a sign-in.":
     "जिस साइन-इन को बदलने की कोशिश रुक गई थी, वह अब सूची में नहीं है। साइन-इन जोड़ने से पहले साइट का पता जाँचें।",
-  "Updated {date}": "{date} को बदला गया",
   Replace: "बदलें",
   "Replace sign-in for {site}": "{site} का साइन-इन बदलें",
   "Delete sign-in for {site}": "{site} का साइन-इन मिटाएँ",
