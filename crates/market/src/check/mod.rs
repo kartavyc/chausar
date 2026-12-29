@@ -6,9 +6,11 @@ mod careers;
 pub mod probe;
 pub mod rules;
 pub mod senders;
+mod settle;
 pub mod standins;
 pub mod tools;
 
+use self::settle::settle_runs;
 use crate::expr;
 use crate::format::*;
 use crate::load;
@@ -900,7 +902,9 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
                 return run
                     .block(i, format!("the workflow {workflow} was not installed, so nothing of it waits"));
             };
-            settle_runs(k).await;
+            if let Err(e) = settle_runs(k).await {
+                return run.fail(i, e);
+            }
             let c: Ctx = chausar_kernel::testkit::owner(k);
             let qs = match c.call("workflows.questions", json!({})).await {
                 Ok(v) => v,
@@ -939,7 +943,9 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
                     answer_step_approval(&c, &request["id"], &request["facts"]["bound"], step, choice).await;
                 match result {
                     Ok(()) => {
-                        settle_runs(k).await;
+                        if let Err(e) = settle_runs(k).await {
+                            return run.fail(i, e);
+                        }
                         run.passed += 1;
                     }
                     Err(e) => run.fail(i, e),
@@ -955,7 +961,9 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
                 .await
             {
                 Ok(_) => {
-                    settle_runs(k).await;
+                    if let Err(e) = settle_runs(k).await {
+                        return run.fail(i, e);
+                    }
                     run.passed += 1;
                 }
                 Err(e) => run.fail(i, format!("{step}: {}", e.message)),
@@ -974,7 +982,9 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
         }
         TestStep::NextHours { hours } => {
             k.clock().advance(i64::from(*hours) * 3_600_000);
-            settle_runs(k).await;
+            if let Err(e) = settle_runs(k).await {
+                return run.fail(i, e);
+            }
             run.passed += 1;
         }
         TestStep::ClockTo { at } => {
@@ -998,7 +1008,9 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
             match next {
                 Some(x) => {
                     k.clock().advance(x - now);
-                    settle_runs(k).await;
+                    if let Err(e) = settle_runs(k).await {
+                        return run.fail(i, e);
+                    }
                     run.passed += 1;
                 }
                 None => run.fail(i, format!("{at} could not be reached in the business's time zone")),
@@ -1088,7 +1100,9 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
             let Some(kind) = kind else {
                 return run.fail(i, format!("outreach never heard the answer from {from}"));
             };
-            settle_runs(k).await;
+            if let Err(e) = settle_runs(k).await {
+                return run.fail(i, e);
+            }
             run.ok(&kind == expect, i, || format!("outreach read it as {kind}, expected {expect}"));
         }
     }
@@ -1113,53 +1127,6 @@ async fn failed_runs(k: &Kernel, seen: &mut BTreeSet<String>) -> Vec<String> {
         out.push(format!("a run of {name} that this step set off failed: {why}"));
     }
     out
-}
-
-/// Wait for workflow runs that are queued or running to stop moving.
-async fn settle_runs(k: &chausar_kernel::Kernel) {
-    let c = chausar_kernel::testkit::owner(k);
-    // Quiet means: every listener has heard every event, no run moving and no job due, three looks
-    // in a row. The listeners are asked first: what one of them starts is there when it has heard.
-    let mut quiet = 0;
-    for _ in 0..4800 {
-        let unheard: bool = k
-            .db()
-            .read(|c| {
-                Ok(c.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM event_cursors WHERE seq<(SELECT coalesce(max(seq),0) FROM events))",
-                    [],
-                    |r| r.get(0),
-                )?)
-            })
-            .unwrap_or(false);
-        let runs_busy = c.call("workflows.runs", json!({})).await.ok().is_some_and(|v| {
-            v["runs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|r| matches!(r["state"].as_str(), Some("queued" | "running")))
-        });
-        let now = k.now();
-        let jobs_due: i64 = k
-            .db()
-            .read(|c| {
-                Ok(c.query_row(
-                    "SELECT COUNT(*) FROM jobs WHERE (state='queued' AND run_at<=?1) OR state='running'",
-                    [now],
-                    |r| r.get(0),
-                )?)
-            })
-            .unwrap_or(0);
-        if unheard || runs_busy || jobs_due > 0 {
-            quiet = 0;
-        } else {
-            quiet += 1;
-            if quiet >= 3 {
-                return;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
 }
 
 fn scenario_ctx(
