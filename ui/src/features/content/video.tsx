@@ -179,6 +179,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
   });
   return (
     <>
+      {/* The player and each editor share a revision, but need distinct sibling keys. */}
       <DraftPlayer muted={muted} mute={mute} ref={seek} key={key} p={p} at={at} update={setAt} total={total}>
         {!pending && can("content.timeline_edit") && can("content.frame") && (
           <EffectTools
@@ -209,7 +210,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
       </p>
       {caption && caption.scope === scope && editCaptions && (
         <CaptionEditor
-          key={caption.key}
+          key={"captions/" + caption.key}
           session={caption}
           stale={caption.key !== key}
           muted={muted}
@@ -224,7 +225,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
       )}
       {pauseCut && pauseCut.scope === scope && trimPauses && (
         <PauseCutDialog
-          key={pauseCut.key}
+          key={"pauses/" + pauseCut.key}
           session={pauseCut}
           media={media}
           stale={pauseCut.key !== key}

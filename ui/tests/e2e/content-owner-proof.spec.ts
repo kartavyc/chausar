@@ -106,6 +106,10 @@ test("review the opening, fix a price, compare and check the exported video with
   await expect(modal).toBeHidden();
   await expect(page.getByText("Saved as version 3", { exact: true })).toBeVisible();
   await expect(page.getByText("Saved as version 2", { exact: true })).toHaveCount(0);
+  const preview = page.getByRole("region", { name: "Draft preview", exact: true });
+  await expect(preview).toHaveCount(1);
+  await expect(preview).toContainText("₹५४९ & pickup");
+  await expect(preview).not.toContainText("₹४९९ & pickup");
   expect(await page.locator(".toasts").textContent()).not.toContain("Saved as");
   await open();
   await button("Compare with version 2").press("Enter");
