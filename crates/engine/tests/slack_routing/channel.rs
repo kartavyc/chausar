@@ -294,3 +294,37 @@ async fn new_default_reviews_only_its_channel_after_fresh_permission() {
     assert_eq!(number(&c, "SELECT count(*) FROM inbox_slack_reviews"), 2);
     c.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_backup_cannot_restore_permission_to_draft_after_the_owner_stops_it() {
+    let (c, a) = setup(vec![]).await;
+    let mut preferences = edit(&c, &a).await;
+    preferences["policy"]["guidance"] = json!("Workshop");
+    preferences["policy"]["agent_id"] = a["agent_id"].clone();
+    call(&c, SAVE, preferences).await;
+    review(&c, &a, true).await;
+    // A regular restart keeps the owner's reviewed choice.
+    let home = testkit::power_cut(&c.k).home(&c.k).await;
+    let c = testkit::owner(&open(home, vec![]));
+    assert_eq!(view(&c, &a).await["slack_review"], true);
+    let root = c.k.home().root().to_path_buf();
+    let before = root.join("before.sqlite");
+    c.k.db().backup_to(&before).unwrap();
+    review(&c, &a, false).await;
+    chausar_kernel::mark::write(&c.k).unwrap();
+    c.k.shutdown().await;
+    assert!(c.k.db().close(std::time::Duration::from_secs(30)));
+    for sidecar in ["chausar.sqlite-wal", "chausar.sqlite-shm"] {
+        let _ = std::fs::remove_file(root.join(sidecar));
+    }
+    std::fs::copy(before, root.join("chausar.sqlite")).unwrap();
+    let k = open(Home::new(&root), vec![]);
+    let restored = testkit::owner(&k);
+    assert!(k.is_held(restored.workspace().unwrap()));
+    assert_eq!(number(&restored, "SELECT count(*) FROM inbox_slack_reviews"), 0);
+    let thread = view(&restored, &a).await;
+    assert_eq!(thread["thread"]["assigned_agent"], a["agent_id"]);
+    assert_eq!(thread["slack_channel"]["policy"]["guidance"], "Workshop");
+    assert_eq!(thread["slack_review"], false);
+    k.shutdown().await;
+}

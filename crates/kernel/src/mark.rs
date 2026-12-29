@@ -441,6 +441,12 @@ fn put_back(
 ) -> Result<()> {
     k.db().write(|tx| {
         clear_browser_saved_signins(tx)?;
+        // A copy cannot prove uninterrupted permission to draft from a Slack
+        // thread. Keep the conversation and routing preferences, but require
+        // a fresh grant. Old queued jobs are tied to the previous grant ID.
+        if has(tx, "inbox_slack_reviews")? {
+            tx.execute("DELETE FROM inbox_slack_reviews", [])?;
+        }
         let data_from: Option<Ms> = tx.query_row("SELECT max(at) FROM events", [], |r| r.get(0))?;
         let mut carried = BTreeMap::new();
         let mut not_put_back = vec![];
@@ -581,8 +587,13 @@ pub const ONLY_GROWS: &[&str] = &["consent_records", "forgotten_addresses", "pol
 pub const RESTORE_TRIGGERS: &[(&str, &str)] = &[
     // NEWEST writes the profile, so the archive trigger cannot run.
     ("agents", "channel_folders_agent_archived"),
+    // STILL only deletes removed connections. This trigger runs on updates.
+    ("connections", "slack_review_account_changed"),
     // CARRIED keeps the resulting revision after the trigger runs on an update.
     ("devices", "device_handoff_revision"),
+    // NEWEST restores opt-outs. The trigger can only revoke draft permissions,
+    // which were already cleared before replaying the mark.
+    ("inbox_people", "slack_review_contact_stopped"),
 ];
 /// NEWEST updates columns in place, preserving an agent's portrait when its
 /// permissions change. A retained device is also updated in place. Deleting a device
