@@ -8,17 +8,22 @@ import { RoomDigestButton, SenderForm } from "@/features/chat/room-digest";
 import { prefs } from "@/kit/prefs";
 import { Document, dispatch } from "./fake-dom";
 
-const { mutate, owner } = vi.hoisted(() => ({ mutate: vi.fn(), owner: vi.fn() }));
+const { mutate, owner, supports, may } = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  owner: vi.fn(),
+  supports: vi.fn(() => true),
+  may: vi.fn(() => true),
+}));
 vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
   useAction: (op: string) => ({ mutate: (input: unknown) => mutate(op, input) }),
-  useHasAll: () => true,
+  useHasAll: supports,
   useWorkspace: () => ({ id: "workshop", kind: "business", state: "active" }),
 }));
 vi.mock("@/shell/role", async (load) => ({
   ...(await load<typeof import("@/shell/role")>()),
   useOwner: () => owner(),
-  useCan: () => () => true,
+  useCan: () => may,
 }));
 
 const original = prefs.get();
@@ -46,6 +51,22 @@ it("keeps settings private even when an older engine advertises the read to memb
   for (const other of [{ channel_id: "parent" }, { workspace_id: "other" }, { origin: "history_import" }]) {
     expect(renderToStaticMarkup(<RoomDigestButton chat={{ ...chat, ...other }} />)).toBe("");
   }
+});
+
+it("offers originals only with both permission and engine support", () => {
+  const digest = { type: "room_digest", sender_name: "Stock", count: 2, count_unread: true } as const;
+  const render = () => renderToStaticMarkup(<Parts parts={[digest]} messageId="digest" />);
+  owner.mockReturnValue(false);
+  expect(render()).toContain("View updates");
+  expect(supports).toHaveBeenCalledWith(["messages.digest_entries"]);
+  expect(may).toHaveBeenCalledWith("messages.digest_entries");
+  supports.mockReturnValueOnce(false);
+  expect(render()).not.toContain("View updates");
+  may.mockReturnValueOnce(false);
+  const restricted = render();
+  expect(restricted).toContain("2 updates");
+  expect(restricted).not.toContain("View updates");
+  expect(mutate).not.toHaveBeenCalled();
 });
 
 it("restores independent modes, the digest interval, read-only state and old engine choices", () => {

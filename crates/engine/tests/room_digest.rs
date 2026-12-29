@@ -1,11 +1,12 @@
 //! Only the authenticated owner sets delivery. A workflow supplies data, never authority.
 use chausar_agents::Agents;
-use chausar_kernel::{Actor, Code, Ctx, Role, new_id, rusqlite::params, testkit};
+use chausar_kernel::{Actor, Code, Ctx, HOUR, Role, new_id, rusqlite::params, testkit};
 use chausar_providers::testkit::{Scripted, module};
 use serde_json::{Value, json};
 
 const SENDERS: &str = "conversations.digest_senders";
 const CHANGE: &str = "conversations.set_digest";
+const ENTRIES: &str = "messages.digest_entries";
 const POST: &str = "messages.post_automated_update";
 
 async fn op(c: &Ctx, name: &str, input: Value) -> Value {
@@ -72,8 +73,15 @@ async fn expect_unread(c: &Ctx, room: &Value, ids: &[&Value]) {
     assert_eq!(op(c, "conversations.get", get).await["unread"], points["total"]);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn changing_one_sender_never_replays_or_executes_an_update() {
+struct Room {
+    owner: Ctx,
+    member: Ctx,
+    viewer: Ctx,
+    room: Value,
+    brain: std::sync::Arc<Scripted>,
+}
+
+async fn setup() -> Room {
     let brain = Scripted::echo();
     let k = testkit::kernel(vec![
         Box::new(module(brain.clone())),
@@ -100,10 +108,8 @@ async fn changing_one_sender_never_replays_or_executes_an_update() {
         .unwrap();
     let member = k.ctx(Actor::Person { device_id: "dev_reader".into(), role: Role::Member }, Some(ws));
     let viewer = k.ctx(Actor::Person { device_id: "dev_viewer".into(), role: Role::Viewer }, Some(ws));
-    let phone = owner.clone().with_device(Some("dev_phone"), true);
     let room =
         op(&owner, "conversations.create", json!({"kind":"group","title":"Supplies"})).await["id"].clone();
-    let get = json!({"id":room});
     op(
         &owner,
         "permissions.save",
@@ -112,6 +118,17 @@ async fn changing_one_sender_never_replays_or_executes_an_update() {
         }}),
     )
     .await;
+    Room { owner, member, viewer, room, brain }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_one_sender_never_replays_or_executes_an_update() {
+    let Room { owner, member, viewer, room, brain } = setup().await;
+    let k = &owner.k;
+    let local = testkit::owner(k);
+    let ws = owner.workspace().unwrap();
+    let phone = owner.clone().with_device(Some("dev_phone"), true);
+    let get = json!({"id":room});
     let paper = workflow(&owner, "Paper").await;
     let ink = workflow(&owner, "Ink").await;
     let update = |key: &str| {
@@ -217,4 +234,77 @@ async fn changing_one_sender_never_replays_or_executes_an_update() {
         Ok(())
     }).unwrap();
     k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_a_digest_keeps_its_originals_quiet_and_checks_each_reader() {
+    let Room { owner, member, viewer, room, brain } = setup().await;
+    let paper = workflow(&owner, "Paper").await;
+    let post = |key: &str| json!({"conversation_id":room, "request_id":key, "text":"Batch counted"});
+    op(&paper, POST, post("opening")).await;
+    for reader in [&owner, &member] {
+        op(reader, "conversations.read", json!({"id":room})).await;
+    }
+
+    // This digest was silent at publication. Changing the sender later must
+    // never reclassify either of its originals, even for an absent member.
+    choose(&owner, &room, &paper, "rollup").await;
+    let first = op(&paper, POST, post("first")).await;
+    // Without an event key the run and step identify a retry.
+    let unkeyed = json!({"conversation_id":room, "text":"Batch counted"});
+    let second = op(&paper, POST, unkeyed.clone()).await;
+    assert_ne!(first, second);
+    assert_eq!(op(&paper, POST, unkeyed.clone()).await, second);
+    owner.k.clock().advance(HOUR);
+    testkit::eventually("the scheduled digest", || {
+        owner
+            .read(|db| {
+                Ok(db.prepare("SELECT 1 FROM room_digest_updates WHERE digest_id IS NOT NULL")?.exists([])?)
+            })
+            .unwrap()
+    })
+    .await;
+    let digest: String = owner
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT digest_id FROM room_digest_updates WHERE message_id=?",
+                [first["message_id"].as_str().unwrap()],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    choose(&owner, &room, &paper, "action").await;
+    let review = op(&paper, POST, post("review")).await;
+    let get = json!({"id":digest});
+    let original = json!({"id":first["message_id"]});
+    for reader in [&owner, &member, &viewer] {
+        let entries = op(reader, ENTRIES, get.clone()).await;
+        assert_eq!(entries.as_array().unwrap().len(), 2);
+        assert_eq!(entries[0]["message_id"], first["message_id"]);
+        assert_eq!(entries[1]["message_id"], second["message_id"]);
+        assert_eq!(op(reader, "messages.get", original.clone()).await["parts"][0]["text"], "Batch counted");
+    }
+    assert!(paper.call(ENTRIES, get.clone()).await.is_err());
+    assert!(testkit::owner(&owner.k).call(ENTRIES, get.clone()).await.is_err());
+    assert!(member.call("messages.remove", get.clone()).await.is_err());
+    op(
+        &owner,
+        "devices.set_agents",
+        json!({"id":"dev_viewer", "workspace_id":owner.workspace().unwrap(), "agents":{}}),
+    )
+    .await;
+    assert!(viewer.call(ENTRIES, get.clone()).await.is_err());
+    assert!(viewer.call("messages.get", original.clone()).await.is_err());
+    expect_unread(&member, &room, &[&review["message_id"]]).await;
+    op(&owner, "conversations.read", json!({"id":room})).await;
+    op(&owner, "messages.remove", get.clone()).await;
+    assert!(member.call(ENTRIES, get).await.is_err());
+    assert_eq!(op(&member, "messages.get", original).await["parts"][0]["text"], "Batch counted");
+    assert_eq!(op(&paper, POST, post("first")).await, first);
+    assert_eq!(op(&paper, POST, unkeyed).await, second);
+    expect_unread(&owner, &room, &[]).await;
+    expect_unread(&member, &room, &[&review["message_id"]]).await;
+    assert_eq!(op(&owner, "runs.list", json!({})).await, json!([]));
+    assert!(brain.seen().is_empty());
+    owner.k.shutdown().await;
 }
