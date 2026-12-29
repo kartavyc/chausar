@@ -4,8 +4,9 @@
 
 It makes a copy of the newest commit in a folder of its own, puts a switch on every protection there
 (`OFF=007` takes out the one for AC-007), builds that copy once into CARGO_TARGET_DIR, and runs every
-case's test twice: with everything in place, where it must pass, and without its own protection, where
-it must fail. Nothing in this checkout is changed. The result is what `results.py` writes down.
+test for a case twice. All must pass normally and at least one must catch the missing protection.
+A timeout or missing test never counts as detection. Nothing in this checkout is changed.
+The result is what `results.py` writes down.
 
 If a line is not found the code has moved on: the message names the file and the line to look for.
 """
@@ -129,12 +130,12 @@ def switches(tree):
 
 
 def tests():
-    """Every case's test: its number, the file it is in and its name."""
+    """Keep all regressions for a case, including those in a different integration test."""
     found, here = {}, f"{ROOT}/crates/careers/tests"
     for f in sorted(os.listdir(here)):
         if f.endswith(".rs"):
             for m in re.finditer(r"fn (ac_(\d{3})_\w+)", open(f"{here}/{f}").read()):
-                found[m.group(2)] = (f[:-3], m.group(1))
+                found.setdefault(m.group(2), []).append((f[:-3], m.group(1)))
     return found
 
 
@@ -161,7 +162,11 @@ def run(program, test, env, off=None):
     except subprocess.TimeoutExpired:
         return False, "it did not end within 15 minutes"
     at = re.search(r"panicked at (?:crates/)?([\w/.]+:\d+)", r.stdout + r.stderr)
-    return "1 passed" in r.stdout, at.group(1) if at else None
+    if r.returncode == 0 and "1 passed" in r.stdout:
+        return True, None
+    if r.returncode != 0 and "1 failed" in r.stdout and at:
+        return False, at.group(1)
+    return False, "no test result"
 
 
 def environment():
@@ -177,13 +182,24 @@ if __name__ == "__main__":
     switches(tree)
     built, bad, seen = programs(tree, env), 0, {}
     for n in sys.argv[1:] or sorted(all_of):
-        file, test = all_of[n]
-        whole, _ = run(built[file], test, env)
-        without, at = run(built[file], test, env, off=n)
-        right = whole and not without
+        runs = []
+        for file, test in all_of[n]:
+            whole, failure = run(built[file], test, env)
+            without, at = run(built[file], test, env, off=n)
+            detected = not without and at is not None and re.search(r":\d+$", at) is not None
+            runs.append({"test": f"{file}::{test}", "passes": whole, "failed_at": failure,
+                         "fails_without_its_protection": detected, "stopped_at": at})
+        # A regression may test a different branch of the same requirement.
+        # Keep its result and report the specific test that caught the removal.
+        witness = next((r for r in runs if r["passes"] and r["fails_without_its_protection"]), None)
+        passed = all(r["passes"] for r in runs)
+        right = passed and witness is not None
         bad += not right
-        seen[f"AC-{n}"] = {"test": f"{file}::{test}", "passes": whole, "fails_without_its_protection": not without, "stopped_at": at}
-        print(("ok   " if right else "FAIL ") + f"AC-{n} {test}", "" if right else f"whole {whole}, without {without}", at or "", flush=True)
+        example = witness or runs[0]
+        seen[f"AC-{n}"] = {"test": example["test"], "passes": passed, "tests": runs,
+                          "fails_without_its_protection": witness is not None, "stopped_at": example["stopped_at"]}
+        print(("ok   " if right else "FAIL ") + f"AC-{n}", example["test"],
+              example["stopped_at"] if right else runs, flush=True)
     if os.environ.get("CASES_OUT"):
         json.dump({"commit": commit, "cases": seen}, open(os.environ["CASES_OUT"], "w"), indent=1)
     print(f"{len(seen) - bad} of {len(seen)} cases pass, and fail without what protects them")
