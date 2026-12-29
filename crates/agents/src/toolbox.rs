@@ -25,6 +25,7 @@ mod calls;
 mod continuation;
 mod reconnect;
 mod reply;
+pub(crate) mod reply_read;
 mod research;
 mod review;
 mod scope;
@@ -801,6 +802,9 @@ impl ToolHost for Toolbox {
         let mut ctx = ctx.with_tool_call(&id);
         if self.check_tool("providers.recheck").is_err() {
             ctx = ctx.without_optional_fetches();
+        }
+        if name == "files.read" {
+            return self.read_file(ctx, &id, &spec, input, step.as_deref()).await;
         }
         let r = ctx.call(&name, input).await.and_then(|v| {
             if let Some(document) = document {

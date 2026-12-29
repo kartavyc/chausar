@@ -965,7 +965,8 @@ impl Turn<'_> {
         Ok(self.unsettled_host_call
             || self.unclassified_tool_stream
             || !self.private_calls.is_empty()
-            || project_called(db, &self.run.id, self.run.turn)?)
+            || project_called(db, &self.run.id, self.run.turn)?
+            || crate::toolbox::reply_read::used(db, &self.run.id, self.run.turn)?)
     }
     fn used(&self) -> Used {
         // Attempts are already committed by the host, including unfinished ones.

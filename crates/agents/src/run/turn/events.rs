@@ -246,7 +246,11 @@ impl Turn<'_> {
                 }
             }
             ToolStep::Ended { call, ok, output } => {
-                self.writer.finish_step(&call, ok, &output)?;
+                // Provider step ids are unrelated to host call ids. Once a private
+                // result has left the host, a file-read echo cannot be trusted.
+                let private = matches!(self.writer.part(&call), Some(Part::Tool { name, .. }) if name == "files.read")
+                    && self.k.db().read(|db| toolbox::reply_read::used(db, &self.run.id, self.run.turn))?;
+                self.writer.finish_step(&call, ok, if private { &Value::Null } else { &output })?;
             }
             ToolStep::Changed { paths } => {
                 let root = agent::files_root(self.k.home(), &self.run.workspace_id)?;
