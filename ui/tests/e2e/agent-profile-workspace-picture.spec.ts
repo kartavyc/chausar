@@ -58,7 +58,14 @@ for (const language of ["en", "hi"] as const) {
     const composer = dialog.locator("textarea[data-message]");
     await expect(composer).toHaveValue(new RegExp(prompt));
     expect(app.ai.asked.some((request) => JSON.stringify(request.input).includes(prompt))).toBe(false);
-    await composer.press("Enter");
+    if (hindi) {
+      // On the narrow layout Enter is a line break. The Send button submits the draft.
+      await composer.press("Enter");
+      await expect(composer).toHaveValue(/\n$/);
+      await dialog.getByRole("button", { name: "भेजें", exact: true }).click();
+    } else {
+      await composer.press("Enter");
+    }
     const card = dialog.getByRole("article", {
       name: hindi ? "एजेंट की प्रोफ़ाइल के बदलाव देखें" : "Review agent profile changes",
     });
