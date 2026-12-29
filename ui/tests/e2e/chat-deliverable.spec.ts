@@ -160,3 +160,49 @@ test("a stopped reply does not deliver the file it was preparing", async ({ app 
   await expect(app.call("files.agent_results", {}, ws)).resolves.toMatchObject({ items: [] });
   await expect(app.call("files.read", { path }, ws)).rejects.toThrow();
 });
+
+test("stopping a reply keeps a record of a finished workspace write without publishing a draft", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Desk before closing");
+  const { messages, send, id } = await mailbox(app, ws);
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const saved = "Orders/Count.txt";
+  app.ai.turns.push({
+    when,
+    steps: [
+      write("Counted four bowls", saved, false),
+      write("Private draft", path, true),
+      async () => {
+        ready.resolve();
+        await release.promise;
+        return { text: "Done." };
+      },
+    ],
+  });
+  try {
+    const { run_id } = (await send(when)) as { run_id: string };
+    await ready.promise;
+    await app.call("runs.stop", { id: run_id }, ws);
+    const stopped = async () => (await messages()).find((m) => m.run_id === run_id && m.state === "stopped");
+    await expect.poll(stopped).toBeTruthy();
+    const reply = (await stopped())!;
+    await app.call("files.write", { path: saved, text: "Later count", expect_version: 1 }, ws);
+    await app.open(page, "/chat/" + id, ws);
+    await page.getByRole("button", { name: "Files and results" }).click();
+    const dialog = page.getByRole("dialog", { name: "Files and results" });
+    await dialog.getByRole("button", { name: "Review file changes" }).click();
+    const row = dialog.getByRole("listitem");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(saved);
+    await expect(row).toContainText("File saved · Reply stopped");
+    await expect(dialog).not.toContainText(/Checklist|Private draft|Later count/);
+    await expect(row.getByRole("button")).toHaveCount(1);
+    await row.getByRole("button", { name: "Go to message" }).click();
+    await expect(page).toHaveURL(new RegExp("message=" + reply.id));
+  } finally {
+    release.resolve();
+  }
+});

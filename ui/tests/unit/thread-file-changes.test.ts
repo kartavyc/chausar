@@ -29,12 +29,12 @@ const step: ToolPart = {
   output: { kind: "folder", path: "Orders" },
 };
 
-test("folder receipts need a matching safe path and a completed reply in this chat", () => {
+test("folder receipts need a matching safe path and a completed step in this chat", () => {
   expect(changes(answer([step]))).toMatchObject([{ kind: "change", path: "Orders", status: "folder" }]);
   for (const overrides of [
     { conversation_id: "other" },
     { workspace_id: "other" },
-    { state: "failed" as const },
+    { state: "writing" as const },
     { sender: { kind: "owner" as const } },
   ])
     expect(changes(answer([step], overrides))).toEqual([]);
@@ -82,4 +82,43 @@ test("filter by exact agent and operation, never infer a change from a repost or
   const paths = items.filter((i) => matchesChange(i, "", "reported"));
   expect(paths).toMatchObject([{ message: "report", path: file.path }]);
   expect(paths[0]).not.toHaveProperty("file");
+});
+
+test("stopped and failed replies link only to completed file operations, never to a download", () => {
+  const file = {
+    id: "file_shop",
+    name: "Count.md",
+    path: "Orders/Count.md",
+    workspace_id: "shop",
+    version: 2,
+    size: 9,
+    mime: "text/markdown",
+  };
+  const write = { ...step, name: "files.write", input: { path: file.path }, output: file };
+  for (const state of ["stopped", "failed"] as const) {
+    const items = changes(
+      answer(
+        [
+          step,
+          write,
+          { ...write, state: "failed" },
+          { ...write, input: { path: "Private.txt", attach_to_reply: true } },
+          { ...write, output: { ...file, workspace_id: "other" } },
+          { ...write, output: undefined },
+          { ...step, name: "files.changed", output: ["../other", "Reported.md"] },
+          { type: "file", file_id: "file_draft", name: "draft.txt", mime: "text/plain", size: 5, version: 1 },
+        ],
+        { state },
+      ),
+    );
+    expect(items).toMatchObject([
+      { kind: "change", ended: state, path: "Reported.md", message: "answer" },
+      { kind: "change", ended: state, path: file.path, status: "save" },
+      { kind: "change", ended: state, path: "Orders", status: "folder" },
+    ]);
+    expect(items.map(changeKind)).toEqual(["reported", "save", "folder"]);
+    expect(JSON.stringify(items)).not.toMatch(/file_shop|file_draft|Private|version/);
+    expect(changes(answer([write], { state, conversation_id: "elsewhere" }))).toEqual([]);
+    expect(changes(answer([write], { state, workspace_id: "elsewhere" }))).toEqual([]);
+  }
 });

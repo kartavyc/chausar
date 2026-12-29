@@ -3,7 +3,22 @@ import { Button, Select } from "@/kit";
 import { changeKind, type ChangeFilter, type Result } from "./results";
 
 export function changeDescription(item: Extract<Result, { kind: "change" }>) {
+  const change = operation(item);
+  if (item.ended === "stopped") return t("{change} · Reply stopped", { change });
+  if (item.ended === "failed") return t("{change} · Reply failed", { change });
+  return change;
+}
+
+function operation(item: Extract<Result, { kind: "change" }>) {
   switch (item.status) {
+    case "save":
+      return t("File saved");
+    case "move":
+      return t("Moved or renamed");
+    case "copy":
+      return t("File copied");
+    case "restore":
+      return t("File restored");
     case "folder":
       return t("Folder confirmed");
     case "removed":
@@ -85,7 +100,7 @@ export function ChangeFilters({
       </div>
       <p className="text-sm text-fg2" role="status">
         {replies.size > 0 && <>{tn(replies.size, "1 matching reply", "{n} matching replies")} · </>}
-        {t("Only completed replies in this chat are shown. Reported paths have no verified version.")}
+        {t("A file can change even if a reply stops. Reported paths have no verified version.")}
       </p>
     </div>
   );

@@ -12,7 +12,7 @@ import { PinnedHere } from "./find";
 import { type ChatFind, FindHereButton } from "./find-here";
 import { useLastReply } from "./last-reply";
 import { useOpenTranscript } from "./live";
-import { results } from "./results";
+import { directoryEntries } from "./results";
 import { ConversationMenu } from "./menu";
 import { TeamButton } from "./team";
 import { NamedChatTools } from "./tool-button";
@@ -41,7 +41,7 @@ export function DesktopHeader({
     () =>
       eligible &&
       messages.some((m) => {
-        if (m.workspace_id !== chat.workspace_id || m.conversation_id !== chat.id || m.state !== "complete")
+        if (m.workspace_id !== chat.workspace_id || m.conversation_id !== chat.id || m.state === "writing")
           return false;
         const parts = m.parts.filter(
           (part) =>
@@ -49,7 +49,7 @@ export function DesktopHeader({
             part.type === "view" ||
             (part.type === "tool" && part.name.startsWith("files.")),
         );
-        return parts.length > 0 && results({ ...m, parts }).length > 0;
+        return parts.length > 0 && directoryEntries({ ...m, parts }).length > 0;
       }),
     [eligible, messages, chat.workspace_id, chat.id],
   );

@@ -10,7 +10,12 @@ type Visual = Extract<ViewSpec, { type: "chart" | "table" }>;
 type Action = "save" | "move" | "copy" | "restore";
 type Item =
   | { kind: "file"; file: FilePart; path?: string; from?: string; action?: Action; attached?: boolean }
-  | { kind: "change"; path: string; status?: "removed" | "draft" | "withheld" | "folder" }
+  | {
+      kind: "change";
+      path: string;
+      status?: "removed" | "draft" | "withheld" | "folder" | Action;
+      ended?: "failed" | "stopped";
+    }
   | { kind: "chart" | "table"; name: string; columns: string[]; count: number; view: Visual | ChartData };
 export type Result = Item & { key: string; message: string; sender: Sender; at: number };
 
@@ -238,8 +243,36 @@ export function results(m: Message): Result[] {
   }));
 }
 
-// A repost is an attachment, not a new edit. Only the current conversation's
-// completed agent messages can supply entries for this timeline.
+// A completed tool can change the workspace even when the rest of the turn
+// stops. Keep only a link to that step. A staged write, attachment, proposed
+// path or unfinished operation is never proof that the file was saved.
+export function directoryEntries(m: Message): Result[] {
+  if (m.sender.kind !== "agent" || (m.state !== "stopped" && m.state !== "failed")) return results(m);
+  const out: Result[] = [];
+  for (const part of m.parts) {
+    if (part.type !== "tool" || (part.name === "files.write" && object(part.input)?.attach_to_reply === true))
+      continue;
+    const receipts: Item[] = [];
+    changes(part, m.workspace_id, receipts);
+    for (const receipt of receipts) {
+      if (receipt.kind !== "file" && receipt.kind !== "change") continue;
+      if (receipt.kind === "change" && !receipt.status && part.name !== "files.changed") continue;
+      out.push({
+        kind: "change",
+        ended: m.state,
+        status: receipt.kind === "file" ? receipt.action : receipt.status,
+        path: receipt.kind === "file" ? (receipt.path ?? receipt.file.name) : receipt.path,
+        key: m.id + "-" + m.updated_at + "-step-" + out.length,
+        message: m.id,
+        sender: m.sender,
+        at: m.created_at,
+      });
+    }
+  }
+  return out;
+}
+
+// A repost is an attachment, not a new edit.
 export function changeKind(item: Result) {
   if (item.sender.kind !== "agent") return;
   if (item.kind === "file") return item.action;
@@ -258,6 +291,6 @@ export function matchesChange(item: Result, agent: string, action: ChangeFilter)
 
 export function chatItems(messages: Message[], ws: string, chat: string) {
   return messages.flatMap((m) =>
-    m.workspace_id === ws && m.conversation_id === chat ? results(m).reverse() : [],
+    m.workspace_id === ws && m.conversation_id === chat ? directoryEntries(m).reverse() : [],
   );
 }

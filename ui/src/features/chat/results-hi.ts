@@ -12,8 +12,14 @@ export const resultsHi = {
   "File action": "फ़ाइल पर की गई कार्रवाई",
   "1 matching reply": "1 मिलता-जुलता जवाब",
   "{n} matching replies": "{n} मिलते-जुलते जवाब",
-  "Only completed replies in this chat are shown. Reported paths have no verified version.":
-    "सिर्फ़ इस चैट के पूरे हो चुके जवाब दिखते हैं। बताए गए पथों के किसी संस्करण की पुष्टि नहीं हुई है।",
+  "A file can change even if a reply stops. Reported paths have no verified version.":
+    "जवाब रुकने पर भी फ़ाइल बदल सकती है। बताए गए पथों के किसी संस्करण की पुष्टि नहीं हुई है।",
+  "{change} · Reply stopped": "{change} · जवाब रुक गया",
+  "{change} · Reply failed": "{change} · जवाब नहीं मिल सका",
+  "File saved": "फ़ाइल सेव हुई",
+  "Moved or renamed": "जगह या नाम बदला",
+  "File copied": "फ़ाइल की कॉपी बनी",
+  "File restored": "फ़ाइल वापस आई",
   "Compare versions": "संस्करणों की तुलना करें",
   "Back to file history": "फ़ाइल के इतिहास पर लौटें",
   "Later version": "बाद का संस्करण",
