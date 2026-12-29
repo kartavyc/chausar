@@ -105,11 +105,14 @@ async fn one_review_saves_the_exact_order_and_leaves_the_picture_and_grants_to_t
     testkit::eventually("mixed review saved", || card(&d, &id).state == ApprovalState::Done).await;
     let saved = read().await;
     let changes = &pending.input["changes"];
-    for field in
-        ["name", "role", "instructions", "fallbacks", "wait_for_ai", "network", "autonomy", "tools", "notify"]
-    {
+    for field in ["name", "role", "instructions", "wait_for_ai", "network", "autonomy", "tools", "notify"] {
         assert_eq!(saved[field], changes[field], "{field}");
     }
+    // The read model spells out optional choices omitted in the proposal.
+    let mut backups = changes["fallbacks"].clone();
+    backups[1]["model"] = Value::Null;
+    backups[1]["effort"] = Value::Null;
+    assert_eq!(saved["fallbacks"], backups);
     for field in ["provider_id", "model", "effort"] {
         assert_eq!(saved[field], changes["ai"][field], "{field}");
     }

@@ -270,7 +270,13 @@ async fn interrupted_worker(approved: bool) {
     let desk = Arc::new(Desk::default());
     let url = desk.listen(true).await;
     if !approved {
-        b.allow(&["workflows.http"]);
+        // A PUT sends data. Allowing the usual fetch alone must still ask.
+        b.op(
+            "permissions.save",
+            json!({"policy":{"title":"Send to the test desk","rule":"allow",
+                "scope":{"tools":["workflows.http"],"effects":["send"],"recipients":["127.0.0.1"]}}}),
+        )
+        .await;
     }
     let wf = b.live(json!({
         "nodes":[start(),node("write","http",json!({"method":"PUT","url":url,"body":{"order":"North B"}})),
