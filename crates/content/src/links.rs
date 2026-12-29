@@ -89,8 +89,13 @@ pub fn register(s: &mut Setup) {
             let minutes = i64::from(i.minutes.unwrap_or(15).clamp(1, cap));
             let now = c.k.now();
             let expires = now + minutes * MINUTE;
-            let (made, url) =
-                http::links(&c.k)?.issue(&ws, &a.id, Some(VERSION), &c.actor, http::LinkOptions { made_at: now, expires_at: expires, download: i.download, outside: false });
+            let (made, url) = http::links(&c.k)?.issue_for(
+                &ws,
+                &a.id,
+                Some(VERSION),
+                &c,
+                http::LinkOptions { made_at: now, expires_at: expires, download: i.download, outside: false },
+            )?;
             Ok(AssetLink { url, expires_at: expires, id: made.id })
         },
     );

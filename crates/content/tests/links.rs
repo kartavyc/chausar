@@ -53,16 +53,22 @@ struct Bench {
     http: reqwest::Client,
 }
 async fn bench() -> Bench {
-    use chausar_server::Routes;
     let k =
         testkit::kernel(vec![Box::new(FilesModule::default()), Box::new(ContentModule), Box::new(Devices)])
             .await;
+    let b = serve(k).await;
+    b.k.db()
+        .write(|tx| Ok(tx.execute("INSERT INTO test_devices VALUES('dev_asha', ?, 0)", [&b.ws])?))
+        .unwrap();
+    b
+}
+async fn serve(k: Kernel) -> Bench {
+    use chausar_server::Routes;
     let ws = testkit::first_workspace(&k);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let app = chausar_files::FileRoutes.routes(&k);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    k.db().write(|tx| Ok(tx.execute("INSERT INTO test_devices VALUES('dev_asha', ?, 0)", [&ws])?)).unwrap();
     Bench { k, ws, base, http: reqwest::Client::new() }
 }
 impl Bench {
@@ -234,4 +240,43 @@ async fn a_piece_put_away_stops_its_links_and_odd_files_are_downloads() {
     let r = b.http.get(format!("{}{u}", b.base)).send().await.unwrap();
     assert_eq!(r.headers()["content-type"], "application/octet-stream");
     assert!(r.headers()["content-disposition"].to_str().unwrap().starts_with("attachment"));
+}
+
+#[tokio::test]
+async fn a_paired_owners_media_link_ends_with_that_devices_authority() {
+    let b = serve(
+        testkit::kernel(vec![
+            Box::new(chausar_server::ServerModule::default()),
+            Box::new(FilesModule::default()),
+            Box::new(ContentModule),
+        ])
+        .await,
+    )
+    .await;
+    let bytes = photo(32, 32, 9);
+    let imported = import(&b.owner(), "Shop.jpg", &bytes, json!({})).await;
+    let id = imported["asset"]["id"].as_str().unwrap();
+    let local = link(&b.owner(), Kind::Piece, id).await;
+    assert!(b.owner().with_paired(true).call("content.asset_link", json!({"id":id})).await.is_err());
+
+    for device in ["revoked", "downgraded"] {
+        b.k.db().write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces) VALUES(?1,?1,'owner',?2,0,?3)",
+                [device, &chausar_server::devices::hash(&uuid::Uuid::new_v4().to_string()), &json!([b.ws]).to_string()],
+            )?;
+            Ok(())
+        }).unwrap();
+        let paired = b.owner().with_device(Some(device), true);
+        let url = link(&paired, Kind::Piece, id).await;
+        assert_eq!(b.get(&url).await, (200, bytes.clone()));
+        if device == "revoked" {
+            call(&b.owner(), "devices.revoke", json!({"id":device})).await;
+        } else {
+            b.sql("UPDATE devices SET role='member' WHERE id='downgraded'");
+        }
+        assert_eq!(b.get(&url).await.0, 404);
+    }
+    assert_eq!(b.get(&local).await, (200, bytes));
+    b.k.shutdown().await;
 }

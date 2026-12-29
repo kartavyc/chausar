@@ -103,7 +103,9 @@ impl Links {
         self.issue_with_device(ws, file, version, (who, None), options, None)
     }
 
-    pub(crate) fn issue_for(
+    /// Keep the authenticated device on links issued from a request, including
+    /// an owner using a paired computer. Revoking that device must end access.
+    pub fn issue_for(
         &self,
         ws: &str,
         file: &str,
