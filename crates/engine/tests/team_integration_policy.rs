@@ -165,7 +165,16 @@ async fn saved_integrations_stop_even_with_a_live_process_and_recover() {
     personal.call(LOOKUP, json!({})).await.unwrap();
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "lookup\nlookup\nlookup\n");
     let restored = personal.call("mcp.list", json!({})).await.unwrap()[0].clone();
-    assert_eq!(restored, saved);
+    // Restoring access restores the installation, never an old confirmation.
+    let previous = saved["removal_review"].as_str().unwrap();
+    let current = restored["removal_review"].as_str().unwrap();
+    assert_ne!(previous, current);
+    let mut expected = saved.clone();
+    expected["removal_review"] = json!(current);
+    assert_eq!(restored, expected);
+    let stale = personal.call("mcp.remove", json!({"id":server_id,"review":previous})).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert_eq!(personal.call("mcp.list", json!({})).await.unwrap()[0], restored);
     k.shutdown().await;
     std::fs::remove_dir_all(k.home().root()).unwrap();
 }

@@ -9677,6 +9677,10 @@
       "crate": "connect"
     },
     {
+      "text": "Leave this server",
+      "crate": "server"
+    },
+    {
       "text": "Legacy HTTP + SSE",
       "crate": "connect"
     },
@@ -11783,6 +11787,10 @@
     {
       "text": "Only a main team chat can have a purpose or picture.",
       "crate": "agents"
+    },
+    {
+      "text": "Only a member or viewer can leave this server.",
+      "crate": "server"
     },
     {
       "text": "Only a member or viewer can sign out here.",
@@ -15547,6 +15555,10 @@
     {
       "text": "Review generation costs",
       "crate": "content"
+    },
+    {
+      "text": "Review leaving this server",
+      "crate": "server"
     },
     {
       "text": "Review managed server orders on the host itself.",
@@ -27835,6 +27847,10 @@
     {
       "text": "Your sending limits go by these numbers. Nothing in them says who the messages were for.",
       "crate": "outreach"
+    },
+    {
+      "text": "Your server access changed. Review it again before leaving.",
+      "crate": "server"
     },
     {
       "text": "Your team can use this reply. It replaces any reply with this exact title. Nothing is sent.",

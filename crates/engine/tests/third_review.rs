@@ -1,6 +1,10 @@
 //! The attacks of the third and fourth safety reviews (docs/reviews/safety, findings 22 to 25 and
 //! 27), on the whole engine.
 
+use chausar_agents::{
+    message::{self, NewMessage},
+    types::{Part, Sender},
+};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Kernel, Role, testkit};
 use serde_json::{Value, json};
 
@@ -95,7 +99,7 @@ async fn a_skill_is_accepted_as_it_was_read() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_member_gets_no_wider_terminal_deletes_nothing_for_good_and_lifts_no_limit() {
+async fn a_member_cannot_expand_the_terminal_delete_others_work_or_lift_limits() {
     let (k, owner, _, member) = engine().await;
     let there = std::env::temp_dir();
     let direct = [
@@ -115,11 +119,28 @@ async fn a_member_gets_no_wider_terminal_deletes_nothing_for_good_and_lifts_no_l
 
     // Every one that deletes for good, with a real target where the shape asks for an id.
     let mira = owner.call("agents.list", json!({})).await.unwrap()[0]["id"].clone();
+    // Members may delete their own posts. Use another author's real, visible
+    // message so this checks the role boundary instead of looking up an agent ID.
+    let chat = owner.call("conversations.create", json!({"agent_ids":[mira]})).await.unwrap();
+    let post = owner
+        .write(|tx| {
+            message::insert(
+                tx,
+                NewMessage::new(
+                    owner.workspace()?,
+                    chat["id"].as_str().unwrap(),
+                    &Sender::Owner,
+                    vec![Part::text("Keep this note")],
+                ),
+            )
+        })
+        .unwrap();
     let gone: Vec<_> =
         k.ops().iter().filter(|o| o.spec.effect == Effect::Delete).map(|o| o.spec.name.clone()).collect();
     let mut refused = 0;
     for op in &gone {
-        for input in [json!({}), json!({"id": mira})] {
+        let id = if op == "messages.remove" { json!(post) } else { mira.clone() };
+        for input in [json!({}), json!({"id": id})] {
             match member.call(op, input).await.expect_err(op).code {
                 Code::Denied => refused += 1,
                 Code::InvalidInput => {} // another shape; the role is the same question for all
