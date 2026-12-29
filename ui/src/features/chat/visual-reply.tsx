@@ -4,11 +4,12 @@ import { useMay } from "@/shell/role";
 import { Waiting } from "@/kit";
 import { offer, posters, selectedPoster, type PosterLink } from "./business-data";
 import { t } from "@/i18n";
+import { replyMath } from "@/kit/reply-math";
 import { Code } from "@/kit/code";
 import { ChatApp } from "./apps";
 import { inertPage, PageReader } from "./file-preview";
 import { FlowPreview } from "./flow-preview";
-import { nativeChart, readChart, isNativeChart } from "./chart-data";
+import { isChartLanguage, nativeChart, readChart, isNativeChart } from "./chart-data";
 import { SpecialPlot } from "./special-plot";
 import { requestedSettings } from "../settings/targets";
 import { teammate } from "./teammate";
@@ -79,9 +80,13 @@ export function VisualReply({ language, source, line }: { language: string; sour
     ideas && link && owner && selectedPoster(owner.message, { ...link, index: 0 }) ? (
       <Designs link={link} ideas={ideas} review={owner.review} />
     ) : undefined;
+  const math =
+    line && (language === "math" || language === "latex" || language === "tex")
+      ? replyMath(source)
+      : undefined;
   const diagram = language === "mermaid" || language === "mmd";
   const page = language === "html" && source.length <= 48000;
-  if (!chart && !diagram && !page && !example && !board && !formBlock && !tableBlock)
+  if (!math && !chart && !diagram && !page && !example && !board && !formBlock && !tableBlock)
     return (
       <>
         {(language === "offer" ||
@@ -93,19 +98,21 @@ export function VisualReply({ language, source, line }: { language: string; sour
             {t("This preview is incomplete. Ask the agent to check the values.")}
           </p>
         )}
-        {language === "chart" && (
+        {isChartLanguage(language) && (
           <p className="text-sm text-mute">
             {t("Check the chart type, column names and values. Here is the original data.")}
           </p>
         )}
-        <Code value={source} className="my-3" />
+        <Code value={source} language={language} className="my-3" />
       </>
     );
   const pin = chart && origin && line ? { ...origin, fence: { line, chart } } : undefined;
   const title = (chart && titleText(chart.title)) || chart?.header.slice(1).join(", ");
   return (
     <div className="my-3 min-w-0 text-base">
-      {formBlock ? (
+      {math ? (
+        math
+      ) : formBlock ? (
         <ChatApp title={formBlock.title}>
           <Suspense fallback={<Waiting />}>
             <ReplyForm key={blockKey} spec={formBlock} source={source} messageId={owner?.replyTo} />

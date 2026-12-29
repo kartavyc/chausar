@@ -2,13 +2,14 @@
  * Text written by a model. Markdown only: HTML is dropped, pictures from the internet are never
  * fetched (an address can carry data out), and links say where they go.
  */
-import { type ComponentType, type ReactNode, createContext, memo, use, useMemo } from "react";
-import Reader, { type Components } from "react-markdown";
+import { Children, type ComponentType, type ReactNode, createContext, memo, use, useMemo } from "react";
+import Reader, { type Components, type ExtraProps } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { t } from "@/i18n";
 import { Link } from "@/shell/router";
 import { openPanel } from "@/shell/panel";
+import { proseMath } from "./reply-math";
 import { Code } from "./code";
 import { cx } from "./cx";
 
@@ -19,14 +20,40 @@ const schema = {
 
 /** Opt-in only for completed agent messages. The reader still parses and sanitises Markdown. */
 type Fence = ComponentType<{ language: string; source: string; line?: number }>;
-const Position = createContext<{ lines: string[]; offset: number } | undefined>(undefined);
+const Position = createContext<{ body: string; lines: string[]; offset: number } | undefined>(undefined);
 const FenceContext = createContext<Fence | undefined>(undefined);
-export const MarkdownWebLinks = createContext<((href: string, children: ReactNode) => ReactNode) | null>(
-  null,
-);
+export const MarkdownWebLinks = createContext<
+  ((href: string, children: ReactNode, standalone: boolean) => ReactNode) | null
+>(null);
+
+const StandaloneLink = createContext(false);
+
+function Prose({ node, children }: ExtraProps & { children?: ReactNode }) {
+  const pos = use(Position);
+  if (!pos || !node) return children;
+  const first = node.children[0];
+  if (
+    node.tagName === "p" &&
+    node.children.length === 1 &&
+    first?.type === "element" &&
+    first.tagName === "a"
+  )
+    return <StandaloneLink value>{children}</StandaloneLink>;
+  // Keep references tied to the reader's original offsets. Rewriting the
+  // Markdown before parsing could move a later poster or chart to another line.
+  return Children.map(children, (child, i) => {
+    const part = node.children[i];
+    if (typeof child !== "string" || part?.type !== "text" || !part.position) return child;
+    return proseMath(pos.body.slice(part.position.start.offset, part.position.end.offset), child);
+  });
+}
 
 const parts: Components = {
-  p: ({ children }) => <p className="my-2.5 first:mt-0 last:mb-0">{children}</p>,
+  p: ({ children, node }) => (
+    <p className="my-2.5 first:mt-0 last:mb-0">
+      <Prose node={node}>{children}</Prose>
+    </p>
+  ),
   h1: ({ children }) => <h3 className="mb-1.5 mt-5 text-lg first:mt-0">{children}</h3>,
   h2: ({ children }) => <h3 className="mb-1.5 mt-5 text-lg first:mt-0">{children}</h3>,
   h3: ({ children }) => <h4 className="mb-1 mt-4 first:mt-0">{children}</h4>,
@@ -39,29 +66,36 @@ const parts: Components = {
       {children}
     </ol>
   ),
-  li: ({ children }) => <li className="pl-0.5 [&>p]:my-1">{children}</li>,
+  li: ({ children, node }) => (
+    <li className="pl-0.5 [&>p]:my-1">
+      <Prose node={node}>{children}</Prose>
+    </li>
+  ),
   blockquote: ({ children }) => (
     <blockquote className="my-3 border-l-2 border-line-strong pl-3 text-fg2">{children}</blockquote>
   ),
   hr: () => <hr className="my-5 border-line" />,
   a: ({ href, children }) => <Anchor href={href}>{children}</Anchor>,
-  img: ({ alt }) => <span className="text-mute">[{alt || "image"}]</span>,
+  img: ({ alt }) => <span className="text-mute">[{alt || t("Image")}]</span>,
   table: ({ children }) => (
-    <div className="my-3 overflow-x-auto" tabIndex={0}>
-      <table className="w-full border-collapse text-base">{children}</table>
+    <div className="my-3 max-w-full overflow-x-auto" role="region" aria-label={t("Table")} tabIndex={0}>
+      <table className="w-full border-collapse text-base wrap-break-word [&_th]:max-w-96 [&_td]:max-w-96">
+        {children}
+      </table>
     </div>
   ),
-  th: ({ children, style }) => (
+  th: ({ children, style, node }) => (
     <th
+      scope="col"
       style={style}
       className="border-b border-line-strong py-1.5 pr-4 text-left text-sm font-medium text-fg2 last:pr-0"
     >
-      {children}
+      <Prose node={node}>{children}</Prose>
     </th>
   ),
-  td: ({ children, style }) => (
+  td: ({ children, style, node }) => (
     <td style={style} className="border-b border-line py-1.5 pr-4 align-top last:pr-0">
-      {children}
+      <Prose node={node}>{children}</Prose>
     </td>
   ),
   pre: function CodeFence({ children, node }) {
@@ -98,6 +132,7 @@ const parts: Components = {
 /** `chausar:invoice/obj_1` opens the record beside the conversation. */
 function Anchor({ href = "", children }: { href?: string; children?: React.ReactNode }) {
   const renderWebLink = use(MarkdownWebLinks);
+  const standalone = use(StandaloneLink);
   const look = "text-link underline decoration-link/35 underline-offset-2 hover:decoration-current";
   const own = /^chausar:([\w-]+)\/([\w-]+)$/.exec(href);
   if (own)
@@ -106,7 +141,7 @@ function Anchor({ href = "", children }: { href?: string; children?: React.React
         {children}
       </button>
     );
-  if (renderWebLink) return renderWebLink(href, children);
+  if (renderWebLink) return renderWebLink(href, children, standalone);
   if (href.startsWith("/") && !href.startsWith("//"))
     return (
       <Link to={href} className={look}>
@@ -200,7 +235,7 @@ export const Markdown = memo(function Markdown({
   const list = useMemo(() => {
     let offset = 0;
     return blocks(text).map((body) => {
-      const position = preview ? { lines: body.split("\n"), offset } : undefined;
+      const position = preview ? { body, lines: body.split("\n"), offset } : undefined;
       offset += position?.lines.length ?? 0;
       return { body, position };
     });

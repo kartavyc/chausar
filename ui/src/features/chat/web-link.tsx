@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, type RefObject, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import { useCurrentServer, useWorkspace } from "@/engine";
 import { linkedAsset } from "@/features/content/asset-link";
 import { AssetCard } from "./attached";
@@ -15,7 +15,7 @@ import { usePrivateChatLinkSupport } from "./private-link-support";
 const linkLook = "text-link underline decoration-link/35 underline-offset-2 hover:decoration-current";
 type Destination = NonNullable<ReturnType<typeof chatLinkDestination>>;
 
-export function renderChatWebLink(href: string, children: ReactNode) {
+export function renderChatWebLink(href: string, children: ReactNode, standalone = false) {
   const path = href.split("?", 1)[0] ?? "";
   // Keep links to app screens inside the router. Other relative addresses
   // could refer to engine endpoints and never become browser navigation.
@@ -26,10 +26,22 @@ export function renderChatWebLink(href: string, children: ReactNode) {
         {children}
       </button>
     );
-  return <ChatWebLink href={href}>{children}</ChatWebLink>;
+  return (
+    <ChatWebLink href={href} standalone={standalone}>
+      {children}
+    </ChatWebLink>
+  );
 }
 
-export function ChatWebLink({ href, children }: { href: string; children: ReactNode }) {
+export function ChatWebLink({
+  href,
+  children,
+  standalone,
+}: {
+  href: string;
+  children: ReactNode;
+  standalone?: boolean;
+}) {
   const server = useCurrentServer();
   const workspace = useWorkspace();
   const path = href.startsWith(server.url + "/") ? href.slice(server.url.length) : href;
@@ -49,8 +61,15 @@ export function ChatWebLink({ href, children }: { href: string; children: ReactN
         {children} <span className="text-sm text-fg2">({t("Link blocked")})</span>
       </span>
     );
+  // Show the address supplied in the reply, without contacting the site or
+  // repeating query parameters and fragments in the conversation.
+  const pathPreview = standalone && children !== href ? new URL(dest.href).pathname : undefined;
   return (
-    <WebLink key={JSON.stringify([server.url, workspace.id, dest.href])} dest={dest}>
+    <WebLink
+      path={pathPreview && pathPreview !== "/" && pathPreview.length <= 160 ? pathPreview : undefined}
+      key={JSON.stringify([server.url, workspace.id, dest.href])}
+      dest={dest}
+    >
       {children}
     </WebLink>
   );
@@ -72,7 +91,8 @@ export function SavedLink({ id }: { id: string }) {
   );
 }
 
-function WebLink({ dest, children }: { dest: Destination; children: ReactNode }) {
+function WebLink({ dest, children, path }: { dest: Destination; children: ReactNode; path?: string }) {
+  const pathId = useId();
   const scope = useChatLinkScope();
   const target = useChatPreference("linkTarget");
   const [review, setReview] = useState<"default" | "private" | null>(null);
@@ -89,6 +109,7 @@ function WebLink({ dest, children }: { dest: Destination; children: ReactNode })
         ref={trigger}
         type="button"
         disabled={!target.ready}
+        aria-describedby={path ? pathId : undefined}
         className={cx(linkLook, "max-w-full text-left wrap-anywhere")}
         onClick={(event) => {
           if (!event.nativeEvent.isTrusted) return;
@@ -98,8 +119,14 @@ function WebLink({ dest, children }: { dest: Destination; children: ReactNode })
         }}
       >
         {children}{" "}
-        <bdi dir="ltr" className="text-sm text-fg2">
+        <bdi dir="ltr" className={cx("text-sm text-fg2", path && "block")}>
           ({dest.origin})
+          {path && (
+            <span id={pathId} aria-hidden className="text-mute">
+              {" "}
+              {path}
+            </span>
+          )}
         </bdi>
       </button>
       {review === "default" && (
