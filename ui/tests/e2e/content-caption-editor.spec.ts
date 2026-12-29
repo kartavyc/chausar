@@ -317,9 +317,15 @@ test("recover a corrected burn-in after reload and export an earlier cut with it
   await expect(review.getByText("1080 × 1920 px")).toBeVisible({ timeout: 15000 });
   await expect(review.getByText(/Separate SRT.*Open house/)).toBeVisible();
   await review.getByRole("button", { name: "Export version 2" }).click();
+  await expect(review.getByText("The SRT file matches the saved words and times.")).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(review.getByRole("button", { name: "Download SRT" })).toBeVisible();
+  await review.getByRole("contentinfo").getByRole("button", { name: "Close" }).click();
+  await expect(review).toBeHidden();
   const files = page.getByRole("region", { name: "Files made from it" });
   const srt = files.getByRole("button", { name: "Download SRT" });
-  await expect(srt).toBeVisible({ timeout: 60000 });
+  await expect(srt).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), srt.click()]);
   const { readFileSync } = await import("node:fs");
   expect(readFileSync(await download.path(), "utf8")).toBe(original);
