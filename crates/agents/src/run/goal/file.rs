@@ -132,8 +132,9 @@ pub(super) fn reply(tx: &Tx, c: &Ctx, run: &Run, path: &str) -> Result<Option<Re
     {
         return Ok(None);
     }
+    let autonomy = agent::autonomy(tx, &run.agent_id, &run.id)?;
     let pin = |p: &RelPath| {
-        chausar_files::store::reply::goal::pin(tx, c, run.turn, &run.conversation_id, &run.actor, p)
+        chausar_files::store::reply::goal::pin(tx, c, run.turn, &run.conversation_id, &run.actor, p, autonomy)
     };
     if let Ok(local) = RelPath::parse(&a.profile.dir).and_then(|dir| dir.join(path))
         && let Some(found) = pin(&local)?

@@ -127,7 +127,7 @@ async fn write_shown(c: Ctx, v: Value) -> Result<Vec<chausar_kernel::shown::Show
 fn who(c: &Ctx) -> String {
     c.actor.to_string()
 }
-fn path_summary(verb: &'static str) -> impl Fn(&Value) -> Facts + Send + Sync {
+pub(crate) fn path_summary(verb: &'static str) -> impl Fn(&Value) -> Facts + Send + Sync {
     move |v| Facts {
         summary: v
             .get("path")

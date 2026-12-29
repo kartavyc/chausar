@@ -36,6 +36,7 @@ pub fn pin(
     chat: &str,
     requester: &Actor,
     path: &RelPath,
+    autonomy: chausar_kernel::Autonomy,
 ) -> Result<Option<Pin>> {
     let Actor::Agent { agent_id, run_id } = &c.actor else { return Ok(None) };
     let ws = c.workspace()?;
@@ -100,9 +101,8 @@ pub fn pin(
     {
         return Ok(None);
     }
-    if let Some(id) = row.get::<_, Option<String>>(4)?
-        && !still_allowed(tx, run_id, &id)?
-    {
+    let approved = row.get::<_, Option<String>>(4)?;
+    if !still_allowed(tx, run_id, approved.as_deref(), &f, autonomy)? {
         return Ok(None);
     }
     Ok(Some(Pin { call: row.get(0)?, digest: row.get(1)?, file }))

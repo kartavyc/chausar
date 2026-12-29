@@ -373,7 +373,7 @@ fn still_allowed(tx: &Tx, run: &str, id: Option<&str>, file: &File, autonomy: Au
     }
     authors.sort();
     authors.dedup();
-    let facts = Facts { summary: Some(format!("Write {}", file.path)), ..Default::default() };
+    let facts = crate::ops::path_summary("Write")(&json!({"path": &file.path}));
     let q = policy::Question {
         workspace_id: &file.workspace_id,
         agent_id: Some(&agent),
