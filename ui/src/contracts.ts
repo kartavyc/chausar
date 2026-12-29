@@ -103,8 +103,10 @@ export type AccessSave = {
 
 export type AccessScope = {
   role: Role;
-  /** None means every workspace, including future ones. */
+  /** For agent edits, only the affected workspace. Otherwise None means every workspace. */
   rooms?: string[] | null;
+  /** Only in the granted scope of an agent edit recorded with level details. */
+  agent_changes?: AgentAccessChanges | null;
 };
 
 export type Account = {
@@ -402,6 +404,14 @@ export type Agent = {
   updated_at: number;
 };
 
+export type AgentAccessChanges = {
+  levels: AgentLevelChange[];
+  /** Present only if access to agents created later changed. */
+  new_agents_included?: boolean | null;
+  /** A device limit can change without changing today's effective levels. */
+  device_limit?: DeviceLimitChange | null;
+};
+
 export type AgentArtifact = {
   /** Identity within the source message, stable if another part is erased. */
   key: string;
@@ -498,6 +508,12 @@ export type AgentGuidance = {
 
 /** How far a person may go with one agent. Each level includes the ones before it. */
 export type AgentLevel = "none" | "view" | "chat" | "manage";
+
+export type AgentLevelChange = {
+  name: string;
+  before: AgentLevel;
+  after: AgentLevel;
+};
 
 /** Delivery details for a request that was allowed by an agent email rule. Never return the delivery job, its authority, or the full message metadata. */
 export type AgentMailCard = {
@@ -4659,6 +4675,8 @@ export type DeviceCustomRoles = {
   /** Device ID to its explicit role IDs. An empty list keeps agent access closed. */
   assignment_sets: Record<string, string[]>;
 };
+
+export type DeviceLimitChange = "set" | "removed";
 
 export type DevicePosition = {
   latitude: number;
@@ -22246,7 +22264,7 @@ export type WriteEvidence = "committed" | "unwritten";
 
 export type WriteIn = {
   path: string;
-  /** In a direct chat, include this finished deliverable with your successful reply. Leave false for working files, drafts, configuration and private material. */
+  /** In a direct chat, include this finished deliverable with your successful reply. A new file is private until that reply commits. To edit an existing workspace file immediately, pass its expect_version or expect_id. Leave false for working files. */
   attach_to_reply?: boolean;
   text?: string | null;
   base64?: string | null;
