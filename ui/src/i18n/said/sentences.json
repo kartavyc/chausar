@@ -2361,6 +2361,10 @@
       "crate": "providers"
     },
     {
+      "text": "Attach a readable PNG, JPEG or WebP picture up to 512 KB, 24 megapixels and 8,192 pixels per side.",
+      "crate": "agents"
+    },
+    {
       "text": "Attach an unlocked copy or paste the relevant text. Do not share the password.",
       "crate": "files"
     },
@@ -5269,6 +5273,10 @@
       "crate": "computer"
     },
     {
+      "text": "Choose one picture change for this profile.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose one question, up to 2,000 characters.",
       "crate": "connect"
     },
@@ -7323,6 +7331,10 @@
     {
       "text": "Everyone in this workspace",
       "crate": "dashboards"
+    },
+    {
+      "text": "Everyone in this workspace will see this square crop.",
+      "crate": "agents"
     },
     {
       "text": "Everything Chausar holds in this workspace about you: your records with every change made to them, records linked to you, messages with you, and what is left out on purpose and why.",
@@ -13549,6 +13561,10 @@
       "crate": "computer"
     },
     {
+      "text": "Picture version",
+      "crate": "agents"
+    },
+    {
       "text": "Pictures",
       "crate": "content"
     },
@@ -13854,6 +13870,10 @@
     },
     {
       "text": "Profile note",
+      "crate": "agents"
+    },
+    {
+      "text": "Profile picture",
       "crate": "agents"
     },
     {
@@ -15103,6 +15123,10 @@
     {
       "text": "Remove the names, addresses, texts and replies of every message about {records} record{value} from outreach",
       "crate": "outreach"
+    },
+    {
+      "text": "Remove the picture and show the original icon or initials to everyone in this workspace.",
+      "crate": "agents"
     },
     {
       "text": "Remove the pictures before making a voiceover.",
@@ -22711,6 +22735,10 @@
     {
       "text": "The selected files or their sharing restrictions changed. Review the attachments again.",
       "crate": "connect"
+    },
+    {
+      "text": "The selected picture is unavailable or has changed. Attach it again and ask for a new proposal.",
+      "crate": "agents"
     },
     {
       "text": "The selected workflow version has changed. Review it again.",

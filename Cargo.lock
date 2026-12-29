@@ -789,6 +789,7 @@ dependencies = [
  "chrono-tz",
  "futures",
  "hex",
+ "image",
  "proptest",
  "regex",
  "reqwest",
