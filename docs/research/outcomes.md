@@ -408,27 +408,49 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | App Studio → Share one revision | Repair a draft, interact with the reviewed private version, restore and republish through the same link, then revoke access. | app-studio-interactive | 1 | |
 | Marketplace → Recover an install | Repair a rejected key, allow one tool and remove the local package in English and Hindi. | market-local-recovery | 2 | |
 | Inbox → Reconnect chat accounts | Reopen two local bots. Confirm a late refusal from an old connection cannot disconnect its replacement. | inbox-bot-restart | 4 | |
+| Chat → Teammate | Review an assignment without sending it. Retry and check a second owner cannot create a duplicate. | chat-teammate | 4 | suggestion.png review.png review-phone.png |
+| Agents → Access | Revoke access while a second window has an old review open. Check that an earlier suggestion cannot restore it. | profile-parity-proof | 5 | |
+| Chat → Upload | Lose an upload receipt, retry and check that the numbered file and unsent text survive. | chat-uploads | 4 | retry.png retry-phone.png in-progress.png |
+| Chat → Message actions | Cancel a long press, check the selected reply and reach the same actions by keyboard. | chat-touch-actions | 4 | |
+| Chat → Decisions | Reopen a stale file review alongside a separate question and give a private tab back only when ready. | decision-parity-proof | 2 | |
+| Browser → Location | Revoke a reviewed request, switch sites and let the actual consent timer expire on a paired desktop. | browser-location | 7 | |
+| Tools → Installed apps | Change an installation from another window and check who can assign or remove each copy. | market-workspace | 6 | |
+| Mail → Setup and attachments | Recover from an empty lookup without submitting and search an invoice without opening a link. | mail-owner-proof | 2 | |
+| Work → Publish changes | Save narrower filters from another window before a delayed switch takes effect. | webhook-publish | 1 | |
+| Workflows → Schedule | Change the start time with a review open, check clock changes and look up a skipped run. | workflow-schedule | 4 | clock.png |
+| Routines → Week | Inspect a week by keyboard. Move only the reviewed schedules and return to today. | routine-week | 4 | week.png phone.png |
+| Settings → Personal programs | Sign in again during a grant and verify that business access still requires a fresh decision. | personal-program | 3 | |
+| Chat → Compare files | Compare two revisions in a narrow window, return to the original message and keep the draft. | deliverables-owner-proof | 1 | comparison-narrow.png |
+| Content → Review a cut | Compare price corrections before export and check the real subtitle file against the saved words. | content-owner-proof | 1 | compare.png handoff.png comparison-hi.png |
+| Chat → Separate window | Close the writer, check where its draft returns and repeat when storage is unavailable. | agent-window-lifecycle | 2 | |
+| Workflows → Review edits | Locate the saved changes and check media prices without running the workflow. | workflow-owner-proof | 1 | agent-save.png media-prices.png |
+| Routines → Restart | Leave two schedules offline, restart after missed slots and ensure each follows its own catch-up rule. | routine-downtime-proof | 3 | |
+| Chat → Lost reply | Interrupt an answer and check the recovery notice and the next action. | chat | 1 | |
+| Money → Allowances | Review paid media limits separately from spending and watch the remaining allowance change. | spending-owner-proof | 1 | |
+| Files → Business switch | Use the same customer name and filename twice. Reopen each business with its own versions and drafts. | business-draft-return | 1 | |
 
 ## Repeat locally
 
-Run from the repository root with dependencies and the media tools installed. Set `CHAUSAR_BIN` and `CHAUSAR_UI` to the engine and built screens from the same revision. Use a fresh results directory. The test harness supplies local workspaces, invented data and a scripted AI.
+Run from the repository root with dependencies and the media tools installed. Set `CHAUSAR_BIN` and `CHAUSAR_UI` to the engine and built screens from the same revision. Use a fresh results directory. The test harness supplies local workspaces, invented data and a scripted AI. Use a Mac for the managed program checks. Allow six minutes for the [location checks](../verification/browser-location.md) to exercise real expiry times.
 
 ```sh
 out=$(mktemp -d)
+export CHAUSAR_LOCATION_EXPIRY=1
 export PLAYWRIGHT_JSON_OUTPUT_NAME="$out/results.json"
-(cd ui && node_modules/.bin/playwright test --reporter=list,json --output "$out/files")
+node scripts/check-outcomes.mjs --files | tr ' ' '\n' > "$out/tests"
+(cd ui && node_modules/.bin/playwright test --reporter=list,json --output "$out/files" --test-list "$out/tests")
 node scripts/check-outcomes.mjs "$out/results.json" "$out/files"
 node scripts/check-outcomes.mjs --references --markdown "$out/results.json" "$out/files" > "$out/references.md"
 node scripts/check-outcomes.mjs --scenarios --markdown "$out/results.json" "$out/files" > "$out/scenarios.md"
 ```
 
-Use the development engine for the full suite above. The simulated meeting participant, AI reviewer, local shop and speech outage rely on development-only settings. The packaged engine must refuse each simulation. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
+Use the development engine for these desktop outcomes. Run the entire Playwright suite separately before a release. The simulated meeting participant, AI reviewer, local shop and speech outage rely on development-only settings. The packaged engine must refuse each simulation. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
 
 ```sh
 CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts review-fixture-boundary.spec.ts product-stock-origin.spec.ts local-speech-boundary.spec.ts
 ```
 
-These checks must leave the local test services untouched. Keep the packaged engine results separate from checks with simulated providers.
+These checks must leave the local test services untouched. With the packaged engine, its bundled Whisper executable, `VOICE_LOCAL_MODEL` and a synthetic Friday report recording in `MEETING_SAMPLE`, also run `CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test chat-meeting-packaged.spec.ts` from the UI directory. This separate test drops a completed transcription reply, reloads and checks the exact audio that is recovered. Keep the packaged engine results separate from checks with simulated providers.
 
 Use `node scripts/check-outcomes.mjs --files` to list just the test files above. For a release, check the whole suite. Ask someone else to break each new promise with a change of account, a late response, a restart or a cancellation. Record the failing case before changing the product. Keep real-provider checks, OS permissions, signed distribution and commercial outcomes separate. No automated local result establishes those.
 

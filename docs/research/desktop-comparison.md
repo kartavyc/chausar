@@ -19,7 +19,7 @@ The inventory keeps its original reference points so a reviewer can reproduce ea
 ## Reading the inventory
 
 - Run `python3 scripts/desktop-comparison.py --project OpenBot --by-area` to compare local evidence by feature area. Every feature contributes to exactly one column before the total. A partial feature can range from a working local flow with one missing case to an early implementation.
-- Use `--priority 1 --status missing` to list the highest-priority OpenBot gaps. The priority numbers belong to the OpenBot inventory. Rakazo has a separate list without priority ratings.
+- Run `python3 scripts/desktop-comparison.py --priority 1` for the highest-priority OpenBot totals. Add `--status partial`, `--status deferred`, `--status unverified` or `--status missing` to list each kind of unfinished work. The priority numbers belong to the OpenBot inventory. Rakazo has a separate list without priority ratings.
 
 - Use `--status missing` to see where reviewers could find no equivalent.
 - Use `--status partial` to see which tasks have limits or require different steps.

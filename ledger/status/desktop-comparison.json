@@ -1331,7 +1331,7 @@
       },
       {
         "id": "OB-dashboards-002",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/dashboard-reports.spec.ts",
         "note": "Markdown and static HTML reports appear in separate protected tabs. Unsupported content is refused with a reason. Unchanged pages preserve selection and report tables support local search and sorting. Scripts, forms, links, external media and arbitrary styling are excluded."
       },

@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -205,4 +206,35 @@ test("the shared links and build directive each retain their desktop checks", ()
     "github.com/pingdotgg/t3code",
     "github.com/n8n-io/n8n",
   ]);
+});
+
+test("the desktop scenarios include every browser check cited by a top-priority OpenBot row", () => {
+  const read = (path) =>
+    JSON.parse(
+      readFileSync(new URL("../ledger/" + path, import.meta.url), "utf8"),
+    );
+  const inventory = read("openbot-parity.json");
+  const priority = new Set(
+    inventory.filter((r) => r.priority === 1).map((r) => r.id),
+  );
+  const checks = read("status/desktop-comparison.json").OpenBot.checks;
+  const expected = checks
+    .filter((r) => priority.has(r.id) && r.file?.startsWith("ui/tests/e2e/"))
+    .map((r) => r.file.slice("ui/tests/e2e/".length));
+  assert.ok(expected.length > 0);
+  const listed = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./check-outcomes.mjs", import.meta.url)),
+      "--scenarios",
+      "--files",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(listed.status, 0, listed.stderr);
+  const selected = new Set(listed.stdout.trim().split(/\s+/));
+  assert.deepEqual(
+    expected.filter((name) => !selected.has(name)),
+    [],
+  );
 });
