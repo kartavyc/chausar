@@ -313,3 +313,50 @@ it("keeps the durable position of a helper that arrived before an earlier signal
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps helper numbers in reply order while live and saved reports catch up", () => {
+  const pending: ToolPart = {
+    type: "tool",
+    call: "first",
+    name: "provider_helper",
+    state: "running",
+    title: "Provider helper",
+    input: { provider: "pi", role: "explore", status: "pending", calls: 0 },
+  };
+  const working: ToolPart = {
+    ...pending,
+    input: { provider: "pi", role: "explore", status: "running", calls: 2, actions: ["search", "read"] },
+  };
+  const failed: ToolPart = {
+    ...working,
+    state: "failed",
+    input: { provider: "pi", role: "explore", status: "failed", calls: 2, actions: ["search", "read"] },
+  };
+  const second = { ...pending, call: "second" };
+  const third = { ...pending, call: "third" };
+  const live = new Map([
+    [5, third],
+    [3, second],
+    [0, working],
+  ]);
+  const reports = providerReports([pending], live);
+  expect(reports).toEqual([
+    { index: 0, step: working },
+    { index: 3, step: second },
+    { index: 5, step: third },
+  ]);
+  for (const language of ["en", "hi"] as const) {
+    prefs.set({ ...original, language });
+    const next = providerHelpSummary(reports[1]!.step);
+    expect(next.status).toBe(language === "hi" ? "शुरू हो रहा है" : "Starting");
+    expect(next.count).toBe(0);
+    expect(reportNames(reports.map((r) => r.step))[1]).toContain("(2)");
+  }
+  expect(providerReports([failed], live)[0]?.step).toBe(failed);
+  expect(providerReports([working], new Map([[0, pending]]))[0]?.step).toBe(working);
+  expect(providerReports([working], new Map([[0, second]]))[0]?.step).toBe(working);
+  expect(providerReports([{ type: "text", text: "Reply" }], live).map((r) => r.step)).toEqual([
+    second,
+    third,
+  ]);
+});

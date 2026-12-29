@@ -140,7 +140,11 @@ function ProviderHelp({ step, source, name }: { step: ToolPart; source?: Provide
         aria-expanded={opensPanel ? undefined : open}
         className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span
+          className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           <span className="font-medium wrap-anywhere">{name}</span>
           <HelperStatus summary={summary} last={last} />
         </span>
@@ -162,7 +166,7 @@ function ProviderHelp({ step, source, name }: { step: ToolPart; source?: Provide
 function HelperStatus({ summary, last }: { summary: Summary; last?: string }) {
   const { count, status, tone } = summary;
   return (
-    <span className="flex flex-wrap items-center gap-x-2 text-xs text-fg2" aria-live="polite">
+    <span className="flex flex-wrap items-center gap-x-2 text-xs text-fg2">
       <span className="inline-flex items-center gap-1">
         <StateIcon tone={tone} size={13} />
         {status}
@@ -176,7 +180,11 @@ function HelperStatus({ summary, last }: { summary: Summary; last?: string }) {
 export function ProviderHelpDetails({ summary, inline }: { summary: Summary; inline?: boolean }) {
   return (
     <div className="min-w-0 space-y-2 text-sm wrap-anywhere">
-      {!inline && <HelperStatus summary={summary} />}
+      {!inline && (
+        <div role="status" aria-atomic="true">
+          <HelperStatus summary={summary} />
+        </div>
+      )}
       {summary.tone === "trouble" && (
         <p className="text-fg2">{t("Check the reply for missing work before asking again.")}</p>
       )}

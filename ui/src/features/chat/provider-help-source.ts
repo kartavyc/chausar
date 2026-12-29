@@ -43,14 +43,25 @@ export function staleHelperSignal(current: Part | undefined, signal: Part) {
 
 // One observation per call within a reply. Keep distinct calls with the same
 // role and even identical actions. Missing identifiers cannot prove a replay.
-export function providerReports(parts: readonly Part[]) {
+export function providerReports(parts: readonly Part[], live?: ReadonlyMap<number, ToolPart>) {
   const rows = new Map<string | number, { index: number; step: ToolPart }>();
-  parts.forEach((part, index) => {
+  const add = (part: Part, index: number) => {
     if (part.type !== "tool" || !isProviderHelper(part)) return;
     const key = part.call || index;
     const previous = rows.get(key);
     if (!staleHelperSignal(previous?.step, part)) rows.set(key, { index, step: part });
+  };
+  parts.forEach((part, index) => {
+    const update = live?.get(index);
+    add(update && !staleHelperSignal(part, update) ? update : part, index);
   });
+  // The stored reply may not have reached the newly announced helpers yet.
+  // Signals can arrive out of order, so use part positions for numbering.
+  if (live) {
+    for (const [index, step] of [...live].sort(([a], [b]) => a - b)) {
+      if (index >= parts.length) add(step, index);
+    }
+  }
   return [...rows.values()];
 }
 

@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   opQuery,
   type EngineError,
   type Message,
   type PartSignal,
+  type ToolPart,
   useEngine,
   useHas,
   useOp,
@@ -22,7 +24,9 @@ import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
 import { ProviderHelpDetails, providerHelpSummary, reportNames } from "./provider-help";
 import {
+  isProviderHelper,
   isProviderReplyThread,
+  staleHelperSignal,
   providerHelpPart,
   providerHelpSource,
   providerReports,
@@ -55,7 +59,8 @@ export default function ProviderHelpPanel({ id }: PanelProps) {
     thread.data?.id === source?.chat &&
     thread.data &&
     isProviderReplyThread(anchor.data, thread.data);
-  if (source && inRoom && (!fromThread || related)) return <Report source={source} workspace={workspace} />;
+  if (source && inRoom && (!fromThread || related))
+    return <Report key={workspace + ":" + id} source={source} workspace={workspace} />;
   const waiting = verify && !anchor.error && !thread.error && (!anchor.data || !thread.data);
   const label = t("Provider helper");
   return (
@@ -79,10 +84,18 @@ function Report({
     // panel stuck on Working after a reconnect or failed parent turn.
     refetchInterval: ({ state }) => (!state.error && state.data?.state === "writing" ? 2500 : false),
   });
+  // A sibling launch can change this tab's number. Follow every helper in
+  // the reply, even while a slower messages.get is still in flight.
+  const [live, setLive] = useState(() => new Map<number, ToolPart>());
   useSignal(source.chat, (signal) => {
     if (signal.kind !== "part" || signal.workspace_id !== workspace) return;
-    const part = signal.data as PartSignal | null;
-    if (part?.message_id === source.message && part.index === source.index) void query.refetch();
+    const update = signal.data as PartSignal | null;
+    if (update?.message_id !== source.message) return;
+    const { index, part } = update;
+    if (part.type !== "tool" || !isProviderHelper(part)) return;
+    setLive((previous) =>
+      staleHelperSignal(previous.get(index), part) ? previous : new Map(previous).set(index, part),
+    );
   });
   const tools = usePanelNotes();
   const roomy = useRoomy();
@@ -90,7 +103,7 @@ function Report({
   const { byId } = useAgents();
   const hasRun = useHas("runs.get");
   const canInspect = useMay("runs.get") && hasRun;
-  const reports = providerReports(message?.parts ?? []);
+  const reports = providerReports(message?.parts ?? [], message?.state === "writing" ? live : undefined);
   const step = message ? providerHelpPart(message, source, workspace, reports) : undefined;
   const summary = step ? providerHelpSummary(step) : undefined;
   const position = reports.findIndex(
