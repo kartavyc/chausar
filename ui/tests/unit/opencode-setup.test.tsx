@@ -805,7 +805,7 @@ it("keeps a missing Codex allowance unknown and retries only the limit check", a
   await click("Refresh limits");
   await tick();
   expect(container.textContent).toContain("Usage unavailable");
-  await click("Refresh limits");
+  await click("Try again");
   await tick();
   expect(container.textContent).not.toContain("Usage unavailable");
   expect(session.call.mock.calls).toEqual([

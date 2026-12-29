@@ -4,6 +4,8 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Change opening plan preferences": "काम शुरू करने से पहले योजना दिखाने की पसंद बदलें",
+  "See opening plan preferences": "काम शुरू करने से पहले योजना दिखाने की पसंद देखें",
   "Allow the reviewed increase in agent access": "एजेंट की जाँची गई अतिरिक्त पहुँच की अनुमति दें",
   "Access needs your permission": "पहुँच के लिए आपकी अनुमति चाहिए",
   "Save the profile first. Allow more access separately here. Pending requests still need their own answers.":
