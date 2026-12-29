@@ -14,14 +14,17 @@ type Note = { side: Side; time: number; text: string };
 type Pair = Record<Side, Asset>;
 const sides = ["A", "B"] as const;
 
-export function CompareCuts({ first, close }: { first: string; close: () => void }) {
+type CompareProps = { first: string; initialSecond?: string; close: () => void };
+export function CompareCuts({ first, initialSecond, close }: CompareProps) {
   const me = useOp("people.me", {}).data;
-  const key = [useCurrentServer().id, useWorkspace().id, me?.device_id, me?.role, first].join("/");
-  return <Review key={key} first={first} close={close} />;
+  const key = [useCurrentServer().id, useWorkspace().id, me?.device_id, me?.role, first, initialSecond].join(
+    "/",
+  );
+  return <Review key={key} first={first} initialSecond={initialSecond} close={close} />;
 }
 
-function Review({ first, close }: { first: string; close: () => void }) {
-  const [second, choose] = useState("");
+function Review({ first, initialSecond, close }: CompareProps) {
+  const [second, choose] = useState(initialSecond ?? "");
   const left = useOp("content.asset_get", { id: first }, { topics: TOPICS });
   const right = useOp("content.asset_get", { id: second }, { topics: TOPICS, enabled: !!second });
   const a = left.data?.asset;

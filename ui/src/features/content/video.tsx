@@ -16,6 +16,7 @@ import { Button, ErrorNote, Section } from "@/kit";
 import { useCan } from "@/shell/role";
 import { TOPICS } from "./common";
 import { EffectEditor, EffectTools, type Effect } from "./video-effects";
+import { VideoBrief } from "./video-brief-dialog";
 import { DraftPlayer } from "./video-draft";
 import { ClipTools } from "./clip-edit";
 import { ClipFinder, ClipStrip } from "./clip-finder";
@@ -232,6 +233,22 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
         aside={
           can("content.timeline_edit") && (
             <div className="flex flex-wrap items-center gap-2">
+              {me &&
+                me.role !== "viewer" &&
+                p.state !== "archived" &&
+                can("content.project_get") &&
+                can("content.project_save") &&
+                can("content.asset_get") && (
+                  <VideoBrief
+                    editor={me}
+                    p={p}
+                    media={media}
+                    at={at}
+                    total={total}
+                    busy={!!pending || history.busy}
+                    seek={(ms) => seek.current?.(ms)}
+                  />
+                )}
               {trimPauses && (
                 <Button
                   size="sm"
