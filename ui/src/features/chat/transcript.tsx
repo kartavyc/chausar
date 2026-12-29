@@ -233,6 +233,22 @@ export function TranscriptView({
     [reach, store, v, dismiss, seek],
   );
   const ready = messages.length > 0;
+  // A restored tab can reach the bottom as its rows are measured, without another
+  // scroll event. Track the end of the transcript independently of cached offsets.
+  useEffect(() => {
+    const log = box.current;
+    const last = end.current;
+    if (!ready || !log || !last) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (entry) setAway(!entry.isIntersecting);
+      },
+      { root: log, rootMargin: "0px 0px 80px 0px" },
+    );
+    observer.observe(last);
+    return () => observer.disconnect();
+  }, [ready]);
   useEffect(() => {
     if (!activeMatch || !ready) return;
     const seek = new AbortController();
@@ -287,9 +303,8 @@ export function TranscriptView({
         aria-label={t("Conversation")}
         aria-live="off"
         className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none [overflow-anchor:none]"
-        onScroll={() => {
-          setAway(!v.isAtEnd(80));
-          if (batch && v.isAtEnd(1)) dismiss();
+        onScroll={({ currentTarget: log }) => {
+          if (batch && log.scrollHeight - log.clientHeight - log.scrollTop <= 1) dismiss();
         }}
       >
         {older.busy && (
