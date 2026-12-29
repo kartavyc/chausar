@@ -41,3 +41,26 @@ test("AC-005 the offered Take on action works on a fresh sign-up without a playb
   await row.getByRole("button", { name: "Take on" }).click();
   await expect.poll(() => app.call("careers.candidates", {}, ws)).toMatchObject([{ name: "Kabir Nair" }]);
 });
+
+test("AC-005 the owner can score in Hindi without inviting anyone", async ({ page, app }) => {
+  const ws = await app.workspace("Fictional Hindi desk");
+  await app.call(
+    "careers.lead_submit",
+    {
+      name: "Meera Iyer",
+      phone: "+447700900005",
+      is_adult: true,
+      form: { years: 5, city: "Pune" },
+    },
+    ws,
+  );
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await app.open(page, "/careers/people?show=signups", ws);
+  await page.getByRole("button", { name: "नए साइन-अप को अंक दें" }).click();
+  const row = page.getByRole("listitem").filter({ hasText: "Meera Iyer" });
+  await expect(row).toContainText("अनुभव के साल: 2");
+  await expect(row).toContainText("3 अंक");
+  expect(await app.call("careers.candidates", {}, ws)).toEqual([]);
+  await row.getByRole("button", { name: "लें" }).click();
+  await expect.poll(() => app.call("careers.candidates", {}, ws)).toMatchObject([{ name: "Meera Iyer" }]);
+});

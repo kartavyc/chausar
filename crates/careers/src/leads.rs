@@ -4,10 +4,10 @@
 use crate::candidates::{self, Candidate, NewCandidate};
 use crate::db::{after, all, count, opt};
 use crate::machines::*;
-use crate::{service_email, stages, text};
+use crate::{db, flags, heard, service_email, stages, text};
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
 use chausar_kernel::{
-    ById, Code, Ctx, Empty, Error, MINUTE, Ms, NewEvent, Op, Result, Setup, enum_col, json_col, new_id,
+    Code, Ctx, Empty, Error, MINUTE, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, json_col, new_id,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,9 +64,11 @@ pub struct Lead {
     /// One line per point given.
     pub breakdown: Vec<String>,
     pub created_at: Ms,
+    /// The exact sign-up shown to the owner.
+    pub revision: String,
 }
 fn row(r: &Row) -> rusqlite::Result<Lead> {
-    Ok(Lead {
+    let mut lead = Lead {
         id: r.get("id")?,
         reference: r.get("ref")?,
         name: r.get("name")?,
@@ -78,12 +80,27 @@ fn row(r: &Row) -> rusqlite::Result<Lead> {
         grade: r.get("grade")?,
         breakdown: json_col(r, "breakdown")?,
         created_at: r.get("created_at")?,
-    })
+        revision: String::new(),
+    };
+    let updated: Ms = r.get("updated_at")?;
+    lead.revision = text::sha(&json!([updated, &lead]).to_string());
+    Ok(lead)
 }
-fn one(c: &Connection, id: &str) -> Result<Lead> {
-    opt(c, "SELECT * FROM careers_leads WHERE id=?", [id], row)?
-        .ok_or_else(|| Error::not_found("sign-up", id))
+
+fn reviewed(c: &Connection, ws: &str, id: &str, expected: Option<&str>) -> Result<Lead> {
+    let lead = opt(c, "SELECT * FROM careers_leads WHERE workspace_id=? AND id=?", [ws, id], row)?
+        .ok_or_else(|| Error::not_found("sign-up", id))?;
+    if expected.is_some_and(|revision| revision != lead.revision) {
+        return Err(changed());
+    }
+    Ok(lead)
 }
+
+fn changed() -> Error {
+    Error::conflict("This changed since your page was loaded, so nothing was done.")
+        .recovery("Look at it again and answer the new version.")
+}
+
 const THANKS: &str = "Thank you. You are on the list, and we will write to you when a place opens.";
 
 /// Points with reasons. The same arithmetic as before, so grades stay comparable.
@@ -129,29 +146,85 @@ pub fn score(f: &Form) -> (i64, &'static str, Vec<String>) {
     )
 }
 pub(crate) fn suspicious(f: &Form, name: &str) -> Option<String> {
-    let parts = [
-        Some(name.to_string()),
-        f.why.clone(),
-        f.current_role.clone(),
-        f.current_company.clone(),
-        f.target_field.clone(),
-        f.city.clone(),
-        f.referred_by.clone(),
-    ];
-    parts.into_iter().flatten().find_map(|t| text::hidden_order(&t))
+    [
+        Some(name),
+        f.why.as_deref(),
+        f.current_role.as_deref(),
+        f.current_company.as_deref(),
+        f.target_field.as_deref(),
+        f.city.as_deref(),
+        f.referred_by.as_deref(),
+        f.switch.as_deref(),
+        f.linkedin.as_deref(),
+        f.email.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(text::hidden_order)
+}
+
+fn note_injection(tx: &Tx, ws: &str, id: &str) -> Result<()> {
+    flags::raise(
+        tx,
+        ws,
+        None,
+        "injection",
+        id,
+        "A sign-up contains text written to steer an assistant. Its answers are kept away from agents until you look.",
+    )
+}
+
+fn score_lead(tx: &Tx, ws: &str, lead: &Lead) -> Result<bool> {
+    // The marker stays on a cleared form so that agents still cannot read those words.
+    // Recheck older rows which may have been stored before a field was screened.
+    if let Some(found) = suspicious(&lead.form, &lead.name)
+        && lead.flagged.as_ref() != Some(&found)
+    {
+        tx.advance::<LeadMachine>(&lead.id, LeadEvent::Flag, Some("text written to steer an assistant"))?;
+        tx.execute(
+            "UPDATE careers_leads SET flagged=?, points=0, grade=NULL, breakdown='[]' WHERE workspace_id=? AND id=?",
+            params![found, ws, lead.id],
+        )?;
+        note_injection(tx, ws, &lead.id)?;
+        return Ok(false);
+    }
+    let (points, grade, reasons) = score(&lead.form);
+    if lead.state == LeadState::New {
+        tx.advance::<LeadMachine>(&lead.id, LeadEvent::Score, None)?;
+    } else if lead.points == points && lead.grade.as_deref() == Some(grade) && lead.breakdown == reasons {
+        return Ok(false);
+    } else {
+        // A replacement form saved by an older engine can still carry the old score.
+        db::changed(tx, ws, "careers_leads", &lead.id, "score")?;
+    }
+    tx.execute(
+        "UPDATE careers_leads SET points=?, grade=?, breakdown=? WHERE workspace_id=? AND id=?",
+        params![points, grade, json!(reasons).to_string(), ws, lead.id],
+    )?;
+    Ok(true)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LeadReview {
+    pub id: String,
+    pub expected_revision: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Pick {
     pub id: String,
+    pub expected_revision: Option<String>,
     #[serde(default)]
     pub is_test: bool,
 }
 pub fn register(s: &mut Setup) {
     s.ops.add(
-        Op::write("careers.lead_submit", "Receive a waiting-list form").describe("For the sign-up form. The same phone number updates one entry; every submission is kept."),
+        Op::write("careers.lead_submit", "Receive a waiting-list form").owner_only().describe("For the sign-up form. The same phone number updates one entry; every submission is kept."),
         |c: Ctx, i: Submit| async move {
             let ws = c.workspace()?.to_string();
+            if heard::assisted(&c.actor) {
+                heard::owner_only(&c, "change a sign-up")?;
+            }
             if !i.is_adult {
                 // Nothing about a rejected person is kept, not even that they tried.
                 return Err(Error::invalid("You need to be 18 or older to join."));
@@ -176,36 +249,53 @@ pub fn register(s: &mut Setup) {
                     return Ok(Submitted { ok: true, message: THANKS.into() });
                 }
                 let data = serde_json::to_string(&i.form)?;
-                let found: Option<(String, LeadState)> = opt(tx, "SELECT id, state FROM careers_leads WHERE workspace_id=? AND phone=?", [&ws, &phone], |r| Ok((r.get(0)?, enum_col(r, "state")?)))?;
-                let (id, state) = match found {
-                    Some((id, state)) => {
-                        tx.execute("UPDATE careers_leads SET name=?, data=?, updated_at=? WHERE id=?", params![i.name.trim(), data, tx.now, id])?;
-                        (id, state)
-                    }
-                    None => {
-                        let id = new_id("lead");
-                        tx.execute(
-                            "INSERT INTO careers_leads(id,workspace_id,ref,phone,name,data,source,state,created_at,updated_at) VALUES(?,?,?,?,?,?,'form','new',?,?)",
-                            params![id, ws, candidates::new_ref(tx, &ws)?, phone, i.name.trim(), data, tx.now, tx.now],
-                        )?;
-                        tx.emit(NewEvent::new(&ws, "careers_leads", "created", &id, json!({})))?;
-                        (id, LeadState::New)
-                    }
-                };
+                let previous = opt(tx, "SELECT * FROM careers_leads WHERE workspace_id=? AND phone=?", [&ws, &phone], row)?;
+                let id = previous.as_ref().map_or_else(|| new_id("lead"), |l| l.id.clone());
+                let name = i.name.trim();
+                let suspect = suspicious(&i.form, name);
                 tx.execute("INSERT INTO careers_lead_submissions(workspace_id,lead_id,data,origin,at) VALUES(?,?,?,?,?)", params![ws, id, data, i.origin, tx.now])?;
-                // A form carries the person's own tick. An assistant saying that they ticked it does not.
-                if let Some(t) = i.consent_text.as_ref().filter(|_| !crate::heard::assisted(&c.actor)) {
-                    for (address, channel) in [(Some(&phone), "whatsapp"), (i.form.email.as_ref(), "email")] {
-                        let Some(address) = address else { continue };
-                        after(tx, &ws, "consent.record", json!({"address": address, "purpose": "invite", "channel": channel, "granted": true, "evidence": {"source": "form:sign-up", "given_by": "person", "text": t, "version": i.consent_version, "at": tx.now}}), &format!("lead:{id}:{channel}:{}", tx.now))?;
+                let submission = tx.last_insert_rowid();
+                if suspect.is_some() {
+                    note_injection(tx, &ws, &id)?;
+                }
+                if let Some(lead) = &previous {
+                    // A new form is evidence, never permission to reopen a stopped case,
+                    // rewrite the chosen candidate or renew a previous invitation.
+                    if matches!(lead.state, LeadState::Picked | LeadState::Declined) {
+                        return Ok(Submitted { ok: true, message: THANKS.into() });
+                    }
+                    let held = lead.state == LeadState::Flagged || suspect.is_some();
+                    if suspect.is_some() && lead.state != LeadState::Flagged {
+                        tx.advance::<LeadMachine>(&id, LeadEvent::Flag, Some("text written to steer an assistant"))?;
+                    }
+                    // The previous grade must never describe new answers, even between
+                    // this write and the next time the scoring workflow runs.
+                    let (points, grade, reasons) = if !held && lead.state == LeadState::Scored {
+                        let (p, g, r) = score(&i.form);
+                        (p, Some(g), r)
+                    } else {
+                        (0, None, vec![])
+                    };
+                    tx.execute(
+                        "UPDATE careers_leads SET name=?, data=?, flagged=?, points=?, grade=?, breakdown=?, updated_at=max(updated_at+1,?) WHERE workspace_id=? AND id=?",
+                        params![name, data, suspect.as_ref().or(lead.flagged.as_ref().filter(|_| held)), points, grade, json!(reasons).to_string(), tx.now, ws, id],
+                    )?;
+                    db::changed(tx, &ws, "careers_leads", &id, "form")?;
+                } else {
+                    tx.execute(
+                        "INSERT INTO careers_leads(id,workspace_id,ref,phone,name,data,source,state,flagged,created_at,updated_at) VALUES(?,?,?,?,?,?,'form','new',?,?,?)",
+                        params![id, ws, candidates::new_ref(tx, &ws)?, phone, name, data, suspect, tx.now, tx.now],
+                    )?;
+                    tx.emit(NewEvent::new(&ws, "careers_leads", "created", &id, json!({})))?;
+                    if suspect.is_some() {
+                        tx.advance::<LeadMachine>(&id, LeadEvent::Flag, Some("text written to steer an assistant"))?;
                     }
                 }
-                if let Some(found) = suspicious(&i.form, &i.name)
-                    && matches!(state, LeadState::New | LeadState::Scored)
-                {
-                    tx.advance::<LeadMachine>(&id, LeadEvent::Flag, Some("text written to steer an assistant"))?;
-                    tx.execute("UPDATE careers_leads SET flagged=? WHERE id=?", params![found, id])?;
-                    crate::flags::raise(tx, &ws, None, "injection", &id, "A sign-up contains text written to steer an assistant. Its answers are kept away from agents until you look.")?;
+                if let Some(t) = i.consent_text.as_ref().filter(|t| !t.trim().is_empty()) {
+                    for (address, channel) in [(Some(&phone), "whatsapp"), (i.form.email.as_ref(), "email")] {
+                        let Some(address) = address else { continue };
+                        after(tx, &ws, "consent.record", json!({"address": address, "purpose": "invite", "channel": channel, "granted": true, "evidence": {"source": "form:sign-up", "given_by": "person", "text": t, "version": i.consent_version, "at": tx.now}}), &format!("lead:{id}:{channel}:submission:{submission}"))?;
+                    }
                 }
                 Ok(Submitted { ok: true, message: THANKS.into() })
             })
@@ -219,7 +309,7 @@ pub fn register(s: &mut Setup) {
         }
         let mut out: Vec<Lead> = c.read(|db| all(db, "SELECT * FROM careers_leads WHERE workspace_id=? ORDER BY state='picked', points DESC, created_at LIMIT 1000", [&ws], row))?;
         if !person {
-            for l in out.iter_mut().filter(|l| l.flagged.is_some()) {
+            for l in out.iter_mut().filter(|l| l.flagged.is_some() || l.state == LeadState::Flagged || suspicious(&l.form, &l.name).is_some()) {
                 (l.form, l.flagged, l.name) = (Form::default(), Some("Withheld until the owner looks at it.".into()), "Withheld".into());
             }
         }
@@ -227,41 +317,38 @@ pub fn register(s: &mut Setup) {
     });
     s.ops.add(
         Op::write("careers.lead_score", "Score new sign-ups")
+            .owner_only()
             .describe("Plain arithmetic with a reason per point. Nobody is messaged and nobody is chosen."),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let mut n = 0u32;
-                for l in
-                    all(tx, "SELECT * FROM careers_leads WHERE workspace_id=? AND state='new'", [&ws], row)?
-                {
-                    if let Some(found) = suspicious(&l.form, &l.name).filter(|_| l.flagged.is_none()) {
-                        tx.advance::<LeadMachine>(
-                            &l.id,
-                            LeadEvent::Flag,
-                            Some("text written to steer an assistant"),
-                        )?;
-                        tx.execute("UPDATE careers_leads SET flagged=? WHERE id=?", params![found, l.id])?;
-                        continue;
-                    }
-                    let (p, g, why) = score(&l.form);
-                    tx.advance::<LeadMachine>(&l.id, LeadEvent::Score, None)?;
-                    tx.execute(
-                        "UPDATE careers_leads SET points=?, grade=?, breakdown=? WHERE id=?",
-                        params![p, g, json!(why).to_string(), l.id],
-                    )?;
-                    n += 1;
+                for l in all(
+                    tx,
+                    "SELECT * FROM careers_leads WHERE workspace_id=? AND state IN ('new','scored')",
+                    [&ws],
+                    row,
+                )? {
+                    n += u32::from(score_lead(tx, &ws, &l)?);
                 }
                 Ok(json!({ "scored": n }))
             })
         },
     );
     s.ops.add(
-        Op::write("careers.lead_clear", "Allow a flagged sign-up after looking at it").ui_only().for_team(),
-        |c: Ctx, i: ById| async move {
+        Op::write("careers.lead_clear", "Allow a flagged sign-up after looking at it").ui_only().owner_only(),
+        |c: Ctx, i: LeadReview| async move {
+            let ws = c.workspace()?;
+            heard::owner_only(&c, "clear a sign-up")?;
             c.write(|tx| {
+                let lead = reviewed(tx, ws, &i.id, i.expected_revision.as_deref())?;
                 tx.advance::<LeadMachine>(&i.id, LeadEvent::Clear, Some("looked at by the owner"))?;
-                one(tx, &i.id)
+                tx.execute(
+                    "UPDATE careers_leads SET flagged=? WHERE workspace_id=? AND id=?",
+                    params![suspicious(&lead.form, &lead.name), ws, i.id],
+                )?;
+                flags::clear_key(tx, ws, &format!("-:injection:{}", i.id), "looked at by the owner")?;
+                reviewed(tx, ws, &i.id, None)
             })
         },
     );
@@ -269,12 +356,26 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.lead_pick", "Choose someone from the waiting list")
             .describe("Always a person's decision.")
             .ui_only()
-            .for_team(),
+            .owner_only(),
         |c: Ctx, i: Pick| async move {
             let ws = c.workspace()?.to_string();
+            heard::owner_only(&c, "choose a sign-up")?;
             let who = c.actor.to_string();
             let out: Candidate = c.write(|tx| {
-                let l = one(tx, &i.id)?;
+                let l = reviewed(tx, &ws, &i.id, i.expected_revision.as_deref())?;
+                if l.state == LeadState::New && !score_lead(tx, &ws, &l)? {
+                    return Err(changed());
+                }
+                if l.state == LeadState::Scored {
+                    let (points, grade, reasons) = score(&l.form);
+                    if l.points != points
+                        || l.grade.as_deref() != Some(grade)
+                        || l.breakdown != reasons
+                        || suspicious(&l.form, &l.name).is_some_and(|s| l.flagged.as_ref() != Some(&s))
+                    {
+                        return Err(changed());
+                    }
+                }
                 let email = service_email::for_lead(tx, &ws, &l.reference)?
                     .map(|confirmed| confirmed.email)
                     .or_else(|| l.form.email.clone());

@@ -27,7 +27,7 @@ import {
   useNow,
   when,
 } from "@/kit";
-import { useCan, useMay } from "@/shell/role";
+import { useCan, useMay, useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { Frame } from "./frame";
 import { STAGE, STAGES, TOPICS, WAITING, isLate } from "./words";
@@ -174,6 +174,9 @@ function Person({ c, now }: { c: Candidate; now: number }) {
 /** People who signed up and wait to be taken on. Taking one on invites them; nothing else is sent. */
 function SignUps({ q }: { q: string }) {
   const leads = useOp("careers.leads", {}, { topics: TOPICS });
+  const score = useAction("careers.lead_score");
+  const owner = useOwner();
+  const mayScore = useMay("careers.lead_score");
   return (
     <Load query={leads} empty={<Empty title={t("No sign-ups waiting")} />}>
       {(all) => {
@@ -184,10 +187,27 @@ function SignUps({ q }: { q: string }) {
         );
         if (!shown.length) return <Empty title={q ? t("Nobody matches") : t("No sign-ups waiting")} />;
         return (
-          <Section title={t("Waiting to be taken on")} aside={<span className="nums">{shown.length}</span>}>
+          <Section
+            title={t("Waiting to be taken on")}
+            aside={
+              <div className="flex items-center gap-2">
+                <span className="nums">{shown.length}</span>
+                {owner && mayScore && shown.some((l) => l.state === "new") && (
+                  <Button
+                    size="sm"
+                    busy={score.isPending}
+                    onClick={() => score.mutate({})}
+                    title={t("Score all new sign-ups without inviting anyone.")}
+                  >
+                    {t("Score new sign-ups")}
+                  </Button>
+                )}
+              </div>
+            }
+          >
             <List>
               {shown.map((l) => (
-                <SignUp key={l.id} l={l} />
+                <SignUp key={l.id} l={l} owner={owner === true} />
               ))}
             </List>
           </Section>
@@ -197,30 +217,41 @@ function SignUps({ q }: { q: string }) {
   );
 }
 
-function SignUp({ l }: { l: Lead }) {
+function scoreReason(line: string) {
+  const points = line.lastIndexOf(": ");
+  return points < 0 ? line : t(line.slice(0, points)) + line.slice(points);
+}
+
+function SignUp({ l, owner }: { l: Lead; owner: boolean }) {
   const pick = useAction("careers.lead_pick", { onSuccess: (c) => go(`/careers/people/${c.id}`) });
   const clear = useAction("careers.lead_clear");
   const can = useCan();
+  const review = { id: l.id, expected_revision: "revision" in l ? l.revision : undefined };
   const form = l.form;
   const about = [form.current_role, form.current_company, form.city].filter(Boolean).join(", ");
   return (
     <Row
       stack
       title={l.name}
-      sub={l.flagged ? l.flagged : about || l.breakdown.join(", ")}
+      sub={about}
       meta={
         <>
-          {l.grade && <span className="text-sm text-fg2">{t("Score {grade}", { grade: l.grade })}</span>}
+          {l.state === "scored" && l.grade && (
+            <span className="text-sm text-fg2">
+              {t("Score {grade}", { grade: l.grade })} · {t("{n} points", { n: l.points })}
+            </span>
+          )}
           <Time at={l.created_at} />
         </>
       }
       actions={
+        !owner ||
         !can(l.state === "flagged" ? "careers.lead_clear" : "careers.lead_pick") ? undefined : l.state ===
           "flagged" ? (
           <Button
             size="sm"
             busy={clear.isPending}
-            onClick={() => clear.mutate({ id: l.id })}
+            onClick={() => clear.mutate(review)}
             title={t("Lets this sign-up be taken on. Nothing is sent.")}
           >
             {t("It is fine")}
@@ -229,7 +260,7 @@ function SignUp({ l }: { l: Lead }) {
           <Button
             size="sm"
             busy={pick.isPending}
-            onClick={() => pick.mutate({ id: l.id })}
+            onClick={() => pick.mutate(review)}
             title={t("Invites them to agree to take part.")}
           >
             {t("Take on")}
@@ -237,7 +268,16 @@ function SignUp({ l }: { l: Lead }) {
         )
       }
       showActions
-    />
+    >
+      {l.state === "flagged" && (
+        <div className="break-words pb-2 text-sm text-fg2">
+          {t("Check this sign-up before taking them on.")} {l.flagged}
+        </div>
+      )}
+      {l.state === "scored" && l.breakdown.length > 0 && (
+        <div className="nums pb-2 text-sm text-fg2">{l.breakdown.map(scoreReason).join(" · ")}</div>
+      )}
+    </Row>
   );
 }
 

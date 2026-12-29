@@ -65,16 +65,17 @@ def switches(tree):
     # 060 old rules are good enough
     sub('policy.rs','    if reads || ALWAYS','    if crate::off("060") || reads || ALWAYS')
 
-    sub('leads.rs','WHERE workspace_id=? AND phone=?", [&ws, &phone], |r| Ok((r.get(0)?, enum_col(r, "state")?)))?;','WHERE workspace_id=? AND phone=?", [&ws, &phone], |r| Ok((r.get(0)?, enum_col(r, "state")?)))?.filter(|_| !crate::off("001"));')
+    sub('leads.rs','WHERE workspace_id=? AND phone=?", [&ws, &phone], row)?;', 'WHERE workspace_id=? AND phone=?", [&ws, &phone], row)?.filter(|_| !crate::off("001"));')
     sub('leads.rs','if !i.is_adult {','if !i.is_adult && !crate::off("002") {')
     sub('leads.rs','        if !person {\n','        if !person && !crate::off("003") {\n')
     sub('leads.rs','''        Op::write("careers.lead_pick", "Choose someone from the waiting list")
             .describe("Always a person's decision.")
             .ui_only()
-            .for_team(),''','''        {
+            .owner_only(),''','''        {
             let o = Op::write("careers.lead_pick", "Choose someone from the waiting list").describe("Always a person's decision.");
-            if crate::off("005") { o } else { o.ui_only().for_team() }
+            if crate::off("005") { o } else { o.ui_only().owner_only() }
         },''')
+    sub('leads.rs', 'heard::owner_only(&c, "choose a sign-up")?;', 'if !crate::off("005") { heard::owner_only(&c, "choose a sign-up")?; }')
     sub('stages.rs','        Stage::Picked if nudges == 0 => {','        Stage::Picked if nudges == 0 || crate::off("006") => {')
     sub('stages.rs','''        after(tx, ws, "suppression.add", block, &v)?;''','''        if !crate::off("007") {
             after(tx, ws, "suppression.add", block, &v)?;
