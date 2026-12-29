@@ -579,7 +579,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     let client = chausar_kernel::kernel::ClientConnection::new(closed.clone());
     // From that moment nothing more goes out but the goodbye: no news, no answer still under way.
     let cut = revoked.clone();
-    let mut writer = tokio::spawn(async move {
+    let writer = tokio::spawn(async move {
         let _writer_life = writer_life;
         loop {
             let v = tokio::select! {
@@ -601,9 +601,11 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     let mut feed: Option<tokio::task::JoinHandle<()>> = None;
     let calls: Arc<std::sync::Mutex<std::collections::HashMap<u64, tokio::task::AbortHandle>>> =
         Arc::default();
+    // A full output queue must not trap the reader in a reply when access ends.
+    let respond = |value| revoked.run_until_cancelled(tx.send(value));
     loop {
         let msg = tokio::select! {
-            m = stream.next() => m,
+            biased;
             _ = revoked.cancelled() => {
                 closed.cancel();
                 // The feed and every call still under way stop first; the writer says goodbye.
@@ -613,12 +615,13 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
                 for (_, h) in calls.lock().unwrap_or_else(|p| p.into_inner()).drain() {
                     h.abort();
                 }
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), &mut writer).await;
+                devices::connections::finish_writer(writer).await;
                 if let (Some(d), Some(s), Some((id, _))) = (&device, &sessions, &session) {
                     s.close(d, *id);
                 }
                 return;
             }
+            m = stream.next() => m,
         };
         let Some(Ok(msg)) = msg else { break };
         if matches!(&msg, Message::Close(_)) {
@@ -628,7 +631,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
         match serde_json::from_str::<Incoming>(&text) {
             Ok(Incoming::Call { id, op, input, workspace }) => {
                 if let Err(error) = chausar_kernel::saved_signins::check_indirect(&op, &input) {
-                    let _ = tx.send(json!({ "id": id, "error": error })).await;
+                    let _ = respond(json!({ "id": id, "error": error })).await;
                     continue;
                 }
                 let ctx = app
@@ -638,8 +641,14 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
                     .with_remote_origin(remote)
                     .with_client_connection(client.clone());
                 let (tx, done) = (tx.clone(), calls.clone());
+                let cut = revoked.clone();
                 let task = tokio::spawn(async move {
-                    let reply = match ctx.call(&op, input).await {
+                    let result = tokio::select! {
+                        biased;
+                        _ = cut.cancelled() => return,
+                        result = ctx.call(&op, input) => result,
+                    };
+                    let reply = match result {
                         Ok(v) => json!({ "id": id, "ok": v }),
                         Err(e) => json!({ "id": id, "error": public(e) }),
                     };
@@ -661,7 +670,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
                         Error::invalid("This connection does not support a separate connection check.");
                     json!({ "id": id, "error": error })
                 };
-                let _ = tx.send(answer).await;
+                let _ = respond(answer).await;
             }
             Ok(Incoming::Subscribe { id, subscribe }) => {
                 if let Some(f) = feed.take() {
@@ -670,14 +679,16 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
                 // A still tab may send just one frame. Listen before acknowledging the
                 // subscription, even when the feed task has not started running yet.
                 let signals = app.k.signals();
-                let _ = tx.send(json!({ "id": id, "ok": true })).await;
+                if !matches!(respond(json!({ "id": id, "ok": true })).await, Some(Ok(()))) {
+                    continue;
+                }
                 feed =
                     Some(tokio::spawn(follow(app.k.clone(), actor.clone(), subscribe, tx.clone(), signals)));
             }
             Ok(Incoming::Hello { .. }) => {}
             Err(e) => {
                 let e = Error::invalid("That message is not understood.").recovery(e.to_string());
-                let _ = tx.send(json!({ "error": e })).await;
+                let _ = respond(json!({ "error": e })).await;
             }
         }
     }

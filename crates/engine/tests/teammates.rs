@@ -742,8 +742,7 @@ async fn over_the_real_socket_a_teammate_hears_and_reaches_only_their_workspaces
     let (s, r) =
         http(&url, &owner, "devices.set_workspaces", None, json!({"id": member_id, "every": true})).await;
     assert_eq!(s, 200, "{r}");
-    let ended = heard(&mut m_ws).await;
-    assert!(ended.iter().any(|m| m.to_string().contains("disconnected")), "{ended:?}");
+    until_closed(&mut m_ws).await;
     let (s, list) = http(&url, &member, "workspaces.list", None, json!({})).await;
     assert_eq!((s, list["ok"].as_array().unwrap().len()), (200, 2));
     assert_eq!(http(&url, &member, "agents.list", Some(&w.diary), json!({})).await.0, 200);
@@ -769,34 +768,93 @@ async fn over_the_real_socket_a_teammate_hears_and_reaches_only_their_workspaces
     assert!(old.call("agents.list", json!({})).await.is_ok());
 }
 
-/// An answer that takes a while, about the caller's workspace.
-struct Slow;
+/// Signal that a call is in flight and keep it waiting until released or cancelled.
+struct Slow(tokio::sync::mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>);
 impl chausar_kernel::Module for Slow {
     fn name(&self) -> &'static str {
         "slow"
     }
     fn register(&self, s: &mut chausar_kernel::Setup) {
+        let started = self.0.clone();
         s.ops.add(
             chausar_kernel::Op::read("slow.answer", "Answer slowly"),
-            |c: Ctx, _: chausar_kernel::Empty| async move {
-                let ws = c.workspace()?.to_string();
-                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-                Ok::<Value, chausar_kernel::Error>(json!({ "late": ws }))
+            move |c: Ctx, _: chausar_kernel::Empty| {
+                let started = started.clone();
+                async move {
+                    let ws = c.workspace()?.to_string();
+                    let (release, wait) = tokio::sync::oneshot::channel();
+                    started.send(release).unwrap();
+                    let _ = wait.await;
+                    Ok::<Value, chausar_kernel::Error>(json!({ "late": ws }))
+                }
             },
         );
     }
 }
 
-/// Everything on the socket from now until it closes.
+/// A quiet feed is still live. Require the owner's notice as the final text and a real close
+/// frame. Bound the whole exchange so a stream of unrelated events cannot hide a stuck session.
 async fn until_closed(ws: &mut Socket) -> Vec<String> {
     use futures::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
     let mut out = vec![];
-    while let Ok(Some(Ok(m))) = tokio::time::timeout(std::time::Duration::from_secs(3), ws.next()).await {
-        if let tokio_tungstenite::tungstenite::Message::Text(t) = m {
-            out.push(t.to_string());
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match ws.next().await.expect("socket ended without a close frame").expect("socket read failed") {
+                Message::Text(t) => out.push(t.to_string()),
+                Message::Close(_) => break,
+                Message::Ping(_) | Message::Pong(_) => {}
+                other => panic!("unexpected frame during disconnect: {other:?}"),
+            }
         }
-    }
+    })
+    .await
+    .expect("revoked socket did not close");
+    let last: Value = serde_json::from_str(out.last().expect("socket closed without notice")).unwrap();
+    assert_eq!(
+        last,
+        json!({"error":{"code":"auth_required","message":"This device was disconnected by the owner."}})
+    );
     out
+}
+
+/// A live signal arrives after replay, so the test knows the subscriber is following this channel.
+async fn wait_for_signal(socket: &mut Socket, channel: &str, kind: &str) {
+    use futures::StreamExt;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let frame = socket.next().await.expect("subscriber closed before live signal").unwrap();
+            let value: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            if value["signal"]["channel"] == channel && value["signal"]["kind"] == kind {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("subscriber missed the live signal");
+}
+
+#[tokio::test]
+async fn silence_during_revocation_is_not_a_disconnect() {
+    let k = testkit::kernel(modules()).await;
+    let shop = testkit::first_workspace(&k);
+    let (url, owner) = served(&k).await;
+    let (token, id) = pair_for_real(&url, &owner, json!({"role":"member","workspaces":[shop]})).await;
+    let mut live = socket(&url, &token).await;
+    k.signal(Some(&shop), "term_shop", "output", json!({"data":"ready"}));
+    wait_for_signal(&mut live, "term_shop", "output").await;
+
+    // Model a scheduling gap longer than heard()'s quiet interval without sleeping.
+    tokio::time::pause();
+    let mut closing = std::pin::pin!(until_closed(&mut live));
+    assert!(futures::poll!(&mut closing).is_pending());
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    tokio::time::resume();
+    assert!(futures::poll!(&mut closing).is_pending());
+    let result = testkit::owner(&k).call("devices.revoke", json!({"id":id})).await.unwrap();
+    assert_eq!(result["closed"], 1);
+    closing.await;
+    k.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -804,19 +862,29 @@ async fn when_access_ends_nothing_more_arrives_not_even_an_answer_under_way() {
     use futures::SinkExt;
     use tokio_tungstenite::tungstenite::Message;
     let mut modules = chausar_engine::modules();
-    modules.push(Box::new(Slow));
+    let (started, mut calls) = tokio::sync::mpsc::unbounded_channel();
+    modules.push(Box::new(Slow(started)));
     let k = testkit::kernel(modules).await;
     let shop = testkit::first_workspace(&k);
     let (url, owner) = served(&k).await;
     for end in ["set_workspaces", "set_role", "revoke"] {
         let (token, id) = pair_for_real(&url, &owner, json!({"role": "member", "workspaces": [shop]})).await;
         let mut ws = socket(&url, &token).await;
-        heard(&mut ws).await;
-        ws.send(Message::Text(
-            json!({"id": 7, "op": "slow.answer", "input": {}, "workspace": shop}).to_string().into(),
-        ))
-        .await
-        .unwrap();
+        // Even a client reusing a request ID cannot leave an earlier call running
+        // outside the socket's map of cancel handles.
+        let mut pending = Vec::new();
+        for _ in 0..2 {
+            ws.send(Message::Text(
+                json!({"id": 7, "op": "slow.answer", "input": {}, "workspace": shop}).to_string().into(),
+            ))
+            .await
+            .unwrap();
+            let release = tokio::time::timeout(std::time::Duration::from_secs(5), calls.recv())
+                .await
+                .expect("the call never started")
+                .unwrap();
+            pending.push(release);
+        }
         // News keeps coming while the owner ends access.
         let k2 = k.clone();
         let shop2 = shop.clone();
@@ -826,7 +894,8 @@ async fn when_access_ends_nothing_more_arrives_not_even_an_answer_under_way() {
                 tokio::time::sleep(std::time::Duration::from_millis(2)).await;
             }
         });
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        wait_for_signal(&mut ws, "term_shop", "output").await;
+        assert!(pending.iter().all(|release| !release.is_closed()), "call ended before revocation");
         let input = match end {
             "set_workspaces" => json!({"id": id, "every": true}),
             "set_role" => json!({"id": id, "role": "viewer"}),
@@ -840,6 +909,11 @@ async fn when_access_ends_nothing_more_arrives_not_even_an_answer_under_way() {
         o.call("tasks.create", json!({"title": "after the change"})).await.unwrap();
         let rest = until_closed(&mut ws).await;
         noise.abort();
+        for mut release in pending {
+            tokio::time::timeout(std::time::Duration::from_secs(5), release.closed())
+                .await
+                .expect("revoked call still running");
+        }
         let bye = rest.iter().position(|m| m.contains("disconnected by the owner"));
         assert!(bye.is_some(), "{end}: no goodbye in {rest:?}");
         assert_eq!(bye, Some(rest.len() - 1), "{end}: the goodbye is the last thing said: {rest:?}");
@@ -1053,8 +1127,7 @@ async fn chosen_agents_bound_lookup_control_and_existing_direct_file_links() {
     let mut original_socket = socket(&url, &token).await;
     assert_eq!(member.call("devices.set_agents", grant_to("manage")).await.unwrap_err().code, Code::Denied);
     host.call("devices.set_agents", grant_to("view")).await.unwrap();
-    let ended = heard(&mut original_socket).await;
-    assert!(ended.iter().any(|m| m.to_string().contains("disconnected")), "{ended:?}");
+    until_closed(&mut original_socket).await;
     assert_eq!(get(file_url.clone(), true).await.unwrap().status(), 404);
     assert_eq!(get(link, false).await.unwrap().status(), 404);
     assert_eq!(
@@ -1141,7 +1214,7 @@ async fn chosen_agents_bound_lookup_control_and_existing_direct_file_links() {
     let waiting = host.call("messages.queue", json!({"conversation_id":chat["id"]})).await.unwrap();
     assert_eq!(waiting, json!([]));
     assert!(host.call("messages.get", json!({"id":queued["message_id"]})).await.is_err());
-    assert!(heard(&mut changed_socket).await.iter().any(|m| m.to_string().contains("disconnected")));
+    until_closed(&mut changed_socket).await;
     assert_eq!(member.call("agents.list", json!({})).await.unwrap(), json!([]));
     assert_eq!(
         member.call("conversations.get", json!({"id":chat["id"]})).await.unwrap_err().code,

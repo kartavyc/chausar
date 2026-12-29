@@ -89,11 +89,33 @@ pub(crate) fn attach(
     Ok(connection)
 }
 
+/// Give the revocation notice a chance to flush. A timed-out JoinHandle otherwise
+/// detaches the writer, keeping the socket alive until the peer decides to read.
+pub(crate) async fn finish_writer(mut writer: tokio::task::JoinHandle<()>) {
+    if tokio::time::timeout(std::time::Duration::from_secs(2), &mut writer).await.is_err() {
+        writer.abort();
+        let _ = writer.await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ServerModule;
     use chausar_kernel::testkit;
+
+    #[tokio::test]
+    async fn a_stalled_writer_does_not_outlive_revocation() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        tx.send(()).await.unwrap();
+        let writer = tokio::spawn(async move {
+            let _ = tx.send(()).await;
+        });
+        finish_writer(writer).await;
+        assert!(rx.is_closed(), "writer still owns the connection");
+        assert_eq!(rx.recv().await, Some(()));
+        assert_eq!(rx.recv().await, None);
+    }
 
     #[tokio::test]
     async fn stale_admission_does_not_keep_an_owner_role() {

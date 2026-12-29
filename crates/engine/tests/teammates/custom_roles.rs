@@ -84,7 +84,7 @@ async fn custom_roles_stay_within_device_grants_and_close_connected_access() {
     let mut live = socket(&url, &token).await;
     let effective = json!({(read_id):"view",(chat_id):"chat"});
     apply(&ws, &id, Value::Null, first.clone(), effective.clone()).await.unwrap();
-    assert!(heard(&mut live).await.iter().any(|m| m.to_string().contains("disconnected")));
+    until_closed(&mut live).await;
     assert_eq!(member.call("people.me", json!({})).await.unwrap()["agents"], effective);
     assert_eq!(
         member.call("agents.update", json!({"id":read_id,"pinned":true})).await.unwrap_err().code,
@@ -115,7 +115,7 @@ async fn custom_roles_stay_within_device_grants_and_close_connected_access() {
     )
     .await
     .unwrap();
-    assert!(heard(&mut live).await.iter().any(|m| m.to_string().contains("disconnected")));
+    until_closed(&mut live).await;
     assert_eq!(member.call("people.me", json!({})).await.unwrap()["agents"], narrowed);
     host.call("conversations.resume", json!({"id":conversation_id})).await.unwrap();
     assert_eq!(
@@ -131,7 +131,7 @@ async fn custom_roles_stay_within_device_grants_and_close_connected_access() {
     let mut live = socket(&url, &token).await;
     let latest = read_roles().await.unwrap();
     apply(&ws, &id, review(&latest["roles"][0]["revision"]), Value::Null, json!({})).await.unwrap();
-    assert!(heard(&mut live).await.iter().any(|m| m.to_string().contains("disconnected")));
+    until_closed(&mut live).await;
     let revoked = read_roles().await.unwrap();
     assert_eq!(revoked["assignments"].get(id.as_str()), Some(&Value::Null));
     assert_eq!(member.call("agents.list", json!({})).await.unwrap(), json!([]));
@@ -342,6 +342,8 @@ async fn custom_role_removal_is_reviewed_and_cuts_access_without_reopening_the_w
             .unwrap()
     };
     let mut live = socket(&url, &token).await;
+    let mut second = socket(&url, &token).await;
+    let sessions = k.ext::<chausar_server::devices::Sessions>().unwrap();
     let review = preview(writing).await.unwrap();
     let mut altered = review.clone();
     let affected =
@@ -349,11 +351,26 @@ async fn custom_role_removal_is_reviewed_and_cuts_access_without_reopening_the_w
     affected["after"] = json!({});
     assert_eq!(remove(altered).await.unwrap_err().code, Code::Conflict);
     assert_eq!(run_state(), "working");
+    assert_eq!(sessions.count(&linked), 2);
+    k.signal(Some(&ws), agent, "ready", json!({}));
+    tokio::join!(wait_for_signal(&mut live, agent, "ready"), wait_for_signal(&mut second, agent, "ready"));
+    // Leave a burst of permitted updates unread on both live subscriptions.
+    for n in 0..64 {
+        k.signal(Some(&ws), agent, "progress", json!({"n":n}));
+    }
     remove(review.clone()).await.unwrap();
+    assert_eq!(sessions.count(&linked), 0);
+    k.signal(Some(&ws), agent, "progress", json!({"n":"after removal"}));
     assert_eq!(run_state(), "stopped");
     assert_eq!(remove(review).await.unwrap_err().code, Code::NotFound);
-    assert!(heard(&mut live).await.iter().any(|m| m.to_string().contains("disconnected")));
+    for socket in [&mut live, &mut second] {
+        let frames = until_closed(socket).await;
+        assert!(!frames.iter().any(|frame| frame.contains("after removal")));
+    }
     assert_eq!(member.call("people.me", json!({})).await.unwrap()["agents"], json!({(agent):"view"}));
+    assert_eq!(http(&url, &token, "agents.get", Some(&ws), json!({"id":agent})).await.0, 200);
+    let retry = json!({"conversation_id":chat,"text":"Try the old writing grant"});
+    assert_eq!(http(&url, &token, "messages.send", Some(&ws), retry).await.0, 403);
     host.call("conversations.resume", json!({"id":chat})).await.unwrap();
     assert_eq!(host.call("messages.queue", json!({"conversation_id":chat})).await.unwrap(), json!([]));
     assert!(host.call("messages.get", json!({"id":queued["message_id"]})).await.is_err());
@@ -363,7 +380,10 @@ async fn custom_role_removal_is_reviewed_and_cuts_access_without_reopening_the_w
     let review = preview(role_review(&host, &ws, "Readers").await).await.unwrap();
     assert_eq!(review["members"][0]["remaining_roles"], json!([]));
     assert_eq!(review["members"][0]["after"], json!({}));
+    let mut reconnected = socket(&url, &token).await;
     remove(review).await.unwrap();
+    until_closed(&mut reconnected).await;
+    assert_eq!(http(&url, &token, "agents.get", Some(&ws), json!({"id":agent})).await.0, 404);
     host.call("devices.set_agents", json!({"id":linked,"workspace_id":ws,"agents":null})).await.unwrap();
     let list = host.call("devices.custom_roles", json!({"workspace_id":ws})).await.unwrap();
     assert_eq!(list["assignment_sets"][&linked], json!([]));
@@ -478,7 +498,7 @@ async fn additional_team_device_inherits_both_scopes_and_later_role_edits() {
     assert_eq!(edit(prior).await.unwrap_err().code, Code::Conflict);
     let mut live = socket(&url, &token).await;
     edit(role_review(&host, ws, "Helpers").await).await.unwrap();
-    assert!(heard(&mut live).await.iter().any(|v| v.to_string().contains("disconnected")));
+    until_closed(&mut live).await;
     assert_eq!(check(ws).await.1["ok"]["agents"], json!({(agent):"view"}));
     assert_eq!(
         person(&k, &linked, Role::Member, Some(ws))
