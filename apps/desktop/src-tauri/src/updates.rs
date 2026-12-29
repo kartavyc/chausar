@@ -46,7 +46,7 @@ struct Offer {
 #[cfg(desktop)]
 enum Pending {
     Offered(Offer),
-    Downloaded(Download),
+    Downloaded(Box<Download>),
 }
 
 #[cfg(desktop)]
@@ -106,7 +106,7 @@ impl Updates {
     fn stage(&self, package: tauri_plugin_updater::Update, bytes: Vec<u8>) -> Result<(), &'static str> {
         let id = self.next_id();
         *self.pending.lock().map_err(|_| "busy")? =
-            Some(Pending::Downloaded(Download { id, package, bytes }));
+            Some(Pending::Downloaded(Box::new(Download { id, package, bytes })));
         Ok(())
     }
 

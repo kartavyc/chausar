@@ -115,7 +115,7 @@ impl Session {
         }
         let binding = binding.as_ref()?;
         let current = || self.current() && admit();
-        let result = binding.target.send(Method::Call, Some(&binding.proof), body, &current);
+        let result = binding.target.send(Method::Call, Some(&binding.proof), body, current);
         if let Some((status, reply)) = result
             && !matches!(status, 401 | 403 | 504)
             && current()

@@ -304,7 +304,7 @@ mod tests {
             Err("save")
         );
         assert_eq!(active, previous);
-        assert_eq!(calls, [next.combo.clone()]);
+        assert_eq!(calls.as_slice(), std::slice::from_ref(&next.combo));
 
         let calls = RefCell::new(Vec::new());
         assert_eq!(
