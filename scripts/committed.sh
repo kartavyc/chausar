@@ -21,8 +21,19 @@ trap 'exit 1' INT TERM
 
 # Others commit while this builds, so hold on to the commit it started from.
 commit=$(git -C "$root" rev-parse HEAD)
-rm -rf "$into/src" && mkdir "$into/src"
-git -C "$root" archive "$commit" | tar -x -C "$into/src"
+# Extract from scratch, even after a failed build. A commit timestamp can
+# move backwards, or make a docs-only change invalidate the whole workspace.
+incoming="$lock/incoming"
+mkdir "$incoming"
+git -C "$root" archive "$commit" > "$lock/source.tar"
+tar -xm -C "$incoming" < "$lock/source.tar"
+if [ -d "$into/src" ] && [ ! -L "$into/src" ] && [ -f "$incoming/scripts/reuse-build-times.py" ] &&
+   command -v python3 >/dev/null; then
+  (cd "$incoming" && python3 -IB scripts/reuse-build-times.py "$into/src" .)
+fi
+rm -rf "$into/src"
+mv "$incoming" "$into/src"
+rm "$lock/source.tar"
 cd "$into/src"
 export CARGO_TARGET_DIR="$into/target"
 cargo check --workspace --all-targets --locked --quiet

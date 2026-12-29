@@ -47,7 +47,8 @@ echo "$2" > dist/desktop/built-from.txt
 echo "$2" >> "$FIXTURE/placements"
 """, True)
         shutil.copy2(self.tree / "scripts/app-place.sh", self.script.parent)
-        shutil.copy2(SCRIPTS / "desktop.sh", self.tree / "scripts")
+        for name in ("desktop.sh", "reuse-build-times.py"):
+            shutil.copy2(SCRIPTS / name, self.tree / "scripts")
 
         def stub(name, body):
             write(self.root / "bin" / name, "#!/bin/sh\nset -eu\n" + body, True)
@@ -58,6 +59,7 @@ case "$*" in
   'rev-parse --show-toplevel') echo "$FIXTURE" ;;
   'rev-parse HEAD') echo 123456789abcdef ;;
   'rev-parse --short 123456789abcdef') echo 123456789 ;;
+  'log -1 --format=%h %s 123456789abcdef') echo "123456789 fake commit" ;;
   'archive 123456789abcdef') cat "$FIXTURE/archive.tar"; exit "${FAIL_ARCHIVE:-0}" ;;
   *) exit 99 ;;
 esac
@@ -124,6 +126,38 @@ exit "${FAIL_SIGN:-0}"
         if expected_code is not None:
             self.assertEqual(result.returncode, expected_code, result.stdout + result.stderr)
         return result.stdout
+
+    def test_committed_check_reuses_only_unchanged_sources(self):
+        self.script = self.root / "scripts/committed.sh"
+        shutil.copy2(SCRIPTS / self.script.name, self.script)
+        write(self.root / "bin/cargo", """#!/bin/sh
+set -eu
+test "$*" = 'check --workspace --all-targets --locked --quiet'
+test -f crates/check/src/lib.rs
+test ! -e stray
+echo checked >> "$FIXTURE/checks"
+""", True)
+        write(self.root / "bin/npx", '#!/bin/sh\ntest "$*" = "tsc --noEmit"\n', True)
+        src = self.root / "target/committed/src"
+        same = "crates/check/src/lib.rs"
+        changed = "crates/check/src/other.rs"
+        write(self.tree / same, "original")
+        write(self.tree / changed, "left")
+        self.archive()
+        self.build()
+        for path in [same, changed]:
+            os.utime(src / path, ns=(OLD, OLD))
+        write(src / "stray", "a build artifact")
+        write(self.tree / changed, "next")
+        self.archive()
+        # An archive command that exits unsuccessfully can still emit valid tar.
+        self.build(success=False, FAIL_ARCHIVE="1")
+        self.assertEqual((src / changed).read_text(), "left")
+        self.build()
+        self.assertEqual((src / same).stat().st_mtime_ns, OLD)
+        self.assertGreater((src / changed).stat().st_mtime_ns, OLD)
+        self.assertEqual((src / changed).read_text(), "next")
+        self.assertEqual((self.root / "checks").read_text().splitlines(), ["checked", "checked"])
 
     def test_archive_and_generated_inputs(self):
         same = ["crates/server/assets/icon.svg", "playbooks/demo", "playbooks/demo/playbook.yaml",
