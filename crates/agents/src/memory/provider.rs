@@ -169,34 +169,35 @@ pub(super) fn register(s: &mut Setup) {
 // A fetch consumes no allowance. An ask or denial skips optional recall.
 // The MCP transport repeats its own policy check at the actual handoff.
 fn permitted(c: &Ctx, db: &Connection, id: &str, source: &MemoryProviderSource) -> Result<bool> {
-    let ws = c.workspace()?;
-    let authors = if c.actor == Actor::Owner { vec![id.to_owned()] } else { c.hands(db)? };
-    let timezone: String = db.query_row("SELECT timezone FROM workspaces WHERE id=?", [ws], |r| r.get(0))?;
     let facts = Facts {
         connector: Some("mcp".into()),
         object_id: Some(source.access_id.clone()),
         ..Default::default()
     };
-    for (tool, effect, facts) in
-        [("memory.search", Effect::Read, Facts::default()), (source.tool.as_str(), source.effect, facts)]
-    {
-        let q = Question {
-            workspace_id: ws,
-            agent_id: Some(id),
-            workflow_id: None,
-            authors: &authors,
-            tool,
-            usual: effect,
-            effect,
-            facts: &facts,
-            autonomy: Autonomy::Suggest,
-            timezone: &timezone,
-        };
-        if policy::recheck(db, c.k.now(), &q)?.rule != Rule::Allow {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(allows_recall(c, db, id)? && allowed(c, db, id, &source.tool, source.effect, facts)?)
+}
+
+pub(crate) fn allows_recall(c: &Ctx, db: &Connection, id: &str) -> Result<bool> {
+    allowed(c, db, id, "memory.search", Effect::Read, Facts::default())
+}
+
+fn allowed(c: &Ctx, db: &Connection, id: &str, tool: &str, effect: Effect, facts: Facts) -> Result<bool> {
+    let ws = c.workspace()?;
+    let authors = if c.actor == Actor::Owner { vec![id.to_owned()] } else { c.hands(db)? };
+    let timezone: String = db.query_row("SELECT timezone FROM workspaces WHERE id=?", [ws], |r| r.get(0))?;
+    let q = Question {
+        workspace_id: ws,
+        agent_id: Some(id),
+        workflow_id: None,
+        authors: &authors,
+        tool,
+        usual: effect,
+        effect,
+        facts: &facts,
+        autonomy: Autonomy::Suggest,
+        timezone: &timezone,
+    };
+    Ok(policy::recheck(db, c.k.now(), &q)?.rule == Rule::Allow)
 }
 
 /// Only ordinary direct messages from the host owner. In particular a tool

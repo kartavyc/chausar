@@ -183,7 +183,7 @@ fn visible(db: &Connection, ws: &str, id: &str, actor: &Actor) -> Result<Memory>
 fn same(a: &str, b: &str) -> bool {
     words(a) == words(b)
 }
-fn words(t: &str) -> Vec<String> {
+pub(crate) fn words(t: &str) -> Vec<String> {
     t.to_lowercase()
         .split(|c: char| !c.is_alphanumeric() && !('\u{0900}'..='\u{0DFF}').contains(&c))
         .filter(|w| !w.is_empty())
@@ -500,11 +500,11 @@ fn find(c: &Connection, ws: &str, access: Access<'_>, i: &MemorySearch, now: Ms)
     hits.sort_by(|a, b| b.0.total_cmp(&a.0));
     Ok(hits.into_iter().take(limit).map(|(_, m)| m).collect())
 }
-pub(crate) fn check_member_text(db: &Connection, ws: &str, text: &str, previous: Option<&str>) -> Result<()> {
+pub(crate) fn check_chat_text(db: &Connection, ws: &str, text: &str, previous: Option<&str>) -> Result<()> {
     budget::check_text(db, ws, text, previous)
 }
 
-pub(crate) fn member_recall_chars(db: &Connection, ws: &str) -> Result<usize> {
+pub(crate) fn chat_recall_chars(db: &Connection, ws: &str) -> Result<usize> {
     Ok(budget::lengths(db, ws)?.recall_chars as usize)
 }
 

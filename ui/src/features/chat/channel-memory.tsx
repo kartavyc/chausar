@@ -1,6 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { asError, opQuery, useCall, useEngine, useHasAll, useWorkspace, type Conversation } from "@/engine";
+import {
+  asError,
+  opQuery,
+  useCall,
+  useEngine,
+  useHasAll,
+  useOperations,
+  useStatus,
+  useWorkspace,
+  type Conversation,
+} from "@/engine";
+import type { ChannelMemorySource } from "@/contracts";
+import { OriginalMessage, SourceChoices } from "./channel-memory-source";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Textarea, Waiting } from "@/kit";
 import { useCan, useConversationAccess, useOwner, useRole } from "@/shell/role";
@@ -15,22 +27,34 @@ const maxEntries = 32;
 const maxLength = 500;
 
 type Draft =
-  | { kind: "save"; revision: string; id?: string; text: string; share?: boolean }
+  | {
+      kind: "save";
+      revision: string;
+      id?: string;
+      text: string;
+      share?: boolean;
+      source?: ChannelMemorySource;
+    }
   | { kind: "forget"; revision: string; id: string };
 
 export function ChannelMemory({ chat }: { chat: Conversation }) {
   const workspace = useWorkspace().id;
   const allowed = useChannelMemoryAccess();
   const owner = useOwner() === true;
+  const schema = useOperations().data?.get(read)?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
+  const sources = !!schema?.properties?.include_sources;
+  const online = useStatus().state === "online";
   const writable = useHasAll([save, forget]);
   const id = allowed && channelMemoryTarget(chat, chat.id, workspace);
-  if (!id) return null;
+  if (!id || !online) return null;
   return (
     <MemorySection
       key={JSON.stringify([workspace, id, owner])}
       id={id}
       editable={owner && writable}
       owner={owner}
+      sources={sources}
     />
   );
 }
@@ -71,33 +95,49 @@ function MemorySection({
   editable,
   owner,
   personal = false,
+  sources = false,
 }: {
   id: string;
   editable: boolean;
   owner: boolean;
   personal?: boolean;
+  sources?: boolean;
 }) {
   const heading = useId();
   const client = useQueryClient();
   const call = useCall();
   const [listNotes, saveNote, forgetNote] = personal ? memberMemoryOps : ([read, save, forget] as const);
-  const options = opQuery(useEngine(), useWorkspace().id, listNotes, { id }, [
-    "devices",
-    "workspaces",
-    "agents",
-    "providers",
-  ]);
-  const query = useQuery({ ...options, refetchOnMount: "always", ...(personal && { gcTime: 0 }) });
+  const [choosing, setChoosing] = useState(false);
   const [draft, setDraft] = useState<Draft>();
+  const selected = draft?.kind === "save" ? draft.source : undefined;
+  const canChoose = owner && editable && sources;
+  const picking = canChoose && (choosing || (!!selected && !draft?.id));
+  const options = opQuery(
+    useEngine(),
+    useWorkspace().id,
+    listNotes,
+    { id, ...(picking && { include_sources: true }) },
+    ["messages", "privacy", "devices", "workspaces", "agents", "providers"],
+  );
+  const query = useQuery({ ...options, refetchOnMount: "always", gcTime: 0 });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ReturnType<typeof asError>>();
   const current = query.data;
-  const stale = !!draft && draft.revision !== current?.revision;
+  const lostSource =
+    selected &&
+    !draft?.id &&
+    !current?.sources?.some(
+      ({ reference }) =>
+        reference.message_id === selected.reference.message_id &&
+        reference.updated_at === selected.reference.updated_at,
+    );
+  const stale = !!draft && (draft.revision !== current?.revision || !!lostSource);
   const busy = pending || query.isFetching;
   const full = (current?.entries.length ?? 0) >= maxEntries;
   const text = draft?.kind === "save" ? draft.text.trim() : "";
   const valid = !!text && text.length <= maxLength && (!full || !!draft?.id);
   const choose = (next?: Draft) => {
+    setChoosing(false);
     setDraft(next);
     setError(undefined);
   };
@@ -110,7 +150,13 @@ function MemorySection({
     try {
       const latest =
         draft.kind === "save"
-          ? await call(saveNote, { id, revision, text, ...(draft.id ? { memory_id: draft.id } : {}) })
+          ? await call(saveNote, {
+              id,
+              revision,
+              text,
+              ...(selected && { source: selected.reference }),
+              ...(draft.id ? { memory_id: draft.id } : {}),
+            })
           : await call(forgetNote, { id, revision, memory_id: draft.id });
       client.setQueryData<typeof latest>(options.queryKey, (cached) =>
         cached?.revision === revision ? latest : cached,
@@ -134,6 +180,16 @@ function MemorySection({
         void submit();
       }}
     >
+      {selected && (
+        <>
+          <OriginalMessage source={selected} />
+          <p className="text-sm text-fg2">
+            {t(
+              "People in this chat can see the note and its source. Agents can use the note here. Editing or deleting the message removes the note. Earlier replies stay.",
+            )}
+          </p>
+        </>
+      )}
       {draft.kind === "save" ? (
         <Field label={t("Memory text")} hint={t("Use up to 500 characters. Keep passwords and keys out.")}>
           <Textarea
@@ -195,9 +251,14 @@ function MemorySection({
               "People with access to this chat can read its shared memories. Agents can use them in replies here.",
             )}
       </p>
+      {sources && (
+        <p className="text-sm text-fg2">
+          {t("Each reply can use up to eight notes. Matching words take priority, then newer notes.")}
+        </p>
+      )}
       {query.error ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
-      ) : !query.isFetchedAfterMount || !current || (!owner && query.isFetching) ? (
+      ) : !query.isFetchedAfterMount || !current || ((!owner || picking) && query.isFetching) ? (
         <Waiting rows={2} />
       ) : (
         <>
@@ -222,7 +283,16 @@ function MemorySection({
               }
             />
           )}
-          {current.entries.length === 0 && (
+          {choosing && canChoose && (
+            <SourceChoices
+              sources={current.sources ?? []}
+              cancel={() => choose()}
+              select={(source) =>
+                choose({ kind: "save", revision: current.revision, source, text: source.text, share: true })
+              }
+            />
+          )}
+          {current.entries.length === 0 && !choosing && (
             <p className="text-sm text-fg2">
               {personal ? t("No private memories yet.") : t("No shared memories yet.")}
             </p>
@@ -233,34 +303,49 @@ function MemorySection({
                 .filter((entry) => owner || entry.active)
                 .map((entry) => (
                   <li key={entry.id} className="space-y-2 py-2">
-                    {!entry.active && (
+                    {entry.source_unavailable ? (
                       <p className="text-sm text-fg2">
-                        {t(
-                          "Sharing paused. Review this memory before sharing it with people who can read this chat.",
-                        )}
+                        {t("Source unavailable. This memory is hidden and agents cannot use it.")}
                       </p>
+                    ) : (
+                      !entry.active && (
+                        <p className="text-sm text-fg2">
+                          {t(
+                            "Sharing paused. Review this memory before sharing it with people who can read this chat.",
+                          )}
+                        </p>
+                      )
                     )}
                     <p dir="auto" className="whitespace-pre-wrap wrap-anywhere text-sm">
                       {entry.text}
                     </p>
+                    {entry.source && draft?.id !== entry.id && (
+                      <details className="space-y-2 text-sm">
+                        <summary className="cursor-pointer text-fg2">{t("Original message")}</summary>
+                        <OriginalMessage source={entry.source} />
+                      </details>
+                    )}
                     {draft?.id === entry.id && editor}
-                    {editable && !draft && (
+                    {editable && !draft && !choosing && (
                       <div className="flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          disabled={busy}
-                          onClick={() =>
-                            choose({
-                              kind: "save",
-                              id: entry.id,
-                              revision: current.revision,
-                              text: entry.text,
-                              share: !entry.active,
-                            })
-                          }
-                        >
-                          {entry.active ? t("Edit memory") : t("Review to share")}
-                        </Button>
+                        {!entry.source_unavailable && (
+                          <Button
+                            size="sm"
+                            disabled={busy}
+                            onClick={() =>
+                              choose({
+                                kind: "save",
+                                id: entry.id,
+                                revision: current.revision,
+                                text: entry.text,
+                                source: entry.source ?? undefined,
+                                share: !entry.active || !!entry.source,
+                              })
+                            }
+                          >
+                            {entry.active ? t("Edit memory") : t("Review to share")}
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           disabled={busy}
@@ -274,18 +359,23 @@ function MemorySection({
                 ))}
             </ul>
           )}
-          {editable && !draft && full && (
+          {editable && !draft && !choosing && full && (
             <p className="text-sm text-fg2">
               {t("This chat has 32 memories. Forget one before adding another.")}
             </p>
           )}
-          {editable && !draft && !full && (
+          {editable && !draft && !choosing && !full && (
             <Button
               size="sm"
               disabled={busy}
               onClick={() => choose({ kind: "save", revision: current.revision, text: "" })}
             >
               {t("Add memory")}
+            </Button>
+          )}
+          {canChoose && !choosing && !draft && !full && (
+            <Button size="sm" disabled={busy} onClick={() => setChoosing(true)}>
+              {t("Use a message")}
             </Button>
           )}
           {draft && !draft.id && editor}

@@ -183,3 +183,61 @@ test("Hindi channel memory controls are available in the main chat only", async 
   await expect(page.getByText(hindi, { exact: true })).toHaveCount(0);
   await expect(section).toHaveCount(0);
 });
+
+async function sourceMessage(fresh: Stage, original: string) {
+  const roomData = await room(fresh);
+  const { ws, id, lead } = roomData;
+  fresh.ai.turns.push({ when: original, steps: [() => ({ text: "Checked." })] });
+  const sent = (await fresh.call(
+    "messages.send",
+    { conversation_id: id, text: original, to: [lead.id] },
+    ws,
+  )) as { message_id: string; run_id: string };
+  await expect
+    .poll(async () => ((await fresh.call("runs.get", { id: sent.run_id }, ws)) as { state: string }).state)
+    .toBe("done");
+  return { ...roomData, message: sent.message_id };
+}
+
+test("a reviewed message supplies the source until the original changes", async ({ fresh, page }) => {
+  const original = "Put the paper samples on shelf seven.";
+  const { ws, id, memories, message } = await sourceMessage(fresh, original);
+  await fresh.open(page, "/chat/" + id, ws);
+  await button(page, "Open team chat settings").click();
+  const section = memorySection(page);
+  await section.getByRole("button", { name: "Use a message" }).click();
+  await expect(section.getByText(original, { exact: true })).toBeVisible();
+  await section.getByRole("button", { name: "Review memory" }).click();
+  const editor = section.getByRole("textbox", { name: "Memory text" });
+  await expect(editor).toHaveValue(original);
+  await editor.fill(note);
+  expect((await memories()).entries).toHaveLength(0);
+  await section.getByRole("button", { name: "Save and share" }).click();
+  await expect(section.getByText(note, { exact: true })).toBeVisible();
+  await section.getByText("Original message", { exact: true }).click();
+  await expect(section.getByText(original, { exact: true })).toBeVisible();
+  expect((await memories()).entries).toMatchObject([
+    { text: note, source: { reference: { message_id: message } } },
+  ]);
+  await fresh.call("messages.edit", { id: message, text: "The samples moved." }, ws);
+  await expect(section.getByText("No shared memories yet.")).toBeVisible();
+  await expect(section.getByText(note, { exact: true })).toHaveCount(0);
+});
+
+test("Hindi source review discards a deleted message without sharing it", async ({ fresh, page }) => {
+  const original = "नीले नमूने ऊपर रखें।";
+  const { ws, id, memories, message } = await sourceMessage(fresh, original);
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await page.setViewportSize({ width: 390, height: 740 });
+  await fresh.open(page, "/chat/" + id, ws);
+  await button(page, "टीम की बातचीत की सेटिंग खोलें").click();
+  const section = page.getByRole("region", { name: "चैट की साझा यादें" });
+  await section.getByRole("button", { name: "संदेश से याद बनाएँ" }).click();
+  await section.getByRole("button", { name: "याद जाँचें" }).click();
+  await expect(section.getByRole("button", { name: "सहेजें और साझा करें" })).toBeVisible();
+  await fresh.call("messages.remove", { id: message }, ws);
+  await expect(section.getByRole("alert")).toContainText("साझा यादें बदल गई हैं");
+  await expect(section.getByRole("button", { name: "सहेजें और साझा करें" })).toHaveCount(0);
+  await expect(section.getByText(original, { exact: true })).toHaveCount(0);
+  expect((await memories()).entries).toHaveLength(0);
+});

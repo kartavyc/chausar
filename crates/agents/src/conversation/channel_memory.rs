@@ -16,18 +16,35 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
+mod sources;
+use sources::{ChannelMemoryReference, ChannelMemorySource};
+
 const LIMIT: usize = 32;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ChannelMemoryQuery {
+    id: String,
+    #[serde(default)]
+    include_sources: bool,
+}
 
 #[derive(Serialize, JsonSchema)]
 struct ChannelMemory {
     id: String,
     text: String,
     active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<ChannelMemorySource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_unavailable: Option<bool>,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct ChannelMemories {
     entries: Vec<ChannelMemory>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sources: Option<Vec<ChannelMemorySource>>,
     revision: String,
     #[serde(skip)]
     #[schemars(skip)]
@@ -40,6 +57,7 @@ struct SaveChannelMemory {
     id: String,
     revision: String,
     memory_id: Option<String>,
+    source: Option<ChannelMemoryReference>,
     text: String,
 }
 
@@ -111,18 +129,7 @@ fn current(c: &Ctx, db: &Connection, id: &str, now: Ms, scope: Scope) -> Result<
         Scope::Channel => audience(db, &chat, now)?,
         Scope::Member => member::audience(c, db, &chat)?,
     };
-    let mut q = db.prepare_cached(
-        "SELECT id,text,audience=?1,revision FROM channel_memories
-         WHERE workspace_id=?2 AND conversation_id=?3 AND (?4 OR audience=?1)
-         ORDER BY updated_at DESC,revision DESC LIMIT 32",
-    )?;
-    let mut rows = q.query(params![audience, ws, id, c.actor == Actor::Owner])?;
-    let mut entries = Vec::new();
-    let mut versions = Vec::<String>::new();
-    while let Some(row) = rows.next()? {
-        entries.push(ChannelMemory { id: row.get(0)?, text: row.get(1)?, active: row.get(2)? });
-        versions.push(row.get(3)?);
-    }
+    let (entries, versions) = entries(c, db, ws, id, &audience, c.actor == Actor::Owner)?;
     // A stale editor must not recreate a forgotten entry, even after the
     // collection has returned to the same (possibly empty) state.
     let last_change: i64 = db.query_row(
@@ -141,7 +148,50 @@ fn current(c: &Ctx, db: &Connection, id: &str, now: Ms, scope: Scope) -> Result<
         versions,
         last_change,
     ))?;
-    Ok(ChannelMemories { entries, revision, audience })
+    Ok(ChannelMemories { entries, revision, audience, sources: None })
+}
+
+fn entries(
+    c: &Ctx,
+    db: &Connection,
+    ws: &str,
+    id: &str,
+    audience: &str,
+    owner: bool,
+) -> Result<(Vec<ChannelMemory>, Vec<String>)> {
+    let mut q = db.prepare_cached(
+        "SELECT id,text,audience=?1,revision,source_id,source_updated_at FROM channel_memories
+         WHERE workspace_id=?2 AND conversation_id=?3 AND (?4 OR audience=?1)
+         ORDER BY updated_at DESC,revision DESC,id LIMIT 32",
+    )?;
+    let mut rows = q.query(params![audience, ws, id, owner])?;
+    let mut entries = Vec::new();
+    let mut versions = Vec::<String>::new();
+    while let Some(row) = rows.next()? {
+        let source_id: Option<String> = row.get(4)?;
+        let updated_at: Option<Ms> = row.get(5)?;
+        let linked = source_id.is_some() || updated_at.is_some();
+        let source = match (source_id, updated_at) {
+            (Some(message_id), Some(updated_at)) => {
+                sources::resolve(c, db, ws, id, ChannelMemoryReference { message_id, updated_at })?
+            }
+            _ => None,
+        };
+        let unavailable = linked && source.is_none();
+        if unavailable && !owner {
+            continue;
+        }
+        entries.push(ChannelMemory {
+            id: row.get(0)?,
+            text: if unavailable { String::new() } else { row.get(1)? },
+            active: !unavailable && row.get(2)?,
+            source,
+            source_unavailable: unavailable.then_some(true),
+        });
+        let version: String = row.get(3)?;
+        versions.push(if unavailable { format!("hidden:{version}") } else { version });
+    }
+    Ok((entries, versions))
 }
 
 fn change(
@@ -150,6 +200,7 @@ fn change(
     revision: String,
     target: Option<String>,
     text: Option<String>,
+    source: Option<ChannelMemoryReference>,
     scope: Scope,
 ) -> Result<ChannelMemories> {
     if scope == Scope::Channel && c.actor != Actor::Owner {
@@ -186,15 +237,26 @@ fn change(
             if target.is_none() && before.entries.len() >= LIMIT {
                 return Err(Error::conflict("This chat has 32 memories. Forget one before adding another."));
             }
-            if scope == Scope::Member {
-                let previous = before.entries.iter().find(|e| Some(&e.id) == target.as_ref());
-                crate::memory::check_member_text(tx, ws, text, previous.map(|e| e.text.as_str()))?;
+            let previous = before.entries.iter().find(|e| Some(&e.id) == target.as_ref());
+            // Editing a linked note can never silently turn it into an independent copy.
+            if previous.is_some_and(|e| {
+                e.source_unavailable.is_some() || e.source.as_ref().map(|s| &s.reference) != source.as_ref()
+            })
+                || (scope == Scope::Member && source.is_some())
+            {
+                return Err(changed());
             }
+            let origin = match source {
+                Some(reference) => Some(sources::resolve(&c, tx, ws, &id, reference)?.ok_or_else(changed)?),
+                None => None,
+            };
+            crate::memory::check_chat_text(tx, ws, text, previous.map(|e| e.text.as_str()))?;
             let memory = target.unwrap_or_else(|| new_id("cmem"));
             tx.execute(
-                "INSERT INTO channel_memories(id,workspace_id,conversation_id,text,audience,revision,updated_at)
-                 VALUES(?,?,?,?,?,?,?)",
-                params![memory, ws, id, text, before.audience, new_id("rev"), tx.now],
+                "INSERT INTO channel_memories(id,workspace_id,conversation_id,text,audience,revision,updated_at,source_id,source_updated_at)
+                 VALUES(?,?,?,?,?,?,?,?,?)",
+                params![memory, ws, id, text, before.audience, new_id("rev"), tx.now,
+                    origin.as_ref().map(|s| &s.reference.message_id),origin.as_ref().map(|s| s.reference.updated_at)],
             )?;
         }
         crate::session::drop_all(tx, &id, None, None)?;
@@ -220,7 +282,7 @@ pub(crate) fn recall(ctx: &Ctx, db: &Tx, run: &Run, route: Option<&str>) -> Resu
             .into_iter()
             .map(|text| crate::mark::untrusted("private memory for this member only", &text))
             .collect::<Vec<_>>();
-        let mut left = crate::memory::member_recall_chars(db, &run.workspace_id)?;
+        let mut left = crate::memory::chat_recall_chars(db, &run.workspace_id)?;
         notes.retain(|text| {
             let size = text.chars().count() + 2;
             if size > left {
@@ -249,12 +311,35 @@ pub(crate) fn recall(ctx: &Ctx, db: &Tx, run: &Run, route: Option<&str>) -> Resu
     if !clear_channel::eligible(&chat) || chat.state != ConversationState::Open {
         return Ok(Vec::new());
     }
-    recent(db, run, &audience(db, &chat, db.now)?)
+    if !crate::only::within(run.tools.as_deref(), "memory.search")
+        || !crate::memory::provider::allows_recall(ctx, db, &run.agent_id)?
+    {
+        return Ok(vec![]);
+    }
+    let mut left = crate::memory::chat_recall_chars(db, &run.workspace_id)?;
+    if left == 0 {
+        return Ok(vec![]);
+    }
+    let access = audience(db, &chat, db.now)?;
+    let (notes, _) = entries(ctx, db, &run.workspace_id, &chat.id, &access, false)?;
+    let mut notes: Vec<_> = notes.into_iter().map(|e| e.text).collect();
+    sources::rank(db, run, &mut notes)?;
+    notes.truncate(8);
+    notes.retain(|text| {
+        let size = crate::mark::untrusted("shared memory for this chat only", text).chars().count() + 2;
+        if size > left {
+            return false;
+        }
+        left -= size;
+        true
+    });
+    Ok(notes)
 }
 
 fn recent(db: &Connection, run: &Run, audience: &str) -> Result<Vec<String>> {
     let mut q = db.prepare_cached(
         "SELECT text FROM channel_memories WHERE workspace_id=? AND conversation_id=? AND audience=?
+           AND source_id IS NULL AND source_updated_at IS NULL
          ORDER BY updated_at DESC,revision DESC LIMIT 8",
     )?;
     Ok(q.query_map(params![run.workspace_id, run.conversation_id, audience], |r| r.get(0))?
@@ -285,7 +370,9 @@ pub(crate) fn guard(
             return Err(changed());
         }
         let mut seen = observer.lock().unwrap_or_else(|e| e.into_inner());
-        let version = seen.0.version()?;
+        // A policy window or invitation can expire between two dispatches
+        // without any writer touching the database.
+        let version = (seen.0.version()?, k.now());
         if seen.1 != Some(version) {
             k.db().write(|tx| {
                 if !crate::run::holds(tx, &id, turn)? {
@@ -309,17 +396,24 @@ pub(crate) fn guard(
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("conversations.channel_memories", "See team chat memories").ui_only(),
-        |c: Ctx, i: ById| async move {
+        |c: Ctx, i: ChannelMemoryQuery| async move {
+            if i.include_sources && c.actor != Actor::Owner {
+                return Err(nothing_here());
+            }
             c.read(|db| {
                 let snapshot = db.unchecked_transaction()?;
-                current(&c, &snapshot, &i.id, c.k.now(), Scope::Channel)
+                let mut review = current(&c, &snapshot, &i.id, c.k.now(), Scope::Channel)?;
+                if i.include_sources {
+                    review.sources = Some(sources::candidates(&c, &snapshot, &i.id)?);
+                }
+                Ok(review)
             })
         },
     );
     s.ops.add(
         Op::write("conversations.save_channel_memory", "Save a team chat memory").ui_only().owner_only(),
         |c: Ctx, i: SaveChannelMemory| async move {
-            change(c, i.id, i.revision, i.memory_id, Some(i.text), Scope::Channel)
+            change(c, i.id, i.revision, i.memory_id, Some(i.text), i.source, Scope::Channel)
         },
     );
     s.ops.add(
@@ -327,7 +421,7 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only()
             .owner_only(),
         |c: Ctx, i: ForgetChannelMemory| async move {
-            change(c, i.id, i.revision, Some(i.memory_id), None, Scope::Channel)
+            change(c, i.id, i.revision, Some(i.memory_id), None, None, Scope::Channel)
         },
     );
     s.ops.add(
@@ -342,7 +436,7 @@ pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("conversations.save_member_memory", "Save a private chat memory").ui_only().for_team(),
         |c: Ctx, i: SaveChannelMemory| async move {
-            change(c, i.id, i.revision, i.memory_id, Some(i.text), Scope::Member)
+            change(c, i.id, i.revision, i.memory_id, Some(i.text), i.source, Scope::Member)
         },
     );
     s.ops.add(
@@ -350,7 +444,7 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only()
             .for_team(),
         |c: Ctx, i: ForgetChannelMemory| async move {
-            change(c, i.id, i.revision, Some(i.memory_id), None, Scope::Member)
+            change(c, i.id, i.revision, Some(i.memory_id), None, None, Scope::Member)
         },
     );
 }

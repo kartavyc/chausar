@@ -1038,6 +1038,20 @@ export const hi = {
     "यह चैट दिखाती है कि वह कैसा चला। नियमित काम पहले की तरह चलता और रिपोर्ट देता है।",
   "This chat is already waiting for that routine.": "यह चैट पहले से उस नियमित काम का इंतज़ार कर रही है।",
   "No routine to wait for": "इंतज़ार के लिए कोई नियमित काम नहीं है",
+  "Use a message": "संदेश से याद बनाएँ",
+  "Original message": "मूल संदेश",
+  "Owner’s message": "मालिक का संदेश",
+  "Team member’s message": "टीम के सदस्य का संदेश",
+  "Review memory": "याद जाँचें",
+  "No recent messages to choose from.": "चुनने के लिए हाल का कोई संदेश नहीं है।",
+  "Choose a recent text message of up to 500 characters from this chat. Team posts and attachments stay out.":
+    "इस चैट से हाल का कोई लिखित संदेश चुनें जिसमें ज़्यादा से ज़्यादा 500 अक्षर हों। टीम की पोस्ट और अटैचमेंट शामिल नहीं होंगे।",
+  "People in this chat can see the note and its source. Agents can use the note here. Editing or deleting the message removes the note. Earlier replies stay.":
+    "इस चैट के लोग याद और उसका मूल संदेश देख सकते हैं। एजेंट यहाँ इस याद का उपयोग कर सकते हैं। संदेश बदलने या मिटाने पर याद भी मिट जाएगी। पुराने जवाब बने रहेंगे।",
+  "Source unavailable. This memory is hidden and agents cannot use it.":
+    "मूल संदेश उपलब्ध नहीं है। यह याद छिपी है और एजेंट इसका उपयोग नहीं कर सकते।",
+  "Each reply can use up to eight notes. Matching words take priority, then newer notes.":
+    "हर जवाब में ज़्यादा से ज़्यादा आठ यादों का उपयोग हो सकता है। पहले मिलते शब्दों वाली यादें चुनी जाती हैं, फिर नई यादें।",
   "Shared channel memory": "चैट की साझा यादें",
   "People with access to this chat can read its shared memories. Agents can use them in replies here.":
     "जिन लोगों को यह चैट पढ़ने की अनुमति है, वे इसकी साझा यादें पढ़ सकते हैं। एजेंट यहाँ जवाब देते समय उनका इस्तेमाल कर सकते हैं।",

@@ -151,6 +151,11 @@ impl Module for Agents {
             Migration { module: "agents", version: 39, sql: include_str!("conversation/channel_memory.sql") },
             Migration { module: "agents", version: 40, sql: include_str!("app_studio/links.sql") },
             Migration { module: "agents", version: 41, sql: include_str!("session/destination.sql") },
+            Migration {
+                module: "agents",
+                version: 42,
+                sql: include_str!("conversation/channel_memory/sources.sql"),
+            },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
