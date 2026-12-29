@@ -156,7 +156,7 @@ pub struct McpServer {
     pub signed_in: bool,
     /// Existing installation revision, advanced on a new grant but not a token refresh.
     #[serde(skip)]
-    event_epoch: i64,
+    pub(crate) event_epoch: i64,
     /// The owner registered an app with it by hand (its secret, if any, is never shown).
     pub own_client: bool,
     /// Where it came from: `owner`, or `import:<app>`.

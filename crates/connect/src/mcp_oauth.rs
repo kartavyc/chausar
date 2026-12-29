@@ -10,6 +10,7 @@
 //! the vault only; the database keeps the client id and when the token expires.
 
 pub(crate) mod device;
+pub(crate) mod event_grant;
 
 use crate::hub::Hub;
 use crate::mcp::{self, McpServer, Transport, restrictions::Live};
@@ -439,7 +440,7 @@ async fn exchange(f: &Flow, hub: &Arc<Hub>, code: &str) -> Result<()> {
         resource: f.server.to_string(),
         expires_at: None,
     };
-    keep(&f.ctx, &f.server_id, row, Some(SignIn::Browser(&f.stop)), status, &v)?;
+    keep(&f.ctx, &f.server_id, row, SignIn::Browser(&f.stop), status, &v)?;
     // Start from a clean connection, then see what it offers: that is what makes it ready.
     hub.mcp.stop(&f.server_id).await;
     hub.mcp.retry_now(&f.server_id);
@@ -448,19 +449,13 @@ async fn exchange(f: &Flow, hub: &Arc<Hub>, code: &str) -> Result<()> {
 }
 
 enum SignIn<'a> {
+    Refresh(i64),
     Browser(&'a tokio_util::sync::CancellationToken),
     Device(&'a device::Session),
 }
 
 /// Store a token answer: the secrets in the vault, the rest in the row.
-fn keep(
-    ctx: &Ctx,
-    id: &str,
-    mut row: Stored,
-    sign_in: Option<SignIn<'_>>,
-    status: u16,
-    v: &Value,
-) -> Result<()> {
+fn keep(ctx: &Ctx, id: &str, mut row: Stored, sign_in: SignIn<'_>, status: u16, v: &Value) -> Result<()> {
     let access = v["access_token"].as_str().filter(|_| (200..300).contains(&status)).ok_or_else(|| {
         Error::new(Code::AuthRequired, "The server did not accept the sign-in.")
             .recovery("Start the sign-in again.")
@@ -469,26 +464,29 @@ fn keep(
     ctx.write(|tx| {
         let server = mcp::get(tx, ctx.workspace()?, id)?;
         server.ensure_enabled()?;
-        if let Some(SignIn::Device(session)) = &sign_in {
+        if let SignIn::Device(session) = &sign_in {
             session.check(&server, tx.now)?;
         }
         if !matches!(&server.transport, Transport::Http { url, .. } if Url::parse(url).is_ok_and(|u| u.as_str() == row.resource))
-            || matches!(sign_in, Some(SignIn::Browser(flow)) if flow.is_cancelled())
-            || (sign_in.is_none() && !server.signed_in)
+            || matches!(sign_in, SignIn::Browser(flow) if flow.is_cancelled())
+            || matches!(sign_in, SignIn::Refresh(epoch) if !server.signed_in || server.event_epoch != epoch)
         {
             return Err(Error::new(Code::AuthRequired, "The server did not accept the sign-in."));
         }
         let vault = ctx.k.vault();
+        let fresh = !matches!(sign_in, SignIn::Refresh(_));
+        let previous = if fresh { None } else { event_grant::source(ctx, tx, id)? };
         vault.put(tx, &vault_key(id, "token"), &Secret::new(access))?;
         if let Some(r) = v["refresh_token"].as_str() {
             vault.put(tx, &vault_key(id, "refresh"), &Secret::new(r))?;
-        } else if sign_in.is_some() {
+        } else if fresh {
             // A new account cannot inherit the previous account's refresh token.
             vault.remove_prefix(tx, &vault_key(id, "refresh"))?;
         }
+        event_grant::bind(ctx, tx, id, previous)?;
         // A fresh login may represent a different account. Token refresh
         // retains its tool grants, but a new sign-in must rediscover them.
-        if sign_in.is_some() {
+        if fresh {
             server.check_login_method()?;
             tx.execute("UPDATE mcp_servers SET event_epoch=event_epoch+1 WHERE id=?", [id])?;
             if server.account_of.is_some() {
@@ -557,7 +555,7 @@ pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms
         }
         return Err(Error::unavailable(format!("{} could not refresh the sign-in.", s.title)));
     }
-    keep(ctx, &s.id, row, None, status, &v)?;
+    keep(ctx, &s.id, row, SignIn::Refresh(s.event_epoch), status, &v)?;
     let after = stored(ctx, &s.id)?.and_then(|r| r.expires_at);
     Ok(vault.get(&vault_key(&s.id, "token"))?.map(|t| (t, after)))
 }

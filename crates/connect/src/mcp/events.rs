@@ -142,7 +142,7 @@ fn access(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<McpServer> {
 
 // An epoch also changes on a simple off/on cycle. Do not use it as the
 // identity of an event stream, or trust the installation ID alone after
-// changing accounts. Only sealed credential revisions enter this local key.
+// changing accounts. A token refresh retains the grant that owns the stream.
 fn source(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<String> {
     let s = access(ctx, tx, watch)?;
     let Transport::Http { url, headers, .. } = &s.transport else {
@@ -154,6 +154,8 @@ fn source(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<String> {
     for name in headers.keys() {
         fields.insert(name, revision(&format!("header:{name}"))?);
     }
+    let token =
+        if s.signed_in { crate::mcp_oauth::event_grant::source(ctx, tx, &s.id)? } else { revision("token")? };
     let mut identity = json!([
         s.workspace_id,
         s.id,
@@ -161,7 +163,7 @@ fn source(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<String> {
         s.name,
         url,
         s.signed_in,
-        revision("token")?,
+        token,
         fields,
         watch.name,
         watch.arguments

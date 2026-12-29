@@ -161,3 +161,50 @@ async fn a_reordered_filter_still_selects_the_same_parcels_after_review() {
     assert_eq!(w.actions(), 1);
     w.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rediscovery_refreshes_an_expired_grant_without_replaying_parcels() {
+    let w = Watch::new().await;
+    let owner = testkit::owner(&w.k);
+    let r = call(&owner, "routines.pause", json!({"id":w.id})).await;
+    let server = &r["check"]["mcp_event"]["server_id"];
+    let id = server.as_str().unwrap();
+    let servers = call(&owner, "mcp.event_servers", json!({})).await;
+    let url = servers[0]["address"].as_str().unwrap();
+    // Start with a grant and checkpoint from before grant tracking.
+    let oauth = json!({"client_id":"fixture","resource":url,
+        "token_endpoint":url.replace("/mcp","/token"),"expires_at":w.k.now()+3*MINUTE});
+    w.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE mcp_servers SET oauth=? WHERE id=?", (oauth.to_string(), id))?;
+            for (name, value) in [("token", "fixture-a"), ("refresh", "fixture-first")] {
+                w.k.vault().put(tx, &format!("mcp:{id}:{name}"), &chausar_kernel::Secret::new(value))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    w.review(server, json!({"depot":"north"})).await;
+    w.queue([page("opaque-a", false, &[1])]);
+    w.tick(1, "done").await;
+    let source = w.progress()["source"].clone();
+    assert!(source.is_string());
+    for (log, token) in [(2, "fixture-b"), (3, "fixture-c")] {
+        call(&owner, "routines.pause", json!({"id":w.id})).await;
+        for enabled in [false, true] {
+            call(&owner, "mcp.set_enabled", json!({"id":server,"enabled":enabled})).await;
+        }
+        w.clock.advance(3 * MINUTE);
+        w.review(server, json!({"depot":"north"})).await;
+        assert_eq!(w.k.vault().get(&format!("mcp:{id}:token")).unwrap().unwrap().expose(), token);
+        assert_eq!(w.progress()["source"], source);
+        w.queue([page("opaque-b", false, &[1])]);
+        w.tick(log, "quiet").await;
+        assert_eq!(w.actions(), 1);
+    }
+    w.queue([page("opaque-c", false, &[1, 2])]);
+    w.tick(4, "done").await;
+    assert_eq!(w.check()["events"].as_array().unwrap().len(), 1);
+    assert_eq!(w.check()["events"][0]["data"]["parcel"], 2);
+    assert_eq!(*w.service.polls.lock().unwrap(), [Value::Null, Value::Null, Value::Null, json!("opaque-b")]);
+    w.close().await;
+}

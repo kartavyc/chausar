@@ -49,7 +49,8 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
     let mut fields = std::collections::BTreeMap::new();
     let mut line = String::new();
     assert!(io.read_line(&mut line).await.unwrap() > 0);
-    assert!(line.starts_with("POST /mcp "));
+    let refresh = line.starts_with("POST /token ");
+    assert!(refresh || line.starts_with("POST /mcp "));
     loop {
         line.clear();
         assert!(io.read_line(&mut line).await.unwrap() > 0);
@@ -61,6 +62,18 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
     }
     let mut body = vec![0; fields["content-length"].parse().unwrap()];
     io.read_exact(&mut body).await.unwrap();
+    if refresh {
+        let form = std::str::from_utf8(&body).unwrap();
+        assert!(form.contains("grant_type=refresh_token"));
+        let result = if form.contains("refresh_token=fixture-first") {
+            json!({"access_token":"fixture-b","refresh_token":"fixture-next","expires_in":180})
+        } else {
+            assert!(form.contains("refresh_token=fixture-next"));
+            json!({"access_token":"fixture-c","expires_in":180})
+        };
+        respond(&mut io, "application/json", result.to_string()).await;
+        return;
+    }
     let input: Value = serde_json::from_slice(&body).unwrap();
     let method = input["method"].as_str().unwrap();
     let params = &input["params"];
@@ -138,6 +151,10 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
     } else {
         ("application/json", reply.to_string())
     };
+    respond(&mut io, kind, body).await;
+}
+
+async fn respond(io: &mut BufReader<TcpStream>, kind: &str, body: String) {
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()

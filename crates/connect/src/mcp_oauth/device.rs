@@ -362,7 +362,7 @@ async fn poll(ctx: Ctx, input: McpDeviceAttempt) -> Result<McpDeviceStatus> {
             }
             // A cancel that wins this lock prevents the vault transaction.
             let _flows = hub.mcp.flows();
-            keep(&ctx, &s.id, row, Some(SignIn::Device(&session)), status, &token)?;
+            keep(&ctx, &s.id, row, SignIn::Device(&session), status, &token)?;
             Ok(McpDeviceStatus::Authorized)
         }
         _ => Err(failed()),
