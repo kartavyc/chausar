@@ -16,6 +16,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
+mod messaging;
 mod sources;
 use sources::{ChannelMemoryReference, ChannelMemorySource};
 
@@ -293,6 +294,9 @@ pub(crate) fn recall(ctx: &Ctx, db: &Tx, run: &Run, route: Option<&str>) -> Resu
         });
         return Ok(notes);
     }
+    if run.kind == RunKind::Ask {
+        return messaging::recall(ctx, db, run);
+    }
     if run.kind != RunKind::Chat
         || run.parent_run_id.is_some()
         || !matches!(run.actor, Actor::Owner | Actor::Person { role: Role::Member, .. })
@@ -394,6 +398,7 @@ pub(crate) fn guard(
 }
 
 pub(super) fn register(s: &mut Setup) {
+    messaging::register(s);
     s.ops.add(
         Op::read("conversations.channel_memories", "See team chat memories").ui_only(),
         |c: Ctx, i: ChannelMemoryQuery| async move {

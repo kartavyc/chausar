@@ -2,10 +2,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type EngineError, opQuery, useEngine, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Empty, ErrorNote, Waiting, toast } from "@/kit";
+import { Button, Empty, ErrorNote, Waiting, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { closePanel, Panel } from "@/shell/panel";
 import { usePanelNotes } from "@/shell/panel-tabs";
+import { MessagingMemoryEntry } from "./messaging-memory";
+import { FollowUps } from "./follow-ups";
+import { useCan } from "@/shell/role";
 import { ChannelMemory } from "./channel-memory";
 import {
   channelMemoryTarget,
@@ -22,6 +25,8 @@ const topics = ["agents", "devices", "workspaces"];
 export default function ChannelSettingsPanel({ id }: PanelProps) {
   const workspace = useWorkspace().id;
   const current = usePanelChat();
+  const [follow, showFollow] = useState(false);
+  const can = useCan();
   const allowed = useChannelSettingsAccess();
   const memory = useChannelMemoryAccess();
   const enabled = (allowed || memory) && !!current;
@@ -54,7 +59,22 @@ export default function ChannelSettingsPanel({ id }: PanelProps) {
           {settingsMatch && (
             <Settings id={id} refreshing={anchor.isFetching || (current !== id && main.isFetching)} />
           )}
-          {memoryMatch && <ChannelMemory chat={root} />}
+          {memoryMatch && (
+            <>
+              <ChannelMemory chat={root} />
+              <div className="mt-4 flex flex-wrap gap-2">
+                <MessagingMemoryEntry id={root.id} />
+                {can("routines.save") && can("routines.list") && can("routines.get") && (
+                  <>
+                    <Button size="sm" onClick={() => showFollow(true)}>
+                      {t("Follow-ups in this chat")}
+                    </Button>
+                    {follow && <FollowUps c={root} close={() => showFollow(false)} />}
+                  </>
+                )}
+              </div>
+            </>
+          )}
         </>
       ) : (
         unavailable

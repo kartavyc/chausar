@@ -40,6 +40,24 @@ import { teammateHi } from "./teammate-hi";
 
 export const hi = {
   ...composerHi,
+  "Link messaging apps": "मैसेजिंग ऐप जोड़ें",
+  "Chat {chat} · Sender {sender} · Agent {agent}": "चैट {chat} · भेजने वाला {sender} · एजेंट {agent}",
+  "The memories or access changed. Check the new list before saving.":
+    "यादें या पहुँच बदल गई हैं। सहेजने से पहले नई सूची जाँचें।",
+  "Choose public business details for new Slack drafts and Discord or Telegram reviews. Each selected agent can use all checked notes with the named sender in that chat. No messages are shared or sent.":
+    "Slack के नए ड्राफ़्ट और Discord या Telegram की समीक्षा के लिए कारोबार की सार्वजनिक जानकारी चुनें। हर चुना हुआ एजेंट उस चैट में बताए गए व्यक्ति के लिए सभी चुनी हुई यादें इस्तेमाल कर सकता है। कोई संदेश साझा या भेजा नहीं जाता।",
+  "Removing a link stops future use. Earlier drafts and replies stay.":
+    "लिंक हटाने के बाद यादों का इस्तेमाल बंद हो जाएगा। पहले के ड्राफ़्ट और जवाब बने रहेंगे।",
+  "Some notes or permissions changed. Those links no longer work.":
+    "कुछ यादें या अनुमतियाँ बदल गई हैं। उनसे जुड़े लिंक अब काम नहीं करते।",
+  "Team notes (up to 8)": "टीम की यादें (अधिकतम 8)",
+  "Add a memory in this team chat first. Notes copied from messages stay here.":
+    "पहले इस टीम चैट में एक याद जोड़ें। संदेशों से बनाई गई यादें यहीं रहती हैं।",
+  "Approved conversations (up to 32 for one business)": "मंज़ूर की गई बातचीत (एक कारोबार के लिए अधिकतम 32)",
+  "In Inbox, approve Slack drafts, Discord access or a Telegram group member for an agent in this team chat. A sender appears after a message reaches the bot.":
+    "इनबॉक्स में इस टीम चैट के किसी एजेंट के लिए Slack ड्राफ़्ट, Discord की पहुँच या Telegram समूह के किसी सदस्य को मंज़ूरी दें। बॉट को संदेश मिलने पर भेजने वाला यहाँ दिखेगा।",
+  "Remove all links": "सभी लिंक हटाएँ",
+  "Save links": "लिंक सहेजें",
   "Start a private chat": "निजी चैट शुरू करें",
   "List my private chats with an agent": "एजेंट के साथ मेरी निजी चैट दिखाएँ",
   "Find the original team message": "टीम का मूल संदेश खोजें",

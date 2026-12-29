@@ -181,6 +181,20 @@ fn groups(ctx: &Ctx, db: &Db, thread: Option<&str>, id: Option<&str>) -> Result<
     Ok(out)
 }
 
+pub(in crate::inbox) fn memory_agent(
+    ctx: &Ctx,
+    db: &Db,
+    id: &str,
+    thread: &str,
+    sender: &str,
+    topic: &str,
+) -> Result<Option<String>> {
+    Ok(groups(ctx, db, Some(thread), Some(id))?
+        .pop()
+        .filter(|g| g.state == TelegramGroupState::Approved && g.member_id == sender && g.group_id == topic)
+        .map(|g| g.agent_id))
+}
+
 fn membership(ctx: &Ctx, db: &Db, id: &str) -> Result<TelegramGroup> {
     groups(ctx, db, None, Some(id))?.pop().ok_or_else(|| Error::not_found("invitation", id))
 }

@@ -20,6 +20,7 @@ mod lark;
 mod library;
 mod mail_output;
 pub(crate) mod member_mail;
+mod messaging;
 pub mod ops;
 pub(crate) mod outgoing;
 mod pairing;
@@ -353,6 +354,7 @@ pub fn register(s: &mut Setup) {
     pairing::register(s);
     discord::register(s);
     slack::register(s);
+    messaging::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::inbox_files::InboxFiles(workflow_files::read)));
     whatsapp::register(s);
     teams::register(s);

@@ -162,6 +162,24 @@ pub struct AgentWait {
 /// within the caller's transaction. The result is an opaque comparison key.
 pub struct WorkflowSender(pub fn(&Connection, &str, &str) -> Result<Option<String>>);
 
+/// Connect supplies only the addressed reviews a host owner may link to a
+/// team chat. A run lookup must also verify the exact job and keyed ask.
+#[derive(Serialize, JsonSchema)]
+pub struct MessagingScope {
+    pub id: String,
+    pub channel: String,
+    pub connection_id: String,
+    pub account: String,
+    pub business: Option<String>,
+    pub thread: String,
+    pub sender: String,
+    pub agent_id: String,
+    #[serde(skip)]
+    pub seq: i64,
+}
+
+pub struct MessagingScopes(pub fn(&Ctx, &Connection, Option<(&Actor, &str)>) -> Result<Vec<MessagingScope>>);
+
 /// Connect supplies a verified Slack delivery, the current account and whether
 /// the owner linked this direct sender. A returned run owns the message in this transaction.
 pub struct SlackWorkflow(pub fn(&crate::Tx, &Event, &Value, &str, bool) -> Result<Option<String>>);

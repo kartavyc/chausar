@@ -965,9 +965,12 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     let mut prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
     let voice = crate::queue::voice::take(ctx, tx, &run, r, &inputs, &mut prompt_guard)?;
     let handoff_files = crate::task::handoff_files::take(tx, &run, &mut inputs)?;
-    let room_facts = if member_route.is_none() { facts.as_slice() } else { &[] };
+    // A tool-free Inbox review has no room transcript. Its approved notes,
+    // like private member notes, are already quoted and last only this turn.
+    let transient = member_route.is_some() || (run.kind == RunKind::Ask && !facts.is_empty());
+    let room_facts = if transient { &[] } else { facts.as_slice() };
     let mut told = context::assemble_turn(tx, &run, &a, &s, &inputs, room_facts, commit_credit)?;
-    if member_route.is_some() {
+    if transient {
         told.transient_memory = true;
         if !facts.is_empty() {
             told.input.insert(0, Input::Text { text: facts.join("\n\n") });

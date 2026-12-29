@@ -388,6 +388,24 @@ fn decide(ctx: &Ctx, i: Decide) -> Result<Done> {
     })
 }
 
+/// Resolve the same live, two-party grant used by a message review.
+pub(super) fn memory_grant(
+    ctx: &Ctx,
+    db: &Db,
+    c: &Account,
+    scope: &Scope,
+) -> Result<Option<(String, String)>> {
+    if c.config[MODE] != "scoped" || !scope.valid() || !scope.allowed(&c.config) {
+        return Ok(None);
+    }
+    let Some(binding) = account_revision(ctx, db, c)? else { return Ok(None) };
+    let Some(g) = load(db, &key(c, scope))? else { return Ok(None) };
+    if g.binding != binding || g.scope != *scope || g.approved_at.is_none() {
+        return Ok(None);
+    }
+    Ok(g.agent_id.map(|agent| (g.id, agent)))
+}
+
 pub(super) use review::enqueue;
 
 pub(super) fn register(s: &mut Setup) {
