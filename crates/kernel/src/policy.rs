@@ -24,6 +24,11 @@ pub(crate) mod defaults;
 pub mod spending;
 pub use agent_email::{AgentEmailAccess, AgentEmailGrant};
 
+/// The agent module checks the original owner chat and the tools it may still use.
+/// The last argument permits a waiting turn while its owner reviews the proposal.
+pub struct ReplyLibraryAccess(pub fn(&crate::Ctx, &rusqlite::Connection, bool) -> Result<()>);
+pub const PROPOSE_REPLY: &str = "inbox.propose_reply_change";
+
 pub(crate) const NO_PERMISSION: &str = "No standing permission covers this yet.";
 
 /// How far an agent may go without being asked.

@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import type { Approval, InboxLibrary, LibraryFor } from "@/contracts";
+import { useCall } from "@/engine";
+import { t } from "@/i18n";
+import { ShownList } from "./shown";
+
+export const REPLY_CHANGE = "inbox.propose_reply_change";
+
+// The previous wording stays in this mounted owner review. Never merge it into
+// the shared approval, a query cache, or the answer sent back to the agent.
+function compare(a: Approval, library: InboxLibrary) {
+  if (library.revision !== a.facts.content || library.account !== a.facts.account) return;
+  const read = (label: string) => a.facts.shown?.find((s) => !s.written && s.label === label)?.text;
+  const title = read("Reply title");
+  const reply = read("Proposed reply");
+  const signature = read("Proposed signature");
+  if (title && reply && !signature) {
+    const old = library.replies.find((r) => r.title.toLowerCase() === title.toLowerCase());
+    if (old ? old.title !== title || old.body === reply : library.replies.length >= 40) return;
+    return { before: old?.body, label: "Proposed reply" };
+  }
+  if (signature && !reply && !title && library.signature !== signature)
+    return { before: library.signature || undefined, label: "Proposed signature" };
+}
+
+export function ReplyChangeReview({
+  approval: a,
+  ready,
+}: {
+  approval: Approval;
+  ready: (bound?: string) => void;
+}) {
+  const call = useCall();
+  const { thread_id, route } = (a.input as { conversation?: LibraryFor } | null)?.conversation ?? {};
+  const [result, set] = useState<ReturnType<typeof compare> | null>(null);
+  const bound = a.facts.bound;
+  useEffect(() => {
+    const ctl = new AbortController();
+    if (thread_id && route && bound) {
+      call("inbox.reply_library", { thread_id, route }, ctl.signal).then(
+        (library) => {
+          if (ctl.signal.aborted) return;
+          const change = compare(a, library);
+          set(change);
+          ready(change ? bound : undefined);
+        },
+        () => {
+          if (!ctl.signal.aborted) set(undefined);
+        },
+      );
+    }
+    return () => {
+      ctl.abort();
+      ready(undefined);
+    };
+  }, [a, bound, call, ready, route, thread_id]);
+
+  const shown = (a.facts.shown ?? []).map((s) =>
+    result?.label === s.label ? { ...s, before: result.before } : s,
+  );
+  return (
+    <>
+      <ShownList shown={shown} tool={a.tool} all />
+      {!result && (
+        <p role="status" className="mt-2 text-sm text-fg2">
+          {result === null && thread_id && route && bound
+            ? t("Checking saved replies")
+            : t("Check the saved replies in Inbox and ask for a new proposal.")}
+        </p>
+      )}
+    </>
+  );
+}

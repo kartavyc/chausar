@@ -26,6 +26,7 @@ import { openPanel } from "@/shell/panel";
 import { Settle } from "@/features/activity/settle";
 import { agentName } from "@/features/agents/names";
 import { useCan, useOwner } from "@/shell/role";
+import { REPLY_CHANGE, ReplyChangeReview } from "./reply-change";
 import { Summary } from "./summary";
 import { useWho } from "@/features/agents/use-agents";
 import { useWideAsk } from "@/features/permissions/grant";
@@ -76,6 +77,7 @@ const toPerson: Partial<Record<Effect, string>> = {
 export function yesLabel(
   a: Pick<Approval, "effect" | "facts" | "tool"> & Partial<Pick<Approval, "actor" | "input">>,
 ): string {
+  if (a.tool === REPLY_CHANGE) return t("Save changes");
   if (privateReply(a)) return t("Allow once");
   const paths = executorPaths(a);
   if (paths) return paths.length > 1 ? t("Approve all {n} once", { n: paths.length }) : t("Allow once");
@@ -180,7 +182,9 @@ export function ApprovalCard({
   const privateFile = privateReply(a);
   const unavailable = unavailableFile(a) || (privateFile && !a.facts.bound);
   const restrictedFile = privateFile || unavailable;
-  const fixed = restrictedFile || savingPermission || fixedApprovalTools.has(a.tool);
+  const replyChange = a.tool === REPLY_CHANGE;
+  const [compared, setCompared] = useState<string>();
+  const fixed = replyChange || restrictedFile || savingPermission || fixedApprovalTools.has(a.tool);
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const can = useCan();
@@ -290,6 +294,7 @@ export function ApprovalCard({
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
   const blocked =
+    (replyChange && (!compared || compared !== a.facts.bound) && t("Check the proposed change first.")) ||
     (mismatch && (batch || !connected) && t("The request changed. Undo your changes and review it again.")) ||
     (mismatch && t("Check the message fields and account. Undo your changes if the request has changed.")) ||
     (fixed && !since && answer.error?.code === "conflict" && t("Ask the agent for a new proposal.")) ||
@@ -308,7 +313,7 @@ export function ApprovalCard({
   const team = useTeam(a);
   // Said beside the choice, because it is what the permission will cover, after any edit.
   const person = fresh ? covers(facts, input) : covers(a.facts, was, input);
-  const may = connected || missing || blocked ? { tool: false } : alwaysFor(a, facts, person);
+  const may = replyChange || connected || missing || blocked ? { tool: false } : alwaysFor(a, facts, person);
   const filesThisHour = isOrdinaryFileWrite(a) && !blocked && !edited && !answer.isPending;
   const undo = () => {
     setInput(undefined);
@@ -416,7 +421,9 @@ export function ApprovalCard({
         <div ref={editor} id={details} className="mt-3 min-w-0 border-t border-line pt-3 empty:hidden">
           {open && !restrictedFile && !history && (!edited || fresh) && <Place approval={now} />}
           {open && canAnswer && executor && a.state === "pending" && <ExecutorReview approval={a} />}
-          {!open ? null : history ? (
+          {!open ? null : replyChange && a.state === "pending" ? (
+            canAnswer && <ReplyChangeReview key={a.facts.bound} approval={a} ready={setCompared} />
+          ) : history ? (
             <Payload approval={a} />
           ) : mode === "edit" && a.state === "pending" && batch ? (
             <div className="flex flex-col gap-3">

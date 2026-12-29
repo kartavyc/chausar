@@ -374,6 +374,7 @@ pub(crate) fn register(s: &mut Setup) {
     })));
     s.provide(Arc::new(AgentsNarrowed(narrowed)));
     s.provide(Arc::new(chausar_kernel::policy::AgentEmailAccess(email_access)));
+    s.provide(Arc::new(chausar_kernel::policy::ReplyLibraryAccess(agent::management::reply_library)));
 }
 
 fn email_access(tx: &Tx, ws: &str, id: &str, run_id: Option<&str>) -> Result<bool> {

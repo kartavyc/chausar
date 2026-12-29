@@ -2,6 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask for saved reply changes in a private chat with the owner.":
+    "सहेजे गए जवाब में बदलाव के लिए मालिक के साथ निजी चैट में पूछें।",
+  "Propose one reply or one signature at a time.": "एक बार में एक जवाब या एक हस्ताक्षर सुझाएँ।",
+  "Review a shared email reply or signature": "टीम के लिए ईमेल का जवाब या हस्ताक्षर जाँचें",
+  "Check this wording before saving it for your team.": "टीम के लिए सहेजने से पहले ये शब्द जाँचें।",
+  "Reply title": "जवाब का शीर्षक",
+  "Proposed reply": "सुझाया गया जवाब",
+  "Proposed signature": "सुझाए गए हस्ताक्षर",
+  Connection: "कनेक्शन",
+  Client: "क्लाइंट",
+  "Your team can use this reply. It replaces any reply with this exact title. Nothing is sent.":
+    "आपकी टीम यह जवाब इस्तेमाल कर सकेगी। इसी शीर्षक का कोई जवाब है तो यह उसकी जगह लेगा। कुछ भी नहीं भेजा जाएगा।",
+  "Your team can use this signature. It replaces any current signature. Nothing is sent.":
+    "आपकी टीम ये हस्ताक्षर इस्तेमाल कर सकेगी। ये मौजूदा हस्ताक्षर की जगह लेंगे। कुछ भी नहीं भेजा जाएगा।",
   "Give a result limit of at least one.": "कम से कम एक नतीजा चुनें।",
   "The board name or address does not match this source.": "बोर्ड का नाम या पता इस स्रोत से मेल नहीं खाता।",
   "Use the exact public board link from the employer’s careers page. Do not guess another name.":

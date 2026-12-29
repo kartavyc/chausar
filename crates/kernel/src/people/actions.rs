@@ -14,6 +14,7 @@ fn private_tool(tool: &str) -> bool {
                 | "briefings.change_follow_up"
                 | "messages.request_side_work"
                 | "agents.propose_profile"
+                | crate::policy::PROPOSE_REPLY
         )
 }
 

@@ -84,6 +84,37 @@ fn direct(c: &Ctx, db: &Connection, r: &run::Run) -> Result<bool> {
         .exists(params![r.conversation_id, r.id])?)
 }
 
+// Preparing shared email copy needs a direct owner chat and both Inbox tools.
+// It does not depend on permission to manage other agents.
+pub(crate) fn reply_library(c: &Ctx, db: &Connection, reviewing: bool) -> Result<()> {
+    let Actor::Agent { agent_id, run_id } = &c.actor else { return Err(denied()) };
+    let ws = c.workspace()?;
+    let r = run::in_workspace(db, ws, run_id).map_err(|_| denied())?;
+    if r.agent_id != *agent_id
+        || !crate::side_work::source_kind(&r)
+        || r.depth != 0
+        || chausar_kernel::base::workspace(db, ws)?.state != chausar_kernel::base::WorkspaceState::Active
+        || r.root_run_id != r.id
+        || r.task_id.is_some()
+        || !matches!(r.state, RunState::Working | RunState::Waiting)
+        || (!reviewing && (r.state != RunState::Working || !r.turn_open))
+        || !crate::access::of_run(db, run_id)?.is_empty()
+        || crate::queue::request::restricted(db, run_id)?
+        || !direct(c, db, &r)?
+    {
+        return Err(denied());
+    }
+    let agent = super::in_workspace(db, ws, agent_id)?;
+    for tool in [chausar_kernel::policy::PROPOSE_REPLY, "inbox.thread"] {
+        if !crate::only::within(r.tools.as_deref(), tool)
+            || !crate::toolbox::profile_allows(&agent.profile.tools, tool)
+        {
+            return Err(denied());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn check(c: &Ctx, db: &Connection, tool: &str) -> Result<()> {
     eligible(c, db, tool, c.approval().is_some())
 }

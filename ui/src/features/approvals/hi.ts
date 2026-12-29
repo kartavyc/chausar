@@ -11,6 +11,9 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "Checking saved replies": "सहेजे गए जवाब जाँचे जा रहे हैं",
+  "Check the proposed change first.": "पहले सुझाया गया बदलाव जाँचें।",
+  "Check the saved replies in Inbox and ask for a new proposal.": "इनबॉक्स में सहेजे गए जवाब जाँचें और नया सुझाव माँगें।",
   "Prepare a file for one chat reply": "चैट के एक जवाब के लिए फ़ाइल तैयार करें",
   "This new file stays private until the reply succeeds. Then it’s attached to the chat and saved in the workspace, where people with file access can open it.":
     "जवाब पूरा होने तक नई फ़ाइल निजी रहेगी। फिर यह चैट में जवाब के साथ जुड़ेगी और कार्यक्षेत्र में सहेजी जाएगी। जिन्हें फ़ाइल देखने की अनुमति है, वे इसे खोल सकेंगे।",

@@ -4,6 +4,8 @@ use super::*;
 use chausar_kernel::{Actor, Code, Ctx, NewEvent, Op, Role};
 use serde_json::json;
 
+mod proposal;
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReplySnippet {
@@ -80,6 +82,17 @@ fn copy(text: &str, limit: usize, required: bool) -> Result<String> {
     Ok(text)
 }
 
+impl ReplySnippet {
+    fn normalize(&mut self) -> Result<()> {
+        self.title = copy(&self.title, 80, true)?;
+        if self.title.contains('\n') {
+            return Err(Error::invalid("Give each reply a different one-line title."));
+        }
+        self.body = copy(&self.body, 2000, true)?;
+        Ok(())
+    }
+}
+
 fn save(c: &Ctx, mut i: SaveLibrary) -> Result<InboxLibrary> {
     if c.actor != Actor::Owner {
         return Err(Error::new(Code::Denied, "Only the owner can edit shared replies and signatures."));
@@ -90,35 +103,51 @@ fn save(c: &Ctx, mut i: SaveLibrary) -> Result<InboxLibrary> {
         return Err(Error::invalid("Keep up to 40 replies for each account."));
     }
     for item in &mut i.replies {
-        item.title = copy(&item.title, 80, true)?;
-        if item.title.contains('\n') || !titles.insert(item.title.to_lowercase()) {
+        item.normalize()?;
+        if !titles.insert(item.title.to_lowercase()) {
             return Err(Error::invalid("Give each reply a different one-line title."));
         }
-        item.body = copy(&item.body, 2000, true)?;
     }
     let signature = copy(&i.signature, 500, false)?;
-    // Positional pairs survive a privacy scrub even if the forgotten person's
-    // name matches a field name such as "Title".
-    let rows = serde_json::to_string(&i.replies.iter().map(|r| [&r.title, &r.body]).collect::<Vec<_>>())?;
-    c.write(|tx|{
-        let (sender,old)=open(tx,ws,&i.conversation)?;
-        if old.revision!=i.expected {return Err(stale());}
-        if i.replies.is_empty() && signature.is_empty(){
-            tx.execute("DELETE FROM inbox_reply_library WHERE workspace_id=? AND id=? AND account_key=?",params![ws,sender.id,sender.key])?;
-        }else{
-            tx.execute(
-                "INSERT INTO inbox_reply_library(id,workspace_id,account_key,replies,signature) VALUES(?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET account_key=excluded.account_key,replies=excluded.replies,signature=excluded.signature
-                WHERE workspace_id=excluded.workspace_id",
-                params![sender.id,ws,sender.key,rows,signature]
-            )?;
+    c.write(|tx| {
+        let (sender, old) = open(tx, ws, &i.conversation)?;
+        if old.revision != i.expected {
+            return Err(stale());
         }
-        tx.emit(NewEvent::new(ws,"inbox","reply_library_changed",&sender.id,json!({})))?;
-        Ok(open(tx,ws,&i.conversation)?.1)
+        store(tx, ws, &sender, &i.replies, &signature)?;
+        Ok(open(tx, ws, &i.conversation)?.1)
     })
 }
 
+fn store(
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    sender: &facts::Sender,
+    replies: &[ReplySnippet],
+    signature: &str,
+) -> Result<()> {
+    // Positional pairs survive a privacy scrub even if the forgotten person's
+    // name matches a field name such as "Title".
+    let rows = serde_json::to_string(&replies.iter().map(|r| [&r.title, &r.body]).collect::<Vec<_>>())?;
+    if replies.is_empty() && signature.is_empty() {
+        tx.execute(
+            "DELETE FROM inbox_reply_library WHERE workspace_id=? AND id=? AND account_key=?",
+            params![ws, sender.id, sender.key],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO inbox_reply_library(id,workspace_id,account_key,replies,signature) VALUES(?,?,?,?,?)
+             ON CONFLICT(id) DO UPDATE SET account_key=excluded.account_key,replies=excluded.replies,signature=excluded.signature
+             WHERE workspace_id=excluded.workspace_id",
+            params![sender.id, ws, sender.key, rows, signature],
+        )?;
+    }
+    tx.emit(NewEvent::new(ws, "inbox", "reply_library_changed", &sender.id, json!({})))?;
+    Ok(())
+}
+
 pub(super) fn register(s: &mut Setup) {
+    proposal::register(s);
     s.ops.add(
         Op::read("inbox.reply_library", "Read saved replies for this sending account").ui_only(),
         |c: Ctx, i: LibraryFor| async move {
