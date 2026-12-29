@@ -59,7 +59,15 @@ fn open(db: &rusqlite::Connection, ws: &str, i: &LibraryFor) -> Result<(facts::S
         ),
         None => (vec![], String::new()),
     };
-    let revision = crate::content_hash(&json!([sender.key, replies, signature]));
+    // A deletion and recreation with identical wording is still a new review,
+    // including when the last entry was removed and no library row remains.
+    let last_edit: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events WHERE entity_id=? AND workspace_id=?
+         AND topic='inbox' AND kind='reply_library_changed'",
+        params![sender.id, ws],
+        |r| r.get(0),
+    )?;
+    let revision = crate::content_hash(&json!([sender.key, replies, signature, last_edit]));
     let library = InboxLibrary { account: sender.account.clone(), revision, replies, signature };
     Ok((sender, library))
 }
@@ -82,12 +90,17 @@ fn copy(text: &str, limit: usize, required: bool) -> Result<String> {
     Ok(text)
 }
 
+fn reply_title(title: &str) -> Result<String> {
+    let title = copy(title, 80, true)?;
+    if title.contains('\n') {
+        return Err(Error::invalid("Give each reply a different one-line title."));
+    }
+    Ok(title)
+}
+
 impl ReplySnippet {
     fn normalize(&mut self) -> Result<()> {
-        self.title = copy(&self.title, 80, true)?;
-        if self.title.contains('\n') {
-            return Err(Error::invalid("Give each reply a different one-line title."));
-        }
+        self.title = reply_title(&self.title)?;
         self.body = copy(&self.body, 2000, true)?;
         Ok(())
     }

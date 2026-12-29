@@ -77,7 +77,11 @@ const toPerson: Partial<Record<Effect, string>> = {
 export function yesLabel(
   a: Pick<Approval, "effect" | "facts" | "tool"> & Partial<Pick<Approval, "actor" | "input">>,
 ): string {
-  if (a.tool === REPLY_CHANGE) return t("Save changes");
+  if (a.tool === REPLY_CHANGE) {
+    if (a.effect === "delete")
+      return asRecord(a.input).clear_signature === true ? t("Clear signature") : t("Remove saved reply");
+    return t("Save changes");
+  }
   if (privateReply(a)) return t("Allow once");
   const paths = executorPaths(a);
   if (paths) return paths.length > 1 ? t("Approve all {n} once", { n: paths.length }) : t("Allow once");

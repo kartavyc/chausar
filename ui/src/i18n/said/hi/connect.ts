@@ -7,6 +7,14 @@ export const hi: Words = {
   "Propose one reply or one signature at a time.": "एक बार में एक जवाब या एक हस्ताक्षर सुझाएँ।",
   "Review a shared email reply or signature": "टीम के लिए ईमेल का जवाब या हस्ताक्षर जाँचें",
   "Check this wording before saving it for your team.": "टीम के लिए सहेजने से पहले ये शब्द जाँचें।",
+  "New reply title": "जवाब का नया शीर्षक",
+  "Reply to remove": "हटाया जाने वाला जवाब",
+  "Only the title changes for your team. The reply stays the same. Nothing is sent.":
+    "आपकी टीम के लिए सिर्फ़ शीर्षक बदलेगा। जवाब के शब्द वही रहेंगे। कुछ भी नहीं भेजा जाएगा।",
+  "This saved reply will be removed for your team. Nothing is sent.":
+    "आपकी टीम के सहेजे गए जवाबों में से यह जवाब हट जाएगा। कुछ भी नहीं भेजा जाएगा।",
+  "The shared signature will be removed from this account. Nothing is sent.":
+    "इस खाते से टीम के साझा हस्ताक्षर हट जाएँगे। कुछ भी नहीं भेजा जाएगा।",
   "Reply title": "जवाब का शीर्षक",
   "Proposed reply": "सुझाया गया जवाब",
   "Proposed signature": "सुझाए गए हस्ताक्षर",

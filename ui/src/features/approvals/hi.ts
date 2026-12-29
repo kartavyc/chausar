@@ -11,6 +11,12 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "Current saved reply": "अभी सहेजा गया जवाब",
+  "Current signature": "मौजूदा हस्ताक्षर",
+  "Remove saved reply": "सहेजा गया जवाब हटाएँ",
+  "Clear signature": "हस्ताक्षर हटाएँ",
+  "A saved reply already has that title. Ask for a different title.":
+    "इस शीर्षक से एक जवाब पहले से सहेजा हुआ है। कोई दूसरा शीर्षक सुझाने को कहें।",
   "Checking saved replies": "सहेजे गए जवाब जाँचे जा रहे हैं",
   "Check the proposed change first.": "पहले सुझाया गया बदलाव जाँचें।",
   "Check the saved replies in Inbox and ask for a new proposal.": "इनबॉक्स में सहेजे गए जवाब जाँचें और नया सुझाव माँगें।",
