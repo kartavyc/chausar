@@ -2,6 +2,9 @@
 //! they may cost, and how each ended, once, also after a restart. Nothing is ordered again.
 //! Everything runs in a temporary home against a local fixture provider.
 
+#[path = "stopped_chat/recovery.rs"]
+mod recovery;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -15,6 +18,7 @@ use chausar_kernel::{Actor, Clock, Code, Ctx, Home, Kernel, Module, SECOND, Secr
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,6 +30,9 @@ struct Provider {
     ends: Mutex<HashMap<String, &'static str>>,
     /// Take the order, and never say so.
     silent: Mutex<bool>,
+    expired: AtomicBool,
+    requests: AtomicUsize,
+    video: Mutex<Vec<String>>,
 }
 impl Provider {
     fn orders(&self) -> Vec<String> {
@@ -43,6 +50,9 @@ async fn submit(State(p): S, Path(model): Path<String>, Json(body): Json<Value>)
         all.push(body["prompt"].as_str().unwrap().to_string());
         format!("{}_{}", if model.starts_with("fal-ai") { "fal" } else { "hf" }, all.len())
     };
+    if body["duration"].is_number() {
+        p.video.lock().unwrap().push(job.clone());
+    }
     if *p.silent.lock().unwrap() {
         std::future::pending::<()>().await;
     }
@@ -60,25 +70,43 @@ async fn status(State(p): S, Path(job): Path<String>) -> Response {
         Some(how) => Json(json!({ "status": how })).into_response(),
     }
 }
-async fn result(State(p): S, Path(_): Path<String>) -> Response {
+async fn result(State(p): S, Path(job): Path<String>) -> Response {
     let base = p.base.lock().unwrap().clone();
-    Json(json!({ "actual_cost": { "currency": "USD", "minor": 2 }, "images": [{ "url": format!("{base}/out.png") }] }))
-        .into_response()
+    let mut body = json!({ "actual_cost": { "currency": "USD", "minor": 2 } });
+    if p.video.lock().unwrap().contains(&job) {
+        body["video"] = json!({ "url": format!("{base}/clip.webm") });
+    } else {
+        body["images"] = json!([{ "url": format!("{base}/out.png") }]);
+    }
+    Json(body).into_response()
 }
-async fn picture() -> Response {
+// Two synthetic 16 × 16 frames, orange then blue, encoded as VP9.
+const CLIP: &[u8] = include_bytes!("stopped_chat/clip.webm");
+fn picture() -> Vec<u8> {
     let mut png = std::io::Cursor::new(Vec::new());
     image::RgbImage::from_pixel(8, 8, image::Rgb([200, 90, 40]))
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
-    ([("content-type", "image/png")], png.into_inner()).into_response()
+    png.into_inner()
 }
 async fn provider() -> Arc<Provider> {
     let p = Arc::new(Provider::default());
     let app = Router::new()
         .route("/jobs/{job}/status", get(status))
         .route("/jobs/{job}", get(result))
-        .route("/out.png", get(picture))
+        .route("/out.png", get(|| async { ([("content-type", "image/png")], picture()) }))
+        .route("/clip.webm", get(|| async { ([("content-type", "video/webm")], CLIP) }))
         .route("/{*model}", post(submit))
+        .layer(axum::middleware::from_fn_with_state(
+            p.clone(),
+            |State(p): S, request: axum::extract::Request, next: axum::middleware::Next| async move {
+                p.requests.fetch_add(1, Ordering::SeqCst);
+                if p.expired.load(Ordering::SeqCst) {
+                    return StatusCode::GONE.into_response();
+                }
+                next.run(request).await
+            },
+        ))
         .with_state(p.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     *p.base.lock().unwrap() = format!("http://{}", l.local_addr().unwrap());
@@ -97,6 +125,7 @@ fn open(home: &Home, clock: &Clock, brain: &Arc<Scripted>) -> Kernel {
     let all: Vec<Box<dyn Module>> = vec![
         Box::new(chausar_providers::testkit::module(brain.clone())),
         Box::new(Agents),
+        Box::new(chausar_files::FilesModule::default()),
         Box::new(ContentModule),
     ];
     testkit::open(home.clone(), clock.clone(), all)
