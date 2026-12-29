@@ -16,7 +16,7 @@ const engine = vi.hoisted(() => ({
   workspace: "ws_garden",
   act: vi.fn(),
   query: vi.fn(),
-  read: vi.fn(),
+  read: vi.fn((_op: string, _input: Record<string, unknown>): object => ({})),
 }));
 vi.mock("@tanstack/react-query", async (original) => ({
   ...(await original<typeof import("@tanstack/react-query")>()),
@@ -50,7 +50,7 @@ vi.mock("@/engine", async (original) => ({
 vi.mock("@/shell/role", () => ({
   useOwner: () => engine.owner,
   useMay: () => false,
-  useCan: () => (op: string) => op === "conversations.get",
+  useCan: () => (op: string) => op === "conversations.get" || op === "messages.list",
 }));
 vi.mock("@/shell/panel", () => ({
   Panel: ({ children }: { children: ReactNode }) => children,
@@ -235,21 +235,32 @@ it("shows the exact source before approving its revision and hash, then switches
 it("checks the report chat again while the script activation review is open", async () => {
   const r = { ...paused, do: { prompt: "Count seedlings", conversation_id: "chat-garden" } };
   engine.query.mockReturnValue({ data: { ...first, state: "approved" } });
-  const data = { id: "chat-garden", title: "Nursery orders" };
-  engine.read.mockReturnValue({ data: { ...data, id: "chat-other" } });
+  const data = {
+    id: "chat-garden",
+    title: "Nursery orders",
+    workspace_id: engine.workspace,
+    origin: "owner",
+  };
+  engine.read.mockReturnValue({ data: { ...data, id: "chat-other" }, isFetchedAfterMount: true });
   const screen = await mount();
   const draw = () => screen.render(<CheckScriptReview r={r} refresh={async () => {}} />);
   await draw();
   expect(screen.button("Resume")).toBeUndefined();
   expect(screen.host.textContent).toContain("Conversation unavailable");
-  engine.read.mockReturnValue({ data });
+  const refetch = vi.fn();
+  engine.read.mockReturnValue({ data, isFetchedAfterMount: false, refetch });
+  await draw();
+  expect(refetch).toHaveBeenCalledOnce();
+  expect(screen.button("Resume")).toBeUndefined();
+  expect(screen.host.textContent).not.toContain(data.title);
+  engine.read.mockReturnValue({ data, isFetchedAfterMount: true });
   await draw();
   await screen.click("Resume");
   expect(screen.host.textContent).toContain("Reports in · Nursery orders");
   prefs.set({ ...initialPrefs, language: "hi" });
   await draw();
   expect(screen.host.textContent).toContain("कहाँ बताता है · Nursery orders");
-  engine.read.mockReturnValue({ data, error: { message: "Access revoked" } });
+  engine.read.mockReturnValue({ data, isFetchedAfterMount: true, error: { message: "Access revoked" } });
   await draw();
   expect(screen.host.textContent).toContain("बातचीत उपलब्ध नहीं है");
   expect(screen.host.textContent).not.toContain(data.title);
