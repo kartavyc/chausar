@@ -24,9 +24,9 @@ import type { ScreenProps } from "@/shell/feature";
 import { type PaletteDrag, StepList, StepPopover } from "./add-step";
 import { ChooseWay, EditingHelp, type Insertion } from "./insert";
 import { useHostDraft, useMay } from "@/shell/role";
-import { AskSide } from "./ask-side";
+import { AskSide, type Request } from "./ask-side";
 import { AgentReview } from "./agent-review";
-import { agentFocus } from "./agent-focus";
+import { agentFocus, suggestionKey } from "./agent-focus";
 import { Canvas } from "./canvas";
 import { useFile } from "./file";
 import {
@@ -95,10 +95,14 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [issue, setIssue] = useState<{ problem: WorkflowProblem; config: Step["config"] }>();
   const selected = useMemo(() => picked.filter((id) => find(def, id)), [picked, def]);
   const [side, setSide] = useState<SideName | null>(null);
+  const [request, remember] = useState<Request>();
   const [agentDraft, setAgentDraft] = useState<{ base: Def; draft: WorkflowDraft } | null>(null);
   const agentChanges = useMemo(
-    () => (side === "ask" && agentDraft ? agentFocus(agentDraft.base, def, agentDraft.draft) : []),
-    [side, agentDraft, def],
+    () =>
+      side === "ask" && agentDraft && e.saving !== "clash"
+        ? agentFocus(agentDraft.base, def, agentDraft.draft)
+        : [],
+    [side, agentDraft, def, e.saving],
   );
   const [preview, setPreview] = useState<{ version: number; hash: string; draft: Def } | null>(null);
   const workspace = useWorkspace();
@@ -303,6 +307,9 @@ function Editor({ view: w }: { view: WorkflowView }) {
   ) : side === "ask" ? (
     <AskSide
       key={fix ?? "new"}
+      request={request?.run === fix ? request : undefined}
+      remember={remember}
+      blocked={e.saving === "clash"}
       workflow={w.id}
       def={def}
       run={fix}
@@ -435,6 +442,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                 select([id]);
               }}
               onFix={() => {
+                setAgentDraft(null);
                 setFix(run);
                 setPicked([]);
                 setSide("ask");
@@ -452,7 +460,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                 agentChanges={agentChanges}
                 agentEdits={edits?.marks}
                 agentRevision={edits?.revision}
-                agentSuggestion={side === "ask" ? agentDraft?.draft.id : undefined}
+                agentSuggestion={side === "ask" && agentDraft ? suggestionKey(agentDraft.draft) : undefined}
                 onSelect={select}
                 onChange={change}
                 drag={drag}

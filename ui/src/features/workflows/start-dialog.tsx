@@ -138,7 +138,7 @@ export function StartDialog({
             <Example key={start.id} id={id} start={start} def={def} value={example} onChange={setExample} />
           )
         )}
-        {!ask.dry && <MediaPrices steps={routes(def, from).steps} />}
+        {!ask.dry && <MediaPrices settings={def.settings} steps={routes(def, from).steps} />}
         {missing && (
           <p role="alert" className="text-fail">
             {missing}

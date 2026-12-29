@@ -11,18 +11,25 @@ export function Changes({
   onPick,
   describe,
   showDetails = false,
+  showRemoved = false,
 }: {
   list: WorkflowChange[];
   onPick?: (node: string) => void;
   describe?: (change: WorkflowChange) => string;
   showDetails?: boolean;
+  showRemoved?: boolean;
 }) {
   if (!list.length) return <p className="text-mute">{t("Nothing is different.")}</p>;
   return (
     <ul className="divide-y divide-line">
       {list.map((c, i) => (
         <li key={i} className="py-2">
-          <Change change={c} onPick={onPick} description={describe?.(c)} showDetails={showDetails} />
+          <Change
+            change={c}
+            onPick={showRemoved || c.kind !== "removed" ? onPick : undefined}
+            description={describe?.(c)}
+            showDetails={showDetails}
+          />
         </li>
       ))}
     </ul>
@@ -50,7 +57,7 @@ function Change({
         <span id={label} className="min-w-0 flex-1 wrap-anywhere">
           {description ?? said(c.text)}
         </span>
-        {c.node && onPick && c.kind !== "removed" && (
+        {c.node && onPick && (
           <button
             type="button"
             aria-describedby={label}

@@ -9,6 +9,12 @@ import { ValueField } from "./values";
 
 const email = new Set(["gmail", "mail", "outlook"]);
 const triggerMessage = "{{ trigger.message_id }}";
+export const incomingReply = () => ({
+  reply_to_message_id: triggerMessage,
+  thread_id: "{{ trigger.thread_id }}",
+  route: "{{ trigger.event.reply_route }}",
+  to: "{{ trigger.from }}",
+});
 const presets = [
   { id: "reply", title: "Reply to the incoming email", tool: "inbox.send", reply: true },
   { id: "reply-draft", title: "Draft a reply to the incoming email", tool: "inbox.draft", reply: true },
@@ -20,14 +26,7 @@ export function mailSteps(names: Pick<Names, "tools">, query: string) {
   return presets.flatMap(({ id, title, tool, reply }) => {
     const label = t(title);
     if (!names.tools.has(tool) || !label.toLowerCase().includes(query)) return [];
-    const input = reply
-      ? {
-          reply_to_message_id: triggerMessage,
-          thread_id: "{{ trigger.thread_id }}",
-          route: "{{ trigger.event.reply_route }}",
-          to: "{{ trigger.from }}",
-        }
-      : { channel: "", from: { connection_id: "", account_id: "" } };
+    const input = reply ? incomingReply() : { channel: "", from: { connection_id: "", account_id: "" } };
     const step: NewStep = { kind: "tool", title: label, config: { tool, input } };
     return [
       { id, step, about: t(tool === "inbox.draft" ? "Save in Inbox" : "Uses your sending permissions") },

@@ -20,6 +20,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
 import { IconButton, toast } from "@/kit";
+import { useReducedMotion } from "@/kit/startup-motion";
 import { DRAG, StepPopover, type PaletteDrag } from "./add-step";
 import { BoardContext, Card, type CardData } from "./card";
 import { IN, OUT, canEnter, connectionIssue, edge, endpointIssue } from "./connections";
@@ -104,6 +105,8 @@ function Board({
 }: CanvasProps) {
   const flow = useReactFlow<CardNode, LineEdge>();
   const readOnly = !onChange;
+  const reduced = useReducedMotion();
+  const [initialized, setInitialized] = useState(false);
   const [adding, setAdding] = useState<{ place: Place; anchor: HTMLElement; def: Def } | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
@@ -266,7 +269,7 @@ function Board({
   useEffect(() => {
     const n = first && def.nodes.find((x) => x.id === first);
     const el = box.current;
-    if (!n || !el) return;
+    if (!n || !el || !initialized) return;
     const r = el.getBoundingClientRect();
     const zoom = flow.getZoom();
     const seen = (p: { x: number; y: number } | undefined) => {
@@ -283,10 +286,13 @@ function Board({
     const xs = def.nodes.map((m) => m.position?.x ?? 0);
     if ((Math.max(...xs) + WIDTH - Math.min(...xs)) * Math.min(zoom, READABLE) <= r.width - 64) show();
     else if (!seen(n.position))
-      void flow.setCenter((n.position?.x ?? 0) + 120, (n.position?.y ?? 0) + 60, { zoom, duration: 160 });
+      void flow.setCenter((n.position?.x ?? 0) + 120, (n.position?.y ?? 0) + 60, {
+        zoom,
+        duration: reduced ? 0 : 160,
+      });
     // Only when another step is chosen or there is less room, not while one is being dragged.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [first, narrowed]);
+  }, [first, narrowed, initialized]);
 
   const onNodesChange = useCallback(
     (changes: { applyTo: (n: CardNode[]) => CardNode[] }) => setNodes((n) => changes.applyTo(n)),
@@ -465,10 +471,13 @@ function Board({
           nodeDragThreshold={3}
           minZoom={0.2}
           maxZoom={1.6}
-          onInit={show}
+          onInit={() => {
+            show();
+            setInitialized(true);
+          }}
           connectionLineStyle={{ stroke: "var(--accent)", strokeWidth: 1.5 }}
         >
-          {onChange && (
+          {(onChange || agentSuggestion) && (
             <ViewportPortal>
               <AgentCursor
                 def={def}
@@ -513,7 +522,7 @@ function Board({
             size="sm"
             icon={Maximize}
             label={t("Show everything")}
-            onClick={() => void flow.fitView({ maxZoom: 1, padding: "32px", duration: 160 })}
+            onClick={() => void flow.fitView({ maxZoom: 1, padding: "32px", duration: reduced ? 0 : 160 })}
           />
           {!small && (
             <FindStep

@@ -15,7 +15,7 @@ export type MediaRequest =
 
 const KINDS: readonly string[] = ["image", "video", "voice", "3d"] satisfies GenKind[];
 /** `{{ ... }}` anywhere: the value is only known once the workflow runs. */
-export const later = (v: unknown) => typeof v === "string" && v.includes("{{");
+export const later = (v: unknown) => typeof v === "string" && (v.includes("{{") || v.includes("{%"));
 const blank = (v: unknown) => v === undefined || v === null || v === "";
 
 export function mediaRequest(input: unknown, providers: GenerationProvider[]): MediaRequest {

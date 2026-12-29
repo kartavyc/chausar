@@ -77,7 +77,6 @@ export function AgentReview({
   read: (revision?: number) => void;
 }) {
   const changes = open && edits ? savedChanges(edits.before, edits.after, edits.lines) : [];
-  const changed = new Set(changes.map((c) => c.node));
   return (
     <div
       className={
@@ -111,7 +110,7 @@ export function AgentReview({
           ) : (
             <p>{edits.message}</p>
           )}
-          <MediaPrices steps={edits.after.nodes?.filter((n) => changed.has(n.id))} />
+          <MediaPrices settings={edits.after.settings} steps={edits.after.nodes} />
         </Dialog>
       )}
     </div>

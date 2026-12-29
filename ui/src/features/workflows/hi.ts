@@ -2,6 +2,39 @@ import { preflightHi } from "./preflight-hi";
 export const hi = {
   "Workflow run": "वर्कफ़्लो का काम",
   ...preflightHi,
+  "Start from a template": "नमूने से शुरू करें",
+  "Draft a reply to new email": "नए ईमेल का जवाब ड्राफ़्ट करें",
+  "Save a reply in Inbox for you to edit. Nothing is sent.":
+    "जवाब आपके बदलाव के लिए इनबॉक्स में सहेजा जाता है। कुछ भेजा नहीं जाता।",
+  "This covers all connected email accounts. Open the first step to choose one account or filter by sender.":
+    "इसमें सभी जुड़े ईमेल खाते शामिल हैं। कोई एक खाता चुनने या भेजने वाले के हिसाब से ईमेल छाँटने के लिए पहला कदम खोलें।",
+  "Thanks for your email. I’ll check the details and get back to you.":
+    "आपके ईमेल के लिए धन्यवाद। जानकारी जाँचने के बाद आपको जवाब मिलेगा।",
+  "New email": "नया ईमेल",
+  "Set a weekday priority": "कामकाजी दिन की प्राथमिकता तय करें",
+  "At 9 am on weekdays, ask for one priority and keep it in the run history.":
+    "सोमवार से शुक्रवार सुबह 9 बजे एक प्राथमिकता पूछें और जवाब रन के इतिहास में रखें।",
+  "Uses your workspace time zone. Open the first step to change the time.":
+    "समय आपके कार्यस्थल के समय क्षेत्र के अनुसार है। समय बदलने के लिए पहला कदम खोलें।",
+  "Weekday mornings": "सोमवार से शुक्रवार सुबह",
+  "Choose a priority": "एक प्राथमिकता चुनें",
+  "Today’s priority": "आज की प्राथमिकता",
+  "What is the most important thing to finish today?": "आज कौन सा काम पूरा करना सबसे ज़रूरी है?",
+  "Keep the answer": "जवाब रखें",
+  "Create draft": "ड्राफ़्ट बनाएँ",
+  "You can edit every step. It does not run until you make it live.":
+    "आप हर कदम बदल सकते हैं। जब तक आप इसे चालू नहीं करते, यह नहीं चलेगा।",
+  "Preview steps": "कदमों की झलक देखें",
+  "Preview only. This suggestion has not been saved.": "यह सिर्फ़ झलक है। सुझाव अभी सहेजा नहीं गया है।",
+  "Changed connections from {step}": "{step} से आगे के रास्ते बदले",
+  "“Use this” saves a draft. You can undo the change.": "“यही रखें” से ड्राफ़्ट सहेजा जाएगा। आप बदलाव वापस ले सकते हैं।",
+  "Reading what there is to work with": "उपलब्ध जानकारी पढ़ी जा रही है",
+  "Writing the steps": "कदम लिखे जा रहे हैं",
+  "Putting mistakes right": "गलतियाँ सुधारी जा रही हैं",
+  "For paid services, Yes lets a live run request an order under your spending permissions. No or blank only checks the price.":
+    "पैसे वाली सेवाओं के लिए हाँ चुनने पर लाइव रन खर्च की आपकी अनुमतियों के अनुसार ऑर्डर माँग सकता है। नहीं चुनने या खाली छोड़ने पर सिर्फ़ कीमत जाँची जाती है।",
+  "Confirm cost": "खर्च की पुष्टि",
+  Prompt: "निर्देश",
   "Trial result": "आज़माइश का नतीजा",
   "Run result": "रन का नतीजा",
   "A trial can include made-up results. Nothing was sent.":

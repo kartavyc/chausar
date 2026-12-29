@@ -302,7 +302,7 @@ function Report({
               ? t("Questions wait for a person. Each connected step appears once, including alternate paths.")
               : t("No question asks a person to review this work. Action permissions still apply.")}
           </p>
-          <MediaPrices steps={steps} />
+          <MediaPrices settings={def.settings} steps={steps} pick={pick} />
           <ul aria-label={t("Connected steps")}>
             {steps.map((n) => (
               <Jump

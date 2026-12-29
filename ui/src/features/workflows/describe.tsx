@@ -1,17 +1,16 @@
 /** Making a workflow by saying what should happen. The draft is kept by the engine, so a reload does not lose it. */
 import { useState } from "react";
-import type { WorkflowDraft } from "@/contracts";
+import type { WorkflowDraft, WorkflowDrafted } from "@/contracts";
 import { useAction, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Page, Section, Textarea, toastError } from "@/kit";
-import { useNarrow } from "@/shell/layout";
+import { MediaPrices } from "../workflow-media/cost";
 import { go, useQueryValue } from "@/shell/router";
 import { Drafting, Questions } from "./ask-side";
-import { Canvas } from "./canvas";
-import { defOf } from "./model";
-import { useNames } from "./names";
-import { Outline } from "./outline";
+import { DraftGraph } from "./proposal";
+import { problemWords } from "./tool-input-words";
 import { Problems } from "./step-panel";
+import { Starters } from "./starters";
 
 const examples = [
   "Every weekday at 9, list the invoices that are overdue and ask me which ones to chase",
@@ -36,13 +35,14 @@ export default function DescribeScreen() {
     { enabled: Boolean(id), topics: ["workflow_drafts"] },
   );
   const text = typed ?? draft.data?.prompt ?? "";
-  const send = () => text.trim() && ask.mutate({ prompt: text.trim() });
+  const writing = ask.isPending || draft.data?.state === "writing";
+  const send = () => !writing && text.trim() && ask.mutate({ prompt: text.trim() });
   const done = draft.data?.state === "ready";
   return (
     <Page
       title={t("New workflow")}
       up={{ to: "/workflows", label: t("Workflows") }}
-      width={done ? "wide" : undefined}
+      width={draft.data?.draft ? "wide" : undefined}
       actions={<Button onClick={blank}>{t("Start with an empty one")}</Button>}
     >
       <form
@@ -71,12 +71,13 @@ export default function DescribeScreen() {
         <Button
           type="submit"
           kind={done ? "plain" : "primary"}
-          busy={ask.isPending || draft.data?.state === "writing"}
+          busy={writing}
           why={text.trim() ? undefined : t("Write what should happen.")}
         >
           {id ? t("Write it again") : t("Write it")}
         </Button>
       </form>
+      {!id && <Starters />}
       {!id && (
         <Section title={t("For example")} className="mt-8">
           <ul className="flex flex-col items-start gap-1">
@@ -96,7 +97,7 @@ export default function DescribeScreen() {
       )}
       {id && (
         <Drafting key={id} id={id} className="mt-8 border-t border-line pt-5">
-          {(d) => <Ready draft={d} />}
+          {(d) => <Ready draft={d} busy={ask.isPending} />}
         </Drafting>
       )}
     </Page>
@@ -118,36 +119,34 @@ export function useBlank() {
     }).then((w) => go(`/workflows/${w.id}`), toastError);
 }
 
-function Ready({ draft }: { draft: WorkflowDraft }) {
-  const names = useNames();
-  const narrow = useNarrow();
-  const [picked, setPicked] = useState<string[]>([]);
+function Ready({ draft, busy }: { draft: WorkflowDraft & { draft: WorkflowDrafted }; busy: boolean }) {
   const d = draft.draft;
   const save = useAction("workflows.save", { onSuccess: (w) => go(`/workflows/${w.id}`) });
-  if (!d) return null;
-  const def = defOf(d.definition);
+
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-md font-semibold">{d.title}</h2>
       <p className="max-w-[44rem] whitespace-pre-wrap text-pretty">{d.explanation}</p>
       <Questions list={d.questions} />
-      {d.problems.length > 0 && <Problems list={d.problems} />}
-      <div className="flex gap-2">
-        <Button
-          kind="primary"
-          busy={save.isPending}
-          onClick={() => save.mutate({ title: d.title, description: draft.prompt, definition: d.definition })}
-        >
-          {t("Keep it")}
-        </Button>
-      </div>
-      <p className="-mt-2 text-sm text-mute">{t("It does not run until you make it live.")}</p>
-      {narrow ? (
-        <Outline def={def} names={names} selected={picked} onSelect={setPicked} />
-      ) : (
-        <div className="h-[26rem] overflow-hidden rounded-lg border border-line">
-          <Canvas small def={def} names={names} selected={picked} onSelect={setPicked} />
-        </div>
+      {d.problems.length > 0 && <Problems list={d.problems.map(problemWords)} />}
+      <DraftGraph draft={draft} />
+      <MediaPrices settings={d.definition.settings} steps={d.definition.nodes} />
+      {draft.state === "ready" && (
+        <>
+          <div className="flex gap-2">
+            <Button
+              kind="primary"
+              disabled={busy}
+              busy={save.isPending}
+              onClick={() =>
+                save.mutate({ title: d.title, description: draft.prompt, definition: d.definition })
+              }
+            >
+              {t("Keep it")}
+            </Button>
+          </div>
+          <p className="-mt-2 text-sm text-mute">{t("It does not run until you make it live.")}</p>
+        </>
       )}
     </div>
   );

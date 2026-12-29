@@ -1,4 +1,16 @@
 export const hi = {
+  "With no prior spending permission": "अगर खर्च की अनुमति पहले से नहीं दी गई है",
+  "1 step may need cost approval": "1 कदम के खर्च के लिए मंज़ूरी लग सकती है",
+  "{n} steps may need cost approval": "{n} कदमों के खर्च के लिए मंज़ूरी लग सकती है",
+  "Known estimates only · {amount}": "सिर्फ़ उपलब्ध अनुमानों का जोड़ · {amount}",
+  "Estimated total for one use each · {amount}": "हर कदम एक बार चले तो अनुमानित खर्च · {amount}",
+  "1 step has no fixed cost yet.": "1 कदम का खर्च अभी तय नहीं है।",
+  "{n} steps have no fixed cost yet.": "{n} कदमों का खर्च अभी तय नहीं है।",
+  "Reviewing prices does not approve a charge. Provider credits are not reported here.":
+    "कीमत देखने से खर्च की मंज़ूरी नहीं मिलती। यहाँ प्रोवाइडर के क्रेडिट की जानकारी उपलब्ध नहीं है।",
+  "The decision to place a paid order is set when this step runs. Check the cost setting before publishing.":
+    "पैसे वाला ऑर्डर देना है या नहीं, यह कदम चलने पर तय होगा। चालू करने से पहले खर्च की सेटिंग जाँचें।",
+  "Review {step}": "{step} जाँचें",
   "Media costs": "मीडिया का खर्च",
   "Prices are for one use of each step. A run can skip or repeat steps.":
     "हर कदम को एक बार चलाने की कीमत दिखाई गई है। कोई कदम छूट सकता है या कई बार चल सकता है।",
@@ -13,7 +25,7 @@ export const hi = {
     "प्रोवाइडर आपके खाते से पैसे लेता है। पहले से दिखाने के लिए कोई रकम नहीं है।",
   "You are asked to approve before it is sent.": "भेजने से पहले आपसे मंज़ूरी ली जाती है।",
   "Confirm cost is off, so this step only checks the price and makes nothing.":
-    "Confirm cost बंद है, इसलिए यह चरण सिर्फ़ कीमत देखता है और कुछ नहीं बनाता।",
+    "खर्च की पुष्टि बंद है, इसलिए यह चरण सिर्फ़ कीमत देखता है और कुछ नहीं बनाता।",
   "No provider is chosen, so the first connected one is used. Right now that is {provider}.":
     "कोई प्रोवाइडर नहीं चुना गया है, इसलिए पहला जुड़ा हुआ प्रोवाइडर इस्तेमाल होगा। अभी वह {provider} है।",
   "{provider} is not connected, so this step cannot run yet.":

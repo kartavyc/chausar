@@ -46,7 +46,18 @@ export function ToolSetup(props: SetupProps) {
   const bucket = JSON.stringify([step.id, name]);
   const drafts = toolDrafts.get(bucket) ?? (new Map() as ToolDrafts);
   if (!toolDrafts.has(bucket)) toolDrafts.set(bucket, drafts);
-  const fields = toolInputFields(tool.data?.input_schema, tool.data?.fields ?? [], input);
+  const priced = name === "content.generate" || name === "content.transcribe";
+  const fields = toolInputFields(tool.data?.input_schema, tool.data?.fields ?? [], input).map((field) =>
+    priced && field.name === "confirm_cost"
+      ? {
+          ...field,
+          label: t("Confirm cost"),
+          about: t(
+            "For paid services, Yes lets a live run request an order under your spending permissions. No or blank only checks the price.",
+          ),
+        }
+      : field,
+  );
   const paths = email
     ? email === "reply"
       ? ["input.thread_id", "input.reply_to_message_id", "input.route", "input.subject", "input.text"]
@@ -58,7 +69,12 @@ export function ToolSetup(props: SetupProps) {
   const first = fields.filter((f) => {
     const path = `input.${f.name}`;
     return (
-      f.required || Object.hasOwn(input, f.name) || byPath.has(path) || drafted.has(path) || path === aimed
+      (priced && f.name === "confirm_cost") ||
+      f.required ||
+      Object.hasOwn(input, f.name) ||
+      byPath.has(path) ||
+      drafted.has(path) ||
+      path === aimed
     );
   });
   // A tool that asks for nothing still shows what it is mostly about.
@@ -127,7 +143,7 @@ export function ToolSetup(props: SetupProps) {
           </Button>
         )}
       </div>
-      <MediaCost tool={name} input={c.input} />
+      <MediaCost settings={props.def.settings} tool={name} input={c.input} />
     </div>
   );
 }
