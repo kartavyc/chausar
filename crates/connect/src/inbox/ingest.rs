@@ -190,6 +190,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
         }
         if let Some(fields) = meta.as_object_mut() {
             fields.remove("approval_mailbox");
+            if c.connector != "mail" || mailbox.is_none() {
+                fields.remove("imap_visible");
+            }
             // Only the voice note job's own record counts, never one that arrived with the message.
             fields.remove("voice_note");
             if let Some(mailbox) = &mailbox {

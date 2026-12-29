@@ -1,8 +1,10 @@
+import type { ReplyCc } from "./copies";
 import { useState } from "react";
 import { appendWords } from "./dictation";
 import type { Picked } from "./files";
 
 type Draft = {
+  cc?: ReplyCc;
   files?: Picked[];
   subject?: string;
   parent?: string;
@@ -20,8 +22,8 @@ export function useReplyDrafts() {
   // again. Only an explicit copy or a file choice replaces the reviewed fields.
   const put = (id: string, draft: Draft) =>
     setDrafts((was) => {
-      const { files, subject, parent } = was[id] ?? {};
-      return { ...was, [id]: { files, subject, parent, ...draft } };
+      const { files, subject, parent, cc } = was[id] ?? {};
+      return { ...was, [id]: { files, subject, parent, cc, ...draft } };
     });
   const append = (id: string, words: string, revision: string) => {
     const key = crypto.randomUUID();

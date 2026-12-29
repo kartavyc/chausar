@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { InboxMessage, ThreadView } from "@/contracts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, Facts } from "@/kit";
+import { Button, Dialog, Facts, confirm } from "@/kit";
 import { savedCopies } from "./copies";
 import { mailChannel } from "./check-sent";
 import { channelName } from "./channel";
@@ -21,6 +21,8 @@ export function SavedDraft({
   send,
   reuse,
   focusEditor,
+  startReview,
+  discard,
 }: {
   draft: InboxMessage;
   view: ThreadView;
@@ -32,10 +34,17 @@ export function SavedDraft({
   primary?: boolean;
   blocked?: string;
   send: (files: Picked[], copies?: ReturnType<typeof savedCopies>) => void;
-  reuse: (revision: string, files: Picked[] | undefined, keepSubject: boolean, parent?: string) => void;
+  reuse: (
+    revision: string,
+    files: Picked[] | undefined,
+    keepSubject: boolean,
+    parent?: string,
+    addresses?: string,
+  ) => void;
   focusEditor?: () => void;
+  startReview?: boolean;
+  discard?: () => void;
 }) {
-  const [review, show] = useState<string>();
   const editing = useRef(false);
   const m = (draft.meta ?? {}) as Record<string, unknown>;
   const mailReply = m.mail_reply as { message_id?: unknown } | undefined;
@@ -49,6 +58,9 @@ export function SavedDraft({
       (!!copies &&
         !!sender &&
         sender === m.sending_account_id &&
+        (!copies.reply_source ||
+          (copies.reply_source === view.reply_copies?.source &&
+            copies.mailbox_updated_at === view.reply_copies.mailbox_updated_at)) &&
         !!revision &&
         view.thread.channel === "mail")) &&
     m.reply_route === route &&
@@ -75,10 +87,11 @@ export function SavedDraft({
       parent,
       files,
     ]);
+  const [review, show] = useState<string>(() => (startReview ? snapshot() : undefined));
   const changed = review !== undefined && review !== snapshot();
   const label = files ? t("Review files") : t("Review draft");
   const copy = (withFiles?: Picked[]) => {
-    if (hasCopies)
+    if (hasCopies && (!copies?.reply_source || !current || (files && !withFiles)))
       return withFiles ? null : (
         <Button size="sm" onClick={() => show(undefined)}>
           {t("Cancel")}
@@ -90,7 +103,13 @@ export function SavedDraft({
         disabled={busy}
         why={occupied ? t("Finish your reply first") : undefined}
         onClick={() => {
-          reuse(revision ?? view.reply_revision, withFiles, current && (!files || !!withFiles), parent);
+          reuse(
+            revision ?? view.reply_revision,
+            withFiles,
+            current && (!files || !!withFiles),
+            parent,
+            copies?.addresses,
+          );
           editing.current = true;
           show(undefined);
           if (review === undefined) focusEditor?.();
@@ -125,6 +144,18 @@ export function SavedDraft({
           }}
         >
           {label}
+        </Button>
+      )}
+      {copies?.reply_source && discard && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            if (await confirm({ title: t("Discard this reply?"), action: t("Discard draft"), danger: true }))
+              discard();
+          }}
+        >
+          {t("Discard draft")}
         </Button>
       )}
       {review !== undefined && (

@@ -1,9 +1,10 @@
-import { useRef } from "react";
+import { copyWarning, editCc, replyAll, typedOnly, type ReplyCc } from "./copies";
+import { useRef, useState } from "react";
 import type { ThreadView, InboxMessage } from "@/contracts";
 import { useAction } from "@/engine";
 import { t } from "@/i18n";
 import { useMay } from "@/shell/role";
-import { Button, List, Textarea, ErrorNote } from "@/kit";
+import { Button, List, Textarea, ErrorNote, Field, Input } from "@/kit";
 import { VoiceButtons, VoiceLine } from "@/features/chat/talk";
 import { MailDictation, useDraftVoice } from "./dictation";
 import type { EditorProps } from "./drafts";
@@ -45,11 +46,45 @@ export function Composer({
   saved: InboxMessage[];
   refresh: () => void;
 }) {
-  const { text, key, revision, before, subject, parent, files = [] } = drafts[scope] ?? { text: "", key: "" };
+  const {
+    text,
+    key,
+    revision,
+    before,
+    subject,
+    parent,
+    cc,
+    files = [],
+  } = drafts[scope] ?? { text: "", key: "" };
   const editor = useRef<HTMLTextAreaElement>(null);
   const selection = useSelection(files, view.can_attach_files);
+  const [openDraft, setOpenDraft] = useState<string>();
+  const mayDraft = useMay("inbox.draft");
+  const mayDiscard = useMay("inbox.discard");
+  const discard = useAction("inbox.discard", { onSuccess: refresh });
+  const offer = mayDraft && view.reply_copies?.sender === sender ? view.reply_copies : undefined;
+  const addresses = cc?.value.trim() ?? "";
+  const copying = !!addresses;
+  const all = replyAll(cc, offer?.addresses ?? []);
+  const warning =
+    copyWarning(recipient, addresses) ??
+    (copying && (!offer || (parent && offer.message_id !== parent))
+      ? t("Check the recipient and account before replying.")
+      : undefined);
+  const changeCc = (next?: ReplyCc) =>
+    put(scope, {
+      key: crypto.randomUUID(),
+      text,
+      cc: next,
+      revision:
+        next || text || files.length || subject != null || parent
+          ? (revision ?? view.reply_revision)
+          : undefined,
+    });
   const revisionFor = (body: string, attachments: Picked[]) =>
-    body || attachments.length || subject != null || parent ? (revision ?? view.reply_revision) : undefined;
+    body || copying || attachments.length || subject != null || parent
+      ? (revision ?? view.reply_revision)
+      : undefined;
   const pick = (next: Picked[]) =>
     put(scope, {
       text,
@@ -67,11 +102,21 @@ export function Composer({
     key,
     reply_revision: revision ?? view.reply_revision,
     ...selections(files),
+    ...(copying &&
+      offer && {
+        channel: "mail",
+        to: recipient,
+        from: { connection_id: view.thread.connection_id!, account_id: offer.sender },
+        reply_to_message_id: offer.message_id,
+        subject: subject ?? offer.subject,
+        owner_cc: { addresses, mailbox_updated_at: offer.mailbox_updated_at, reply_source: offer.source },
+      }),
   };
   const email = mailChannel(view.thread.channel);
-  const shownSubject = subject ?? replySubject(view.thread);
+  const shownSubject = subject ?? (copying && offer ? offer.subject : replySubject(view.thread));
   const account = sender ?? view.thread.connection_id;
   const why =
+    warning ??
     selection.blocked ??
     (linq && text.length > 670
       ? t("Shorten this Linq reply to 670 characters. Some emoji count as two.")
@@ -90,7 +135,7 @@ export function Composer({
     send.error,
   );
   const repeated = matches(text);
-  const occupied = !!text || !!files.length;
+  const occupied = !!text || !!files.length || copying;
   const noConfirmation = t("No confirmation yet. Check the original account before sending again.");
   const draft = useAction("inbox.draft", { onSuccess: (_out, input) => clear(scope, input.key) });
   const destination = voicePaused ? null : JSON.stringify([scope, sender, recipient, view.reply_revision]);
@@ -99,9 +144,10 @@ export function Composer({
     listening,
     allowed: maySpeak,
   } = useDraftVoice(destination, (words) => append(scope, words, view.reply_revision));
-  const busy = send.isPending || draft.isPending;
-  const stale = !!revision && revision !== view.reply_revision;
-  const mayDraft = useMay("inbox.draft");
+  const busy = send.isPending || draft.isPending || discard.isPending;
+  const stale =
+    (!!revision && revision !== view.reply_revision) ||
+    (!!cc && !!offer && (cc.source !== offer.source || cc.updated !== offer.mailbox_updated_at));
   return (
     <div className="flex min-w-0 flex-col gap-2 border-t border-line pt-3">
       {missing && (
@@ -137,7 +183,9 @@ export function Composer({
         <List className="max-h-[22dvh] overflow-y-auto px-1">
           {saved.map((d, index) => (
             <SavedDraft
-              key={d.id}
+              key={d.id + (openDraft === d.id ? ":review" : "")}
+              startReview={openDraft === d.id}
+              discard={mayDiscard ? () => discard.mutate({ id: d.id }) : undefined}
               draft={d}
               sender={sender}
               recipient={recipient}
@@ -163,12 +211,13 @@ export function Composer({
                   { onSettled: refresh },
                 )
               }
-              reuse={(rev, picked, keepSubject, messageId) =>
+              reuse={(rev, picked, keepSubject, messageId, addresses) =>
                 put(scope, {
                   key: crypto.randomUUID(),
                   text: d.text,
                   revision: rev,
                   files: picked,
+                  cc: addresses && offer ? editCc(undefined, addresses, offer) : undefined,
                   parent: keepSubject && email ? messageId : undefined,
                   subject: keepSubject && email ? (d.subject ?? undefined) : undefined,
                 })
@@ -187,6 +236,43 @@ export function Composer({
         <p className="text-sm text-fg2 wrap-anywhere">
           {t("Subject")} · <bdi>{shownSubject || t("No subject")}</bdi>
         </p>
+      )}
+      {(offer || cc) && (
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="min-w-0 flex-1 basis-48">
+            <Field
+              label={t("Cc")}
+              error={warning}
+              hint={
+                copying ? t("Separate addresses with commas. Everyone will see all addresses.") : undefined
+              }
+            >
+              <Input
+                autoComplete="off"
+                inputMode="email"
+                value={cc?.value ?? ""}
+                disabled={busy || listening || stale || !offer}
+                onChange={(e) => offer && changeCc(editCc(cc, e.target.value, offer))}
+              />
+            </Field>
+          </div>
+          {offer && offer.addresses.length > 0 && (
+            <Button
+              size="sm"
+              aria-pressed={all.on}
+              className="aria-pressed:border-accent aria-pressed:text-accent-strong"
+              disabled={busy || listening || stale || (all.on && !cc?.added.length)}
+              onClick={() => changeCc(all.toggle(offer))}
+            >
+              {t("Reply all")}
+            </Button>
+          )}
+          {cc && (
+            <Button size="sm" disabled={busy || listening} onClick={() => changeCc()}>
+              {t("Clear Cc")}
+            </Button>
+          )}
+        </div>
       )}
       {!account && (
         <p role="status" className="text-sm text-fg2">
@@ -228,7 +314,14 @@ export function Composer({
               (view.draft_block != null &&
                 !["no_incoming", "automatic", "group", "not_open"].includes(view.draft_block))
             }
-            onClick={() => put(scope, { key: crypto.randomUUID(), text, revision: view.reply_revision })}
+            onClick={() =>
+              put(scope, {
+                key: crypto.randomUUID(),
+                text,
+                revision: view.reply_revision,
+                cc: cc && offer ? editCc(undefined, typedOnly(cc), offer) : cc,
+              })
+            }
           >
             {t("I reviewed the changes")}
           </Button>
@@ -261,9 +354,13 @@ export function Composer({
           busy={busy}
           disabled={listening || stale || repeated || !account}
           why={why}
-          onClick={() => send.mutate(reply, { onSettled: refresh })}
+          onClick={() =>
+            copying
+              ? draft.mutate(reply, { onSuccess: (out) => setOpenDraft(out.id), onSettled: refresh })
+              : send.mutate(reply, { onSettled: refresh })
+          }
         >
-          {uncertain ? t("Send new reply") : t("Send")}
+          {copying ? t("Review email with Cc") : uncertain ? t("Send new reply") : t("Send")}
         </Button>
         {mayDraft && (
           <Button busy={busy} disabled={listening || stale} why={why} onClick={() => draft.mutate(reply)}>
@@ -272,7 +369,7 @@ export function Composer({
         )}
         <Attach
           selection={selection}
-          recipient={recipient}
+          recipient={copying ? recipient + " · " + t("Cc") + " " + addresses : recipient}
           disabled={busy || listening || stale}
           add={(p) => pick([...files, p])}
         />
@@ -308,7 +405,11 @@ export function Composer({
             size="sm"
             disabled={busy || listening}
             onClick={() =>
-              put(scope, { text: before.text, revision: before.revision, key: crypto.randomUUID() })
+              put(scope, {
+                text: before.text,
+                revision: before.revision ?? (copying ? revision : undefined),
+                key: crypto.randomUUID(),
+              })
             }
           >
             {before.saved ? t("Undo saved reply") : t("Undo suggestion")}

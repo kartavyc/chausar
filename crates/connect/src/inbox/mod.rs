@@ -185,6 +185,12 @@ pub struct Message {
     pub meta: Value,
 }
 pub(crate) fn load_message(r: &rusqlite::Row) -> rusqlite::Result<Message> {
+    // The local owner's Reply all list is never part of a general message
+    // read, including reads by agents, workflows and paired devices.
+    let mut meta: Value = json_col(r, "meta")?;
+    if let Some(fields) = meta.as_object_mut() {
+        fields.remove("imap_visible");
+    }
     Ok(Message {
         id: r.get("id")?,
         thread_id: r.get("thread_id")?,
@@ -203,7 +209,7 @@ pub(crate) fn load_message(r: &rusqlite::Row) -> rusqlite::Result<Message> {
         error: r.get("error")?,
         scheduled_for: r.get("scheduled_for")?,
         receipt_id: r.get("receipt_id")?,
-        meta: json_col(r, "meta")?,
+        meta,
     })
 }
 pub(crate) const MESSAGE_SELECT: &str =

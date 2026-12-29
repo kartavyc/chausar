@@ -64,6 +64,8 @@ pub struct ThreadRow {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ThreadView {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_copies: Option<send::cc::ReplyCopies>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slack_channel: Option<slack::channel::SlackChannel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slack_review: Option<bool>,
@@ -388,6 +390,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         messages,
         follow_ups,
         reply_to,
+        reply_copies,
         route,
         reply_revision,
         draft_block,
@@ -448,7 +451,24 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             None
         };
         let channel = if ctx.is_host_owner() { slack::channel::view(c, &t)? } else { None };
-        Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks, history, offer, review, channel))
+        let copies =
+            if ctx.is_host_owner() && t.channel == "mail" { send::cc::offer(c, &t).ok() } else { None };
+        Ok((
+            t,
+            p,
+            msgs,
+            fu,
+            reply,
+            copies,
+            route,
+            revision,
+            block,
+            sent_checks,
+            history,
+            offer,
+            review,
+            channel,
+        ))
     })?;
     let mut customer = None;
     if let Some(oid) = person.as_ref().and_then(|p| p.object_id.clone())
@@ -470,6 +490,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         follow_ups,
         customer,
         reply_to,
+        reply_copies,
         route,
         reply_revision,
         draft_block,

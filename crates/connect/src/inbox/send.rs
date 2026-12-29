@@ -80,7 +80,7 @@ impl From {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SendInput {
-    /// Host owner only. Save visible copies on a new IMAP draft, then echo its review.
+    /// Host owner only. Save visible copies on an IMAP draft, then echo its review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_cc: Option<OwnerCc>,
     /// The account to send from. A reply always leaves from the account the conversation came in

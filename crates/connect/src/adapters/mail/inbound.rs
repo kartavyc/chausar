@@ -204,16 +204,23 @@ impl Fetched {
         }
     }
 
-    fn inbox_date(&self, uid: u64) -> Option<i64> {
+    fn unique_body(&self, uid: u64, name: &str) -> Option<&Row> {
         if self.broken || self.refused.is_some() {
             return None;
         }
         let mut rows = self.rows.iter().filter(|r| r.number("UID") == Some(uid));
         let row = rows.next()?;
-        if rows.next().is_some() || row.unique("UID").is_none() || row.unique("BODY[]").is_none() {
+        if rows.next().is_some()
+            || row.exact("UID").is_none()
+            || (row.partial_from_start(name).is_none() && row.exact(name).is_none())
+        {
             return None;
         }
-        internal_date(row)
+        Some(row)
+    }
+
+    fn inbox_date(&self, uid: u64) -> Option<i64> {
+        internal_date(self.unique_body(uid, "BODY[]")?)
     }
 }
 
@@ -376,6 +383,9 @@ pub(super) async fn read_range(
                 let mut item = email::read_message(raw, id(uid), None, ours, reply);
                 if complete && let Some(msg) = &mut item {
                     use sha2::Digest;
+                    if got.unique_body(uid, "BODY[]").is_some() {
+                        keep_recipients(msg, raw);
+                    }
                     msg.meta["imap_message_hash"] = json!(hex::encode(sha2::Sha256::digest(raw)));
                 }
                 found.insert(uid, item);
@@ -388,6 +398,16 @@ pub(super) async fn read_range(
         }
     }
     Ok(found.into_values().flatten().collect())
+}
+
+// Only a complete, unambiguous IMAP header can supply a Reply all list.
+// Never use body text, Bcc, Reply-To or the transport envelope.
+fn keep_recipients(item: &mut Inbound, raw: &[u8]) {
+    if let Some(message) = mail_parser::MessageParser::default().parse_headers(raw)
+        && let Some(addresses) = crate::inbox::bot_mail::visible_addresses(&message)
+    {
+        item.meta["imap_visible"] = json!(addresses);
+    }
 }
 
 /// One message without its files. `None` when it is no longer there.
@@ -411,6 +431,8 @@ async fn by_parts(m: &mut Imap, uid: u64, id: String, ours: &str) -> Result<Opti
     if cut {
         // What marks an automatic message may be in the rest: never answer it by itself.
         msg.meta["automatic"] = json!(true);
+    } else if got.unique_body(uid, "BODY[HEADER]").is_some() {
+        keep_recipients(&mut msg, head);
     }
 
     let got = fetch(m, &one, "UID BODYSTRUCTURE", STRUCTURE).await?;

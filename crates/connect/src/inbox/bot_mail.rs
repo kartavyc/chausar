@@ -45,13 +45,17 @@ pub(super) fn register(s: &mut Setup) {
     );
 }
 
-// Do not put other people's addresses in events, workflow inputs or inbox metadata.
+// Bot delivery checks use fingerprints only. Never expose the owner's reply list here.
 // Exact spelling matters here, including dots and +tags ignored by consent keys.
 fn fingerprint(address: &str) -> String {
     crate::content_hash(&json!(address.to_lowercase()))
 }
 
 pub(crate) fn visible(m: &mail_parser::Message<'_>) -> Option<Vec<String>> {
+    Some(visible_addresses(m)?.iter().map(|address| fingerprint(address)).collect())
+}
+
+pub(crate) fn visible_addresses(m: &mail_parser::Message<'_>) -> Option<Vec<String>> {
     let headers = m.headers();
     let count = |name: &str| headers.iter().filter(|h| h.raw_name().eq_ignore_ascii_case(name)).count();
     let from = m.from()?;
@@ -73,7 +77,7 @@ pub(crate) fn visible(m: &mail_parser::Message<'_>) -> Option<Vec<String>> {
             }
             let address = mailbox.address()?;
             email::mailbox(address).ok()?;
-            visible.push(fingerprint(address));
+            visible.push(address.to_owned());
         }
     }
     Some(visible)
