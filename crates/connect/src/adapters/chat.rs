@@ -163,7 +163,7 @@ impl Connector for Slack {
 
 // ---------- Discord ----------
 
-pub struct Discord(Manifest, discord::Gateway);
+pub struct Discord(Manifest);
 
 impl Discord {
     pub fn new() -> Self {
@@ -176,11 +176,23 @@ impl Discord {
                 SignInKind::BotToken,
                 "Bot token",
                 vec![
-                    Field::secret("token", "Bot token", "Discord Developer Portal, your application, Bot, Reset token."),
-                    Field::text("channels", "Channels to watch", "Channel ids separated by commas. Turn on Developer Mode in Discord to copy them.").optional(),
+                    Field::secret(
+                        "token",
+                        "Bot token",
+                        "Discord Developer Portal, your application, Bot, Reset token.",
+                    ),
+                    Field::text(
+                        "channels",
+                        "Channels to watch",
+                        "Channel ids separated by commas. Turn on Developer Mode in Discord to copy them.",
+                    )
+                    .optional(),
                 ],
             )],
-            scopes: vec![scope("bot", "Join your server as a bot."), scope("Send Messages, Read Message History", "Post and read in the channels you allow.")],
+            scopes: vec![
+                scope("bot", "Join your server as a bot."),
+                scope("Send Messages, Read Message History", "Post and read in the channels you allow."),
+            ],
             cost: "Free.".into(),
             setup: strings(&[
                 "Open discord.com/developers/applications and create an application.",
@@ -193,11 +205,22 @@ impl Discord {
             alternatives: strings(&["slack", "telegram"]),
             keywords: strings(&["discord", "community", "server", "channel", "chat"]),
             verification: Verification::Documented,
-            verification_note: Some("Scoped listening uses Discord's Gateway and does not need Message Content Intent.".into()),
+            verification_note: Some(
+                "Scoped listening uses Discord's Gateway and does not need Message Content Intent.".into(),
+            ),
             docs_url: "https://discord.com/developers/docs/resources/message".into(),
             base_url: "https://discord.com/api/v10".into(),
-            verbs: vec![verb::<Send>("send", "Post in Discord", Effect::Send, "Post a message in a channel, or reply to a message.").recipient("to").words("text")],
-        }, discord::Gateway::default())
+            verbs: vec![
+                verb::<Send>(
+                    "send",
+                    "Post in Discord",
+                    Effect::Send,
+                    "Post a message in a channel, or reply to a message.",
+                )
+                .recipient("to")
+                .words("text"),
+            ],
+        })
     }
 }
 
@@ -250,17 +273,11 @@ impl Connector for Discord {
     }
     async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Option<Batch>> {
         match c.row.config[discord::MODE].as_str() {
-            Some("scoped") => return self.1.poll(c, cursor).await.map(Some),
-            Some("off") => {
-                self.1.forget(&c.row.id);
-                return Ok(None);
-            }
+            Some("scoped") => return c.hub.discord.poll(c, cursor).await.map(Some),
+            Some("off") => return Ok(None),
             _ => {}
         }
-        let channels: Vec<String> = c
-            .config_str("channels")
-            .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
-            .unwrap_or_default();
+        let channels: Vec<_> = discord::channels(&c.row.config).collect();
         if channels.is_empty() {
             return Ok(None);
         }
@@ -311,7 +328,7 @@ impl Connector for Discord {
         Ok(Some(Batch { items, cursor: Some(cur), more: false }))
     }
     async fn revoke(&self, c: &Conn) -> Result<()> {
-        self.1.forget(&c.row.id);
+        c.hub.discord.forget(&c.row.id);
         Ok(())
     }
 }

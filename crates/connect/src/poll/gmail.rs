@@ -87,7 +87,7 @@ async fn check(ctx: &Ctx, id: &str) -> Result<GmailCheck> {
     if !matches!(ctx.actor, Actor::Owner) {
         return Err(Error::new(Code::Denied, "Only the owner can check Gmail sync."));
     }
-    match super::poll_once(ctx, id, true).await? {
+    match super::poll_once(ctx, id, None).await? {
         Pass::Checked(_, Some(report)) => Ok(report),
         Pass::Throttled(_, e) | Pass::Expired(e) => Err(e),
         Pass::Busy => Err(Error::conflict("A Gmail check is already in progress. Try again shortly.")),

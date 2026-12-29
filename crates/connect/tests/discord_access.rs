@@ -147,17 +147,20 @@ impl Fixture {
     async fn bot(&self) -> Value {
         self.c.call("inbox.discord_access", json!({})).await.unwrap()[0].clone()
     }
-    async fn enable(&self) {
+    async fn set_mode(&self, enabled: bool) {
         let bot = self.bot().await;
-        assert_eq!(bot["enabled"], false);
         self.c
             .call(
                 "inbox.discord_access_mode",
                 json!({"connection_id":self.connection,
-            "revision":bot["revision"],"enabled":true}),
+            "revision":bot["revision"],"enabled":enabled}),
             )
             .await
             .unwrap();
+    }
+    async fn enable(&self) {
+        assert_eq!(self.bot().await["enabled"], false);
+        self.set_mode(true).await;
         self.wait_cursor(1).await;
     }
     fn read<T>(
@@ -312,5 +315,73 @@ async fn a_gateway_guild_removal_ends_only_that_guilds_access() {
     assert_eq!(f.count("SELECT count(*) FROM inbox_messages"), 1);
     assert_eq!(f.bot().await["grants"].as_array().unwrap().len(), 1);
     assert_eq!(f.grant(Some("302")).await["agent_id"], "guild-reviewer");
+    f.k.shutdown().await;
+}
+
+const ACTIVE: &str =
+    "SELECT count(*) FROM jobs WHERE kind='connect.poll' AND state IN ('queued','running','waiting')";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enabling_replaces_a_stopped_poll_before_the_runner_settles_it() {
+    use chausar_kernel::NewJob;
+    use chausar_kernel::job::{self, JobEvent, JobMachine, JobState};
+
+    let f = Fixture::new().await;
+    assert_eq!(f.count("SELECT count(*) FROM jobs WHERE kind='connect.poll'"), 0);
+
+    // Recreate a no-channel job from before the upgrade, held exactly between
+    // the adapter returning None and the runner recording Done.
+    let old =
+        f.c.write(|tx| {
+            let key = format!("poll:{}", f.connection);
+            let id = tx.enqueue(
+                NewJob::new(f.c.workspace()?, "connect.poll", json!({"connection_id":f.connection}))
+                    .dedupe(&key)
+                    .lane(&key),
+            )?;
+            tx.advance::<JobMachine>(&id, JobEvent::Claim, None)?;
+            Ok(id)
+        })
+        .unwrap();
+    let hub = common::hub(&f.k);
+    let row = f.read(|db| connection::get(db, f.c.workspace()?, &f.connection));
+    let conn = hub.conn(&f.c, row).unwrap();
+    assert!(hub.connector("discord").unwrap().0.poll(&conn, None).await.unwrap().is_none());
+
+    f.set_mode(true).await;
+    assert_eq!(f.read(|db| job::get(db, &old)).state, JobState::Cancelled);
+    f.set_mode(true).await;
+    chausar_connect::poll::schedule_all(&f.k).unwrap();
+    assert_eq!(f.count(ACTIVE), 1);
+    testkit::eventually("Gateway without advancing the clock", || {
+        f.read(|db| connection::cursor(db, &f.connection)).is_some_and(|v| v["session"]["seq"] == 1)
+    })
+    .await;
+    assert_eq!(f.k.now(), testkit::START);
+    assert_eq!(f.gateway.events.receiver_count(), 1);
+    f.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabling_closes_the_gateway_and_discards_its_uncommitted_batch() {
+    let f = Fixture::new().await;
+    f.set_mode(true).await;
+    testkit::eventually("first Gateway", || f.gateway.events.receiver_count() == 1).await;
+    f.message("101", None, "202", "401", "chausar allow review", false);
+    f.set_mode(false).await;
+    assert_eq!(f.count(ACTIVE), 0);
+    f.set_mode(true).await;
+    testkit::eventually("new Gateway", || {
+        f.read(|db| connection::cursor(db, &f.connection)).is_some_and(|v| v["session"]["seq"] == 1)
+    })
+    .await;
+    assert_eq!(f.count(ACTIVE), 1);
+    assert_eq!(f.gateway.events.receiver_count(), 1);
+    assert!(f.bot().await["grants"].as_array().unwrap().is_empty());
+    f.set_mode(false).await;
+    chausar_connect::poll::schedule_all(&f.k).unwrap();
+    testkit::eventually("Gateway closed", || f.gateway.events.receiver_count() == 0).await;
+    assert_eq!(f.count(ACTIVE), 0);
+    assert!(f.read(|db| connection::cursor(db, &f.connection)).is_none());
     f.k.shutdown().await;
 }

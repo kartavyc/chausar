@@ -320,16 +320,10 @@ fn mode(ctx: &Ctx, i: Mode) -> Result<Done> {
         if c.config[MODE] != next {
             c.config[MODE] = json!(next);
             tx.execute(
-                "UPDATE connections SET config=?,cursor=NULL WHERE id=?",
-                params![c.config.to_string(), c.id],
+                "UPDATE connections SET config=?,cursor=NULL,updated_at=max(updated_at+1,?) WHERE id=?",
+                params![c.config.to_string(), tx.now, c.id],
             )?;
-            if i.enabled {
-                crate::poll::enqueue(tx, &c)?;
-                tx.execute(
-                    "UPDATE jobs SET run_at=min(run_at,?1) WHERE dedupe=?2 AND state='queued'",
-                    params![tx.now, format!("poll:{}", c.id)],
-                )?;
-            }
+            crate::poll::discord_mode_changed(ctx, tx, &c)?;
             ping(tx, &c)?;
         }
         Ok(DONE)

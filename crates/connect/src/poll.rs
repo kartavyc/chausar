@@ -6,6 +6,7 @@ mod gmail;
 mod mail_folders;
 pub(crate) mod teams;
 
+use crate::adapters::chat::discord;
 use crate::connection::{self, Connection};
 use crate::connector::Inbound;
 use crate::hub::Hub;
@@ -24,6 +25,9 @@ pub fn enqueue(tx: &Tx, c: &Connection) -> Result<()> {
     if c.connector == crate::adapters::teams::ID && connection::cursor(tx, &c.id)?.is_none() {
         return Ok(());
     }
+    if c.connector == "discord" && !discord::listening(&c.config) {
+        return Ok(());
+    }
     tx.enqueue(
         NewJob::new(&c.workspace_id, POLL_JOB, json!({ "connection_id": c.id }))
             .dedupe(format!("poll:{}", c.id))
@@ -31,6 +35,26 @@ pub fn enqueue(tx: &Tx, c: &Connection) -> Result<()> {
             .attempts(8),
     )?;
     mail_folders::resume(tx, c)
+}
+
+/// A running poll may already have returned Done to the runner. Retire it in the
+/// mode transaction so its eventual settlement cannot swallow a new listener.
+pub(crate) fn discord_mode_changed(ctx: &Ctx, tx: &Tx, c: &Connection) -> Result<()> {
+    use chausar_kernel::rusqlite::OptionalExtension;
+    let old: Option<String> = tx
+        .query_row(
+            "SELECT id FROM jobs WHERE dedupe=? AND state IN ('queued','running','waiting')",
+            [format!("poll:{}", c.id)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = old {
+        tx.cancel_job(&id, "Discord listening changed")?;
+    }
+    let hub = hub(ctx)?;
+    let id = c.id.clone();
+    tx.after_commit(move || hub.discord.forget(&id));
+    enqueue(tx, c)
 }
 
 /// After a restart, make sure every working connection is being polled.
@@ -67,7 +91,7 @@ impl JobHandler for Poller {
             connection_id: String,
         }
         let p: P = job.payload()?;
-        match poll_once(&job, &p.connection_id, false).await? {
+        match poll_once(&job, &p.connection_id, Some(&job.job.id)).await? {
             Pass::Stopped | Pass::Expired(_) => Outcome::done(),
             Pass::Changed | Pass::Busy => Ok(Outcome::Again { at: job.k.now() + 5 * SECOND }),
             Pass::Throttled(at, _) | Pass::Checked(at, _) => Ok(Outcome::Again { at }),
@@ -85,11 +109,19 @@ enum Pass {
     Checked(Ms, Option<gmail::GmailCheck>),
 }
 
-async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
+async fn poll_once(ctx: &Ctx, id: &str, job: Option<&str>) -> Result<Pass> {
+    let manual_gmail = job.is_none();
+    // A cancelled handler can still be starting or finishing a Gateway read.
+    let retired = |db: &chausar_kernel::rusqlite::Connection| -> Result<bool> {
+        Ok(!db.prepare_cached("SELECT 1 FROM jobs WHERE id=? AND state='running'")?.exists([job])?)
+    };
     let hub = hub(ctx)?;
     let ws = ctx.workspace()?;
-    let (row, guard, cursor, bot_revision) = ctx.read(|db| {
+    let Some((row, guard, cursor, bot_revision)) = ctx.read(|db| {
         let row = connection::get(db, ws, id)?;
+        if row.connector == "discord" && retired(db)? {
+            return Ok(None);
+        }
         let guard = if row.connector == "gmail" {
             // Separate from OAuth token refresh so a page can refresh its own token.
             hub.refresh_lock(&format!("poll:{id}")).try_lock_owned().ok()
@@ -103,8 +135,11 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
         } else {
             None
         };
-        Ok((row, guard, connection::cursor(db, id)?, bot_revision))
-    })?;
+        Ok(Some((row, guard, connection::cursor(db, id)?, bot_revision)))
+    })?
+    else {
+        return Ok(Pass::Stopped);
+    };
     if !connection::works(&row) || (manual_gmail && (row.connector != "gmail" || row.orphaned)) {
         return Ok(Pass::Stopped);
     }
@@ -127,7 +162,7 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
     // restore a cursor that was cleared when the owner disconnected.
     ctx.write(|tx| {
         let current = connection::get(tx, ws, &row.id)?;
-        if !connection::works(&current) {
+        if !connection::works(&current) || (row.connector == "discord" && retired(tx)?) {
             return Ok(Pass::Stopped);
         }
         if current.updated_at != row.updated_at

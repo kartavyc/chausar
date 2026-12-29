@@ -23,10 +23,14 @@ const WINDOW: Duration = Duration::from_secs(5);
 const MAX_ITEMS: usize = 32;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-type Slot = Arc<tokio::sync::Mutex<Option<Live>>>;
+#[derive(Default)]
+struct Slot {
+    live: tokio::sync::Mutex<Option<Live>>,
+    stop: tokio_util::sync::CancellationToken,
+}
 
 #[derive(Default)]
-pub(super) struct Gateway(Mutex<HashMap<String, Slot>>);
+pub(crate) struct Gateway(Mutex<HashMap<String, Arc<Slot>>>);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Session {
@@ -48,6 +52,24 @@ struct Live {
 
 pub(crate) fn revision(ctx: &Ctx, db: &Db, id: &str) -> Result<Option<String>> {
     ctx.k.vault().revision_in(db, &connection::secret_name(id, "token"))
+}
+
+pub(super) fn channels(config: &Value) -> impl Iterator<Item = String> + '_ {
+    config["channels"]
+        .as_str()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+pub(crate) fn listening(config: &Value) -> bool {
+    match config[MODE].as_str() {
+        Some("scoped") => true,
+        Some("off") => false,
+        _ => channels(config).next().is_some(),
+    }
 }
 
 fn socket_error() -> Error {
@@ -117,24 +139,46 @@ async fn send(socket: &mut Socket, packet: Value) -> Result<()> {
 }
 
 impl Gateway {
-    pub(super) fn forget(&self, id: &str) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).remove(id);
+    pub(crate) fn forget(&self, id: &str) {
+        if let Some(slot) = self.0.lock().unwrap_or_else(|p| p.into_inner()).remove(id) {
+            slot.stop.cancel();
+        }
     }
 
     pub(super) async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Batch> {
         let slot = {
             let mut sockets = self.0.lock().unwrap_or_else(|p| p.into_inner());
             sockets.retain(|_, slot| {
-                slot.try_lock().map_or(true, |live| {
-                    live.as_ref().is_some_and(|s| s.last_poll.elapsed() < Duration::from_secs(60))
-                })
+                Arc::strong_count(slot) > 1
+                    || slot.live.try_lock().map_or(true, |live| {
+                        live.as_ref().is_some_and(|s| s.last_poll.elapsed() < Duration::from_secs(60))
+                    })
             });
             sockets.entry(c.row.id.clone()).or_default().clone()
         };
-        let mut saved = slot.lock().await;
+        tokio::select! {
+            biased;
+            _ = slot.stop.cancelled() => Err(socket_error()),
+            batch = slot.poll(c, cursor) => batch,
+        }
+    }
+}
+
+impl Slot {
+    async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Batch> {
+        let mut saved = self.live.lock().await;
         let name = connection::secret_name(&c.row.id, "token");
-        let (token, revision) =
-            c.ctx.read(|db| c.ctx.k.vault().versioned_in(db, &name))?.ok_or_else(rejected)?;
+        let (token, revision) = c
+            .ctx
+            .read(|db| {
+                // A mode change may have removed the old slot before we took this one.
+                let current = connection::get(db, &c.row.workspace_id, &c.row.id)?;
+                if current.updated_at != c.row.updated_at || current.config != c.row.config {
+                    return Err(socket_error());
+                }
+                c.ctx.k.vault().versioned_in(db, &name)
+            })?
+            .ok_or_else(rejected)?;
         let me =
             c.row.account.as_ref().map(|u| u.id.as_str()).filter(|id| valid_id(id)).ok_or_else(rejected)?;
         let binding = crate::content_hash(&json!([c.row.id, me, c.row.config, revision]));

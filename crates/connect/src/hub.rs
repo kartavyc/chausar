@@ -17,6 +17,7 @@ pub struct Hub {
     listeners: Mutex<HashMap<String, CancellationToken>>,
     refresh: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     refreshed: Mutex<HashMap<String, Ms>>,
+    pub(crate) discord: crate::adapters::chat::discord::Gateway,
     pub mcp: crate::mcp::Manager,
     /// API addresses replaced for connectors that have no stored connection (tests, mirrors).
     bases: Mutex<HashMap<String, String>>,
@@ -55,6 +56,7 @@ impl Hub {
             listeners: Mutex::default(),
             refresh: Mutex::default(),
             refreshed: Mutex::default(),
+            discord: Default::default(),
             mcp: crate::mcp::Manager::default(),
             bases: Mutex::default(),
             allow_private: std::sync::atomic::AtomicBool::new(false),
