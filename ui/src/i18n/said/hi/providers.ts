@@ -207,6 +207,7 @@ export const hi: Words = {
   "Stop signing in to an AI provider": "AI प्रदाता में साइन इन करना रोकें",
   "Switch it off instead.": "इसकी जगह इसे बंद करें।",
   "Switch off an AI provider": "AI प्रदाता बंद करें",
+  "Test and connect OpenCode Go": "OpenCode Go को परखें और जोड़ें",
   "Test an AI provider": "AI प्रदाता को आज़माएँ",
   "That does not look like a key.": "यह कुंजी जैसी नहीं लगती।",
   "That is more than 50 addresses.": "यह 50 से ज़्यादा पते हैं।",

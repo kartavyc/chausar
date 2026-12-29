@@ -3421,6 +3421,10 @@
       "crate": "agents"
     },
     {
+      "text": "Chausar will check this folder on the mail server. Deleting it needs a separate approval.",
+      "crate": "connect"
+    },
+    {
       "text": "Chausar would be reachable from other computers at {addr}.",
       "crate": "server"
     },
@@ -18237,6 +18241,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Statement amount",
+      "crate": "business"
+    },
+    {
       "text": "Statement date",
       "crate": "business"
     },
@@ -18866,6 +18874,10 @@
     },
     {
       "text": "Test an AI provider",
+      "crate": "providers"
+    },
+    {
+      "text": "Test and connect OpenCode Go",
       "crate": "providers"
     },
     {
@@ -22423,6 +22435,10 @@
     {
       "text": "The request is sent once, and the provider charges your account for it.",
       "crate": "content"
+    },
+    {
+      "text": "The requester can read this line and any possible receipt, invoice and customer matches. No records will change.",
+      "crate": "business"
     },
     {
       "text": "The reset stopped. Some site data may already be gone.",
