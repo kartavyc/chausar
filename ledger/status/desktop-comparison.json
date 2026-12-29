@@ -193,7 +193,7 @@
         "id": "OB-agents-032",
         "status": "partial",
         "file": "crates/agents/tests/sessions.rs",
-        "note": "Twelve local checks cover active turns, agent removal, group and direct chat cleanup, shared sessions and retained or unavailable provider copies. Provider archive and deletion remain unverified with live accounts."
+        "note": "Twenty session checks cover active turns, direct and shared chat cleanup, and changes of login before, during and after dispatch. Old sessions without proof of the original account remain retained. Live provider archive and deletion remain unverified."
       },
       {
         "id": "OB-agents-033",

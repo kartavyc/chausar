@@ -491,6 +491,14 @@ impl Toolbox {
             if state.as_deref() != Some("started") {
                 return Ok(());
             }
+            // Stop can win the race with a host's reply. Cancelling our wait
+            // says nothing about whether the action happened. Keep the call
+            // open for a receipt, just as when the waiting future is dropped.
+            if r.as_ref().is_err_and(|e| e.code == Code::Cancelled)
+                && !run::holds(tx, &self.run_id, self.turn)?
+            {
+                return Ok(());
+            }
             let mut asked = None;
             let (out, event) = match r {
                 Ok(v) => (v.to_string(), CallEvent::Finish),

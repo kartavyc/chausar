@@ -447,6 +447,13 @@ async fn an_orphaned_host_call_stops_spinning_without_erasing_late_evidence() {
     let call = id(&calls().await[0]);
     d.ok("runs.stop", json!({"id":run})).await;
     assert_eq!(calls().await[0]["state"], "lost");
+    // Drain the provider's cancellation. Its local "Stopped" error cannot
+    // settle the send as failed, even if it arrived after the first read.
+    let d = d.restart().await;
+    let calls = || d.ok("runs.calls", json!({"id":run}));
+    let pending = calls().await;
+    assert_eq!(pending[0]["state"], "lost", "{pending}");
+    assert!(pending[0]["output"].is_null());
     // A host result can still settle the original call. It cannot reopen the run.
     d.k.db()
         .write(|tx| {
