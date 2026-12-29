@@ -139,7 +139,7 @@ test("a still page recovers a lost first frame, offers retry and stops watching 
       const server = socket.connectToServer();
       socket.onMessage((raw) => {
         const f = JSON.parse(String(raw));
-        if (f.op === "browser.watch" && f.input.tab === id) {
+        if (f.op === "browser.watch" && f.input.tab === id && f.input.after === undefined) {
           if (f.input.on) starts++;
           else stops++;
         }
@@ -147,6 +147,12 @@ test("a still page recovers a lost first frame, offers retry and stops watching 
       });
       server.onMessage((raw) => {
         const f = JSON.parse(String(raw));
+        if (f.ok?.frame && starts < 3) {
+          dropped++;
+          delete f.ok.frame;
+          socket.send(JSON.stringify(f));
+          return;
+        }
         if (f.signal?.channel === id && f.signal?.kind === "frame" && starts < 3) {
           dropped++;
           return;
@@ -157,7 +163,7 @@ test("a still page recovers a lost first frame, offers retry and stops watching 
     await fresh.open(page, "/browser?tab=" + id, ws);
     await expect(page.getByText("The live view didn’t start.")).toBeVisible({ timeout: 15000 });
     expect(starts).toBe(2);
-    expect(stops).toBe(1);
+    await expect.poll(() => stops).toBe(2);
     expect(dropped).toBeGreaterThan(0);
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("img", { name: /^Live view of/ })).toBeVisible({ timeout: 10000 });

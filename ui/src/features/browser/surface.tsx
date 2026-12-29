@@ -1,4 +1,11 @@
-import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useRef } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { t } from "@/i18n";
 import { cx } from "@/kit";
 import type { Action } from "./lesson";
@@ -32,6 +39,10 @@ export function Surface({
   // A release or a repeat belongs to the document that saw the press, and to no other.
   const keys = useRef(new Map<string, string | undefined>());
   const press = useRef<{ document?: string } | null>(null);
+  useLayoutEffect(() => {
+    keys.current.clear();
+    press.current = null;
+  }, [frame?.document, frame?.viewer]);
   const holds = interactive || (!frame && driving);
   /** Screen pixels to page pixels. */
   const at = (e: { clientX: number; clientY: number }) => {

@@ -80,7 +80,11 @@ function describe(el: BrowserElement) {
 
 // A still page needs one read. Coalesce changes on moving pages and keep at most one
 // capture in flight. Close, route change and refresh all discard late responses.
-function useElements(tab: Tab) {
+function useElements(tab: Tab, frame: Frame | null) {
+  const refreshFrame = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (frame?.viewer) refreshFrame.current?.();
+  }, [frame]);
   const engine = useEngine();
   const workspace = useWorkspace().id;
   const call = useCall();
@@ -114,6 +118,7 @@ function useElements(tab: Tab) {
         }
       }
     }
+    refreshFrame.current = schedule;
     let visit = 0;
     const off = engine.onSignal(tab.id, (event) => {
       if (event.workspace_id !== workspace || event.channel !== tab.id || signal.aborted) return;
@@ -125,6 +130,7 @@ function useElements(tab: Tab) {
     });
     void load();
     return () => {
+      refreshFrame.current = undefined;
       controller.abort();
       clearTimeout(timer);
       off();
@@ -177,7 +183,7 @@ function Picker({
   const ref = agent && tabRef(agent, profile, tab);
   const call = useCall();
   const engine = useEngine();
-  const { data, error: readError, refresh } = useElements(tab);
+  const { data, error: readError, refresh } = useElements(tab, frame);
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [previewSignal, setPreviewSignal] = useState<AbortSignal>();

@@ -341,10 +341,17 @@ pub struct HandBackIn {
 pub struct WatchIn {
     pub tab: String,
     pub on: bool,
+    /// A unique live view on this connection. Omit for the original signal feed.
+    pub viewer: Option<String>,
+    /// The last displayed serial. Omit to start, use zero to resynchronise.
+    pub after: Option<u64>,
+    /// A private pull must never start a public stream after hand-back.
+    pub private: Option<bool>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct InputIn {
     pub tab: String,
+    pub viewer: Option<String>,
     pub document: Option<String>,
     /// Raw events from the live view: `{"kind":"mouse","type":"mousePressed","x":..,"y":..,"button":"left","clicks":1}`,
     /// `{"kind":"wheel","x":..,"y":..,"dx":..,"dy":..}`, `{"kind":"key","type":"keyDown","key":"a","code":"KeyA","text":"a"}`,
@@ -2255,7 +2262,7 @@ async fn take_snapshot(c: &Ctx, i: SnapshotIn) -> Result<SnapshotOut> {
     })
 }
 
-async fn screencast(t: &LiveTab, person: bool) -> Result<()> {
+pub(crate) async fn screencast(t: &LiveTab, person: bool) -> Result<()> {
     let _ = t.cdp.call(Some(&t.session), "Page.stopScreencast", json!({})).await;
     // Every frame while the person drives; fewer while they only watch.
     let options = json!({"format": "jpeg", "quality": 60, "maxWidth": VIEW_W, "maxHeight": VIEW_H,
@@ -2302,7 +2309,7 @@ async fn picture(c: &Ctx, t: &Arc<LiveTab>, after_scroll: Option<(DispatchView, 
         && current()
     {
         picture["after_scroll"] = json!(after_scroll.is_some());
-        c.k.signal(Some(&t.workspace_id), &t.id, "frame", picture);
+        t.publish(&c.k, picture, after_scroll.is_none());
     }
 }
 
@@ -2928,6 +2935,7 @@ pub fn register(s: &mut Setup) {
         })?;
         *control = None;
         t.control_changed();
+        t.reset_view();
         // A failed foreground request must not undo or obscure a completed takeover.
         let _ = hub(&c)?.select_headless(&t).await;
         // In a window of its own the owner's clicks do not pass here, so it is theirs at once.
@@ -2942,8 +2950,7 @@ pub fn register(s: &mut Setup) {
         // Where an agent changed the page, the owner first sees what it changed (E7); not at a site
         // they set for work.
         crate::foreground::review_changes(&c, &t)?;
-        if !t.protected() {
-            screencast(&t, true).await?;
+        if t.restart_cast(true).await? {
             picture(&c, &t, None).await;
         }
         c.k.signal(Some(&ws), &i.tab, "control", json!({"by": "person"}));
@@ -3065,8 +3072,9 @@ pub fn register(s: &mut Setup) {
             // Handing back opens nothing (rule 4, finding 7).
             // Refs from before the person's changes are stale.
             lock(&t.refs).invalidate();
-            if t.watching.load(Ordering::SeqCst) > 0 {
-                let _ = screencast(&t, false).await;
+            t.reset_view();
+            if t.restart_cast(false).await.unwrap_or(false) {
+                picture(&c, &t, None).await;
             }
         }
         c.k.signal(Some(&ws), &i.tab, "control", json!({"by": "agent", "note": i.note}));
@@ -3079,6 +3087,16 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: WatchIn| async move {
             let ws = c.workspace()?.to_string();
             let row = hub::load(&c.k, &ws, &i.tab)?;
+            if i.viewer.is_some() && !matches!(c.actor, Actor::Owner) {
+                return Err(Error::new(Code::Denied, "Only the owner can use this live view."));
+            }
+            if i.on
+                && ((i.viewer.is_some() && row.private_entry())
+                    || i.private.is_some_and(|private| private != row.private_entry())
+                    || (i.after.is_some() && i.viewer.is_none()))
+            {
+                return Err(handoff::changed());
+            }
             // A private live view is pulled one frame at a time by the host. It
             // never joins the workspace screencast, even with watchers already open.
             if i.on {
@@ -3087,9 +3105,10 @@ pub fn register(s: &mut Setup) {
                     private_owner(&c)?;
                     // A stopped session cannot be restarted by a polling viewer.
                     let t = h.live(&i.tab).ok_or_else(handoff::stopped)?;
-                    let _control = t.control.lock().await;
+                    let generation = t.control_generation.load(Ordering::SeqCst);
                     let current = || {
                         t.protected()
+                            && generation == t.control_generation.load(Ordering::SeqCst)
                             && h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t))
                             && checked_tab(&c, &i.tab)
                                 .is_ok_and(|now| now.state == row.state && now.private_entry())
@@ -3104,28 +3123,26 @@ pub fn register(s: &mut Setup) {
                     }
                     return Ok(json!({"tab":i.tab,"watching":false,"private_frame":frame}));
                 }
+                if let (Some(viewer), Some(after)) = (&i.viewer, i.after) {
+                    // A late poll cannot restore a stopped browser or join a different connection.
+                    let t = h.live(&i.tab).ok_or_else(handoff::changed)?;
+                    return t.next_frame(&c, viewer, after).await;
+                }
                 let t = h.ensure(&c, &i.tab).await?;
                 if t.protected() || checked_tab(&c, &i.tab)?.private_entry() {
                     return Err(handoff::changed());
                 }
-                t.view_generation.fetch_add(1, Ordering::SeqCst);
-                screencast(&t, row.state == TabState::Person).await?;
-                if t.protected() {
-                    let _ = t.cdp.call(Some(&t.session), "Page.stopScreencast", json!({})).await;
-                    return Err(handoff::changed());
-                }
-                t.watching.fetch_add(1, Ordering::SeqCst);
+                t.start_watch(&c, i.viewer.as_deref(), row.state == TabState::Person).await?;
                 // The first visible frame must already accept a foreground press.
-                picture(&c, &t, None).await;
-            } else if let Some(t) = hub(&c)?.live(&i.tab) {
-                t.view_generation.fetch_add(1, Ordering::SeqCst);
-                hub(&c)?.used(&t, &c.k);
-                // Closing a view must never relaunch a stopped browser or reload its tabs.
-                let left =
-                    t.watching.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
-                if left.unwrap_or(0) <= 1 {
-                    let _ = t.cdp.call(Some(&t.session), "Page.stopScreencast", json!({})).await;
+                if i.viewer.is_none() || !t.has_picture() {
+                    picture(&c, &t, None).await;
                 }
+                if let Some(viewer) = &i.viewer {
+                    return t.next_frame(&c, viewer, 0).await;
+                }
+            } else if let Some(t) = hub(&c)?.live(&i.tab) {
+                hub(&c)?.used(&t, &c.k);
+                t.stop_watch(&c, i.viewer.as_deref()).await?;
             }
             Ok(json!({"tab": i.tab, "watching": i.on, "width": VIEW_W, "height": VIEW_H}))
         },
@@ -3143,6 +3160,8 @@ pub fn register(s: &mut Setup) {
             let t = if row.private_entry() {
                 private_owner(&c)?;
                 h.live(&i.tab).ok_or_else(handoff::stopped)?
+            } else if i.viewer.is_some() {
+                h.live(&i.tab).ok_or_else(handoff::changed)?
             } else {
                 h.ensure(&c, &i.tab).await?
             };
@@ -3163,7 +3182,7 @@ pub fn register(s: &mut Setup) {
                     return Err(crate::reader::unavailable());
                 }
             }
-            crate::foreground::input(&c, &t, i.document.as_deref(), &i.events).await?;
+            crate::foreground::input(&c, &t, i.viewer.as_deref(), i.document.as_deref(), &i.events).await?;
             Ok(json!({"ok": true}))
         },
     );

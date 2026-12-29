@@ -37,7 +37,8 @@ test("read and export a page without copying forms, loading links or sharing it"
     socket.on("framesent", ({ payload }) => {
       if (typeof payload !== "string" || !payload.includes("browser.watch")) return;
       const msg = JSON.parse(payload);
-      if (msg.op === "browser.watch" && msg.input.tab === tab) watches.push(msg.input.on);
+      if (msg.op === "browser.watch" && msg.input.tab === tab && msg.input.after === undefined)
+        watches.push(msg.input.on);
     }),
   );
   await app.open(page, "/browser?tab=" + tab, ws);

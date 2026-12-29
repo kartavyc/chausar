@@ -24,6 +24,7 @@ pub(crate) mod expiry;
 mod idle;
 mod profile;
 pub(crate) mod recent;
+mod stream;
 mod view;
 
 pub const VIEW_W: u32 = 1280;
@@ -126,6 +127,7 @@ pub struct LiveTab {
     pub refs: Mutex<Refs>,
     pub(crate) snapshot_capture: tokio::sync::Mutex<()>,
     view_document: Mutex<view::ViewDocument>,
+    stream: stream::Stream,
     // Mirrors the durable handoff for the event pump. Never release the old target.
     suppress_capture: AtomicBool,
     view_capture: tokio::sync::Mutex<()>,
@@ -519,6 +521,7 @@ impl Hub {
             refs: Mutex::default(),
             snapshot_capture: tokio::sync::Mutex::default(),
             view_document: Mutex::default(),
+            stream: Default::default(),
             suppress_capture: AtomicBool::new(row.is_err() || row.is_ok_and(|row| row.private_entry())),
             view_capture: tokio::sync::Mutex::default(),
             location: Default::default(),
@@ -1123,7 +1126,7 @@ async fn handle(
                 if let Some(t) = tab_by_session(hub, cdp, s)
                     && let Some(document) = t.screencast_document(&p["metadata"])
                 {
-                    k.signal(Some(ws), &t.id, "frame", json!({"document":document, "data": p["data"], "width": p["metadata"]["deviceWidth"], "height": p["metadata"]["deviceHeight"], "at": p["metadata"]["timestamp"]}));
+                    t.publish(k, json!({"document":document, "data": p["data"], "width": p["metadata"]["deviceWidth"], "height": p["metadata"]["deviceHeight"], "at": p["metadata"]["timestamp"]}), false);
                 }
             }
         }

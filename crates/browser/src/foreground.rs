@@ -16,6 +16,7 @@ use tokio::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(30);
 
 pub(crate) struct Lease {
+    viewer: Option<String>,
     id: String,
     document: String,
     until: Instant,
@@ -25,6 +26,7 @@ pub(crate) struct Lease {
 #[serde(deny_unknown_fields)]
 struct ForegroundInput {
     tab: String,
+    viewer: Option<String>,
     document: Option<String>,
     #[serde(default)]
     lease: Option<String>,
@@ -105,8 +107,17 @@ pub(crate) fn review_changes(c: &Ctx, t: &LiveTab) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn input(c: &Ctx, t: &LiveTab, document: Option<&str>, events: &[Value]) -> Result<()> {
+pub(crate) async fn input(
+    c: &Ctx,
+    t: &Arc<LiveTab>,
+    viewer: Option<&str>,
+    document: Option<&str>,
+    events: &[Value],
+) -> Result<()> {
     let gate = Hub::of(&c.k)?.gate(&c.k, c.workspace()?, &t.profile_id)?;
+    if viewer.is_some() && document.is_none() {
+        return Err(stale());
+    }
     let mut acted = false;
     for e in events.iter().take(200) {
         let (method, p) = input_event(e)?;
@@ -116,6 +127,7 @@ pub(crate) async fn input(c: &Ctx, t: &LiveTab, document: Option<&str>, events: 
         {
             return Err(stale());
         }
+        t.check_viewer(c, viewer)?;
         if matches!(e["type"].as_str(), Some("mousePressed" | "mouseReleased" | "keyDown" | "char"))
             || method == "Input.insertText"
         {
@@ -125,6 +137,9 @@ pub(crate) async fn input(c: &Ctx, t: &LiveTab, document: Option<&str>, events: 
             gate.owner_pressed(&t.id);
         }
         page::input(t, method, p).await?;
+        if e["kind"] == "wheel" {
+            t.settle_scroll(&c.k);
+        }
     }
     if acted && let Ok((url, _)) = page::location(t).await {
         crate::agreement::ACTIVITY.bump(&t.profile_id, &url);
@@ -147,8 +162,16 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
         return Err(stale());
     }
     c.before_acting()?;
+    if !i.release {
+        t.check_viewer(&c, i.viewer.as_deref())?;
+    }
+    // A dead socket cannot return its lease. Let the reconnected view
+    // borrow immediately without waiting for the idle deadline.
+    if guard.as_ref().and_then(|l| l.viewer.as_deref()).is_some_and(|name| !t.viewer_open(name)) {
+        end(&c.k, &t, &mut guard);
+    }
     if let Some(lease) = guard.as_mut() {
-        if Some(&lease.id) != i.lease.as_ref() {
+        if (!i.release && lease.viewer != i.viewer) || Some(&lease.id) != i.lease.as_ref() {
             return Err(stale());
         }
         if i.release || lease.until <= Instant::now() {
@@ -183,14 +206,19 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
         hub.select_headless(&t).await?;
         review_changes(&c, &t)?;
         let id = new_id("view");
-        *guard = Some(Lease { id: id.clone(), document: document.into(), until: Instant::now() + IDLE });
+        *guard = Some(Lease {
+            viewer: i.viewer.clone(),
+            id: id.clone(),
+            document: document.into(),
+            until: Instant::now() + IDLE,
+        });
         t.person.store(true, Ordering::SeqCst);
         t.control_changed();
         t.refs.lock().unwrap_or_else(|p| p.into_inner()).invalidate();
         expire(c.k.clone(), &t, id);
         c.k.signal(Some(ws), &i.tab, "control", json!({"by":"foreground"}));
     }
-    if let Err(e) = input(&c, &t, i.document.as_deref(), &i.events).await {
+    if let Err(e) = input(&c, &t, i.viewer.as_deref(), i.document.as_deref(), &i.events).await {
         end(&c.k, &t, &mut guard);
         return Err(e);
     }

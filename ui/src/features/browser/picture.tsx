@@ -245,7 +245,7 @@ function Session({ view }: { view: View }) {
 }
 
 function Stream({ tab, view, server }: { tab: Tab; view: View; server: string }) {
-  const { frame, failed } = useLiveFrame(tab);
+  const { frame, failed } = useLiveFrame(tab, false, true);
   const engine = useEngine();
   const latest = useEffectEvent(() => ({ frame, failed, state: tab.state }));
   useEffect(() => {

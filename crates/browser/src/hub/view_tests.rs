@@ -14,6 +14,7 @@ struct Form {
     finish: Notify,
     replace_on_press: AtomicBool,
     replace_on_capture: AtomicBool,
+    hold_picture: AtomicBool,
     hold_input: AtomicBool,
     sending_input: Notify,
     finish_input: Notify,
@@ -39,6 +40,10 @@ impl Cdp for Form {
                 return Ok(json!({"data":"cGljdHVyZQ=="}));
             }
             "Page.captureScreenshot" => {
+                if self.hold_picture.swap(false, Ordering::SeqCst) {
+                    self.capturing.notify_one();
+                    self.finish.notified().await;
+                }
                 if self.replace_on_capture.swap(false, Ordering::SeqCst) {
                     self.loader.fetch_add(1, Ordering::SeqCst);
                 }
@@ -495,3 +500,5 @@ async fn a_disconnected_private_tab_does_not_replay_the_pre_handoff_page() {
     owner.call("browser.hand_back", tab).await.unwrap();
     assert!(!h.live("one").is_some_and(|l| Arc::ptr_eq(&l, &live)));
 }
+
+mod streaming;

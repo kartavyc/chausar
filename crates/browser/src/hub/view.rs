@@ -5,14 +5,16 @@ use super::*;
 type Source = (String, String, String); // target, loader and full URL
 
 pub(crate) struct ViewDocument {
-    id: String,
+    pub(super) id: String,
     source: Option<Source>,
-    since: i64,
+    pub(super) since: i64,
+    pub(super) last_cast: f64,
+    pub(super) latest: Option<(u64, Value)>,
 }
 
 impl Default for ViewDocument {
     fn default() -> Self {
-        Self { id: new_id("document"), source: None, since: wall() }
+        Self { id: new_id("document"), source: None, since: wall(), last_cast: 0., latest: None }
     }
 }
 
@@ -28,7 +30,7 @@ impl LiveTab {
 
     pub(crate) fn protect(&self) {
         self.suppress_capture.store(true, Ordering::SeqCst);
-        *lock(&self.view_document) = ViewDocument::default();
+        self.reset_view();
         lock(&self.refs).invalidate();
         crate::location::clear(self);
     }
@@ -43,7 +45,7 @@ impl LiveTab {
     // capture timestamp but no loader. Accept it only after establishing the new
     // document with a still, and never relabel an older image with the new ID.
     pub(super) fn screencast_document(&self, metadata: &Value) -> Option<String> {
-        if self.protected() {
+        if self.watching.load(Ordering::SeqCst) == 0 || self.protected() {
             return None;
         }
         let at = metadata["timestamp"].as_f64()? * 1000.;
@@ -101,7 +103,7 @@ impl LiveTab {
 }
 
 pub(super) fn navigated(k: &Kernel, hub: &Arc<Hub>, t: &Arc<LiveTab>, data: Value) {
-    *lock(&t.view_document) = ViewDocument::default();
+    t.reset_view();
     crate::location::clear(t);
     lock(&t.refs).invalidate();
     if t.protected() {
@@ -127,10 +129,9 @@ pub(super) fn navigated(k: &Kernel, hub: &Arc<Hub>, t: &Arc<LiveTab>, data: Valu
                 {
                     return;
                 }
-                let doc = lock(&t.view_document);
-                if doc.id == id {
+                if lock(&t.view_document).id == id {
                     if let Some(picture) = picture {
-                        k.signal(Some(&t.workspace_id), &t.id, "frame", picture);
+                        t.publish(&k, picture, false);
                     }
                     return;
                 }

@@ -156,3 +156,51 @@ async fn a_press_on_a_displayed_form_cannot_submit_its_replacement() {
     assert!(seen.all().is_empty(), "unexpected requests: {:?}", seen.all());
     stop(&k).await;
 }
+
+#[tokio::test]
+async fn a_slow_connection_catches_up_after_wheel_input_and_cannot_resume_in_private_entry() {
+    use chausar_kernel::kernel::ClientConnection;
+    use tokio_util::sync::CancellationToken;
+    let Some(k) = kernel().await else { return };
+    let (base, _, _) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let owner = testkit::owner(&k);
+    let socket = || {
+        testkit::owner(&k)
+            .with_remote_origin(true)
+            .with_client_connection(ClientConnection::new(CancellationToken::new()))
+    };
+    let remote = socket();
+    let driver = socket();
+    let tab = open(&testkit::agent(&k, "sample"), &format!("{base}/article")).await;
+    let live = Hub::of(&k).unwrap().live(&tab).unwrap();
+    eval(
+        &live,
+        "document.body.style.height='5000px';document.body.style.background='linear-gradient(red,blue)';true",
+    )
+    .await
+    .unwrap();
+    let start = |viewer: &str| json!({"tab":tab,"on":true,"viewer":viewer});
+    let mut signals = k.signals();
+    let initial = remote.call("browser.watch", start("slow")).await.unwrap();
+    let first = driver.call("browser.watch", start("driver")).await.unwrap();
+    assert!(initial["frame"]["data"].as_str().unwrap().len() > 1000);
+    let wheel = json!({"tab":tab,"viewer":"driver","document":first["frame"]["document"],
+        "events":[{"kind":"wheel","x":30,"y":30,"dx":0,"dy":640}]});
+    let lease = driver.call(USE, wheel.clone()).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert!(eval(&live, "scrollY").await.unwrap().as_f64().unwrap() > 0.);
+    let after = json!({"tab":tab,"viewer":"slow","on":true,"after":initial["serial"]});
+    let current = remote.call("browser.watch", after.clone()).await.unwrap();
+    assert_ne!(current["frame"]["data"], initial["frame"]["data"]);
+    assert_eq!(current["frame"]["document"], initial["frame"]["document"]);
+    assert!(current["frame"]["data"].is_string());
+    assert!(!std::iter::from_fn(|| signals.try_recv().ok()).any(|s| s.kind == "frame"));
+    driver.call(USE, json!({"tab":tab,"lease":lease["lease"],"release":true})).await.unwrap();
+    owner.call("browser.ask_person", json!({"tab":tab,"reason":"Review this page"})).await.unwrap();
+    owner.call("browser.take", json!({"tab":tab})).await.unwrap();
+    assert!(remote.call("browser.watch", after).await.is_err());
+    assert!(driver.call("browser.input", wheel).await.is_err());
+    assert!(socket().call("browser.watch", start("new")).await.is_err());
+    stop(&k).await;
+}

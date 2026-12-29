@@ -2,6 +2,7 @@ import { act, type ComponentProps, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Tab } from "@/contracts";
+import { useLiveFrame } from "@/features/browser/stream";
 import { useForeground } from "@/features/browser/foreground";
 import { LiveTab } from "@/features/browser/live";
 import { LocationRequest, useLocationConsent } from "@/features/browser/location";
@@ -643,7 +644,7 @@ it("keeps a requested takeover off the shared stream and uses only the host repl
   expect(call).toHaveBeenCalledWith(
     "browser.input",
     expect.objectContaining({ tab: "one", document: "host" }),
-    { workspace: "sample" },
+    { workspace: "sample", signal: expect.any(AbortSignal) },
   );
   await act(() => {
     page.hidden = true;
@@ -657,6 +658,7 @@ it("keeps a requested takeover off the shared stream and uses only the host repl
   expect(image()).toBeDefined();
   await fire("click", button("Clear page and hand back"));
   expect(call).toHaveBeenCalledWith("browser.hand_back", { tab: "one" });
+  call.mockResolvedValue({ watching: true });
   await showTab("one", "agent");
   expect(image()).toBeUndefined();
   await signal("frame", picture("returned"));
@@ -708,6 +710,7 @@ it("requires a fresh choice after reconnect before showing private frames or acc
   await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
   expect(call).toHaveBeenCalledWith("browser.input", expect.objectContaining({ document: "after" }), {
     workspace: "sample",
+    signal: expect.any(AbortSignal),
   });
 });
 
@@ -729,3 +732,188 @@ it("offers to close a lost private session without retrying checkout or handing 
     call.mock.calls.filter(([op, input]) => op !== "browser.watch" || input.on).map(([op]) => op),
   ).toEqual(["browser.watch", "browser.close"]);
 });
+
+it("keeps only one frame request open across a slow link and drops old replies on reconnect", async () => {
+  vi.useFakeTimers();
+  try {
+    const delayed = Promise.withResolvers<unknown>();
+    const starts: string[] = [];
+    const polls: number[] = [];
+    call.mockImplementation(async (_op, input) => {
+      if (!input.on) return {};
+      if (input.after !== undefined) {
+        polls.push(input.after);
+        return delayed.promise;
+      }
+      starts.push(input.viewer);
+      return { watching: true, serial: 1, frame: picture("visit" + starts.length) };
+    });
+    const view = await mount(() => useLiveFrame({ ...tab, state: "agent" }));
+    expect(view.get().frame?.document).toBe("visit1");
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(polls).toEqual([1]);
+    await signal("frame", picture("unrelated"));
+    expect(view.get().frame?.document).toBe("visit1");
+    status = { state: "connecting" };
+    await view.render();
+    expect(view.get().frame).toBeNull();
+    status = { state: "online" };
+    await view.render();
+    expect(view.get().frame?.document).toBe("visit2");
+    expect(new Set(starts).size).toBe(2);
+    await act(() => delayed.resolve({ watching: true, serial: 21, frame: picture("late") }));
+    expect(view.get().frame?.document).toBe("visit2");
+    await signal("person_needed");
+    await signal("frame", picture("late"));
+    expect(view.get().frame).toBeNull();
+    expect(call).toHaveBeenCalledWith(
+      "browser.watch",
+      { tab: "one", on: false, viewer: starts[1] },
+      expect.anything(),
+    );
+    await view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["person", "agent"] as const)(
+  "coalesces a stalled scroll and preserves key order (%s)",
+  async (state) => {
+    const { image, fire, key, surface } = await live(state, false);
+    const pending = Promise.withResolvers<unknown>();
+    call.mockReturnValueOnce(pending.promise);
+    const wheel = () => fire("wheel", image(), { clientX: 7, clientY: 8, deltaX: 1, deltaY: 4 });
+    for (let i = 0; i < 101; i++) await wheel();
+    surface().focus();
+    await key("keydown", "a");
+    await key("keyup", "a");
+    await wheel();
+    const packets = () =>
+      call.mock.calls.filter(([, input]) => input.events).map(([, input]) => input.events);
+    expect(packets()).toHaveLength(1);
+    await act(() => pending.resolve({ lease: "first" }));
+    expect(packets()).toEqual([
+      [expect.objectContaining({ dy: 4 })],
+      [
+        expect.objectContaining({ dx: 100, dy: 400 }),
+        expect.objectContaining({ type: "keyDown", key: "a" }),
+        expect.objectContaining({ type: "keyUp", key: "a" }),
+        expect.objectContaining({ dy: 4 }),
+      ],
+    ]);
+  },
+);
+
+it.each(["hide", "switch", "navigate", "handover", "disconnect"])(
+  "discards queued direct input on %s while the previous press is unconfirmed",
+  async (change) => {
+    const { page, key, showTab } = await live("person");
+    const delayed = Promise.withResolvers<unknown>();
+    call.mockReturnValueOnce(delayed.promise);
+    await key("keydown", "a");
+    await key("keyup", "a");
+    await key("keydown", "Enter");
+    if (change === "hide")
+      await act(() => {
+        page.hidden = true;
+        page.dispatchEvent(new Event("visibilitychange"));
+      });
+    if (change === "switch") await showTab("two", "person");
+    if (change === "navigate") await signal("navigated");
+    if (change === "handover") await signal("person_needed");
+    if (change === "disconnect") status = { state: "connecting" };
+    await act(() => delayed.resolve({ ok: true }));
+    expect(call.mock.calls.filter(([op]) => op === "browser.input")).toHaveLength(1);
+  },
+);
+
+it("clears private input on hand-back before the next tab record or delayed frame arrives", async () => {
+  const { showTab, fire, image, button } = await live("agent", false);
+  const press = Promise.withResolvers<unknown>();
+  const returned = Promise.withResolvers<unknown>();
+  call.mockImplementation(async (op) => {
+    if (op === "browser.watch") return { watching: false, private_frame: picture("private") };
+    if (op === "browser.input") return press.promise;
+    if (op === "browser.hand_back") return returned.promise;
+    return {};
+  });
+  await showTab("one", "person", "Check sign-in");
+  const point = { button: 0, buttons: 1, detail: 1, clientX: 2, clientY: 3 };
+  await fire("mousedown", image(), point);
+  await fire("mouseup", image(), point);
+  await fire("click", button("Clear page and hand back"));
+  expect(image()).toBeUndefined();
+  await act(() => press.resolve({ ok: true }));
+  const sent = call.mock.calls.filter(([op]) => op === "browser.input");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.[2].signal.aborted).toBe(true);
+  await act(() => returned.resolve({ state: "agent" }));
+  expect(image()).toBeUndefined();
+});
+
+it("drops a private picture in transit on hand-back from another view", async () => {
+  const reply = Promise.withResolvers<unknown>();
+  call.mockReturnValue(reply.promise);
+  const view = await mount(() => useLiveFrame({ ...tab, state: "person", reason: "Review" }, true));
+  await signal("control", { by: "agent" });
+  await act(() => reply.resolve({ watching: false, private_frame: picture("late") }));
+  expect(view.get().frame).toBeNull();
+});
+
+it("slows down on an unchanged private page and wakes on input", async () => {
+  vi.useFakeTimers();
+  try {
+    call.mockResolvedValue({ watching: false, private_frame: picture("same") });
+    const view = await mount(() => useLiveFrame({ ...tab, state: "person", reason: "Review" }, true));
+    const frame = view.get().frame;
+    await act(() => vi.advanceTimersByTimeAsync(1800));
+    expect(call).toHaveBeenCalledTimes(6);
+    expect(view.get().frame).toBe(frame);
+    view.get().wake();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(call).toHaveBeenCalledTimes(7);
+    await view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("discards an in-flight picture across navigation and resynchronises a still page", async () => {
+  vi.useFakeTimers();
+  try {
+    const old = Promise.withResolvers<unknown>();
+    call.mockImplementation(async (_op, input) => {
+      if (!input.on) return {};
+      if (input.after === 1) return old.promise;
+      return input.after === 0
+        ? { serial: 3, frame: picture("new") }
+        : { serial: 1, frame: picture("first") };
+    });
+    const view = await mount(() => useLiveFrame({ ...tab, state: "agent" }));
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    await signal("navigated");
+    await act(() => old.resolve({ serial: 2, frame: picture("late") }));
+    expect(view.get().frame).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(view.get().frame?.document).toBe("new");
+    expect(call.mock.calls.map(([, input]) => input.after)).toEqual([undefined, 1, 0]);
+    await view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["agent", "person"] as const)(
+  "never follows an unconfirmed press with a queued submit (%s)",
+  async (state) => {
+    const { key } = await live(state);
+    const first = Promise.withResolvers<unknown>();
+    call.mockReturnValueOnce(first.promise);
+    await key("keydown", "a");
+    await key("keyup", "a");
+    await key("keydown", "Enter");
+    await act(() => first.reject(Error()));
+    expect(call.mock.calls.filter(([, input]) => input.events)).toHaveLength(1);
+  },
+);

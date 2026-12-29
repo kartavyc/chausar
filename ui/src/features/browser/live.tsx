@@ -1,10 +1,11 @@
 import { ArrowLeft, ArrowRight, Globe, Hand, RotateCw } from "lucide-react";
 import { useRef, useState } from "react";
 import type { CheckoutReview, Tab } from "@/contracts";
-import { useAction, useEngine, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
+import { useAction, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, IconButton, Input, Load, money, StateLabel, type StateWords, Status, toast } from "@/kit";
 import { useForeground } from "./foreground";
+import { useDirectInput } from "./input";
 import { LocationRequest } from "./location";
 import { privateEntry, useLiveFrame } from "./stream";
 import { Surface } from "./surface";
@@ -80,9 +81,10 @@ function Live({
   mayShowPrivate: boolean;
   reveal: () => void;
 }) {
-  const { frame, failed, retry, pause, reconnect, disconnected, stopped } = useLiveFrame(tab, mayShowPrivate);
-  const engine = useEngine();
-  const workspace = useWorkspace().id;
+  const { frame, failed, retry, pause, wake, reconnect, disconnected, stopped } = useLiveFrame(
+    tab,
+    mayShowPrivate,
+  );
   const personal = privateEntry(tab);
   const profiles = useTabProfiles();
   const profile = profiles.get(tab.profile_id);
@@ -92,7 +94,6 @@ function Live({
   const request = useAction("browser.ask_person");
   const close = useAction("browser.close");
   const back = useAction("browser.hand_back", { onSuccess: () => toast(t("Handed back to the agent")) });
-  const input = useAction("browser.input", { quiet: true });
   const navigate = useAction("browser.navigate");
   const goBack = useAction("browser.back");
   const goForward = useAction("browser.forward");
@@ -100,25 +101,30 @@ function Live({
   const dialog = useAction("browser.dialog");
   const mine = tab.state === "person";
   const checkout = tab.checkout;
-  const foreground = useForeground(tab.id, !compact && tab.state === "agent" ? frame?.document : undefined);
+  const foreground = useForeground(
+    tab.id,
+    !compact && tab.state === "agent" ? frame?.document : undefined,
+    frame?.viewer,
+  );
+  const input = useDirectInput(tab.id, frame, mine, wake);
   const interactive = mine || foreground.available;
   const teaching = useTeaching(tab.url);
   const live = tab.state !== "closed";
   const img = useRef<HTMLImageElement>(null);
+  const changeControl = (action: () => Promise<unknown>) => {
+    // Discard the picture and unsent input on the press, even on a slow link.
+    pause(true);
+    void action().catch(() => pause(false));
+  };
   const send = (events: unknown[], kind?: Action) => {
     if (!mine) {
       foreground.send(events, kind !== undefined);
       return;
     }
-    const packet = { tab: tab.id, document: frame?.document, events };
-    if (personal) {
-      // Keep private events out of mutation history and teaching.
-      if (frame?.document)
-        void engine
-          .call("browser.input", packet, { workspace })
-          .catch(() => toast(t("The page could not take your input. Check the tab and try again.")));
-    } else if (kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
-    else input.mutate(packet);
+    const sent = input(events);
+    if (!sent) return;
+    if (!personal && kind && teaching.active) teaching.note(kind, sent);
+    else void sent.catch(() => {});
   };
 
   return (
@@ -174,7 +180,9 @@ function Live({
           <Button
             size="sm"
             busy={request.isPending}
-            onClick={() => request.mutate({ tab: tab.id, reason: t("Private entry") })}
+            onClick={() =>
+              changeControl(() => request.mutateAsync({ tab: tab.id, reason: t("Private entry") }))
+            }
           >
             {t("Start private entry")}
           </Button>
@@ -189,7 +197,11 @@ function Live({
               icon={Hand}
               disabled={!personal && teaching.active}
               busy={back.isPending}
-              onClick={() => back.mutate({ tab: tab.id, ...(checkout && { clear_checkout: true }) })}
+              onClick={() =>
+                changeControl(() =>
+                  back.mutateAsync({ tab: tab.id, ...(checkout && { clear_checkout: true }) }),
+                )
+              }
             >
               {personal ? t("Clear page and hand back") : t("Hand back")}
             </Button>
@@ -198,7 +210,7 @@ function Live({
               kind={tab.state === "asked" ? "primary" : "plain"}
               icon={Hand}
               busy={take.isPending}
-              onClick={() => take.mutate({ tab: tab.id })}
+              onClick={() => changeControl(() => take.mutateAsync({ tab: tab.id }))}
             >
               {t("Take over")}
             </Button>
