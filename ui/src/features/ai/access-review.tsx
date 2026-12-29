@@ -137,6 +137,7 @@ function providerIdentity(p: Provider) {
     p.note,
     p.connected,
     p.works_here,
+    p.work_revision,
     p.answered_at,
     p.state,
     p.account,

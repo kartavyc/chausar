@@ -146,8 +146,21 @@ async fn private_terminal_login_then_review_and_test_only_a_listed_model() {
     let shop =
         user.call("workspaces.create", json!({"name":"Fixture shop","kind":"business"})).await.unwrap();
     let business = k.ctx(chausar_kernel::Actor::Owner, Some(shop["id"].as_str().unwrap()));
-    let grant = business.call("providers.allow_work", json!({"id":ID,"allowed":true})).await.unwrap();
-    assert_eq!(grant["works_here"], true);
+    let op = "providers.allow_work";
+    let grant =
+        |seen: &serde_json::Value| json!({"id":ID,"allowed":true,"reviewed":seen[0]["work_revision"]});
+    let listed = business.call("providers.list", json!({})).await.unwrap();
+    assert!(listed[0]["work_revision"].is_string());
+    assert!(business.call(op, json!({"id":ID,"allowed":true})).await.is_err());
+    assert!(user.call(op, grant(&listed)).await.is_err());
+    assert_eq!(business.call(op, grant(&listed)).await.unwrap()["works_here"], true);
+    let revoked = business.call(op, json!({"id":ID,"allowed":false})).await.unwrap();
+    assert_eq!(revoked["works_here"], false);
+    let stale = business.call(op, grant(&listed)).await.unwrap_err();
+    assert_eq!(stale.code, chausar_kernel::Code::Conflict);
+    let current = business.call("providers.list", json!({})).await.unwrap();
+    assert_eq!(current[0]["works_here"], false);
+    assert_eq!(business.call(op, grant(&current)).await.unwrap()["works_here"], true);
     std::fs::write(home.join("expired"), []).unwrap();
     let expired = user.call("providers.connect", connect).await.unwrap();
     assert_eq!(expired["state"], "needs_sign_in");
@@ -159,6 +172,7 @@ async fn private_terminal_login_then_review_and_test_only_a_listed_model() {
     assert_ne!(old, saved().reach.client_id);
     let renewed = business.call("providers.list", json!({})).await.unwrap();
     assert_eq!(renewed[0]["works_here"], false);
+    assert!(business.call(op, grant(&current)).await.is_err());
     assert_eq!(renewed[0]["fix"]["kind"], "sign_in");
     assert!(!home.exists());
     assert!(!run());

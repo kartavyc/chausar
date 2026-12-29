@@ -26,6 +26,7 @@ const program: Provider = {
   limits: [],
   hosts: [],
   works_here: false,
+  work_revision: "reviewed-program",
   before_connect:
     'Connecting starts Sample program and sends it one message: "This is a connection test. Reply with the single word: ready" Chausar cannot limit it on this computer, so it runs with the same access to your files as you have.',
   note: "Sample program has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first. It does no work for a business until you allow that.",
@@ -209,7 +210,10 @@ for (const language of ["en", "hi"] as const) {
     await allow.click();
     await expect(allow).not.toBeChecked();
     expect(decisions().slice(2)).toEqual([
-      { op: "providers.allow_work", input: { id: program.id, allowed: true } },
+      {
+        op: "providers.allow_work",
+        input: { id: program.id, allowed: true, reviewed: program.work_revision },
+      },
       { op: "providers.allow_work", input: { id: program.id, allowed: false } },
     ]);
 

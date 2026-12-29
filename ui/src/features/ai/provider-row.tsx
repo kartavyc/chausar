@@ -118,7 +118,9 @@ export function ProviderRow({
       // Turning off remains immediate. Giving native tools ongoing access
       // to this business is separate from agreeing to one connection test.
       if (allowed && p.kind === "program" && (p.note || p.before_connect)) {
-        await access.attempt(p, "allow", () => allow.mutateAsync({ id: p.id, allowed }));
+        await access.attempt(p, "allow", () =>
+          allow.mutateAsync({ id: p.id, allowed, reviewed: p.work_revision ?? undefined }),
+        );
       } else await allow.mutateAsync({ id: p.id, allowed });
     } catch (e) {
       setConnectionError(asError(e));

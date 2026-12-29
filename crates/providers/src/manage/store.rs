@@ -144,6 +144,9 @@ pub struct Provider {
     /// Owner-only review of this account for automatic backups in the current workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_revision: Option<String>,
+    /// Owner-only review of a program for a grant in the current workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_revision: Option<String>,
     pub models: Vec<ModelInfo>,
     /// Exact models that can make a single decision under a known price bound.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -217,6 +220,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
         account: r.get("account")?,
         base_url: Some(reach.base_url.clone()).filter(|u| !u.is_empty()),
         backup_revision: None,
+        work_revision: None,
         models: json_col(r, "models")?,
         approval_review_models: vec![],
         capabilities: json("capabilities")?.and_then(|v| serde_json::from_value(v).ok()),

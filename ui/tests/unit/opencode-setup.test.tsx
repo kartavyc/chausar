@@ -700,7 +700,13 @@ it.each(["en", "hi"] as const)(
 );
 
 it("reviews native workspace access separately, rejects a changed account and revokes immediately", async () => {
-  const p = { ...connectedOpenCode, state: "ready" as const, answered_at: 1, account: "Studio plan" };
+  const p = {
+    ...connectedOpenCode,
+    state: "ready" as const,
+    answered_at: 1,
+    account: "Studio plan",
+    work_revision: "studio-revision",
+  };
   session.list = [p];
   await renderRow(p);
   const toggle = "Let it work for this business";
@@ -720,7 +726,11 @@ it("reviews native workspace access separately, rejects a changed account and re
   await click(toggle);
   await click("Allow for this business");
   await tick();
-  expect(session.call).toHaveBeenLastCalledWith("providers.allow_work", { id: p.id, allowed: true });
+  expect(session.call).toHaveBeenLastCalledWith("providers.allow_work", {
+    id: p.id,
+    allowed: true,
+    reviewed: p.work_revision,
+  });
   await renderRow({ ...p, works_here: true });
   session.call.mockResolvedValueOnce(p);
   await click(toggle);

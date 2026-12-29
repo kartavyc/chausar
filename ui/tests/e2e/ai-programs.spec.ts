@@ -457,7 +457,11 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
     expect(warning).toBeTruthy();
     await app.call("providers.connect", { id: "hermes", agreed: true, reviewed_access: warning }, ws);
     await app.call("providers.test", { id: "hermes", model: "first:shared" }, ws);
-    await app.call("providers.allow_work", { id: "hermes", allowed: true }, ws);
+    const reviewed = ((await app.call("providers.list", {}, ws)) as Provider[]).find(
+      (p) => p.id === "hermes",
+    )?.work_revision;
+    expect(reviewed).toBeTruthy();
+    await app.call("providers.allow_work", { id: "hermes", allowed: true, reviewed }, ws);
     await app.call("providers.set_default", { id: "hermes" }, ws);
     const routine = (await app.call(
       "routines.save",

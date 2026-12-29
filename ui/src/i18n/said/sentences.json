@@ -433,10 +433,6 @@
       "crate": "market"
     },
     {
-      "text": "A board name is letters, digits, dashes and dots, such as \"acme\".",
-      "crate": "connect"
-    },
-    {
       "text": "A calendar change whose guests could not be read",
       "crate": "connect"
     },
@@ -3533,6 +3529,10 @@
       "crate": "providers"
     },
     {
+      "text": "Check for private fields, links, markup or controls that use hidden values.",
+      "crate": "agents"
+    },
+    {
       "text": "Check its customer, lines, currency and tax before billing again.",
       "crate": "market"
     },
@@ -3813,6 +3813,14 @@
       "crate": "connect"
     },
     {
+      "text": "Check the employer and the public board link before continuing.",
+      "crate": "careers"
+    },
+    {
+      "text": "Check the employer’s public listings. Availability is unknown.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the engine",
       "crate": "kernel"
     },
@@ -3955,6 +3963,10 @@
     {
       "text": "Check the participant again before viewing live captions.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the pay and currency with the employer.",
+      "crate": "careers"
     },
     {
       "text": "Check the picture, title and timing before previewing this change.",
@@ -4131,6 +4143,10 @@
     {
       "text": "Check when a follow-up can go out",
       "crate": "connect"
+    },
+    {
+      "text": "Check where you can work from and which hours are required.",
+      "crate": "careers"
     },
     {
       "text": "Check whether a workflow ends up starting itself.",
@@ -5421,6 +5437,10 @@
       "crate": "browser"
     },
     {
+      "text": "Close an interactive app link",
+      "crate": "agents"
+    },
+    {
       "text": "Close every published link",
       "crate": "dashboards"
     },
@@ -5823,6 +5843,10 @@
     {
       "text": "Copy the exact words the candidate used.",
       "crate": "careers"
+    },
+    {
+      "text": "Copy the public board link from the employer’s careers page, or ask for the link.",
+      "crate": "connect"
     },
     {
       "text": "Copy the whole key again, without spaces.",
@@ -7827,6 +7851,10 @@
     {
       "text": "Give a record or its fields.",
       "crate": "market"
+    },
+    {
+      "text": "Give a result limit of at least one.",
+      "crate": "connect"
     },
     {
       "text": "Give a review reason of 1 to 500 characters without secrets.",
@@ -12309,6 +12337,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner on this computer can manage app links.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner on this computer can manage audit forwarding.",
       "crate": "server"
     },
@@ -15077,6 +15109,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review an interactive app",
+      "crate": "agents"
+    },
+    {
       "text": "Review an interrupted playbook change",
       "crate": "market"
     },
@@ -15251,6 +15287,10 @@
     {
       "text": "Review the caption changes before saving this edit.",
       "crate": "content"
+    },
+    {
+      "text": "Review the changes and match again.",
+      "crate": "careers"
     },
     {
       "text": "Review the check-in and run it again.",
@@ -16373,6 +16413,10 @@
       "crate": "agents"
     },
     {
+      "text": "See interactive app links",
+      "crate": "agents"
+    },
+    {
       "text": "See meeting attendance choices",
       "crate": "connect"
     },
@@ -17051,6 +17095,10 @@
     {
       "text": "Share a reviewed excerpt with one agent",
       "crate": "browser"
+    },
+    {
+      "text": "Share an interactive app",
+      "crate": "agents"
     },
     {
       "text": "Share as a file",
@@ -20045,6 +20093,10 @@
       "crate": "computer"
     },
     {
+      "text": "The app or its link changed. Reload the project and review it again.",
+      "crate": "agents"
+    },
+    {
       "text": "The application form of \"{slug}\" on {p} ({link})",
       "crate": "careers"
     },
@@ -20119,6 +20171,22 @@
     {
       "text": "The billing provider sent details Chausar could not verify.",
       "crate": "billing"
+    },
+    {
+      "text": "The board did not return a readable list of jobs.",
+      "crate": "connect"
+    },
+    {
+      "text": "The board name or address does not match this source.",
+      "crate": "connect"
+    },
+    {
+      "text": "The board refused public access.",
+      "crate": "connect"
+    },
+    {
+      "text": "The board was not found. Check the employer’s public careers link before trying again.",
+      "crate": "careers"
     },
     {
       "text": "The brand kit changed. Review the slides before saving again.",
@@ -20813,6 +20881,10 @@
       "crate": "cli"
     },
     {
+      "text": "The last board check failed. Check the listing before choosing it.",
+      "crate": "careers"
+    },
+    {
       "text": "The layout does not take {extra} from the caller.",
       "crate": "business"
     },
@@ -20875,6 +20947,14 @@
     {
       "text": "The list of chosen tools changed in another window.",
       "crate": "connect"
+    },
+    {
+      "text": "The listing does not confirm freelance or contract work without a full-time requirement.",
+      "crate": "careers"
+    },
+    {
+      "text": "The listing does not confirm worldwide remote work.",
+      "crate": "careers"
     },
     {
       "text": "The local MCP program changed.",
@@ -21633,6 +21713,10 @@
       "crate": "social"
     },
     {
+      "text": "The posting or candidate details changed during grading.",
+      "crate": "careers"
+    },
+    {
       "text": "The previous calendar entry still needs to be removed. Finish that request first.",
       "crate": "careers"
     },
@@ -21667,6 +21751,10 @@
     {
       "text": "The program",
       "crate": "agents"
+    },
+    {
+      "text": "The program changed. Review its access again.",
+      "crate": "providers"
     },
     {
       "text": "The project changed. Review the latest version first.",
@@ -22877,6 +22965,10 @@
       "crate": "careers"
     },
     {
+      "text": "They do not want remote work.",
+      "crate": "careers"
+    },
+    {
       "text": "They have not answered the invitation for two days. It goes once.",
       "crate": "careers"
     },
@@ -23125,6 +23217,10 @@
       "crate": "agents"
     },
     {
+      "text": "This app cannot be shared with controls.",
+      "crate": "agents"
+    },
+    {
       "text": "This app change contains text that looks like a secret.",
       "crate": "agents"
     },
@@ -23179,6 +23275,10 @@
     {
       "text": "This backup was made while a workspace was moving to another computer, so it cannot come back.",
       "crate": "cli"
+    },
+    {
+      "text": "This board is already linked to a different employer.",
+      "crate": "careers"
     },
     {
       "text": "This booking is already being checked.",
@@ -24099,6 +24199,10 @@
     {
       "text": "This provider takes one request at a time. Set the quantity to one.",
       "crate": "content"
+    },
+    {
+      "text": "This public job board could not be found.",
+      "crate": "connect"
     },
     {
       "text": "This pull request has changed since it was reviewed.",
@@ -25621,6 +25725,10 @@
       "crate": "agents"
     },
     {
+      "text": "Use the exact public board link from the employer’s careers page. Do not guess another name.",
+      "crate": "connect"
+    },
+    {
       "text": "Use the job search workflow to erase a departing candidate.",
       "crate": "market"
     },
@@ -26058,6 +26166,10 @@
     },
     {
       "text": "We cannot tell whether the application to {company} arrived. Check with the employer before anything else is sent.",
+      "crate": "careers"
+    },
+    {
+      "text": "We could not tie this role to anything you have confirmed.",
       "crate": "careers"
     },
     {
@@ -26595,10 +26707,6 @@
     {
       "text": "Work the business's software did or planned that mentions you",
       "crate": "kernel"
-    },
-    {
-      "text": "Workday sent something unreadable.",
-      "crate": "connect"
     },
     {
       "text": "Workflow",

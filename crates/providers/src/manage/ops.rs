@@ -43,6 +43,9 @@ pub struct Connect {
 struct Work {
     id: String,
     allowed: bool,
+    /// Exact work_revision shown with the program's account and warning. Revocation needs no review.
+    #[serde(default)]
+    reviewed: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
 struct SignInTo {
@@ -94,11 +97,22 @@ fn rank(p: &Provider) -> u8 {
 }
 
 impl Desk {
-    fn show(&self, c: &Ctx, mut p: Provider) -> Provider {
-        p.prompt_cache = super::prompt_cache::show(self, c, &p).ok();
+    fn disclose(&self, p: &mut Provider) {
         if let Some(b) = self.hub.entry(&p.id).and_then(|e| e.backend) {
             p.note = b.caution();
             p.before_connect = b.before();
+        }
+    }
+
+    fn show(&self, c: &Ctx, mut p: Provider) -> Provider {
+        p.prompt_cache = super::prompt_cache::show(self, c, &p).ok();
+        self.disclose(&mut p);
+        if matches!(c.actor, Actor::Owner)
+            && p.kind == ProviderKind::Program
+            && (p.note.is_some() || p.before_connect.is_some())
+            && let Ok(ws) = c.workspace()
+        {
+            p.work_revision = c.read(|db| super::selection::work_revision(db, &p, ws)).ok();
         }
         if let (Some(_), Ok(w)) = (&p.note, c.workspace()) {
             p.works_here = c.read(|db| store::allowed(db, &p.id, w)).unwrap_or(Some(false));
@@ -556,6 +570,19 @@ pub fn register(s: &mut Setup, desk: Desk) {
         |d, c, i: Work| {
             let w = c.workspace()?.to_string();
             let p = c.write(|tx| {
+                if i.allowed {
+                    let mut p = store::get(tx, &i.id)?;
+                    d.disclose(&mut p);
+                    let review = p.kind == ProviderKind::Program && p.before_connect.is_some();
+                    if (review || i.reviewed.is_some())
+                        && (!matches!(c.actor, Actor::Owner)
+                            || !p.connected || p.disabled
+                            || i.reviewed.as_ref() != Some(&super::selection::work_revision(tx, &p, &w)?))
+                    {
+                        return Err(Error::conflict("The program changed. Review its access again.")
+                            .data(serde_json::json!({"need":"agreement"})));
+                    }
+                }
                 store::allow(tx, &i.id, &w, i.allowed)?;
                 store::get(tx, &i.id)
             })?;
