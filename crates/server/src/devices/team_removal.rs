@@ -6,6 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+mod agent_limits;
+
 const REMOVED: &str = "team_member_removed";
 
 #[derive(Deserialize, JsonSchema)]
@@ -196,6 +198,7 @@ fn remove(c: &Ctx, tx: &Tx, ws: &str, i: &RemoveTeamMember) -> Result<Vec<Review
 }
 
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
+    agent_limits::register(s, sessions.clone());
     s.ops.add(
         Op::read("devices.preview_remove_team_member", "Review removing a teammate").ui_only().owner_only(),
         |c: Ctx, i: ReviewTeamRemoval| async move {

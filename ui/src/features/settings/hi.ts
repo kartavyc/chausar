@@ -2,6 +2,7 @@ import { googleAppsHi } from "./google-apps-hi";
 import { aiRecipientsHi } from "./ai-recipients-hi";
 import { workspacePauseHi } from "./workspace-pause-hi";
 import { teamAuditHi } from "./team-audit-hi";
+import { teamAgentLimitsHi } from "./team-agent-limits-hi";
 import { teamOwnerAccessHi } from "./team-owner-access-hi";
 import { deviceCustomRolesHi } from "./device-custom-roles-hi";
 import { learningHi } from "./learning-hi";
@@ -21,6 +22,7 @@ export const hi = {
   ...workspacePauseHi,
   ...teamAuditHi,
   ...teamOwnerAccessHi,
+  ...teamAgentLimitsHi,
   ...instanceTransferHi,
   "Workspace name": "कार्यक्षेत्र का नाम",
   "Messages while an agent is working": "एजेंट के काम के दौरान नए संदेश",

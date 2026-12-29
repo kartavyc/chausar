@@ -7,6 +7,8 @@
 mod common;
 #[path = "teammates/custom_roles.rs"]
 mod custom_roles;
+#[path = "teammates/team_agents.rs"]
+mod team_agents;
 
 use chausar_kernel::people::{self, Without};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Kernel, Role, testkit};

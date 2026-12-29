@@ -19,7 +19,7 @@ use std::sync::Arc;
 pub const MIGRATION: &str = "ALTER TABLE devices ADD COLUMN agent_access TEXT;";
 
 /// Workspace to agent to level.
-type Access = BTreeMap<String, Levels>;
+pub(super) type Access = BTreeMap<String, Levels>;
 pub(super) type Levels = BTreeMap<String, AgentLevel>;
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -30,6 +30,15 @@ pub struct SetAgents {
     /// The agents it may use there and how far. One left out is hidden from it. Without a list this
     /// device limit is removed, and its paired role and any custom role decide again.
     #[serde(default)]
+    pub agents: Option<Levels>,
+    /// Older clients supplied no snapshot. New editors must not undo a concurrent team limit.
+    #[serde(default)]
+    pub review: Option<DeviceAgentReview>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct DeviceAgentReview {
+    pub role: Role,
     pub agents: Option<Levels>,
 }
 
@@ -201,6 +210,11 @@ fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
                     .collect::<chausar_kernel::rusqlite::Result<Access>>()?
             }
         };
+        if let Some(review) = &i.review
+            && (role != review.role || all.get(&i.workspace_id) != review.agents.as_ref())
+        {
+            return Err(Error::conflict("This device's agent access changed. Review it again."));
+        }
         match &chosen {
             Some(a) => all.insert(i.workspace_id.clone(), a.clone()),
             None => all.remove(&i.workspace_id),

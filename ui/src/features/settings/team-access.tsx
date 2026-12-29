@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, Time, confirm, useNow } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { ChangeWorkspaces } from "./device-workspaces";
+import { TeamAgentLimits } from "./team-agent-limits";
 import { TeamOwnerAccess } from "./team-owner-access";
 import { TeamRemoval, type TeamRemovalTarget } from "./team-removal";
 import { sameAccess } from "./team-setup";
@@ -26,9 +27,12 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
   const { data: operations } = useOperations();
   const removalSupported =
     operations?.has("devices.preview_remove_team_member") && operations.has("devices.remove_team_member");
+  const teamAgentsSupported =
+    operations?.has("devices.review_team_agents") && operations.has("devices.limit_team_agents");
   const ownerAccessSupported =
     operations?.has("devices.review_owner_access") && operations.has("devices.end_owner_access");
   const [editing, set] = useState<Device>();
+  const [limiting, setLimiting] = useState<TeamRemovalTarget>();
   const [removing, setRemoving] = useState<TeamRemovalTarget>();
   const approve = useAction("devices.confirm_team_device");
   const now = useNow(true);
@@ -57,13 +61,14 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
           const readers = devices.filter((d) => !d.revoked_at && d.role !== "owner" && grant(d, id));
           const legacy = readers.filter((d) => d.team_room !== id);
           const waiting = pending.filter((p) => p.expires_at > now && p.role !== "owner" && grant(p, id));
+          const confirmed = readers.some(
+            (d) => !d.directory_managed && d.team_room === id && d.workspaces?.includes(workspace.id),
+          );
           const removable =
             owner &&
             removalSupported &&
             shared?.id === workspace.id &&
-            (readers.some(
-              (d) => !d.directory_managed && d.team_room === id && d.workspaces?.includes(shared.id),
-            ) ||
+            (confirmed ||
               waiting.some(
                 (p) => p.role === "member" && p.team_room === id && p.workspaces?.includes(shared.id),
               ));
@@ -81,6 +86,14 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
                   <p className="text-sm text-fg2">{shared?.name}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {owner && teamAgentsSupported && shared?.id === workspace.id && confirmed && (
+                    <Button
+                      size="sm"
+                      onClick={() => setLimiting({ workspace_id: workspace.id, personal_id: id, name })}
+                    >
+                      {t("Review agent access for {name}", { name })}
+                    </Button>
+                  )}
                   {removable && (
                     <Button
                       size="sm"
@@ -177,6 +190,9 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
         }),
       )}
       {editing && <ChangeWorkspaces d={editing} onClose={() => set(undefined)} />}
+      {owner && teamAgentsSupported && limiting?.workspace_id === workspace.id && (
+        <TeamAgentLimits key={limiting.personal_id} target={limiting} close={() => setLimiting(undefined)} />
+      )}
       {owner !== false && removalSupported && removing?.workspace_id === workspace.id && (
         <TeamRemoval target={removing} close={() => setRemoving(undefined)} />
       )}

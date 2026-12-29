@@ -200,6 +200,8 @@ export const hi: Words = {
   "This custom role changed. Review it again.": "यह कस्टम भूमिका बदल गई है। इसकी फिर से समीक्षा करें।",
   "Team access changed. Review the current devices and invitations.":
     "टीम की पहुँच बदल गई है। मौजूदा डिवाइस और निमंत्रण की फिर से समीक्षा करें।",
+  "Review a teammate's agent access": "टीम सदस्य की एजेंट पहुँच जाँचें",
+  "Limit a teammate's agent access": "टीम सदस्य की एजेंट पहुँच सीमित करें",
   "Review removing a teammate": "टीम सदस्य को हटाने की समीक्षा करें",
   "Remove a teammate from this workspace": "टीम सदस्य को इस कार्यक्षेत्र से हटाएँ",
   "Review who has owner access": "मालिक की पहुँच किसके पास है, इसकी समीक्षा करें",

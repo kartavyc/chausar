@@ -66,7 +66,14 @@ function EditAssignments({
   select: (id: string) => void;
   close: () => void;
 }) {
-  const saved = device.agents?.[room.id];
+  // A device event refreshes props while this dialog is open. Keep the review with its draft.
+  const [original] = useState(device);
+  const saved = original.agents?.[room.id];
+  const stale =
+    original.id !== device.id ||
+    original.name !== device.name ||
+    original.role !== device.role ||
+    JSON.stringify(saved) !== JSON.stringify(device.agents?.[room.id]);
   const [mode, setMode] = useState<"all" | "chosen">(saved ? "chosen" : "all");
   const [levels, setLevels] = useState<Record<string, AgentLevel>>(saved ?? {});
   const agents = useOp("agents.list", { include_archived: true }, { enabled: mode === "chosen" });
@@ -83,7 +90,7 @@ function EditAssignments({
         <Button
           kind="primary"
           busy={save.isPending}
-          disabled={mode === "chosen" && !agents.isSuccess}
+          disabled={stale || (mode === "chosen" && !agents.isSuccess)}
           onClick={() => {
             const visible =
               mode === "chosen"
@@ -96,7 +103,13 @@ function EditAssignments({
                     ]),
                   )
                 : null;
-            save.mutate({ id: device.id, workspace_id: room.id, agents: visible });
+            const change = {
+              id: device.id,
+              workspace_id: room.id,
+              agents: visible,
+              review: { role: original.role, agents: saved ?? null },
+            };
+            save.mutate(change);
           }}
         >
           {t("Save")}
@@ -104,6 +117,11 @@ function EditAssignments({
       }
     >
       <div className="flex flex-col gap-3">
+        {stale && (
+          <p role="alert" className="text-fail">
+            {t("Device access changed. Close this window and review it again.")}
+          </p>
+        )}
         <Field label={t("Workspace")}>
           <Select
             value={room.id}
