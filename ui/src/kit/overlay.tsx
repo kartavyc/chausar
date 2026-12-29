@@ -217,6 +217,15 @@ export function Dialog({
             const back = returnTo?.current ?? opener.current;
             if (!back?.isConnected) return;
             e.preventDefault();
+            // Radix defers this callback. The user may already be navigating outside the dialog.
+            const active = document.activeElement;
+            if (
+              active &&
+              active !== document.body &&
+              active !== document.documentElement &&
+              !(e.currentTarget as HTMLElement).contains(active)
+            )
+              return;
             back.focus();
           }}
           {...(about ? {} : { "aria-describedby": undefined })}
