@@ -21,6 +21,7 @@ export const roomDigestHi = {
   "{n} updates": "{n} अपडेट",
   "Hide updates": "अपडेट छिपाएँ",
   "View updates": "अपडेट देखें",
+  "Some original updates are unavailable.": "कुछ मूल अपडेट उपलब्ध नहीं हैं।",
   "The original updates are unavailable.": "मूल अपडेट उपलब्ध नहीं हैं।",
   "Open original update": "मूल अपडेट खोलें",
   "Automated update": "अपने आप भेजा गया अपडेट",

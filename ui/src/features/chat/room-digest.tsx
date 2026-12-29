@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ListChecks } from "lucide-react";
 import { useState } from "react";
 import type { Conversation, DigestSender, Part } from "@/contracts";
-import { opQuery, useAction, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
+import { opQuery, useAction, useEngine, useHasAll, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Waiting } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
@@ -31,8 +31,14 @@ export function RoomDigestButton({ chat }: { chat: Conversation }) {
     return null;
   return (
     <>
-      <Button size="sm" kind="ghost" icon={ListChecks} onClick={() => setOpen(chat.id)}>
-        {t("Automated senders")}
+      <Button
+        size="sm"
+        kind="ghost"
+        icon={ListChecks}
+        title={t("Automated senders")}
+        onClick={() => setOpen(chat.id)}
+      >
+        <span className="sr-only @[26rem]:not-sr-only">{t("Automated senders")}</span>
       </Button>
       {open === chat.id && <SenderSettings key={chat.id} chat={chat} close={() => setOpen(undefined)} />}
     </>
@@ -135,7 +141,7 @@ export function SenderForm({
           });
       }}
     >
-      <fieldset disabled={disabled} className="space-y-2">
+      <fieldset disabled={disabled} className="min-w-0 space-y-2">
         <legend dir="auto" className="mb-2 font-medium wrap-anywhere">
           {sender.name}
         </legend>
@@ -211,49 +217,63 @@ export function SenderForm({
 export function RoomDigest({ id, part }: { id: string; part: Extract<Part, { type: "room_digest" }> }) {
   const [open, setOpen] = useState(false);
   const can = useCan();
+  const available = useHasAll(["messages.digest_entries"]) && can("messages.digest_entries");
   return (
     <section
       aria-label={t("Room digest")}
       className="my-2 space-y-2 rounded-md border border-line bg-surface p-3"
     >
-      <p className="font-medium">
+      <p className="font-medium wrap-anywhere">
         {t("Room digest")} · <bdi>{part.sender_name}</bdi>
       </p>
       <p className="text-sm text-fg2">{tn(part.count, "1 update", "{n} updates")}</p>
-      {can("messages.digest_entries") && (
+      {available && (
         <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? t("Hide updates") : t("View updates")}
         </Button>
       )}
-      {open && can("messages.digest_entries") && <Entries id={id} />}
+      {open && available && <Entries id={id} count={part.count} />}
     </section>
   );
 }
 
-function Entries({ id }: { id: string }) {
-  const { data, error, refetch } = useOp(
-    "messages.digest_entries",
-    { id },
-    { topics: ["devices", "conversations"] },
-  );
+function Entries({ id, count }: { id: string; count: number }) {
+  // Reopening a digest must recheck room access and any removed originals
+  // before displaying excerpts from an earlier visit.
+  const query = useQuery({
+    ...opQuery(useEngine(), useWorkspace().id, "messages.digest_entries", { id }, [
+      "devices",
+      "conversations",
+      "workspaces",
+    ]),
+    refetchOnMount: "always",
+    gcTime: 0,
+  });
+  const { error, refetch } = query;
+  const data = query.isFetchedAfterMount ? query.data : undefined;
   if (error) return <ErrorNote error={error} onRetry={() => void refetch()} />;
   if (!data) return <Waiting />;
   if (!data.length) return <p className="text-sm text-fg2">{t("The original updates are unavailable.")}</p>;
   return (
-    <ul className="divide-y divide-line">
-      {data.map((entry) => (
-        <li key={entry.message_id} className="space-y-1 py-2 text-sm">
-          <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
-            {entry.excerpt}
-          </p>
-          <Link
-            className="inline-block text-accent-strong underline"
-            to={`/chat/${entry.conversation_id}?message=${encodeURIComponent(entry.message_id)}`}
-          >
-            {t("Open original update")}
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <>
+      {data.length < count && (
+        <p className="text-sm text-fg2">{t("Some original updates are unavailable.")}</p>
+      )}
+      <ul className="divide-y divide-line">
+        {data.map((entry) => (
+          <li key={entry.message_id} className="space-y-1 py-2 text-sm">
+            <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+              {entry.excerpt}
+            </p>
+            <Link
+              className="inline-block text-accent-strong underline"
+              to={`/chat/${entry.conversation_id}?message=${encodeURIComponent(entry.message_id)}`}
+            >
+              {t("Open original update")}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

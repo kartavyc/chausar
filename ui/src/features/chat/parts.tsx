@@ -173,7 +173,7 @@ export function Parts({
               t("Follow-up suggestion")
             ) : (
               <>
-                {t("Automated update")} · <bdi>{part.sender_name}</bdi>
+                {t("Automated update")} · <bdi className="wrap-anywhere">{part.sender_name}</bdi>
               </>
             )}
           </p>

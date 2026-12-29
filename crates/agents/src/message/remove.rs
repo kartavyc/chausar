@@ -49,6 +49,9 @@ pub(super) fn remove(c: &Ctx, id: &str) -> Result<Done> {
         crate::memory::service::clear_message(tx, ws, id)?;
         crate::conversation::message_sides::remove_for(tx, ws, &m.conversation_id, Some(m.seq))?;
         automatic::remember_removed(tx, id)?;
+        if matches!(m.parts.as_slice(), [Part::RoomDigest { .. }]) {
+            crate::conversation::room_digest::removing_digest(tx, ws, &m.conversation_id, id)?;
+        }
         tx.execute("DELETE FROM messages_fts WHERE rowid=?", [m.seq])?;
         tx.execute("DELETE FROM messages WHERE id=?", [id])?;
         forget_sessions(tx, &m.conversation_id, m.seq)?;

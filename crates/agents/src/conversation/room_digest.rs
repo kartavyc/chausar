@@ -149,6 +149,19 @@ fn post(c: Ctx, i: PostUpdate) -> Result<UpdateReceipt> {
     })
 }
 
+/// Removing the digest clears its foreign keys. Keep those originals readable
+/// without turning them back into individual unread messages for other readers.
+pub(crate) fn removing_digest(tx: &Tx, ws: &str, chat: &str, digest: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE message_parts SET body=json_set(body,'$.attention','silent')
+         WHERE idx=0 AND body->>'$.type'='automated_update' AND message_id IN (
+           SELECT message_id FROM room_digest_updates
+           WHERE workspace_id=? AND conversation_id=? AND digest_id=?)",
+        params![ws, chat, digest],
+    )?;
+    Ok(())
+}
+
 /// Release pending originals without touching published digests or replay keys.
 pub(super) fn release(tx: &Tx, ws: &str, chat: &str, sender: Option<&str>) -> Result<()> {
     tx.execute(
