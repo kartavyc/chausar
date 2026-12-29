@@ -10,6 +10,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
 | Start → Choose an AI | Choose where to work and explore one server without dismissing another’s welcome. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 6 | start.png explore.png resumed.png |
+| Setup → Resume | Pick up setup after a reload, return to the requested document and distinguish a successful connection test from saving it. | start-resume | 3 | |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
 | Settings → AI cache | Keep separate account and workspace choices across a restart. Refuse stale changes and paired writes. | provider-cache | 2 | |
@@ -108,6 +109,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Pending decisions | Resolve one elsewhere. Check that a viewer, an export, a snapshot and a presentation cannot see private decisions. | dashboard-decisions | 4 | queue.png detail.png tray.png hindi-review.png |
 | Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
+| Reports → Inventory | Correct a weekly stock report, read both tabs on a phone and reopen the saved result. | dashboard-shop-report | 1 | stock-desktop.png stock-phone.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 5 | team-post.png team-change.png team-post-hi.png |
 | Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
@@ -242,6 +244,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 | Connections → GitHub device sign-in | Start from the preset, verify the sign-in address, abandon a code and retry. Keep the decision with the owner. | mcp-device | 1 | |
 | Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
+| Usage → AI plans | Keep account limits separate, show the reset in local time and retire an expired reading in English and Hindi. | usage-plans | 3 | plans.png |
 | Chat → Shorten or reset history | Keep the transcript while resetting or summarizing a chat. Check that a standalone command runs when idle with or without a waiting prompt. Delete a chat during a reply. | direct-chat-lifecycle | 7 | |
 | Chat → Stop a paid order | Check the estimate and outstanding charge warning. Require one delivery or failure notice in the original chat across two restarts. | chat-paid-media | 2 | pending.png delivery.png failure.png |
 | Careers → Employer submission | Send once. Recover interrupted submissions from the employer journal, including a lost local receipt. Check the number of requests and the report. | careers-application-bridge | 3 | |
@@ -413,9 +416,11 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Upload | Lose an upload receipt, retry and check that the numbered file and unsent text survive. | chat-uploads | 4 | retry.png retry-phone.png in-progress.png |
 | Chat → Message actions | Cancel a long press, check the selected reply and reach the same actions by keyboard. | chat-touch-actions | 4 | |
 | Chat → Decisions | Reopen a stale file review alongside a separate question and give a private tab back only when ready. | decision-parity-proof | 2 | |
+| Chat → Recover an answer | Lose a question or answer, reopen a conflict and make sure a permanent grant still requires review. | decision-card-recovery | 5 | |
 | Browser → Location | Revoke a reviewed request, switch sites and let the actual consent timer expire on a paired desktop. | browser-location | 7 | |
 | Tools → Installed apps | Change an installation from another window and check who can assign or remove each copy. | market-workspace | 6 | |
 | Mail → Setup and attachments | Recover from an empty lookup without submitting and search an invoice without opening a link. | mail-owner-proof | 2 | |
+| Mail → Find settings | Check the domain disclosure in both languages. Ignore late results and preserve manual settings after a failed lookup. | mail-lookup | 2 | |
 | Work → Publish changes | Save narrower filters from another window before a delayed switch takes effect. | webhook-publish | 1 | |
 | Workflows → Schedule | Change the start time with a review open, check clock changes and look up a skipped run. | workflow-schedule | 4 | clock.png |
 | Routines → Week | Inspect a week by keyboard. Move only the reviewed schedules and return to today. | routine-week | 4 | week.png phone.png |
