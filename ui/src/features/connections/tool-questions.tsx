@@ -1,11 +1,20 @@
 // A pending question belongs to a live call. Closing this window discards any
 // unfinished answers. Only the explicit send button passes values to the engine.
 import { MessageSquareText } from "lucide-react";
-import { useRef, useState } from "react";
-import type { Effect, McpForm } from "@/contracts";
-import { asError, type EngineError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
+import { useEffect, useRef, useState } from "react";
+import type { Effect, McpForm, McpServer } from "@/contracts";
+import {
+  asError,
+  type EngineError,
+  useCall,
+  useHasAll,
+  useOp,
+  useOperations,
+  useStatus,
+  useWorkspace,
+} from "@/engine";
 import { locale, t } from "@/i18n";
-import { Button, Dialog, ErrorNote } from "@/kit";
+import { Button, Dialog, ErrorNote, toast } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { ServerStartNotices } from "./server-start-notices";
 import { effectWords } from "./words";
@@ -32,9 +41,13 @@ export function ToolQuestions() {
   const online = useStatus().state === "online";
   const allowed = owner === true && supported && online;
   const servers = useOp("mcp.list", {}, { enabled: allowed, topics: ["mcp_servers"] });
-  const eligible = servers.data?.some(
+  const eligible = servers.data?.filter(
     (s) =>
+      s.workspace_id === ws.id &&
       s.enabled &&
+      !s.restricted &&
+      !s.asking &&
+      (!s.offered || s.offered.current) &&
       s.state === "ready" &&
       s.tools.some(
         (tool) => tool.classified && ["read", "fetch", "write", "send", "publish"].includes(tool.effect),
@@ -43,17 +56,53 @@ export function ToolQuestions() {
   return (
     <>
       <ServerStartNotices />
-      {allowed && eligible && <Waiting key={ws.id} />}
+      {allowed && !servers.error && !!eligible?.length && <Waiting key={ws.id} servers={eligible} />}
     </>
   );
 }
 
-function Waiting() {
+function matches(form: QuestionForm, server: McpServer) {
+  const transport = server.transport;
+  const destination = transport.kind === "stdio" ? transport.command : transport.url;
+  return (
+    server.id === form.server_id &&
+    server.title === form.server &&
+    destination === form.destination &&
+    server.tools.some(
+      (tool) =>
+        tool.name === form.tool &&
+        tool.classified &&
+        (form.write
+          ? ["write", "send", "publish"].includes(tool.effect) && tool.effect === form.write.effect
+          : tool.effect === "read" || tool.effect === "fetch"),
+    )
+  );
+}
+
+function Waiting({ servers }: { servers: McpServer[] }) {
   const pending = useOp("mcp.forms", {}, { every: 2200, topics: ["mcp_servers"] });
   const [id, select] = useState<string>();
-  if (!pending.data?.length || pending.error) return null;
-  const forms: QuestionForm[] = pending.data;
+  const [closed, setClosed] = useState(new Map<string, number>());
+  const [now, setNow] = useState(Date.now);
+  const forms = (pending.data ?? []).filter(
+    (form) =>
+      !closed.has(form.id) && form.expires_at > now && servers.some((server) => matches(form, server)),
+  );
+  const deadline = Math.min(...forms.map((f) => f.expires_at));
   const selected = forms.find((f) => f.id === id);
+  const reviewing = selected?.expires_at === deadline;
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return;
+    const timer = setTimeout(
+      () => {
+        if (reviewing) toast({ title: t("Tool question"), about: t("Expired") });
+        setNow(Math.max(deadline, Date.now()));
+      },
+      Math.max(0, deadline - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [deadline, reviewing]);
+  if (pending.error || !forms.length) return null;
   return (
     <>
       <div className="fixed right-4 bottom-5 z-30 flex max-h-[40vh] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto">
@@ -73,6 +122,13 @@ function Waiting() {
           key={selected.id}
           form={selected}
           close={() => {
+            // A stale poll must not offer a dismissed form a second time.
+            setClosed((old) =>
+              new Map([...old].filter(([, until]) => until > Date.now())).set(
+                selected.id,
+                selected.expires_at,
+              ),
+            );
             // Polling can deliver a follow-up before the previous submission resolves.
             select((current) => (current === selected.id ? undefined : current));
             void pending.refetch();
@@ -85,21 +141,28 @@ function Waiting() {
 
 function Question({ form, close }: { form: QuestionForm; close: () => void }) {
   const fields: QuestionField[] = form.fields;
+  const workspace = useWorkspace();
   const call = useCall();
+  const schema = useOperations().data?.get("mcp.answer_form")?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
   const sent = useRef(false);
   const [draft, setDraft] = useState(() => initialDraft(fields));
   const [review, setReview] = useState<Answers>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<EngineError>();
   const values = collectAnswers(fields, draft);
-  const respond = async (accept: boolean) => {
-    if (sent.current || (accept && !review)) return;
+  const respond = async (action: "accept" | "decline" | "cancel") => {
+    const accept = action === "accept";
+    if (sent.current || (accept && !review) || Date.now() >= form.expires_at) return;
     sent.current = true;
     setPending(true);
     setError(undefined);
     try {
       await call("mcp.answer_form", {
         id: form.id,
+        ...(!!schema?.properties?.server_id && { server_id: form.server_id }),
+        // Older engines can only end a question with a decline.
+        ...(action === "cancel" && !!schema?.properties?.cancel && { cancel: true }),
         accept,
         values: accept ? review : null,
         ...(accept && form.write && { reviewed_write: form.write.effect }),
@@ -116,6 +179,11 @@ function Question({ form, close }: { form: QuestionForm; close: () => void }) {
       setPending(false);
     }
   };
+  const dismiss = () => {
+    if (pending) return;
+    if (error?.code === "uncertain") close();
+    else void respond("cancel");
+  };
   const blocked = pending || error?.code === "uncertain";
   const time = new Date(form.expires_at).toLocaleTimeString(locale(), {
     hour: "numeric",
@@ -125,12 +193,15 @@ function Question({ form, close }: { form: QuestionForm; close: () => void }) {
   return (
     <Dialog
       open
-      onOpenChange={(v) => !v && !pending && close()}
+      onOpenChange={(open) => !open && dismiss()}
       title={t("Tool question")}
       about={t("Answer by {time} or the question expires.", { time })}
       actions={
         <>
-          <Button kind="ghost" disabled={blocked} onClick={() => void respond(false)}>
+          <Button kind="ghost" disabled={pending} onClick={dismiss}>
+            {error?.code === "uncertain" ? t("Close") : t("Cancel")}
+          </Button>
+          <Button kind="ghost" disabled={blocked} onClick={() => void respond("decline")}>
             {t("Decline question")}
           </Button>
           {review ? (
@@ -138,7 +209,7 @@ function Question({ form, close }: { form: QuestionForm; close: () => void }) {
               <Button disabled={blocked} onClick={() => setReview(undefined)}>
                 {t("Edit")}
               </Button>
-              <Button kind="primary" disabled={blocked} busy={pending} onClick={() => void respond(true)}>
+              <Button kind="primary" disabled={blocked} busy={pending} onClick={() => void respond("accept")}>
                 {form.write ? t("Send answers and continue") : t("Send these answers")}
               </Button>
             </>
@@ -152,12 +223,24 @@ function Question({ form, close }: { form: QuestionForm; close: () => void }) {
     >
       <div className="space-y-4 wrap-anywhere">
         <div className="rounded-md border border-line p-3">
-          <p className="font-medium">
-            <bdi>{form.server}</bdi> · <bdi>{form.tool}</bdi>
-          </p>
-          <p className="text-sm text-fg2">
-            <bdi>{form.destination}</bdi>
-          </p>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-fg2">{t("Workspace")}</dt>
+            <dd>
+              <bdi>{workspace.name}</bdi>
+            </dd>
+            <dt className="text-fg2">{t("Connection")}</dt>
+            <dd className="font-medium">
+              <bdi>{form.server}</bdi>
+            </dd>
+            <dt className="text-fg2">{t("Address")}</dt>
+            <dd>
+              <bdi>{form.destination}</bdi>
+            </dd>
+            <dt className="text-fg2">{t("Tool")}</dt>
+            <dd>
+              <bdi>{form.tool}</bdi>
+            </dd>
+          </dl>
         </div>
         {form.round && form.round > 1 && (
           <p className="font-medium">

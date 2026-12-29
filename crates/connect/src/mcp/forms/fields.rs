@@ -41,7 +41,12 @@ fn plain(s: &str, limit: usize) -> bool {
 // Reject common requests for credentials. This is a guardrail, not a guarantee.
 // The review also warns that the external service will receive everything entered.
 fn allowed(s: &str) -> bool {
-    let folded: String = s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    // Keep vowel signs and other combining marks in Hindi words.
+    let folded: String = s
+        .chars()
+        .filter(|c| c.is_alphanumeric() || ('\u{0900}'..='\u{097f}').contains(c))
+        .flat_map(char::to_lowercase)
+        .collect();
     ![
         "password",
         "passphrase",
@@ -65,6 +70,12 @@ fn allowed(s: &str) -> bool {
         "bankaccount",
         "payment",
         "recoverycode",
+        "aadhaar",
+        "aadhar",
+        "pannumber",
+        "आधारनंबर",
+        "आधारसंख्या",
+        "पैननंबर",
         "पासवर्ड",
         "ओटीपी",
     ]
@@ -73,7 +84,7 @@ fn allowed(s: &str) -> bool {
         && !s.split(|c: char| !c.is_alphanumeric()).any(|word| {
             matches!(
                 word.to_ascii_lowercase().as_str(),
-                "otp" | "pin" | "cvv" | "cvc" | "2fa" | "ssn" | "cookie" | "cookies"
+                "otp" | "pin" | "cvv" | "cvc" | "2fa" | "ssn" | "cookie" | "cookies" | "pan"
             )
         })
         && !s.contains("://")
@@ -90,6 +101,8 @@ pub(super) fn parse(
 ) -> Option<Vec<McpFormField>> {
     let modern = version == &ProtocolVersion::V_2025_11_25;
     if !label(message, 600)
+        || schema.title.as_deref().is_some_and(|s| !label(s, 120))
+        || schema.description.as_deref().is_some_and(|s| !label(s, 600))
         || (!modern && version != &ProtocolVersion::V_2025_06_18)
         || schema.schema.as_deref().is_some_and(|s| {
             !matches!(

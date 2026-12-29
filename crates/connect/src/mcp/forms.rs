@@ -36,7 +36,11 @@ struct McpForm {
 #[serde(deny_unknown_fields)]
 struct McpAnswerForm {
     id: String,
+    // Older clients identify the request by its single-use form ID alone.
+    server_id: Option<String>,
     accept: bool,
+    #[serde(default)]
+    cancel: bool,
     reviewed_write: Option<Effect>,
     values: Option<Value>,
 }
@@ -241,7 +245,16 @@ impl rmcp::ClientHandler for Session {
         let ElicitRequestParams::FormElicitationParams { message, requested_schema, .. } = request else {
             return decline();
         };
-        if self.legacy_sse || context.ct.is_cancelled() {
+        // Only data fields can be reviewed. Do not turn an answer into
+        // consent to additional actions or redirects carried in extensions.
+        if self.legacy_sse
+            || context.ct.is_cancelled()
+            || context.meta.iter().any(|(key, value)| match key.as_str() {
+                "progressToken" => !value.is_string() && !value.is_i64(),
+                "traceparent" | "tracestate" | "baggage" => !value.is_string(),
+                _ => true,
+            })
+        {
             return decline();
         }
         let Some(peer) = context.peer.peer_info() else {
@@ -401,6 +414,10 @@ async fn take(c: &Ctx, input: McpAnswerForm) -> Result<(Arc<Client>, Call, Waiti
         else {
             continue;
         };
+        if input.server_id.as_ref().is_some_and(|id| id != &call.server_id) || (input.cancel && input.accept)
+        {
+            return Err(gone());
+        }
         let result = if input.accept {
             // Older clients that cannot show the action must not answer it.
             if input.reviewed_write != call.write.as_ref().map(|review| review.effect) {
@@ -412,6 +429,8 @@ async fn take(c: &Ctx, input: McpAnswerForm) -> Result<(Arc<Client>, Call, Waiti
                 ));
             };
             ElicitResult::new(ElicitationAction::Accept).with_content(values)
+        } else if input.cancel {
+            ElicitResult::new(ElicitationAction::Cancel)
         } else {
             ElicitResult::new(ElicitationAction::Decline)
         };

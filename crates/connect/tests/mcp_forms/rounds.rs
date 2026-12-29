@@ -197,3 +197,62 @@ async fn decline_or_stop_during_follow_up_closes_the_remaining_rounds() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_is_bound_to_the_connection_and_cancel_sends_no_values() {
+    let mut live = LiveCall::start().await;
+    live.ask("one", "Name the project");
+    let form = wait_for(&live.owner, None).await;
+    let mut wrong = answer(&form, "fixture-note-unsent");
+    wrong["server_id"] = json!("another-server");
+    assert!(live.owner.call("mcp.answer_form", wrong.clone()).await.is_err());
+    wrong["server_id"] = form["server_id"].clone();
+    wrong["cancel"] = json!(true);
+    assert!(live.owner.call("mcp.answer_form", wrong.clone()).await.is_err());
+    assert_eq!(live.owner.call("mcp.forms", json!({})).await.unwrap(), json!([form]));
+    assert!(live.replies.try_recv().is_err());
+
+    wrong["accept"] = json!(false);
+    live.owner.call("mcp.answer_form", wrong).await.unwrap();
+    live.expect("one", json!({"action":"cancel"})).await;
+    live.ask("late", "Name the project again");
+    live.expect("late", json!({"action":"decline"})).await;
+    assert!(live.owner.call("mcp.answer_form", answer(&form, "fixture-note-late")).await.is_err());
+    live.finish().await;
+}
+
+#[tokio::test]
+async fn unanswered_follow_up_expires_on_the_original_clock() {
+    let mut live = LiveCall::start().await;
+    live.ask("one", "Name the project");
+    let form = wait_for(&live.owner, None).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tokio::time::resume();
+    live.accept("one", &form, "fixture-note-one").await;
+    live.ask("two", "Name the milestone");
+    let next = wait_for(&live.owner, None).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(26)).await;
+    tokio::time::resume();
+    live.expect("two", json!({"action":"cancel"})).await;
+    assert!(live.owner.call("mcp.answer_form", answer(&next, "fixture-note-late")).await.is_err());
+    live.ask("late", "Ask the owner again");
+    live.expect("late", json!({"action":"decline"})).await;
+    live.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unreviewed_extensions_and_redirects_never_receive_a_form_answer() {
+    let (_, owner, _) = local().await;
+    for mode in ["hidden-action", "hidden-redirect", "schema-link", "identity"] {
+        assert_declined(&owner, json!({"mode":mode})).await;
+    }
+    // The SDK rejects undeclared URL mode and server-initiated tools/call
+    // before the form handler. The fixture also checks the error code and data.
+    for mode in ["url", "extra-call"] {
+        let response = timeout(WAIT, owner.call(TOOL, json!({"mode":mode}))).await.unwrap().unwrap();
+        assert_eq!(response["text"], "rejected");
+        assert_eq!(owner.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+    }
+}

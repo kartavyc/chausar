@@ -142,3 +142,68 @@ test("review each question separately for one write on a server with no lookup t
   await expect(dialog).toBeHidden();
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
 });
+
+test("dismissing a Hindi review closes only that request, including a late question", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Lotus Press");
+  const other = await app.workspace("Other shop");
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  const transport = { kind: "stdio", command: "/usr/bin/python3", args: [fixture], env: {} };
+  for (const name of ["studio", "research"]) {
+    const { id } = (await app.call("mcp.add", { name, transport }, ws)) as { id: string };
+    await app.call("mcp.test", { id }, ws);
+    await app.call("mcp.classify", { id, tool: "lookup", effect: "fetch" }, ws);
+  }
+  await app.open(page, "/chat", ws);
+  const first = app.call("mcp.studio.lookup", { mode: "dismiss" }, ws) as Promise<{ text: string }>;
+  const second = app.call("mcp.research.lookup", { mode: "empty" }, ws) as Promise<{ text: string }>;
+  const notice = page.getByRole("button", { name: "studio का सवाल देखें" });
+  const next = page.getByRole("button", { name: "research का सवाल देखें" });
+  await expect(next).toBeVisible();
+  await notice.click();
+  const dialog = page.getByRole("dialog", { name: "टूल का सवाल" });
+  await expect(dialog).toContainText("Lotus Press");
+  await expect(dialog).toContainText("studio");
+  await expect(dialog).toContainText("lookup");
+  const rows = (await app.call("mcp.forms", {}, ws)) as { id: string; server: string; server_id: string }[];
+  const id = rows.find((form) => form.server === "studio")!.id;
+  const otherServer = rows.find((form) => form.server === "research")!.server_id;
+  const operations = (await app.call("system.operations", {})) as {
+    name: string;
+    input_schema: { properties?: Record<string, unknown> };
+  }[];
+  const answer = operations.find((op) => op.name === "mcp.answer_form")!.input_schema.properties;
+  await expect(
+    app.call("mcp.answer_form", { id, server_id: otherServer, accept: false }, ws),
+  ).rejects.toThrow();
+  expect(await app.call("mcp.forms", {}, other)).toEqual([]);
+  await expect(app.call("mcp.answer_form", { id, accept: false }, other)).rejects.toThrow();
+  await dialog.getByRole("textbox", { name: /Short note/ }).fill("never-share-this");
+  await page.keyboard.press("Escape");
+  expect((await first).text).toBe(answer?.cancel ? "after-cancel-decline" : "after-decline-decline");
+  await expect(notice).toHaveCount(0);
+  await expect(app.call("mcp.answer_form", { id, accept: false }, ws)).rejects.toThrow();
+  await next.click();
+  await expect(dialog).toContainText("research");
+  await expect(dialog.getByRole("textbox")).toHaveValue("");
+  await dialog.getByRole("button", { name: "जवाब जाँचें" }).click();
+  await expect(dialog).toContainText("भेजने के लिए कोई जवाब नहीं है।");
+  await dialog.getByRole("button", { name: "ये जवाब भेजें" }).click();
+  expect((await second).text).toBe("accept");
+  expect(await app.call("mcp.forms", {}, ws)).toEqual([]);
+});
+
+test("an unsupported redirect or request to run another tool gets only a refusal", async ({ app }) => {
+  const ws = await app.workspace("Declined requests");
+  const transport = { kind: "stdio", command: "/usr/bin/python3", args: [fixture], env: {} };
+  const { id } = (await app.call("mcp.add", { name: "research", transport }, ws)) as { id: string };
+  await app.call("mcp.test", { id }, ws);
+  await app.call("mcp.classify", { id, tool: "lookup", effect: "fetch" }, ws);
+  for (const mode of ["url", "extra-call"]) {
+    const result = (await app.call("mcp.research.lookup", { mode }, ws)) as { text: string };
+    expect(result.text).toBe("rejected");
+    expect(await app.call("mcp.forms", {}, ws)).toEqual([]);
+  }
+});
