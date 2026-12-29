@@ -2313,6 +2313,10 @@
       "crate": "providers"
     },
     {
+      "text": "Attach an unlocked copy or paste the relevant text. Do not share the password.",
+      "crate": "files"
+    },
+    {
       "text": "Attach another file, or leave it out.",
       "crate": "connect"
     },
@@ -7201,6 +7205,14 @@
       "crate": "content"
     },
     {
+      "text": "Export a fresh PDF or paste the relevant text.",
+      "crate": "files"
+    },
+    {
+      "text": "Export a fresh copy or paste the relevant text.",
+      "crate": "files"
+    },
+    {
       "text": "Export a skill as SKILL.md",
       "crate": "agents"
     },
@@ -11057,6 +11069,10 @@
       "crate": "agents"
     },
     {
+      "text": "No readable text. Attach a text copy or paste the passage.",
+      "crate": "files"
+    },
+    {
       "text": "No recipient could be read from this page.",
       "crate": "browser"
     },
@@ -11843,6 +11859,10 @@
     {
       "text": "Only the fee review can record this source.",
       "crate": "business"
+    },
+    {
+      "text": "Only the first 500 pages were checked. Split the PDF to read later pages.",
+      "crate": "files"
     },
     {
       "text": "Only the host owner can change prompt cache settings.",
@@ -15813,6 +15833,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Save it as UTF-8 text or paste the relevant passage.",
+      "crate": "files"
+    },
+    {
       "text": "Save it as a file, and remember where it is.",
       "crate": "agents"
     },
@@ -17489,6 +17513,10 @@
       "crate": "server"
     },
     {
+      "text": "Some pages have no text. Attach a searchable PDF to read them.",
+      "crate": "files"
+    },
+    {
       "text": "Some photos are not cleared for use on the web.",
       "crate": "content"
     },
@@ -17639,6 +17667,14 @@
     {
       "text": "Split into at least one part.",
       "crate": "kernel"
+    },
+    {
+      "text": "Split it into files under 25 MB or paste the relevant text.",
+      "crate": "files"
+    },
+    {
+      "text": "Split the PDF into smaller files or paste the relevant text.",
+      "crate": "files"
     },
     {
       "text": "Split the video and caption each part.",
@@ -23205,7 +23241,19 @@
       "crate": "connect"
     },
     {
+      "text": "This Office file is damaged or too large to unpack.",
+      "crate": "files"
+    },
+    {
       "text": "This Office file is damaged.",
+      "crate": "files"
+    },
+    {
+      "text": "This PDF could not be read. It may be damaged.",
+      "crate": "files"
+    },
+    {
+      "text": "This PDF has no readable text. It may be a scan. Attach a searchable PDF or paste the relevant text.",
       "crate": "files"
     },
     {
@@ -23701,6 +23749,10 @@
       "crate": "business"
     },
     {
+      "text": "This document is too large to read in one go.",
+      "crate": "files"
+    },
+    {
       "text": "This download link is no longer valid.",
       "crate": "server"
     },
@@ -23779,6 +23831,10 @@
     {
       "text": "This file changed. Review the new version before choosing it again.",
       "crate": "plans"
+    },
+    {
+      "text": "This file could not be read as text.",
+      "crate": "files"
     },
     {
       "text": "This file holds more than one workspace's own records, so nothing was brought in.",
@@ -27869,10 +27925,6 @@
       "crate": "providers"
     },
     {
-      "text": "{name} could not be read as a PDF.",
-      "crate": "files"
-    },
-    {
       "text": "{name} could not be read as a picture.",
       "crate": "content"
     },
@@ -28067,10 +28119,6 @@
     {
       "text": "{name} links to a room that is not there ({to}).",
       "crate": "content"
-    },
-    {
-      "text": "{name} looks damaged; its text could not be read.",
-      "crate": "files"
     },
     {
       "text": "{name} needs a key for this address.",

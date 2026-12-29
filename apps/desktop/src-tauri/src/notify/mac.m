@@ -48,13 +48,13 @@ void chausar_notices_enable(void) {
     @autoreleasepool {
         if (!delegate) return;
         [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-            completionHandler:^(BOOL granted, NSError *error) { permitted = granted; }];
+            completionHandler:^(BOOL granted, __unused NSError *error) { permitted = granted; }];
     }
 }
 
 // Never leave an earlier preview visible when this session locks. Generic
 // notifications remain useful after unlocking.
-static void hide_previews(NSNotification *event) {
+static void hide_previews(__unused NSNotification *event) {
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
     [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> *items) {
         NSMutableArray *ids = [NSMutableArray array];
@@ -75,7 +75,7 @@ void chausar_notices_install(void (*callback)(const char *)) {
         UNUserNotificationCenter.currentNotificationCenter.delegate = delegate;
         check_permission();
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification
-            object:nil queue:nil usingBlock:^(NSNotification *event) { check_permission(); }];
+            object:nil queue:nil usingBlock:^(__unused NSNotification *event) { check_permission(); }];
         [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"com.apple.screenIsLocked"
             object:nil queue:nil usingBlock:^(NSNotification *event) { hide_previews(event); }];
         [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceSessionDidResignActiveNotification
@@ -118,7 +118,7 @@ void chausar_notice_show(const char *key, const char *title, const char *body, b
         // a permission dialog, where the reader or settings could change.
         if (test) {
             [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-                                  completionHandler:^(BOOL granted, NSError *error) {
+                                  completionHandler:^(BOOL granted, __unused NSError *error) {
                 permitted = granted;
                 if (granted) [center addNotificationRequest:request withCompletionHandler:nil];
             }];
