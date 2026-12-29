@@ -141,7 +141,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
         <Section title={route ? t("Direct accounts") : t("Accounts")}>
           <List>
             {c.connections.map((x) => (
-              <Account key={x.id} id={x.id} priced={c.priced} resume={setSigning} />
+              <Account key={x.id} id={x.id} connector={c.id} priced={c.priced} resume={setSigning} />
             ))}
           </List>
         </Section>
@@ -273,13 +273,16 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
 
 function Account({
   id,
+  connector,
   priced,
   resume,
 }: {
   id: string;
+  connector: string;
   priced: boolean;
   resume: (next: ConnectStep) => void;
 }) {
+  const workspace = useWorkspace();
   const conn = useOp("connections.get", { id }, { topics: ["connections"] });
   const [setting, setSetting] = useState(false);
   const owner = useOwner();
@@ -290,6 +293,9 @@ function Account({
     <>
       <Load query={conn} rows={1}>
         {(x) => {
+          if (x.id !== id || x.workspace_id !== workspace.id || x.connector !== connector)
+            return <p role="alert">{t("The account changed. Review it in Connections.")}</p>;
+          const review = x.removal_review;
           // Google lets people untick a permission and still finish signing in. Nothing recorded
           // is left as it was; a list without the permission is not ready to use.
           const granted =
@@ -400,18 +406,20 @@ function Account({
                     {t("Allowance")}
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  disabled={repair.isPending}
-                  busy={remove.isPending}
-                  onClick={() => remove.mutate({ id })}
-                >
-                  {x.state === "signing_in" && !x.account
-                    ? t("Cancel setup")
-                    : x.connector === "whatsapp_device"
-                      ? t("Unlink")
-                      : t("Disconnect")}
-                </Button>
+                {owner && review && (
+                  <Button
+                    size="sm"
+                    disabled={repair.isPending}
+                    busy={remove.isPending}
+                    onClick={() => remove.mutate({ id, review }, { onError: () => void conn.refetch() })}
+                  >
+                    {x.state === "signing_in" && !x.account
+                      ? t("Cancel setup")
+                      : x.connector === "whatsapp_device"
+                        ? t("Unlink")
+                        : t("Disconnect")}
+                  </Button>
+                )}
               </div>
             </Row>
           );
@@ -710,7 +718,9 @@ export function SignIn({
           )}
         </form>
       )}
-      {shown?.step === "qr" && <PairPhone id={shown.connection_id} close={onClose} />}
+      {shown?.step === "qr" && (
+        <PairPhone id={shown.connection_id} review={shown.removal_review} close={onClose} />
+      )}
       {shown?.step === "open_url" && <Opened step={shown} onClose={onClose} />}
       {shown?.step === "device" && (
         <div className="flex flex-col gap-3">

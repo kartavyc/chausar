@@ -167,6 +167,9 @@ pub struct McpServer {
     pub asking: Option<crate::mcp_place::Asking>,
     pub created_at: Ms,
     pub updated_at: Ms,
+    /// Opaque reference for removal from this owner's list or account review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removal_review: Option<String>,
 }
 
 impl McpTool {
@@ -277,6 +280,7 @@ fn load_row(db: &rusqlite::Connection, r: &rusqlite::Row, compare: bool) -> rusq
             .map(|a| crate::mcp_place::Asking { place: None, was: None, ..a }),
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
+        removal_review: None,
     })
 }
 pub fn get(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<McpServer> {
@@ -1426,11 +1430,20 @@ pub fn register(s: &mut Setup) {
     );
     o.add(Op::read("mcp.list", "List MCP servers"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?;
-        let mut servers = c.read(|db| list(db, ws))?;
-        for server in &mut servers {
-            server.redact_for(&c);
-        }
-        Ok::<_, Error>(servers)
+        c.read(|db| {
+            let snapshot = db.unchecked_transaction()?;
+            let mut servers = list(&snapshot, ws)?;
+            let review = crate::removal::Review::current(&c, &snapshot)?;
+            for server in &mut servers {
+                server.redact_for(&c);
+                if let Some(review) = &review
+                    && !server.restricted
+                {
+                    server.removal_review = Some(review.server(server)?);
+                }
+            }
+            Ok(servers)
+        })
     });
     o.add(
         Op::new(Effect::Act, "mcp.test", "Start or check an MCP server")
@@ -1533,7 +1546,8 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::new(Effect::Admin, "mcp.remove", "Remove an MCP server")
-            .ready(restrictions::ready)
+            .ui_only()
+            .owner_only()
             // Which server, and every tool agents lose with it; read from the server as registered.
             .shows_or(|c: Ctx, v: Value| async move {
                 let ws = c.workspace()?.to_string();
@@ -1556,12 +1570,12 @@ pub fn register(s: &mut Setup) {
                 out.push(chausar_kernel::shown::Shown::new("Goes", "Its saved sign-in and secrets"));
                 Ok(out)
             }),
-        |c: Ctx, i: ById| async move {
+        |c: Ctx, i: crate::removal::RemoveAccount| async move {
             let ws = c.workspace()?.to_string();
             let h = hub(&c)?;
             c.write(|tx| {
                 let server = get(tx, &ws, &i.id)?;
-                server.ensure_policy()?;
+                server.check_removal(&c, tx, i.review.as_deref())?;
                 decisions::dismiss(tx, &server)?;
                 c.k.vault().remove_prefix(tx, &format!("mcp:{}:", i.id))?;
                 tx.advance::<McpServerMachine>(&i.id, McpServerEvent::Remove, None)?;

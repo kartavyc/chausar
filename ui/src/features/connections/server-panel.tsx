@@ -330,15 +330,17 @@ function Detail({
               <Button
                 size="sm"
                 busy={remove.isPending}
-                disabled={pending}
+                disabled={pending || !owner || !s.removal_review}
                 onClick={async () => {
+                  const review = s.removal_review;
+                  if (!owner || !review) return;
                   const yes = await confirm({
                     title: t("Remove {name}?", { name: s.title }),
                     about: t("Agents lose its tools. You can add it again later."),
                     action: t("Remove"),
                     danger: true,
                   });
-                  if (yes) remove.mutate({ id: s.id });
+                  if (yes) remove.mutate({ id: s.id, review }, { onError: () => void refresh() });
                 }}
               >
                 {t("Remove")}

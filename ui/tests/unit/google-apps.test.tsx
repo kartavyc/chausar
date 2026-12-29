@@ -204,7 +204,13 @@ describe("a Google account on its connection panel", () => {
 
   it("offers to sign in again when the permission was left out", async () => {
     state.card = card;
-    state.connections = [account("a", "gmail", "asha@example.test", { scopes: ["openid"], last_ok_at: 1 })];
+    state.connections = [
+      account("a", "gmail", "asha@example.test", {
+        scopes: ["openid"],
+        last_ok_at: 1,
+        removal_review: "review-a",
+      }),
+    ];
     await render(<ConnectorPanel id="gmail" />);
     expect(host.textContent).toContain("Permission not granted");
     expect(host.textContent).not.toContain("Ready");
@@ -213,7 +219,7 @@ describe("a Google account on its connection panel", () => {
     await press(button("Sign in again")!);
     expect(state.act).toHaveBeenCalledWith("connections.repair", { id: "a" });
     await press(button("Disconnect")!);
-    expect(state.act).toHaveBeenLastCalledWith("connections.remove", { id: "a" });
+    expect(state.act).toHaveBeenLastCalledWith("connections.remove", { id: "a", review: "review-a" });
   });
 
   it("leaves a granted account as it was", async () => {

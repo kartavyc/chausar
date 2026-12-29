@@ -194,7 +194,9 @@ async fn pairing_needs_a_scan_and_identity_and_unlink_revokes_the_one_session() 
     assert_eq!(pending["state"], "pending");
     assert!(pending["png"].is_null());
     assert!(c.call(CHATS, input.clone()).await.is_err());
-    assert_eq!(c.call("connections.repair", input.clone()).await.unwrap()["step"], "qr");
+    let resume = c.call("connections.repair", input.clone()).await.unwrap();
+    assert_eq!(resume["step"], "qr");
+    let cancel = json!({"id":id,"review":resume["removal_review"]});
     assert_eq!(m.names.lock().unwrap().len(), 1);
     m.status("SCAN_QR_CODE", None);
     assert_eq!(c.call(PAIR, input.clone()).await.unwrap()["png"], PNG);
@@ -205,6 +207,8 @@ async fn pairing_needs_a_scan_and_identity_and_unlink_revokes_the_one_session() 
     assert_eq!(c.call("connections.get", input.clone()).await.unwrap()["state"], "signing_in");
     *m.qr.lock().unwrap() = PNG.into();
     link(&c, &m, &id).await;
+    assert_eq!(c.call("connections.remove", cancel).await.unwrap_err().code, Code::Conflict);
+    assert!(m.deleted.lock().unwrap().is_empty());
     let row = c.call("connections.test", input.clone()).await.unwrap();
     assert_eq!(row["state"], "ready");
     assert!(row["expires_at"].is_null());
@@ -259,10 +263,11 @@ async fn cancellation_wins_over_a_late_success_and_a_failed_unlink_is_disclosed(
     c.call(PAIR, json!({"id":id})).await.unwrap();
     m.status("WORKING", Some(PHONE));
     m.pause.store(true, Ordering::SeqCst);
+    let step = c.call("connections.repair", json!({"id":id})).await.unwrap();
     let wait = c.call(PAIR, json!({"id":id}));
     let cancel = async {
         m.entered.notified().await;
-        c.call("connections.remove", json!({"id":id})).await.unwrap();
+        c.call("connections.remove", json!({"id":id,"review":step["removal_review"]})).await.unwrap();
         m.resume.notify_one();
     };
     let (late, ()) = tokio::join!(wait, cancel);

@@ -620,6 +620,7 @@ test("an account changed during confirmation is neither removed nor replaced by 
   const ws = await app.workspace("Store accounts");
   const row: McpServer = {
     id: "store-123456",
+    removal_review: "review-store",
     workspace_id: ws,
     name: "archive",
     title: "Shop records",
@@ -656,6 +657,7 @@ test("Hindi task search finds a direct account, shows partial access and checks 
   const ws = await app.workspace("दुकान");
   const row: Connection = {
     id: "con_123456",
+    removal_review: "review-bookings",
     connector: "gcal",
     account: { id: "one", name: "Bookings", email: "shop@orchard.example" },
     workspace_id: ws,
@@ -705,7 +707,7 @@ test("Hindi task search finds a direct account, shows partial access and checks 
   await expect(page.getByRole("button", { name: "अलग करें", exact: true })).toHaveCount(0);
   expect(calls).toEqual([
     { op: "connections.test", input: { id: row.id } },
-    { op: "connections.remove", input: { id: row.id } },
+    { op: "connections.remove", input: { id: row.id, review: "review-bookings" } },
   ]);
   expect(outside).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -775,4 +777,59 @@ test("a failed check hides prior tools, a retry recovers and a changed offer sto
   await expect(review.getByRole("alert")).toContainText("Could not confirm the same account");
   expect(calls).toEqual(Array(2).fill({ op: "mcp.test", input: { id: row.id } }));
   expect(outside).toEqual([]);
+});
+
+test("the engine rejects a change after the last app read and removes only the newly reviewed server", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Archive desk");
+  const add = () =>
+    app.call(
+      "mcp.add",
+      { name: "Archive", transport: { kind: "http", url: "http://127.0.0.1:1/mcp" } },
+      ws,
+    ) as Promise<McpServer>;
+  const target = await add();
+  const sibling = await add();
+  const list = () => app.call("mcp.list", {}, ws) as Promise<McpServer[]>;
+  const submitted: unknown[] = [];
+  // Hold only the outgoing mutation. Every read, write and reply uses the real fixture engine.
+  await page.routeWebSocket(/.*/, (socket) => {
+    const engine = socket.connectToServer();
+    socket.onMessage(async (raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.op === "mcp.remove") {
+        submitted.push(msg.input);
+        if (submitted.length === 1) await app.call("mcp.set_enabled", { id: target.id, enabled: false }, ws);
+      }
+      engine.send(raw);
+    });
+    engine.onMessage((raw) => socket.send(raw));
+  });
+  await app.open(page, "/market?view=apps", ws);
+  await page.getByRole("radio", { name: "Added", exact: true }).click();
+  const label = "Archive · " + target.id.slice(-6);
+  const remove = async () => {
+    await page.getByRole("button", { name: label }).click();
+    await page.getByRole("button", { name: "Remove from workspace" }).click();
+    const question = page.getByRole("dialog", { name: "Remove this connection?" });
+    await expect(question).toContainText(label);
+    await question.getByRole("button", { name: "Remove", exact: true }).click();
+  };
+  const first = (await list()).find((s) => s.id === target.id)!;
+  await remove();
+  await expect(page.getByRole("alert")).toContainText("Could not confirm the same account");
+  expect(submitted).toEqual([{ id: target.id, review: first.removal_review }]);
+  await page.getByRole("button", { name: "Close review" }).click();
+  const current = await list();
+  expect(current).toHaveLength(2);
+  const changed = current.find((s) => s.id === target.id)!;
+  expect(changed.enabled).toBe(false);
+  expect(changed.removal_review).not.toEqual(first.removal_review);
+  await expect(page.getByRole("button", { name: label })).toContainText("Switched off");
+  await remove();
+  await expect(page.getByText("Removed " + label + " from this workspace.")).toBeVisible();
+  expect(submitted[1]).toEqual({ id: target.id, review: changed.removal_review });
+  expect((await list()).map((s) => s.id)).toEqual([sibling.id]);
 });

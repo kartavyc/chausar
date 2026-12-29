@@ -253,7 +253,9 @@ async fn a_server_that_wants_a_sign_in_asks_for_one_then_works() {
     }
     assert_eq!(st.lock().unwrap().token_resource_seen[0], format!("{base}/mcp"));
 
-    let before = ctx.call("mcp.list", json!({})).await.unwrap()[0]["tools"][0]["access_id"].clone();
+    let original = ctx.call("mcp.list", json!({})).await.unwrap();
+    let removal = json!({"id":id, "review":original[0]["removal_review"]});
+    let before = original[0]["tools"][0]["access_id"].clone();
     assert!(before.is_string());
     // Signing out removes the tokens; it needs a sign-in again.
     ctx.call("mcp.sign_out", json!({ "id": id })).await.unwrap();
@@ -272,6 +274,7 @@ async fn a_server_that_wants_a_sign_in_asks_for_one_then_works() {
     let after = ctx.call("mcp.list", json!({})).await.unwrap()[0]["tools"][0]["access_id"].clone();
     assert!(after.is_string());
     assert_ne!(before, after);
+    assert_eq!(ctx.call("mcp.remove", removal).await.unwrap_err().code, Code::Conflict);
     assert_eq!(agent.tool("mcp.notes.lookup").await.unwrap().effect, Effect::Fetch);
     let changed = ctx.call("mcp.client_set", json!({"id": id, "client_id": "different"})).await.unwrap();
     assert_eq!(changed["signed_in"], false);

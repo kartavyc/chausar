@@ -45,7 +45,7 @@ pub enum Step {
     /// Open the address and type the code. The connection becomes ready by itself.
     Device { connection_id: String, verification_uri: String, user_code: String, expires_at: Ms },
     /// The image is requested separately and is never saved with this step.
-    Qr { connection_id: String, expires_at: Ms },
+    Qr { connection_id: String, expires_at: Ms, removal_review: String },
     Done {
         connection_id: String,
         connection: Connection,
@@ -513,47 +513,46 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
     proceed(ctx, &hub, row, &how, values).await
 }
 
-pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
-    let ws = ctx.workspace()?.to_string();
+async fn remove(ctx: &Ctx, id: &str, review: Option<&str>) -> Result<Done> {
+    let ws = ctx.workspace()?;
     let hub = hub(ctx)?;
-    let row = ctx.read(|db| connection::get(db, &ws, id))?;
-    let (adapter, _) = hub.connector(&row.connector)?;
-    if row.connector == sendblue::ID && !ctx.is_host_owner() {
-        return Err(sendblue::owner_required());
-    }
-    if row.connector == whatsapp_device::ID {
-        return whatsapp_device::remove(ctx, id).await;
-    }
-    let _guard = if row.connector == teams::ID {
-        teams::owner(ctx)?;
-        Some(hub.sign_in_lock(id).lock_owned().await)
-    } else if row.connector == linq::ID {
-        linq::owner(ctx)?;
-        Some(hub.sign_in_lock(id).lock_owned().await)
-    } else if row.connector == lark::ID {
-        lark::owner(ctx)?;
-        Some(hub.sign_in_lock(id).lock_owned().await)
-    } else {
-        None
-    };
-    let row = ctx.read(|db| connection::get(db, &ws, id))?;
-    hub.pending().retain(|_, p| p.connection_id != row.id);
-    if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
-        let conn = hub.conn(ctx, row.clone())?;
-        if let Err(e) = adapter.revoke(&conn).await {
-            // Removing locally still matters more than the provider's answer.
-            tracing::warn!(connection = id, error = ?e, "could not revoke at the provider");
+    let _guard = hub.sign_in_lock(id).lock_owned().await;
+    let (unlink, cleanup) = ctx.write(|tx| {
+        let row = connection::get(tx, ws, id)?;
+        row.check_removal(ctx, tx, review)?;
+        if row.connector == sendblue::ID && !ctx.is_host_owner() {
+            return Err(sendblue::owner_required());
         }
-    }
-    ctx.write(|tx| {
+        if row.connector == linq::ID {
+            linq::owner(ctx)?;
+        }
+        let (adapter, _) = hub.connector(&row.connector)?;
+        let cleanup = if row.connector == whatsapp_device::ID {
+            tx.execute("UPDATE connections SET expires_at=NULL WHERE id=?", [id])?;
+            (whatsapp_device::unlink(ctx, tx, row)?, None)
+        } else if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
+            (None, Some((adapter, hub.conn(ctx, row)?)))
+        } else {
+            (None, None)
+        };
         ctx.k.vault().remove_prefix(tx, &format!("connection:{id}:"))?;
         tx.execute("UPDATE connections SET account=NULL, cursor=NULL WHERE id=?", [id])?;
         tx.execute("DELETE FROM inbox_reply_facts WHERE id=?", [id])?;
         tx.execute("DELETE FROM inbox_reply_library WHERE id=?", [id])?;
         tx.execute("DELETE FROM mail_folder_sync WHERE connection_id=?", [id])?;
         tx.advance::<ConnectionMachine>(id, ConnectionEvent::Remove, Some("owner removed it"))?;
-        Ok(())
+        Ok(cleanup)
     })?;
+    // Even pending sign-ins and in-memory listener state stay intact on a stale review.
+    hub.pending().retain(|_, p| p.connection_id != id);
+    if let Some(unlink) = unlink {
+        unlink.finish(ctx).await?;
+    }
+    if let Some((adapter, conn)) = cleanup
+        && let Err(e) = adapter.revoke(&conn).await
+    {
+        tracing::warn!(connection = id, error = ?e, "could not revoke at the provider");
+    }
     Ok(DONE)
 }
 
@@ -730,12 +729,30 @@ pub fn register(s: &mut Setup) {
             .describe("Connected accounts with their health, who they are signed in as, what they were granted, and when they last worked."),
         |c: Ctx, i: ConnectionsList| async move {
             let ws = c.workspace()?;
-            c.read(|db| connection::list(db, ws, i.connector.as_deref()))
+            c.read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                let mut rows = connection::list(&snapshot, ws, i.connector.as_deref())?;
+                if let Some(review) = crate::removal::Review::current(&c, &snapshot)? {
+                    for row in &mut rows {
+                        row.removal_review = Some(review.connection(row)?);
+                    }
+                }
+                Ok(rows)
+            })
         },
     );
     o.add(Op::read("connections.get", "Look at one connection"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?;
-        c.read(|db| connection::get(db, ws, &i.id))
+        c.read(|db| {
+            let snapshot = db.unchecked_transaction()?;
+            let mut row = connection::get(&snapshot, ws, &i.id)?;
+            if row.state != ConnectionState::Removed
+                && let Some(review) = crate::removal::Review::current(&c, &snapshot)?
+            {
+                row.removal_review = Some(review.connection(&row)?);
+            }
+            Ok(row)
+        })
     });
     o.add(
         Op::new(Effect::Fetch, "connections.test", "Check a connection")
@@ -757,18 +774,8 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Admin, "connections.remove", "Disconnect an account")
             .describe("Revoke the grant at the provider where possible and delete the stored credentials.")
-            .ready(|c: Ctx, v: Value| async move {
-                let ws = c.workspace()?;
-                let id = v["id"].as_str().unwrap_or_default();
-                match c.read(|db| connection::get(db, ws, id))?.connector.as_str() {
-                    whatsapp_device::ID => whatsapp_device::owner(&c)?,
-                    teams::ID => teams::owner(&c)?,
-                    lark::ID => lark::owner(&c)?,
-                    linq::ID => linq::owner(&c)?,
-                    _ => {}
-                }
-                Ok(())
-            })
+            .ui_only()
+            .owner_only()
             // Which account, on which service, with what it was allowed; read from the connection.
             .shows_or(|c: Ctx, v: Value| async move {
                 let ws = c.workspace()?.to_string();
@@ -787,7 +794,7 @@ pub fn register(s: &mut Setup) {
                 ));
                 Ok(out)
             }),
-        |c: Ctx, i: ById| async move { remove(&c, &i.id).await },
+        |c: Ctx, i: crate::removal::RemoveAccount| async move { remove(&c, &i.id, i.review.as_deref()).await },
     );
     o.add(
         Op::new(Effect::Admin, "connections.settings", "Change a connection's settings").ui_only(),

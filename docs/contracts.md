@@ -415,6 +415,7 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## connect
 
+- To disconnect one account, pass its original `removal_review` from `connections.list`, `connections.get` or the WhatsApp QR step as `connections.remove {id, review}`. Use the same pair from `mcp.list` for `mcp.remove`. The engine checks the owner, workspace, account, destination, permissions and saved sign-in in the deletion transaction. On conflict, reopen the account and review it again. Never retry without the review. Existing owner scripts can still request an unconditional removal by ID.
 - A team restriction and the owner’s tool choice both apply. The owner can remove individual actions from a supported nested batch before approval. Only the reviewed remainder can run. A withdrawn connection can leave an undispatched action safe to retry.
 - `mcp.review_program {id, path}` lets the local owner review a replacement executable for a failed server. `mcp.install_program {id, review, agreed}` consumes that review and pins a private copy. Startup, saved credentials and tool selection retain separate checks.
 - `mcp.executor_describe {id, seen}` looks up paths for a pending Executor batch after checking current access. Descriptions are advisory. The original request still needs a decision.

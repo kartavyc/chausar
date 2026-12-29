@@ -31,6 +31,7 @@ pub mod need;
 pub mod oauth;
 mod phone;
 pub mod poll;
+mod removal;
 pub mod signin;
 pub mod tools;
 pub mod waking;

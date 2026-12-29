@@ -59,6 +59,9 @@ pub struct Connection {
     pub orphaned: bool,
     pub created_at: Ms,
     pub updated_at: Ms,
+    /// Opaque reference for removal from this owner's list or account review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removal_review: Option<String>,
 }
 
 pub(crate) fn load(r: &rusqlite::Row) -> rusqlite::Result<Connection> {
@@ -91,6 +94,7 @@ pub(crate) fn load(r: &rusqlite::Row) -> rusqlite::Result<Connection> {
         orphaned: r.get::<_, i64>("orphaned")? != 0,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
+        removal_review: None,
     })
 }
 

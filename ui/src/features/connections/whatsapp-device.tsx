@@ -5,7 +5,7 @@ import { said } from "@/i18n/said";
 import { Button, Status } from "@/kit";
 import { type PairingState, watchPairing } from "./whatsapp-pair";
 
-type PairProps = { id: string; close: () => void };
+type PairProps = { id: string; review: string; close: () => void };
 
 export function PairPhone(props: PairProps) {
   if (useStatus().state !== "online")
@@ -13,7 +13,7 @@ export function PairPhone(props: PairProps) {
   return <LivePair key={props.id} {...props} />;
 }
 
-function LivePair({ id, close }: PairProps) {
+function LivePair({ id, review, close }: PairProps) {
   const call = useCall();
   const [state, show] = useState<PairingState | null>(null);
   const [problem, report] = useState("");
@@ -97,7 +97,11 @@ function LivePair({ id, close }: PairProps) {
     cancel(true);
     show(null);
     try {
-      await call("connections.remove", { id });
+      if (!review) {
+        report(t("The account changed. Review it in Connections."));
+        return;
+      }
+      await call("connections.remove", { id, review });
       close();
     } catch (error) {
       report(said(asError(error).message));

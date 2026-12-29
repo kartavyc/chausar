@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Connection, McpServer } from "@/contracts";
-import { useCall, useHas, useWorkspace } from "@/engine";
+import { asError, useCall, useHas, useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
 import { t, tn } from "@/i18n";
 import { Button, confirm } from "@/kit";
@@ -45,7 +45,7 @@ export function useAccountActions(open: boolean, refresh: () => void) {
   async function run(row: Account, intent: Intent, service?: string) {
     const review = current.current;
     if (!review || pending.current || row.workspace_id !== ws.id) return;
-    const { id } = row;
+    const { id, removal_review } = row;
     const label = accountLabel(row);
     const webOrLocal = "transport" in row;
     const result = (kind: Outcome["kind"]) => {
@@ -98,11 +98,17 @@ export function useAccountActions(open: boolean, refresh: () => void) {
         : await call("connections.get", { id });
       if (current.current !== review) return;
       if (!sameReview(row, latest)) return result("changed");
-      submitted = true;
       if (intent === "remove") {
-        const done = await call(webOrLocal ? "mcp.remove" : "connections.remove", { id });
+        // Never fall back to an id-only removal or silently adopt a newer review.
+        if (!removal_review) return result("changed");
+        submitted = true;
+        const done = await call(webOrLocal ? "mcp.remove" : "connections.remove", {
+          id,
+          review: removal_review,
+        });
         result(done.ok ? "removed" : "uncertain");
       } else {
+        submitted = true;
         const checked = await call(webOrLocal ? "mcp.test" : "connections.test", { id });
         if (
           checked.workspace_id !== ws.id ||
@@ -115,8 +121,11 @@ export function useAccountActions(open: boolean, refresh: () => void) {
           return result("changed");
         result(checked.state === "ready" ? "checked" : "failed");
       }
-    } catch {
-      result(!submitted ? "changed" : intent === "remove" ? "uncertain" : "failed");
+    } catch (error) {
+      if (!submitted) return result("changed");
+      if (intent === "check") return result("failed");
+      const refused = ["conflict", "not_found", "denied"].includes(asError(error).code);
+      result(refused ? "changed" : "uncertain");
     } finally {
       pending.current = false;
       setBusy(undefined);
@@ -168,7 +177,7 @@ export function RemoveAccount({
 }) {
   const server = "transport" in row;
   const can = useHas(server ? "mcp.remove" : "connections.remove");
-  if (!can || (server && row.restricted)) return null;
+  if (!can || !row.removal_review || (server && row.restricted)) return null;
   if (server && !row.account_of && row.origin.startsWith("market:mcp/"))
     return (
       <p className="text-sm text-fg2">

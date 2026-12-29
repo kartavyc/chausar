@@ -7,7 +7,7 @@ use super::{
 use crate::connection::{ConnectionEvent, ConnectionMachine};
 use crate::signin::Step;
 use chausar_kernel::{
-    ById, DONE, Done, JobCtx, JobHandler, Ms, NewJob, Op, Outcome, SECOND, Secret, Tx, external, new_id,
+    ById, JobCtx, JobHandler, Ms, NewJob, Op, Outcome, SECOND, Secret, Tx, external, new_id,
     rusqlite::{OptionalExtension, params},
 };
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,27 @@ pub(super) fn register(s: &mut Setup) {
     );
 }
 
+// Cancelling the displayed QR can only remove this unfinished attempt.
+fn qr(ctx: &Ctx, row: &Connection, expires_at: Ms) -> Result<Step> {
+    ctx.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let current = connection::get(&snapshot, &row.workspace_id, &row.id)?;
+        if current.state != ConnectionState::SigningIn
+            || current.config != row.config
+            || current.expires_at != Some(expires_at)
+            || current.account.is_some()
+        {
+            return Err(changed());
+        }
+        let review = crate::removal::Review::require(ctx, &snapshot)?;
+        Ok(Step::Qr {
+            connection_id: row.id.clone(),
+            expires_at,
+            removal_review: review.connection(&current)?,
+        })
+    })
+}
+
 /// Called under the ordinary sign-in lock, including for a resumed form.
 pub(crate) async fn begin(ctx: &Ctx, row: &Connection, values: &BTreeMap<String, String>) -> Result<Step> {
     owner(ctx)?;
@@ -54,7 +75,7 @@ pub(crate) async fn begin(ctx: &Ctx, row: &Connection, values: &BTreeMap<String,
         if !values.is_empty() {
             return Err(changed());
         }
-        return Ok(Step::Qr { connection_id: row.id.clone(), expires_at });
+        return qr(ctx, row, expires_at);
     }
     if row.account.is_some() || row.config != json!({}) {
         return Err(changed());
@@ -111,7 +132,7 @@ pub(crate) async fn begin(ctx: &Ctx, row: &Connection, values: &BTreeMap<String,
         Err(e) if e.code == Code::Uncertain => {}
         Err(e) => return Err(e),
     }
-    Ok(Step::Qr { connection_id: row.id.clone(), expires_at })
+    qr(ctx, &target, expires_at)
 }
 
 fn interrupted(row: &Connection, cursor: Option<&Value>) -> bool {
@@ -308,25 +329,23 @@ async fn expire(ctx: &Ctx, id: &str) -> Result<WhatsAppPairing> {
     Ok(WhatsAppPairing::Expired)
 }
 
-pub(crate) async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
-    owner(ctx)?;
-    let _guard = crate::poll::hub(ctx)?.sign_in_lock(id).lock_owned().await;
-    let row = lookup(ctx, id)?;
-    let cursor = ctx.read(|db| connection::cursor(db, id))?;
-    if interrupted(&row, cursor.as_ref()) {
+pub(crate) struct Unlink(Bridge, Connection);
+
+impl Unlink {
+    pub(crate) async fn finish(self, ctx: &Ctx) -> Result<()> {
+        self.0.delete(ctx, &self.1).await.map_err(|_| uncertain_unlink())
+    }
+}
+
+// Capture only the reviewed session, under the sign-in lock and in the transaction
+// that clears it. A rejected removal must never contact WAHA.
+pub(crate) fn unlink(ctx: &Ctx, tx: &Tx, row: Connection) -> Result<Option<Unlink>> {
+    if interrupted(&row, connection::cursor(tx, &row.id)?.as_ref()) {
         return Err(recovery_needed());
     }
-    let bridge = Bridge::load(ctx, &row)?;
-    ctx.write(|tx| {
-        clear(ctx, tx, id)?;
-        tx.execute("DELETE FROM inbox_reply_facts WHERE id=?", [id])?;
-        tx.execute("DELETE FROM inbox_reply_library WHERE id=?", [id])?;
-        tx.advance::<ConnectionMachine>(id, ConnectionEvent::Remove, Some("owner removed it"))
-    })?;
-    if let Some(bridge) = bridge {
-        bridge.delete(ctx, &row).await.map_err(|_| uncertain_unlink())?;
-    }
-    Ok(DONE)
+    let Some(secret) = ctx.k.vault().get_in(tx, &bridge::key(&row))? else { return Ok(None) };
+    let port = row.config["port"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(expired)?;
+    Ok(Some(Unlink(Bridge::new(&row, port, &secret)?, row)))
 }
 
 struct Expire;

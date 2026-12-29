@@ -12,7 +12,7 @@ pub(crate) use bridge::Bridge;
 use chausar_kernel::{Actor, Ctx, Setup};
 
 pub(crate) use inbox::still_linked;
-pub(crate) use pair::{begin, remove};
+pub(crate) use pair::{begin, unlink};
 
 pub(crate) const ID: &str = "whatsapp_device";
 

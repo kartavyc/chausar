@@ -61,6 +61,7 @@ pub fn builtin(ws: &str, m: &Manifest) -> Connection {
         orphaned: false,
         created_at: 0,
         updated_at: 0,
+        removal_review: None,
     }
 }
 
