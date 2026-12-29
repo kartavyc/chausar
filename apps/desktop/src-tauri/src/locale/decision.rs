@@ -24,12 +24,26 @@ pub fn quit(hindi: bool) -> Decision {
         title: menu::t(hindi, menu::QUIT),
         message: text(
             hindi,
-            "Quit and leave work running on this computer, or stop the local server too? Stopping it interrupts work in all local workspaces. Cancel keeps Chausar open.",
-            "Chausar बंद करने के बाद इस कंप्यूटर पर काम जारी रखें या स्थानीय सर्वर भी रोकें? सर्वर रोकने से सभी स्थानीय कार्यस्थलों का काम रुक जाएगा। रद्द करने पर Chausar खुला रहेगा।",
+            "Keep work running on the main server on this computer? Stopping it interrupts work in all local workspaces. Extra servers stop when you quit. Cancel keeps Chausar open.",
+            "इस कंप्यूटर के मुख्य सर्वर पर काम जारी रखें? इसे रोकने से सभी स्थानीय कार्यस्थलों का काम रुक जाएगा। Chausar बंद करने पर अतिरिक्त सर्वर रुक जाएँगे। रद्द करने पर Chausar खुला रहेगा।",
         ),
         cancel: cancel(hindi),
         first: text(hindi, "Keep work running", "काम जारी रखें"),
         second: text(hindi, "Stop server", "सर्वर रोकें"),
+    }
+}
+
+pub fn stop_failed(hindi: bool) -> Decision {
+    Decision {
+        title: text(hindi, "Could not confirm the server stopped", "सर्वर रुकने की पुष्टि नहीं हुई"),
+        message: text(
+            hindi,
+            "The server may still be running. Try again to stop it, or cancel to keep Chausar open. Chausar won’t stop a different server or one open to other computers.",
+            "हो सकता है कि सर्वर अभी भी चल रहा हो। इसे रोकने के लिए फिर कोशिश करें या Chausar खुला रखने के लिए रद्द करें। Chausar किसी दूसरे सर्वर को या दूसरे कंप्यूटरों के लिए खुले सर्वर को नहीं रोकेगा।",
+        ),
+        cancel: cancel(hindi),
+        first: text(hindi, "Quit anyway", "फिर भी बंद करें"),
+        second: text(hindi, "Try again", "फिर कोशिश करें"),
     }
 }
 

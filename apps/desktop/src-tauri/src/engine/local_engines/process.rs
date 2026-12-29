@@ -1,12 +1,8 @@
 //! Foreground sidecars only. Never attach to, signal or stop an engine discovered on disk.
+use super::super::listener::{Listener, read};
 use super::{Engine, Result};
-use http_body_util::{BodyExt, Full, Limited};
-use hyper::{Request, body::Bytes, client::conn::http1};
-use hyper_util::rt::TokioIo;
-use serde::Deserialize;
 use serde_json::{Value, json};
-use std::net::{Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -39,48 +35,6 @@ fn command(engine: &Engine, home: &Path) -> Command {
     cmd
 }
 
-#[derive(Deserialize, PartialEq)]
-struct Listener {
-    pid: u32,
-    addr: SocketAddr,
-    url: String,
-    version: String,
-    home: PathBuf,
-    started_at: i64,
-    remote: bool,
-    openai_compat: bool,
-    mcp_client: bool,
-}
-
-fn read(home: &Path, file: &str) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let path = home.join(file);
-    if !path.symlink_metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path).ok()?.take(16385).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= 16384).then_some(bytes)
-}
-
-impl Listener {
-    fn read(home: &Path) -> Option<Self> {
-        serde_json::from_slice(&read(home, "engine.json")?).ok()
-    }
-
-    fn matches(&self, home: &Path, pid: u32, version: &str) -> bool {
-        self.pid == pid
-            && self.home == home
-            && self.version == version
-            && !self.remote
-            && !self.openai_compat
-            && !self.mcp_client
-            && self.addr.ip() == Ipv4Addr::LOCALHOST
-            && self.addr.port() != 0
-            && self.url == format!("http://{}", self.addr)
-    }
-}
-
 struct Owned(Child);
 
 impl Drop for Owned {
@@ -111,6 +65,7 @@ impl Process {
             }
             if let Some(listener) = Listener::read(home)
                 && previous.as_ref() != Some(&listener)
+                && listener.addr.is_ipv4()
                 && listener.matches(home, child.0.id(), &version)
                 && let Some(token) = read(home, "owner.token").and_then(|b| String::from_utf8(b).ok())
                 && token.trim().len() >= 32
@@ -132,39 +87,11 @@ impl Process {
         &self.listener.url
     }
 
-    // Connect first, then check the child and its launch record before sending credentials.
-    // One connected socket, no DNS, proxy, redirect, reconnect or automatic retry.
     pub(super) fn post(&mut self, path: &'static str, body: Value) -> Option<Value> {
         if Listener::read(&self.listener.home).as_ref() != Some(&self.listener) || self.exited() {
             return None;
         }
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-        runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
-                let socket = tokio::net::TcpStream::connect(self.listener.addr).await.ok()?;
-                let (mut http, connection) = http1::handshake(TokioIo::new(socket)).await.ok()?;
-                let _driver = tokio::spawn(connection);
-                if Listener::read(&self.listener.home).as_ref() != Some(&self.listener)
-                    || !matches!(self.child.0.try_wait(), Ok(None))
-                {
-                    return None;
-                }
-                let request = Request::post(path)
-                    .header("host", self.listener.addr.to_string())
-                    .header("authorization", format!("Bearer {}", self.owner))
-                    .header("content-type", "application/json")
-                    .body(Full::new(Bytes::from(serde_json::to_vec(&body).ok()?)))
-                    .ok()?;
-                let response = http.send_request(request).await.ok()?;
-                if !response.status().is_success() {
-                    return None;
-                }
-                let bytes = Limited::new(response.into_body(), 512 * 1024).collect().await.ok()?.to_bytes();
-                serde_json::from_slice::<Value>(&bytes).ok()?.get_mut("ok").map(Value::take)
-            })
-            .await
-            .ok()?
-        })
+        self.listener.post(&self.owner, path, body, || matches!(self.child.0.try_wait(), Ok(None)))
     }
 
     pub(super) fn stop(&mut self) -> Result<()> {

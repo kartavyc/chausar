@@ -41,10 +41,7 @@ mod voice_model;
 
 use deep_link::{PageRequest, app_path, page_request};
 use engine::{Conn, Engine, Problem, local_engines};
-use locale::{
-    decision::{self, Answer},
-    menu, text,
-};
+use locale::{menu, text};
 use serde_json::{Value, json};
 use startup::{Milestone, Startup};
 use std::collections::HashSet;
@@ -334,29 +331,15 @@ fn quit(app: &AppHandle) {
         return;
     }
     let app = app.clone();
-    let prompt = decision::quit(locale::hindi(&app));
-    std::thread::spawn(move || match prompt.ask(&app) {
-        Answer::First => disconnect_then_exit(&app),
-        Answer::Second => stop_then_exit(&app),
-        Answer::Cancel => app.state::<QuitPrompt>().cancel(),
-    });
-}
-fn disconnect_then_exit(app: &AppHandle) {
-    recovery::stop(app);
-    let e = app.state::<Arc<Engine>>().inner().clone();
-    let app = app.clone();
+    let hindi = locale::hindi(&app);
     std::thread::spawn(move || {
-        e.disconnect();
-        app.exit(0);
-    });
-}
-fn stop_then_exit(app: &AppHandle) {
-    recovery::stop(app);
-    let e = app.state::<Arc<Engine>>().inner().clone();
-    let app = app.clone();
-    std::thread::spawn(move || {
-        e.stop();
-        app.exit(0);
+        let engine = app.state::<Arc<Engine>>();
+        if engine.confirm_quit(hindi, |prompt| prompt.ask(&app)) {
+            recovery::stop(&app);
+            app.exit(0);
+        } else {
+            app.state::<QuitPrompt>().cancel();
+        }
     });
 }
 

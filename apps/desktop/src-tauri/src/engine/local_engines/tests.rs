@@ -84,6 +84,8 @@ fn list_is_read_only_and_restart_cannot_replace_a_conflicting_path() {
     assert!(registry.snapshot(&root, &ids).rows[0].occupied);
     let closing = AtomicBool::new(false);
     assert!(registry.start(&engine, &root, 1, &closing).is_err());
+    // Concurrent test children can briefly inherit an open descriptor during spawn.
+    lock.unlock().unwrap();
     drop(lock);
     assert!(!registry.snapshot(&root, &ids).rows[0].occupied);
     for id in [0, 2, LIMIT + 1] {

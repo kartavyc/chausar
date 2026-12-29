@@ -3,7 +3,9 @@
 //! windows close and even after the app quits (if the person chooses). A supervisor restarts it if
 //! it dies and replaces it when its version differs from the bundled one.
 
+mod listener;
 pub(crate) mod local_engines;
+mod quit;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,6 +38,8 @@ pub struct Engine {
     /// Read once: the app on disk may be replaced by a later build while this one runs.
     version: OnceLock<String>,
     conn: Mutex<Option<Arc<Conn>>>,
+    // A supervisor round must not restart the engine during a quit decision.
+    lifecycle: Mutex<()>,
     pub(crate) saved_signins: crate::saved_signins::Sessions,
     /// Set when the person chose to stop the engine: the supervisor then leaves it stopped.
     pub stopping: std::sync::atomic::AtomicBool,
@@ -83,6 +87,7 @@ impl Engine {
             ui: exe.parent().and_then(pages),
             version: OnceLock::new(),
             conn: Mutex::new(None),
+            lifecycle: Mutex::new(()),
             saved_signins: Default::default(),
             stopping: Default::default(),
         }
@@ -144,11 +149,6 @@ impl Engine {
         }
         Ok(())
     }
-    pub fn stop(&self) {
-        self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
-        self.set_connection(None);
-        let _ = self.cmd().args(["stop", "--wait", "30"]).output();
-    }
     pub fn disconnect(&self) {
         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         self.saved_signins.disconnect();
@@ -166,6 +166,7 @@ impl Engine {
     /// Attach, or start, or replace an engine of another version. Returns the connection when it
     /// changed.
     pub fn ensure(&self) -> Result<Option<Conn>, Problem> {
+        let Ok(_round) = self.lifecycle.try_lock() else { return Ok(None) };
         if self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
             return Ok(None);
         }
