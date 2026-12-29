@@ -190,7 +190,8 @@ parallelTest(
     await expect(late).toHaveCount(0);
     expect(await stopped()).toEqual(before);
     expect((await history()).filter((m) => m.run_id === second.run.id)).toMatchObject([
-      { state: "complete" },
+      { sender: { kind: "agent" }, state: "complete" },
+      { sender: { kind: "owner" }, state: "complete" },
     ]);
     expect((await runs()).map((r) => [r.id, r.state, r.turn])).toEqual([
       [second.run.id, "done", second.run.turn],

@@ -3,6 +3,13 @@ import type { ChatAudience, Conversation, File, Pairing, Message, TeamPost } fro
 import { type Stage, test, expect, KEYS } from "./fixtures";
 import { caller } from "./seed";
 
+async function showHistory(page: Page) {
+  const history = page.getByRole("button", { name: "Conversations", exact: true });
+  await expect(history).toBeVisible();
+  if ((await history.getAttribute("aria-expanded")) !== "true") await history.click();
+  await expect(page.getByRole("complementary", { name: "Conversations", exact: true })).toBeVisible();
+}
+
 async function group(app: Stage) {
   const ws = await app.workspace("River studio");
   const { id: a } = (await app.call("agents.create", { name: "Asha" }, ws)) as { id: string };
@@ -126,6 +133,7 @@ test("two members can talk without starting an agent and keep separate drafts wh
     await expect(post(page)).toBeChecked();
     const first = "The room opens at nine. @Asha @everyone";
     await teamText(page).fill(first);
+    await Promise.all([showHistory(page), showHistory(tab)]);
     await expect(page.getByText("2 drafts", { exact: true })).toBeVisible();
     await expect(tab.getByText("2 drafts", { exact: true })).toHaveCount(0);
     await ask(page).click();
@@ -136,6 +144,7 @@ test("two members can talk without starting an agent and keep separate drafts wh
     await teamText(page).press("Enter");
     await expect(teamText(page)).toHaveValue("");
     await expect(post(page)).toBeChecked();
+    await showHistory(page);
     await expect(page.getByText("2 drafts", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Draft", { exact: true })).toBeVisible();
     await expect(tab.getByRole("article").filter({ hasText: first })).toContainText("Mina");
@@ -181,6 +190,7 @@ test("the reviewed team must still match and private or direct chats have no tea
   await post(page).click();
   await teamText(page).fill("The Tuesday schedule");
   await app.call("conversations.update", { id, agent_ids: [lead, a] }, ws);
+  await showHistory(page);
   await expect(page.getByText("Team draft", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Post to team" })).toBeEnabled();
   // Leave the editor entirely and change the audience while the tab is offline.
@@ -217,6 +227,7 @@ test("the reviewed team must still match and private or direct chats have no tea
   expect(await runs()).toHaveLength(0);
   const direct = (await app.call("conversations.create", { title: "Notes" }, ws)) as Conversation;
   await page.goto(app.url + "/chat/" + direct.id);
+  await showHistory(page);
   await expect(page.getByText("Team draft", { exact: true })).toBeVisible();
   await expect(editor(page)).toHaveValue("");
   await expect(post(page)).toHaveCount(0);
