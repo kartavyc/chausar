@@ -1,6 +1,9 @@
 use super::*;
 use chausar_kernel::mcp_events::progress_key;
 
+#[path = "reactivation.rs"]
+mod reactivation;
+
 fn page(cursor: &str, more: bool, ids: &[usize]) -> Value {
     let events: Vec<_> = ids
         .iter()
@@ -50,6 +53,10 @@ impl Watch {
 
     async fn tick(&self, logs: i64, outcome: &str) -> Value {
         self.clock.advance(MINUTE);
+        self.settled(logs, outcome).await
+    }
+
+    async fn settled(&self, logs: i64, outcome: &str) -> Value {
         testkit::eventually("scheduled check settled", || {
             self.k
                 .db()

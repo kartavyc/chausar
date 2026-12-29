@@ -6,8 +6,8 @@ mod wire;
 
 use super::{McpServer, Transport, get, list, routing};
 use chausar_kernel::mcp_events::{
-    self, Batch, Event, EventAccess, EventDestination, LOOKBACK_DAYS, MAX_EVENTS, McpEventWatch, POLL,
-    PollAt, Progress, ResolveWatch,
+    self, Batch, DueWatch, Event, EventAccess, EventDestination, LOOKBACK_DAYS, MAX_EVENTS, McpEventWatch,
+    POLL, PollAt, Progress, ResolveWatch,
 };
 use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::shown::Shown;
@@ -134,9 +134,38 @@ fn scope(s: &McpServer, watch: &McpEventWatch) -> Facts {
     }
 }
 
-fn access(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<()> {
+fn access(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<McpServer> {
     let s = current(tx, ctx.workspace()?, &watch.server_id, &watch.connection)?;
-    mcp_events::permit(ctx, tx, &scope(&s, watch))
+    mcp_events::permit(ctx, tx, &scope(&s, watch))?;
+    Ok(s)
+}
+
+// An epoch also changes on a simple off/on cycle. Do not use it as the
+// identity of an event stream, or trust the installation ID alone after
+// changing accounts. Only sealed credential revisions enter this local key.
+fn source(ctx: &Ctx, tx: &Tx, watch: &McpEventWatch) -> Result<String> {
+    let s = access(ctx, tx, watch)?;
+    let Transport::Http { url, headers, .. } = &s.transport else {
+        return Err(server_changed());
+    };
+    let vault = ctx.k.vault();
+    let revision = |suffix: &str| vault.revision_in(tx, &format!("mcp:{}:{suffix}", s.id));
+    let mut fields = BTreeMap::new();
+    for name in headers.keys() {
+        fields.insert(name, revision(&format!("header:{name}"))?);
+    }
+    Ok(crate::content_hash(&json!([
+        s.workspace_id,
+        s.id,
+        s.account_of,
+        s.name,
+        url,
+        s.signed_in,
+        revision("token")?,
+        fields,
+        watch.name,
+        watch.arguments
+    ])))
 }
 
 async fn types(
@@ -207,23 +236,23 @@ fn definition(item: &Descriptor) -> String {
     crate::content_hash(&json!([item.name, item.input_schema]))
 }
 
-fn watched(ctx: &Ctx, db: &Connection, at: &PollAt) -> Result<McpEventWatch> {
+fn watched(ctx: &Ctx, db: &Connection, at: &PollAt) -> Result<DueWatch> {
     let resolve = ctx.k.ext::<ResolveWatch>().ok_or_else(server_changed)?;
     (resolve.0)(ctx, db, at)
 }
 
-fn selection(ctx: &Ctx, at: &PollAt) -> Result<(McpEventWatch, McpServer)> {
+fn selection(ctx: &Ctx, at: &PollAt) -> Result<(DueWatch, McpServer)> {
     let ws = ctx.workspace()?;
     ctx.read(|db| {
-        let watch = watched(ctx, db, at)?;
-        let server = current(db, ws, &watch.server_id, &watch.connection)?;
-        Ok((watch, server))
+        let due = watched(ctx, db, at)?;
+        let server = current(db, ws, &due.watch.server_id, &due.watch.connection)?;
+        Ok((due, server))
     })
 }
 
 async fn poll_review(ctx: Ctx, input: Value) -> Result<Vec<Shown>> {
     let at: PollAt = chausar_kernel::op::parse(input)?;
-    let (watch, server) = selection(&ctx, &at)?;
+    let (DueWatch { watch, .. }, server) = selection(&ctx, &at)?;
     let note = "Note";
     // Display the configured selector. The cursor, saved headers and results are never read here.
     let arguments = wire::redact(Value::Object(watch.arguments), &[]);
@@ -242,8 +271,9 @@ async fn poll_review(ctx: Ctx, input: Value) -> Result<Vec<Shown>> {
 }
 
 async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
-    let (watch, server) = selection(&ctx, &at)?;
-    let key = mcp_events::watch_key(&watch)?;
+    let (due, server) = selection(&ctx, &at)?;
+    let watch = &due.watch;
+    let key = mcp_events::watch_key(watch)?;
     let state = ctx
         .k
         .vault()
@@ -255,10 +285,10 @@ async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
 
     let before = || {
         ctx.write(|tx| {
-            if watched(&ctx, tx, &at)? != watch {
+            if watched(&ctx, tx, &at)? != due {
                 return Err(server_changed());
             }
-            access(&ctx, tx, &watch)
+            access(&ctx, tx, watch).map(drop)
         })
     };
     before()?;
@@ -279,7 +309,7 @@ async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
         .map_or_else(HeaderMap::new, |p| p.headers().collect());
     let since = ctx.k.now().saturating_sub(LOOKBACK_DAYS * DAY);
     let mut batch = Batch {
-        gap: state.checked_at.or((state.after > 0).then_some(state.after)).is_some_and(|at| at < since),
+        gap: state.checked_at.or((state.after > 0).then_some(state.after)).unwrap_or(due.anchor) < since,
         cursor: state.cursor,
         consumed: state.consumed,
         events: vec![],
@@ -374,7 +404,7 @@ fn owner(ctx: &Ctx) -> Result<()> {
 }
 
 pub(super) fn register(s: &mut Setup) {
-    s.provide(std::sync::Arc::new(EventAccess(access)));
+    s.provide(std::sync::Arc::new(EventAccess(source)));
     s.provide(std::sync::Arc::new(EventDestination(|db, ws, watch| {
         let s = get(db, ws, &watch.server_id)?;
         Ok(format!("{} ({})", s.title, address(&s)?))
@@ -423,7 +453,7 @@ pub(super) fn register(s: &mut Setup) {
             .facts_in(|ctx, v| async move {
                 let facts = || {
                     let at: PollAt = chausar_kernel::op::parse(v)?;
-                    let (watch, server) = selection(&ctx, &at)?;
+                    let (DueWatch { watch, .. }, server) = selection(&ctx, &at)?;
                     Ok(scope(&server, &watch))
                 };
                 facts().unwrap_or_else(|e| Facts { unread: Some(e), ..Default::default() })

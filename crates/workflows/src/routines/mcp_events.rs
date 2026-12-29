@@ -3,8 +3,8 @@
 use super::{Routine, RoutineBody, RoutineCheck, checker, get};
 use crate::machines::RoutineState;
 use chausar_kernel::mcp_events::{
-    Batch, EventAccess, LOOKBACK_DAYS, MAX_EVENTS, McpEventWatch, POLL, PollAt, Progress, progress_key,
-    watch_key,
+    Batch, DueWatch, EventAccess, LOOKBACK_DAYS, MAX_EVENTS, McpEventWatch, POLL, PollAt, Progress,
+    progress_key, watch_key,
 };
 use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Ms, Result, Secret, Tx};
@@ -66,7 +66,7 @@ pub(super) fn validate(body: &RoutineBody, check: &RoutineCheck, watch: &McpEven
     Ok(())
 }
 
-pub(super) fn resolve(ctx: &Ctx, db: &Connection, slot: &PollAt) -> Result<McpEventWatch> {
+pub(super) fn resolve(ctx: &Ctx, db: &Connection, slot: &PollAt) -> Result<DueWatch> {
     let refuse = || Error::new(Code::NotAllowedNow, "Only a due routine can poll for MCP events.");
     if !matches!(
         &ctx.actor,
@@ -84,13 +84,13 @@ pub(super) fn resolve(ctx: &Ctx, db: &Connection, slot: &PollAt) -> Result<McpEv
     {
         return Err(refuse());
     }
-    r.body.event_watch().cloned().ok_or_else(refuse)
+    Ok(DueWatch { watch: r.body.event_watch().cloned().ok_or_else(refuse)?, anchor: r.anchor })
 }
 
 pub(super) async fn look(k: &Kernel, r: &Routine, watch: &McpEventWatch, slot: Ms) -> Result<Option<Batch>> {
     // A policy change blocks the standing watch. A one-time approval for
     // a tick that has already gone by cannot restart it.
-    k.db().write_as("system:routines", |tx| check_access(k, tx, r))?;
+    k.db().write_as("system:routines", |tx| check_access(k, tx, r, watch))?;
     let key = watch_key(watch)?;
     if let Some(saved) = k.vault().get(&progress_key(&r.id))? {
         let state: Progress = serde_json::from_str(saved.expose())?;
@@ -103,21 +103,45 @@ pub(super) async fn look(k: &Kernel, r: &Routine, watch: &McpEventWatch, slot: M
     Ok(Some(serde_json::from_value(result)?))
 }
 
-pub(crate) fn check_access(k: &Kernel, tx: &Tx, r: &Routine) -> Result<()> {
-    if let Some(watch) = r.body.event_watch() {
-        let ctx = checker(k, &r.workspace_id, &r.id, &r.hands);
-        let access =
-            k.ext::<EventAccess>().ok_or_else(|| Error::unavailable("MCP event checks are unavailable."))?;
-        (access.0)(&ctx, tx, watch)?;
+fn check_access(k: &Kernel, tx: &Tx, r: &Routine, watch: &McpEventWatch) -> Result<String> {
+    let ctx = checker(k, &r.workspace_id, &r.id, &r.hands);
+    let access =
+        k.ext::<EventAccess>().ok_or_else(|| Error::unavailable("MCP event checks are unavailable."))?;
+    (access.0)(&ctx, tx, watch)
+}
+
+/// Bind prior IDs only after the owner's review and a fresh access check under
+/// the writer lock. A different watch can never inherit a cursor or poll delay.
+pub(crate) fn activate(k: &Kernel, tx: &Tx, r: &Routine) -> Result<()> {
+    let Some(watch) = r.body.event_watch() else { return Ok(()) };
+    let source = check_access(k, tx, r, watch)?;
+    let vault = k.vault();
+    let name = progress_key(&r.id);
+    let Some(saved) = vault.get_in(tx, &name)? else { return Ok(()) };
+    let previous: Progress = serde_json::from_str(saved.expose())?;
+    let key = watch_key(watch)?;
+    if previous.watch == key {
+        return Ok(());
     }
-    Ok(())
+    if previous.source.as_ref() != Some(&source) {
+        chausar_kernel::vault::Vault::remove_named(tx, &name)?;
+        return Ok(());
+    }
+    let progress = Progress {
+        watch: key,
+        source: Some(source),
+        seen: previous.seen,
+        checked_at: previous.checked_at,
+        ..Default::default()
+    };
+    vault.put(tx, &name, &Secret::new(serde_json::to_string(&progress)?))
 }
 
 /// Returns only the new outside data. The reviewed selector, cursor and event
 /// IDs never become part of the run's prompt.
 pub(super) fn keep(k: &Kernel, tx: &Tx, r: &Routine, batch: Batch) -> Result<Value> {
-    check_access(k, tx, r)?;
     let watch = r.body.event_watch().ok_or_else(|| Error::internal("missing event check"))?;
+    let source = check_access(k, tx, r, watch)?;
     let key = watch_key(watch)?;
     let vault = k.vault();
     let name = progress_key(&r.id);
@@ -140,6 +164,7 @@ pub(super) fn keep(k: &Kernel, tx: &Tx, r: &Routine, batch: Batch) -> Result<Val
     let drop = progress.seen.len().saturating_sub(LIMIT);
     progress.seen.drain(..drop);
     progress.watch = key;
+    progress.source = Some(source);
     progress.cursor = batch.cursor;
     progress.consumed = batch.consumed;
     progress.checked_at = Some(tx.now);

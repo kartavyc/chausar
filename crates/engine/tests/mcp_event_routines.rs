@@ -76,17 +76,23 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
         ], "nextCursor":"more"}),
         "events/list" => {
             assert_eq!(params["cursor"], "more");
-            let depot = if *fixture.mode.lock().unwrap() == "changed" { "integer" } else { "string" };
-            json!({"resultType":"complete","events":[{"name":"parcel.created","title":"Parcel created",
+            let mode = *fixture.mode.lock().unwrap();
+            let depot = if mode == "changed" { "integer" } else { "string" };
+            let mut result = json!({"resultType":"complete","events":[{"name":"parcel.created","title":"Parcel created",
                 "inputSchema":{"type":"object","required":["depot"],"properties":{
                     "depot":{"type":depot,"x-mcp-header":"depot"}
                 }},"delivery":["poll"]
-            }]})
+            }]});
+            if mode == "revised" {
+                result["events"][0]["inputSchema"]["description"] = json!("Depot filter");
+            }
+            result
         }
         "events/poll" => {
             assert_eq!(fields["mcp-name"], "parcel.created");
-            assert_eq!(fields["mcp-param-depot"], "north");
-            assert_eq!(params["arguments"], json!({"depot":"north"}));
+            let depot = if *fixture.mode.lock().unwrap() == "south" { "south" } else { "north" };
+            assert_eq!(fields["mcp-param-depot"], depot);
+            assert_eq!(params["arguments"], json!({"depot":depot}));
             let limit = params["maxEvents"].as_u64().unwrap() as usize;
             assert!((1..=10).contains(&limit));
             fixture.limits.lock().unwrap().push(limit);

@@ -555,7 +555,15 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     if other_check && old.body.script().is_some() {
         script::forget(tx, &id)?;
     }
-    if old.body.event_watch() != i.body.event_watch() {
+    // A new review of the same selector may keep handled IDs. Activation
+    // verifies the underlying account before carrying anything forward.
+    if let Some(old_watch) = old.body.event_watch()
+        && i.body.event_watch().is_none_or(|new| {
+            old_watch.server_id != new.server_id
+                || old_watch.name != new.name
+                || old_watch.arguments != new.arguments
+        })
+    {
         chausar_kernel::vault::Vault::remove_named(tx, &chausar_kernel::mcp_events::progress_key(&id))?;
     }
     let changed_end = old.body.ends_at != i.body.ends_at;

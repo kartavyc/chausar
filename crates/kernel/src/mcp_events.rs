@@ -29,16 +29,27 @@ pub struct PollAt {
     pub at: Ms,
 }
 
+#[derive(PartialEq)]
+pub struct DueWatch {
+    pub watch: McpEventWatch,
+    /// When the owner switched the routine on, even before the first successful poll.
+    pub anchor: Ms,
+}
+
 /// Only the scheduler can resolve a poll. Its callback checks the actor and due slot.
-pub struct ResolveWatch(pub fn(&Ctx, &Connection, &PollAt) -> Result<McpEventWatch>);
+pub struct ResolveWatch(pub fn(&Ctx, &Connection, &PollAt) -> Result<DueWatch>);
 /// Connect checks the live connection and policy, including under the run's writer lock.
-pub struct EventAccess(pub fn(&Ctx, &Tx, &McpEventWatch) -> Result<()>);
+/// Returns a local source fingerprint for matching handled IDs across fresh reviews.
+pub struct EventAccess(pub fn(&Ctx, &Tx, &McpEventWatch) -> Result<String>);
 /// Show the configured destination before the owner switches on recurring reads.
 pub struct EventDestination(pub fn(&Connection, &str, &McpEventWatch) -> Result<String>);
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Progress {
     pub watch: String,
+    /// Kept inside the Vault. Older checkpoints are valid only for their exact watch.
+    #[serde(default)]
+    pub source: Option<String>,
     pub cursor: Option<String>,
     /// Fingerprints of recently consumed positions, including intermediate pages.
     #[serde(default)]

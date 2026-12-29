@@ -23,7 +23,7 @@ impl Module for Fixture {
                 return Err(Error::new(Code::NotAllowedNow, "Only a due routine can poll for MCP events."));
             }
             let selected = ctx.k.ext::<Selection>().unwrap().0.lock().unwrap().clone();
-            selected.ok_or_else(server_changed)
+            Ok(DueWatch { watch: selected.ok_or_else(server_changed)?, anchor: ctx.k.now() })
         })));
     }
 }

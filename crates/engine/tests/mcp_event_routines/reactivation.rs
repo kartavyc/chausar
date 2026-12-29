@@ -1,0 +1,141 @@
+use super::*;
+use chausar_kernel::DAY;
+
+impl Watch {
+    async fn review(&self, server: &Value, depot: &str) {
+        let owner = testkit::owner(&self.k);
+        let types = call(&owner, "mcp.event_types", json!({"id":server})).await;
+        let event = &types[0];
+        let draft = call(&owner, "routines.save", json!({
+            "id":self.id,"title":"New parcels","schedule":{"every":"1m"},"do":{"op":"fixture.check"},
+            "paused":true,"check":{"mcp_event":{"server_id":server,"name":event["name"],
+                "connection":event["connection"],"definition":event["definition"],"arguments":{"depot":depot}
+            }}
+        })).await;
+        call(&owner, "routines.resume", json!({"id":self.id,"hash":draft["hash"],"read":true})).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reactivation_discards_old_positions_but_only_starts_work_for_new_parcels() {
+    for change in ["enabled", "revised"] {
+        let w = Watch::new().await;
+        let owner = testkit::owner(&w.k);
+        let routine = call(&owner, "routines.get", json!({"id":w.id})).await;
+        let server = &routine["check"]["mcp_event"]["server_id"];
+        let mut first = page("opaque-b", false, &[1]);
+        first["nextPollMs"] = json!(900_000);
+        w.queue([page("opaque-a", true, &[]), first]);
+        w.tick(1, "done").await;
+        assert_eq!(w.actions(), 1);
+        if change == "enabled" {
+            for enabled in [false, true] {
+                call(&owner, "mcp.set_enabled", json!({"id":server,"enabled":enabled})).await;
+            }
+        } else {
+            *w.service.mode.lock().unwrap() = "revised";
+        }
+        // Only a changed definition needs to wait out the original server delay.
+        w.clock.advance(if change == "enabled" { MINUTE } else { 900_000 });
+        w.settled(2, "failed").await;
+        w.paused().await;
+        assert_eq!(w.service.polls.lock().unwrap().len(), 2);
+        w.review(server, "north").await;
+        w.queue([page("opaque-a", false, &[1]), page("opaque-b", false, &[1, 2])]);
+        w.tick(3, "quiet").await;
+        assert_eq!(w.actions(), 1);
+        w.tick(4, "done").await;
+        assert_eq!(
+            w.check()["events"],
+            json!([{"timestamp":"2026-01-05T04:30:00+00:00","data":{"parcel":2}}])
+        );
+        assert_eq!(w.actions(), 2);
+        assert_eq!(
+            *w.service.polls.lock().unwrap(),
+            [Value::Null, json!("opaque-a"), Value::Null, json!("opaque-a")]
+        );
+        w.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_poll_after_restart_warns_only_beyond_two_days_since_activation() {
+    for elapsed in [2 * DAY, 2 * DAY + 1] {
+        let mut w = Watch::new().await;
+        // The time spent paused does not count. The first due slot is a minute
+        // after activation and would still be inside the window in both cases.
+        {
+            let owner = testkit::owner(&w.k);
+            let r = call(&owner, "routines.pause", json!({"id":w.id})).await;
+            w.clock.advance(3 * DAY);
+            call(&owner, "routines.resume", json!({"id":w.id,"hash":r["hash"],"read":true})).await;
+        }
+        assert!(w.progress().is_null());
+        w.queue([page("opaque-first", false, &[])]);
+        let home = w.k.home().clone();
+        w.k.shutdown().await;
+        drop(w.k);
+        w.clock.advance(elapsed);
+        w.k = testkit::open(home, w.clock.clone(), modules());
+        w.k.start().await.unwrap();
+        let log = w.settled(1, "quiet").await;
+        assert_eq!(
+            log["recovery"].as_str().is_some_and(|s| s.contains("missing")),
+            elapsed > 2 * DAY,
+            "{log}"
+        );
+        assert_eq!(w.actions(), 0);
+        assert_eq!(*w.service.polls.lock().unwrap(), [Value::Null]);
+        w.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changed_selector_installation_or_credential_has_independent_parcel_ids() {
+    for change in ["south", "installation", "credential"] {
+        let w = Watch::new().await;
+        let owner = testkit::owner(&w.k);
+        w.queue([page("opaque-a", false, &[1]), page("opaque-a", false, &[1])]);
+        w.tick(1, "done").await;
+        let r = call(&owner, "routines.pause", json!({"id":w.id})).await;
+        let id = &r["check"]["mcp_event"]["server_id"];
+        match change {
+            "south" => {
+                *w.service.mode.lock().unwrap() = "south";
+                w.review(id, "south").await;
+            }
+            "installation" => {
+                let listed = call(&owner, "mcp.event_servers", json!({})).await;
+                let other = call(
+                    &owner,
+                    "mcp.add",
+                    json!({"name":"Second","transport":{
+                        "kind":"http","url":listed[0]["address"]
+                    }}),
+                )
+                .await;
+                w.review(&other["id"], "north").await;
+            }
+            _ => {
+                // Simulate a replacement account grant on the same installation.
+                w.k.db()
+                    .write(|tx| {
+                        let id = id.as_str().unwrap();
+                        w.k.vault().put(
+                            tx,
+                            &format!("mcp:{id}:token"),
+                            &chausar_kernel::Secret::new("fixture"),
+                        )?;
+                        tx.execute("UPDATE mcp_servers SET event_epoch=event_epoch+1 WHERE id=?", [id])?;
+                        Ok(())
+                    })
+                    .unwrap();
+                w.review(id, "north").await;
+            }
+        }
+        w.tick(2, "done").await;
+        assert_eq!(w.actions(), 2);
+        assert_eq!(*w.service.polls.lock().unwrap(), [Value::Null, Value::Null]);
+        w.close().await;
+    }
+}

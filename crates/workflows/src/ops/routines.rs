@@ -281,7 +281,7 @@ fn switch(
         }
         let r = routines::switch(tx, &r, e)?;
         if e == RoutineEvent::Resume {
-            routines::mcp_events::check_access(&ctx.k, tx, &r)?;
+            routines::mcp_events::activate(&ctx.k, tx, &r)?;
         }
         Ok(r)
     })
