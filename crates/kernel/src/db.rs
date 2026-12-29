@@ -216,7 +216,14 @@ impl Db {
         }
         let existing: i64 = w.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get(0))?;
         if !todo.is_empty() && existing > 0 {
-            let copy = self.inner.path.with_extension(format!("before-{}.sqlite", self.inner.clock.now()));
+            // Two batches can run in the same millisecond, or after a clock reset.
+            // Keep the earlier backup and give the newer snapshot its own name.
+            let now = self.inner.clock.now();
+            let mut copy = self.inner.path.with_extension(format!("before-{now}.sqlite"));
+            if copy.try_exists()? {
+                copy =
+                    self.inner.path.with_extension(format!("before-{now}-{}.sqlite", uuid::Uuid::now_v7()));
+            }
             snapshot_to(&w, &copy)?;
         }
         for m in &todo {
@@ -535,6 +542,25 @@ mod tests {
         assert_eq!(db.read(names).unwrap().len(), 2);
         let copy = Connection::open(dir.path().join("state.before-42.sqlite")).unwrap();
         assert_eq!(names(&copy).unwrap(), ["provider:fixture:key"]);
+    }
+
+    #[test]
+    fn migration_snapshots_in_the_same_millisecond_keep_both_states() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("state.sqlite"), Clock::manual(42)).unwrap();
+        for (version, sql) in
+            [(1, "CREATE TABLE t(x);"), (2, "INSERT INTO t VALUES(1);"), (3, "DELETE FROM t;")]
+        {
+            db.migrate(&[Migration { module: "fixture", version, sql }]).unwrap();
+        }
+        assert_eq!(count(&dir.path().join("state.before-42.sqlite")), 0);
+        let copies: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.file_name().unwrap().to_string_lossy().starts_with("state.before-42-"))
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(count(&copies[0]), 1);
     }
 
     /// Somebody still holds the database when the engine has stopped, and an older file is put in its
