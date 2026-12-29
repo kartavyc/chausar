@@ -12,8 +12,8 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "crates/agents/tests/profile_proposal_mixed.rs",
-        "note": "A mixed chat review saves the exact instructions, AI account, backup order, tool restrictions and alerts. Changing an account, picture or workspace rule invalidates the proposal. Portrait, new access and personal alerts require separate steps. Live picture generation needs verification."
+        "file": "ui/tests/e2e/profile-parity-proof.spec.ts",
+        "note": "Chat review covers identity, instructions, AI account, model, reasoning, backup order, restrictions and default alerts. After saving, the owner can finish the portrait and personal alerts on the same card. Wider access needs a separate decision. A prompt cannot supply a PNG, JPEG or WebP path directly. The 512 KB boundary and live generation remain unverified."
       },
       {
         "id": "OB-agents-003",
@@ -55,7 +55,7 @@
         "id": "OB-agents-009",
         "status": "partial",
         "file": "ui/tests/e2e/profile-parity-proof.spec.ts",
-        "note": "A second owner window must review again after the level or tool list changes. Existing approvals stay pending when access increases. Reducing access withdraws a request without running the command. The reference levels differ and live program enforcement remains unverified."
+        "note": "The settings form submits the reviewed name, level, tools, network and folders. Tests reject stale levels, tools and backup accounts. An increase needs a separate decision and leaves pending requests open. A reduction can withdraw them. Four levels and per-program consent differ from three sandbox modes with automatic answers. Live enforcement remains unverified."
       },
       {
         "id": "OB-agents-010",
@@ -97,7 +97,7 @@
         "id": "OB-agents-016",
         "status": "tested",
         "file": "ui/tests/e2e/agent-settings.spec.ts",
-        "note": "The plan shows the active step even out of order. The desktop checks the Markdown snapshot, inert links and images, a blocked early write, a revised plan and the exact file saved after owner approval in Hindi. The model was local and scripted."
+        "note": "The desktop shows the active step and a Markdown plan, blocks an early write and saves the reviewed revision after approval in Hindi. When plan review starts before any reply text, a scripted turn reports whether a tool stopped or finished and warns the next turn to check before repeating work."
       },
       {
         "id": "OB-agents-017",
@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "ui/tests/e2e/decision-parity-proof.spec.ts",
-        "note": "Chat and the approval queue show the target, change, cost and consequence. A stale file decision is refused after reload, and answering a Hindi multiple-choice question leaves the other request open. Mac notification recovery is covered. Phone delivery and cross-device expiry remain unverified."
+        "file": "ui/tests/e2e/decision-card-recovery.spec.ts",
+        "note": "Free text and multiple choices survive reopening a card within a session. After a lost response the card checks the saved answer before offering retry. Command and file cards show targets. A permanent file grant needs a separate review of its workspace scope. Local checks also cover private browser hand-back and Mac alerts. Phone pushes and expiry across devices remain unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -330,8 +330,8 @@
       {
         "id": "OB-messaging-020",
         "status": "partial",
-        "file": "crates/agents/tests/context_recovery.rs",
-        "note": "The meter warns near the workspace threshold. Stateless estimates add new text to the last measurement. An explicit summary can wait for the current reply and approvals, recheck the account and preserve corrections. Summary tools count against the limit. Active budgets can block it. Automatic background preparation excludes runtimes with sessions or native execution, leaving the named CLI providers unverified."
+        "file": "crates/agents/tests/session_preparation.rs",
+        "note": "The meter and automatic shortening follow the chosen threshold. Eligible idle direct chats prepare a shorter replay locally without a model call. Scripted sessions reuse it once on the same account after restart. Corrections survive shortening. Changed accounts or timing invalidate preparation. Tool exchanges are excluded. Verify background reuse with Claude, Codex, Pi and OpenCode."
       },
       {
         "id": "OB-messaging-021",
@@ -468,8 +468,8 @@
       {
         "id": "OB-workspace-011",
         "status": "partial",
-        "file": "ui/tests/e2e/channel-memory.spec.ts",
-        "note": "Owners can cite a specific room message in shared memory. Edits, deletion or lost author access invalidate the source and team changes require review. Local checks cover audience restrictions and matching notes after restart. These checks do not establish room scheduling. Direct external messaging links remain open."
+        "file": "crates/engine/tests/messaging_memory.rs",
+        "note": "Team chats keep reviewed notes with source and audience checks. Two scheduled runs return to the same chat. Selected notes can inform Slack drafts and Discord or Telegram reviews. These links share facts only. Routing an external conversation into the team chat and returning replies through that link remain unverified."
       },
       {
         "id": "OB-workspace-012",
@@ -558,8 +558,8 @@
       {
         "id": "OB-providers-001",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-income-pdf.spec.ts",
-        "note": "A local Codex program fixture reads the exact uploaded PDF through the tool bridge on its first attempt. The owner’s correction and plan survive restart with no duplicate read. Live subscription and account continuity need separate checks."
+        "file": "crates/providers/tests/codex.rs",
+        "note": "App Server fixtures check permission profiles, MCP configuration, steering and resume. Chausar requests its own tool approvals and uses isolated ChatGPT sign-ins, including named accounts. A local PDF chat preserves the owner’s correction across restart. Reusing the existing CLI login and matching the reference approval policies remain gaps. No live subscription check."
       },
       {
         "id": "OB-providers-002",
@@ -619,31 +619,31 @@
         "id": "OB-providers-011",
         "status": "partial",
         "file": "ui/tests/e2e/codex-copies.spec.ts",
-        "note": "The Mac setup shows Codex download progress, cancellation, interrupted update recovery and a separate choice to activate a verified copy. Switching rechecks activity and the reviewed connection. Scheduled checks are opt-in. Hourly updates across programs and live vendor downloads remain unverified."
+        "note": "Mac Codex setup covers download progress, cancellation, interrupted updates and separate activation. Switching checks for activity across Codex sign-ins. Exercise a switch during a named account’s turn. Scheduled checks are opt-in. Hourly updates across programs and live downloads remain unverified."
       },
       {
         "id": "OB-providers-012",
         "status": "partial",
-        "file": "ui/tests/unit/connection-owner.test.tsx",
-        "note": "Settings separates connection checks, model replies and business access. Checks stay with the chosen business. A changed account or destination blocks a stale approval or key form. Model visibility and selected cache controls exist. Older callers, consistent controls across providers and live usage still need work."
+        "file": "crates/agents/tests/codex_recovery/accounts.rs",
+        "note": "Settings offers named Codex sign-ins. Engine tests cover separate workspace grants, login changes, disconnect and removal. Test the complete second sign-in flow from the desktop. Model visibility and cache controls vary by provider. The UI sets compaction timing by workspace. Older servers and live usage still need verification."
       },
       {
         "id": "OB-providers-013",
         "status": "partial",
-        "file": "crates/providers/src/models/quota/tests.rs",
-        "note": "Opt-in balancing compares current reported capacity only among allowed shared API accounts. Manual order and pins still apply. CLI account pooling and live limits remain unverified."
+        "file": "crates/agents/tests/codex_recovery/accounts.rs",
+        "note": "With two scripted Codex sign-ins, optional quota ordering favours the eligible shared backup with more fresh capacity. Stale limits restore manual order. Pins and the default stay put. Compatible API accounts have separate tests. This orders backups only. Choosing the primary account from a pool for each agent turn and live quota balancing remain open."
       },
       {
         "id": "OB-providers-014",
         "status": "partial",
-        "file": "crates/agents/tests/quota_resume.rs",
-        "note": "Waiting work rechecks reported quota and workspace access. A new full window extends the wait and stale undated readings cannot block forever. Settings can retry a missing Codex limit separately. Weekly and five-hour sidebar rings and live refresh across providers remain unverified."
+        "file": "ui/tests/unit/sidebar-limits.test.tsx",
+        "note": "The sidebar opens per-account meters on demand. Usage rereads saved five-hour and weekly limits every five minutes and hides expired balances. Waiting work rechecks quota and access. Codex supports manual refresh. The rail lacks persistent rings. Paced provider requests and live refresh across services remain unverified."
       },
       {
         "id": "OB-providers-015",
         "status": "partial",
         "file": "ui/tests/e2e/ai-accounts.spec.ts",
-        "note": "A fresh full account window warns the owner about possible Codex credit use before sending. A local program accepted the next turn. The real service decides whether a credit is spent and no live credits were used."
+        "note": "A full, current Codex window with an explicit credit flag can warn before sending. Tests include named sign-ins, withdrawn access and conflicting readings. A scripted program accepts a turn. Automatic fallback to purchased credits and actual charges remain unverified."
       },
       {
         "id": "OB-providers-016",
@@ -655,7 +655,7 @@
         "id": "OB-providers-017",
         "status": "partial",
         "file": "crates/providers/tests/codex_stream.rs",
-        "note": "Scripted stream loss permits one continuation on the same Codex thread. Tests cover cancellation, restart and account identity. Real provider sessions and idle unloading across runtimes remain open."
+        "note": "A local Codex fixture closes an idle server and resumes its thread. Stream loss permits one continuation on the same login. Cancellation, changed logins and a second drop stop continuation. Check idle unloading across runtimes and independent shutdown with multiple named accounts. Live sessions remain unverified."
       },
       {
         "id": "OB-providers-018",
@@ -666,8 +666,8 @@
       {
         "id": "OB-providers-019",
         "status": "partial",
-        "file": "ui/tests/unit/opencode-setup.test.tsx",
-        "note": "Remote setup explains where code sign-in finishes. The desktop can recheck an unfinished browser sign-in without launching it again and rejects a stale renewal. Owner disconnect of a saved connection does not establish personal sign-out or callback relay from a remote server. Live OAuth remains unverified."
+        "file": "crates/agents/tests/codex_recovery.rs",
+        "note": "A scripted device code signs in a named Codex account. Disconnect keeps its local login and history. Reviewed removal deletes only that account’s folder. Desktop checks cover resuming a pending program sign-in. Provider-side sign-out, remote callback relay and live OAuth remain unverified."
       },
       {
         "id": "OB-providers-020",
@@ -703,7 +703,7 @@
         "id": "OB-providers-025",
         "status": "partial",
         "file": "crates/agents/tests/codex_recovery.rs",
-        "note": "Seven isolated tests cover two synthetic sign-ins, repeated restarts and changing access. Revocation detaches the thread and preserves the erasure index without requesting account-side deletion. Ambiguous and older sessions without receipts cannot be repaired. Live accounts remain untested."
+        "note": "Restart recovers one interrupted chat per scripted Codex sign-in, including a named account. A second restart adds no duplicate. Ambiguous ownership or missing receipts block recovery. Revocation retains the erasure index without requesting deletion. Reads follow individual turns. Grouped history reads for multiple threads on one account, including inactive sessions, remain unverified."
       },
       {
         "id": "OB-providers-026",
@@ -739,7 +739,7 @@
         "id": "OB-browser-005",
         "status": "partial",
         "file": "ui/tests/e2e/decision-parity-proof.spec.ts",
-        "note": "Private takeover survives reopening and blocks inspection until hand-back, which clears the tab and drops pending input. A temporary pause alone does not start takeover. Phone alerts, passkeys and third-party challenges remain unverified."
+        "note": "Private takeover survives reopening and blocks inspection until hand-back, which clears the tab and pending input. A pause alone does not transfer control. Late replies cannot open a replacement request. A lost acknowledgement keeps controls locked until a fresh read. Phone alerts, passkeys and third-party challenges remain unverified."
       },
       {
         "id": "OB-browser-006",
@@ -936,8 +936,8 @@
       {
         "id": "OB-marketplace-002",
         "status": "partial",
-        "file": "ui/tests/unit/market-app-directory.test.ts",
-        "note": "The directory now matches the 269 reference listings, including the separate Customer.io EU, Monid, Paper Cloud and Plugent routes. Earlier manual HeyReach and Excalidraw setups stay available outside the catalog. ETag refresh from a hosted service and reviewed installation of companion skills with rollback remain open."
+        "file": "crates/market/tests/catalogue/paired.rs",
+        "note": "The bundled directory covers 269 pinned listings. Separate owner-added indexes support ETag refresh and keep the last complete copy across failures and restart. Local tests install the Notion package with a draft skill and no enabled tools, and cover rollback and recovery. Serving the full catalog with companion skills from an account service and live sign-in remain unverified."
       },
       {
         "id": "OB-marketplace-003",
@@ -948,8 +948,8 @@
       {
         "id": "OB-marketplace-004",
         "status": "partial",
-        "file": "crates/market/tests/install.rs",
-        "note": "Tests cover installing, removing and rolling back packages. Copying skills into both providers’ folders is unverified."
+        "file": "crates/market/tests/catalogue/paired.rs",
+        "note": "App installation records companion skills, starts new skills as drafts and grants no tools. Tests cover a failed server insert, undo after restart and reinstalling a retained draft. Writing hashed skill folders and download receipts into both providers’ per-agent directories remains unverified."
       },
       {
         "id": "OB-marketplace-005",
@@ -1008,14 +1008,14 @@
       {
         "id": "OB-communications-002",
         "status": "partial",
-        "file": "crates/connect/src/adapters/chat.rs",
-        "note": "Discord watches selected channels and posts text. Server permissions, direct message routing and file handling differ."
+        "file": "crates/connect/tests/discord_access.rs",
+        "note": "A loopback Discord gateway routes guild mentions and direct messages to approved agents with attachment names, types and sizes. Tests revoke guild access, replace a stopped poll and discard an unfinished batch when listening stops. Downloading attachment contents and live Discord delivery remain unverified."
       },
       {
         "id": "OB-communications-003",
         "status": "partial",
-        "file": "crates/connect/tests/telegram_inbox.rs",
-        "note": "Telegram receives and replies through a configured bot. The shared bot with one-time chat linking is absent."
+        "file": "crates/connect/tests/sender_pairing/confirmation.rs",
+        "note": "A sender can link a direct chat to an agent with a short-lived code and a confirming reply. Group access is reviewed separately per member. Tests use a locally configured bot. A single shared bot with relay-held credentials and one-use host links for groups and direct chats remains open."
       },
       {
         "id": "OB-communications-004",
@@ -1026,8 +1026,8 @@
       {
         "id": "OB-communications-005",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-slack-channel.spec.ts",
-        "note": "Slack channels can follow the account bot or pin another, choose listening rules and retain guidance. A changed bot or listening policy requires a new thread review for draft history. Telegram has separate paired group access checks. Quiet hours and opt-outs apply. Uniform role, sender, ping and history controls across services remain incomplete."
+        "file": "crates/engine/tests/messaging_memory.rs",
+        "note": "Slack supports listening rules, a chosen bot and reviewed thread history. Discord grants and Telegram group membership govern reviews. Inbox guides the local owner to shared notes in English and Hindi. Only selected reviews can use them. Uniform role, sender, ping and history controls across services remain incomplete."
       },
       {
         "id": "OB-communications-006",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/mail-owner-proof.spec.ts",
-        "note": "After an empty lookup, the owner can review provider settings before connecting. Local tests cover domain and Mozilla lookup, filing by sender or domain, signatures, inline pictures, bounded text, table and image previews and Reply all on the latest incoming owner message. Older copies need manual entry. MX and SRV discovery, richer formats and live delivery remain open."
+        "file": "ui/tests/e2e/mail-lookup.spec.ts",
+        "note": "After domain and Mozilla lookup, SRV can supply both servers or MX can identify a provider for another directory check. Owners review the result. Local tests cover threads, folders, sender rules, signatures, templates, inline images, PDF preview, Cc, files and send confirmation. Older copies need manual entry. IMAP Drafts sync, richer previews and live delivery remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1081,7 +1081,7 @@
         "id": "OB-communications-014",
         "status": "partial",
         "file": "ui/tests/e2e/notice-routing.spec.ts",
-        "note": "Notification levels and previews are separate per reader. Mac tests cover locked sessions, expiry, stale windows and reopening the exact target once after restart. Live system delivery and phone pushes remain unverified."
+        "note": "Owners and members can override an agent’s notices independently and return to the shared default. Mac checks cover privacy, expiry, stale windows and reopening the exact target after restart. Sound controls, live system delivery and iOS and Android pushes remain unverified."
       },
       {
         "id": "OB-communications-015",
@@ -1224,8 +1224,8 @@
       {
         "id": "OB-remote-015",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/lib.rs",
-        "note": "The desktop offers a backup restore or fresh start while retaining damaged data. It lacks the host database inspection window."
+        "file": "crates/cli/tests/database_check.rs",
+        "note": "After a failed local startup check, the desktop offers inspection, retry, backup restore or a fresh start in English and Hindi. Tests cover read-only checks, busy or changed files, guarded replacement and retaining the damaged original. Verify the native dialog through restart and safe-mode status for signed-in remote clients while normal services stay stopped."
       },
       {
         "id": "OB-remote-016",
@@ -1332,8 +1332,8 @@
       {
         "id": "OB-dashboards-002",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-reports.spec.ts",
-        "note": "Markdown and static HTML reports appear in separate protected tabs. Unsupported content is refused with a reason. Unchanged pages preserve selection and report tables support local search and sorting. Scripts, forms, links, external media and arbitrary styling are excluded."
+        "file": "ui/tests/e2e/dashboard-shop-report.spec.ts",
+        "note": "An agent can correct a numbered style error and save HTML and Markdown tabs. A sandboxed report supports responsive styles, static SVG charts and searchable tables. Rejected edits preserve the saved version. Unchanged HTML retains the selection. Full custom HTML remains limited to approved markup and styles, excluding scripts, forms, links and external media."
       },
       {
         "id": "OB-dashboards-003",
@@ -1349,9 +1349,9 @@
       },
       {
         "id": "OB-dashboards-005",
-        "status": "partial",
-        "file": "ui/tests/e2e/ai-programs.spec.ts",
-        "note": "Choose a local period or custom dates, group costs or tokens by day, provider, model and agent, and export CSV. Provider-reported plan limits and reset windows are shown separately in AI settings."
+        "status": "tested",
+        "file": "ui/tests/e2e/usage-plans.spec.ts",
+        "note": "Usage shows turns, tokens and recorded costs by agent and model over local date ranges alongside account limits and reset times. English and Hindi checks use synthetic records. Tests cover a daylight-saving boundary, missing prices and token counts, stale readings, revoked access and CSV export without plan details. Figures exclude plan fees."
       },
       {
         "id": "OB-dashboards-006",
@@ -1584,8 +1584,8 @@
       {
         "id": "OB-memory-005",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-slack-channel.spec.ts",
-        "note": "Inbox supports per-account reply facts. Slack guidance stays with the channel across bot changes, while approved history is confined to its thread. This does not establish a shared memory across all Slack, Discord and Telegram conversations."
+        "file": "crates/engine/tests/messaging_memory.rs",
+        "note": "The local owner can share selected team notes with Slack drafts and Discord or Telegram reviews for one business. Tests exclude unrelated senders, threads and accounts and recheck queued work after revocation. Forgetting a note stops future recall. A connection-wide list that agents can update and recall in every conversation is absent."
       },
       {
         "id": "OB-memory-006",
@@ -1602,14 +1602,14 @@
       {
         "id": "OB-onboarding-001",
         "status": "partial",
-        "file": "ui/tests/e2e/first-start.spec.ts",
-        "note": "Desktop opens AI setup with a language switch, current host and an option to explore. Joining a team or switching computers opens saved servers, invitation review and guided Linux setup. Local checks cover Hindi, cancellation, retry and draft recovery. Hosted plan setup and actual remote provisioning remain open."
+        "file": "ui/tests/e2e/start-resume.spec.ts",
+        "note": "The welcome screen offers a language switch, this computer, saved servers, invitation review and guided Linux setup. The expanded AI list survives reload. Cancelling clears the key. A local test returns to the requested document without sending its contents or starting a chat. The guided plan and consent sequence and remote provisioning remain open."
       },
       {
         "id": "OB-onboarding-002",
         "status": "partial",
-        "file": "ui/src/features/start/choices.tsx",
-        "note": "Returning owners see their usual AI or a single saved connection first. Setup avoids guessing between multiple accounts. It offers installed Codex or Claude, API keys and OpenCode Zen models. Mac Codex download progress and recovery work locally. A hosted free plan and progress for every provider remain open."
+        "file": "ui/tests/e2e/start-resume.spec.ts",
+        "note": "Setup resumes the usual or sole saved account without guessing between sign-ins. Otherwise it can lead with a local model or installed program. An OpenCode fixture shows access review, keyless Zen choices and separate test and save steps. Mac Codex has download progress. A hosted free option listed first, animated guidance and downloads for each provider remain open."
       },
       {
         "id": "OB-onboarding-003",
@@ -1662,14 +1662,14 @@
       {
         "id": "OB-settings-002",
         "status": "partial",
-        "file": "ui/tests/e2e/settings-links.spec.ts",
-        "note": "Settings opens with language and appearance controls, including on a narrow Hindi screen. Local appearance checks also cover font, reduced motion, logo colour, reload and reset. Native transparency, blur and complete platform coverage remain unverified."
+        "file": "ui/tests/unit/window-backdrop.test.ts",
+        "note": "Theme, palette, logo, chat colours, bubble style, language, text size, font and motion have local controls. Mac windows can opt into translucency or blur with solid reading panes. Tests cover reload, contrast and fallback for accessibility or graphics recovery. Verify effects in a packaged window. Independent code font, spacing and animation controls remain incomplete."
       },
       {
         "id": "OB-settings-003",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/palette.spec.ts",
-        "note": "A named JSON file provides a six-colour theme with readable contrast and updates on change. Browser tests simulate the desktop bridge. The native parser was tested separately. Packaged file watching remains to verify."
+        "note": "Native tests read new and edited JSON files in a temporary themes folder. With a simulated desktop bridge, Appearance lists the palette and applies edits without restart. Five-second polling follows the selected file through deletion and folder recovery without a focus change. The packaged bridge remains unverified."
       },
       {
         "id": "OB-settings-004",
@@ -1680,8 +1680,8 @@
       {
         "id": "OB-settings-005",
         "status": "partial",
-        "file": "ui/tests/e2e/display-privacy.spec.ts",
-        "note": "Review notification previews separately from chat excerpts, and jump to the notification settings with the keyboard. Physical operating system alerts and sound choices are unverified."
+        "file": "crates/agents/tests/agent_notification_preferences.rs",
+        "note": "Owners and members can mute an agent independently, inherit its default again and keep chat pauses in force. Desktop tests separate notification previews from chat excerpts. Phone previews, sound choices, a test notification and physical delivery still need verification."
       },
       {
         "id": "OB-settings-006",
@@ -1717,7 +1717,7 @@
         "id": "OB-settings-011",
         "status": "partial",
         "file": "ui/tests/e2e/server-experiments.spec.ts",
-        "note": "Eleven engine checks and four desktop checks cover opt-in, owner-only visibility, a member across restarts, consent withdrawal and Hindi. The CRM and App Studio rollout choices differ."
+        "note": "Owner-only opt-in and withdrawal govern background model summaries. Local checks cover restart, member visibility and Hindi. Idle preparation for eligible saved sessions uses local history without a model call. The CRM and App Studio rollout choices differ."
       },
       {
         "id": "OB-settings-012",
@@ -1735,13 +1735,13 @@
         "id": "OB-settings-014",
         "status": "tested",
         "file": "ui/tests/e2e/settings-links.spec.ts",
-        "note": "Chat cards open and highlight the requested setting without changing it. Tests cover 16 destinations, limited access, keyboard focus, narrow screens and the return to an unsent draft."
+        "note": "Chat cards open and highlight the requested setting without changing it. Desktop checks cover limited access, keyboard focus, narrow screens and return to an unsent draft. Search also routes English and Hindi backdrop terms to the matching control on a simulated supported Mac."
       },
       {
         "id": "OB-settings-015",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-usage.spec.ts",
-        "note": "Automatic summary timing applies to all chats in the workspace. The meter warns near the selected threshold. Cache settings cover eligible Anthropic accounts or host Claude Code. A server-wide compaction policy and equivalent Codex cache controls remain unverified."
+        "file": "crates/agents/tests/session_preparation.rs",
+        "note": "A local host owner can set the default compaction threshold through the engine. Workspaces inherit it until customized. The desktop selector changes one workspace. Cache controls cover eligible Anthropic accounts and host Claude Code. A desktop server default, per-provider thresholds and Codex prompt-cache controls remain open."
       },
       {
         "id": "OB-settings-016",
@@ -1800,8 +1800,8 @@
       {
         "id": "OB-desktop_shell-009",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/lib.rs",
-        "note": "Main and agent windows have a 380-pixel minimum width. The smaller dock fits its current monitor. Mac vibrancy, multi-monitor moves and Linux tiling still need work or device proof."
+        "file": "apps/desktop/src-tauri/tests/appearance.m",
+        "note": "Main and agent windows have a 380-pixel minimum width. Mac tests with stand-in views cover translucent and blurred backgrounds, restoration to solid and repositioning after a display disappears. Verify real display changes and reading panes in a packaged app. Linux tiling and Hyprland integration remain open."
       },
       {
         "id": "OB-desktop_shell-010",
@@ -2017,7 +2017,7 @@
         "id": "OB-security-003",
         "status": "tested",
         "file": "crates/agents/tests/codex_review.rs",
-        "note": "In Suggest mode the local Codex fixture requests separate command and file cards with specific targets. Decline one, refuse a stale reply, approve another exactly once and keep outstanding decisions pending when access changes. Only Chausar’s own tool calls get live-turn consent."
+        "note": "A local Codex fixture in Suggest mode requests separate command and file decisions with exact targets. Stale approvals fail and a one-time approval runs once. Only Chausar’s own live tool calls get MCP consent. The desktop separately reviews standing file access across chats and linked folders and respects a competing refusal."
       },
       {
         "id": "OB-security-004",
@@ -2058,8 +2058,8 @@
       {
         "id": "OB-security-010",
         "status": "partial",
-        "file": "crates/providers/src/codex/mod.rs",
-        "note": "Chausar gives Codex an isolated sign-in folder. It does not reuse the usual command-line login."
+        "file": "crates/agents/tests/codex_recovery/accounts.rs",
+        "note": "Named Codex sign-ins use separate local folders. Tests reject a changed login, retain the folder on disconnect and remove only that login’s folder on deletion. Chausar does not reuse the usual CLI login. Verify that session tokens stay out of persistent storage across providers."
       },
       {
         "id": "OB-security-011",
@@ -2321,7 +2321,7 @@
         "name": "Install remote or local tool packages",
         "status": "partial",
         "file": "ui/tests/e2e/mcp-program-repair.spec.ts",
-        "note": "The owner reviewed a replacement executable for a failed local tool server. Tools remained blocked until separate authorization. Automatic dependency installation and remote package recovery remain open.",
+        "note": "The owner can review a replacement local executable or install an MCP package with draft skills from a saved index. Local tests cover stale reviews, interrupted installation and undo after restart. New tools stay blocked. Automatic dependency installation and remote package recovery remain open.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-package-installer.ts"
         ]
@@ -2354,7 +2354,7 @@
         "name": "Connected app catalogue",
         "status": "tested",
         "file": "ui/tests/e2e/market-app-directory.spec.ts",
-        "note": "The offline catalogue lists 267 services. Desktop cases cover keyboard and Hindi task search, named accounts, pinned addresses, sign-in and team restrictions. A changed installation blocks a stale removal and a fresh review removes only the chosen server. Selected services use local fixtures. Live integrations remain unverified.",
+        "note": "The bundled directory lists 269 services. Local tests cover keyboard and Hindi search, named accounts, pinned addresses, sign-in review, team restrictions and stale removal. Packages from owner-added sources appear separately and retain the last valid list after a failed refresh. Live integrations remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/installed-catalog.ts"
         ]
@@ -2508,7 +2508,7 @@
         "name": "Keep personal spaces apart",
         "status": "tested",
         "file": "ui/tests/e2e/chat-shared.spec.ts",
-        "note": "The tests isolate two personal spaces. An administrator controlling the host still controls server data.",
+        "note": "Two members can work in the same chat without seeing each other’s personal workspaces. Separate business workspace tests reject cross-workspace access to candidates, applications, employer boards and legacy imports. A host administrator still controls server data.",
         "upstream": [
           "packages/adapters/src/events/space-events.ts"
         ]
@@ -2552,7 +2552,7 @@
         "name": "Reviewer control of actions",
         "status": "tested",
         "file": "ui/tests/e2e/approval-recovery.spec.ts",
-        "note": "English and Hindi checks lose the response to an owner’s approval, restart and reopen the same recipient and receipt. Confirmed and uncertain delivery remain distinct. The mail server receives one submission while a different recipient still waits for approval. Loopback mail only.",
+        "note": "English and Hindi tests recover a lost approval response and distinguish confirmed from uncertain delivery with one loopback mail submission. File approvals separately explain future access across chats and linked folders. A double press saves one rule and a competing refusal prevents the change.",
         "upstream": [
           "packages/adapters/src/approvals/approval-effect.ts"
         ]
@@ -2563,7 +2563,7 @@
         "name": "Choose and probe a server on first launch",
         "status": "partial",
         "file": "ui/tests/e2e/first-start.spec.ts",
-        "note": "First launch offers this computer, saved servers, a reviewed invitation and guided Linux setup. There is no standalone check of an arbitrary server address or managed cloud selection here.",
+        "note": "First launch offers this computer, saved servers, a reviewed invitation and guided Linux setup. Backing out of an invitation restores the AI list and its keyboard focus. Probing an arbitrary server address and choosing a managed cloud host remain open.",
         "upstream": [
           "apps/desktop/src/main/setup/setup-config.ts",
           "apps/desktop/src/main/setup/probe-server.ts"
@@ -3175,7 +3175,7 @@
         "name": "Copy scheduled replies to the linked messaging app",
         "status": "partial",
         "file": "crates/workflows/tests/routine_reply.rs",
-        "note": "Owners review Telegram, Slack and WhatsApp direct replies before sending. Local tests cover a changed route, closed WhatsApp window and uncertain delivery. Automatic delivery and live services remain open.",
+        "note": "A scheduled check can return to its team chat without access to linked messaging notes. Separate local tests review Telegram, Slack and WhatsApp direct replies and cover changed destinations, an expired WhatsApp window and uncertain delivery. Automatic forwarding and live delivery remain open.",
         "upstream": [
           "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
           "docs/routines.md"
@@ -3649,7 +3649,7 @@
         "name": "Print a page to PDF from its viewer",
         "status": "tested",
         "file": "ui/tests/e2e/dashboard-print.spec.ts",
-        "note": "Desktop tests use print media and Chromium PDF output to check long charts and tables, page boundaries and controls hidden from print.",
+        "note": "Desktop tests use print media and Chromium PDF output to check long charts, tables, page boundaries and hidden controls. In the shop report, print uses chart descriptions and table text. The author’s SVG and styles stay out of the print view.",
         "upstream": [
           "apps/web/src/components/pages/DownloadPdfButton.tsx"
         ]
@@ -3793,7 +3793,7 @@
         "name": "React to a question or a takeover request",
         "status": "tested",
         "file": "ui/tests/e2e/computer-hand-back-reaction.spec.ts",
-        "note": "English and Hindi tests cover reactions to questions, browser requests and computer handovers. Acting requires a separate, current confirmation. The computer was simulated.",
+        "note": "English and Hindi checks cover reactions to questions, browser requests and simulated computer handovers. Acting requires a separate, current confirmation. A pending option stays with its original question and reader across remounts. A delayed answer cannot block another card.",
         "upstream": [
           "apps/api/src/threads/thread-reactions.ts"
         ]
@@ -4091,7 +4091,7 @@
         "name": "Refresh subscription allowances and show reset times",
         "status": "tested",
         "file": "ui/tests/e2e/codex-limits-refresh.spec.ts",
-        "note": "For Codex the owner can refresh reported subscription limits and reset times without a model call. Missing readings stay unknown. A changed login removes old readings and models. Live allowance data and equivalent reporting for Claude remain unverified.",
+        "note": "A scripted Codex refresh retrieves limits and resets without a model call. Changed logins invalidate old readings. Usage shows saved limits by account in the workspace time zone and retires expired meters. Its five-minute refresh reads local data. Live allowances and equivalent Claude reporting remain unverified.",
         "upstream": [
           "apps/web/src/pages/settings/UsageSettingsPanel.tsx",
           "docs/models.md"
@@ -4114,7 +4114,7 @@
         "name": "Review which AI providers can receive work",
         "status": "tested",
         "file": "ui/tests/e2e/ai-permission-review.spec.ts",
-        "note": "Owners can review recipients without sending an AI request. Changing an agent preserves separate memory, background review and check-in choices. Local provider checks also distinguish active, waiting and backup accounts and reject stale connection reviews. Live subscription changes remain unverified.",
+        "note": "Owners can review recipients without sending a prompt. Changing the review agent preserves separate memory and check-in choices. A named Codex login requires approval in each workspace. Tests reject a review from another workspace and attempts to reuse a revoked grant. Live subscription changes remain unverified.",
         "upstream": [
           "apps/api/src/account/ai-consent.ts",
           "packages/adapters/src/models/model-ai-recipient.ts"
@@ -4346,7 +4346,7 @@
         "name": "Find a specific setting by its keywords",
         "status": "tested",
         "file": "ui/tests/e2e/settings-server-search.spec.ts",
-        "note": "Settings search opens the matching control or panel by keyboard. Local English and Hindi cases cover server controls, team roles, unavailable choices and owner-only results. Platform availability is simulated.",
+        "note": "Keyboard searches open the matching panel or control. English and Hindi checks cover team roles, unavailable choices and owner-only results. A simulated Mac bridge exposes Window background only when supported and changing the control preserves focus.",
         "upstream": [
           "apps/web/src/pages/settings/settings-search.ts"
         ]
@@ -4368,7 +4368,7 @@
         "name": "Keep appearance preferences separate by server",
         "status": "tested",
         "file": "ui/tests/e2e/appearance-servers.spec.ts",
-        "note": "Two isolated servers retained their own colours and light, dark or system preference across switches, refresh and pairing. Logins on one server share its appearance. Native window chrome remains unverified.",
+        "note": "Two isolated servers retain separate colours and theme choices across switches, reload and pairing. Logins on one server share its appearance. The Mac window backdrop is a device choice shared across windows. Packaged window effects remain unverified.",
         "upstream": [
           "apps/desktop/src/main/system/appearance.ts"
         ]
@@ -4426,7 +4426,7 @@
         "name": "Check that a newly connected model actually answers",
         "status": "tested",
         "file": "crates/providers/tests/compatible_setup/verification.rs",
-        "note": "A local server lists models and must return a nonempty answer from the selected model. Failed setup preserves the usual choice. Cases cover exhausted credit, empty output and a timeout. Desktop setup also checks that opening, switching languages and cancelling make no model request before an explicit key test. Live accounts remain unverified.",
+        "note": "A local server must return a nonempty reply from the selected model. Exhausted credit, timeout or empty output preserves the usual choice. First-run OpenCode checks separate consent, testing and saving. A key test returns to the original document without sending its contents. Live accounts remain unverified.",
         "upstream": [
           "packages/adapters/src/models/model-connect-check.ts"
         ]
