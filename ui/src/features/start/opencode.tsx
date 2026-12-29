@@ -259,7 +259,7 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
             {antigravity ? t("Check Antigravity models") : t("Check Hermes models")}
           </Button>
         ) : (
-          <OpenCodeGoKey disabled={choose.isPending} onCheck={check} />
+          <OpenCodeGoKey disabled={choose.isPending} onCheck={check} ready={ready} />
         )}
         {choose.error && <ErrorNote error={asError(choose.error)} />}
       </div>

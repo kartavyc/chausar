@@ -214,3 +214,5 @@ async fn a_replacement_login_never_inherits_a_model_list_or_quota() {
     assert_eq!(current.state, ProviderState::Unhealthy);
     k.shutdown().await;
 }
+
+mod opencode_go;

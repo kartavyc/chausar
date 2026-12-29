@@ -56,6 +56,7 @@ vi.mock("@/kit", async (original) => ({
       {actions}
     </section>
   ),
+  Select: ({ value }: { value: string }) => <span>{value}</span>,
   Avatar: () => null,
   Menu: () => null,
   Switch: ({
@@ -204,49 +205,89 @@ const fieldset = (legendPrefix: string) =>
 const dialogs = () => container.find((el) => el.getAttribute("role") === "dialog");
 const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
+const direct: Provider = {
+  ...installedOpenCode,
+  id: "opencode-go",
+  kind: "api",
+  name: "OpenCode Go",
+  before_connect: null,
+  note: null,
+  work_revision: "current-review",
+};
+const goForm = () => renderNode(<OpenCodeGoKey disabled={false} onCheck={vi.fn()} ready={onReady} />);
+const password = () => inputs().find((el) => propsOf(el).type === "password");
+async function enter(value: string) {
+  const field = password()!;
+  Object.assign(field, { value });
+  await act(() => propsOf(field).onChange!({ target: field } as never));
+}
 it.each(["en", "hi"] as const)(
-  "renders OpenCodeGoKey as collapsed local CLI guidance with no key inputs in %s",
+  "masks Go keys, clears failures and saves only the reviewed test in %s",
   async (language) => {
     const hindi = language === "hi";
     prefs.set({ ...prior, language });
-    const onCheck = vi.fn();
-
-    await renderNode(<OpenCodeGoKey disabled={false} onCheck={onCheck} />);
-
-    const details = container.find((el) => el.tagName === "DETAILS")[0];
-    const summary = container.find((el) => el.tagName === "SUMMARY")[0];
-    const commands = container.find((el) => el.tagName === "PRE").map((el) => el.textContent);
-
-    expect(details).toBeDefined();
-    expect(details?.getAttribute("open")).toBeNull();
-    expect(summary?.textContent).toBe(
-      hindi ? "OpenCode Go कुंजी जोड़ें या हटाएँ" : "Add or remove an OpenCode Go key",
+    session.list = [connectedOpenCode, direct];
+    await goForm();
+    const open = hindi ? "कुंजी से OpenCode Go जोड़ें" : "Connect OpenCode Go with a key";
+    const save = hindi ? "जाँचें और कुंजी सहेजें" : "Test and save key";
+    expect(password()).toBeUndefined();
+    await click(open);
+    expect(propsOf(password()!).autoComplete).toBe("off");
+    expect(container.textContent).toContain("opencode.ai");
+    expect(container.textContent).toContain("Sample business");
+    expect(container.textContent).not.toContain("opencode auth");
+    const rejected = "fictional-rejected";
+    await enter(rejected);
+    expect(session.call).not.toHaveBeenCalled();
+    session.call.mockRejectedValueOnce(new EngineError({ code: "auth_required", message: rejected }));
+    await click(save);
+    await tick();
+    expect(password()).toHaveProperty("value", "");
+    expect(container.textContent).not.toContain(rejected);
+    expect(container.textContent).toContain(hindi ? "फिर कोशिश" : "try again");
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+    const answer = {
+      ...direct,
+      connected: true,
+      works_here: true,
+      state: "ready",
+      answered_at: 1,
+      manual_model: "kimi-k3",
+    };
+    session.call.mockResolvedValueOnce(answer);
+    await enter("fictional-retry");
+    await click(save);
+    await tick();
+    expect(session.call).toHaveBeenLastCalledWith(
+      "providers.connect_opencode_go",
+      {
+        key: "fictional-retry",
+        agreed: true,
+        model: "kimi-k3",
+        reviewed: "current-review",
+        use_as_default: false,
+      },
+      expect.any(AbortSignal),
     );
-    expect(container.textContent).toContain(
-      hindi
-        ? "यह कुंजी OpenCode अपने पास रखता है। इसे Chausar में पेस्ट न करें। यह हर उस वर्कस्पेस में काम करती है जहाँ आप OpenCode को अनुमति देते हैं।"
-        : "OpenCode keeps this key itself. Do not paste it into Chausar. It works in every workspace where you allow OpenCode.",
-    );
-    expect(container.textContent).toContain(
-      hindi
-        ? "कुंजी जोड़ने के लिए, जिस कंप्यूटर पर Chausar चलता है उसके टर्मिनल में यह कमांड चलाएँ।"
-        : "To add a key, run this in a terminal on the computer where Chausar runs.",
-    );
-    expect(container.textContent).toContain(
-      hindi ? "इसे हटाने के लिए, इसकी जगह यह कमांड चलाएँ।" : "To remove it, run this instead.",
-    );
-    expect(commands).toEqual(["opencode auth login", "opencode auth logout opencode-go"]);
-    // No field exists anywhere to paste a key into Chausar.
-    expect(inputs()).toHaveLength(0);
-
-    const checkLabel = hindi ? "OpenCode के मॉडल जाँचें" : "Check OpenCode models";
-    await click(checkLabel);
-    expect(onCheck).toHaveBeenCalledOnce();
-
-    await renderNode(<OpenCodeGoKey disabled={true} onCheck={onCheck} />);
-    expect(button(checkLabel)?.getAttribute("disabled")).not.toBeNull();
+    expect(onReady).toHaveBeenCalledWith(answer);
+    expect(password()).toBeUndefined();
   },
 );
+
+it("retires a stale key draft and hides entry without authority", async () => {
+  session.list = [connectedOpenCode, direct];
+  await goForm();
+  await click("Connect OpenCode Go with a key");
+  await enter("fictional-stale");
+  session.list = [{ ...direct, work_revision: "replacement" }];
+  await goForm();
+  expect(password()).toBeUndefined();
+  expect(container.textContent).toContain("connection changed");
+  session.mayConnect = false;
+  await goForm();
+  expect(button("Connect OpenCode Go with a key")).toBeUndefined();
+  expect(session.call).not.toHaveBeenCalled();
+});
 
 it("blocks OpenCode recheck when consent is cancelled or program access changed mid-review", async () => {
   session.list = [connectedOpenCode];

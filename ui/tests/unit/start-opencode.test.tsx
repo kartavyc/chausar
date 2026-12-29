@@ -314,7 +314,7 @@ it("retries saving an answered model without sending another test", async () => 
 
 for (const language of ["en", "hi"] as const)
   it(
-    "leaves a Go key with OpenCode and lists its models again only after another review, " + language,
+    "keeps personal OpenCode sign-ins separate and rechecks models only after review, " + language,
     async () => {
       const hindi = language === "hi";
       prefs.set({ ...prefs.get(), language });
@@ -329,10 +329,8 @@ for (const language of ["en", "hi"] as const)
       await render();
       await click((hindi ? "मॉडल चुनें" : "Choose a model") + "OpenCode");
       const text = container.textContent;
-      expect(text).toContain("opencode auth login");
-      expect(text).toContain("opencode auth logout opencode-go");
-      expect(text).toContain(hindi ? "इसे Chausar में पेस्ट न करें।" : "Do not paste it into Chausar.");
-      // There is nowhere here to type a key.
+      expect(text).not.toContain("opencode auth");
+      // Older engines have no isolated Go account.
       expect(radios().every((el) => props(el).type === "radio")).toBe(true);
 
       await click(hindi ? "OpenCode के मॉडल जाँचें" : "Check OpenCode models");

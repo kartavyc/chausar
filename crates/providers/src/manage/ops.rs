@@ -4,7 +4,7 @@ use super::own::{Add, CUSTOM_TEST_LIMIT, Hosts};
 use super::selection::{Fallback, Pick};
 use super::store::{self, Provider, ProviderKind, ProviderState, Reach};
 use super::usage::{self, Span, UsageRow};
-use super::{Desk, Look, roster, why};
+use super::{Desk, Look, opencode_go, roster, why};
 use crate::backend::*;
 use crate::models;
 use crate::runtime::Runtime;
@@ -117,6 +117,9 @@ impl Desk {
     fn show(&self, c: &Ctx, mut p: Provider) -> Provider {
         p.prompt_cache = super::prompt_cache::show(self, c, &p).ok();
         self.disclose(&mut p);
+        if p.id == opencode_go::ID && opencode_go::owner(c).is_ok() {
+            p.work_revision = c.read(|db| self.go_revision(db, c, &p)).ok();
+        }
         if matches!(c.actor, Actor::Owner)
             && p.kind == ProviderKind::Program
             && (p.note.is_some() || p.before_connect.is_some())
@@ -215,6 +218,9 @@ impl Desk {
         test_model: Option<String>,
         use_as_first_default: bool,
     ) -> Result<Provider> {
+        if i.id == opencode_go::ID {
+            return Err(fault::no_access(&i.id));
+        }
         let reviewed = |db: &chausar_kernel::rusqlite::Connection| {
             self.reviewed_connection(db, &i.id, i.reviewed_connection.as_deref(), c)
         };
@@ -385,7 +391,7 @@ impl Desk {
         };
         let proof = if let Some(model) = &test_model {
             c.read(unchanged)?;
-            Some(Self::probe_selected(c, &workspace, &p.id, model.clone(), candidate, deadline).await?)
+            Some(Self::probe_selected(c, &workspace, &p.id, model.clone(), candidate, deadline, None).await?)
         } else if manual.is_some() || (!compatible && p.reach.scoped && p.answered_at.is_some() && replacing)
         {
             let deadline = manual.is_some().then_some(deadline);
@@ -465,7 +471,7 @@ pub fn payer(c: &Ctx) -> Result<String> {
     let first = "SELECT id FROM workspaces ORDER BY created_at, rowid LIMIT 1";
     c.read(|db| Ok(db.query_row(first, [], |r| r.get(0))?))
 }
-fn good_key(k: &str) -> Result<Secret> {
+pub(super) fn good_key(k: &str) -> Result<Secret> {
     if k.len() > 4096 || k.chars().any(|c| c.is_whitespace() || c.is_control() || !c.is_ascii()) {
         return Err(Error::invalid("That does not look like a key.")
             .recovery("Copy the whole key again, without spaces."));
@@ -541,6 +547,14 @@ pub fn register(s: &mut Setup, desk: Desk) {
         |d, c, i: super::local::LocalPick| d.choose_local(&c, i).await.map(|p| d.show(&c, p))
     );
     op!(
+        Op::new(Effect::Spend, opencode_go::OP, "Test and connect OpenCode Go")
+            .ui_only()
+            .owner_only()
+            .discover_when(Ctx::is_host_owner)
+            .timeout(75),
+        |d, c, i: opencode_go::ConnectGo| d.connect_go(&c, i).await.map(|p| d.show(&c, p))
+    );
+    op!(
         Op::new(Effect::Admin, "providers.connect", "Connect an AI provider")
             .describe("Allows agents to use this provider. Checks a key before saving it. Hermes and OpenCode list models for a separate test. Other providers send one short test message if no model has answered yet. It is ready only after an answer. When there is a `before_connect` warning, send `agreed: true` and its exact raw text as `reviewed_access`.")
             .ui_only()
@@ -554,6 +568,10 @@ pub fn register(s: &mut Setup, desk: Desk) {
             )
             .ui_only(),
         |d, c, i: SavedConnection| {
+            if i.id == opencode_go::ID {
+                opencode_go::owner(&c)?;
+                if i.reviewed_connection.is_none() { return Err(fault::no_access(&i.id)); }
+            }
             let (p, previous) = c.write(|tx| {
                 d.reviewed_connection(tx, &i.id, i.reviewed_connection.as_deref(), &c)?;
                 c.k.vault().remove_prefix(tx, &roster::key_name(&i.id))?;
@@ -564,7 +582,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 b.stop().await;
                 b.clear().await;
             }
-            if p.id == crate::acp::antigravity::ID {
+            if matches!(p.id.as_str(), crate::acp::antigravity::ID | opencode_go::ID) {
                 let listed = d.listed(&p).ok_or_else(|| Error::not_found("provider", &p.id))?;
                 d.install(&c.k, &p, &p.reach, listed.build_saved(&c.k, &p.reach)?)?;
             }
@@ -592,7 +610,13 @@ pub fn register(s: &mut Setup, desk: Desk) {
         |d, c, i: Work| {
             let w = c.workspace()?.to_string();
             let p = c.write(|tx| {
-                if i.allowed {
+                if i.id == opencode_go::ID {
+                    opencode_go::owner(&c)?;
+                    let p = store::get(tx,&i.id)?;
+                    if !p.connected || i.reviewed.as_ref()!=Some(&d.go_revision(tx,&c,&p)?) {
+                        return Err(Error::conflict("The program changed. Review its access again."));
+                    }
+                } else if i.allowed {
                     let mut p = store::get(tx, &i.id)?;
                     d.disclose(&mut p);
                     let review = p.kind == ProviderKind::Program && p.before_connect.is_some();
@@ -637,6 +661,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
             .ui_only()
             .timeout(240),
         |d, c, i: SignInTo| {
+            if i.id == opencode_go::ID { return Err(fault::no_access(&i.id)); }
             let p = c.read(|db| store::get(db, &i.id))?;
             let entry = d.hub.entry(&i.id).ok_or_else(|| Error::not_found("provider", &i.id))?;
             let backend = entry.backend.ok_or_else(|| Error::not_found("provider", &i.id))?;
@@ -690,6 +715,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
             .ui_only()
             .timeout(240),
         |d, c, i: Test| {
+            if i.id == opencode_go::ID { return Err(fault::no_access(&i.id)); }
             let before = c.read(|db| store::get(db, &i.id))?;
             if before.id == crate::acp::antigravity::ID {
                 if !matches!(c.actor, Actor::Owner) || c.is_optional_fetch() || c.approval().is_some() {

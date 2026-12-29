@@ -6,6 +6,7 @@ mod codex_program;
 mod continuity;
 mod local;
 mod local_servers;
+pub(crate) mod opencode_go;
 mod ops;
 mod own;
 pub(crate) mod prompt_cache;
@@ -104,7 +105,8 @@ impl Module for Providers {
         k.db().write(|tx| {
             sign_in_expiry::recheck(tx)?;
             for l in self.roster.iter() {
-                store::ensure(tx, &l.id, &l.name, l.kind, &store::Reach::default())?;
+                let reach = store::Reach { scoped: l.id == opencode_go::ID, ..Default::default() };
+                store::ensure(tx, &l.id, &l.name, l.kind, &reach)?;
             }
             Ok(())
         })?;

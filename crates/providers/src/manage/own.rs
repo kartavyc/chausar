@@ -178,19 +178,34 @@ impl Desk {
         model: String,
         candidate: Arc<dyn Backend>,
         deadline: Instant,
+        guard: Option<crate::runtime::PromptGuard>,
     ) -> Result<RunUsage> {
         let mut outcome = None;
         let receipt = c
             .external(
-                "providers.add",
+                if id == super::opencode_go::ID { super::opencode_go::OP } else { "providers.add" },
                 &new_id("probe"),
                 "Test an AI provider",
-                json!({"provider": id}),
+                if id == super::opencode_go::ID {
+                    json!({"provider": id, "model": model})
+                } else {
+                    json!({"provider": id})
+                },
                 || async {
                     if deadline <= Instant::now() {
                         return Dispatch::Rejected(fault::answer_timeout());
                     }
-                    match Self::probe(&c.k, workspace, id, Some(model), candidate, Some(deadline)).await {
+                    match Self::probe_guarded(
+                        &c.k,
+                        workspace,
+                        id,
+                        Some(model),
+                        candidate,
+                        Some(deadline),
+                        guard,
+                    )
+                    .await
+                    {
                         Ok(proof) => {
                             outcome = Some(Ok(proof));
                             Dispatch::Confirmed(json!({"verified":true}))

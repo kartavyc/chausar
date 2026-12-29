@@ -170,6 +170,10 @@ pub struct McpAddress {
 /// with tools of its own asks to use one.
 #[async_trait]
 pub trait ToolHost: Send + Sync {
+    /// Stable local chat and agent identity for routing. Absent for isolated requests.
+    fn conversation_scope(&self) -> Option<(&str, &str)> {
+        None
+    }
     async fn tools(&self) -> Result<Vec<ToolSpec>>;
     async fn call(&self, name: &str, input: Value) -> Result<Value>;
     /// A model requested a tool but the adapter could not decode or route it.

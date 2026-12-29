@@ -1,7 +1,7 @@
 //! Which providers exist, and how to build each one.
 
 use super::{
-    prompt_cache,
+    opencode_go, prompt_cache,
     store::{ProviderKind, Reach},
 };
 use crate::acp::{
@@ -21,6 +21,7 @@ pub enum Make {
     Claude,
     Acp(Program),
     Api(Kind),
+    Go(String),
     /// Built elsewhere, for tests.
     Ready(Arc<dyn Backend>),
 }
@@ -96,6 +97,9 @@ impl Listed {
                 backend.registry_digest = reach.registry.as_ref().map(|r| r.digest.clone());
                 Arc::new(backend)
             }
+            Make::Go(base) => {
+                Arc::new(opencode_go::adapter(base, key, reach, saved.map(|k| k.db().clone()))?)
+            }
             Make::Api(kind) => {
                 let cache = saved.filter(|_| self.native_api(reach) == Some(Kind::Anthropic));
                 Arc::new(
@@ -125,6 +129,7 @@ pub fn standard() -> Vec<Listed> {
         Listed::new("anthropic", "Anthropic", Key, Make::Api(Kind::Anthropic)),
         Listed::new("gemini", "Google Gemini", Key, Make::Api(Kind::Gemini)),
         Listed::new("openrouter", "OpenRouter", Key, Make::Api(Kind::OpenRouter)),
+        Listed::new(opencode_go::ID, opencode_go::NAME, Key, Make::Go(opencode_go::BASE.into())),
         Listed::new("ollama", "Ollama", Local, Make::Api(Kind::Ollama)),
         Listed::new("lmstudio", "LM Studio", Local, Make::Api(Kind::LmStudio)),
     ];

@@ -128,12 +128,26 @@ export const hi = {
     "जाँच में OpenCode को एक छोटा संदेश भेजा जाता है। वह OpenCode के इतिहास में रह सकता है।",
   "Test configured model": "सेट किया गया मॉडल परखें",
   "This test may use your OpenCode plan or key.": "इस जाँच में आपका OpenCode प्लान या कुंजी इस्तेमाल हो सकती है।",
-  "Add or remove an OpenCode Go key": "OpenCode Go कुंजी जोड़ें या हटाएँ",
-  "OpenCode keeps this key itself. Do not paste it into Chausar. It works in every workspace where you allow OpenCode.":
-    "यह कुंजी OpenCode अपने पास रखता है। इसे Chausar में पेस्ट न करें। यह हर उस वर्कस्पेस में काम करती है जहाँ आप OpenCode को अनुमति देते हैं।",
-  "To add a key, run this in a terminal on the computer where Chausar runs.":
-    "कुंजी जोड़ने के लिए, जिस कंप्यूटर पर Chausar चलता है उसके टर्मिनल में यह कमांड चलाएँ।",
-  "To remove it, run this instead.": "इसे हटाने के लिए, इसकी जगह यह कमांड चलाएँ।",
+  "Change the OpenCode Go key": "OpenCode Go की कुंजी बदलें",
+  "Connect OpenCode Go with a key": "कुंजी से OpenCode Go जोड़ें",
+  "The test may have used your plan. Check OpenCode usage before trying again.":
+    "जाँच में आपका प्लान इस्तेमाल हुआ हो सकता है। दोबारा कोशिश से पहले OpenCode में इस्तेमाल देखें।",
+  "Check the selected model and reopen the connection before trying again.":
+    "चुना हुआ मॉडल जाँचें और दोबारा कोशिश से पहले कनेक्शन फिर से खोलें।",
+  "OpenCode Go did not confirm the test. Check your key, plan and connection, then try again.":
+    "OpenCode Go ने जाँच की पुष्टि नहीं की। अपनी कुंजी, प्लान और कनेक्शन जाँचकर फिर कोशिश करें।",
+  "Test OpenCode Go": "OpenCode Go को परखें",
+  "Connect OpenCode Go": "OpenCode Go जोड़ें",
+  "Test and save key": "जाँचें और कुंजी सहेजें",
+  "Chausar sends one short test to opencode.ai. This uses your Go plan and may cost money. Your OpenCode app and its sign-in stay separate.":
+    "Chausar जाँच के लिए opencode.ai को एक छोटा संदेश भेजता है। इसमें आपका Go प्लान इस्तेमाल होगा और शुल्क लग सकता है। आपका OpenCode ऐप और उसका साइन इन अलग रहेंगे।",
+  "Get a key from OpenCode Console": "OpenCode Console से कुंजी लें",
+  "OpenCode Go API key": "OpenCode Go की API कुंजी",
+  "After a successful test, only {name} can use this key, including its teammates and agents.":
+    "सफल जाँच के बाद सिर्फ़ {name} में इस कुंजी का इस्तेमाल होगा। वहाँ के साथी और एजेंट भी इसे इस्तेमाल कर सकेंगे।",
+  "Saving replaces the old key and removes access for other businesses.":
+    "सहेजने पर पुरानी कुंजी बदल जाएगी और दूसरे कारोबारों की पहुँच हट जाएगी।",
+  "Make this the usual AI after the test": "जाँच के बाद इसे डिफ़ॉल्ट AI बनाएँ",
   "The account or model list changed. Choose a model and test it again.":
     "खाता या मॉडल की सूची बदल गई है। मॉडल चुनें और उसकी फिर से जाँच करें।",
   "Save as usual model": "डिफ़ॉल्ट मॉडल के रूप में सहेजें",

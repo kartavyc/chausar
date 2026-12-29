@@ -87,6 +87,11 @@ pub(super) async fn turn(
     voice: Option<crate::VoiceAttachment>,
     receipts: &mut Steering,
 ) -> Result<Ended> {
+    let go_session = api
+        .go
+        .as_ref()
+        .map(|access| access.session(api.workspace.as_deref(), req.tools.as_ref(), &mut req.prompt_guard))
+        .transpose()?;
     let cache = api.prompt_cache()?;
     let wire = api.wire();
     let selected = match &req.model {
@@ -150,6 +155,7 @@ pub(super) async fn turn(
         info,
     };
     let mut t = Turn {
+        go_session,
         api,
         wire,
         events,
@@ -356,6 +362,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         review_output_limit: Some(REVIEW_OUTPUT),
     };
     let mut turn = Turn {
+        go_session: None,
         api,
         wire,
         events,
@@ -426,6 +433,7 @@ fn leftover_or_more(
 }
 
 struct Turn<'a> {
+    go_session: Option<String>,
     api: &'a Api,
     wire: &'a dyn Wire,
     events: mpsc::Sender<TurnEvent>,
@@ -502,6 +510,10 @@ impl Turn<'_> {
         } else {
             self.api.post(self.wire.path())?
         };
+        let request = match &self.go_session {
+            Some(id) => request.header("x-opencode-session", id),
+            None => request,
+        };
         let idle = self.api.idle();
         let body = request_body(self.wire, ask, &mut self.voice);
         let sent = http::send(request, &body, self.prompt_guard.as_ref(), idle, peer).await?;
@@ -525,7 +537,8 @@ impl Turn<'_> {
                 if let Piece::Text { text, .. } = &piece {
                     has_text |= !text.trim().is_empty();
                 }
-                if quiet {
+                // Go can echo a credential across chunks. Release only the assembled, checked reply.
+                if quiet || self.go_session.is_some() {
                     continue;
                 }
                 let e = match piece {
@@ -546,7 +559,19 @@ impl Turn<'_> {
             }
             Trouble::passing(fault::lost(peer.id, peer.name).detail("the stream ended early"))
         };
-        reader.finish().ok_or_else(cut)
+        let reply = reader.finish().ok_or_else(cut)?;
+        if self.go_session.is_some() {
+            if let Some(check) = &self.prompt_guard {
+                check().map_err(Trouble::last)?;
+            }
+            let key =
+                (self.api.key)().map_err(Trouble::last)?.ok_or_else(|| Trouble::last(self.api.no_key()))?;
+            // Chat Completions native history contains the joined text, reasoning and tool calls.
+            if reply.native.iter().any(|v| fault::contains_key(&v.to_string(), key.expose())) {
+                return Err(Trouble::last(fault::empty_answer()));
+            }
+        }
+        Ok(reply)
     }
     fn item(&self, part: usize) -> String {
         format!("m{}.{part}", self.asked)

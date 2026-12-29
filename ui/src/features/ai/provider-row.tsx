@@ -44,6 +44,8 @@ import {
   AcpModels,
 } from "@/features/start/opencode";
 
+import { GoDialog, isGo } from "@/features/start/opencode-key";
+
 export { Plan };
 
 const states: StateWords = {
@@ -76,7 +78,8 @@ export function ProviderRow({
   setupCodex?: boolean;
   onReady?: (p: Provider) => void;
 }) {
-  const may = useMayConnectAI();
+  const go = isGo(p);
+  const may = useMayConnectAI() && (!go || !!p.work_revision);
   const row = useRef<HTMLLIElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const due = may && p.kind === "program" ? deadline(p) : undefined;
@@ -104,7 +107,7 @@ export function ProviderRow({
       : t("Check OpenCode models");
   const [selectingAcp, selectAcp] = useState(false);
   const [selecting, select] = useState(false);
-  const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
+  const restricted = (go || p.custom) && p.kind !== "program" && p.connected && p.works_here === false;
   const server = p.custom && p.kind === "local";
   const [open, setOpen] = useState<Next | null>(null);
   const [connectionError, setConnectionError] = useState<ReturnType<typeof asError>>();
@@ -137,7 +140,12 @@ export function ProviderRow({
         await access.attempt(p, "allow", () =>
           allow.mutateAsync({ id: p.id, allowed, reviewed: p.work_revision ?? undefined }),
         );
-      } else await allow.mutateAsync({ id: p.id, allowed });
+      } else
+        await allow.mutateAsync({
+          id: p.id,
+          allowed,
+          ...(go ? { reviewed: p.work_revision ?? undefined } : {}),
+        });
     } catch (e) {
       setConnectionError(asError(e));
     }
@@ -209,9 +217,20 @@ export function ProviderRow({
   };
   // An installed program can be signed in before it has answered a single message.
   const untested = p.connected && p.state === "ready" && !p.answered_at;
-  const next = renewal ? "sign_in" : untested && hasTest ? "test" : nextFor(p);
+  const next = go
+    ? !p.connected || p.state === "needs_sign_in"
+      ? "key"
+      : p.state !== "ready"
+        ? "test"
+        : null
+    : renewal
+      ? "sign_in"
+      : untested && hasTest
+        ? "test"
+        : nextFor(p);
   const act = async (n: Next) => {
     setConnectionError(undefined);
+    if (go) return setOpen(n);
     if (local && p.models.length && (n === "test" || n === "model")) return select(true);
     if (n === "use") return connect(p);
     if (n === "check") return detect.mutate({ id: p.id });
@@ -489,12 +508,12 @@ export function ProviderRow({
               disabled={allow.isPending || access.pending || asking}
               onChange={(allowed) => void allowWork(allowed)}
               label={
-                p.custom && p.kind !== "program"
+                (go || p.custom) && p.kind !== "program"
                   ? t("Allow {name} in this workspace", { name: p.name })
                   : t("Let it work for this business")
               }
               hint={
-                p.custom && p.kind !== "program"
+                (go || p.custom) && p.kind !== "program"
                   ? t("Teammates and agents here can use this connection.")
                   : p.note && said(p.name, p.note)
               }
@@ -533,7 +552,10 @@ export function ProviderRow({
           }}
         />
       )}
-      {may && open && (
+      {may && go && open && (
+        <GoDialog p={p} test={open === "test"} close={() => setOpen(null)} ready={settled} />
+      )}
+      {may && !go && open && (
         <ConnectDialog
           key={`connect-dialog:${p.id}`}
           p={p}

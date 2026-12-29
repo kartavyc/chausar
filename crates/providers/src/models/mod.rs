@@ -110,6 +110,7 @@ pub struct Api {
     /// Talking to the provider itself rather than something compatible with it.
     official: bool,
     key: KeySource,
+    go: Option<crate::manage::opencode_go::Access>,
     wire: Arc<dyn Wire>,
     models: ModelCache,
     openrouter: Arc<openrouter::Catalog>,
@@ -132,6 +133,7 @@ impl Api {
             official: base == kind.address(),
             base,
             key,
+            go: None,
             wire: Arc::from(kind.wire()),
             models: Arc::default(),
             openrouter: Arc::default(),
@@ -141,6 +143,10 @@ impl Api {
             cache: None,
             workspace: None,
         })
+    }
+    pub(crate) fn with_go(mut self, access: crate::manage::opencode_go::Access) -> Self {
+        self.go = Some(access);
+        self
     }
     pub(crate) fn with_server_protocol(mut self, protocol: Option<ServerProtocol>) -> Self {
         if self.kind == Kind::Compatible {
@@ -218,7 +224,7 @@ impl Api {
     }
     fn request(&self, r: RequestBuilder) -> Result<RequestBuilder, Trouble> {
         let key = (self.key)().map_err(Trouble::last)?;
-        if key.is_none() && self.official() && self.kind.key_page().is_some() {
+        if key.is_none() && (self.go.is_some() || self.official() && self.kind.key_page().is_some()) {
             return Err(Trouble::last(self.no_key()));
         }
         // A model on the owner's network may be reached over plain http, but not with a key.
@@ -283,7 +289,11 @@ impl Api {
                 efforts: vec![],
                 hosted: None,
                 is_default: true,
-                capabilities: Capabilities { steer: true, ..Capabilities::default() },
+                capabilities: Capabilities {
+                    tools: self.go.is_some(),
+                    steer: true,
+                    ..Capabilities::default()
+                },
             }]);
         }
         if let Some((at, m)) = &*self.models.lock().unwrap_or_else(|p| p.into_inner())
@@ -425,7 +435,7 @@ impl Runtime for Api {
 
     fn capabilities(&self) -> Capabilities {
         if self.manual.is_some() {
-            return Capabilities { steer: true, ..Capabilities::default() };
+            return Capabilities { tools: self.go.is_some(), steer: true, ..Capabilities::default() };
         }
         Capabilities {
             tools: true,
@@ -489,7 +499,7 @@ impl Runtime for Api {
 #[async_trait]
 impl Backend for Api {
     fn in_workspace(&self, workspace: &str) -> Option<Arc<dyn Backend>> {
-        if self.cache.is_none() && !self.reports_quota() {
+        if self.go.is_none() && self.cache.is_none() && !self.reports_quota() {
             return None;
         }
         Some(Arc::new(Self { workspace: Some(workspace.into()), ..self.clone() }))
@@ -518,13 +528,17 @@ impl Backend for Api {
                 .because(format!("{} is on this computer.", self.name), check);
         }
         match (self.key)() {
-            Ok(None) if self.official() => Health::new(Found::NeedsSignIn)
+            Ok(None) if self.go.is_some() || self.official() => Health::new(Found::NeedsSignIn)
                 .because(format!("{} needs a key.", self.name), self.enter_key()),
             Err(e) => Health::broken(&e),
             _ => Health::new(Found::Unproven).because("Not checked yet.", check),
         }
     }
     async fn check(&self) -> Health {
+        if self.go.is_some() {
+            // Local metadata is never proof of a working or renewed subscription.
+            return self.glance().await;
+        }
         let own = self.official();
         match (self.key)() {
             Ok(None) if own && self.kind.key_page().is_some() => {

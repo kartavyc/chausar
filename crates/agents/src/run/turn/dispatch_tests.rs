@@ -108,6 +108,7 @@ fn prompt(k: &Kernel, a: &Agent, writable: bool) -> (Run, DispatchGuard) {
         host: Tools::none(),
         private_reply: Arc::default(),
         guard_native: true,
+        chat_scope: false,
         calls: Semaphore::new(Semaphore::MAX_PERMITS),
         native_replies: Mutex::default(),
         ctx: ctx.clone(),

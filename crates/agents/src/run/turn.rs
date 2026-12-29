@@ -121,10 +121,15 @@ struct TurnTools {
     provider: Resolved,
     cancel: CancellationToken,
     native_ceiling: bool,
+    chat_scope: bool,
 }
 
 #[async_trait::async_trait]
 impl ToolHost for TurnTools {
+    fn conversation_scope(&self) -> Option<(&str, &str)> {
+        self.chat_scope.then_some((&self.run.conversation_id, &self.run.agent_id))
+    }
+
     async fn tools(&self) -> Result<Vec<ToolSpec>> {
         self.host.tools().await
     }
@@ -452,6 +457,10 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         run: run.clone(),
         provider: r.clone(),
         cancel: turn_cancel.clone(),
+        chat_scope: !isolated
+            && excerpt.is_none()
+            && run.reply_account.is_none()
+            && run.desktop_question.is_none(),
         native_ceiling: !answer_only && crate::toolbox::unrestricted(&a.profile.tools),
     });
     let tools: Arc<dyn ToolHost> = guarded_tools.clone();

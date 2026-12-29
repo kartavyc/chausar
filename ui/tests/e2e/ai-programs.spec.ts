@@ -710,7 +710,7 @@ for (const language of ["en", "hi"] as const)
 
 for (const language of ["en", "hi"] as const)
   test(
-    "OpenCode Go key setup stays out of Chausar and rechecks models only after review, " + language,
+    "OpenCode Go masks key entry and preserves separate personal models, " + language,
     async ({ page }, info) => {
       const home = mkdtempSync(join(tmpdir(), "chausar-opencode-key-"));
       const bin = join(home, "bin");
@@ -769,21 +769,28 @@ for (const language of ["en", "hi"] as const)
         expect(existsSync(prompts)).toBe(false);
         await expect(models.locator("input:not([type='radio']), textarea")).toHaveCount(0);
 
-        // Go key guidance starts collapsed, keeps the key in OpenCode, and offers no input to paste it.
-        const goSection = models.locator("details");
-        await expect(goSection.getByRole("button", { name: checkLabel, exact: true })).toBeHidden();
-        await goSection.locator("summary").click();
-        await expect(goSection).toContainText(
-          english
-            ? "OpenCode keeps this key itself. Do not paste it into Chausar. It works in every workspace where you allow OpenCode."
-            : "यह कुंजी OpenCode अपने पास रखता है। इसे Chausar में पेस्ट न करें। यह हर उस वर्कस्पेस में काम करती है जहाँ आप OpenCode को अनुमति देते हैं।",
-        );
-        await expect(goSection.locator("pre")).toHaveText([
-          "opencode auth login",
-          "opencode auth logout opencode-go",
-        ]);
-        await expect(models.locator("input:not([type='radio']), textarea")).toHaveCount(0);
-
+        // Direct Go is a distinct provider. An invalid local value cannot make a network request.
+        await models
+          .getByRole("button", { name: english ? "Connect OpenCode Go with a key" : "कुंजी से OpenCode Go जोड़ें" })
+          .click();
+        const goDialog = page.getByRole("dialog", {
+          name: english ? "Connect OpenCode Go" : "OpenCode Go जोड़ें",
+          exact: true,
+        });
+        const key = goDialog.locator('input[type="password"]');
+        await expect(key).toHaveAttribute("autocomplete", "off");
+        await expect(goDialog).toContainText("opencode.ai");
+        await key.fill("fictional invalid value");
+        await goDialog
+          .getByRole("button", { name: english ? "Test and save key" : "जाँचें और कुंजी सहेजें" })
+          .click();
+        await expect(goDialog.getByRole("alert")).toBeVisible();
+        await expect(key).toHaveValue("");
+        await expect(goDialog).not.toContainText("fictional invalid value");
+        await goDialog.getByRole("button", { name: cancelLabel }).click();
+        expect(startCount()).toBe(1);
+        expect(existsSync(prompts)).toBe(false);
+        const goSection = models;
         // Simulating `opencode auth login` outside Chausar still requires another access review before rechecking.
         writeFileSync(goKey, "yes");
         await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
@@ -797,7 +804,6 @@ for (const language of ["en", "hi"] as const)
         expect(existsSync(prompts)).toBe(false);
 
         await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
-        await goSection.locator("summary").click();
         await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toBeVisible();
         await review.getByRole("button", { name: agreeLabel, exact: true }).click();
@@ -830,7 +836,6 @@ for (const language of ["en", "hi"] as const)
         await expect(page.getByRole("combobox").filter({ hasText: addedModel })).toBeVisible();
         rmSync(goKey);
         await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
-        await goSection.locator("summary").click();
         await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toBeVisible();
         await review.getByRole("button", { name: agreeLabel, exact: true }).click();
