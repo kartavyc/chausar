@@ -1,5 +1,5 @@
 import { reportOf } from "./report-data";
-import { ReportView } from "./report-view";
+import { ReportTabs } from "./report-view";
 import { useBoardData } from "./board-data";
 import {
   ArrowLeft,
@@ -63,6 +63,7 @@ export function Show({
   );
   const page = d.pages[index] ?? start;
   const live = liveWorkspace !== undefined;
+  const report = reportOf(page);
   const data = useBoardData(d, page, live);
   const [boardLayout, setBoardLayout] = useState(false);
   const metrics = !data.error && presentationMetrics(page, data.data);
@@ -121,7 +122,7 @@ export function Show({
             {live && (
               <p className="truncate text-sm text-fg2">{t("Live · {name}", { name: liveWorkspace })}</p>
             )}
-            {data.dataUpdatedAt > 0 && !reportOf(page) && (
+            {data.dataUpdatedAt > 0 && !report && (
               <p className="text-sm text-mute">
                 {t("Figures last checked")} <Time clock at={data.dataUpdatedAt} />
               </p>
@@ -167,11 +168,13 @@ export function Show({
           )}
           <IconButton icon={X} label={t("End presentation")} onClick={close} />
         </header>
-        <div key={page.id} className="min-h-0 flex-1 overflow-auto p-6 narrow:p-3">
-          {data.error && <ErrorNote error={data.error} onRetry={() => void data.refetch()} />}
-          {!data.error &&
-            (reportOf(page) ? (
-              <ReportView d={d} page={page} data={data.data} presenting />
+        <div hidden={!report || !!data.error} className="min-h-0 flex-1 overflow-auto p-6 narrow:p-3">
+          {!data.error && <ReportTabs d={d} page={page} data={data.data} presenting />}
+        </div>
+        {(!report || data.error) && (
+          <div key={page.id} className="min-h-0 flex-1 overflow-auto p-6 narrow:p-3">
+            {data.error ? (
+              <ErrorNote error={data.error} onRetry={() => void data.refetch()} />
             ) : metrics && !boardLayout ? (
               <MetricDisplay metrics={metrics} />
             ) : (
@@ -187,8 +190,9 @@ export function Show({
                   />
                 ))}
               </div>
-            ))}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </dialog>
   );

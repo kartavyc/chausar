@@ -2,7 +2,7 @@ import { RecordPage, useRecordPage } from "./record-page";
 import { Decisions } from "./decisions";
 import { useSendItem } from "../chat/send-item";
 import { reportOf } from "./report-data";
-import { ReportView } from "./report-view";
+import { ReportTabs } from "./report-view";
 import { ReportActions, ReportEditor, type ReportDraft, useReportAccess } from "./report-editor";
 import { SwitchDashboard } from "./library";
 import { SavedNumbers } from "./history";
@@ -256,13 +256,12 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
       )}
       {!report && liveTables(d) && <p className="mb-3 text-sm text-mute">{privateTableNote()}</p>}
       {page?.id && <PageRoutines key={page.id} d={d} page={page.id} />}
-      {report && page ? (
-        !data.error && (
-          <ReportView key={`report-view:${page.id}`} d={d} page={page} data={data.data}>
-            <ReportActions d={d} page={page} edit={() => edit({ base: d, page })} done={saved} />
-          </ReportView>
-        )
-      ) : (
+      {page && !data.error && (
+        <ReportTabs d={d} page={page} data={data.data}>
+          <ReportActions d={d} page={page} edit={() => edit({ base: d, page })} done={saved} />
+        </ReportTabs>
+      )}
+      {!report && (
         <>
           <div className="grid grid-cols-12 gap-4 bg-bg [grid-auto-rows:5rem] fullscreen:overflow-auto fullscreen:p-6 narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
             {(page?.widgets ?? []).map((w) => (
