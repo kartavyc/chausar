@@ -68,8 +68,8 @@ export const hi = {
   "Partly refunded": "कुछ राशि वापस हुई",
   "Payment disputed": "भुगतान पर विवाद है",
   "Current status unknown": "मौजूदा स्थिति का पता नहीं है",
-  "Wait for the provider to finish processing this payment, then check again.":
-    "भुगतान सेवा की प्रक्रिया पूरी होने के बाद फिर से जाँचें।",
+  "This entry is already in Money. Check again later to confirm the payment.":
+    "यह रकम पैसों में पहले से दर्ज है। भुगतान की पुष्टि के लिए बाद में फिर जाँचें।",
   "Compare the refund with the entry in Money. Checking leaves the books unchanged.":
     "वापस हुई राशि का मिलान पैसों में दर्ज प्रविष्टि से करें। जाँच करने से खाते नहीं बदलते।",
   "Review the dispute with the provider before counting this payment.":

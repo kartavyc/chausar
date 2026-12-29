@@ -32,7 +32,7 @@ function next(status: PaymentFinding) {
     case "confirmed":
       return null;
     case "pending":
-      return t("Wait for the provider to finish processing this payment, then check again.");
+      return t("This entry is already in Money. Check again later to confirm the payment.");
     case "reversed":
     case "partial_refund":
       return t("Compare the refund with the entry in Money. Checking leaves the books unchanged.");

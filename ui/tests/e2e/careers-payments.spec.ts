@@ -96,6 +96,7 @@ test("return to a candidate, check again and keep one provider confirmation afte
   provider.answer = "paid";
   await d.open();
   await expect(d.row).toContainText("Payment pending");
+  await expect(d.row).toContainText("This entry is already in Money.");
   expect(provider.requests).toEqual([identify, create, read]);
   await d.check.click();
   await expect(d.row.getByText("Confirmed by provider", { exact: true })).toBeVisible();
