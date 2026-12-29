@@ -125,16 +125,21 @@ pub(super) fn find(c: &Connection, id: &str) -> Result<Option<Application>> {
 pub fn get(c: &Connection, id: &str) -> Result<Application> {
     find(c, id)?.ok_or_else(|| Error::not_found("application", id))
 }
+const SELECT: &str = "SELECT a.* FROM careers_applications a
+    JOIN careers_candidates c ON c.id=a.candidate_id AND c.workspace_id=a.workspace_id
+    JOIN careers_opportunities o ON o.id=a.opportunity_id AND o.workspace_id=a.workspace_id AND o.candidate_id=a.candidate_id";
+
+fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Application> {
+    let a = opt(c, &format!("{SELECT} WHERE a.workspace_id=? AND a.id=?"), [ws, id], row)?
+        .ok_or_else(|| Error::not_found("application", id))?;
+    vacancy::inspect(c, a)
+}
+
 pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Application>> {
-    all(
-        c,
-        "SELECT * FROM careers_applications WHERE candidate_id=? ORDER BY created_at DESC",
-        [candidate],
-        row,
-    )?
-    .into_iter()
-    .map(|a| vacancy::inspect(c, a))
-    .collect()
+    all(c, &format!("{SELECT} WHERE a.candidate_id=? ORDER BY a.created_at DESC"), [candidate], row)?
+        .into_iter()
+        .map(|a| vacancy::inspect(c, a))
+        .collect()
 }
 
 /// A review copy can go out only while this pack still needs the candidate's answer and its
@@ -262,8 +267,8 @@ pub struct Prepare {
     #[serde(default)]
     pub checklist: Vec<String>,
 }
-fn attach(c: &Connection, o: &Opportunity, id: &str, kind: DocKind) -> Result<Attached> {
-    let d = documents::get(c, id)?;
+fn attach(c: &Connection, ws: &str, o: &Opportunity, id: &str, kind: DocKind) -> Result<Attached> {
+    let d = documents::get_in(c, ws, id)?;
     if d.candidate_id != o.candidate_id || d.opportunity_id.as_deref() != Some(&o.id) {
         return Err(Error::conflict("That document was not written for this role."));
     }
@@ -314,7 +319,7 @@ fn check_answers(db: &Connection, ws: &str, o: &Opportunity, answers: &[FormAnsw
 }
 
 pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> Result<Application> {
-    let o = opportunities::get(tx, &i.opportunity_id)?;
+    let o = opportunities::get_in(tx, ws, &i.opportunity_id)?;
     crate::conflicts::clear_of(tx, &o.id)?;
     if !vacancy::chosen(&o) {
         return Err(VacancyProblem::Choice.error());
@@ -342,8 +347,8 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> R
         company: role.as_ref().map_or_else(|| o.company.clone(), |r| r.company.clone()),
         title: role.as_ref().map_or_else(|| o.title.clone(), |r| r.title.clone()),
         link: role.as_ref().map_or_else(|| o.url.clone(), |r| Some(r.url.clone())),
-        cv: Some(attach(tx, &o, &i.cv_id, DocKind::Cv)?),
-        letter: i.letter_id.as_deref().map(|l| attach(tx, &o, l, DocKind::CoverLetter)).transpose()?,
+        cv: Some(attach(tx, ws, &o, &i.cv_id, DocKind::Cv)?),
+        letter: i.letter_id.as_deref().map(|l| attach(tx, ws, &o, l, DocKind::CoverLetter)).transpose()?,
         answers: i.answers,
         checklist: i.checklist,
         vacancy: role.as_ref().map(vacancy::version),
@@ -360,8 +365,8 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> R
     let fp = print(ws, route, &o.candidate_id, &o.id, &body);
     let live: Option<Application> = opt(
         tx,
-        "SELECT * FROM careers_applications WHERE opportunity_id=? AND state NOT IN ('withdrawn','closed')",
-        [&o.id],
+        "SELECT * FROM careers_applications WHERE workspace_id=? AND candidate_id=? AND opportunity_id=? AND state NOT IN ('withdrawn','closed')",
+        [ws, &o.candidate_id, &o.id],
         row,
     )?;
     let id = match live {
@@ -450,7 +455,7 @@ pub fn approve(
     let o = opportunities::get(tx, &a.opportunity_id)?;
     for (d, kind) in [(&a.pack.cv, DocKind::Cv), (&a.pack.letter, DocKind::CoverLetter)] {
         if let Some(d) = d {
-            let now = attach(tx, &o, &d.document_id, kind)?;
+            let now = attach(tx, ws, &o, &d.document_id, kind)?;
             if now.fingerprint != d.fingerprint || (d.file_sha.is_some() && now.file_sha != d.file_sha) {
                 return Err(Error::conflict("A document in this application changed after it was prepared."));
             }
@@ -580,7 +585,7 @@ async fn submit_facts(c: Ctx, v: Value) -> Facts {
     let look = || -> Result<Facts> {
         let i: Submit = serde_json::from_value(v)?;
         let (a, who) = c.read(|db| {
-            let a = get(db, &i.id)?;
+            let a = get_in(db, c.workspace()?, &i.id)?;
             let who = crate::candidates::name(db, &a.candidate_id)?;
             Ok((a, who))
         })?;
@@ -637,8 +642,8 @@ async fn submit_facts(c: Ctx, v: Value) -> Facts {
 async fn submit_shows(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: Submit = serde_json::from_value(v)?;
     let (a, who) = c.read(|db| {
-        let a = get(db, &i.id)?;
-        let who = crate::candidates::get(db, &a.candidate_id)?;
+        let a = get_in(db, c.workspace()?, &i.id)?;
+        let who = crate::candidates::get_in(db, c.workspace()?, &a.candidate_id)?;
         Ok((a, who))
     })?;
     let (p, slug) = a
@@ -667,7 +672,7 @@ async fn submit_shows(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let sys = c.clone().with_actor(Actor::system("careers"));
     for (label, at) in [("CV", &a.pack.cv), ("Cover letter", &a.pack.letter)] {
         let Some(at) = at else { continue };
-        let d = c.read(|db| documents::get(db, &at.document_id))?;
+        let d = c.read(|db| documents::get_in(db, c.workspace()?, &at.document_id))?;
         if d.version != at.version || d.fingerprint != at.fingerprint {
             return Err(Error::conflict(format!(
                 "The {} is not the one that was approved, so nobody was asked.",
@@ -786,7 +791,7 @@ fn supported(cfg: &Config, ws: &str, platform: &str, slug: &str) -> bool {
 
 pub fn register(s: &mut Setup) {
     s.ops.add(Op::write("careers.application_prepare", "Put an application together").describe("Takes documents that passed the evidence check and were written for this role. The candidate then approves this exact pack."), |c: Ctx, i: Prepare| async move {
-        let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+        let o = c.read(|db| opportunities::get_in(db, c.workspace()?, &i.opportunity_id))?;
         access::check(&c, &o.candidate_id, "careers.application_prepare")?;
         let ws = c.workspace()?.to_string();
         c.write(|tx| prepare(tx, &ws, i, &c.actor, &Config::of(&c)))
@@ -805,7 +810,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, _: chausar_kernel::Empty| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
-                let apps = all(db, "SELECT a.* FROM careers_applications a JOIN careers_candidates c ON c.id=a.candidate_id WHERE c.workspace_id=? AND a.state IN ('ready','approved') ORDER BY a.updated_at", [&ws], row)?;
+                let apps = all(db, &format!("{SELECT} WHERE a.workspace_id=? AND a.state IN ('ready','approved') ORDER BY a.updated_at"), [&ws], row)?;
                 let mut waiting = Vec::new();
                 for a in apps {
                     let a = vacancy::inspect(db, a)?;
@@ -820,12 +825,12 @@ pub fn register(s: &mut Setup) {
         },
     );
     s.ops.add(Op::read("careers.application", "Open an application"), |c: Ctx, i: ById| async move {
-        let a = c.read(|db| get(db, &i.id))?;
+        let a = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
         access::check(&c, &a.candidate_id, "careers.application")?;
         Ok(a)
     });
     s.ops.add(Op::write("careers.application_approve", "Record that a candidate approved an application").describe("For exactly the pack they saw, with their words. A change to anything in it needs a new approval."), |c: Ctx, i: Approve| async move {
-        let a = c.read(|db| get(db, &i.id))?;
+        let a = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
         access::check(&c, &a.candidate_id, "careers.application_approve")?;
         let (ws, cfg) = (c.workspace()?.to_string(), Config::of(&c));
         let authentication = c.k.ext::<SenderAuthentication>();
@@ -833,7 +838,7 @@ pub fn register(s: &mut Setup) {
             // A yes counts from the moment this version was ready to be shown.
             let ready: Ms = tx.query_row("SELECT updated_at FROM careers_applications WHERE id=?", [&i.id], |r| r.get(0))?;
             let about = format!("application:{}:{}", i.id, i.fingerprint);
-            let a = get(tx, &i.id)?;
+            let a = get_in(tx, &ws, &i.id)?;
             vacancy::require(tx, &a)?;
             if a.route == "bridge" {
                 bridge::candidate_yes(&c, tx, &a, &i, ready, &about)?;
@@ -857,14 +862,14 @@ pub fn register(s: &mut Setup) {
             .timeout(300)
             .ready(|c: Ctx, v: Value| async move {
                 let i: Submit = serde_json::from_value(v)?;
-                let a = c.read(|db| get(db, &i.id))?;
+                let a = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
                 access::check(&c, &a.candidate_id, "careers.application_submit")?;
                 may(&c, &i).await.map(drop)
             })
             .facts_in(submit_facts)
             .shows_or(submit_shows),
         |c: Ctx, i: Submit| async move {
-            let a = c.read(|db| get(db, &i.id))?;
+            let a = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &a.candidate_id, "careers.application_submit")?;
             submit(&c, &i).await
         },
@@ -873,7 +878,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.application_report", "Record that a candidate says they applied")
             .describe("Kept as their word, marked as not verified."),
         |c: Ctx, i: Said| async move {
-            let a = c.read(|db| get(db, &i.id))?;
+            let a = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &a.candidate_id, "careers.application_report")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
@@ -892,7 +897,7 @@ pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.application_withdraw", "Withdraw an application"),
         |c: Ctx, i: crate::candidates::Reason| async move {
-            let a = c.read(|db| get(db, &i.id))?;
+            let a = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &a.candidate_id, "careers.application_withdraw")?;
             c.write(|tx| {
                 tx.advance::<ApplicationMachine>(&i.id, ApplicationEvent::Withdraw, Some(&i.why))?;
@@ -910,13 +915,13 @@ pub fn register(s: &mut Setup) {
             .for_team(),
         |c: Ctx, i: Settle| async move {
             let ws = c.workspace()?.to_string();
-            let current = c.read(|db| get(db, &i.id))?;
+            let current = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &current.candidate_id, "careers.application_settle")?;
             if current.route == "bridge" {
                 return delivery::check(&c, &current, &i).await;
             }
             c.write(|tx| {
-                let a = get(tx, &i.id)?;
+                let a = get_in(tx, &ws, &i.id)?;
                 if a.route == "bridge" || a.state != ApplicationState::Uncertain {
                     return Err(Error::conflict("This application is not waiting to be settled."));
                 }

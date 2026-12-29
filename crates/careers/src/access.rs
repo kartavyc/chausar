@@ -2,7 +2,7 @@
 //! the owner has let that agent work across candidates.
 
 use crate::db::opt;
-use chausar_kernel::rusqlite::params;
+use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Actor, Code, Ctx, DONE, Error, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -47,21 +47,16 @@ pub fn scope(c: &Ctx) -> Result<Scope> {
     })
 }
 
+pub(crate) fn require_candidate(db: &Connection, ws: &str, candidate: &str) -> Result<()> {
+    opt(db, "SELECT 1 FROM careers_candidates WHERE id=? AND workspace_id=?", [candidate, ws], |_| Ok(()))?
+        .ok_or_else(|| Error::not_found("candidate", candidate))
+}
+
 /// Refuse and record any reach across candidates. Every operation that names a candidate calls this.
 pub fn check(c: &Ctx, candidate: &str, what: &str) -> Result<()> {
     crate::policy::check(c, what)?;
     let ws = c.workspace()?.to_string();
-    let known = c.read(|db| {
-        opt(
-            db,
-            "SELECT 1 FROM careers_candidates WHERE id=? AND workspace_id=?",
-            [candidate, &ws],
-            |_| Ok(()),
-        )
-    })?;
-    if known.is_none() {
-        return Err(Error::not_found("candidate", candidate));
-    }
+    c.read(|db| require_candidate(db, &ws, candidate))?;
     match scope(c)? {
         Scope::Everyone => Ok(()),
         Scope::Unset => {

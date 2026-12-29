@@ -25,7 +25,7 @@ pub(super) async fn may(c: &Ctx, i: &Submit) -> Result<(Application, Way)> {
     let id = i.id.as_str();
     let ws = c.workspace()?.to_string();
     let a = c.read(|db| {
-        let a = get(db, id)?;
+        let a = get_in(db, &ws, id)?;
         vacancy::require(db, &a)?;
         Ok(a)
     })?;
@@ -199,7 +199,7 @@ async fn last_check(c: &Ctx, ws: &str, a: &Application) -> Result<()> {
         return Err(Error::new(Code::NotAllowedNow, format!("The candidate has not agreed to this: {why}.")));
     }
     c.read(|db| {
-        let now = get(db, &a.id)?;
+        let now = get_in(db, ws, &a.id)?;
         vacancy::require(db, &now)?;
         let changed = || Error::conflict("This application changed after it was shown.");
         if now.state != ApplicationState::Submitting
@@ -224,8 +224,8 @@ async fn last_check(c: &Ctx, ws: &str, a: &Application) -> Result<()> {
         check_answers(db, ws, &o, &a.pack.answers)?;
         for (file, kind) in [(&a.pack.cv, DocKind::Cv), (&a.pack.letter, DocKind::CoverLetter)] {
             let Some(file) = file else { continue };
-            let d = documents::get(db, &file.document_id)?;
-            if attach(db, &o, &d.id, kind)? != *file
+            let d = documents::get_in(db, ws, &file.document_id)?;
+            if attach(db, ws, &o, &d.id, kind)? != *file
                 || d.state != DocumentState::Approved
                 || !documents::check(db, &a.candidate_id, kind, Some(&o), &d.lines)?.problems.is_empty()
             {

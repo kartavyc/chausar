@@ -241,6 +241,16 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
+                if opt(
+                    tx,
+                    "SELECT 1 FROM careers_strangers WHERE workspace_id=? AND id=?",
+                    [&ws, &i.id],
+                    |_| Ok(()),
+                )?
+                .is_none()
+                {
+                    return Err(Error::not_found("unknown sender", &i.id));
+                }
                 tx.advance::<StrangerMachine>(&i.id, StrangerEvent::Dismiss, Some("not a candidate"))?;
                 settled(tx, &ws, &i.id, "not a candidate")?;
                 Ok(DONE)

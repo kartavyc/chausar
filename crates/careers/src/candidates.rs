@@ -639,7 +639,14 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Answer| async move {
             let q = c
                 .read(|db| {
-                    opt(db, "SELECT * FROM careers_questions WHERE id=?", [&i.id], flags::question_row)
+                    opt(
+                        db,
+                        "SELECT q.* FROM careers_questions q
+                        JOIN careers_candidates c ON c.id=q.candidate_id AND c.workspace_id=q.workspace_id
+                        WHERE q.workspace_id=? AND q.id=?",
+                        [c.workspace()?, &i.id],
+                        flags::question_row,
+                    )
                 })?
                 .ok_or_else(|| Error::not_found("question", &i.id))?;
             access::check(&c, &q.candidate_id, "careers.question_answer")?;

@@ -187,7 +187,9 @@ pub struct Evidence {
     pub settled_at: Option<Ms>,
     pub settled_how: Option<String>,
 }
-const EVIDENCE: &str = "SELECT e.*, s.kind AS skind, s.at AS said_at FROM careers_evidence e JOIN careers_statements s ON s.id=e.statement_id";
+const EVIDENCE: &str = "SELECT e.*, s.kind AS skind, s.at AS said_at FROM careers_evidence e
+    JOIN careers_candidates c ON c.id=e.candidate_id AND c.workspace_id=e.workspace_id
+    JOIN careers_statements s ON s.id=e.statement_id AND s.workspace_id=e.workspace_id AND s.candidate_id=e.candidate_id";
 fn evidence(r: &Row) -> rusqlite::Result<Evidence> {
     Ok(Evidence {
         id: r.get("id")?,
@@ -690,7 +692,16 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.evidence_settle", "Record whether a claim is true")
             .describe("Needs the candidate's own words, unless the owner records it."),
         |c: Ctx, i: EvidenceSettle| async move {
-            let e = c.read(|db| one(db, &i.id))?;
+            let e = c
+                .read(|db| {
+                    opt(
+                        db,
+                        &format!("{EVIDENCE} WHERE e.workspace_id=? AND e.id=?"),
+                        [c.workspace()?, &i.id],
+                        evidence,
+                    )
+                })?
+                .ok_or_else(|| Error::not_found("claim", &i.id))?;
             access::check(&c, &e.candidate_id, "careers.evidence_settle")?;
             let owner =
                 matches!(c.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. });

@@ -77,7 +77,9 @@ pub struct Interview {
     /// Counts towards the candidate's total.
     pub counts: bool,
 }
-const SELECT: &str = "SELECT i.*, o.company AS company, o.title AS title FROM careers_interviews i JOIN careers_opportunities o ON o.id=i.opportunity_id";
+const SELECT: &str = "SELECT i.*, o.company AS company, o.title AS title FROM careers_interviews i
+    JOIN careers_candidates c ON c.id=i.candidate_id AND c.workspace_id=i.workspace_id
+    JOIN careers_opportunities o ON o.id=i.opportunity_id AND o.workspace_id=i.workspace_id AND o.candidate_id=i.candidate_id";
 fn row(r: &Row) -> rusqlite::Result<Interview> {
     let held = |k: &str| -> rusqlite::Result<Option<Reference>> {
         Ok(r.get::<_, Option<String>>(k)?.and_then(|s| serde_json::from_str(&s).ok()))
@@ -128,6 +130,10 @@ fn row(r: &Row) -> rusqlite::Result<Interview> {
 }
 pub fn get(c: &Connection, id: &str) -> Result<Interview> {
     opt(c, &format!("{SELECT} WHERE i.id=?"), [id], row)?.ok_or_else(|| Error::not_found("interview", id))
+}
+fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Interview> {
+    opt(c, &format!("{SELECT} WHERE i.workspace_id=? AND i.id=?"), [ws, id], row)?
+        .ok_or_else(|| Error::not_found("interview", id))
 }
 pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Interview>> {
     all(
@@ -639,7 +645,7 @@ pub fn register(s: &mut Setup) {
         })
     });
     s.ops.add(Op::write("careers.interview_propose", "Match an employer's suggested times with a candidate's").describe("Keeps only times inside what the candidate said they can do. If none fit, asks the candidate; never assumes."), |c: Ctx, i: Propose| async move {
-        let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+        let o = c.read(|db| opportunities::get_in(db, c.workspace()?, &i.opportunity_id))?;
         access::check(&c, &o.candidate_id, "careers.interview_propose")?;
         let ws = c.workspace()?.to_string();
         i.slots.iter().try_for_each(sane)?;
@@ -654,7 +660,7 @@ pub fn register(s: &mut Setup) {
             }
             into_interview(tx, &ws, &o)?;
             let round = i.round.unwrap_or(1);
-            let held: Option<String> = opt(tx, "SELECT id FROM careers_interviews WHERE opportunity_id=? AND round=? AND state='proposed'", params![o.id, round], |r| r.get(0))?;
+            let held: Option<String> = opt(tx, "SELECT id FROM careers_interviews WHERE workspace_id=? AND candidate_id=? AND opportunity_id=? AND round=? AND state='proposed'", params![ws, o.candidate_id, o.id, round], |r| r.get(0))?;
             let id = match held {
                 Some(id) => {
                     tx.execute("UPDATE careers_interviews SET slots=?, updated_at=? WHERE id=?", params![serde_json::to_string(&can)?, tx.now, id])?;
@@ -666,7 +672,7 @@ pub fn register(s: &mut Setup) {
         })
     });
     s.ops.add(Op::write("careers.interview_schedule", "Set an interview's time").describe("Needs the dated message or invitation that set the time. The calendar waits for the candidate to confirm."), |c: Ctx, i: Schedule| async move {
-        let v = c.read(|db| get(db, &i.id))?;
+        let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
         access::check(&c, &v.candidate_id, "careers.interview_schedule")?;
         let ws = c.workspace()?.to_string();
         c.write(|tx| schedule(tx, &ws, &i.id, Slot { starts_at: i.starts_at, ends_at: i.ends_at }, i.place.as_deref(), &i.reference, &c.actor))
@@ -674,7 +680,7 @@ pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.interview_confirm", "Record that a candidate confirmed an interview time"),
         |c: Ctx, i: Yes| async move {
-            let v = c.read(|db| get(db, &i.id))?;
+            let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &v.candidate_id, "careers.interview_confirm")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
@@ -697,7 +703,7 @@ pub fn register(s: &mut Setup) {
         },
     );
     s.ops.add(Op::write("careers.interview_reschedule", "Move an interview to a new time").describe("The old one stops counting and a new one starts, with its own dated reference. The candidate confirms again."), |c: Ctx, i: Schedule| async move {
-        let v = c.read(|db| get(db, &i.id))?;
+        let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
         access::check(&c, &v.candidate_id, "careers.interview_reschedule")?;
         let ws = c.workspace()?.to_string();
         c.write(|tx| {
@@ -715,7 +721,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.interview_cancel", "Record that an interview was called off")
             .describe("It stops counting."),
         |c: Ctx, i: crate::candidates::Reason| async move {
-            let v = c.read(|db| get(db, &i.id))?;
+            let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &v.candidate_id, "careers.interview_cancel")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
@@ -729,7 +735,7 @@ pub fn register(s: &mut Setup) {
         ("careers.interview_missed", "Record that an interview did not take place", InterviewEvent::Miss),
     ] {
         s.ops.add(Op::write(name, title), move |c: Ctx, i: Yes| async move {
-            let v = c.read(|db| get(db, &i.id))?;
+            let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &v.candidate_id, name)?;
             c.write(|tx| {
                 let how = said_yes(
@@ -753,7 +759,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.interview_outcome", "Record how an interview turned out")
             .describe("Without dated proof it is kept as the candidate's word and left out of results."),
         |c: Ctx, i: OutcomeSave| async move {
-            let v = c.read(|db| get(db, &i.id))?;
+            let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &v.candidate_id, "careers.interview_outcome")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
@@ -825,14 +831,14 @@ pub fn register(s: &mut Setup) {
         })
     });
     s.ops.add(Op::write("careers.interview_prep", "Prepare a candidate for an interview").describe("Built from the posting, confirmed evidence and sourced facts about the employer. Anything that cannot be traced is left out.").timeout(1800), |c: Ctx, i: ById| async move {
-        let v = c.read(|db| get(db, &i.id))?;
+        let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
         access::check(&c, &v.candidate_id, "careers.interview_prep")?;
         prep(&c, &i.id).await
     });
     s.ops.add(
         Op::read("careers.interview_prep_get", "Read a candidate's interview preparation"),
         |c: Ctx, i: ById| async move {
-            let v = c.read(|db| get(db, &i.id))?;
+            let v = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &v.candidate_id, "careers.interview_prep_get")?;
             let p = c.read(|db| preparation::saved(db, &v))?;
             Ok(p.map(serde_json::to_value).transpose()?)

@@ -81,7 +81,9 @@ pub struct Opportunity {
     pub city: Option<String>,
     pub updated_at: Ms,
 }
-const SELECT: &str = "SELECT o.*, r.posted_at AS posted_at, r.city AS city FROM careers_opportunities o LEFT JOIN careers_roles r ON r.id=o.role_id";
+const SELECT: &str = "SELECT o.*, r.posted_at AS posted_at, r.city AS city FROM careers_opportunities o
+    JOIN careers_candidates c ON c.id=o.candidate_id AND c.workspace_id=o.workspace_id
+    LEFT JOIN careers_roles r ON r.id=o.role_id AND r.workspace_id=o.workspace_id";
 fn row(r: &Row) -> rusqlite::Result<Opportunity> {
     let parsed = |k: &str| -> rusqlite::Result<Option<String>> { r.get(k) };
     Ok(Opportunity {
@@ -117,6 +119,15 @@ fn row(r: &Row) -> rusqlite::Result<Opportunity> {
 pub fn get(c: &Connection, id: &str) -> Result<Opportunity> {
     opt(c, &format!("{SELECT} WHERE o.id=?"), [id], row)?
         .ok_or_else(|| Error::not_found("role on this shortlist", id))
+}
+pub(crate) fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Opportunity> {
+    opt(
+        c,
+        &format!("{SELECT} WHERE o.workspace_id=? AND o.id=? AND (o.role_id IS NULL OR r.id IS NOT NULL)"),
+        [ws, id],
+        row,
+    )?
+    .ok_or_else(|| Error::not_found("role on this shortlist", id))
 }
 pub fn of(c: &Connection, candidate: &str, states: &str) -> Result<Vec<Opportunity>> {
     all(
@@ -171,7 +182,7 @@ pub fn rank(o: &Opportunity) -> (u8, u8, i64, i64) {
 pub fn find(tx: &Tx, ws: &str, candidate: &str, r: &Role) -> Result<Option<String>> {
     let known = opt(
         tx,
-        "SELECT 1 FROM careers_opportunities WHERE candidate_id=?1 AND (role_id=?2 OR posting_key IN (SELECT posting_key FROM careers_postings WHERE workspace_id=?3 AND role_id=?2) OR posting_key=?4)",
+        "SELECT 1 FROM careers_opportunities WHERE workspace_id=?3 AND candidate_id=?1 AND (role_id=?2 OR posting_key IN (SELECT posting_key FROM careers_postings WHERE workspace_id=?3 AND role_id=?2) OR posting_key=?4)",
         [candidate, &r.id, ws, &r.posting_key],
         |_| Ok(()),
     )?;
@@ -180,15 +191,18 @@ pub fn find(tx: &Tx, ws: &str, candidate: &str, r: &Role) -> Result<Option<Strin
     }
     let tier: Option<i64> = opt(
         tx,
-        "SELECT tier FROM careers_watches WHERE candidate_id=? AND company_id=? AND skipped=0",
-        [candidate, &r.company_id],
+        "SELECT tier FROM careers_watches WHERE workspace_id=? AND candidate_id=? AND company_id=? AND skipped=0",
+        [ws, candidate, &r.company_id],
         |x| x.get(0),
     )?;
     let id = new_id("opp");
-    tx.execute(
-        "INSERT INTO careers_opportunities(id,workspace_id,candidate_id,role_id,company,title,url,posting_key,state,route,tier,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'found','candidate_applies',?,?,?)",
+    if tx.execute(
+        "INSERT INTO careers_opportunities(id,workspace_id,candidate_id,role_id,company,title,url,posting_key,state,route,tier,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,'found','candidate_applies',?,?,?) ON CONFLICT(candidate_id,posting_key) DO NOTHING",
         params![id, ws, candidate, r.id, r.company, r.title, r.url, r.posting_key, tier, tx.now, tx.now],
-    )?;
+    )? == 0 {
+        return Err(Error::not_found("role", &r.id));
+    }
     tx.emit(NewEvent::new(
         ws,
         "careers_opportunities",
@@ -585,7 +599,7 @@ pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.shortlist_answer", "Record a candidate's answer about a role").describe("Accept, decline with a reason, ask a question, or undo. A declined job is never offered again unless they undo it."),
         |c: Ctx, i: ShortlistAnswer| async move {
-            let who = c.read(|db| get(db, &i.opportunity_id))?.candidate_id;
+            let who = c.read(|db| get_in(db, c.workspace()?, &i.opportunity_id))?.candidate_id;
             access::check(&c, &who, "careers.shortlist_answer")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| answer(tx, &ws, &i.opportunity_id, Told { answer: i.answer, reason: i.reason, words: i.words.as_deref(), via: Source::Chat }))
@@ -612,8 +626,22 @@ pub fn register(s: &mut Setup) {
             return Err(Error::invalid("Use 1, 2 or 3."));
         }
         c.write(|tx| {
-            tx.execute("INSERT INTO careers_watches(candidate_id,company_id,workspace_id,tier,why,skipped,at) VALUES(?,?,?,?,?,0,?) ON CONFLICT DO UPDATE SET tier=excluded.tier, why=excluded.why, skipped=0", params![i.candidate_id, i.company_id, ws, i.tier, i.why, tx.now])?;
-            tx.execute("UPDATE careers_opportunities SET tier=? WHERE candidate_id=? AND role_id IN (SELECT id FROM careers_roles WHERE company_id=?)", params![i.tier, i.candidate_id, i.company_id])?;
+            access::require_candidate(tx, &ws, &i.candidate_id)?;
+            let saved = tx.execute(
+                "INSERT INTO careers_watches(candidate_id,company_id,workspace_id,tier,why,skipped,at)
+                 SELECT ?,id,workspace_id,?,?,0,? FROM careers_companies WHERE workspace_id=? AND id=?
+                 ON CONFLICT(candidate_id,company_id) DO UPDATE SET tier=excluded.tier, why=excluded.why, skipped=0
+                 WHERE careers_watches.workspace_id=excluded.workspace_id",
+                params![i.candidate_id, i.tier, i.why, tx.now, ws, i.company_id],
+            )?;
+            if saved == 0 {
+                return Err(Error::not_found("company", &i.company_id));
+            }
+            tx.execute(
+                "UPDATE careers_opportunities SET tier=?1 WHERE workspace_id=?2 AND candidate_id=?3
+                 AND role_id IN (SELECT id FROM careers_roles WHERE workspace_id=?2 AND company_id=?4)",
+                params![i.tier, ws, i.candidate_id, i.company_id],
+            )?;
             Ok(chausar_kernel::DONE)
         })
     });
@@ -623,28 +651,26 @@ pub fn register(s: &mut Setup) {
             access::check(&c, &i.candidate_id, "careers.role_interested")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                let r = roles::get(tx, &i.role_id)?;
+                access::require_candidate(tx, &ws, &i.candidate_id)?;
+                let r = roles::get_in(tx, &ws, &i.role_id)?;
                 if let Some(w) = filter::blocked(tx, &i.candidate_id, &r)? {
                     return Err(Error::conflict(w.text));
                 }
                 find(tx, &ws, &i.candidate_id, &r)?;
-                tx.execute(
-                    "UPDATE careers_opportunities SET interested_at=? WHERE candidate_id=? AND role_id=?",
-                    params![tx.now, i.candidate_id, i.role_id],
-                )?;
-                let id: String = tx.query_row(
-                    "SELECT id FROM careers_opportunities WHERE candidate_id=? AND role_id=?",
-                    [&i.candidate_id, &i.role_id],
+                let id: String = opt(
+                    tx,
+                    "UPDATE careers_opportunities SET interested_at=? WHERE workspace_id=? AND candidate_id=? AND role_id=? RETURNING id",
+                    params![tx.now, ws, i.candidate_id, i.role_id],
                     |r| r.get(0),
-                )?;
-                get(tx, &id)
+                )?.ok_or_else(|| Error::not_found("role", &i.role_id))?;
+                get_in(tx, &ws, &id)
             })
         },
     );
     s.ops.add(
         Op::read("careers.opportunity", "Open one role for a candidate"),
         |c: Ctx, i: ById| async move {
-            let o = c.read(|db| get(db, &i.id))?;
+            let o = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &o.candidate_id, "careers.opportunity")?;
             Ok(o)
         },

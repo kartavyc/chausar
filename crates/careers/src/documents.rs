@@ -93,6 +93,17 @@ fn row(r: &Row) -> rusqlite::Result<Document> {
         created_at: r.get("created_at")?,
     })
 }
+pub(crate) fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Document> {
+    opt(
+        c,
+        "SELECT d.* FROM careers_documents d
+        JOIN careers_candidates c ON c.id=d.candidate_id AND c.workspace_id=d.workspace_id
+        WHERE d.workspace_id=? AND d.id=?",
+        [ws, id],
+        row,
+    )?
+    .ok_or_else(|| Error::not_found("document", id))
+}
 pub fn get(c: &Connection, id: &str) -> Result<Document> {
     opt(c, "SELECT * FROM careers_documents WHERE id=?", [id], row)?
         .ok_or_else(|| Error::not_found("document", id))
@@ -464,7 +475,7 @@ pub fn save(
     kind: DocKind,
     lines: &[Line],
 ) -> Result<Document> {
-    let o = opportunity.map(|id| opportunities::get(tx, id)).transpose()?;
+    let o = opportunity.map(|id| opportunities::get_in(tx, ws, id)).transpose()?;
     if o.as_ref().is_some_and(|o| o.candidate_id != candidate) {
         return Err(Error::invalid("That role belongs to another candidate."));
     }
@@ -472,23 +483,23 @@ pub fn save(
     let fp = print(candidate, opportunity, kind, lines)?;
     if let Some(d) = opt(
         tx,
-        "SELECT * FROM careers_documents WHERE candidate_id=? AND fingerprint=? AND state!='replaced' ORDER BY version DESC LIMIT 1",
-        [candidate, &fp],
+        "SELECT * FROM careers_documents WHERE workspace_id=? AND candidate_id=? AND fingerprint=? AND state!='replaced' ORDER BY version DESC LIMIT 1",
+        [ws, candidate, &fp],
         row,
     )? && d.state != DocumentState::Rejected
     {
         return Ok(d);
     }
     let found = check(tx, candidate, kind, o.as_ref(), lines)?.problems;
-    let version: i64 = tx.query_row("SELECT coalesce(max(version),0)+1 FROM careers_documents WHERE candidate_id=? AND kind=? AND opportunity_id IS ?", params![candidate, k, opportunity], |r| r.get(0))?;
+    let version: i64 = tx.query_row("SELECT coalesce(max(version),0)+1 FROM careers_documents WHERE workspace_id=? AND candidate_id=? AND kind=? AND opportunity_id IS ?", params![ws, candidate, k, opportunity], |r| r.get(0))?;
     // A version that fails the check never takes the place of one that passed.
     let replaces = if found.is_empty() { "state!='replaced'" } else { "state='rejected'" };
     for old in strings(
         tx,
         &format!(
-            "SELECT id FROM careers_documents WHERE candidate_id=? AND kind=? AND opportunity_id IS ? AND {replaces}"
+            "SELECT id FROM careers_documents WHERE workspace_id=? AND candidate_id=? AND kind=? AND opportunity_id IS ? AND {replaces}"
         ),
-        params![candidate, k, opportunity],
+        params![ws, candidate, k, opportunity],
     )? {
         tx.advance::<DocumentMachine>(&old, DocumentEvent::Replace, Some("a newer version"))?;
         unapprove(tx, &old)?;
@@ -601,8 +612,16 @@ fn schema() -> Value {
 }
 async fn write(c: &Ctx, i: &Draft, problems: &[Problem]) -> Result<Vec<Line>> {
     let (claims, role, o) = c.read(|db| {
-        let o = i.opportunity_id.as_deref().map(|id| opportunities::get(db, id)).transpose()?;
-        let r = o.as_ref().and_then(|o| o.role_id.as_deref()).map(|r| roles::get(db, r)).transpose()?;
+        let o = i
+            .opportunity_id
+            .as_deref()
+            .map(|id| opportunities::get_in(db, c.workspace()?, id))
+            .transpose()?;
+        let r = o
+            .as_ref()
+            .and_then(|o| o.role_id.as_deref())
+            .map(|r| roles::get_in(db, c.workspace()?, r))
+            .transpose()?;
         Ok((evidence::confirmed(db, &i.candidate_id)?, r, o))
     })?;
     if claims.is_empty() {
@@ -752,7 +771,12 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Draft| async move {
             access::check(&c, &i.candidate_id, "careers.document_draft")?;
             if let Some(o) = &i.opportunity_id {
-                c.read(|db| crate::conflicts::clear_of(db, o))?;
+                c.read(|db| {
+                    if opportunities::get_in(db, c.workspace()?, o)?.candidate_id != i.candidate_id {
+                        return Err(Error::invalid("That role belongs to another candidate."));
+                    }
+                    crate::conflicts::clear_of(db, o)
+                })?;
             }
             let ws = c.workspace()?.to_string();
             let put = |lines: &[Line]| c.write(|tx| save(tx, &ws, &i.candidate_id, i.opportunity_id.as_deref(), i.kind, lines));
@@ -769,11 +793,11 @@ pub fn register(s: &mut Setup) {
     );
     s.ops.add(Op::read("careers.documents", "List a candidate's tailored documents"), |c: Ctx, i: DocList| async move {
         access::check(&c, &i.candidate_id, "careers.documents")?;
-        let out: Vec<Document> = c.read(|db| all(db, "SELECT * FROM careers_documents WHERE candidate_id=? ORDER BY created_at DESC, version DESC LIMIT 100", [&i.candidate_id], row))?;
+        let out: Vec<Document> = c.read(|db| all(db, "SELECT * FROM careers_documents WHERE workspace_id=? AND candidate_id=? ORDER BY created_at DESC, version DESC LIMIT 100", [c.workspace()?, &i.candidate_id], row))?;
         Ok(out)
     });
     s.ops.add(Op::read("careers.document", "Open a tailored document"), |c: Ctx, i: ById| async move {
-        let d = c.read(|db| get(db, &i.id))?;
+        let d = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
         access::check(&c, &d.candidate_id, "careers.document")?;
         Ok(d)
     });
@@ -781,7 +805,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.document_approve", "Record that a candidate approved a document")
             .describe("For exactly the version they saw. Needs their words."),
         |c: Ctx, i: DocApprove| async move {
-            let d = c.read(|db| get(db, &i.id))?;
+            let d = c.read(|db| get_in(db, c.workspace()?, &i.id))?;
             access::check(&c, &d.candidate_id, "careers.document_approve")?;
             c.write(|tx| {
                 let how = approval(
@@ -799,8 +823,8 @@ pub fn register(s: &mut Setup) {
     );
     s.ops.add(Op::write("careers.document_file", "Make the file for a tailored document").describe("Only for a document that passed the check.").timeout(300), |c: Ctx, i: DocFile| async move {
         let (d, who) = c.read(|db| {
-            let d = get(db, &i.id)?;
-            let w = crate::candidates::get(db, &d.candidate_id)?;
+            let d = get_in(db, c.workspace()?, &i.id)?;
+            let w = crate::candidates::get_in(db, c.workspace()?, &d.candidate_id)?;
             Ok((d, w))
         })?;
         access::check(&c, &d.candidate_id, "careers.document_file")?;

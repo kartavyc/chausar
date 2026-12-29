@@ -75,6 +75,11 @@ pub fn row(r: &Row) -> rusqlite::Result<Role> {
         text: r.get("text")?,
     })
 }
+pub(crate) fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Role> {
+    opt(c, &format!("{SELECT} WHERE r.workspace_id=?1 AND c.workspace_id=?1 AND r.id=?2"), [ws, id], row)?
+        .ok_or_else(|| Error::not_found("role", id))
+}
+
 pub fn get(c: &Connection, id: &str) -> Result<Role> {
     opt(c, &format!("{SELECT} WHERE r.id=?"), [id], row)?.ok_or_else(|| Error::not_found("role", id))
 }
@@ -442,7 +447,7 @@ fn news_opens(c: &Ctx, v: &Value) -> Result<Vec<chausar_net::Url>> {
 pub fn avoided(c: &Connection, company_id: &str, now: Ms) -> Result<Option<String>> {
     let bad = opt(
         c,
-        "SELECT s.summary, s.seen_at FROM careers_signals s WHERE s.company_id=? AND s.kind IN ('layoff','hiring_freeze') AND s.seen_at>? ORDER BY s.seen_at DESC LIMIT 1",
+        "SELECT s.summary, s.seen_at FROM careers_signals s JOIN careers_companies c ON c.id=s.company_id AND c.workspace_id=s.workspace_id WHERE s.company_id=? AND s.kind IN ('layoff','hiring_freeze') AND s.seen_at>? ORDER BY s.seen_at DESC LIMIT 1",
         params![company_id, now - 90 * DAY],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, Ms>(1)?)),
     )?;
@@ -465,13 +470,7 @@ pub fn register(s: &mut Setup) {
     });
     s.ops.add(Op::read("careers.role", "Open a role"), |c: Ctx, i: chausar_kernel::ById| async move {
         c.read(|db| {
-            let role = opt(
-                db,
-                &format!("{SELECT} WHERE r.workspace_id=?1 AND c.workspace_id=?1 AND r.id=?2"),
-                [c.workspace()?, &i.id],
-                row,
-            )?
-            .ok_or_else(|| Error::not_found("role", &i.id))?;
+            let role = get_in(db, c.workspace()?, &i.id)?;
             let sightings = sightings::of(db, &role)?;
             Ok(RoleDetail { role, sightings })
         })
