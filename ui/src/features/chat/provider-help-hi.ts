@@ -1,5 +1,9 @@
 export const providerHelpHi = {
   "Claude helper": "Claude का सहायक",
+  "Pi helper": "Pi का सहायक",
+  "Provider helpers": "प्रदाता के सहायक",
+  "The provider confirmed the start but hasn’t reported the outcome.":
+    "प्रदाता ने काम शुरू होने की पुष्टि की है। नतीजे की सूचना अभी नहीं मिली है।",
   "ACP helper": "ACP का सहायक",
   "Codex helper": "Codex का सहायक",
   "Provider helper": "प्रदाता का सहायक",

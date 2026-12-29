@@ -7,7 +7,7 @@ import { said } from "@/i18n/said";
 import { go } from "@/shell/router";
 import { useMay } from "@/shell/role";
 import { Button, Code, prefs, useStore, Markdown, StateIcon, type Tone, cx, duration } from "@/kit";
-import { ProviderHelp } from "./provider-help";
+import { ProviderHelpers } from "./provider-help";
 import { type ProviderReply, isProviderHelper } from "./provider-help-source";
 import { commandStep, helperStep, privateStep, recentTools, toolName } from "./tool-names";
 import { readOutput } from "./outside";
@@ -73,6 +73,20 @@ export function summary(steps: Step[]): string {
     : t("{a} and {b}", both);
 }
 
+// Keep the original part objects so each row can open its durable position.
+export function groupSteps(steps: Step[]) {
+  const groups: (Step[] | { helpers: ToolPart[] })[] = [];
+  for (const step of steps) {
+    const last = groups.at(-1);
+    if (step.type === "tool" && isProviderHelper(step)) {
+      if (last && !Array.isArray(last)) last.helpers.push(step);
+      else groups.push({ helpers: [step] });
+    } else if (Array.isArray(last)) last.push(step);
+    else groups.push([step]);
+  }
+  return groups;
+}
+
 export function Steps({
   steps,
   source,
@@ -84,14 +98,7 @@ export function Steps({
   expanded: boolean;
   separateTools?: boolean;
 }) {
-  const groups: (Step[] | ToolPart)[] = [];
-  for (const step of steps) {
-    const last = groups.at(-1);
-    if (step.type === "tool" && isProviderHelper(step)) groups.push(step);
-    else if (Array.isArray(last)) last.push(step);
-    else groups.push([step]);
-  }
-  return groups.map((group, i) =>
+  return groupSteps(steps).map((group, i) =>
     Array.isArray(group) ? (
       <div key={i}>
         {separateTools ? (
@@ -123,7 +130,7 @@ export function Steps({
           })}
       </div>
     ) : (
-      <ProviderHelp step={group} source={source?.(group)} key={"provider-" + group.call} />
+      <ProviderHelpers steps={group.helpers} source={source} key={i} />
     ),
   );
 }

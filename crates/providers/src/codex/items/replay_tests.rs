@@ -41,3 +41,25 @@ fn count_equal_sized_requests_once_each_without_charging_past_history() {
     assert_eq!(map.usage.context_tokens, Some(11));
     assert_eq!(map.usage.context_window, Some(500));
 }
+
+#[test]
+fn helper_snapshot_recovers_missed_updates_even_on_parent_error() {
+    let mut map = Mapper::of("live");
+    let spawn = json!({"id":"private-call","type":"collabAgentToolCall","tool":"spawnAgent",
+        "status":"completed","receiverThreadIds":["private-child"],"prompt":"private-prompt"});
+    let wait = json!({"id":"wait","type":"collabAgentToolCall","tool":"wait","status":"completed",
+        "agentsStates":{"private-child":{"status":"errored","message":"private-result"},
+                        "other":{"status":"completed"}}});
+    let end = json!({"turn":{"id":"live","status":"failed","items":[spawn,wait]}});
+    let (events, finish) = map.on("turn/completed", &end);
+    assert!(matches!(finish, Some(Finish::Failed(_))));
+    let saved = json!(events);
+    assert_eq!(events.len(), 2);
+    assert_eq!(saved[0]["report"]["status"], "launched");
+    assert_eq!(saved[1]["report"]["status"], "failed");
+    assert_eq!(saved[1]["call"], saved[0]["call"]);
+    assert!(!saved.to_string().contains("private"));
+    assert!(map.on("turn/completed", &end).0.is_empty());
+    assert!(map.on("item/started", &json!({"turnId":"live","item":spawn})).0.is_empty());
+    assert!(!map.resumable());
+}

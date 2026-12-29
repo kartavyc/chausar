@@ -1,13 +1,11 @@
 use crate::helper::{Observations, Source, Status};
 use crate::runtime::TurnEvent;
-use chausar_kernel::new_id;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 const EARLY_CHILD_LIMIT: usize = 24;
 
 struct Child {
-    key: String,
     parent: Option<String>,
 }
 
@@ -22,9 +20,8 @@ pub(super) struct ChildHelpers {
 
 impl ChildHelpers {
     fn start(&mut self, id: &str) {
-        let key = new_id("helper");
-        self.reports.start(&key, Source::Acp, &Value::Null, Status::Running);
-        self.children.insert(id.into(), Child { key, parent: None });
+        self.reports.start(id, Source::Acp, &Value::Null, Status::Running);
+        self.children.insert(id.into(), Child { parent: None });
     }
 
     pub(super) fn parent(&self, id: &str) -> Option<&str> {
@@ -49,7 +46,7 @@ impl ChildHelpers {
         }
         let child = self.children.get_mut(id)?;
         child.parent = Some(call.into());
-        self.reports.event(&child.key)
+        self.reports.event(id)
     }
 
     pub(super) fn update(&mut self, id: &str, params: &Value) -> Option<TurnEvent> {
@@ -74,13 +71,20 @@ impl ChildHelpers {
         }
         let child = self.children.get(id)?;
         let event = if let Some(status) = status {
-            self.reports.status(&child.key, status)
+            self.reports.status(id, status)
         } else {
             let update = &params["update"];
             if !matches!(update["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) {
                 return None;
             }
-            self.reports.count_call(&child.key, update["toolCallId"].as_str()?)
+            let tool = update["toolCallId"].as_str()?;
+            if matches!(update["status"].as_str(), Some("in_progress" | "completed" | "failed"))
+                && let Some(kind) = update["kind"].as_str()
+            {
+                self.reports.action(id, tool, kind)
+            } else {
+                self.reports.count_call(id, tool)
+            }
         };
         event.filter(|_| child.parent.is_some())
     }

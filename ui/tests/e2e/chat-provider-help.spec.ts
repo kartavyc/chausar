@@ -31,6 +31,18 @@ test("provider helpers show only reported progress and never expose prompts, eve
       { state: "interrupted", input: { provider: "acp", actions: ["command"], calls: 1, status: "running" } },
       { state: "done", input: { provider: "codex", actions: [], status: "launched" } },
       {
+        state: "failed",
+        input: {
+          provider: "pi",
+          role: "review",
+          actions: ["search", "read"],
+          calls: 4,
+          status: "failed",
+          rawInput: legacy,
+        },
+        output: legacy,
+      },
+      {
         name: "helper",
         state: "done",
         title: legacy,
@@ -53,7 +65,11 @@ test("provider helpers show only reported progress and never expose prompts, eve
   } finally {
     db.close();
   }
+  expect(JSON.stringify(await answer())).not.toContain("private prompt words");
+  expect(JSON.stringify(await app.call("messages.get", { id }, ws))).not.toContain("private prompt words");
   await app.open(page, "/chat/" + c.id, ws);
+  const helpers = page.getByRole("list", { name: "Provider helpers" });
+  await expect(helpers.getByRole("button")).toHaveCount(5);
   const helper = page.getByRole("button", { name: /Claude helper/ });
   await expect(helper).toContainText("Reported finished");
   await expect(helper).toContainText("2 tool calls");
@@ -61,6 +77,13 @@ test("provider helpers show only reported progress and never expose prompts, eve
   await expect(page.getByText("Search files", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /ACP helper/ })).toContainText("Updates stopped");
   await expect(page.getByRole("button", { name: /Codex helper/ })).toContainText("Launch reported");
+  const pi = helpers.getByRole("button", { name: /Pi helper/ });
+  await expect(pi).toContainText("Reported a failure");
+  await pi.press("Enter");
+  const report = page.getByRole("tabpanel", { name: "Pi helper · Review" });
+  await expect(report).toContainText("4 tool calls");
+  await expect(report).toContainText("Search files");
+  await expect(report).not.toContainText("private prompt words");
   await page.getByRole("button", { name: /Provider helper/ }).click();
   await expect(page.getByText("private prompt words", { exact: false })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("provider.png"), animations: "disabled" });

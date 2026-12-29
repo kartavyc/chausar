@@ -5,6 +5,7 @@ use super::{
     index, load, sender,
 };
 mod pins;
+mod provider_help;
 
 use crate::conversation;
 use crate::types::*;
@@ -74,7 +75,8 @@ pub struct MessageHit {
 }
 
 // Tool results are model input too. Keep the original parts on human screens.
-fn visible(db: &Connection, human: bool, m: Message) -> Result<Message> {
+fn visible(db: &Connection, human: bool, mut m: Message) -> Result<Message> {
+    provider_help::for_reader(&mut m.parts);
     if human {
         return Ok(m);
     }

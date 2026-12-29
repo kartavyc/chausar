@@ -546,6 +546,9 @@ impl Acp {
         story.cursor = self.about.id == cursor::ID;
         story.grok = self.about.id == super::grok::ID;
         story.opencode = self.is_opencode();
+        // Pi is available as a custom ACP program. Use its protocol identity
+        // for the label only, never infer it from a tool title or grant access.
+        story.pi = live.hello["agentInfo"]["name"] == "pi-acp";
         story.network = req.network;
         story.confined = live.cell.is_some();
         story.program.clone_from(&self.about.name);
@@ -798,8 +801,10 @@ impl Asks {
                     story.deny_tool(&ask.tool_call, &ask.act.request);
                 })
                 .await;
-                if !self.ids.iter().any(|(_, call)| call == &ask.tool_call) {
-                    story.finish_helper_review(&ask.tool_call);
+                if !self.ids.iter().any(|(_, call)| call == &ask.tool_call)
+                    && let Some(event) = story.finish_helper_review(&ask.tool_call)
+                {
+                    let _ = events.send(event).await;
                 }
                 return;
             }

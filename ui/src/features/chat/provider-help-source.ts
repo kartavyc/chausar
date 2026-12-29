@@ -1,4 +1,4 @@
-import type { Conversation, Message, ToolPart } from "@/engine";
+import type { Conversation, Message, Part, ToolPart } from "@/engine";
 import { listedThreads } from "./thread-list";
 
 type Data = Record<string, unknown>;
@@ -12,6 +12,19 @@ export function isProviderHelper(step: ToolPart) {
     step.name === "provider_helper" ||
     (step.name === "helper" && "prompt" in input && ("subagent_type" in input || "description" in input))
   );
+}
+
+// The parent can still be writing when a reconnect brings a newer helper
+// result. A launch receipt is provisional and can be followed by work.
+export function staleHelperSignal(current: Part | undefined, signal: Part) {
+  if (signal.type !== "tool" || !isProviderHelper(signal) || !current) return false;
+  if (current.type !== "tool" || current.call !== signal.call || !isProviderHelper(current)) return true;
+  const old = reportData(current.input);
+  const next = reportData(signal.input);
+  if (current.state !== "running" && old.status !== "launched") return true;
+  if (signal.state !== "running" && next.status !== "launched") return false;
+  if (next.status === "pending" && old.status !== "pending") return true;
+  return typeof old.calls === "number" && typeof next.calls === "number" && old.calls > next.calls;
 }
 
 // The address uses local chat and message IDs and the durable part position.

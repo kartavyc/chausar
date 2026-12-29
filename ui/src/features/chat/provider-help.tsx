@@ -1,6 +1,6 @@
 /** Provider updates are observations, not Chausar runs. Never display raw tool
  * input, child messages, provider-generated Markdown or a claimed result. */
-import { ArrowRight, ChevronDown, Network } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { type ToolPart, useHas } from "@/engine";
 import { t, tn } from "@/i18n";
@@ -15,6 +15,8 @@ function title(x: ReturnType<typeof reportData>) {
   switch (x.provider) {
     case "claude":
       return t("Claude helper");
+    case "pi":
+      return t("Pi helper");
     case "acp":
       return t("ACP helper");
     case "codex":
@@ -66,8 +68,9 @@ export function providerHelpSummary(step: ToolPart) {
   const count =
     typeof x.calls === "number" && Number.isSafeInteger(x.calls) && x.calls > 0 ? x.calls : recent.length;
   const [status, tone] = state(step, x.status);
+  const launchOnly = x.status === "launched" && step.state === "done";
   const name = [title(x), role(x.role)].filter(Boolean).join(" · ");
-  return { recent, count, status, tone, name };
+  return { recent, count, status, tone, name, launchOnly };
 }
 
 type Summary = ReturnType<typeof providerHelpSummary>;
@@ -75,15 +78,34 @@ type Summary = ReturnType<typeof providerHelpSummary>;
 /** The related thread rendered in a conversation tab can also open helper details. */
 export const ProviderHelpThread = createContext<string | null | undefined>(undefined);
 
-export function ProviderHelp({ step, source }: { step: ToolPart; source?: ProviderReply }) {
+export function ProviderHelpers({
+  steps,
+  source,
+}: {
+  steps: ToolPart[];
+  source?: (step: ToolPart) => ProviderReply;
+}) {
+  const allowed = useMay("messages.get");
+  if (!allowed) return null;
+  return (
+    <ol aria-label={t("Provider helpers")} className="my-2 divide-y divide-line text-sm">
+      {steps.map((step, index) => (
+        <li key={step.call || index}>
+          <ProviderHelp step={step} source={source?.(step)} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ProviderHelp({ step, source }: { step: ToolPart; source?: ProviderReply }) {
   const [open, toggle] = useState(false);
   const current = usePanelChat();
-  const allowed = useMay("messages.get");
   const supported = useHas("messages.get");
   const thread = use(ProviderHelpThread);
   const tools = usePanelNotes();
   const beside = source && source.chat === thread && tools && (tools.kept || !tools.full);
-  const opensPanel = current && source && allowed && supported && (source.chat === current || beside);
+  const opensPanel = current && source && supported && (source.chat === current || beside);
   const checking = !!source && thread === null;
   const openReport = () => {
     if (opensPanel) {
@@ -95,19 +117,16 @@ export function ProviderHelp({ step, source }: { step: ToolPart; source?: Provid
   const { name, recent } = summary;
   const last = recent.at(-1);
   return (
-    <div className="my-2 min-w-0 rounded-xl border border-line bg-surface text-sm">
+    <div className="min-w-0">
       <button
         type="button"
         disabled={checking}
         onClick={openReport}
         aria-expanded={opensPanel ? undefined : open}
-        className="flex w-full min-w-0 items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-inner">
-          <Network size={17} aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium wrap-anywhere">{name}</span>
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="font-medium wrap-anywhere">{name}</span>
           <HelperStatus summary={summary} last={last} />
         </span>
         {opensPanel ? (
@@ -143,6 +162,9 @@ export function ProviderHelpDetails({ summary, inline }: { summary: Summary; inl
   return (
     <div className="space-y-2 text-sm">
       {!inline && <HelperStatus summary={summary} />}
+      {summary.launchOnly && (
+        <p className="text-fg2">{t("The provider confirmed the start but hasn’t reported the outcome.")}</p>
+      )}
       {summary.recent.length > 0 ? (
         <>
           <h3 className="font-medium">{t("Recent actions")}</h3>

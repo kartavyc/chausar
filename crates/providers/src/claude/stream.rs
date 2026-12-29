@@ -145,7 +145,7 @@ impl Story {
                 vec![]
             }
             "task_started" | "task_progress" | "task_notification" => {
-                let task = v["task_id"].as_str();
+                let task = v["task_id"].as_str().filter(|id| !id.is_empty());
                 let Some(call) = v["tool_use_id"]
                     .as_str()
                     .or_else(|| task.and_then(|id| self.tasks.get(id).map(String::as_str)))
@@ -153,14 +153,23 @@ impl Story {
                 else {
                     return vec![];
                 };
-                if !self.helpers.has(&call) {
+                if !self.helpers.has(&call)
+                    || task.and_then(|id| self.tasks.get(id)).is_some_and(|known| known != &call)
+                {
                     return vec![];
                 }
                 if let Some(t) = task {
                     self.tasks.entry(t.into()).or_insert_with(|| call.clone());
                 }
-                let mut out: Vec<_> =
-                    self.helpers.count(&call, v["usage"]["tool_uses"].as_u64()).into_iter().collect();
+                // Progress after an asynchronous launch is live evidence again.
+                let progress = v["subtype"] == "task_progress";
+                let running = progress.then(|| self.helpers.status(&call, Status::Running)).flatten();
+                let mut out: Vec<_> = self
+                    .helpers
+                    .count(&call, v["usage"]["tool_uses"].as_u64())
+                    .or(running)
+                    .into_iter()
+                    .collect();
                 if v["subtype"] == "task_notification" {
                     let status = match v["status"].as_str() {
                         Some("completed") => Status::Done,
@@ -453,7 +462,38 @@ mod helper_tests {
         assert_eq!(saved[1]["report"]["actions"], json!(["read"]));
         assert_eq!(saved[2]["report"]["status"], "launched");
         assert_eq!(saved[3]["report"]["calls"], 7);
+        assert_eq!(saved[3]["report"]["status"], "running");
         assert_eq!(saved[4]["report"]["status"], "done");
         assert!(story.answer.is_empty());
+    }
+
+    #[test]
+    fn repeated_launch_and_conflicting_task_ids_cannot_move_or_restart_a_helper() {
+        let mut story = Story::default();
+        let started = story.on(&json!({"type":"assistant","message":{"content":[
+            {"type":"tool_use","name":"Agent","id":"private-a","input":{"run_in_background":true}},
+            {"type":"tool_use","name":"Task","id":"private-b","input":{}}
+        ]}}));
+        assert!(!json!(started).to_string().contains("private"));
+        let launch = json!({"type":"user","message":{"content":[
+            {"type":"tool_result","tool_use_id":"private-a","content":"private"}]}});
+        story.on(&launch);
+        let progress = json!({"type":"system","subtype":"task_progress","task_id":"task","tool_use_id":"private-a","usage":{"tool_uses":4}});
+        let live = json!(story.on(&progress));
+        assert_eq!(live[0]["report"]["status"], "running");
+        assert_eq!(live[0]["call"], json!(started)[0]["call"]);
+        assert!(story.on(&launch).is_empty());
+        assert!(story.on(&progress).is_empty());
+        assert!(
+            story
+                .on(&json!({"type":"system","subtype":"task_notification","task_id":"task",
+            "tool_use_id":"private-b","status":"completed"}))
+                .is_empty()
+        );
+        let failed = json!(story.on(&json!({"type":"system","subtype":"task_notification","task_id":"task",
+            "status":"failed","summary":"private"})));
+        assert_eq!(failed[0]["report"]["status"], "failed");
+        assert_eq!(failed[0]["call"], live[0]["call"]);
+        assert!(!failed.to_string().contains("private"));
     }
 }

@@ -59,6 +59,8 @@ pub struct Story {
     pub(super) cursor_billing: Option<cursor::Billing>,
     pub(super) grok: bool,
     pub(super) opencode: bool,
+    pub(super) pi: bool,
+    approved_calls: HashSet<String>,
     /// It may not use tools of its own.
     pub held: bool,
     /// Chausar's confinement holds it in this run.
@@ -142,7 +144,7 @@ impl Story {
             }
             self.helpers.action(parent, id, kind);
         }
-        self.tool_activity(acted && (known || denied))
+        self.live_helper(parent).or_else(|| self.tool_activity(acted && (known || denied)))
     }
     pub fn child_update(&mut self, session: &str, p: &Value) -> Option<TurnEvent> {
         if p.get("rootSessionId").is_some() {
@@ -183,18 +185,49 @@ impl Story {
                 if known && !denied {
                     self.helpers.status(call, status);
                 }
-                self.tool_activity((known || denied) && status != Status::Stopped)
+                self.live_helper(call)
+                    .or_else(|| self.tool_activity((known || denied) && status != Status::Stopped))
             }
             _ => None,
         }
     }
     pub(super) fn review_helper_launch(&mut self, call: &str) {
-        if self.opencode {
-            self.child_helpers.reviewing.insert(call.into());
-        }
+        self.approved_calls.remove(call);
+        self.child_helpers.reviewing.insert(call.into());
     }
-    pub(super) fn finish_helper_review(&mut self, call: &str) {
-        self.child_helpers.reviewing.remove(call);
+
+    pub(super) fn finish_helper_review(&mut self, call: &str) -> Option<TurnEvent> {
+        // A rejected or undeliverable permission removes the pending review.
+        if !self.child_helpers.reviewing.remove(call) || self.denied_calls.contains_key(call) {
+            return None;
+        }
+        self.approved_calls.insert(call.into());
+        self.live_helper(call)
+    }
+
+    fn live_helper(&mut self, call: &str) -> Option<TurnEvent> {
+        // A tool announcement may precede a permission request. Only a
+        // delivered grant, or OpenCode's attributed launch, allows a live row.
+        if self.held
+            || !self.helpers.has(call)
+            || self.private_calls.contains_key(call)
+            || self.wrappers.contains_key(call)
+            || self.denied_calls.contains_key(call)
+            || self.child_helpers.reviewing.contains(call)
+        {
+            return None;
+        }
+        let tool = self.tools.get(call)?;
+        if self.own(tool).is_some() {
+            return None;
+        }
+        if self.opencode {
+            return self.child_helpers.launch(call, tool);
+        }
+        if !self.approved_calls.contains(call) {
+            return None;
+        }
+        self.helpers.changed(call)
     }
     fn is_helper(&self, u: &Value) -> bool {
         if self.own(u).is_some() || !matches!(u["kind"].as_str(), None | Some("other" | "agent" | "subagent"))
@@ -351,7 +384,8 @@ impl Story {
             return;
         }
         let buffered = self.tools.remove(id);
-        self.finish_helper_review(id);
+        self.child_helpers.reviewing.remove(id);
+        self.approved_calls.remove(id);
         self.grok_tools.remove(id);
         self.pending_tools.retain(|(call, _)| call != id);
         let forbidden = self.held
@@ -463,9 +497,7 @@ impl Story {
             }
             if helper {
                 self.observe_helper(call, &all);
-                if self.opencode && !self.held {
-                    out.extend(self.child_helpers.launch(call, &all));
-                }
+                out.extend(self.live_helper(call));
             }
             if !self.held
                 && all["status"] == "in_progress"
@@ -490,7 +522,8 @@ impl Story {
 
     fn observe_helper(&mut self, call: &str, all: &Value) {
         let initial = if has_acted(all) { Status::Running } else { Status::Pending };
-        self.helpers.start(call, Source::Acp, &all["rawInput"], initial);
+        let provider = if self.pi { Source::Pi } else { Source::Acp };
+        self.helpers.start(call, provider, &all["rawInput"], initial);
         self.helpers.count(call, all["usage"]["tool_uses"].as_u64());
         match all["status"].as_str() {
             Some("in_progress") => self.helpers.status(call, Status::Running),
@@ -519,15 +552,15 @@ impl Story {
         }
         for (call, reason) in std::mem::take(&mut self.pending_tools) {
             let Some(all) = self.tools.remove(&call) else { continue };
-            if !self.is_wrapper(&all)
-                && self.own(&all).is_none()
-                && let Some(event) = self.helpers.event(&call)
-            {
-                // Publish only the sanitized report, after the call can no longer be declined.
-                if !self.child_helpers.linked(&call)
-                    && matches!(&event, TurnEvent::Helper { report, .. } if report.status != Status::Pending)
+            if self.helpers.has(&call) {
+                // A late identity change cannot turn buffered helper input into
+                // a generic tool row. Host calls have their own receipts.
+                if !self.is_wrapper(&all)
+                    && self.own(&all).is_none()
+                    && !self.child_helpers.linked(&call)
+                    && !self.child_helpers.reviewing.contains(&call)
                 {
-                    out.push(event);
+                    out.extend(self.helpers.changed(&call));
                 }
                 continue;
             }

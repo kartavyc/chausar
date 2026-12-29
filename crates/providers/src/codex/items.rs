@@ -242,6 +242,17 @@ impl Mapper {
             _ => Finish::Failed(turn["error"].clone()),
         };
         let mut out = vec![];
+        // A reconnected stream can deliver only the final turn snapshot.
+        // Reconcile delegation evidence even when the parent failed, without
+        // replaying ordinary tools or copying a recipient's message.
+        for item in turn["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["type"] == "collabAgentToolCall")
+        {
+            out.extend(self.collaboration(item));
+        }
         if finish == Finish::Completed {
             if let Some((item, text)) = self.held.take() {
                 let last = !self.answered;
@@ -298,15 +309,19 @@ impl Mapper {
             if call.is_empty() {
                 return out;
             }
-            out.extend(self.helpers.start(&call, Source::Codex, &Value::Null, Status::Pending));
             let launch = match i["status"].as_str() {
                 Some("completed") => Status::Launched,
                 Some("failed") => Status::Failed,
                 Some("interrupted") => Status::Stopped,
+                Some("inProgress") => Status::Pending,
                 _ => return out,
             };
             if !self.delegated.values().any(|known| known == &call) {
-                out.extend(self.helpers.status(&call, launch));
+                out.extend(
+                    self.helpers
+                        .start(&call, Source::Codex, &Value::Null, launch)
+                        .or_else(|| self.helpers.status(&call, launch)),
+                );
             }
             if launch != Status::Launched {
                 return out;
@@ -458,7 +473,8 @@ mod helper_tests {
         assert_eq!(events.len(), 4);
         assert!(!saved.to_string().contains("private"));
         for (index, status) in ["pending", "launched", "running", "stopped"].iter().enumerate() {
-            assert_eq!(saved[index]["call"], "spawn");
+            assert_eq!(saved[index]["call"], saved[0]["call"]);
+            assert_ne!(saved[index]["call"], "spawn");
             assert_eq!(saved[index]["report"]["status"], *status);
         }
     }

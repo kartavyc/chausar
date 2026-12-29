@@ -20,6 +20,8 @@ import {
   useWorkspace,
 } from "@/engine";
 
+import { staleHelperSignal } from "./provider-help-source";
+
 const PAGE = 40;
 const SEEK_PAGE = 100;
 
@@ -184,7 +186,8 @@ export class Transcript {
     if (!o) return;
     for (const [i, p] of o.parts) {
       const s = m.parts[i];
-      if (isWriting(s) && isWriting(p) && s.text.length > p.text.length) o.parts.delete(i);
+      if (staleHelperSignal(s, p) || (isWriting(s) && isWriting(p) && s.text.length > p.text.length))
+        o.parts.delete(i);
     }
     o.early = o.early.filter((d) => !this.add(o, d));
     o.version++;
@@ -202,6 +205,8 @@ export class Transcript {
   }
   part({ message_id, index, part }: PartSignal) {
     if (this.discarded || this.erased.has(message_id)) return;
+    const current = this.live.get(message_id)?.parts.get(index) ?? this.byId.get(message_id)?.parts[index];
+    if (staleHelperSignal(current, part)) return;
     this.overlay(message_id).parts.set(index, part);
     // An open question can arrive while its message is still being written.
     if (part.type === "question" && part.id.startsWith("qst_") && this.has(message_id)) this.changed();

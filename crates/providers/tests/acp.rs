@@ -74,10 +74,11 @@ fn fixture() {
                         can = json!({});
                     }
                     let version = if role == "strange" { 2 } else { 1 };
+                    let agent = if role == "pi-acp" { "pi-acp" } else { "x" };
                     reply(
                         io,
                         &m,
-                        json!({ "protocolVersion": version, "agentCapabilities": can, "authMethods": [], "agentInfo": { "name": "x", "version": "4.5.6" } }),
+                        json!({ "protocolVersion": version, "agentCapabilities": can, "authMethods": [], "agentInfo": { "name": agent, "version": "4.5.6" } }),
                     );
                 }
                 "auth/status" => {
@@ -128,6 +129,43 @@ fn fixture() {
                     log(&format!("prompt{prompts}"), &m["params"]["prompt"]);
                     let end = |io: &mut Line, why: &str| reply(io, &m, json!({ "stopReason": why }));
                     match role {
+                        "pi-acp" | "acp-helper" => {
+                            let parent = json!({"sessionUpdate":"tool_call","toolCallId":"private-parent",
+                                "kind":"other","title":"subagent","status":"pending",
+                                "rawInput":{"agent":"reviewer","prompt":"private-instructions"}});
+                            update(io, "s1", parent.clone());
+                            io.say(
+                                json!({"jsonrpc":"2.0","id":"review","method":"session/request_permission",
+                                "params":{"sessionId":"s1","options":asked(),"toolCall":parent}}),
+                            );
+                            let answer = io.hear().unwrap();
+                            assert_eq!(answer["result"]["outcome"]["optionId"], "yes");
+                            update(
+                                io,
+                                "s1",
+                                json!({"sessionUpdate":"tool_call_update",
+                                "toolCallId":"private-parent","status":"in_progress"}),
+                            );
+                            let child = json!({"sessionUpdate":"tool_call","parentToolCallId":"private-parent",
+                                "toolCallId":"private-child","kind":"search","title":"private-query",
+                                "rawInput":{"query":"private-query"},"status":"in_progress"});
+                            update(io, "s1", child.clone());
+                            update(io, "s1", child);
+                            update(
+                                io,
+                                "s1",
+                                json!({"sessionUpdate":"agent_message_chunk",
+                                "parentToolCallId":"private-parent","content":{"type":"text","text":"private-text"}}),
+                            );
+                            says(io, "Checking.");
+                            update(
+                                io,
+                                "s1",
+                                json!({"sessionUpdate":"tool_call_update","toolCallId":"private-parent",
+                                "status":"completed","rawOutput":"private-result"}),
+                            );
+                            end(io, "end_turn");
+                        }
                         "works" => {
                             update(
                                 io,
@@ -1276,4 +1314,37 @@ async fn an_extra_folder_never_opens_a_closed_home() {
         .iter()
         .any(|e| matches!(e, TurnEvent::Notice { text } if text.contains("left out")));
     assert!(noted, "the run says so");
+}
+
+#[tokio::test]
+async fn helper_reports_stream_through_custom_acp_without_child_content() {
+    for (role, source) in [("pi-acp", "pi"), ("acp-helper", "acp")] {
+        let place = Place::new();
+        let (req, _steer) = request("Check the notes", &place.work(), said_yes());
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+        let end = place.acp(role).turn(req, tx).await.unwrap();
+        assert_eq!(end.text, "Checking.");
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        let text = events.iter().position(|e| matches!(e, TurnEvent::TextDelta { .. })).unwrap();
+        let reports: Vec<_> = events
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, TurnEvent::Helper { .. }))
+            .map(|(i, e)| (i, json!(e)))
+            .collect();
+        assert_eq!(reports.len(), 3, "{events:?}");
+        assert!(reports[1].0 < text && reports[2].0 > text);
+        let rows = reports.iter().map(|(_, row)| row).collect::<Vec<_>>();
+        assert_eq!(rows[0]["report"]["provider"], source);
+        assert_eq!(rows[0]["report"]["role"], "review");
+        assert_eq!(rows[1]["report"]["status"], "running");
+        assert_eq!(rows[1]["report"]["actions"], json!(["search"]));
+        assert_eq!(rows[2]["report"]["calls"], 1);
+        assert_eq!(rows[2]["report"]["status"], "done");
+        assert!(rows.iter().all(|e| e["call"] == rows[0]["call"]));
+        assert!(!format!("{events:?}").contains("private-"));
+    }
 }

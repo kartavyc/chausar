@@ -67,6 +67,9 @@ function Report({
   const query = useQuery<Message, EngineError>({
     ...opQuery(useEngine(), workspace, "messages.get", { id: source.message }, topics),
     refetchOnMount: "always",
+    // Part signals are best effort. A dropped last signal must not leave a
+    // panel stuck on Working after a reconnect or failed parent turn.
+    refetchInterval: ({ state }) => (!state.error && state.data?.state === "writing" ? 2500 : false),
   });
   useSignal(source.chat, (signal) => {
     if (signal.kind !== "part" || signal.workspace_id !== workspace) return;

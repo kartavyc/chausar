@@ -149,4 +149,96 @@ async fn provider_helper_updates_one_saved_step_and_never_inherits_parent_succes
         assert_eq!(step["input"]["actions"], json!(["read"]));
         assert!(step["output"].is_null());
     }
+    let reopened = d.restart().await;
+    assert_eq!(steps(&reopened, &conv).await, s);
+    reopened.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn provider_helper_live_and_saved_reads_follow_the_current_chat_grant() {
+    use chausar_kernel::{Actor, Code, Role, testkit};
+    let event = Step::Emit(
+        serde_json::from_value::<TurnEvent>(json!({
+            "type":"helper","call":chausar_kernel::new_id("helper"),"report":{
+                "provider":"pi","status":"running","role":"review","actions":["search"],"calls":2,
+                "prompt":"private-instructions","rawOutput":"private-answer"
+            }
+        }))
+        .unwrap(),
+    );
+    let d = Desk::with_member(Scripted::new([event, Step::Hang]), "dev_reader").await;
+    let ws = testkit::first_workspace(&d.k);
+    let lead = id(&d.lead().await);
+    let chat = d.chat().await;
+    let access = |agents: Value| json!({"id":"dev_reader","workspace_id":ws,"agents":agents});
+    d.ok("devices.set_agents", access(json!({(lead.clone()):"view"}))).await;
+    let reader = d.k.ctx(Actor::Person { device_id: "dev_reader".into(), role: Role::Member }, Some(&ws));
+    let mut live = d.k.signals();
+    let run = text(&d.say(&chat, "Check the wording").await, "run_id");
+    let signal = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let signal = live.recv().await.unwrap();
+            if signal.kind == "part" && signal.data["part"]["name"] == "provider_helper" {
+                break signal;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(signal.channel, chat);
+    assert_eq!(signal.workspace_id.as_deref(), Some(ws.as_str()));
+    assert!(!signal.data.to_string().contains("private-"));
+    let scope = d.k.theirs(&reader.actor, Some(&ws)).unwrap();
+    assert!(d.k.may_hear_signal(&reader.actor, &scope, &signal));
+    let input = json!({"id":signal.data["message_id"]});
+    let live_reply = reader.call("messages.get", input.clone()).await.unwrap();
+    let index = signal.data["index"].as_u64().unwrap() as usize;
+    assert_eq!(live_reply["parts"][index], signal.data["part"]);
+    assert_eq!(live_reply["parts"][index]["state"], "running");
+    d.ok("runs.stop", json!({"id":run})).await;
+    let saved = reader.call("messages.get", input.clone()).await.unwrap();
+    let part = &saved["parts"][index];
+    assert_eq!(part["state"], "interrupted");
+    assert_eq!(part["input"]["provider"], "pi");
+    assert_eq!(part["input"]["calls"], 2);
+    assert!(!saved.to_string().contains("private-"));
+    // Replies from older installations also pass the same boundary. Neither
+    // a message read nor the chat listing may expose their raw payloads.
+    d.k.db()
+        .write(|tx| {
+            for (name, data) in [
+                ("helper", json!({"prompt":"private-text","description":"private-description"})),
+                (
+                    "provider_helper",
+                    json!({"provider":"claude","status":"done","actions":["read","private-action"],
+                "calls":2,"prompt":"private-text"}),
+                ),
+            ] {
+                let old = json!({"type":"tool","call":"private-id","name":name,"title":"private-title",
+                "state":"done","input":data,"output":"private-result","summary":"private-summary"});
+                tx.execute(
+                    "INSERT INTO message_parts(message_id,idx,item,body)
+                SELECT ?1,MAX(idx)+1,NULL,?2 FROM message_parts WHERE message_id=?1",
+                    rusqlite::params![input["id"].as_str().unwrap(), old.to_string()],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let restored = reader.call("messages.get", input.clone()).await.unwrap();
+    assert!(!restored.to_string().contains("private-"));
+    let parts = restored["parts"].as_array().unwrap();
+    assert_eq!(parts[parts.len() - 2]["name"], "provider_helper");
+    assert!(parts[parts.len() - 2]["input"].is_null());
+    assert_eq!(parts.last().unwrap()["input"]["actions"], json!(["read"]));
+    let list = reader.call("messages.list", json!({"conversation_id":chat})).await.unwrap();
+    assert!(!list.to_string().contains("private-"));
+    let other = d.ok("workspaces.create", json!({"name":"Sample","kind":"personal"})).await;
+    let wrong = d.k.ctx(Actor::Owner, other["id"].as_str());
+    assert_eq!(wrong.call("messages.get", input.clone()).await.unwrap_err().code, Code::NotFound);
+    d.ok("devices.set_agents", access(json!({}))).await;
+    assert!(!d.k.may_hear_signal(&reader.actor, &scope, &signal));
+    assert_eq!(reader.call("messages.get", input).await.unwrap_err().code, Code::NotFound);
+    assert!(reader.call("messages.list", json!({"conversation_id":chat})).await.is_err());
+    d.k.shutdown().await;
 }
