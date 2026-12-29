@@ -9,6 +9,8 @@ import { prefs } from "@/kit/prefs";
 import { dispatch, Document } from "./fake-dom";
 
 const send = vi.fn();
+const save = vi.fn();
+let mayDraft = false;
 const put = vi.fn();
 const refresh = vi.fn();
 const original = prefs.get();
@@ -41,14 +43,16 @@ vi.mock("@/engine", () => ({
           error,
           variables: error && { text: draft.text, key: "attempt" },
         }
-      : {},
+      : name === "inbox.draft"
+        ? { mutate: save }
+        : {},
 }));
-vi.mock("@/shell/role", () => ({ useMay: () => false }));
+vi.mock("@/shell/role", () => ({ useMay: (op: string) => op === "inbox.draft" && mayDraft }));
 vi.mock("@/shell/panel", () => ({ canOpen: () => true, openPanel: vi.fn() }));
 vi.mock("@/features/chat/voice", () => ({ canRecord: false }));
 vi.mock("@/features/chat/talk", () => ({ useVoice: () => ({}) }));
 vi.mock("@/features/inbox/suggest", () => ({ Suggest: () => null }));
-vi.mock("@/features/inbox/library", () => ({}));
+vi.mock("@/features/inbox/library", () => ({ SavedReplies: () => null }));
 vi.mock("@/features/chat/workspace-context", () => ({}));
 vi.mock("@/features/inbox/files", async (load) => ({
   ...(await load<typeof import("@/features/inbox/files")>()),
@@ -76,6 +80,8 @@ vi.mock("@/kit", () => ({
       ))}
     </dl>
   ),
+  Field: () => null,
+  Input: () => null,
   Textarea: () => null,
 }));
 
@@ -91,6 +97,7 @@ afterEach(async () => {
   await act(() => root.unmount());
   prefs.set(original);
   error = undefined;
+  mayDraft = false;
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -277,4 +284,58 @@ it("reviews Cc in Hindi, cancels, and withdraws a stale decision before a send",
     draft_id: "msg_cc_1",
     owner_cc: { addresses: "copy@example.test", mailbox_updated_at: 42, review: "saved" },
   });
+});
+
+it("saves a Reply all selection for review and refuses a changed source before confirmation", async () => {
+  mayDraft = true;
+  const offer = {
+    sender: "office@example.test",
+    message_id: "arrival",
+    subject: "Re: Booking",
+    mailbox_updated_at: 42,
+    source: "source",
+    addresses: ["peer@example.test"],
+  };
+  const mail = { ...view, thread: { ...view.thread, channel: "mail" }, reply_copies: offer };
+  const typed = { value: "clerk@example.test", added: [], updated: 42, source: offer.source };
+  await show({ view: mail, saved: [], drafts: { one: { ...local.one, cc: typed } } });
+  await click("Reply all");
+  const composed = put.mock.calls[0]![1];
+  const addresses = "clerk@example.test, peer@example.test";
+  expect(composed.cc.value).toBe(addresses);
+  await show({ view: mail, saved: [], drafts: { one: composed } });
+  await click("Review email with Cc");
+  const owner_cc = { addresses, mailbox_updated_at: 42, reply_source: offer.source };
+  expect(save.mock.calls[0]![0]).toMatchObject({
+    thread_id: "booking",
+    to: "meera@example.test",
+    route: "office-to-meera",
+    reply_revision: "first",
+    from: { connection_id: "office", account_id: offer.sender },
+    reply_to_message_id: "arrival",
+    subject: offer.subject,
+    owner_cc,
+  });
+  expect(send).not.toHaveBeenCalled();
+  const saved = [
+    {
+      ...draft,
+      id: "msg_cc_reply",
+      subject: offer.subject,
+      meta: {
+        ...(draft.meta as object),
+        owner_cc,
+        cc_review: "review",
+        sending_account_id: offer.sender,
+        mail_reply: { message_id: offer.message_id },
+      },
+    },
+  ];
+  await show({ view: mail, saved });
+  await click("Review draft");
+  expect(page.body.textContent).toContain(addresses);
+  expect(button("Send email with Cc")).toBeDefined();
+  await show({ view: { ...mail, reply_copies: { ...offer, source: "changed" } }, saved });
+  expect(button("Send email with Cc")).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
 });
