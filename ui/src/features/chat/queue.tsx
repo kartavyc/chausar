@@ -25,7 +25,14 @@ import {
 } from "@/engine";
 import { type QueueDrafts, useQueueDrafts } from "./queue-drafts";
 import { providerHoldRuns, QueueProviderHold } from "./queue-provider-hold";
-import { AddToReply, queueReplies, steeringReason, waitingReason, type Reply } from "./queue-reply";
+import {
+  AddToReply,
+  pendingSession,
+  queueReplies,
+  steeringReason,
+  waitingReason,
+  type Reply,
+} from "./queue-reply";
 import { QueueTool } from "./queue-tool";
 import { SavedTool } from "./use-tool-choice";
 import { DraftQuoteList } from "./message-quotes";
@@ -98,6 +105,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
       : [];
   const providerHolds = providerHoldRuns(chat);
   if (!list.length && !q.error && !error && !removed.length && !providerHolds.length) return null;
+  const sessionChange = owner && here && pendingSession(chat, list, who.byId.get(chat.agent_ids[0] ?? ""));
   const movable = list.length > 1 && (owner || list.every((m) => m.sender && who.mine(m.sender)));
   const stopped = list.some(
     (m) => m.state === "after_stop" && m.reason !== "handoff_limit" && m.reason !== "steer_pending",
@@ -155,11 +163,18 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
             {tn(list.length, "1 message waiting", "{n} messages waiting")}
             {stopped && <> · {t("Held messages stay here until you send them again.")}</>}
           </p>
+          {sessionChange && (
+            <p role="status" className="mb-1 px-1 text-sm text-fg2 wrap-anywhere">
+              {t("The agent will finish current work before starting a new AI session with your changes.")}
+            </p>
+          )}
           {chat.next_ai && (
-            <p className="mb-1 px-1 text-xs text-fg2">
-              {t(
-                "These messages keep the current AI. The change takes effect when work ends and the queue clears.",
-              )}
+            <p role="status" className="mb-1 px-1 text-xs text-fg2">
+              {sessionChange
+                ? t("This chat’s own AI change waits until work ends and the queue clears.")
+                : t(
+                    "These messages keep the current AI. The change takes effect when work ends and the queue clears.",
+                  )}
             </p>
           )}
           <ul className="max-h-[30dvh] overflow-y-auto rounded-lg border border-line bg-surface">

@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Conversation, QueueState } from "@/contracts";
+import type { Agent, Conversation, QueueState } from "@/contracts";
 import { Queue } from "@/features/chat/queue";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { prefs, TipProvider } from "@/kit";
 
+const team = vi.hoisted(() => new Map<string, Partial<Agent>>());
 const row = vi.hoisted(() => ({
   id: "message",
   conversation_id: "proofs",
@@ -27,7 +28,7 @@ vi.mock("@/engine", async (load) => ({
   useOp: () => ({ data: [row] }),
 }));
 vi.mock("@/features/agents/use-agents", () => ({
-  useWho: () => ({ self: "owner", mine: () => true, actor: () => "Me" }),
+  useWho: () => ({ self: "owner", byId: team, mine: () => true, actor: () => "Me" }),
 }));
 vi.mock("@/shell/role", () => ({
   useCan: () => () => true,
@@ -35,9 +36,18 @@ vi.mock("@/shell/role", () => ({
 }));
 
 const original = prefs.get();
-afterEach(() => prefs.set(original));
+afterEach(() => {
+  prefs.set(original);
+  team.clear();
+});
 
-function render(state: QueueState, reason = "", access?: "view" | "chat", scheduled = false) {
+function render(
+  state: QueueState,
+  reason = "",
+  access?: "view" | "chat",
+  scheduled = false,
+  overrides: Partial<Conversation> = {},
+) {
   row.state = state;
   row.reason = reason;
   const chat: Conversation = {
@@ -58,6 +68,7 @@ function render(state: QueueState, reason = "", access?: "view" | "chat", schedu
     created_at: 1,
     updated_at: 1,
     last_at: 1,
+    ...overrides,
   };
   return renderToStaticMarkup(
     <TipProvider>
@@ -130,3 +141,48 @@ it("explains only an actual scheduled AI change and never exposes the provider i
   expect(scheduled).toContain("keep the current AI");
   expect(scheduled).not.toMatch(/fixture-private|restart/);
 });
+
+it.each([
+  ["en", "starting a new AI session", "chat’s own AI change"],
+  ["hi", "AI का नया सत्र", "अलग से चुना गया AI"],
+] as const)(
+  "shows the agent’s pending session separately from queued delivery in %s",
+  (language, notice, separate) => {
+    prefs.set({ ...original, language });
+    const agent = {
+      id: "lead",
+      name: "Anita",
+      workspace_id: "studio",
+      state: "active" as const,
+      next_ai: { provider_id: "private-account", model: "private-model" },
+    };
+    team.set("lead", agent);
+    const waiting = (changes: Partial<Conversation> = {}) =>
+      render("waiting", "You asked for it to wait.", "chat", false, changes);
+    const html = waiting();
+    expect(html).toContain(notice);
+    expect(html).toContain(t("You asked for it to wait."));
+    expect(html).not.toMatch(/private-account|private-model/);
+    expect(waiting({ kind: "side" })).toContain(notice);
+    expect(render("waiting", "", "view")).not.toContain(notice);
+    const checking = { id: "run", agent_id: "lead", state: "checking" as const, turn: 1, waiting_for: [] };
+    expect(waiting({ active: [checking] })).toContain(notice);
+    expect(render("waiting", "", "chat", true)).toContain(separate);
+    for (const changes of [
+      { choice: { provider_id: "own" } },
+      { kind: "group" },
+      { channel_id: "other" },
+      { workspace_id: "other" },
+      { active: [] },
+      { active: [checking, { ...checking, id: "paused", state: "waiting" }] },
+      { active: [{ id: "other", agent_id: "other", state: "working", turn: 1, waiting_for: [] }] },
+    ] satisfies Partial<Conversation>[])
+      expect(waiting(changes)).not.toContain(notice);
+    expect(render("held", "", "chat")).not.toContain(notice);
+    expect(render("after_stop", "", "chat")).not.toContain(notice);
+    team.set("lead", { ...agent, required_ai: { provider_id: "shared" } });
+    expect(waiting()).not.toContain(notice);
+    team.set("lead", { ...agent, next_ai: null });
+    expect(waiting()).not.toContain(notice);
+  },
+);

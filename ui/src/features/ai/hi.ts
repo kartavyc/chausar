@@ -39,8 +39,8 @@ export const hi = {
   "Switch Codex for all workspaces?": "सभी वर्कस्पेस के लिए Codex की प्रति बदलें?",
   "The next chat or task will use this copy with the same sign-in. If it fails, choose the previous copy here.":
     "अगली चैट या काम इसी साइन इन के साथ इस प्रति पर चलेगा। अगर यह न चले तो यहाँ पिछली प्रति चुनें।",
-  "Codex is busy. Finish the current chat, check or sign-in before switching. You can still download a copy.":
-    "Codex व्यस्त है। प्रति बदलने से पहले मौजूदा चैट, जाँच या साइन इन पूरा होने दें। आप अभी भी प्रति डाउनलोड कर सकते हैं।",
+  "Codex is busy. Downloading another copy won’t pause messages. Switch copies yourself after work, checks or sign-in finish.":
+    "Codex व्यस्त है। दूसरी प्रति डाउनलोड करने से संदेश नहीं रुकेंगे। काम, जाँच या साइन इन पूरा होने के बाद आप खुद प्रति बदलें।",
   "Allow {name} in {workspace}?": "{workspace} में {name} को अनुमति दें?",
   "Allow for this business": "इस कारोबार के लिए अनुमति दें",
   "Agents here can send work to this program and use its account. Waiting work may resume immediately. You can turn access off in AI settings.":

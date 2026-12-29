@@ -211,6 +211,10 @@ it.each(["en", "hi"] as const)(
     await draw();
     await click(hi ? "Codex सँभालें" : "Manage Codex");
     expect(page.body.textContent).toContain(hi ? "Codex व्यस्त है" : "Codex is busy");
+    const continuity = hi
+      ? "दूसरी प्रति डाउनलोड करने से संदेश नहीं रुकेंगे"
+      : "Downloading another copy won’t pause messages";
+    expect(page.body.textContent).toContain(continuity);
     for (const name of [use, system]) {
       const button = page.body.find((e) => e.tagName === "BUTTON" && e.textContent === name)[0];
       expect(button).toBeDefined();
@@ -219,6 +223,8 @@ it.each(["en", "hi"] as const)(
     expect(mutate).not.toHaveBeenCalled();
     program = { ...initial, copies: [pinned, latest], switch_busy: false };
     await draw();
+    expect(page.body.textContent).not.toContain(continuity);
+    expect(mutate).not.toHaveBeenCalled();
     confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
     await click(use);
     const words = confirm.mock.calls[0]![0].about;

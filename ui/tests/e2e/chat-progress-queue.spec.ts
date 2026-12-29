@@ -1,7 +1,90 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { Agent, Conversation, Message, MessageSent, Run } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
+
+for (const language of ["en", "hi"] as const) {
+  test(`a pending agent session follows current work without holding or repeating messages in ${language}`, async ({
+    fresh,
+    page,
+  }) => {
+    const original = { provider_id: "openai", model: "small-test-1" };
+    const next = { provider_id: "openai", model: "gpt-5-fixture-next" };
+    fresh.ai.models = [original.model, next.model];
+    await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+    const ws = await fresh.workspace("Pottery studio");
+    const { id } = (await fresh.call("agents.lead", {}, ws)) as Agent;
+    const choose = (ai: typeof original) => fresh.call("agents.update", { id, ai }, ws);
+    await choose(original);
+    const chat = (await fresh.call("conversations.create", { agent_ids: [id] }, ws)) as Conversation;
+    const send = (text: string) =>
+      fresh.call("messages.send", { conversation_id: chat.id, text, mode: "queue" }, ws);
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    fresh.ai.asked = [];
+    fresh.ai.turns.push(
+      {
+        when: "Count bowls",
+        steps: [
+          async () => {
+            await first.promise;
+            return { text: "Two bowls." };
+          },
+        ],
+      },
+      {
+        when: "Count mugs",
+        steps: [
+          async () => {
+            await second.promise;
+            return { text: "Three mugs." };
+          },
+        ],
+      },
+    );
+    try {
+      await send("Count bowls");
+      await expect.poll(() => fresh.ai.asked?.length).toBe(1);
+      await send("Count mugs");
+      await send("Count plates");
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.addInitScript(
+        (language) => localStorage.setItem("chausar.prefs", JSON.stringify({ language })),
+        language,
+      );
+      await fresh.open(page, "/chat/" + chat.id, ws);
+      const hi = language === "hi";
+      const queue = page.getByRole("region", { name: hi ? "कतार में" : "Waiting in line" });
+      const notice = queue.getByRole("status").filter({ hasText: hi ? "AI का नया सत्र" : "a new AI session" });
+      await expect(queue).toContainText("Count mugs");
+      await expect(notice).toHaveCount(0);
+      await choose(next);
+      await expect(notice).toBeVisible();
+      await expect(queue).not.toContainText(/gpt-5-fixture|small-test|openai/i);
+      expect(await queue.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      await page.reload();
+      await expect(notice).toBeVisible();
+      await choose(original);
+      await expect(notice).toHaveCount(0);
+      await expect(queue).toContainText("Count mugs");
+      await choose(next);
+      await expect(notice).toBeVisible();
+      expect(fresh.ai.asked).toMatchObject([{ model: original.model }]);
+      first.resolve();
+      await expect.poll(() => fresh.ai.asked?.length).toBe(2);
+      await expect(queue).toContainText("Count plates");
+      await expect(notice).toHaveCount(0);
+      second.resolve();
+      await expect(queue).toHaveCount(0);
+      await expect
+        .poll(() => fresh.ai.asked?.map((r) => r.model))
+        .toEqual([original.model, next.model, next.model]);
+    } finally {
+      first.resolve();
+      second.resolve();
+    }
+  });
+}
 
 test("a shop owner can follow a failed helper from a replay to the saved reply without double counting", async ({
   app,

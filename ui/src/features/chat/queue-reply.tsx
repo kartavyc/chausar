@@ -2,6 +2,7 @@ import { MessageSquarePlus } from "lucide-react";
 import { Button, Menu, cx } from "@/kit";
 import { t } from "@/i18n";
 import { steeringHi } from "./queue-hi";
+import { busy } from "./progress";
 import type { ActiveRun, Agent, Conversation, Message, QueuedMessage } from "@/contracts";
 import { agentName, skeleton } from "@/features/agents/names";
 
@@ -75,6 +76,28 @@ export function steeringReason(reason: string) {
   return Object.hasOwn(steeringHi, reason) ? t(reason) : undefined;
 }
 
+// model_route starts a fresh session only for chats that follow the agent.
+// A suspended run keeps its session. A busy program switch is refused, so
+// only a saved agent change belongs here, separate from delivery reasons.
+export function pendingSession(chat: Conversation, rows: QueuedMessage[], agent?: Agent) {
+  return (
+    !!agent?.next_ai &&
+    agent.workspace_id === chat.workspace_id &&
+    agent.state === "active" &&
+    !agent.required_ai &&
+    (chat.kind === "direct" || chat.kind === "side") &&
+    chat.state === "open" &&
+    !chat.channel_id &&
+    !chat.choice &&
+    !chat.ai_backups &&
+    chat.agent_ids.length === 1 &&
+    chat.agent_ids[0] === agent.id &&
+    chat.active.some((run) => run.agent_id === agent.id && busy(run)) &&
+    !chat.active.some((r) => r.agent_id === agent.id && (r.state === "waiting" || r.state === "blocked")) &&
+    rows.some((m) => m.conversation_id === chat.id && m.state === "waiting")
+  );
+}
+
 // The reason on a row describes admission. A pause or an earlier edit
 // can block delivery later. Provider waits belong to runs, never to an
 // inferred recipient of a queued message.
@@ -94,11 +117,7 @@ export function waitingReason(chat: Conversation, rows: QueuedMessage[], i: numb
   }
   // Several channel assignments can proceed independently. Another
   // member working in the same channel is not itself a capacity hold.
-  if (
-    chat.kind !== "group" &&
-    !chat.channel_id &&
-    chat.active.some((r) => r.state === "working" || r.state === "checking")
-  )
+  if (chat.kind !== "group" && !chat.channel_id && chat.active.some(busy))
     return t("Waiting for work in this chat to finish.");
   return t("In line for a separate reply.");
 }

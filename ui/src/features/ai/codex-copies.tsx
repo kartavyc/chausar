@@ -201,10 +201,10 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
                 </Button>
               )}
             </div>
-            {switchingBlocked && (
+            {switchingBlocked && !q.error && (
               <p role="status" className="text-fg2">
                 {t(
-                  "Codex is busy. Finish the current chat, check or sign-in before switching. You can still download a copy.",
+                  "Codex is busy. Downloading another copy won’t pause messages. Switch copies yourself after work, checks or sign-in finish.",
                 )}
               </p>
             )}

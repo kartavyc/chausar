@@ -15,6 +15,7 @@ test("a Codex download needs a separate switch, and the previous choice remains 
   const called: string[] = [];
   const release = { version: "0.182.0", sha256: "ab".repeat(32), bytes: 123400000 };
   let downloaded = false;
+  let switchBusy = true;
   let selected = false;
   let checked = false;
   let revision = "first";
@@ -31,6 +32,7 @@ test("a Codex download needs a separate switch, and the previous choice remains 
             ok: {
               revision,
               system_found: true,
+              switch_busy: switchBusy,
               selected: selected ? release.sha256 : null,
               available: checked ? release : null,
               copies: downloaded ? [release] : [],
@@ -88,6 +90,14 @@ test("a Codex download needs a separate switch, and the previous choice remains 
     .getByRole("button", { name: "Download copy" })
     .click();
   await expect(button("Use 0.182.0")).toBeVisible();
+  await expect(button("Use 0.182.0")).toBeDisabled();
+  const busy = dialog
+    .getByRole("status")
+    .filter({ hasText: "Downloading another copy won’t pause messages" });
+  await expect(busy).toBeVisible();
+  switchBusy = false;
+  await expect(button("Use 0.182.0")).toBeEnabled();
+  await expect(busy).toHaveCount(0);
   expect(called).toEqual(["check", "download"]);
   await page.screenshot({ path: info.outputPath("codex-copy.png") });
   await button("Use 0.182.0").click();

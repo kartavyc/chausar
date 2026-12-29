@@ -24,6 +24,10 @@ export const steeringHi = {
 
 export const queueHi = {
   ...steeringHi,
+  "The agent will finish current work before starting a new AI session with your changes.":
+    "एजेंट पहले मौजूदा काम पूरा करेगा। फिर आपकी नई सेटिंग के साथ AI का नया सत्र शुरू करेगा।",
+  "This chat’s own AI change waits until work ends and the queue clears.":
+    "इस चैट के लिए अलग से चुना गया AI काम पूरा होने और कतार खाली होने के बाद लागू होगा।",
   "These messages keep the current AI. The change takes effect when work ends and the queue clears.":
     "इन संदेशों के लिए मौजूदा AI ही रहेगा। काम पूरा होने और कतार खाली होने के बाद AI बदलेगा।",
   "Waiting for work in this chat to finish.": "इस चैट में चल रहे काम के पूरा होने का इंतज़ार है।",
