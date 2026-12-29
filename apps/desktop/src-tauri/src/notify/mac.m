@@ -8,12 +8,32 @@
 static NSString *const prefix = @"chausar.notice.";
 static void (*activate)(const char *);
 
+// A lock can occur after Rust has checked the reader but before the system
+// has finished accepting a request. Invalidate those requests as a group.
+static atomic_uint_fast64_t preview_epoch;
+uint64_t chausar_preview_epoch(void) {
+    return atomic_load(&preview_epoch);
+}
+
+static bool private_preview(UNNotificationRequest *request) {
+    return [request.identifier hasPrefix:prefix] && [request.content.userInfo[@"preview"] boolValue];
+}
+
+static bool stale_preview(UNNotificationRequest *request) {
+    return private_preview(request) &&
+        [request.content.userInfo[@"epoch"] unsignedLongLongValue] != chausar_preview_epoch();
+}
+
 @interface ChausarNotices : NSObject <UNUserNotificationCenterDelegate>
 @end
 @implementation ChausarNotices
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
        willPresentNotification:(UNNotification *)notification
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))complete {
+    if (stale_preview(notification.request)) {
+        complete(UNNotificationPresentationOptionNone);
+        return;
+    }
     complete(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
 }
 
@@ -54,15 +74,37 @@ void chausar_notices_enable(void) {
 
 // Never leave an earlier preview visible when this session locks. Generic
 // notifications remain useful after unlocking.
-static void hide_previews(__unused NSNotification *event) {
-    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+static void clear_previews(UNUserNotificationCenter *center) {
+    atomic_fetch_add(&preview_epoch, 1);
+    [center getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotificationRequest *> *items) {
+        NSMutableArray *ids = [NSMutableArray array];
+        for (UNNotificationRequest *item in items) {
+            if (stale_preview(item)) [ids addObject:item.identifier];
+        }
+        if (ids.count) {
+            [center removePendingNotificationRequestsWithIdentifiers:ids];
+            // A pending preview may have been delivered during the lookup.
+            [center removeDeliveredNotificationsWithIdentifiers:ids];
+        }
+    }];
     [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> *items) {
         NSMutableArray *ids = [NSMutableArray array];
         for (UNNotification *item in items) {
-            if ([item.request.identifier hasPrefix:prefix] && [item.request.content.userInfo[@"preview"] boolValue])
-                [ids addObject:item.request.identifier];
+            if (stale_preview(item.request)) [ids addObject:item.request.identifier];
         }
         if (ids.count) [center removeDeliveredNotificationsWithIdentifiers:ids];
+    }];
+}
+
+static void submit(UNUserNotificationCenter *center, UNNotificationRequest *request) {
+    __weak UNUserNotificationCenter *weakCenter = center;
+    if (stale_preview(request)) return;
+    [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+        if (!error && stale_preview(request)) {
+            UNUserNotificationCenter *center = weakCenter;
+            [center removePendingNotificationRequestsWithIdentifiers:@[request.identifier]];
+            [center removeDeliveredNotificationsWithIdentifiers:@[request.identifier]];
+        }
     }];
 }
 
@@ -77,9 +119,9 @@ void chausar_notices_install(void (*callback)(const char *)) {
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification
             object:nil queue:nil usingBlock:^(__unused NSNotification *event) { check_permission(); }];
         [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"com.apple.screenIsLocked"
-            object:nil queue:nil usingBlock:^(NSNotification *event) { hide_previews(event); }];
+            object:nil queue:nil usingBlock:^(NSNotification *event) { clear_previews(UNUserNotificationCenter.currentNotificationCenter); }];
         [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceSessionDidResignActiveNotification
-            object:nil queue:nil usingBlock:^(NSNotification *event) { hide_previews(event); }];
+            object:nil queue:nil usingBlock:^(NSNotification *event) { clear_previews(UNUserNotificationCenter.currentNotificationCenter); }];
     }
 }
 
@@ -97,19 +139,20 @@ void chausar_notices_remove(void) {
     @autoreleasepool {
         if (!delegate) return;
         UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+        atomic_fetch_add(&preview_epoch, 1);
         [center removeAllPendingNotificationRequests];
         [center removeAllDeliveredNotifications];
     }
 }
 
-void chausar_notice_show(const char *key, const char *title, const char *body, bool test, bool preview) {
+void chausar_notice_show(const char *key, const char *title, const char *body, bool test, bool preview, uint64_t epoch) {
     @autoreleasepool {
         if (!delegate) return;
         NSString *identifier = [prefix stringByAppendingString:@(key)];
         UNMutableNotificationContent *content = [UNMutableNotificationContent new];
         content.title = @(title);
         content.body = @(body);
-        if (preview) content.userInfo = @{@"preview": @YES};
+        if (preview) content.userInfo = @{@"preview": @YES, @"epoch": @(epoch)};
         UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier
                                                                               content:content
                                                                               trigger:nil];
@@ -120,10 +163,10 @@ void chausar_notice_show(const char *key, const char *title, const char *body, b
             [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
                                   completionHandler:^(BOOL granted, __unused NSError *error) {
                 permitted = granted;
-                if (granted) [center addNotificationRequest:request withCompletionHandler:nil];
+                if (granted) submit(center, request);
             }];
         } else {
-            [center addNotificationRequest:request withCompletionHandler:nil];
+            submit(center, request);
         }
     }
 }

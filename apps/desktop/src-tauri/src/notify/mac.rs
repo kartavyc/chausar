@@ -40,12 +40,14 @@ impl Inbox {
 
 unsafe extern "C" {
     fn chausar_notices_install(callback: extern "C" fn(*const c_char));
+    fn chausar_preview_epoch() -> u64;
     fn chausar_notice_show(
         key: *const c_char,
         title: *const c_char,
         body: *const c_char,
         test: bool,
         preview: bool,
+        epoch: u64,
     );
     fn chausar_notices_permitted() -> bool;
     fn chausar_notices_enable();
@@ -159,6 +161,9 @@ pub fn show(app: &AppHandle, title: &str, body: &str, target: Option<Target>, te
     let Some(key) = receipts::issue(&path, owner, target.unwrap_or(Target::Unavailable), now()) else {
         return;
     };
+    // SAFETY: only reads an atomic counter. Take the snapshot before the
+    // final screen-lock and preference checks, never after them.
+    let epoch = unsafe { chausar_preview_epoch() };
     let preferences = current(app);
     if !test && !preferences.allows(now()) {
         return;
@@ -169,7 +174,14 @@ pub fn show(app: &AppHandle, title: &str, body: &str, target: Option<Target>, te
     };
     // SAFETY: the native side copies all strings before this function returns.
     unsafe {
-        chausar_notice_show(key.as_ptr(), title.as_ptr(), body.as_ptr(), test, !test && preferences.previews)
+        chausar_notice_show(
+            key.as_ptr(),
+            title.as_ptr(),
+            body.as_ptr(),
+            test,
+            !test && preferences.previews,
+            epoch,
+        )
     };
 }
 

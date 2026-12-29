@@ -1,7 +1,11 @@
 // Release checks. Adding or removing a native command, permission or origin
 // needs a matching review here before any platform builds its installers.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
@@ -279,3 +283,30 @@ test("the floating browser picture has no webview, persistence, credentials or t
   assert.match(panel, /emit_to\(\s*&p\.lease\.source,/);
   assert.match(read("src/activity/mac.rs"), /crate::picture::mac::end\(\);/);
 });
+
+test(
+  "a session lock clears private previews including a delayed submission",
+  { skip: process.platform !== "darwin" },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "chausar-notice-lock-"));
+    try {
+      const check = join(dir, "notice-lock");
+      execFileSync("clang", [
+        "-Wall",
+        "-Werror",
+        "-fobjc-arc",
+        "-fblocks",
+        "-framework",
+        "AppKit",
+        "-framework",
+        "UserNotifications",
+        fileURLToPath(new URL("tests/notice_lock.m", root)),
+        "-o",
+        check,
+      ]);
+      execFileSync(check);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
