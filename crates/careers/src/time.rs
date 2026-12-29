@@ -47,6 +47,21 @@ fn at_time(d: NaiveDate, hour: u32, minute: u32, zone: &str) -> Ms {
 pub fn say(at: Ms, zone: &str) -> String {
     local(at, zone).format("%a %-d %b %Y, %H:%M").to_string()
 }
+/// Use the zone that actually produced the date, including its offset on the day of the interview.
+pub(crate) fn appointment(at: Ms, zone: &str, hi: bool) -> String {
+    let local = local(at, zone);
+    let when = if hi {
+        let months =
+            ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
+        let days = ["सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार"];
+        let day = days[local.weekday().num_days_from_monday() as usize];
+        let month = months[local.month0() as usize];
+        format!("{day}, {} {month} {}, {}", local.day(), local.year(), local.format("%H:%M"))
+    } else {
+        say(at, zone)
+    };
+    format!("{when} {} ({} · UTC{})", local.format("%Z"), local.timezone(), local.format("%:z"))
+}
 pub fn iso(at: Ms) -> String {
     utc(at).format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }

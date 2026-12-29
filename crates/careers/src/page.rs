@@ -1,13 +1,11 @@
-//! The candidate's private web page. It shows only what is waiting for them, always read fresh from
+//! The candidate's private web page. It shows pending decisions and upcoming interviews, read from
 //! the records, so there is never an old copy to answer. Every tap is checked again before anything
 //! changes. The link is a secret: only its hash is kept.
 
 use crate::db::{count, opt, setting, strings};
 use crate::machines::*;
 use crate::opportunities::{self, AnswerKind, Decline, Told};
-use crate::{
-    Config, access, applications, candidates, evidence, flags, interviews, prefs, stages, text, time,
-};
+use crate::{Config, access, applications, candidates, evidence, flags, interviews, prefs, stages, text};
 use axum::Router;
 use axum::extract::{Form, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -20,6 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod application;
+mod cards;
+mod html;
+use html::{refused, render, shell};
 #[cfg(test)]
 mod tests;
 
@@ -65,18 +66,6 @@ fn item(
     let version = text::sha(&json!([id, title, detail, link, choices]).to_string())[..20].to_string();
     PageItem { id, version, title, detail, link, choices }
 }
-const DECLINES: &[(&str, &str, bool)] = &[
-    ("accept", "Go ahead", false),
-    ("ask", "Ask about it", true),
-    ("decline_wrong_level", "Wrong level", false),
-    ("decline_wrong_work", "Not my kind of work", false),
-    ("decline_wrong_city", "Wrong city", false),
-    ("decline_pay_too_low", "Pay too low", false),
-    ("decline_not_this_company", "Not this employer", false),
-    ("decline_already_applied", "I already applied", false),
-    ("decline_other", "Not for me", true),
-];
-
 // Closing the service revokes all previous links. An owner may then make
 // a new, proof-only link. It must never grant access to other work.
 fn proof_question(c: &Connection, candidate: &str) -> Result<Option<flags::Question>> {
@@ -104,24 +93,33 @@ fn items_in(c: &Connection, candidate: &str, now: Ms, hi: bool) -> Result<Vec<Pa
     if stages::stage(c, candidate)? == Stage::Closed {
         return Ok(proof_question(c, candidate)?
             .map(|q| {
-                item(
+                let mut card = item(
                     format!("question:{}", q.id),
                     q.text,
                     vec![],
                     None,
                     &[("option_0", "I would rather not", false), ("answer", "Share a reference", true)],
-                )
+                );
+                if hi {
+                    card.title =
+                        "बधाई हो। आप चाहें तो हमें ऑफ़र का ईमेल या पत्र भेजें ताकि हम इसे गिन सकें। यह ज़रूरी नहीं है।".into();
+                    card.choices[0].title = "साझा नहीं करना है".into();
+                    card.choices[1].title = "संदर्भ साझा करें".into();
+                }
+                card
             })
             .into_iter()
             .collect());
     }
     let mut out = vec![];
     let zone = candidates::get(c, candidate)?.timezone;
+    let applications = applications::of(c, candidate)?;
     for i in interviews::of(c, candidate)?.into_iter().filter(|i| {
         matches!(i.state, InterviewState::Scheduled | InterviewState::Confirmed)
             && i.calendar_review.is_none()
-            && i.starts_at.is_some_and(|t| t > now)
     }) {
+        let Some(start) = i.starts_at.filter(|&t| t > now) else { continue };
+        out.push(cards::invitation(&i, start, &zone, &applications, hi));
         if let Some(notes) = interviews::preparation::saved(c, &i)? {
             let mut detail = Vec::new();
             for f in notes.strengths {
@@ -132,36 +130,24 @@ fn items_in(c: &Connection, candidate: &str, now: Ms, hi: bool) -> Result<Vec<Pa
             if !detail.is_empty() {
                 out.push(item(
                     format!("prep:{}", i.id),
-                    format!("Interview preparation for {}", i.company),
+                    if hi {
+                        format!("{} के इंटरव्यू की तैयारी", i.company)
+                    } else {
+                        format!("Interview preparation for {}", i.company)
+                    },
                     detail,
                     None,
                     &[],
                 ));
             }
         }
-        if i.state != InterviewState::Scheduled {
-            continue;
-        }
-        let when = i.starts_at.map(|t| time::say(t, &zone)).unwrap_or_default();
-        out.push(item(
-            format!("interview:{}", i.id),
-            format!("Interview with {}", i.company),
-            [Some(i.title), Some(when), i.place].into_iter().flatten().collect(),
-            None,
-            &[("confirm", "I can make it", false), ("cannot", "I cannot make it", true)],
-        ));
     }
-    for a in applications::of(c, candidate)? {
-        if let Some(entry) = application::entry(c, &a, hi)? {
+    for a in &applications {
+        if let Some(entry) = application::entry(c, a, hi)? {
             out.push(entry);
         }
     }
     for q in flags::open_questions(c, candidate)? {
-        let mut choices: Vec<(String, String, bool)> =
-            q.options.iter().enumerate().map(|(n, o)| (format!("option_{n}"), o.clone(), false)).collect();
-        choices.push(("answer".into(), "Send".into(), true));
-        let shown: Vec<(&str, &str, bool)> =
-            choices.iter().map(|(a, t, w)| (a.as_str(), t.as_str(), *w)).collect();
         let mut detail = vec![];
         if let Some(card) = q.data["card_id"].as_str()
             && let Some(lines) = opt(c, "SELECT lines FROM careers_profile_cards WHERE id=?", [card], |r| {
@@ -176,47 +162,16 @@ fn items_in(c: &Connection, candidate: &str, now: Ms, hi: bool) -> Result<Vec<Pa
         detail.extend(
             q.data["facts"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)),
         );
-        out.push(item(format!("question:{}", q.id), q.text, detail, None, &shown));
+        out.push(cards::question(&q, &detail, &zone, hi));
     }
     for o in opportunities::current(c, candidate, "'shown'")? {
-        let mut detail: Vec<String> = [
-            o.city.clone(),
-            o.posted_at.map(|t| format!("Posted {}", time::day(t, &zone))),
-            o.summary.clone(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        detail.extend(o.reasons.iter().map(|r| r.says.clone()));
-        detail.extend(o.gaps.iter().map(|g| format!("To check: {g}")));
-        out.push(item(
-            format!("role:{}", o.id),
-            format!("{} at {}", o.title, o.company),
-            detail,
-            o.url,
-            DECLINES,
-        ));
+        out.push(cards::role(&o, &zone, hi));
     }
     for o in opportunities::current(c, candidate, "'declined','accepted'")?
         .into_iter()
         .filter(|o| o.decided_at.is_some_and(|t| now - t < DAY))
     {
-        let what = if o.state == OpportunityState::Accepted { "You said go ahead." } else { "You said no." };
-        let role = o.role_id.as_deref().map(|id| crate::roles::get(c, id)).transpose()?;
-        let mut detail = vec![what.into()];
-        let link = if role.as_ref().is_some_and(|r| r.state != RoleState::Open) {
-            detail.push(applications::VacancyProblem::Unavailable.error().message);
-            None
-        } else {
-            role.map(|r| r.url).or(o.url)
-        };
-        out.push(item(
-            format!("role:{}", o.id),
-            format!("{} at {}", o.title, o.company),
-            detail,
-            link,
-            &[("undo", "Undo", false)],
-        ));
+        out.push(cards::decision(c, &o, &applications, hi)?);
     }
     Ok(out)
 }
@@ -533,25 +488,6 @@ fn private(status: StatusCode, body: String) -> Response {
     h.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
     (status, h, Html(body)).into_response()
 }
-fn refused(e: &Error, back: Option<&str>) -> Response {
-    let status = match e.code {
-        Code::NotFound => StatusCode::NOT_FOUND,
-        Code::InvalidInput => StatusCode::BAD_REQUEST,
-        Code::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-        _ => StatusCode::CONFLICT,
-    };
-    if status == StatusCode::INTERNAL_SERVER_ERROR {
-        tracing::error!(detail = ?e.detail, "candidate page: {}", e.message);
-    }
-    let link = back.map(|t| format!("<p><a href=\"/c/{t}\">Back to your page</a></p>")).unwrap_or_default();
-    private(
-        status,
-        shell(
-            "Your job search",
-            &format!("<h1>{}</h1><p>{}</p>{link}", esc(&e.message), esc(e.recovery.as_deref().unwrap_or(""))),
-        ),
-    )
-}
 fn hindi(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT_LANGUAGE)
@@ -580,7 +516,7 @@ async fn show(State(k): State<Kernel>, Path(token): Path<String>, headers: Heade
             }
             private(StatusCode::OK, render(&token, &v, hi))
         }
-        Err(e) => refused(&e, None),
+        Err(e) => refused(&e, None, hi),
     }
 }
 #[derive(Deserialize)]
@@ -596,13 +532,14 @@ async fn tap(
     headers: HeaderMap,
     Form(t): Form<Tap>,
 ) -> Response {
+    let hi = hindi(&headers);
     let now = k.now();
     let o = match k.db().read(|c| open(c, &token, now)) {
         Ok(o) => o,
-        Err(e) => return refused(&e, None),
+        Err(e) => return refused(&e, None, hi),
     };
     let Some(cfg) = k.ext::<Config>() else {
-        return refused(&Error::internal("careers is not set up"), None);
+        return refused(&Error::internal("careers is not set up"), None, hi);
     };
     let who = format!("candidate:{}", o.candidate);
     let done = k.db().write_as(&who, |tx| {
@@ -628,94 +565,14 @@ async fn tap(
     }
     match done {
         Ok(true) => {
-            private(StatusCode::OK, shell("Your job search", "<p>Thank you. Your answer was recorded.</p>"))
+            let thanks = if hi {
+                "धन्यवाद। आपका जवाब दर्ज हो गया है।"
+            } else {
+                "Thank you. Your answer was recorded."
+            };
+            private(StatusCode::OK, shell(hi, &format!("<p>{thanks}</p>")))
         }
         Ok(false) => Redirect::to(&format!("/c/{token}")).into_response(),
-        Err(e) if t.item.starts_with("application:") && hindi(&headers) && e.message == stale().message => {
-            private(
-                StatusCode::CONFLICT,
-                shell(
-                    "आपका आवेदन",
-                    &format!(
-                        r#"<section lang="hi"><h1>आवेदन बदल गया है। आपका जवाब दर्ज नहीं हुआ।</h1><a href="/c/{}">नया संस्करण देखें और फिर जवाब दें।</a></section>"#,
-                        esc(&token)
-                    ),
-                ),
-            )
-        }
-        Err(e) => refused(&e, Some(&token)),
+        Err(e) => refused(&e, Some((&token, &t.item)), hi),
     }
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
-fn shell(title: &str, body: &str) -> String {
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><style>\
-         :root{{color-scheme:light dark}}body{{font:16px/1.5 system-ui,sans-serif;max-width:38rem;margin:0 auto;padding:1.5rem 1rem 4rem}}h1{{font-size:1.4rem;margin:0 0 1rem}}h2{{font-size:1.05rem;margin:0 0 .4rem}}\
-         section{{border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;padding:1rem;margin:0 0 1rem}}ul{{margin:.2rem 0 .8rem;padding-left:1.1rem}}li{{white-space:pre-wrap;overflow-wrap:anywhere}}form{{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}}\
-         button{{font:inherit;min-height:44px;padding:.4rem .9rem;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit;cursor:pointer}}button:focus-visible,input:focus-visible,a:focus-visible{{outline:2px solid;outline-offset:2px}}\
-         input[type=text]{{font:inherit;flex:1 1 12rem;min-height:44px;padding:.3rem .6rem;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit}}small{{opacity:.7}}</style></head><body>{body}</body></html>",
-        esc(title)
-    )
-}
-fn render(token: &str, v: &PageView, hi: bool) -> String {
-    let mut out = format!("<h1>Hello {}</h1>", esc(&v.first_name));
-    if v.paused {
-        out += "<p>Your search is paused. Write to us when you want to carry on.</p>";
-    } else if v.items.is_empty() {
-        out += "<p>Nothing needs you right now.</p>";
-    }
-    for i in &v.items {
-        let hindi = hi && i.id.starts_with("application:");
-        let lang = if hindi { " lang=\"hi\"" } else { "" };
-        out += &format!("<section{lang} aria-label=\"{0}\"><h2>{0}</h2>", esc(&i.title));
-        if !i.detail.is_empty() {
-            out += &format!(
-                "<ul>{}</ul>",
-                i.detail.iter().map(|d| format!("<li>{}</li>", esc(d))).collect::<String>()
-            );
-        }
-        if let Some(l) = i.link.as_deref().filter(|l| l.starts_with("https://")) {
-            let label = if hindi {
-                "नौकरी का विज्ञापन खोलें"
-            } else {
-                "Open the job advert"
-            };
-            out += &format!(
-                "<p><a href=\"{}\" rel=\"noreferrer noopener\" target=\"_blank\">{label}</a></p>",
-                esc(l)
-            );
-        }
-        if !v.paused {
-            let hidden = format!(
-                "<input type=\"hidden\" name=\"item\" value=\"{}\"><input type=\"hidden\" name=\"version\" value=\"{}\">",
-                esc(&i.id),
-                esc(&i.version)
-            );
-            for c in &i.choices {
-                let words = if c.words {
-                    format!(
-                        "<input type=\"text\" name=\"words\" maxlength=\"2000\" aria-label=\"{}\">",
-                        esc(&c.title)
-                    )
-                } else {
-                    String::new()
-                };
-                out += &format!(
-                    "<form method=\"post\" action=\"/c/{token}/answer\">{hidden}{words}<button name=\"action\" value=\"{}\">{}</button></form>",
-                    esc(&c.action),
-                    esc(&c.title)
-                );
-            }
-        }
-        out += "</section>";
-    }
-    out += "<p><small>This page is private to you. Please do not share the link.</small></p>";
-    shell("Your job search", &out)
 }

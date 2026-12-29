@@ -294,6 +294,8 @@ impl Module for Careers {
         approach_consent::withheld(c, ws, m)
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
+        // Older versions left the original employer interest open after confirmation.
+        k.db().write_as("system:careers", |tx| flags::clear_answered_interest(tx, None))?;
         booking_review::recover(k)?;
         applications::recover(k)?;
         payments::recover(k)?;
