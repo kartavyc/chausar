@@ -125,7 +125,7 @@ impl Desk {
             && (p.note.is_some() || p.before_connect.is_some())
             && let Ok(ws) = c.workspace()
         {
-            p.work_revision = c.read(|db| super::selection::work_revision(db, &p, ws)).ok();
+            p.work_revision = c.read(|db| super::selection::work_revision(db, &p, ws, c.k.now())).ok();
         }
         if let (Some(_), Ok(w)) = (&p.note, c.workspace()) {
             p.works_here = c.read(|db| store::allowed(db, &p.id, w)).unwrap_or(Some(false));
@@ -623,7 +623,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
                     if (review || i.reviewed.is_some())
                         && (!matches!(c.actor, Actor::Owner)
                             || !p.connected || p.disabled
-                            || i.reviewed.as_ref() != Some(&super::selection::work_revision(tx, &p, &w)?))
+                            || i.reviewed.as_ref() != Some(&super::selection::work_revision(tx, &p, &w, tx.now)?))
                     {
                         return Err(Error::conflict("The program changed. Review its access again.")
                             .data(serde_json::json!({"need":"agreement"})));

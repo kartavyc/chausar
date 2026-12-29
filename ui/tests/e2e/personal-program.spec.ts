@@ -195,6 +195,9 @@ test("a changed Hermes sign-in rejects an in-flight business grant", async ({ st
   await call("providers.detect", { id }, ws);
   const current = await provider(ws);
   expect(current.continuity?.revision).not.toBe(before.continuity?.revision);
+  expect(current.work_revision).not.toBe(before.work_revision);
+  await call("providers.detect", { id }, ws);
+  expect((await provider(ws)).work_revision).toBe(current.work_revision);
   const grant = (reviewed: string) => call("providers.allow_work", { id, allowed: true, reviewed }, ws);
   await expect(grant(before.work_revision!)).rejects.toThrow("The program changed");
   expect((await provider(ws)).works_here).toBe(false);

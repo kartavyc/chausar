@@ -8,7 +8,7 @@ use crate::{
     hub::{self, Choice},
     runtime::Effort,
 };
-use chausar_kernel::{Code, Ctx, Error, Result, rusqlite::Connection};
+use chausar_kernel::{Code, Ctx, Error, Ms, Result, rusqlite::Connection};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -68,10 +68,13 @@ pub(super) fn backup_revision(db: &Connection, p: &Provider, workspace: &str) ->
 
 // Bind the visible disclosure and the actual client together. A completed revocation
 // invalidates old dialogs even if the very same program and account return.
-pub(super) fn work_revision(db: &Connection, p: &Provider, workspace: &str) -> Result<String> {
+pub(super) fn work_revision(db: &Connection, p: &Provider, workspace: &str, now: Ms) -> Result<String> {
     let changed = last_account_edit(db, &p.id, workspace)?;
     let identity = (&p.id, &p.name, &p.kind, &p.version, &p.reach, &p.account, &p.known_as);
-    let disclosure = (&p.before_connect, &p.note, &p.state, p.connected, p.disabled, p.answered_at);
+    // A program can report a fresh sign-in without naming the account. Bind the
+    // review to the login, without invalidating it when only usage or jobs change.
+    let login = super::sign_in_expiry::current(db, p, now)?.map(|s| s.revision);
+    let disclosure = (&p.before_connect, &p.note, &p.state, p.connected, p.disabled, p.answered_at, login);
     let scope = (workspace, changed, store::granted(db, &p.id, workspace)?);
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(identity, disclosure, scope))?)))
 }
