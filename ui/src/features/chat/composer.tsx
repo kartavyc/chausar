@@ -331,6 +331,7 @@ export function Composer({
   const editor = useLatest({ draftKey, side });
   const voice = useVoice({
     draftKey,
+    chat: true,
     add: (said) => {
       const append = (now: string) => now + (now && !/\s$/.test(now) ? " " : "") + said;
       // A /btw question typed while dictating must stay in this window.
@@ -1089,7 +1090,7 @@ export function Composer({
         {owner && !scratch && !side && !sending && !talking && !dictating && (
           <ChatMeeting key={"meeting" + draftKey} text={text} />
         )}
-        <VoiceLine v={voice} composer />
+        <VoiceLine v={voice} />
         {compact && (
           <p id={compactHint} role="status" className="px-3 py-1 text-sm text-fg2">
             {compactError ?? t("Shorten chat history when this chat is idle. This can use AI credits.")}

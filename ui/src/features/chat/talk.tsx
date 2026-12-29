@@ -1,15 +1,27 @@
 /** Dictation only writes to the draft. Voice mode is an explicit separate action. */
 import { Mic, Square as StopIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { asError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, IconButton, Popover, Spinner, toastError, useStore } from "@/kit";
+import { Button, Dialog, IconButton, Popover, Spinner, toast, toastError, useStore } from "@/kit";
 import { selectedInput, inputError, MicrophoneCheck, useVoiceInput } from "./voice-input";
 import { goToSetting } from "../settings/target";
 import { VoiceSetup } from "./voice-setup";
 import { Ear, base64, canRecord, canHear, listenIn, speechLanguage, timings } from "./voice";
 
-export function useVoice({ draftKey, add }: { draftKey: string; add: (text: string) => void }) {
+// One chat dictation can span many pauses and two-minute voice.hear requests.
+const chatLimitMs = 10 * 60_000;
+const countdownMs = 15_000;
+
+export function useVoice({
+  draftKey,
+  add,
+  chat = false,
+}: {
+  draftKey: string;
+  add: (text: string) => void;
+  chat?: boolean;
+}) {
   const preference = useStore(speechLanguage).value;
   const status = useOp("voice.status", {});
   const call = useCall();
@@ -17,16 +29,23 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
   const [stage, setStage] = useState<"listening" | "hearing">("listening");
   const [level, setLevel] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Transcripts settle in the same order as the recordings. Only block the draft
   // that is still waiting for words, including after switching away and back.
   const [inflight, setInflight] = useState<string[]>([]);
   const ear = useRef<Ear | null>(null);
   const sequence = useRef(Promise.resolve());
   const mode = recording === draftKey ? "dictate" : null;
-  const end = () => {
-    ear.current?.cut();
+  const release = useCallback(() => {
+    clearTimeout(timer.current);
     ear.current?.stop();
     ear.current = null;
+  }, []);
+  const end = () => {
+    ear.current?.cut();
+    release();
+    setSecondsLeft(null);
     setRecording(null);
     setLevel(0);
   };
@@ -34,15 +53,11 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
   if (session !== draftKey) {
     setSession(draftKey);
     setRecording(null);
+    setSecondsLeft(null);
     setProblem(null);
     setLevel(0);
   }
-  useLayoutEffect(() => {
-    return () => {
-      ear.current?.stop();
-      ear.current = null;
-    };
-  }, [draftKey]);
+  useLayoutEffect(() => release, [draftKey, release]);
 
   const begin = async () => {
     const consent = status.data;
@@ -60,6 +75,7 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
       if (ear.current === e) end();
     };
     e.onUtterance = (blob, endedAt) => {
+      if (ear.current !== e) return;
       setStage("listening");
       setInflight((queue) => [...queue, draftKey]);
       // Keep the original draft and consent, even when a slow transcription finishes later.
@@ -82,7 +98,29 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
     const device = selectedInput();
     try {
       await e.start(device);
-      if (ear.current !== e) e.stop();
+      if (ear.current !== e) return e.stop();
+      if (!chat) return;
+      const deadline = performance.now() + chatLimitMs;
+      const finish = () => {
+        if (ear.current !== e) return;
+        end();
+        toast(t("Dictation stopped after 10 minutes. Review your draft."));
+      };
+      // Background windows can delay timers while audio frames keep arriving.
+      e.onLevel = (level) => {
+        if (ear.current !== e) return;
+        if (performance.now() >= deadline) finish();
+        else setLevel(level);
+      };
+      const tick = () => {
+        if (ear.current !== e) return;
+        const left = deadline - performance.now();
+        if (left <= 0) return finish();
+        const seconds = Math.ceil(left / 1000);
+        setSecondsLeft(seconds);
+        timer.current = setTimeout(tick, Math.ceil(left - (seconds - 1) * 1000));
+      };
+      timer.current = setTimeout(tick, chatLimitMs - countdownMs);
     } catch (error) {
       if (ear.current !== e) return;
       end();
@@ -95,6 +133,8 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
     mode,
     stage: inflight.includes(draftKey) ? "writing" : mode ? stage : "off",
     level,
+    chat,
+    secondsLeft,
     problem,
     dictate: () => (mode ? end() : void begin()),
   } as const;
@@ -171,7 +211,7 @@ function DockInput() {
   );
 }
 
-export function VoiceLine({ v, composer }: { v: ReturnType<typeof useVoice>; composer?: boolean }) {
+export function VoiceLine({ v }: { v: ReturnType<typeof useVoice> }) {
   if (v.problem)
     return (
       <div className="flex flex-wrap items-center gap-2 px-3.5 pt-2 text-sm">
@@ -211,7 +251,20 @@ export function VoiceLine({ v, composer }: { v: ReturnType<typeof useVoice>; com
           t("Listening")
         )}
       </span>
-      {composer && v.mode && <span className="text-xs">{t("Stop listening before sending.")}</span>}
+      {v.chat && v.mode && (
+        <>
+          <span aria-live="polite" className="sr-only">
+            {v.secondsLeft !== null && v.secondsLeft <= 10 && t("Dictation will stop in 10 seconds.")}
+          </span>
+          {v.secondsLeft === null ? (
+            <span className="text-xs">{t("Stop listening before sending.")}</span>
+          ) : (
+            <span role="timer" className="nums text-xs text-warn">
+              {t("Dictation stops in {time}", { time: "0:" + String(v.secondsLeft).padStart(2, "0") })}
+            </span>
+          )}
+        </>
+      )}
     </div>
   );
 }

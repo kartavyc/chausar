@@ -154,7 +154,8 @@ export class Ear {
     const rms = Math.sqrt(sum / x.length);
     const ms = (x.length / rate) * 1000;
     this.onLevel(Math.min(1, rms * 12));
-    if (this.meterOnly) return;
+    // The dictation deadline can stop capture in the level callback.
+    if (!this.c || this.meterOnly) return;
     if (this.onFrame) return this.onFrame(this.down(x, rate));
     if (!this.inSpeech) this.floor = this.floor * 0.95 + Math.min(rms, 0.05) * 0.05;
     // While Chausar speaks, what the microphone still hears of it sets the bar; a voice must be well above it.

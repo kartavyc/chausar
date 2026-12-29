@@ -48,6 +48,9 @@ export const voiceHi = {
   "Select an area again": "हिस्सा फिर चुनें",
 
   "Dictate into this field": "यहाँ बोलकर लिखें",
+  "Dictation stops in {time}": "{time} में माइक बंद हो जाएगा",
+  "Dictation will stop in 10 seconds.": "10 सेकंड में माइक बंद हो जाएगा।",
+  "Dictation stopped after 10 minutes. Review your draft.": "10 मिनट बाद माइक बंद हो गया। अपना ड्राफ़्ट जाँचें।",
   "No speech detected. Try again.": "आवाज़ सुनाई नहीं दी। फिर कोशिश करें।",
   "Could not transcribe on this computer. Try again.": "इस कंप्यूटर पर आवाज़ को लिख नहीं सके। फिर कोशिश करें।",
   "Recording stopped. Nothing was inserted.": "रिकॉर्डिंग रुकी। कुछ नहीं जोड़ा गया।",
