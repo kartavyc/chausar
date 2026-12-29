@@ -379,27 +379,31 @@ async fn an_automatic_write_must_still_be_allowed_when_the_answer_commits() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_last_revision_cannot_publish_the_first_without_a_goal() {
-    for change in ["UPDATE run_calls SET state='lost',output=NULL", "DELETE FROM reply_drafts"] {
-        let d = open(
-            testkit::temp_home(),
-            Scripted::new([draft(BODY), draft("New version"), Step::AwaitSteer, answer("Ready.")]),
-        )
-        .await;
-        let (chat, run, f) = pending(&d, 2).await;
-        d.owner()
-            .write(|tx| {
-                let condition = if change.starts_with("DELETE") {
-                    "run=? AND file->>'$.version'=2"
-                } else {
-                    "run_id=? AND output->>'$.version'=2"
-                };
-                assert_eq!(tx.execute(&format!("{change} WHERE {condition}"), [&run])?, 1);
-                Ok(())
-            })
-            .unwrap();
-        finish(&d, &chat, &run).await;
-        hidden(&d, &chat, &run, &f).await;
-        d.k.shutdown().await;
+    for path in [PATH, "Delivery/sketches_for_client.z93q"] {
+        for change in [
+            "UPDATE run_calls SET state='lost',output=NULL WHERE run_id=? AND output->>'$.version'=2",
+            "DELETE FROM run_calls WHERE run_id=? AND output->>'$.version'=2",
+            "DELETE FROM reply_drafts WHERE run=? AND file->>'$.version'=2",
+        ] {
+            let write =
+                |text: &str| call("files.write", json!({"path":path,"text":text,"attach_to_reply":true}));
+            let d = open(
+                testkit::temp_home(),
+                Scripted::new([write(BODY), write("New version"), Step::AwaitSteer, answer("Ready.")]),
+            )
+            .await;
+            let (chat, run, f) = pending(&d, 2).await;
+            d.owner()
+                .write(|tx| {
+                    assert_eq!(tx.execute(change, [&run])?, 1);
+                    Ok(())
+                })
+                .unwrap();
+            finish(&d, &chat, &run).await;
+            hidden(&d, &chat, &run, &f).await;
+            assert!(d.call("files.read", json!({"path":path})).await.is_err());
+            d.k.shutdown().await;
+        }
     }
 }
 

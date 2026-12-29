@@ -29,6 +29,14 @@ END;
 CREATE TEMP TRIGGER IF NOT EXISTS reply_run_removed AFTER DELETE ON main.runs BEGIN
     DELETE FROM reply_drafts WHERE run=OLD.id;
 END;
+-- A missing revision invalidates the whole private history. Use the original
+-- normalized key here. A durable call can have a redacted name or be gone.
+-- Clear the remaining rows without recursively deleting the history.
+CREATE TEMP TRIGGER IF NOT EXISTS reply_history_lost AFTER DELETE ON reply_drafts
+WHEN OLD.key IS NOT NULL BEGIN
+    UPDATE reply_drafts SET file=NULL,bytes=NULL,note=NULL,key=NULL,input='{}',digest=''
+        WHERE run=OLD.run AND key=OLD.key;
+END;
 CREATE TEMP TRIGGER IF NOT EXISTS reply_call_lost AFTER UPDATE OF state,replay,digest ON main.run_calls
 WHEN NEW.state IN ('failed','lost') OR NEW.replay OR NEW.digest<>OLD.digest BEGIN
     DELETE FROM reply_drafts WHERE run=OLD.run_id AND turn=OLD.turn AND call=OLD.id;
