@@ -253,7 +253,7 @@
         "id": "OB-messaging-007",
         "status": "partial",
         "file": "ui/tests/e2e/chat-progress-queue.spec.ts",
-        "note": "The queue explains channel capacity and earlier edits. On a narrow screen, a replay shows a sign-in request for one agent and the retry time for another. Stopping one leaves the other waiting. The queue lacks a notice that a provider restart is waiting for active tasks to finish."
+        "note": "The queue explains channel capacity, edits, sign-in and retry timing. In English and Hindi, changing the AI during a reply shows when the new session will take over. Queued messages run once with the selected model. Switching the Codex program itself still requires a manual retry after active work ends."
       },
       {
         "id": "OB-messaging-008",
@@ -619,13 +619,13 @@
         "id": "OB-providers-011",
         "status": "partial",
         "file": "ui/tests/e2e/codex-copies.spec.ts",
-        "note": "Mac Codex setup covers download progress, cancellation, interrupted updates and separate activation. Switching checks for activity across Codex sign-ins. Exercise a switch during a named account’s turn. Scheduled checks are opt-in. Hourly updates across programs and live downloads remain unverified."
+        "note": "Mac setup covers download progress, cancellation, interrupted updates and separate activation. When a named Codex account is busy, the owner sees why switching must wait and can retry after the work finishes. Scheduled checks are optional. Hourly updates across programs and live downloads remain unverified."
       },
       {
         "id": "OB-providers-012",
         "status": "partial",
-        "file": "ui/tests/e2e/owner-model-change.spec.ts",
-        "note": "AI settings include connection and key controls, named Codex sign-ins, model visibility and a link to the selected account’s usage. Summary timing applies by server or workspace. Downloads and cache controls vary by provider. The full second Codex sign-in from the desktop, per-provider compaction sizes and live readings remain unverified."
+        "file": "ui/tests/e2e/named-codex.spec.ts",
+        "note": "Add a second Codex account in AI settings, cancel or resume setup, resolve duplicate names and confirm the default account and model together. Reopen the desktop and inspect cached usage. These checks use a local program. Per-provider summary sizes and live readings remain open."
       },
       {
         "id": "OB-providers-013",
@@ -701,9 +701,9 @@
       },
       {
         "id": "OB-providers-025",
-        "status": "partial",
-        "file": "crates/agents/tests/codex_recovery.rs",
-        "note": "Restart recovers one interrupted chat per scripted Codex sign-in, including a named account. A second restart adds no duplicate. Ambiguous ownership or missing receipts block recovery. Revocation retains the erasure index without requesting deletion. Reads follow individual turns. Grouped history reads for multiple threads on one account, including inactive sessions, remain unverified."
+        "status": "tested",
+        "file": "crates/agents/tests/codex_recovery/grouped.rs",
+        "note": "Startup groups six interleaved chats by their owning Codex sign-in, including inactive sessions. Scripted programs exercise failures, timeouts, changed access, missing proof and a second restart without a duplicate reply. Live subscriptions were not used."
       },
       {
         "id": "OB-providers-026",
@@ -1361,9 +1361,9 @@
       },
       {
         "id": "OB-dashboards-007",
-        "status": "partial",
-        "file": "catalog/agents/weekly-reporter/instructions.md",
-        "note": "A weekly reporter is bundled. I could not verify the complete set of external research and briefing agents with sourced figures."
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-report-starters.spec.ts",
+        "note": "Prepare a business report, daily plan, meeting briefing, status update or research brief with selected records, figures and dated sources. Preview and revise the saved report. Missing evidence stays distinct from an estimate. Local templates use the owner’s records and findings. Third-party bots and live research were not exercised."
       },
       {
         "id": "OB-files-001",
@@ -1373,9 +1373,9 @@
       },
       {
         "id": "OB-files-002",
-        "status": "partial",
-        "file": "ui/tests/e2e/server-file-journeys.spec.ts",
-        "note": "The server library browses one permitted workspace or agent at a time. Agent tools organize workspace files and emit folder events. Tests in crates/files/tests/library.rs cover moves that recheck the source and destination in the transaction and refuse replaced or missing folders. Clients retain up to ten recent items per workspace. Server-wide favorites and collapsed rows are missing."
+        "status": "tested",
+        "file": "ui/tests/e2e/files-favourites.spec.ts",
+        "note": "A device remembers up to 24 favourites per login and collapsed groups across permitted workspaces. Verify moves, renames, replacements and access changes. A move to another parent can leave a favourite unavailable. The server library and crates/files/tests/library.rs also cover workspace folders, agent tools and events."
       },
       {
         "id": "OB-files-003",
@@ -1397,9 +1397,9 @@
       },
       {
         "id": "OB-files-006",
-        "status": "partial",
-        "file": "ui/tests/e2e/server-file-journeys.spec.ts",
-        "note": "Filter completed replies by agent and action, preview the saved revision or follow a reported path back to its message without losing a draft. Separate checks in codex_review.rs cover approval targets. The desktop test injects the provider path. This history excludes changes from failed or interrupted replies."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-deliverable.spec.ts",
+        "note": "Trace verified writes back to completed, stopped and failed replies. Open a saved revision and keep undelivered private drafts out of downloads. Provider paths are simulated in the desktop tests. The Codex review tests check the approval target."
       },
       {
         "id": "OB-files-007",
@@ -1710,8 +1710,8 @@
       {
         "id": "OB-settings-010",
         "status": "partial",
-        "file": "ui/tests/e2e/settings-server-panels.spec.ts",
-        "note": "Search English and Hindi settings, open the section or related page and return to the same computer and workspace. Test owner-only controls, administrator scope and the locked vault. Remote transfers between live servers and in-app server upgrades remain open."
+        "file": "ui/tests/e2e/settings-server-search.spec.ts",
+        "note": "Search English and Hindi settings and focus reading controls for line spacing, code type and animation. Return to the same workspace. Server panels cover owner controls, administrator scope and locked storage. Live server transfers and in-app server upgrades remain open."
       },
       {
         "id": "OB-settings-011",
@@ -1769,9 +1769,9 @@
       },
       {
         "id": "OB-desktop_shell-004",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/activity-strip.spec.ts",
-        "note": "The Mac strip shows aggregate activity, remembers size, respects Hide and excludes a paired viewer. Per-server filters and haptics are missing. The tests simulated strip interaction."
+        "note": "Filter Mac activity by owned computer, change size, hide the strip and choose feedback for button presses. Expire disconnected counts and exclude a paired viewer. Native tests and a simulated desktop bridge cover the controls. Physical trackpad feedback was not measured."
       },
       {
         "id": "OB-desktop_shell-005",
@@ -2573,9 +2573,9 @@
         "id": "RZ-046",
         "area": "Desktop",
         "name": "Keep multiple servers open and focus an existing window",
-        "status": "partial",
-        "file": "ui/tests/e2e/agent-computers.spec.ts",
-        "note": "Switching computers preserves drafts. Extra local servers can refocus their own private window. Selecting a saved remote server still switches the current window without finding one already open for that server.",
+        "status": "tested",
+        "file": "ui/tests/e2e/computer-windows.spec.ts",
+        "note": "Reuse a matching saved login across windows and preserve both drafts. Changed access or a forgotten computer prevents a stale switch. Browser checks simulate paired logins. An isolated native Mac test created, hid, refocused, closed and reopened a second window with synthetic identifiers. Minimizing and live remote hosts remain unverified.",
         "upstream": [
           "apps/desktop/src/main/windows/server-windows.ts",
           "apps/desktop/src/main/windows/server-switch.ts"

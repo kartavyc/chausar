@@ -114,7 +114,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
 | Reports → Inventory | Correct a weekly stock report, read both tabs on a phone and reopen the saved result. | dashboard-shop-report | 1 | stock-desktop.png stock-phone.png |
 | Reports → Switch tabs | Correct invalid report content, keep the reading position across edits and discard a restricted report after revocation. | dashboard-report-tabs | 2 | |
-| Reports → Start with a question | Review dated records and verified totals. Keep an existing draft intact and send nothing when opening another briefing. | dashboard-report-starters | 3 | meeting-brief.png research-hi.png |
+| Reports → Start with a question | Check figures and sources for five reports. Revise a saved report, preserve estimates and keep a chat request unsent. | dashboard-report-starters | 8 | meeting-brief.png research-hi.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 5 | team-post.png team-change.png team-post-hi.png |
 | Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
@@ -126,6 +126,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Pause alerts | Mute, snooze and resume one chat independently as a member in English and Hindi. | chat-alert-pauses | 2 | |
 | Sidebar → Named pins | Organize pinned agents and groups by keyboard or drag, then check that access changes remove the affected entries. | sidebar-pinned-sections | 3 | |
 | Files → Agent results | Open saved results from different chats for the selected day. Refuse downloads after workspace or conversation access changes. | files-agent-results | 4 | |
+| Files → Favourites | Return to starred files across workspaces. Remember closed groups and remove access when a login or workspace changes. | files-favourites | 6 | |
 | Files → Browse and organise | Check workspace and agent access, move only the selected version and follow a recorded change to the reply. | server-file-journeys | 4 | |
 | Settings → Remove a teammate | Review the affected devices and invitations in a shared workspace and require an up-to-date confirmation before removal. | team-removal | 1 | |
 | Activity → Agent runs | Find a failed run by agent and local calendar day across a clock change. Page through tied timestamps. Check narrow Hindi filters and workspace access. | activity-runs | 2 | |
