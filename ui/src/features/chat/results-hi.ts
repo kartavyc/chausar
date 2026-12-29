@@ -1,4 +1,19 @@
 export const resultsHi = {
+  "Results are unavailable here. Reopen the chat to check access.":
+    "नतीजे यहाँ उपलब्ध नहीं हैं। अनुमति जाँचने के लिए चैट फिर से खोलें।",
+  "No file changes were recorded in the messages checked.": "जाँचे गए संदेशों में फ़ाइलों का कोई बदलाव दर्ज नहीं है।",
+  "Saved files": "सहेजी गई फ़ाइलें",
+  "Moves and renames": "जगह या नाम में बदलाव",
+  Copies: "प्रतियाँ",
+  "Restored files": "वापस लाई गई फ़ाइलें",
+  "Folder requests": "फ़ोल्डर के अनुरोध",
+  "Reported paths": "बताए गए पथ",
+  "Folder confirmed": "फ़ोल्डर की पुष्टि हुई",
+  "File action": "फ़ाइल पर की गई कार्रवाई",
+  "1 matching reply": "1 मिलता-जुलता जवाब",
+  "{n} matching replies": "{n} मिलते-जुलते जवाब",
+  "Only completed replies in this chat are shown. Reported paths have no verified version.":
+    "सिर्फ़ इस चैट के पूरे हो चुके जवाब दिखते हैं। बताए गए पथों के किसी संस्करण की पुष्टि नहीं हुई है।",
   "Compare versions": "संस्करणों की तुलना करें",
   "Back to file history": "फ़ाइल के इतिहास पर लौटें",
   "Later version": "बाद का संस्करण",

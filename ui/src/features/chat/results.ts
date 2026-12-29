@@ -10,7 +10,7 @@ type Visual = Extract<ViewSpec, { type: "chart" | "table" }>;
 type Action = "save" | "move" | "copy" | "restore";
 type Item =
   | { kind: "file"; file: FilePart; path?: string; from?: string; action?: Action; attached?: boolean }
-  | { kind: "change"; path: string; status?: "removed" | "draft" | "withheld" }
+  | { kind: "change"; path: string; status?: "removed" | "draft" | "withheld" | "folder" }
   | { kind: "chart" | "table"; name: string; columns: string[]; count: number; view: Visual | ChartData };
 export type Result = Item & { key: string; message: string; sender: Sender; at: number };
 
@@ -94,10 +94,30 @@ function changes(part: ToolPart, ws: string, out: Item[]) {
     for (const path of new Set(part.output.filter(relative))) out.push({ kind: "change", path });
   }
   const input = object(part.input);
+  // mkdir can also succeed for an existing folder. It confirms the target,
+  // but doesn't tell us whether the agent created it.
+  if (part.name === "files.mkdir" && relative(input?.path)) {
+    const pieces = readOutput(part.output).pieces;
+    const entry = pieces.length === 1 && object(pieces[0]?.value);
+    if (
+      entry &&
+      entry.kind === "folder" &&
+      entry.path === input.path &&
+      (entry.workspace_id == null || entry.workspace_id === ws)
+    )
+      out.push({ kind: "change", path: input.path, status: "folder" });
+    return;
+  }
   if (part.name === "files.remove" && relative(input?.path)) {
     const pieces = readOutput(part.output).pieces;
-    const count = object(pieces[0]?.value)?.trashed;
-    if (typeof count === "number" && count > 0)
+    const receipt = pieces.length === 1 ? object(pieces[0]?.value) : undefined;
+    const count = receipt?.trashed;
+    if (
+      (receipt?.workspace_id == null || receipt.workspace_id === ws) &&
+      typeof count === "number" &&
+      Number.isSafeInteger(count) &&
+      count > 0
+    )
       out.push({ kind: "change", path: input.path, status: "removed" });
     return;
   }
@@ -166,7 +186,7 @@ function changes(part: ToolPart, ws: string, out: Item[]) {
   }
   // The live step for a private write is only activity. Without a verified
   // receipt it says nothing about which revision, if any, was published.
-  if (action === "save" && input?.attach_to_reply === true && part.output == null) return;
+  if (action === "save" && input?.attach_to_reply === true) return;
   if (start === out.length) {
     const path = action === "save" ? input?.path : input?.to;
     if (relative(path)) out.push({ kind: "change", path });
@@ -216,4 +236,28 @@ export function results(m: Message): Result[] {
     sender: m.sender,
     at: m.created_at,
   }));
+}
+
+// A repost is an attachment, not a new edit. Only the current conversation's
+// completed agent messages can supply entries for this timeline.
+export function changeKind(item: Result) {
+  if (item.sender.kind !== "agent") return;
+  if (item.kind === "file") return item.action;
+  if (item.kind === "change") return item.status ?? "reported";
+}
+export type ChangeFilter = NonNullable<ReturnType<typeof changeKind>> | "all";
+export function matchesChange(item: Result, agent: string, action: ChangeFilter) {
+  const kind = changeKind(item);
+  return (
+    !!kind &&
+    item.sender.kind === "agent" &&
+    (!agent || agent === item.sender.agent_id) &&
+    (action === "all" || action === kind)
+  );
+}
+
+export function chatItems(messages: Message[], ws: string, chat: string) {
+  return messages.flatMap((m) =>
+    m.workspace_id === ws && m.conversation_id === chat ? results(m).reverse() : [],
+  );
 }

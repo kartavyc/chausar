@@ -1,18 +1,28 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChartNoAxesColumn, FileClock, FolderOpen, MessageSquareText, Table2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { type Conversation, asError, opQuery, useEngine, useHasAll, useWorkspace } from "@/engine";
+import {
+  type Conversation,
+  asError,
+  opQuery,
+  useEngine,
+  useHasAll,
+  useWorkspace,
+  useOp,
+  useStatus,
+} from "@/engine";
 import { useWho } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, SearchField, Select, Time, Waiting, bytes, cx } from "@/kit";
 import { View, ViewBody } from "@/kit/view";
-import { useCan } from "@/shell/role";
+import { agentAccess, useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 import { canOpen, openPanel } from "@/shell/panel";
 import { AttachmentPreview } from "./apps";
 import { FileGlyph } from "./parts";
 import { nativeChart } from "./chart-data";
-import { results, type Result } from "./results";
+import { changeKind, chatItems, matchesChange, type ChangeFilter, type Result } from "./results";
+import { ChangeFilters, changeDescription } from "./result-changes";
 import { ResultComparison } from "./result-comparison";
 import { textVersions } from "./result-versions";
 import { SpecialPlot } from "./special-plot";
@@ -44,6 +54,9 @@ function useResults(c: Conversation) {
     opQuery(engine, ws, "messages.list", { conversation_id: c.id, limit: batch + 1, before }, [
       "conversations",
       "privacy",
+      "devices",
+      "workspaces",
+      "agents",
     ]);
   const query = useInfiniteQuery({
     queryKey: ["chat-results", ws, c.id],
@@ -53,9 +66,7 @@ function useResults(c: Conversation) {
       const messages = await cursor(pageParam).queryFn({ signal });
       const page = messages.slice(0, batch);
       return {
-        items: page.flatMap((m) =>
-          m.workspace_id === ws && m.conversation_id === c.id ? results(m).reverse() : [],
-        ),
+        items: chatItems(page, ws, c.id),
         next: messages.length > batch ? page.at(-1)?.id : undefined,
       };
     },
@@ -63,16 +74,50 @@ function useResults(c: Conversation) {
     gcTime: 0,
     enabled: c.workspace_id === ws,
   });
-  const all = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
-  return { query, all };
+  const blocked =
+    !!query.error &&
+    (!query.isFetchNextPageError ||
+      ["denied", "unauthorized", "not_found", "auth_required", "not_allowed_now"].includes(
+        asError(query.error).code,
+      ));
+  const all = useMemo(
+    () => (blocked ? [] : (query.data?.pages.flatMap((p) => p.items) ?? [])),
+    [blocked, query.data],
+  );
+  return { query, all, failed: blocked };
 }
 
 export function ResultsPicker({ chat, close }: { chat: Conversation; close: () => void }) {
-  return <ChatResults key={JSON.stringify([chat.workspace_id, chat.id])} chat={chat} close={close} />;
+  const ws = useWorkspace().id;
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const online = useStatus().state === "online";
+  const can = useCan();
+  if (
+    !online ||
+    !can("messages.list") ||
+    ws !== chat.workspace_id ||
+    chat.agent_access === "none" ||
+    !agentAccess(me.data, chat.agent_ids, "view") ||
+    !me.data ||
+    me.error ||
+    (me.data.workspaces && !me.data.workspaces.includes(ws))
+  )
+    return (
+      <Dialog open title={t("Files and results")} onOpenChange={(o) => !o && close()}>
+        <p role="alert">{t("Results are unavailable here. Reopen the chat to check access.")}</p>
+      </Dialog>
+    );
+  return (
+    <ChatResults
+      key={JSON.stringify([chat.workspace_id, chat.id, me.data.role, me.data.device_id, me.data.agents])}
+      chat={chat}
+      close={close}
+    />
+  );
 }
 
 function ChatResults({ chat, close }: { chat: Conversation; close: () => void }) {
-  const { query, all } = useResults(chat);
+  const { query, all, failed } = useResults(chat);
   const [comparing, compare] = useState(false);
   const compareButton = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<HTMLButtonElement>(null);
@@ -82,6 +127,8 @@ function ChatResults({ chat, close }: { chat: Conversation; close: () => void })
   const hasReads = useHasAll(["files.read", "files.preview"]);
   const ws = useWorkspace().id;
   const [filter, setFilter] = useState<Filter>("all");
+  const [agent, setAgent] = useState("");
+  const [action, setAction] = useState<ChangeFilter>("all");
   const [needle, setNeedle] = useState("");
   const [limit, more] = useState(shown);
   const [picked, pick] = useState("");
@@ -110,9 +157,9 @@ function ChatResults({ chat, close }: { chat: Conversation; close: () => void })
     ? all.filter((item) => item.kind === "file" && item.file.file_id === thread)
     : all.filter(
         (item) =>
-          (filter === "all" ||
-            filter === item.kind ||
-            (filter === "change" && item.kind === "file" && !!item.action)) &&
+          (filter === "change"
+            ? matchesChange(item, agent, action)
+            : filter === "all" || filter === item.kind) &&
           (!text ||
             [
               name(item),
@@ -152,7 +199,7 @@ function ChatResults({ chat, close }: { chat: Conversation; close: () => void })
     chart: t("Charts"),
     table: t("Tables"),
   };
-  const failed = query.error && !query.isFetchNextPageError;
+
   if (comparing)
     return (
       <ResultComparison
@@ -246,11 +293,40 @@ function ChatResults({ chat, close }: { chat: Conversation; close: () => void })
             label={t("Result type")}
             onChange={(v) => {
               setFilter(v);
+              setAgent("");
+              setAction("all");
               more(shown);
             }}
             options={(Object.keys(byKind) as Filter[]).map((value) => ({ value, label: byKind[value] }))}
           />
         </div>
+      )}
+      {!thread && filter === "change" && !query.isPending && !failed && (
+        <ChangeFilters
+          items={all}
+          found={found}
+          agent={agent}
+          action={action}
+          actor={actor}
+          choose={(next, kind) => {
+            setAgent(next);
+            setAction(kind);
+            more(shown);
+          }}
+        />
+      )}
+      {!thread && filter === "all" && !text && all.some(changeKind) && (
+        <Button
+          size="sm"
+          className="mt-3"
+          icon={FileClock}
+          onClick={() => {
+            setFilter("change");
+            more(shown);
+          }}
+        >
+          {t("Review file changes")}
+        </Button>
       )}
       <div className="mt-3">
         {query.isPending ? (
@@ -266,13 +342,7 @@ function ChatResults({ chat, close }: { chat: Conversation; close: () => void })
                       item.kind === "file"
                         ? [revision(item), bytes(item.file.size)].join(" · ")
                         : item.kind === "change"
-                          ? item.status === "removed"
-                            ? t("Moved to trash")
-                            : item.status === "draft"
-                              ? t("Saved as a draft")
-                              : item.status === "withheld"
-                                ? t("Unavailable for delivery")
-                                : t("Change reported, version unknown")
+                          ? changeDescription(item)
                           : (item.kind === "chart" ? t("Chart") : t("Table")) +
                             " · " +
                             tn(item.count, "1 row", "{n} rows");
@@ -374,9 +444,11 @@ function ChatResults({ chat, close }: { chat: Conversation; close: () => void })
                 <div className="flex flex-col items-center gap-2 py-7 text-center text-fg2">
                   <FolderOpen size={26} className="text-mute" aria-hidden />
                   <p>
-                    {text || filter !== "all"
-                      ? t("No matching results in the messages checked.")
-                      : t("Files, charts and tables from this chat will appear here.")}
+                    {filter === "change" && !text && !agent && action === "all"
+                      ? t("No file changes were recorded in the messages checked.")
+                      : text || filter !== "all"
+                        ? t("No matching results in the messages checked.")
+                        : t("Files, charts and tables from this chat will appear here.")}
                   </p>
                 </div>
               )}

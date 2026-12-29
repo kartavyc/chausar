@@ -94,3 +94,35 @@ export function resolver(
     return { id, path };
   };
 }
+
+// Organising workspace files must not put them in a linked or agent folder.
+const ordinary = (path: string) =>
+  !/^(?:agents|linked)(?:\/|$)/i.test(path) &&
+  path.split("/").every((s) => s && s !== "." && s !== ".." && !/[\\\p{Cc}]/u.test(s));
+
+export function movable(e: Entry) {
+  return !e.linked && ordinary(e.path) && (e.kind === "folder" || !!e.file);
+}
+
+export function moveTarget(e: Entry, folder: string) {
+  if (!movable(e) || (folder && !ordinary(folder)) || parentOf(e.path) === folder) return;
+  const key = folder.normalize().toLowerCase();
+  const from = e.path.normalize().toLowerCase();
+  if (key === from || key.startsWith(from + "/")) return;
+  return (folder ? folder + "/" : "") + e.path.split("/").at(-1);
+}
+
+export function sameEntry(before: Entry, after: Entry) {
+  if (!movable(after) || before.path !== after.path || before.kind !== after.kind) return false;
+  if (before.kind === "file")
+    return (
+      !!before.file &&
+      before.file.id === after.file?.id &&
+      before.file.workspace_id === after.file.workspace_id &&
+      before.file.version === after.file.version &&
+      before.file.sha256 === after.file.sha256
+    );
+  return before.folder_ids || after.folder_ids
+    ? !!before.folder_ids?.length && before.folder_ids.join(".") === after.folder_ids?.join(".")
+    : before.modified === after.modified;
+}

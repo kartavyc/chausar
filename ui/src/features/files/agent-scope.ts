@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useLayoutEffect, useRef } from "react";
-import type { Agent, Conversation, Entry, LinkedFolder, Terminal } from "@/contracts";
+import type { Agent, Conversation, Entry, File, LinkedFolder, Me, Terminal } from "@/contracts";
 import { EngineError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 
@@ -9,6 +9,28 @@ import { t } from "@/i18n";
 const key = (path: string) => Array.from(path.normalize(), (c) => c.toLowerCase()).join("");
 const segment = (name: string) =>
   name !== "" && name !== "." && name !== ".." && name === name.trim() && !/[/\\\p{Cc}]/u.test(name);
+
+export function mayBrowse(me: Me | undefined, ws: string, op = "files.list") {
+  return (
+    !!me &&
+    !!ws &&
+    !me.agents &&
+    (!me.workspaces || me.workspaces.includes(ws)) &&
+    (!me.may || (me.may.includes("files.list") && me.may.includes(op)))
+  );
+}
+
+export function inFolder(file: File, folder: string, ws: string) {
+  const parts = file.path.split("/");
+  return (
+    file.workspace_id === ws &&
+    file.state === "live" &&
+    (!folder || file.path.startsWith(folder + "/")) &&
+    parts.every(segment) &&
+    parts.at(-1) === file.name &&
+    !/^linked\//i.test(file.path)
+  );
+}
 
 export function agentRoot(a: Agent | undefined, id: string, ws: string) {
   if (!a || a.workspace_id !== ws || a.id !== id || a.hidden || a.state !== "active") return;
@@ -56,10 +78,20 @@ export function sharedFolders(a: Agent, links: LinkedFolder[]) {
   );
 }
 
+// A linked name alone never implies shared access. Both agents must have
+// an explicit grant to the same disk folder in this workspace.
+export function sharedWith(agent: Agent, link: LinkedFolder, team: Agent[]) {
+  if (!link.disk_path || !agent.extra_dirs?.includes(link.disk_path)) return [];
+  return team.filter(
+    (a) =>
+      a.id !== agent.id && agentRoot(a, a.id, agent.workspace_id) && a.extra_dirs?.includes(link.disk_path),
+  );
+}
+
 export function childOf(e: Entry, folder: string, ws: string) {
   return (
     segment(e.name) &&
-    e.path === folder + "/" + e.name.normalize() &&
+    e.path === (folder ? folder + "/" : "") + e.name.normalize() &&
     (e.kind === "folder" ||
       (e.file?.workspace_id === ws && e.file.state === "live" && e.file.path === e.path))
   );

@@ -1,12 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { mayBrowse } from "./agent-scope";
 import { NewFolder } from "./new-folder";
+import { ServerLibrary } from "./server-library";
 import { RecentFiles } from "./recent";
-import { parentOf, visitedFolder } from "./library";
+import { MoveEntry } from "./move-entry";
+import { movable, parentOf, visitedFolder } from "./library";
 import { FileRow } from "./entry-row";
 import {
   AppWindow,
   File as FileIcon,
   Folder,
+  FolderInput,
   MoreHorizontal,
   RefreshCw,
   SquareTerminal,
@@ -14,7 +18,7 @@ import {
   Upload,
 } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
-import type { Entry, File } from "@/contracts";
+import type { Entry, File, Me } from "@/contracts";
 import { useAction, useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { useFiles } from "@/engine/files";
 import { language, t, tn } from "@/i18n";
@@ -61,18 +65,18 @@ export default function FilesScreen() {
   const ws = useWorkspace();
   const online = useStatus().state === "online";
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  const mayList = useMay("files.list");
+
   if (!online || me.isPending) return <Waiting />;
-  if (!mayList || me.error || me.data.agents || (me.data.workspaces && !me.data.workspaces.includes(ws.id)))
+  if (me.error || !mayBrowse(me.data, ws.id))
     return (
       <Page title={t("Files")}>
         <Empty title={t("Files are unavailable here.")} />
       </Page>
     );
-  return <Library key={JSON.stringify([ws.id, me.data.role, me.data.device_id])} />;
+  return <Library reader={me.data} key={JSON.stringify([ws.id, me.data.role, me.data.device_id])} />;
 }
 
-function Library() {
+function Library({ reader }: { reader: Me }) {
   const client = useQueryClient();
   const workspace = useWorkspace().id;
   const [path, setPath] = useQueryValue("path");
@@ -109,7 +113,19 @@ function Library() {
   const history = view === "history";
   const changes = view === "changes" && isRepo;
   const browsing = !history && !changes && !trash && search.trim().length < 2;
-  const list = useOp("files.list", { path: folder || null }, { enabled: browsing });
+  const list = useOp(
+    "files.list",
+    { path: folder || null },
+    {
+      enabled: browsing,
+      select: (rows) =>
+        rows.filter(
+          (e) =>
+            !e.file ||
+            (e.file.workspace_id === workspace && e.file.state === "live" && e.file.path === e.path),
+        ),
+    },
+  );
   const current =
     !parent.error && folder ? visitedFolder(parent.data?.find((e) => e.path === folder)) : undefined;
   // A different directory may arrive at an open path after a move or deletion.
@@ -177,6 +193,7 @@ function Library() {
               { value: "trash", label: t("Trash") },
             ].filter((o) => o !== false)}
           />
+          <ServerLibrary reader={reader} />
           <RecentFiles
             folderId={!replaced && browsing && list.isSuccess ? current : undefined}
             fileId={mayPreview && !history && !changes ? open : null}
@@ -472,7 +489,10 @@ function Folder_({
   const trashIt = useTrash();
   const saveZip = useSaveAsZip();
   const [unpacking, setUnpacking] = useState<{ id: string; name: string } | null>(null);
-  const canMove = useMay("files.move");
+  const [moving, setMoving] = useState<Entry>();
+  const moveAvailable = useHas("files.move");
+  const canMove = useMay("files.move") && moveAvailable;
+  const canWrite = useMay("files.write");
   const canRemove = useMay("files.remove");
   const canPreview = useMay("files.preview");
   const go = (e: Entry) => (e.kind === "folder" ? enter(e.path) : canPreview && e.file && open(e.file.id));
@@ -519,9 +539,11 @@ function Folder_({
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        if (acceptsFileDrop(e) && e.dataTransfer.files.length) void drop(e.dataTransfer.files, folder);
+        if (canWrite && acceptsFileDrop(e) && e.dataTransfer.files.length)
+          void drop(e.dataTransfer.files, folder);
       }}
     >
+      {moving && canMove && <MoveEntry entry={moving} close={() => setMoving(undefined)} />}
       {unpacking && <Unpack folder={folder} zip={unpacking} close={() => setUnpacking(null)} />}
       {busy > 0 && (
         <p className="py-2 text-sm text-fg2">{tn(busy, "Uploading 1 file", "Uploading {n} files")}</p>
@@ -530,7 +552,7 @@ function Folder_({
         query={list}
         empty={
           <Empty icon={Upload} title={folder ? t("This folder is empty") : t("No files yet")}>
-            {t("Drop files here, or upload them.")}
+            {canWrite && t("Drop files here, or upload them.")}
           </Empty>
         }
       >
@@ -540,6 +562,8 @@ function Folder_({
               menuFor
                 ? [
                     { label: menuFor.kind === "folder" ? t("Open") : t("Show"), onSelect: () => go(menuFor) },
+                    canMove &&
+                      movable(menuFor) && { label: t("Move to folder"), onSelect: () => setMoving(menuFor) },
                     canMove && { label: t("Rename"), onSelect: () => setRenaming(menuFor.path) },
                     menuFor.file && {
                       label: t("Download"),
@@ -588,6 +612,7 @@ function Folder_({
                   go={() => go(e)}
                   renaming={renaming === e.path}
                   doneRenaming={() => setRenaming(null)}
+                  relocate={canMove && movable(e) ? () => setMoving(e) : undefined}
                   trash={canRemove ? () => void trashIt(e) : undefined}
                 />
               ))}
@@ -620,6 +645,7 @@ function EntryRow({
   go,
   renaming,
   doneRenaming,
+  relocate,
   trash,
 }: {
   e: Entry;
@@ -627,6 +653,7 @@ function EntryRow({
   go: () => void;
   renaming: boolean;
   doneRenaming: () => void;
+  relocate?: () => void;
   trash?: () => void;
 }) {
   const move = useAction("files.move");
@@ -641,6 +668,10 @@ function EntryRow({
             if (k.key === "Escape") doneRenaming();
             if (k.key === "Enter") {
               const name = k.currentTarget.value.trim();
+              if (/[\\/]/.test(name)) {
+                toast(t("Use a file name without folders."));
+                return;
+              }
               doneRenaming();
               if (name && name !== e.name) move.mutate({ from: e.path, to: join(parentOf(e.path), name) });
             }
@@ -655,8 +686,20 @@ function EntryRow({
       selected={selected}
       go={go}
       actions={
-        trash && (
-          <IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />
+        (relocate || trash) && (
+          <>
+            {relocate && (
+              <IconButton
+                icon={FolderInput}
+                label={t("Move {name} to folder", { name: e.name })}
+                size="sm"
+                onClick={relocate}
+              />
+            )}
+            {trash && (
+              <IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />
+            )}
+          </>
         )
       }
     />
@@ -664,7 +707,14 @@ function EntryRow({
 }
 
 function Found({ query, folder, open }: { query: string; folder: string; open: (f: File) => void }) {
-  const hits = useOp("files.search", { query, path: folder || null, limit: 50 });
+  const ws = useWorkspace().id;
+  const hits = useOp(
+    "files.search",
+    { query, path: folder || null, limit: 50 },
+    {
+      select: (rows) => rows.filter((h) => h.file.workspace_id === ws && h.file.state === "live"),
+    },
+  );
   return (
     <Section title={t("Found")}>
       <Load query={hits} empty={<Empty title={t("Nothing matches")} />}>
@@ -704,7 +754,12 @@ function Snippet({ text }: { text: string }) {
 }
 
 function TrashList() {
-  const list = useOp("files.trash", {});
+  const ws = useWorkspace().id;
+  const list = useOp(
+    "files.trash",
+    {},
+    { select: (rows) => rows.filter((f) => f.workspace_id === ws && f.state === "trashed") },
+  );
   const restore = useAction("files.restore");
   const empty = useAction("files.empty_trash");
   // Emptying the trash deletes for good: the owner's alone. Putting back stays open.

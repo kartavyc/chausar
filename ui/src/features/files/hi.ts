@@ -1,4 +1,22 @@
 export const hi = {
+  "No folder yet. Open the agent’s Files tab to create it.":
+    "अभी कोई फ़ोल्डर नहीं है। इसे बनाने के लिए एजेंट का फ़ाइलें टैब खोलें।",
+  "Create a folder in Files first, then move this item.": "पहले फ़ाइलें में एक फ़ोल्डर बनाएँ, फिर इसे वहाँ ले जाएँ।",
+  "Server library": "सर्वर लाइब्रेरी",
+  "Browse one workspace at a time on {server}. Nothing is copied or shared.":
+    "{server} पर एक बार में एक ही कार्यक्षेत्र देखें। कुछ भी कॉपी या साझा नहीं होता।",
+  "Choose another workspace to browse its files.": "फ़ाइलें देखने के लिए कोई और कार्यक्षेत्र चुनें।",
+  "Other agents with access include {names}.": "{names} को भी इस फ़ोल्डर की अनुमति है।",
+  "Filter this folder": "इस फ़ोल्डर में छाँटें",
+  "Search subfolders too": "अंदर के फ़ोल्डरों में भी खोजें",
+  "Up to 50 matching file paths in this folder and its subfolders.":
+    "इस फ़ोल्डर और इसके अंदर के फ़ोल्डरों में मिले अधिकतम 50 फ़ाइल पथ।",
+  "Move {name} to folder": "{name} को फ़ोल्डर में ले जाएँ",
+  "Move here": "यहाँ ले जाएँ",
+  "Moved to {folder}": "{folder} में ले जाया गया",
+  "Choose a different folder in this workspace.": "इसी कार्यक्षेत्र में कोई और फ़ोल्डर चुनें।",
+  "This name is already in use here. Choose another folder.": "यह नाम यहाँ पहले से इस्तेमाल में है। कोई और फ़ोल्डर चुनें।",
+  "The file history moves with it.": "फ़ाइल का इतिहास भी साथ जाएगा।",
   "Link folders": "फ़ोल्डर जोड़ें",
   Recent: "हाल के",
   "Recent on this device": "इस डिवाइस पर हाल में खोले गए",
