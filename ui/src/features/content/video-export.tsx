@@ -1,45 +1,55 @@
 /** Review a particular version and size without restoring it or queuing a file. */
-import { Play } from "lucide-react";
-import { useState } from "react";
+import { Columns2, Play } from "lucide-react";
+import { useRef, useState, type RefObject } from "react";
 import type { Render } from "@/contracts";
 import { useAction, useOp, useSignal, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, ErrorNote, Load, StateLabel, toast } from "@/kit";
+import { Button, Dialog, ErrorNote, Load, Spinner, StateLabel } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Download } from "./assets";
 import { TOPICS } from "./common";
-import { ExportPlayback } from "./export-playback";
+import { ExportPlayback, type VideoInfo } from "./export-playback";
 import { Frames } from "./review-frames";
 import type { Corrections } from "./review-moments";
 import { rightsHi } from "./rights-hi";
 import { renderWords } from "./words";
 import { stamp } from "./word-sequence";
 
-export function ExportReview({
-  id,
-  version,
-  preset,
-  historical = false,
-  editor,
-}: {
+type ReviewProps = {
   id: string;
   version: number;
   preset?: string;
   historical?: boolean;
   editor?: Corrections & { pause: () => void };
-}) {
-  const [open, set] = useState(false);
-  const can = useCan();
-  if (!can("content.frame") || !can("content.project_get")) return null;
+};
+
+export function ExportReview(props: ReviewProps) {
+  const review = useExportReview(props);
   return (
     <>
+      {review.trigger}
+      {review.dialog}
+    </>
+  );
+}
+
+// The editor remounts its draft player on every save. Keep the dialog and
+// selected version in the session, with just the trigger inside the player.
+export function useExportReview({ id, version, preset, historical, editor }: ReviewProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, set] = useState<number>();
+  const can = useCan();
+  if (!can("content.frame") || !can("content.project_get")) return { trigger: null, dialog: null };
+  return {
+    trigger: (
       <Button
+        ref={trigger}
         size="sm"
         kind={editor ? "plain" : "ghost"}
         onClick={() => {
           editor?.pause();
-          set(true);
+          set(version);
         }}
       >
         {editor
@@ -48,116 +58,199 @@ export function ExportReview({
             ? t("Preview version {n}", { n: version })
             : t("Check framing")}
       </Button>
-      {open && (
-        <Review
-          id={id}
-          version={version}
-          preset={preset}
-          edit={
-            editor && {
-              caption:
-                editor.caption &&
-                ((index) => {
-                  set(false);
-                  editor.caption?.(index);
-                }),
-              title:
-                editor.title &&
-                ((line) => {
-                  set(false);
-                  editor.title?.(line);
-                }),
-            }
-          }
-          close={() => set(false)}
-        />
-      )}
-    </>
-  );
+    ),
+    dialog: open != null && (
+      <Review
+        returnTo={trigger}
+        id={id}
+        version={open}
+        changed={open !== version}
+        preset={preset}
+        edit={
+          !editor || open !== version
+            ? undefined
+            : {
+                caption:
+                  editor.caption &&
+                  ((index) => {
+                    set(undefined);
+                    editor.caption?.(index);
+                  }),
+                title:
+                  editor.title &&
+                  ((line) => {
+                    set(undefined);
+                    editor.title?.(line);
+                  }),
+              }
+        }
+        close={() => set(undefined)}
+      />
+    ),
+  };
 }
 
 function Review({
+  returnTo,
   id,
   version,
+  changed,
   preset,
   edit,
   close,
 }: {
   id: string;
   version: number;
+  changed: boolean;
+  returnTo: RefObject<HTMLButtonElement | null>;
   preset?: string;
   edit?: Corrections;
   close: () => void;
 }) {
   const can = useCan();
   const project = useOp("content.project_get", { id, version }, { topics: TOPICS });
-  const render = useAction("content.render", {
-    quiet: true,
-    onSuccess: () => {
-      toast({ title: t("Making the file"), tone: "done" });
-      if (!can("content.render_get") || !can("content.asset_link")) close();
+  const [compare, toggle] = useState(false);
+  const [selected, choose] = useState(version);
+  const render = useAction("content.render", { quiet: true });
+  const prior = useOp(
+    "content.project_get",
+    { id, version: version - 1 },
+    {
+      enabled: compare && !render.data,
+      topics: TOPICS,
     },
-  });
+  );
+  const previous =
+    compare &&
+    !prior.error &&
+    prior.data?.id === id &&
+    prior.data.version === version - 1 &&
+    prior.data.kind === "video"
+      ? prior.data
+      : undefined;
+  const canExport = can("content.render");
+  const canTrack = can("content.render_get") && can("content.asset_link");
+  const result = useOp(
+    "content.render_get",
+    { id: render.data?.id ?? "" },
+    {
+      enabled: !!render.data && canTrack,
+      topics: TOPICS,
+    },
+  );
+  const ready =
+    canTrack && render.data && !result.error && result.data?.state === "done" && result.data.asset_id
+      ? result.data
+      : undefined;
+  const viewing = render.data?.project_version ?? version;
   return (
     <Dialog
       open
+      returnTo={returnTo}
       width="lg"
-      title={t("Version {n}", { n: version })}
+      title={
+        previous && !render.data
+          ? canExport
+            ? t("Choose a version to export")
+            : t("Compare versions")
+          : t("Version {n}", { n: viewing })
+      }
       onOpenChange={(open) => !open && !render.isPending && close()}
       actions={
         <>
-          <Button kind="ghost" disabled={render.isPending} onClick={close}>
+          {!render.data && canExport && (
+            <p className="mr-auto min-w-0 flex-1 basis-60 self-center text-xs text-fg2 narrow:basis-full">
+              {t("Export saves an MP4 to your library. It does not approve or publish the video.")}
+            </p>
+          )}
+          <Button
+            kind="ghost"
+            className={ready ? "mr-auto" : undefined}
+            disabled={render.isPending}
+            onClick={close}
+          >
             {t("Close")}
           </Button>
-          {!render.data && can("content.render") && project.data && !project.error && (
+          {ready && <Downloads r={ready} inDialog />}
+          {!render.data && canExport && project.data && !project.error && (
             <Button
               kind="primary"
               busy={render.isPending}
-              onClick={() => render.mutate({ project_id: id, version, preset, format: "mp4" })}
+              disabled={selected !== version && selected !== previous?.version}
+              onClick={() => render.mutate({ project_id: id, version: selected, preset, format: "mp4" })}
             >
-              {t("Export version {n}", { n: version })}
+              {t("Export version {n}", { n: selected })}
             </Button>
           )}
         </>
       }
     >
       {render.data ? (
-        <Result id={render.data.id} />
+        !canTrack ? (
+          <p role="status">{t("Making the file")}</p>
+        ) : result.error ? (
+          <ErrorNote error={result.error} onRetry={() => void result.refetch()} />
+        ) : (
+          <Load query={result}>{(r) => (ready ? <Playback r={ready} /> : <Progress r={r} />)}</Load>
+        )
       ) : project.error ? (
         <ErrorNote error={project.error} onRetry={() => void project.refetch()} />
       ) : (
         <Load query={project}>
-          {(p) => <Frames p={p} preset={preset} edit={edit} busy={render.isPending} />}
+          {(p) => (
+            <div className="grid min-w-0 gap-2">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <p dir="auto" className="min-w-0 flex-1 truncate font-medium" title={p.title}>
+                  {p.title}
+                </p>
+                {version > 1 && (
+                  <Button
+                    size="sm"
+                    icon={Columns2}
+                    aria-pressed={compare}
+                    disabled={render.isPending}
+                    onClick={() => {
+                      choose(version);
+                      toggle(!compare);
+                    }}
+                  >
+                    {compare
+                      ? t("Show only version {n}", { n: version })
+                      : t("Compare with version {n}", { n: version - 1 })}
+                  </Button>
+                )}
+              </div>
+              {changed && (
+                <p role="status">{t("A newer version is available. Reopen the review to edit it.")}</p>
+              )}
+              {compare && prior.error && (
+                <ErrorNote error={prior.error} onRetry={() => void prior.refetch()} />
+              )}
+              {compare && prior.isPending && <Spinner label={t("Preparing playback")} />}
+              <Frames
+                p={p}
+                previous={previous}
+                preset={preset}
+                edit={render.isPending || selected !== version ? undefined : edit}
+                choice={canExport ? { selected, choose, busy: render.isPending } : undefined}
+              />
+            </div>
+          )}
         </Load>
-      )}
-      {can("content.render") && (
-        <p className="mt-3 text-sm text-fg2">{t("The MP4 stays in your library. Nothing is published.")}</p>
       )}
       {render.error && <ErrorNote error={render.error} />}
     </Dialog>
   );
 }
 
-function Result({ id }: { id: string }) {
-  const result = useOp("content.render_get", { id }, { topics: TOPICS });
-  if (result.error) return <ErrorNote error={result.error} onRetry={() => void result.refetch()} />;
+function Progress({ r }: { r: Render }) {
   return (
-    <Load query={result}>
-      {(r) =>
-        r.state === "done" && r.asset_id ? (
-          <VideoFiles r={r} mode="inline" />
-        ) : (
-          <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-            <StateLabel state={r.state} words={renderWords} />
-            {r.state === "rendering" && <RenderProgress r={r} />}
-            {r.error && (
-              <p className="wrap-anywhere">{language() === "hi" ? rightsHi(said(r.error)) : r.error}</p>
-            )}
-            <p>{t("You can close this window. Find this export under Files made from it.")}</p>
-          </div>
-        )
-      }
-    </Load>
+    <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+      <StateLabel state={r.state} words={renderWords} />
+      {r.state === "rendering" && <RenderProgress r={r} />}
+      {r.error && <p className="wrap-anywhere">{language() === "hi" ? rightsHi(said(r.error)) : r.error}</p>}
+      <p>{t("You can close this window. Find this export under Files made from it.")}</p>
+    </div>
   );
 }
 
@@ -172,40 +265,19 @@ export function RenderProgress({ r }: { r: Render }) {
   return <span className="nums">{Math.max(r.progress, pct)}%</span>;
 }
 
-export function VideoFiles({
-  r,
-  mode = "row",
-  pause,
-}: {
-  r: Render;
-  mode?: "row" | "latest" | "inline";
-  pause?: () => void;
-}) {
-  const can = useCan();
-  const [open, set] = useState(false);
+function fileInfo(r: Render) {
+  return r.info as VideoInfo | null;
+}
+
+function Downloads({ r, inDialog = false }: { r: Render; inDialog?: boolean }) {
   const id = r.asset_id!;
-  const q = useOp(
-    "content.asset_get",
-    { id },
-    {
-      topics: TOPICS,
-      enabled: (open || mode === "inline") && can("content.asset_get") && can("content.asset_link"),
-    },
-  );
-  const info = r.info as {
-    captions_asset_id?: string;
-    file_stem?: string;
-    file_duration_ms?: number;
-    width?: number;
-    height?: number;
-  } | null;
-  if (!can("content.asset_link")) return null;
+  const info = fileInfo(r);
   // Several exports can reuse identical subtitle bytes in the library.
   // Keep matching filenames for the pair selected by the editor.
   const stem = info?.file_stem?.replace(/[\\/:*?"<>|]/g, "_");
-  const files = (
-    <div className="flex flex-wrap items-center gap-2">
-      {info?.file_duration_ms && (
+  return (
+    <div className={inDialog ? "contents" : "flex min-w-0 flex-wrap items-center gap-2"}>
+      {!inDialog && info?.file_duration_ms && (
         <span className="text-xs nums text-fg2">
           {info.width} × {info.height} px · {stamp(info.file_duration_ms)}
         </span>
@@ -220,24 +292,39 @@ export function VideoFiles({
       )}
     </div>
   );
-  const playback =
-    can("content.asset_get") &&
-    (q.error ? (
-      <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
-    ) : (
-      <Load query={q}>
-        {({ asset }) => (
-          <ExportPlayback key={asset.id} r={r} asset={asset} sidecar={info?.captions_asset_id} />
-        )}
-      </Load>
-    ));
-  if (mode === "inline")
-    return (
-      <div className="grid min-w-0 gap-3">
-        {playback}
-        {files}
-      </div>
-    );
+}
+
+function Playback({ r }: { r: Render }) {
+  const can = useCan();
+  const q = useOp(
+    "content.asset_get",
+    { id: r.asset_id! },
+    {
+      topics: TOPICS,
+      enabled: can("content.asset_get"),
+    },
+  );
+  if (!can("content.asset_get")) return <StateLabel state={r.state} words={renderWords} />;
+  if (q.error) return <ErrorNote error={q.error} onRetry={() => void q.refetch()} />;
+  return (
+    <Load query={q}>
+      {({ asset }) => <ExportPlayback key={asset.id} r={r} asset={asset} info={fileInfo(r)} />}
+    </Load>
+  );
+}
+
+export function VideoFiles({
+  r,
+  mode = "row",
+  pause,
+}: {
+  r: Render;
+  mode?: "row" | "latest";
+  pause?: () => void;
+}) {
+  const can = useCan();
+  const [open, set] = useState(false);
+  if (!can("content.asset_link")) return null;
   const latest = mode === "latest";
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -254,16 +341,16 @@ export function VideoFiles({
           {latest ? t("Play exported video") : t("Watch video")}
         </Button>
       )}
-      {!latest && files}
+      {!latest && <Downloads r={r} />}
       {open && (
         <Dialog
           open
           title={t("Version {n}", { n: r.project_version })}
           onOpenChange={set}
-          actions={files}
+          actions={<Downloads r={r} inDialog />}
           width="lg"
         >
-          {playback}
+          <Playback r={r} />
         </Dialog>
       )}
     </div>

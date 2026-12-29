@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { ContentProject, TimelineEdit } from "@/contracts";
 import { useAction, usePatch } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, toast } from "@/kit";
+import { Button, ErrorNote } from "@/kit";
 import { useCan } from "@/shell/role";
 
 type History = { head: number; past: number[]; future: number[] };
@@ -21,7 +21,6 @@ export function useClipHistory(p: ContentProject, committed: (version: number, c
     patch("content.project_get", { id: saved.id }, (old) => (old.version < saved.version ? saved : old));
     setLog({ head: saved.version, past, future });
     committed(saved.version, clear);
-    toast({ title: t("Saved as a new version"), tone: "done" });
   }
   function change(input: TimelineEdit) {
     if (busy || input.version !== p.version || input.project_id !== p.id) return;

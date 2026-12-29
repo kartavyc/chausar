@@ -7,7 +7,19 @@ export const videoHi = {
   "Next number": "अगला अंक",
   Ending: "अंत",
   "Compare with version {n}": "संस्करण {n} से तुलना करें",
-  "Show one version": "एक संस्करण दिखाएँ",
+  "Saved as version {n}": "संस्करण {n} सहेजा गया",
+  "Compare versions": "संस्करणों की तुलना करें",
+  "Choose a version to export": "निर्यात के लिए संस्करण चुनें",
+  "Show only version {n}": "सिर्फ़ संस्करण {n} दिखाएँ",
+  "Jump to a moment": "वीडियो में सीधे यहाँ जाएँ",
+  "No text at this moment": "इस समय कोई टेक्स्ट नहीं है",
+  "A newer version is available. Reopen the review to edit it.":
+    "नया संस्करण उपलब्ध है। उसमें बदलाव करने के लिए वीडियो फिर से जाँचें।",
+  "Play video": "वीडियो चलाएँ",
+  "Could not play the video. Try the player controls or download the MP4.":
+    "वीडियो नहीं चल पाया। प्लेयर से चलाएँ या MP4 डाउनलोड करें।",
+  "Download both files to keep the captions with the video.":
+    "वीडियो के साथ कैप्शन रखने के लिए दोनों फ़ाइलें डाउनलोड करें।",
   "Fix this caption": "यह कैप्शन सुधारें",
   "Add opening title": "शुरुआत में शीर्षक जोड़ें",
   "Discard title changes?": "शीर्षक के बदलाव हटाएँ?",
@@ -17,7 +29,8 @@ export const videoHi = {
   "The SRT file matches the saved words and times.": "SRT फ़ाइल के शब्द और समय सहेजे गए कैप्शन से मेल खाते हैं।",
   "Could not match the SRT file. Check it before sharing.":
     "SRT फ़ाइल का मिलान नहीं हो सका। साझा करने से पहले इसे जाँचें।",
-  "The MP4 stays in your library. Nothing is published.": "MP4 आपकी लाइब्रेरी में रहेगी। कुछ भी प्रकाशित नहीं होगा।",
+  "Export saves an MP4 to your library. It does not approve or publish the video.":
+    "निर्यात से MP4 आपकी लाइब्रेरी में सहेजी जाएगी। वीडियो को मंज़ूरी नहीं मिलेगी और वह प्रकाशित नहीं होगा।",
   "You can close this window. Find this export under Files made from it.":
     "आप यह विंडो बंद कर सकते हैं। वीडियो इससे बनी फ़ाइलों में मिलेगा।",
   "Watch video": "वीडियो देखें",

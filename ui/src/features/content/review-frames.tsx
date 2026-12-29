@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Asset, ContentProject, FrameImage } from "@/contracts";
-import { type EngineError, opQuery, useEngine, useOp, useWorkspace } from "@/engine";
+import { type EngineError, opQuery, useEngine, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Field, Spinner } from "@/kit";
+import { cx, ErrorNote, Spinner } from "@/kit";
 import { TOPICS } from "./common";
 import { mediaIds } from "./video-brief";
 import { finish, type Timeline, useMedia } from "./video-time";
@@ -20,31 +20,22 @@ function readCut(p: ContentProject, media: Map<string, Asset>) {
 }
 type Cut = ReturnType<typeof readCut>;
 
+type Choice = { selected: number; choose: (version: number) => void; busy: boolean };
+
 export function Frames({
   p,
+  previous,
   preset,
   edit,
-  busy,
+  choice,
 }: {
   p: ContentProject;
+  previous?: ContentProject;
   preset?: string;
   edit?: Corrections;
-  busy: boolean;
+  choice?: Choice;
 }) {
-  const [compare, toggle] = useState(false);
-  const prior = useOp(
-    "content.project_get",
-    { id: p.id, version: p.version - 1 },
-    { enabled: compare, topics: TOPICS },
-  );
-  const previous =
-    compare &&
-    !prior.error &&
-    prior.data?.id === p.id &&
-    prior.data.version === p.version - 1 &&
-    prior.data.kind === "video"
-      ? prior.data
-      : undefined;
+  const group = useId();
   const media = useMedia([...mediaIds(p), ...(previous ? mediaIds(previous) : [])]);
   const after = readCut(p, media);
   const before = previous ? readCut(previous, media) : undefined;
@@ -54,53 +45,42 @@ export function Frames({
   const lines = before
     ? [...after.lines, ...before.lines].sort((a, b) => a.start_ms - b.start_ms)
     : after.lines;
+  const cuts = before ? [before, after] : [after];
+  const time = stamp(at) + " / " + stamp(total);
   return (
-    <div className="grid min-w-0 gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <p dir="auto" className="min-w-0 flex-1 basis-36 truncate font-medium" title={p.title}>
-          {p.title}
-        </p>
-        {p.version > 1 && (
-          <Button
-            size="sm"
-            aria-pressed={compare}
-            onClick={() => {
-              seek(Math.min(at, after.total - 1));
-              toggle(!compare);
-            }}
-          >
-            {compare ? t("Show one version") : t("Compare with version {n}", { n: p.version - 1 })}
-          </Button>
-        )}
+    <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 narrow:grid narrow:grid-cols-1">
+        <label className="flex min-w-0 flex-1 basis-56 items-center gap-2 text-xs text-fg2 nums">
+          <input
+            aria-label={t("Moment")}
+            aria-valuetext={time}
+            type="range"
+            className="h-7 w-0 min-w-0 flex-1 accent-current"
+            min={0}
+            max={total - 1}
+            step={1}
+            value={at}
+            onChange={(e) => seek(e.currentTarget.valueAsNumber)}
+          />
+          <span>{time}</span>
+        </label>
+        <Moments lines={lines} total={total} at={at} seek={seek} />
       </div>
-      {compare && prior.error && <ErrorNote error={prior.error} onRetry={() => void prior.refetch()} />}
-      {compare && prior.isPending && <Spinner label={t("Preparing playback")} />}
-      <div className={before ? "grid min-w-0 grid-cols-2 items-start gap-3" : "min-w-0"}>
-        {before && <Frame key={before.p.version} cut={before} at={at} preset={preset} media={media} paired />}
-        <Frame
-          key={p.version}
-          cut={after}
-          at={at}
-          preset={preset}
-          media={media}
-          paired={!!before}
-          edit={busy ? undefined : edit}
-        />
+      <div className={before ? "grid min-w-0 grid-cols-2 items-start gap-3 narrow:gap-2" : "min-w-0"}>
+        {cuts.map((cut) => (
+          <Frame
+            key={cut.p.version}
+            cut={cut}
+            at={at}
+            preset={preset}
+            media={media}
+            paired={!!before}
+            group={group}
+            choice={before ? choice : undefined}
+            edit={cut === after ? edit : undefined}
+          />
+        ))}
       </div>
-      <Field label={t("Moment")} hint={stamp(at) + " / " + stamp(total)}>
-        <input
-          aria-label={t("Moment")}
-          aria-valuetext={stamp(at)}
-          type="range"
-          className="w-full accent-current"
-          min={0}
-          max={total - 1}
-          step={1}
-          value={at}
-          onChange={(e) => seek(e.currentTarget.valueAsNumber)}
-        />
-      </Field>
-      <Moments lines={lines} total={total} at={at} seek={seek} />
     </div>
   );
 }
@@ -111,6 +91,8 @@ function Frame({
   preset,
   media,
   paired,
+  group,
+  choice,
   edit,
 }: {
   cut: Cut;
@@ -118,6 +100,8 @@ function Frame({
   preset?: string;
   media: Map<string, Asset>;
   paired: boolean;
+  group: string;
+  choice?: Choice;
   edit?: Corrections;
 }) {
   const { p, tl, lines, total } = cut;
@@ -147,18 +131,38 @@ function Frame({
       if (!clip.asset_id || (clip.start_ms ?? 0) > at || finish(clip, media) <= at) return [];
       return media.get(clip.asset_id)?.name ?? [];
     });
+  const version = t("Version {n}", { n: p.version });
   return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-xs text-fg2 nums">
-        {paired && <strong className="text-fg">{t("Version {n}", { n: p.version })}</strong>}
-        {frame && (
-          <span className={paired ? "narrow:hidden" : undefined}>
-            {frame.width} × {frame.height} px
-          </span>
+    <section aria-label={version} className="grid min-w-0 gap-1.5">
+      {paired && (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-1 text-xs text-fg2 nums">
+          {choice ? (
+            <label className="flex min-h-7 cursor-pointer items-center gap-1.5 font-medium text-fg touch:min-h-9">
+              <input
+                name={group}
+                type="radio"
+                className="size-4 accent-current"
+                aria-label={t("Export version {n}", { n: p.version })}
+                checked={choice.selected === p.version}
+                disabled={choice.busy}
+                onChange={() => choice.choose(p.version)}
+              />
+              {version}
+            </label>
+          ) : (
+            <strong className="text-fg">{version}</strong>
+          )}
+          <span>{stamp(total)}</span>
+        </div>
+      )}
+      <div
+        className={cx(
+          "flex h-[clamp(9rem,calc(80dvh-25rem),22rem)] items-center justify-center overflow-auto rounded-lg bg-inner",
+          paired
+            ? "narrow:h-[clamp(7rem,calc(100dvh-41rem),15rem)]"
+            : "narrow:h-[clamp(9rem,calc(100dvh-34rem),18rem)]",
         )}
-        {paired && <span>{stamp(total)}</span>}
-      </div>
-      <div className="flex h-[clamp(10rem,30vh,22rem)] items-center justify-center overflow-auto rounded-lg bg-inner">
+      >
         {ended ? (
           <p className="text-sm text-fg2">{t("End of cut")}</p>
         ) : frame ? (
@@ -173,12 +177,17 @@ function Frame({
           <Spinner label={t("Preparing playback")} />
         )}
       </div>
-      {!!sources.length && (
-        <p className="truncate text-xs text-fg2" dir="auto" title={sources.join(" · ")}>
+      <div className="flex min-h-4 min-w-0 items-baseline justify-between gap-x-2 text-xs text-fg2 nums">
+        <span className="truncate" dir="auto" title={sources.join(" · ")}>
           {sources.join(" · ")}
-        </p>
-      )}
+        </span>
+        {frame && (
+          <span className={paired ? "shrink-0 narrow:hidden" : "shrink-0"}>
+            {frame.width} × {frame.height} px
+          </span>
+        )}
+      </div>
       {!ended && <Wording lines={lines} at={at} burn={!!tl.captions?.burn_in} edit={edit} />}
-    </div>
+    </section>
   );
 }

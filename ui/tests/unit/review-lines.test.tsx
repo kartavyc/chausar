@@ -34,6 +34,18 @@ it("finds mixed-script numbers in titles and subtitles, never in a source id", (
   expect(linesAt(lines, 1501)).toEqual([]);
 });
 
+it("keeps the first spoken words in view under a long opening title", () => {
+  const opening = reviewLines(
+    {
+      ...timeline,
+      tracks: [{ id: "text", kind: "text", clips: [{ text: "Sunday tea", duration_ms: 2200 }] }],
+    },
+    new Map(),
+  );
+  const { first } = reviewStops(opening, 2200);
+  expect(linesAt(opening, first!)).toMatchObject([{ kind: "title" }, { kind: "caption", index: 0 }]);
+});
+
 it("compares at shared times, including removed lines and the longer ending", () => {
   const previous = reviewLines(
     { ...timeline, captions: { burn_in: true, cues: [{ start_ms: 1900, end_ms: 2300, text: "₹499" }] } },

@@ -35,8 +35,16 @@ export function reviewStops(lines: ReviewLine[], total: number) {
   const valid = lines.filter((q) => q.start_ms >= 0 && q.start_ms < total && q.end_ms > q.start_ms);
   const inside = (q: Cue) => Math.floor((q.start_ms + Math.min(total, q.end_ms)) / 2);
   const numbers = valid.filter((q) => /\p{Nd}/u.test(q.text)).map(inside);
+  // An opening title can span the whole video. Its midpoint may already
+  // be several captions too late for the first words.
+  const opening = valid[0];
+  const first = opening ? inside(opening) : undefined;
+  const skipped =
+    opening?.kind === "title" && first != null
+      ? valid.find((line) => line.kind === "caption" && line.end_ms <= first)
+      : undefined;
   return {
-    first: valid.length ? inside(valid[0]!) : undefined,
+    first: skipped ? inside(skipped) : first,
     numbers: [...new Set(numbers)].sort((a, b) => a - b),
     ending: Math.max(0, total - 1),
   };

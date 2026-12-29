@@ -18,7 +18,7 @@ import { TOPICS } from "./common";
 import { EffectEditor, EffectTools, type Effect } from "./video-effects";
 import { VideoBrief } from "./video-brief-dialog";
 import { DraftPlayer } from "./video-draft";
-import { ExportReview } from "./video-export";
+import { useExportReview } from "./video-export";
 import { ClipTools } from "./clip-edit";
 import { ClipFinder, ClipStrip } from "./clip-finder";
 import { useDraftId } from "./draft";
@@ -153,6 +153,30 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
     seek.current?.(cursor);
     show({ project: p, scope, key, draftKey, index, at: cursor, total, limit });
   }
+  const review = useExportReview({
+    id: p.id,
+    version: p.version,
+    editor: {
+      pause: () => seek.current?.(at),
+      caption: editCaptions ? correct : undefined,
+      title:
+        knownLength && me && me.role !== "viewer" && p.state !== "archived" && can("content.timeline_edit")
+          ? (line) => {
+              const at = line?.start_ms ?? 0;
+              seek.current?.(at);
+              setEffect({
+                scope,
+                key,
+                kind: "text",
+                track: line?.track,
+                source: line?.clip,
+                at,
+                opening: !line,
+              });
+            }
+          : undefined,
+    },
+  });
   return (
     <>
       <DraftPlayer muted={muted} mute={mute} ref={seek} key={key} p={p} at={at} update={setAt} total={total}>
@@ -169,48 +193,20 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
           />
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {!pending && !history.busy && (
-            <ExportReview
-              id={p.id}
-              version={p.version}
-              editor={{
-                pause: () => seek.current?.(at),
-                caption: editCaptions ? correct : undefined,
-                title:
-                  knownLength &&
-                  me &&
-                  me.role !== "viewer" &&
-                  p.state !== "archived" &&
-                  can("content.timeline_edit")
-                    ? (line) => {
-                        const at = line?.start_ms ?? 0;
-                        seek.current?.(at);
-                        setEffect({
-                          scope,
-                          key,
-                          kind: "text",
-                          track: line?.track,
-                          source: line?.clip,
-                          at,
-                          opening: !line,
-                        });
-                      }
-                    : undefined,
-              }}
-            />
-          )}
+          {!pending && !history.busy && review.trigger}
           {editCaptions && (
             <Button size="sm" icon={CaptionIcon} onClick={() => correct()}>
               {cues.length ? t("Edit captions") : t("Write captions")}
             </Button>
           )}
         </div>
-        {saved?.scope === scope && p.version <= saved.version && (
-          <p role="status" className="text-xs text-accent-text">
-            {t("Saved as a new version")}
-          </p>
-        )}
       </DraftPlayer>
+      {review.dialog}
+      <p role="status" className="text-sm text-accent-text">
+        {saved?.scope === scope &&
+          p.version <= saved.version &&
+          t("Saved as version {n}", { n: saved.version })}
+      </p>
       {caption && caption.scope === scope && editCaptions && (
         <CaptionEditor
           key={caption.key}
