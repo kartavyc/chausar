@@ -229,7 +229,14 @@ async fn leaving_out_an_ambiguous_send_settled_as_unsent_keeps_the_contact_claim
     let blocked = w.no("careers.approach_start", start(&role, TO)).await;
     assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
 
-    w.ok("outreach.settle", json!({"id": id, "step": step, "sent": false})).await;
+    // The fake mailbox has no matching outbox record. A direct decision must
+    // fail closed. Then let the mailbox reconcile its own receipt and notify Outreach.
+    let decision = w.no("outreach.settle", json!({"id": id, "step": step, "sent": false})).await;
+    assert_eq!(decision.code, Code::Conflict);
+    let receipt = uncertain["steps"][0]["receipt_id"].as_str().unwrap();
+    let message = uncertain["steps"][0]["message_id"].as_str().unwrap();
+    w.c.write(|tx| chausar_kernel::external::settle(tx, receipt, false, Some("checked Sent"))).unwrap();
+    w.event("inbox_outbox", "state", message, json!({"from":"uncertain","to":"failed"})).await;
     let skipped = w.ok("outreach.skip", json!({"id": id, "step": step})).await;
     assert_eq!(skipped["state"], "finished");
     assert_eq!(skipped["steps"][0]["state"], "skipped");

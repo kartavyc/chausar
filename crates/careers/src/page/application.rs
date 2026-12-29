@@ -7,9 +7,6 @@ use chausar_kernel::Result;
 use chausar_kernel::rusqlite::Connection;
 
 pub(super) fn entry(db: &Connection, a: &Application, hi: bool) -> Result<Option<PageItem>> {
-    if a.state == ApplicationState::Withdrawn {
-        return Ok(None);
-    }
     let id = format!("application:{}", a.id);
     let name = if hi {
         format!("{} में {}", a.pack.company, a.pack.title)
@@ -17,6 +14,25 @@ pub(super) fn entry(db: &Connection, a: &Application, hi: bool) -> Result<Option
         format!("{} at {}", a.pack.title, a.pack.company)
     };
     let say = |en: &'static str, hindi: &'static str| if hi { hindi } else { en };
+    // Rechecking a new employer retires the handoff. Explain that decision
+    // without reviving its files, link or actions on the private page.
+    let retired = a.state == ApplicationState::Withdrawn;
+    if retired && a.vacancy_problem != Some(applications::VacancyProblem::Preferences) {
+        return Ok(None);
+    }
+    if (retired || matches!(a.state, ApplicationState::Ready | ApplicationState::HandedOver))
+        && let Some(block) = applications::current_employer(db, a)?
+    {
+        let reason = if hi {
+            "यह आपका मौजूदा नियोक्ता है, इसलिए आवेदन रोक दिया गया है।".into()
+        } else {
+            block.message
+        };
+        return Ok(Some(item(id, name, vec![reason], None, &[])));
+    }
+    if retired {
+        return Ok(None);
+    }
     let applied = ("applied", say("I applied", "मैंने आवेदन कर दिया"), false);
     let withdraw = ("withdraw", say("I will not apply", "मुझे आवेदन नहीं करना है"), true);
     // The same choices must match the English record when a Hindi form is posted.
@@ -60,19 +76,11 @@ pub(super) fn entry(db: &Connection, a: &Application, hi: bool) -> Result<Option
         return Ok(None);
     }
     let Some(docs) = applications::member_documents(db, a)? else {
-        let reason = if let Some(block) = applications::current_employer(db, a)? {
-            if hi {
-                "यह आपका मौजूदा नियोक्ता है, इसलिए आवेदन रोक दिया गया है।".into()
-            } else {
-                block.message
-            }
-        } else {
-            say(
-                "This application needs another review before you can use it.",
-                "इस आवेदन का इस्तेमाल करने से पहले इसे फिर से जाँचना होगा।",
-            )
-            .into()
-        };
+        let reason = say(
+            "This application needs another review before you can use it.",
+            "इस आवेदन का इस्तेमाल करने से पहले इसे फिर से जाँचना होगा।",
+        )
+        .into();
         return Ok(Some(item(id, name, vec![reason], None, &[])));
     };
     let mut detail = Vec::new();
