@@ -274,7 +274,10 @@ pub const FATES: &[(&str, Fate)] = &[
     ),
     (
         "dashboard_revision_requests",
-        Stays { why: "An agent asked to revise a page works from a private chat on this engine.", shown: false },
+        Stays {
+            why: "An agent asked to revise a page works from a private chat on this engine.",
+            shown: false,
+        },
     ),
     ("dashboard_revisions", Data),
     ("dashboard_shares", Power("token_hash: a dashboard served to anyone with its link", Off)),

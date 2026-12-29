@@ -90,7 +90,8 @@ async fn saved_calls_keep_their_receipts_and_respect_the_notebook_audience() {
     let input = json!({"query":QUERY});
     let output = json!([{"agent_id":agent,"text":NOTE}]);
     let mem = saved(&owner, &old, "memory.search", "read", input.clone(), output.clone());
-    let wrapper = saved(&owner, &old, "runs.calls", "read", json!({"id":other_run}), json!([{"output":output}]));
+    let wrapper =
+        saved(&owner, &old, "runs.calls", "read", json!({"id":other_run}), json!([{"output":output}]));
     let remainder = saved(&owner, &old, "runs.output", "read", json!({"call_id":mem}), json!({"text":NOTE}));
     let ordinary = saved(&owner, &old, "fixture.find", "read", json!({}), json!("Fictional index"));
 

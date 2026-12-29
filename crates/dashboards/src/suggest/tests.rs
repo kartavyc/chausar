@@ -1,9 +1,7 @@
 use super::*;
 
 fn page() -> Page {
-    let card = |id: &str, kind: &str, title: &str, x, w| {
-        json!({"id": id, "kind": kind, "title": title, "layout": {"x": x, "y": 0, "w": w, "h": 3}})
-    };
+    let card = |id: &str, kind: &str, title: &str, x, w| json!({"id": id, "kind": kind, "title": title, "layout": {"x": x, "y": 0, "w": w, "h": 3}});
     let mut oven = card("oven", "text", "Oven", 0, 6);
     oven["options"] = json!({"text": "Heat at six"});
     let mut sales = card("sales", "bar", "Sales", 6, 6);
@@ -70,7 +68,10 @@ fn good_changes_are_kept_and_the_rest_counted() {
     );
     assert_eq!(left_out, 10);
     assert_eq!(page.widgets.len(), 3);
-    assert_eq!((page.widgets[0].title.as_str(), &page.widgets[0].options["text"]), ("Ovens", &json!("Heat at seven")));
+    assert_eq!(
+        (page.widgets[0].title.as_str(), &page.widgets[0].options["text"]),
+        ("Ovens", &json!("Heat at seven"))
+    );
     assert_eq!((page.widgets[1].title.as_str(), page.widgets[1].kind.as_str()), ("Sales", "line"));
     assert_eq!(page.widgets[1].query, self::page().widgets[1].query);
     assert_eq!(page.widgets[2].options, json!({"text": "Order flour"}).as_object().unwrap().clone());
@@ -79,7 +80,8 @@ fn good_changes_are_kept_and_the_rest_counted() {
 
 #[test]
 fn a_card_that_was_not_shared_cannot_be_reached() {
-    let (page, left_out) = answer(&["sales"], false, json!([edit(1, "title", "Takings"), edit(2, "title", "No")]));
+    let (page, left_out) =
+        answer(&["sales"], false, json!([edit(1, "title", "Takings"), edit(2, "title", "No")]));
     assert_eq!((page.widgets[0].title.as_str(), page.widgets[1].title.as_str()), ("Oven", "Takings"));
     assert_eq!(left_out, 1);
     // The text was not shared, so it cannot be written over unseen.

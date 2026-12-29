@@ -165,8 +165,11 @@ fn stopped() -> Error {
 /// The dashboard and what would be shared of it, if all of it is still as the owner saw it.
 fn prepare(k: &Kernel, c: &Connection, ws: &str, i: &RevisionScope) -> Result<(Dashboard, RevisionBrief)> {
     let (board, comment) = revision::basis(c, k.now(), ws, seen(i))?;
-    let page =
-        board.pages.iter().find(|p| p.id == i.page).ok_or_else(|| Error::not_found("dashboard page", &i.page))?;
+    let page = board
+        .pages
+        .iter()
+        .find(|p| p.id == i.page)
+        .ok_or_else(|| Error::not_found("dashboard page", &i.page))?;
     if reports::is_report(page) {
         return Err(Error::invalid("A report page cannot be revised from a comment.")
             .recovery("Open the report to edit it."));
@@ -386,8 +389,8 @@ impl JobHandler for ReviseJob {
             return;
         };
         let c = k.ctx(Actor::system("dashboards"), Some(ws));
-        let why = Error::unavailable("The agent's answer could not be turned into a draft.")
-            .recovery("Ask again.");
+        let why =
+            Error::unavailable("The agent's answer could not be turned into a draft.").recovery("Ask again.");
         match fail(&c, ws, id, &why) {
             Ok(run) => stop_run(k, ws, run.as_deref()).await,
             Err(e) => tracing::error!(request = id, error = ?e, "could not close a revision request"),

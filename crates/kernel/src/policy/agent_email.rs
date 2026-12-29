@@ -138,11 +138,10 @@ impl AgentEmailGrant {
                 && p.rule == Rule::Allow
                 && belongs_to(p, &self.agent)
                 && live(p)
-                && p.covers(&q, cc.as_deref())
+                && p.covers(&q, cc)
         });
-        let restricted = policies
-            .iter()
-            .any(|p| p.rule != Rule::Allow && live(p) && p.may_judge(&q) && p.covers(&q, cc.as_deref()));
+        let restricted =
+            policies.iter().any(|p| p.rule != Rule::Allow && live(p) && p.may_judge(&q) && p.covers(&q, cc));
         if !covered || restricted || !agent_can_send(ctx, tx, ws, &self.agent, Some(&self.run))? {
             return Err(changed());
         }

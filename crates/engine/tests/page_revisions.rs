@@ -23,7 +23,11 @@ fn text(v: &Value) -> &str {
 }
 fn modules(model: &Arc<Scripted>) -> Vec<Box<dyn Module>> {
     vec![
- Box::new(module(model.clone())), Box::new(Agents), Box::new(Dashboards), Box::new(ServerModule::default())]
+        Box::new(module(model.clone())),
+        Box::new(Agents),
+        Box::new(Dashboards),
+        Box::new(ServerModule::default()),
+    ]
 }
 
 struct Bakery {
@@ -69,9 +73,11 @@ async fn settled(k: &Kernel, run: &str) {
     eventually("the run to end", || {
         k.db()
             .read(|c| {
-                Ok(c.query_row("SELECT state IN ('done','stopped','failed') FROM runs WHERE id=?", [run], |r| {
-                    r.get(0)
-                })?)
+                Ok(c.query_row(
+                    "SELECT state IN ('done','stopped','failed') FROM runs WHERE id=?",
+                    [run],
+                    |r| r.get(0),
+                )?)
             })
             .unwrap()
     })
@@ -99,9 +105,11 @@ impl Bakery {
         self.k
             .db()
             .read(|c| {
-                Ok(c.query_row("SELECT state FROM dashboard_revision_requests WHERE id=?", [text(id)], |r| {
-                    r.get(0)
-                })?)
+                Ok(c.query_row(
+                    "SELECT state FROM dashboard_revision_requests WHERE id=?",
+                    [text(id)],
+                    |r| r.get(0),
+                )?)
             })
             .unwrap()
     }
@@ -223,7 +231,8 @@ async fn a_lost_answer_is_found_and_a_failure_is_asked_again_once() {
 async fn an_answer_that_changes_nothing_leaves_no_draft() {
     let b = bakery().await;
     let mut last = Value::Null;
-    for useless in [vec![], vec![title("Oven")], vec![json!({"card": 7, "field": "title", "value": "Lost"})]] {
+    for useless in [vec![], vec![title("Oven")], vec![json!({"card": 7, "field": "title", "value": "Lost"})]]
+    {
         b.model.then([changes(useless)]);
         let asked = b.ask(b.scope(), last).await;
         let comment = b.over(&asked["id"]).await;
@@ -243,7 +252,12 @@ async fn an_edit_while_the_agent_works_wins() {
     let asked = ok(&b.me, "dashboards.revision_ask", what.clone()).await;
     let mut now = b.board.clone();
     now["pages"][0]["widgets"][1]["title"] = json!("Counter");
-    ok(&b.me, "dashboards.save", json!({"id": now["id"], "version": 1, "title": now["title"], "pages": now["pages"]})).await;
+    ok(
+        &b.me,
+        "dashboards.save",
+        json!({"id": now["id"], "version": 1, "title": now["title"], "pages": now["pages"]}),
+    )
+    .await;
     let comment = b.over(&asked["id"]).await;
     assert_eq!(comment["request"]["state"], "failed");
     assert!(comment.get("draft").is_none());
@@ -269,7 +283,8 @@ async fn stopping_or_resolving_ends_the_run_too() {
     // Meanwhile nobody can put another draft in its way.
     let mut pages = b.board["pages"].clone();
     pages[0]["widgets"][0]["title"] = json!("Mine");
-    let mine = json!({"id": b.board["id"], "comment": b.comment["id"], "stamp": 0, "version": 1, "pages": pages});
+    let mine =
+        json!({"id": b.board["id"], "comment": b.comment["id"], "stamp": 0, "version": 1, "pages": pages});
     assert_eq!(refused(&b.me, "dashboards.revision_draft", mine.clone()).await, Code::NotAllowedNow);
     let which = json!({"id": b.board["id"], "request": asked["id"]});
     ok(&b.me, "dashboards.revision_stop", which.clone()).await;
@@ -329,14 +344,13 @@ async fn nobody_but_the_owner_asks_stops_or_learns_of_it() {
         let theirs = b.read(other).await;
         assert!(theirs.get("request").is_none() && theirs.get("draft").is_none(), "{}", other.actor);
     }
-    let heard: i64 = b
-        .k
-        .db()
-        .read(|c| {
-            let sql = "SELECT count(*) FROM events WHERE entity_id=?1 OR instr(data, ?1) > 0";
-            Ok(c.query_row(sql, [text(&mine["draft"])], |r| r.get(0))?)
-        })
-        .unwrap();
+    let heard: i64 =
+        b.k.db()
+            .read(|c| {
+                let sql = "SELECT count(*) FROM events WHERE entity_id=?1 OR instr(data, ?1) > 0";
+                Ok(c.query_row(sql, [text(&mine["draft"])], |r| r.get(0))?)
+            })
+            .unwrap();
     assert_eq!(heard, 0, "no event names the waiting draft");
     b.k.shutdown().await;
 }
@@ -358,8 +372,14 @@ async fn only_an_open_private_chat_with_its_maker_can_be_asked() {
         s[at] = to;
         s
     };
-    assert_eq!(refused(&b.me, "dashboards.revision_brief", with("page", json!("mine"))).await, Code::InvalidInput);
-    assert_eq!(refused(&b.me, "dashboards.revision_brief", with("cards", json!(["van"]))).await, Code::InvalidInput);
+    assert_eq!(
+        refused(&b.me, "dashboards.revision_brief", with("page", json!("mine"))).await,
+        Code::InvalidInput
+    );
+    assert_eq!(
+        refused(&b.me, "dashboards.revision_brief", with("cards", json!(["van"]))).await,
+        Code::InvalidInput
+    );
     let mut other = with("comment", on_all["id"].clone());
     ok(&b.me, "dashboards.revision_brief", other.clone()).await;
     (other["page"], other["cards"]) = (json!("mine"), json!([]));

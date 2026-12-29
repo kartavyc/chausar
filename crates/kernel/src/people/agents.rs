@@ -356,7 +356,8 @@ impl Kernel {
     }
     /// Chat content follows the chat's access. The empty colour refresh follows the workspace.
     pub(super) fn signal_for_scope(&self, scope: &AgentScope, s: &Signal) -> bool {
-        if s.kind == "chat_colours_changed" && s.data.is_null() && s.workspace_id.as_ref() == Some(&s.channel) {
+        if s.kind == "chat_colours_changed" && s.data.is_null() && s.workspace_id.as_ref() == Some(&s.channel)
+        {
             return true;
         }
         let theirs = matches!(self.tie(&s.channel), Tie::Agents(a) if scope.least(&a) >= AgentLevel::View);
