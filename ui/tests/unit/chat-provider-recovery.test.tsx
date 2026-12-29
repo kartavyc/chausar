@@ -178,6 +178,22 @@ it("opens the exact account and its real plan controls in place without placing 
   expect(dom.body.find((e) => e.tagName === "TEXTAREA")[0]).toBe(draft);
   expect(field.value).toBe("कल की कीमत बदलें");
 });
+it("keeps the same account open when the last request settles but rejects a replaced login", async () => {
+  const p = codex();
+  const busy = { ...p, backup_revision: "account-1", continuity: { ...p.continuity!, in_use: true } };
+  state.providers = [busy];
+  await renderPlan();
+  await click("Review AI plan");
+  const settled = { ...busy, continuity: { ...p.continuity!, revision: "idle", in_use: false } };
+  state.providers = [settled];
+  await renderPlan();
+  expect(dom.body.textContent).toContain("Studio owner");
+  expect(dom.body.textContent).toContain("Use another AI");
+  state.providers = [{ ...settled, backup_revision: "account-2" }];
+  await renderPlan();
+  expect(dom.body.textContent).toContain("This connection changed");
+  expect(dom.body.textContent).not.toMatch(/Studio owner|Use another AI/);
+});
 it("withdraws an open review after the same provider ID changes account or access is lost", async () => {
   await renderPlan();
   await click("Review AI plan");

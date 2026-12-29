@@ -21,6 +21,7 @@ for (const scenario of [
   "daily limit",
   "disconnected choice",
   "queued message",
+  "queued during daily limit",
   "uncertain action",
 ]) {
   test(`reviewing a quote after an AI limit · ${scenario}`, async ({ app, page }) => {
@@ -98,7 +99,7 @@ for (const scenario of [
       const choice = { provider_id: target.id, model: target.models[0]!.id };
       app.ai.asked = [];
       app.ai.turns.push({ when: question, steps: [() => ({ text: answer })] });
-      const hindi = scenario === "daily limit";
+      const hindi = scenario === "daily limit" || scenario === "queued during daily limit";
       const plan = hindi ? "AI प्लान देखें" : "Review AI plan";
       if (hindi) {
         await page.setViewportSize({ width: 420, height: 760 });
@@ -157,7 +158,7 @@ for (const scenario of [
         account_revision: target.backup_revision,
         choice,
       };
-      if (scenario === "queued message") {
+      if (scenario === "queued message" || scenario === "queued during daily limit") {
         await app.call("conversations.pause", { id: chat.id }, ws);
         const later = "Keep the wholesale margin on Print desk";
         const queued = (await app.call("messages.send", { ...input, text: later, mode: "queue" }, ws)) as {
@@ -176,6 +177,34 @@ for (const scenario of [
         });
         expect(await calls()).toEqual(prior);
         expect(app.ai.asked).toHaveLength(0);
+        await page.keyboard.press("Escape");
+        await expect(editor).toHaveValue(draft);
+        await expect(dialog).toBeHidden();
+        await review.click();
+        await expect(dialog).toContainText("Print desk");
+        await dialog
+          .getByRole("button", { name: hindi ? "दूसरा AI लें" : "Use another AI", exact: true })
+          .click();
+        const schedule = page.getByRole("dialog", { name: hindi ? "इस चैट का AI" : "AI for this chat" });
+        await expect(schedule).toContainText(hindi ? "कतार के सभी संदेशों" : "Anything running or queued");
+        await schedule.getByRole("button", { name: hindi ? "अगला AI चुनें" : "Choose next AI" }).click();
+        await schedule.getByRole("combobox", { name: "AI", exact: true }).click();
+        await page.getByRole("option", { name: "OpenAI", exact: true }).click();
+        await schedule.getByRole("combobox", { name: hindi ? "मॉडल" : "Model", exact: true }).click();
+        await page.getByRole("option", { name: choice.model }).click();
+        await schedule.getByRole("button", { name: hindi ? "बदलाव तय करें" : "Schedule change" }).click();
+        await expect(schedule).toBeHidden();
+        expect(await app.call("conversations.get", { id: chat.id }, ws)).toMatchObject({
+          choice: original,
+          next_ai: { choice },
+          queued: 1,
+        });
+        expect(await app.call("messages.queue", input, ws)).toMatchObject([
+          { id: queued.message_id, text: later },
+        ]);
+        expect(await calls()).toEqual(prior);
+        expect(app.ai.asked).toHaveLength(0);
+        expect(requests).toHaveLength(credit ? 2 : 1);
         await page.keyboard.press("Escape");
         await expect(editor).toHaveValue(draft);
         return;
