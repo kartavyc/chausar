@@ -1,7 +1,8 @@
 //! A still of one unsaved visual change. Use the same edit and render path
 //! as the saved project. No arbitrary timeline or source path is accepted.
 use super::{
-    Clip, Edit, FrameAt, Project, Timeline, TrackKind, draft, lengths, render_job, timeline, video_project,
+    Captions, Clip, Edit, FrameAt, Project, Timeline, TrackKind, draft, lengths, render_job, timeline,
+    video_project,
 };
 use crate::{
     assets::{self, AssetKind, AssetState},
@@ -39,6 +40,29 @@ pub(super) async fn frame(ctx: &Ctx, base: &Project, input: &FrameAt) -> Result<
     }
     if input.variant.is_some() || input.preset.is_some() || input.version != Some(base.version) {
         return Err(invalid());
+    }
+    if let Some(captions) = &input.captions {
+        if !input.edits.is_empty() {
+            return Err(invalid());
+        }
+        let mut t = Timeline::parse(&base.body)?;
+        replace_captions(ctx, &mut t, captions.clone())?;
+        draft::check_size(&t)?;
+        let stamp = || {
+            let ws = ctx.workspace()?;
+            ctx.read(|db| {
+                video_project(db, ws, &base.id)?.expect_version(Some(base.version))?;
+                Ok(brand::resolve(db, ws, base.brand_id.as_deref())?.map(|b| (b.id, b.version)))
+            })
+        };
+        let before = stamp()?;
+        let mut proposed = base.clone();
+        proposed.body = serde_json::to_value(&t)?;
+        let png = render_job::frame(ctx, &proposed, input.at_ms, None, None).await?;
+        if stamp()? != before {
+            return Err(Error::conflict("The project changed. Review the latest version first."));
+        }
+        return Ok(png);
     }
     let (track, kind, clip) = match input.edits.as_slice() {
         [Edit::Delete { clip_id, ripple: false }, Edit::Add { track_id, kind: Some(kind), clip }]
@@ -126,4 +150,31 @@ pub(super) async fn frame(ctx: &Ctx, base: &Project, input: &FrameAt) -> Result<
         return Err(Error::conflict("The project changed. Review the latest version first."));
     }
     Ok(png)
+}
+
+// The editor sends a caption document, never arbitrary tracks or source assets.
+// A proposed gap or separate SRT must also remove the previous burned-in words.
+pub(super) fn replace_captions(ctx: &Ctx, t: &mut Timeline, caps: Captions) -> Result<()> {
+    if !matches!(ctx.actor, Actor::Owner | Actor::Person { role: Role::Member, .. }) {
+        return Err(Error::new(Code::Denied, "Only an editor can preview unsaved video changes."));
+    }
+    let mut end = 0;
+    if caps.cues.len() > 6_000
+        || caps.style.size.is_some_and(|v| !(8.0..=240.0).contains(&v))
+        || caps.style.font.as_ref().is_some_and(|s| s.len() > 256)
+        || caps.cues.iter().any(|q| {
+            let bad = q.start_ms < end
+                || q.end_ms <= q.start_ms
+                || q.end_ms > 7_200_000
+                || q.text.trim().is_empty()
+                || q.text.contains('\0')
+                || q.text.chars().count() > 320;
+            end = q.end_ms;
+            bad
+        })
+    {
+        return Err(Error::invalid("Check the caption text, size and timing before previewing."));
+    }
+    t.captions = (!caps.cues.is_empty()).then_some(caps);
+    Ok(())
 }

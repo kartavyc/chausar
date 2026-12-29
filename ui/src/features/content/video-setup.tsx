@@ -258,6 +258,7 @@ function secondsError(s: string) {
   return Number(s) >= 0.5 && Number(s) <= 60 ? undefined : t("Use 0.5 to 60 seconds per picture.");
 }
 function mediaError(asset: Asset) {
+  if (asset.state !== "active") return t("Restore the original in the library first.");
   if (asset.kind === "image" || asset.duration_ms) return;
   return asset.meta.analysis_error || t("Reading the length of {name}", { name: asset.name });
 }
@@ -279,15 +280,26 @@ function Duration({ value, set }: { value: string; set: (v: string) => void }) {
 export function VideoForm({
   onClose,
   returnTo,
+  initial,
 }: {
+  initial?: Asset;
   onClose: () => void;
   returnTo?: RefObject<HTMLElement | null>;
 }) {
   const presets = useOp("content.presets", {}, { topics: TOPICS });
-  const [title, setTitle] = useState("");
-  const [preset, setPreset] = useState("instagram_story");
-  const [pics, setPics] = useState<string[]>([]);
-  const [kind, setKind] = useState<Source>("image");
+  const [title, setTitle] = useState(initial?.name.replace(/\.[^.]+$/, "") ?? "");
+  const [preset, setPreset] = useState(() => {
+    const ratio = initial?.width && initial.height ? initial.width / initial.height : 9 / 16;
+    return ratio > 1.2
+      ? "youtube"
+      : ratio >= 0.9
+        ? "instagram_square"
+        : ratio >= 0.7
+          ? "instagram_portrait"
+          : "instagram_story";
+  });
+  const [pics, setPics] = useState<string[]>(initial ? [initial.id] : []);
+  const [kind, setKind] = useState<Source>(initial ? "video" : "image");
   const [voice, setVoice] = useState<string[]>([]);
   const [music, setMusic] = useState<string[]>([]);
   const ids = [...pics, ...voice, ...music];
@@ -346,6 +358,11 @@ export function VideoForm({
       }
     >
       <div className="flex flex-col gap-4">
+        {initial && (
+          <p className="text-sm text-fg2">
+            {t("Edits go into a new project. The original file stays in your library.")}
+          </p>
+        )}
         <Field label={t("Name")}>
           <Input value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>

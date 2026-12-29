@@ -1,4 +1,9 @@
 export const captionHi = {
+  "Choose a caption file": "कैप्शन फ़ाइल चुनें",
+  "Choose a UTF-8 SRT or VTT file up to 1 MB.": "1 MB तक की UTF-8 SRT या VTT फ़ाइल चुनें।",
+  "Recovered caption edits from version {n} in this tab.": "इस टैब में संस्करण {n} से कैप्शन के बदलाव वापस मिले।",
+  "This tab could not keep a recovery copy. Save before leaving.":
+    "यह टैब बदलावों की कॉपी नहीं रख सका। जाने से पहले सहेजें।",
   "Unsaved captions to copy": "बिना सहेजे कैप्शन कॉपी करें",
   "Use seconds with up to three decimal places.": "सेकंड में दशमलव के बाद ज़्यादा से ज़्यादा तीन अंक लिखें।",
   "End after the start, within {time}.": "अंत शुरुआत के बाद और {time} के अंदर रखें।",

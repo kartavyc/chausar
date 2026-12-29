@@ -1,5 +1,4 @@
-import type { Cue, CaptionStyle } from "@/contracts";
-import type { Edit } from "./video-time";
+import type { Cue } from "@/contracts";
 import { t } from "@/i18n";
 import { MAX_LINES, MAX_TEXT, stamp } from "./word-sequence";
 
@@ -63,39 +62,4 @@ export function copyForRecovery(lines: CaptionLine[]) {
     return String(h).padStart(2, "0") + ":" + stamp(ms % 3600000);
   };
   return lines.map((l) => timing(l.start) + " --> " + timing(l.end) + "\n" + l.text).join("\n\n");
-}
-
-// A single unsaved text layer uses the same native renderer as an exported
-// caption. Keep in step with CaptionStyle.layout and the pixel comparison.
-export function captionProof(q: Cue, style: CaptionStyle, id: string): Edit {
-  const bold = style.look === "bold";
-  const brand = style.look === "brand";
-  const position = style.position ?? (bold ? "middle" : "bottom");
-  const top = position === "top";
-  const middle = position === "middle";
-  return {
-    edit: "add",
-    kind: "text",
-    track_id: id,
-    clip: {
-      id,
-      text: q.text,
-      start_ms: q.start_ms,
-      duration_ms: q.end_ms - q.start_ms,
-      rect: { x: 0.08, y: top ? 0.08 : middle ? 0.4 : 0.68, w: 0.84, h: top ? 0.18 : middle ? 0.2 : 0.16 },
-      style: {
-        font: style.font ?? "brand.body",
-        size: style.size ?? (bold ? 76 : 54),
-        weight: bold ? 800 : 600,
-        align: "centre",
-        valign: top ? "top" : middle ? "middle" : "bottom",
-        uppercase: bold || !!style.uppercase,
-        line_height: 1.2,
-        colour: brand ? "brand.background" : "#FFFFFF",
-        ...(brand || style.look === "boxed"
-          ? { background: brand ? "brand.primary" : "#000000B3", padding: 18, radius: 14 }
-          : { stroke: "#000000", stroke_width: 7, shadow: true }),
-      },
-    },
-  };
 }

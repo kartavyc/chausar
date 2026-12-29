@@ -1,3 +1,5 @@
+import { said } from "@/i18n/said";
+import { ExportReview, RenderProgress, VideoFiles } from "./video-export";
 import { Retry } from "./export-set";
 /**
  * One piece of work: where it stands in review, what it is made of, the files made from it, and its
@@ -6,7 +8,8 @@ import { Retry } from "./export-set";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import type { ContentProject, RenderFormat } from "@/contracts";
 import { useAction, useOp, usePatch } from "@/engine";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
+import { rightsHi } from "./rights-hi";
 import {
   Button,
   ErrorNote,
@@ -97,8 +100,8 @@ function projectContents(p: ContentProject, blocked: string | null, editor: Reac
         )}
       </div>
       {editor}
-      {p.kind !== "campaign" && <Files p={p} dirty={!!blocked} />}
-      <History p={p} dirty={!!blocked} />
+      {p.kind !== "campaign" && <Files key={p.id} p={p} dirty={!!blocked} />}
+      <History key={p.id} p={p} dirty={!!blocked} />
     </>
   );
 }
@@ -172,6 +175,14 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
               ]}
             />
           </Field>
+          {p.kind === "video" && (
+            <ExportReview
+              key={[p.id, p.version, preset].join("/")}
+              id={p.id}
+              version={p.version}
+              preset={preset === "as-is" ? undefined : preset}
+            />
+          )}
           <Button
             why={dirty && t("Save your changes before review or export.")}
             busy={render.isPending}
@@ -189,6 +200,7 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
         </div>
       )}
       {render.error && <ErrorNote error={render.error} />}
+      {cancel.error && <ErrorNote error={cancel.error} />}
       <Load query={renders} empty={<p className="text-mute">{t("None yet")}</p>}>
         {(list) => (
           <List>
@@ -206,9 +218,23 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
                 }
                 title={`${r.format.toUpperCase()}${r.preset ? ` · ${r.preset}` : ""}${r.variant ? ` · ${r.variant}` : ""}`}
                 sub={
-                  r.error
-                    ? r.error
-                    : `${t("Version {n}", { n: r.project_version })}${r.state === "rendering" ? ` · ${r.progress}%` : ""}`
+                  r.error ? (
+                    language() === "hi" ? (
+                      rightsHi(said(r.error))
+                    ) : (
+                      r.error
+                    )
+                  ) : (
+                    <>
+                      {t("Version {n}", { n: r.project_version })}
+                      {r.state === "rendering" && (
+                        <>
+                          {" "}
+                          · <RenderProgress r={r} />
+                        </>
+                      )}
+                    </>
+                  )
                 }
                 meta={
                   <>
@@ -218,7 +244,11 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
                 }
                 actions={
                   r.state === "done" && r.asset_id ? (
-                    <Download id={r.asset_id} />
+                    r.format === "mp4" ? (
+                      <VideoFiles r={r} />
+                    ) : (
+                      <Download id={r.asset_id} />
+                    )
                   ) : r.state === "failed" && can("content.render_retry") ? (
                     <Retry id={r.id} />
                   ) : (
@@ -241,6 +271,7 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
 
 function History({ p, dirty }: { p: ContentProject; dirty: boolean }) {
   const can = useCan();
+  const [limit, more] = useState(12);
   const q = useOp("content.project_versions", { id: p.id }, { topics: TOPICS });
   const patch = usePatch();
   const restore = useAction("content.project_restore", {
@@ -257,7 +288,7 @@ function History({ p, dirty }: { p: ContentProject; dirty: boolean }) {
           <List>
             {list
               .toSorted((a, b) => b.version - a.version)
-              .slice(0, 12)
+              .slice(0, limit)
               .map((v) => (
                 <Row
                   showActions
@@ -266,23 +297,34 @@ function History({ p, dirty }: { p: ContentProject; dirty: boolean }) {
                   sub={[v.note, v.by].filter(Boolean).join(" · ")}
                   meta={<span className="text-sm text-mute">{when(v.at)}</span>}
                   actions={
-                    v.version !== p.version &&
-                    can("content.project_restore") && (
-                      <Button
-                        size="sm"
-                        kind="ghost"
-                        why={dirty && t("Save your changes before restoring a version.")}
-                        busy={restore.isPending}
-                        onClick={() =>
-                          restore.mutate({ id: p.id, version: v.version, expected_version: p.version })
-                        }
-                      >
-                        {t("Go back to this")}
-                      </Button>
+                    v.version !== p.version && (
+                      <>
+                        {p.kind === "video" && <ExportReview id={p.id} version={v.version} historical />}
+                        {can("content.project_restore") && (
+                          <Button
+                            size="sm"
+                            kind="ghost"
+                            why={dirty && t("Save your changes before restoring a version.")}
+                            busy={restore.isPending}
+                            onClick={() =>
+                              restore.mutate({ id: p.id, version: v.version, expected_version: p.version })
+                            }
+                          >
+                            {t("Go back to this")}
+                          </Button>
+                        )}
+                      </>
                     )
                   }
                 />
               ))}
+            {list.length > limit && (
+              <li>
+                <Button size="sm" kind="ghost" onClick={() => more(limit + 12)}>
+                  {t("Show more")}
+                </Button>
+              </li>
+            )}
           </List>
         )}
       </Load>

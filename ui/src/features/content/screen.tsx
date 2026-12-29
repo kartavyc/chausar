@@ -408,15 +408,23 @@ function GenerationRow({ g }: { g: Generation }) {
 }
 
 function CutRecording({ asset }: { asset: Asset }) {
-  const [open, show] = useState(false);
+  const [open, show] = useState<"video" | "words">();
   const can = useCan();
-  if (!can("content.project_save")) return null;
+  const edit = can("content.video_create") && can("content.asset_get") && can("content.project_get");
   return (
     <>
-      <Button kind="ghost" size="sm" onClick={() => show(true)}>
-        {t("Cut from words")}
-      </Button>
-      {open && <WordCut asset={asset} onClose={() => show(false)} />}
+      {edit && (
+        <Button kind="ghost" size="sm" onClick={() => show("video")}>
+          {t("Edit video")}
+        </Button>
+      )}
+      {can("content.project_save") && (
+        <Button kind="ghost" size="sm" onClick={() => show("words")}>
+          {t("Cut from words")}
+        </Button>
+      )}
+      {open === "words" && <WordCut asset={asset} onClose={() => show(undefined)} />}
+      {open === "video" && edit && <VideoForm initial={asset} onClose={() => show(undefined)} />}
     </>
   );
 }

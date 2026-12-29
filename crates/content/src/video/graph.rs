@@ -400,8 +400,13 @@ pub(super) fn soundtrack(
     let voice: Vec<(i64, i64)> = t
         .tracks
         .iter()
-        .filter(|tr| tr.kind == TrackKind::Voiceover && !tr.muted)
+        .filter(|tr| tr.kind == TrackKind::Voiceover && !tr.muted && tr.volume.unwrap_or(1.) > 0.)
         .flat_map(|tr| tr.clips.iter())
+        .filter(|c| {
+            !c.mute
+                && c.volume.unwrap_or(1.) > 0.
+                && c.asset_id.as_ref().and_then(|a| media.get(a)).is_some_and(|m| m.has_audio)
+        })
         .map(|c| {
             (
                 c.start_ms,
@@ -501,6 +506,45 @@ pub(super) fn soundtrack(
 mod tests {
     use super::super::timeline::{Track, Transition};
     use super::*;
+
+    #[test]
+    fn muted_narration_does_not_lower_music_in_the_draft_or_export() {
+        let clip = Clip { id: "voice".into(), asset_id: Some("audio".into()), ..Default::default() };
+        let mut t = Timeline {
+            tracks: vec![
+                Track { kind: TrackKind::Voiceover, clips: vec![clip.clone()], ..Default::default() },
+                Track {
+                    kind: TrackKind::Music,
+                    duck: true,
+                    clips: vec![Clip { id: "music".into(), ..clip }],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let media = HashMap::from([(
+            "audio".into(),
+            Media {
+                path: "tone.wav".into(),
+                kind: MediaKind::Audio,
+                has_audio: true,
+                duration_ms: Some(1200),
+                focus: (0.5, 0.5),
+            },
+        )]);
+        for from in [None, Some(200)] {
+            let ducked =
+                |t: &Timeline| soundtrack(t, &media, 1200, "mix", from).join(" ").contains("between(t");
+            t.tracks[0].volume = Some(1.);
+            t.tracks[0].clips[0].mute = false;
+            assert!(ducked(&t));
+            t.tracks[0].clips[0].mute = true;
+            assert!(!ducked(&t));
+            t.tracks[0].clips[0].mute = false;
+            t.tracks[0].volume = Some(0.);
+            assert!(!ducked(&t));
+        }
+    }
 
     #[test]
     fn chunks_avoid_transitions_and_cover_everything() {

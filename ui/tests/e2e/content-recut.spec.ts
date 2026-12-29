@@ -354,3 +354,56 @@ test("fixed timing, cancelled removal and a full tab store keep the editor's cho
   await expect(link).toBeChecked();
   await expect(read()).resolves.toEqual(p);
 });
+
+test("trim both source edges and close later gaps in one undoable change", async ({ page, app }, info) => {
+  const { read } = await recording(page, app, info);
+  const area = timeline(page);
+  await area
+    .getByRole("list", { name: "Picture" })
+    .getByRole("button", { name: /^Clip 1,/ })
+    .click();
+  const edit = area.getByRole("form", { name: "Change the clip" });
+  await edit.getByRole("radio", { name: "Source range" }).click();
+  await edit.getByLabel("Source start in seconds").fill("2.5");
+  await edit.getByLabel("Source end in seconds").fill("7");
+  await expect(edit.getByText(/Choose a range within/)).toBeVisible();
+  await edit.getByLabel("Source end in seconds").fill("3.1");
+  await edit.getByRole("checkbox", { name: "Shift later clips on this track" }).check();
+  await button(edit, "Apply").click();
+  await expect
+    .poll(async () => (await read()).body.tracks[0]!.clips)
+    .toMatchObject([{ in_ms: 2500, out_ms: 3100, start_ms: 0 }, { start_ms: 600 }, { start_ms: 1700 }]);
+  await button(area, "Undo clip edit").click();
+  await expect
+    .poll(async () => (await read()).body.tracks[0]!.clips)
+    .toMatchObject([{ in_ms: 2400, out_ms: 3300, start_ms: 0 }, { start_ms: 900 }, { start_ms: 2000 }]);
+});
+
+test("the library can reopen an existing cut or start a separate project with the same original", async ({
+  page,
+  app,
+}, info) => {
+  const { ws, p, read } = await recording(page, app, info);
+  const original = p.body.tracks[0]!.clips[0]!.asset_id!;
+  const asset = async () =>
+    ((await app.call("content.asset_get", { id: original }, ws)) as { asset: Asset }).asset;
+  const hash = (await asset()).sha256;
+  await app.open(page, "/content?view=library", ws);
+  await button(page, "Open Courtyard takes.mp4").click();
+  const details = page.getByRole("dialog", { name: "Courtyard takes.mp4" });
+  await details.getByText("Projects using this file (1)").click();
+  await expect(button(details, "Courtyard · Highlights")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(page, "Edit video").click();
+  const form = page.getByRole("dialog", { name: "New video" });
+  await expect(form.getByRole("checkbox", { name: "Courtyard takes.mp4" })).toBeChecked();
+  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Courtyard takes");
+  await button(form, "Make the video").click();
+  await expect(page).toHaveURL(/\/content\/projects\/prj_/);
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+  expect(id).not.toBe(p.id);
+  const newCut = (await app.call("content.project_get", { id }, ws)) as Film;
+  expect(newCut.body.tracks[0]!.clips).toMatchObject([{ asset_id: original, start_ms: 0 }]);
+  expect((await asset()).sha256).toBe(hash);
+  expect(await read()).toEqual(p);
+});

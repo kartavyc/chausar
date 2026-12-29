@@ -14,6 +14,8 @@ struct VideoPreview {
     project_id: String,
     version: i64,
     at_ms: i64,
+    /// Replace saved captions for this preview only. Empty cues remove them.
+    captions: Option<super::Captions>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -53,6 +55,9 @@ async fn segment(ctx: &Ctx, i: VideoPreview) -> Result<DraftSegment> {
     let stamp = |b: &Option<brand::Brand>| b.as_ref().map(|b| (b.id.clone(), b.version));
     let expected = stamp(&kit);
     let mut t = render::timeline_for(ctx, &p, None, None).await?;
+    if let Some(captions) = i.captions {
+        super::proposed::replace_captions(ctx, &mut t, captions)?;
+    }
     check_size(&t)?;
     let ff = tools::need_ffmpeg(&ctx.k)?;
     let (media, _, synthetic, staged) = render::gather(ctx, &t, &ff.probe).await?;

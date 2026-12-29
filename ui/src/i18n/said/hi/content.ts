@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check each caption’s start, end and text. Leave a blank line between captions.":
+    "हर कैप्शन की शुरुआत, अंत और शब्द जाँचें। कैप्शन के बीच एक खाली लाइन छोड़ें।",
+  "The exported file does not match the video size, sound or timing.":
+    "निर्यात की गई फ़ाइल का आकार, आवाज़ या समय वीडियो से मेल नहीं खाता।",
+  "Check the source clips and try the export again.": "मूल क्लिप जाँचकर दोबारा निर्यात करें।",
+  "Check the caption text, size and timing before previewing.": "झलक देखने से पहले कैप्शन के शब्द, आकार और समय जाँचें।",
   "Paid media settings changed. Check the current settings and try again.":
     "शुल्क वाले मीडिया की सेटिंग बदल गई है। मौजूदा सेटिंग जाँचकर फिर कोशिश करें।",
   "This request now needs owner approval. Nothing was sent. Ask again.":

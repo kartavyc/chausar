@@ -3,35 +3,27 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CaptionStyle, ContentProject } from "@/contracts";
 import { useAction } from "@/engine";
 import { t } from "@/i18n";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  ErrorNote,
-  Field,
-  IconButton,
-  Input,
-  Segmented,
-  Select,
-  Textarea,
-} from "@/kit";
+import { Button, Dialog, ErrorNote, Field, IconButton, Input, Textarea } from "@/kit";
 import {
   type CaptionLine,
   copyForRecovery,
   checkLines,
-  captionProof,
   insertion,
   line,
   millis,
   seconds,
   startingLine,
 } from "./caption-edit";
+import { Appearance } from "./caption-appearance";
+import { captionDraft } from "./caption-draft";
+import { readDraft, writeDraft } from "./draft";
 import { DraftPlayer } from "./video-draft";
 import type { Timeline } from "./video-time";
 import { MAX_LINES, MAX_TEXT, stamp } from "./word-sequence";
 
 export type CaptionSession = {
   key: string;
+  draftKey: string;
   scope: string;
   project: ContentProject;
   index: number;
@@ -53,31 +45,45 @@ export function CaptionEditor({
   muted: boolean;
   mute: (value: boolean) => void;
   close: () => void;
-  saved: (cursor: number, version: number) => void;
+  saved: (cursor: number, result: ContentProject) => void;
 }) {
-  const { project: p, total, limit } = session;
+  const { project: p, total, limit, draftKey } = session;
+  const [recovered] = useState(() => captionDraft(readDraft(draftKey)));
+  const [stored, storage] = useState(true);
+  // Discard both buffered windows when the caption document changes.
+  const [revision, revise] = useState(0);
+  const changed = () => revise((n) => n + 1);
+  const version = recovered?.version ?? p.version;
   const tl = p.body as Timeline;
   const base = tl.captions;
   const original = useMemo(() => base?.cues ?? [], [base]);
-  const [lines, set] = useState<CaptionLine[]>(() =>
-    original.length ? original.map(line) : [startingLine(session.at, limit)],
+  const [lines, set] = useState<CaptionLine[]>(
+    () => recovered?.lines ?? (original.length ? original.map(line) : [startingLine(session.at, limit)]),
   );
-  const [index, select] = useState(session.index);
-  const [at, move] = useState(session.at);
-  const [burn, setBurn] = useState(base?.burn_in ?? true);
-  const [style, look] = useState<CaptionStyle>(base?.style ?? {});
+  const [index, select] = useState(recovered?.index ?? session.index);
+  const [at, move] = useState(() => {
+    const start = recovered?.lines[recovered.index]?.start;
+    const time = start ? millis(start) : NaN;
+    return time >= 0 && time < total ? time : session.at;
+  });
+  const [burn, setBurn] = useState(recovered?.burn ?? base?.burn_in ?? true);
+  const [style, look] = useState<CaptionStyle>(recovered?.style ?? base?.style ?? {});
   const [confirm, discard] = useState(false);
   const seek = useRef<(ms: number) => void>(null);
   const words = useRef<HTMLTextAreaElement>(null);
   const active = lines[index];
   const { cues, error } = useMemo(() => checkLines(lines, limit), [lines, limit]);
   const add = error ? null : insertion(cues, at, limit);
-  const [layer] = useState(() => crypto.randomUUID());
+  const preview = useMemo(
+    () => (error ? undefined : { burn_in: burn, style, cues }),
+    [burn, style, cues, error],
+  );
   const now = cues.find((q) => q.start_ms <= at && at < q.end_ms);
   const dirty = useMemo(
     () =>
-      !original.length
-        ? lines.some((l) => !!l.text.trim())
+      version !== p.version ||
+      (!original.length
+        ? lines.some((l) => !!l.text)
         : lines.length !== original.length ||
           lines.some(
             ({ text, start, end }, i) =>
@@ -86,21 +92,27 @@ export function CaptionEditor({
               millis(end) !== original[i]?.end_ms,
           ) ||
           (style !== base?.style && Object.keys(style).length > 0) ||
-          burn !== (base?.burn_in ?? true),
-    [lines, original, style, base, burn],
+          burn !== (base?.burn_in ?? true)),
+    [lines, original, style, base, burn, version, p.version],
   );
+  useLayoutEffect(() => {
+    const ok = writeDraft(draftKey, dirty ? { version, index, lines, burn, style } : null);
+    if (ok !== stored) queueMicrotask(() => storage(ok));
+  }, [dirty, draftKey, version, index, lines, burn, style, stored]);
+
   const save = useAction("content.project_save", {
     quiet: true,
     onSuccess: (result) => {
       // Keep the playhead well inside a corrected line, away from frame rounding at the boundary.
       const q = cues[index];
-      saved(q ? Math.floor((q.start_ms + q.end_ms) / 2) : Math.min(at, limit), result.version);
+      writeDraft(draftKey, null);
+      saved(q ? Math.floor((q.start_ms + q.end_ms) / 2) : Math.min(at, limit), result);
     },
   });
-  const conflict = stale || save.error?.code === "conflict";
+  const conflict = version !== p.version || stale || save.error?.code === "conflict";
   const busy = save.isPending;
   const saving = useRef(false);
-  const canSave = dirty && !conflict && !error && !busy && !save.error && !confirm;
+  const canSave = dirty && !conflict && !error && !busy && !confirm;
   function apply() {
     if (!canSave || saving.current) return;
     saving.current = true;
@@ -115,7 +127,14 @@ export function CaptionEditor({
           style: { look: "outline", font: null, size: null, uppercase: false, position: null, ...style },
         }
       : null;
-    save.mutate({ id: p.id, version: p.version, body: { ...tl, captions }, note: t("Captions updated") });
+    save.mutate(
+      { id: p.id, version: p.version, body: { ...tl, captions }, note: t("Captions updated") },
+      {
+        onError: () => {
+          saving.current = false;
+        },
+      },
+    );
   }
   function requestClose() {
     if (busy) return;
@@ -149,6 +168,7 @@ export function CaptionEditor({
     if (!active) return;
     const next = lines.slice();
     next[index] = { ...active, ...change };
+    changed();
     set(next);
   }
   function insert() {
@@ -156,11 +176,13 @@ export function CaptionEditor({
     const next = lines.slice();
     if (add.split) next[add.index - 1] = { ...next[add.index - 1]!, end: seconds(at) };
     next.splice(add.index, 0, add.entry);
+    changed();
     set(next);
     jump(add.index, add.entry);
   }
   function remove() {
     const next = lines.filter((_, i) => i !== index);
+    changed();
     set(next);
     if (next.length) {
       const i = Math.min(index, next.length - 1);
@@ -188,7 +210,13 @@ export function CaptionEditor({
             >
               {t("Keep editing")}
             </Button>
-            <Button kind="danger" onClick={close}>
+            <Button
+              kind="danger"
+              onClick={() => {
+                writeDraft(draftKey, null);
+                close();
+              }}
+            >
               {t("Discard changes")}
             </Button>
           </>
@@ -204,6 +232,16 @@ export function CaptionEditor({
         )
       }
     >
+      {recovered && dirty && (
+        <p role="status" className="mb-2 text-sm text-fg2">
+          {t("Recovered caption edits from version {n} in this tab.", { n: version })}
+        </p>
+      )}
+      {!stored && dirty && (
+        <p role="alert" className="mb-2 text-sm text-fail">
+          {t("This tab could not keep a recovery copy. Save before leaving.")}
+        </p>
+      )}
       {confirm && (
         <p role="alert" className="mb-3 rounded-lg bg-wash p-3 text-fg2">
           {t("Discard your caption edits?")}
@@ -213,8 +251,9 @@ export function CaptionEditor({
         <div className="min-w-0">
           {!conflict && (
             <DraftPlayer
+              key={revision}
               compact
-              caption={burn && now && !error && !base?.burn_in ? captionProof(now, style, layer) : undefined}
+              captions={dirty ? preview : undefined}
               p={p}
               total={total}
               at={at}
@@ -362,91 +401,23 @@ export function CaptionEditor({
               </p>
             )
           )}
-          {!!lines.length && <Appearance burn={burn} setBurn={setBurn} style={style} look={look} />}
+          {!!lines.length && (
+            <Appearance
+              burn={burn}
+              setBurn={(v) => {
+                changed();
+                setBurn(v);
+              }}
+              style={style}
+              look={(v) => {
+                changed();
+                look(v);
+              }}
+            />
+          )}
         </fieldset>
       </div>
       {save.error && !conflict && <ErrorNote error={save.error} />}
     </Dialog>
-  );
-}
-
-function Appearance({
-  burn,
-  setBurn,
-  style,
-  look,
-}: {
-  burn: boolean;
-  setBurn: (on: boolean) => void;
-  style: CaptionStyle;
-  look: (s: CaptionStyle) => void;
-}) {
-  const bold = style.look === "bold";
-  const size = style.size ?? (bold ? 76 : 54);
-  return (
-    <div className="space-y-2 border-t border-line pt-2">
-      <Segmented
-        label={t("Caption output")}
-        value={burn ? "burn" : "file"}
-        onChange={(v) => setBurn(v === "burn")}
-        options={[
-          { value: "burn", label: t("On video") },
-          { value: "file", label: t("Separate SRT") },
-        ]}
-      />
-      {burn ? (
-        <>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label={t("Caption look")}>
-              <Select
-                value={style.look ?? "outline"}
-                onChange={(v) => look({ ...style, look: v as CaptionStyle["look"] })}
-                options={[
-                  { value: "outline", label: t("Outline") },
-                  { value: "boxed", label: t("Dark box") },
-                  { value: "bold", label: t("Bold capitals") },
-                  { value: "brand", label: t("Brand colours") },
-                ]}
-              />
-            </Field>
-            <Field label={t("Position")}>
-              <Select
-                value={style.position ?? (bold ? "middle" : "bottom")}
-                onChange={(v) => look({ ...style, position: v })}
-                options={[
-                  { value: "top", label: t("Top") },
-                  { value: "middle", label: t("Middle") },
-                  { value: "bottom", label: t("Bottom") },
-                ]}
-              />
-            </Field>
-          </div>
-          <label className="flex min-w-0 items-center gap-2 text-sm">
-            {t("Text size")}
-            <input
-              aria-label={t("Caption size")}
-              className="min-w-0 flex-1 accent-current"
-              type="range"
-              min={24}
-              max={110}
-              value={size}
-              onChange={(e) => look({ ...style, size: Number(e.target.value) })}
-            />
-            <span className="nums">{size}</span>
-          </label>
-          {!bold && (
-            <Checkbox
-              checked={style.uppercase ?? false}
-              onChange={(on) => look({ ...style, uppercase: on })}
-              label={t("Uppercase")}
-            />
-          )}
-        </>
-      ) : (
-        <p className="text-sm text-fg2">
-          {t("The video stays clear. The exported captions file carries the words and timing.")}
-        </p>
-      )}
-    </div>
   );
 }

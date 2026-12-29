@@ -10,7 +10,7 @@ import { useCan } from "@/shell/role";
 import { TOPICS } from "./common";
 import { useProof } from "./video-effects";
 import { LatestExport } from "./video-setup";
-import { type Edit, type Timeline, secs } from "./video-time";
+import { type Timeline, secs } from "./video-time";
 
 type Segment = { frames: DraftSegment; buffer: AudioBuffer };
 type Position = { window: Segment; started: number; from: number };
@@ -34,7 +34,7 @@ function release(active: Transport | null) {
 export function DraftPlayer({
   p,
   compact = false,
-  caption,
+  captions,
   total,
   at,
   update,
@@ -45,7 +45,7 @@ export function DraftPlayer({
 }: {
   p: ContentProject;
   compact?: boolean;
-  caption?: Edit;
+  captions?: NonNullable<Timeline["captions"]>;
   total: number;
   at: number;
   update: (at: number) => void;
@@ -79,12 +79,12 @@ export function DraftPlayer({
     };
   }, [call]);
 
-  function seek(position: number) {
+  function seek(position: number, pause = false) {
     stop();
     set("paused");
     fail(undefined);
     update(position);
-    if (showing && !contains(showing, position)) show(undefined);
+    if (showing && (!pause || !contains(showing, position))) show(undefined);
   }
   useImperativeHandle(ref, () => seek);
 
@@ -117,6 +117,7 @@ export function DraftPlayer({
             project_id: p.id,
             version: p.version,
             at_ms: ms,
+            ...(captions && { captions }),
           },
           signal,
         );
@@ -195,10 +196,9 @@ export function DraftPlayer({
   const cue = tl.captions?.cues.find((q) => q.start_ms <= at && at < q.end_ms);
   const tall = tl.height > tl.width;
   const ratio = tl.width / tl.height;
-  const proposed = !playing && caption;
-  const proof = useProof(
-    proposed ? { project_id: p.id, version: p.version, at_ms: at, edits: [proposed] } : null,
-  );
+  const proposed = !playing && captions;
+  const request = proposed ? { project_id: p.id, version: p.version, at_ms: at, captions: proposed } : null;
+  const proof = useProof(request);
   const time = secs(at) + " / " + secs(total);
   const slider = (
     <input
@@ -214,7 +214,7 @@ export function DraftPlayer({
     />
   );
   return (
-    <Section title={compact && (!proposed || proof?.error != null) ? t("Saved video") : t("Draft preview")}>
+    <Section title={compact && (!captions || proof?.error != null) ? t("Saved video") : t("Draft preview")}>
       <div
         className={
           compact
@@ -243,6 +243,8 @@ export function DraftPlayer({
               ) : (
                 <Spinner label={t("Preparing playback")} />
               )
+            ) : captions && playing && !jpeg ? (
+              <Spinner label={t("Preparing playback")} />
             ) : jpeg ? (
               <img
                 className="size-full rounded-md object-contain"
@@ -261,7 +263,7 @@ export function DraftPlayer({
                 <Button
                   kind="primary"
                   icon={playing ? Pause : state === "ended" ? RotateCcw : Play}
-                  onClick={() => (playing ? seek(at) : void play())}
+                  onClick={() => (playing ? seek(at, true) : void play())}
                 >
                   {state === "preparing"
                     ? t("Cancel preview")
@@ -291,9 +293,7 @@ export function DraftPlayer({
               {slider}
             </Field>
           )}
-          {compact && !playing && (tl.captions?.burn_in || proof?.error != null) && (
-            <p className="text-xs text-fg2">{t("Save to preview the new look on the video.")}</p>
-          )}
+          {compact && !playing && proof?.error != null && <ErrorNote error={asError(proof.error)} />}
           {children}
           {!compact && tl.captions && !tl.captions.burn_in && (
             <p className="text-sm text-fg2">

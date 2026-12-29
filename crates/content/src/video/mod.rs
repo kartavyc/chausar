@@ -3,6 +3,7 @@
 pub mod captions;
 mod draft;
 pub mod graph;
+mod output;
 mod proposed;
 pub mod render_job;
 mod retime;
@@ -111,6 +112,8 @@ pub struct CaptionsFile {
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct FrameAt {
+    /// Replace saved captions for this preview only. Empty cues remove them.
+    pub captions: Option<Captions>,
     /// Preview a proposed picture, logo or title. Requires the current saved
     /// version and editor access. Nothing is saved or added to the library.
     #[serde(default)]
@@ -349,7 +352,7 @@ pub fn register(s: &mut Setup) {
                 Some(v) => projects::at_version(db, &ws, &i.project_id, v),
                 None => projects::get(db, &ws, &i.project_id),
             })?;
-            let proposed = !i.edits.is_empty();
+            let proposed = !i.edits.is_empty() || i.captions.is_some();
             let png = if proposed { proposed::frame(&c,&p,&i).await? } else {
                 render_job::frame(&c, &p, i.at_ms, i.preset.as_deref(), i.variant.as_deref()).await?
             };

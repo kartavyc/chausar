@@ -9,16 +9,18 @@ import { speechTracks, validCuesForPauses } from "./pause-cut";
 import { PauseCutDialog, type PauseCutSession } from "./pause-editor";
 import { MAX_LINES, stamp } from "./word-sequence";
 import { useState, useRef } from "react";
-import type { CaptionFormat, Clip, ContentProject } from "@/contracts";
+import type { Clip, ContentProject } from "@/contracts";
 import { useAction, useOp, useWorkspace, useCurrentServer } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, ErrorNote, Field, Section, Textarea, toast } from "@/kit";
+import { Button, ErrorNote, Section } from "@/kit";
 import { useCan } from "@/shell/role";
 import { TOPICS } from "./common";
 import { EffectEditor, EffectTools, type Effect } from "./video-effects";
 import { DraftPlayer } from "./video-draft";
 import { ClipTools } from "./clip-edit";
 import { ClipFinder, ClipStrip } from "./clip-finder";
+import { useDraftId } from "./draft";
+import { Captions } from "./video-captions";
 import { useClipHistory } from "./clip-history";
 import { AddClip } from "./video-setup";
 import { type Timeline, type Track, TRACK, secs, useMedia, finish, length } from "./video-time";
@@ -107,6 +109,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
     selectedOn(version);
     setSaved({ scope, version });
   });
+  const draftKey = useDraftId("captions/" + scope);
   const [caption, show] = useState<CaptionSession>();
   const [pauseCut, setPauseCut] = useState<PauseCutSession>();
   const cues = tl.captions?.cues ?? [];
@@ -114,6 +117,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
     (c) => !c.asset_id || c.duration_ms != null || c.out_ms != null || !!media.get(c.asset_id)?.duration_ms,
   );
   const editCaptions =
+    !!draftKey &&
     knownLength &&
     !pending &&
     !!me &&
@@ -139,12 +143,13 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
       ? t("Fix overlapping captions first.")
       : undefined;
   function correct(row?: number) {
+    if (!draftKey) return;
     const next = cues.findIndex((q) => q.end_ms > at);
     const index = row ?? (next >= 0 ? next : Math.max(0, cues.length - 1));
     const q = cues[index];
     const cursor = q && (row !== undefined || at < q.start_ms || at >= q.end_ms) ? q.start_ms : at;
     seek.current?.(cursor);
-    show({ project: p, scope, key, index, at: cursor, total, limit });
+    show({ project: p, scope, key, draftKey, index, at: cursor, total, limit });
   }
   return (
     <>
@@ -182,8 +187,8 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
           muted={muted}
           mute={mute}
           close={() => show(undefined)}
-          saved={(cursor, version) => {
-            setSaved({ scope, version });
+          saved={(cursor, result) => {
+            history.record(result, caption.project.version);
             show(undefined);
             setAt(cursor);
           }}
@@ -361,160 +366,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
           <p className="mt-3 text-sm text-fg2">{t("Choose a clip to change it.")}</p>
         )}
       </Section>
-      <Captions key={scope} p={p} tl={tl} edit={editCaptions ? correct : undefined} />
+      <Captions key={scope} p={p} tl={tl} saved={history.record} edit={editCaptions ? correct : undefined} />
     </>
-  );
-}
-
-function Captions({ p, tl, edit }: { p: ContentProject; tl: Timeline; edit?: (index?: number) => void }) {
-  const can = useCan();
-  const [text, setText] = useState("");
-  const [sourceVersion, base] = useState(p.version);
-  const stale = !!text && sourceVersion !== p.version;
-  const [draw, setBurn] = useState<boolean>();
-  const burn = draw ?? (tl.captions ? !!tl.captions.burn_in : true);
-  const [file, setFile] = useState<{ text: string; name: string; version: number } | null>(null);
-  const bring = useAction("content.captions_import", {
-    quiet: true,
-    onSuccess: () => {
-      setText("");
-      setBurn(undefined);
-      toast({ title: t("Captions added"), tone: "done" });
-    },
-  });
-  const give = useAction("content.captions_export", {
-    quiet: true,
-    onSuccess: (r, input) => setFile({ text: r.text, name: r.asset.name, version: input.expected_version! }),
-  });
-  const cues = tl.captions?.cues ?? [];
-  return (
-    <Section
-      title={t("Captions")}
-      aside={
-        edit && (
-          <Button size="sm" onClick={() => edit()}>
-            {cues.length ? t("Edit captions") : t("Write captions")}
-          </Button>
-        )
-      }
-    >
-      {cues.length > 0 ? (
-        <>
-          <ol className="mb-3 max-h-64 overflow-auto rounded-lg border border-line text-sm">
-            {cues.map((q, n) => {
-              const item = (
-                <>
-                  <span className="nums text-xs text-mute">
-                    {t("{from} to {to}", { from: stamp(q.start_ms), to: stamp(q.end_ms) })}
-                  </span>
-                  <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{q.text}</span>
-                </>
-              );
-              const className = "flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-left";
-              return (
-                <li key={n} className="border-b border-line last:border-0">
-                  {edit ? (
-                    <button type="button" className={className + " hover:bg-hover"} onClick={() => edit(n)}>
-                      {item}
-                    </button>
-                  ) : (
-                    <div className={className}>{item}</div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-          <p className="mb-3 text-sm text-fg2">
-            {tl.captions?.burn_in
-              ? t("They are drawn into the picture.")
-              : t("They go with the video as a file.")}
-          </p>
-          {can("content.captions_export") && (
-            <div className="flex flex-wrap gap-2">
-              {(["srt", "vtt"] as CaptionFormat[]).map((f) => (
-                <Button
-                  key={f}
-                  size="sm"
-                  busy={give.isPending}
-                  onClick={() => give.mutate({ project_id: p.id, expected_version: p.version, format: f })}
-                >
-                  {t("As an {kind} file", { kind: f.toUpperCase() })}
-                </Button>
-              ))}
-            </div>
-          )}
-          {file?.version === p.version && (
-            <div className="mt-3 flex flex-col gap-1" role="status">
-              <p className="text-sm">{t("It is in the library as {name}.", { name: file.name })}</p>
-              <Textarea readOnly value={file.text} aria-label={t("The captions file")} rows={6} />
-            </div>
-          )}
-        </>
-      ) : (
-        <p className="mb-3 text-sm text-fg2">{t("None yet")}</p>
-      )}
-      {can("content.captions_import") && (
-        <form
-          className="mt-4 flex max-w-xl flex-col gap-3"
-          aria-label={t("Add captions")}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!stale && !bring.isPending && text.trim())
-              bring.mutate({ project_id: p.id, expected_version: sourceVersion, text, burn_in: burn });
-          }}
-        >
-          <Field
-            label={t("Captions as SRT or VTT")}
-            hint={t("Bringing in new captions replaces the ones there.")}
-          >
-            <Textarea
-              value={text}
-              rows={5}
-              disabled={bring.isPending}
-              onChange={(e) => {
-                if (!text) {
-                  base(p.version);
-                  setBurn(burn);
-                }
-                setText(e.target.value);
-              }}
-            />
-          </Field>
-          <Checkbox
-            label={t("Draw them into the picture")}
-            checked={burn}
-            disabled={bring.isPending}
-            onChange={setBurn}
-          />
-          {stale && (
-            <div role="alert" className="flex flex-col items-start gap-2 text-sm">
-              <p>
-                {t("Version {n} has changed. Your pasted captions are still here.", { n: sourceVersion })}
-              </p>
-              <Button
-                size="sm"
-                onClick={() => {
-                  base(p.version);
-                  bring.reset();
-                }}
-              >
-                {t("Use these captions on version {n}", { n: p.version })}
-              </Button>
-            </div>
-          )}
-          {!stale && bring.error && <ErrorNote error={bring.error} />}
-          <div>
-            <Button
-              type="submit"
-              busy={bring.isPending}
-              disabled={stale}
-              why={!text.trim() && t("Paste the captions first")}
-            >
-              {t("Add the captions")}
-            </Button>
-          </div>
-        </form>
-      )}
-    </Section>
   );
 }

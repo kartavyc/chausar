@@ -263,3 +263,66 @@ test("edit and save a Hindi caption on a compact screen", async ({ app, page }, 
   const project = (await app.call("content.project_get", { id }, ws)) as ContentProject;
   expect((project.body as Timeline).captions?.cues[0]?.text).toBe("दोपहर में आइए");
 });
+
+test("recover a corrected burn-in after reload and export an earlier cut with its own subtitle file", async ({
+  page,
+  app,
+}) => {
+  test.setTimeout(100_000);
+  const ws = await app.workspace("Local studio");
+  const image = await picture(app.call, ws, "subject.png", 53);
+  const { id } = (await app.call(
+    "content.video_create",
+    { title: "Studio", asset_ids: [image], seconds_per_picture: 2 },
+    ws,
+  )) as ContentProject;
+  const current = async () => (await app.call("content.project_get", { id }, ws)) as ContentProject;
+  await app.open(page, "/content/projects/" + id, ws);
+  const add = page.getByRole("form", { name: "Add captions" });
+  await add
+    .locator("input[type=file]")
+    .setInputFiles({ name: "timing.srt", mimeType: "application/x-subrip", buffer: Buffer.from(original) });
+  await expect(add.getByLabel("Captions as SRT or VTT")).toHaveValue(original);
+  expect((await current()).version).toBe(1);
+  await add.getByRole("checkbox").uncheck();
+  await add.getByRole("button", { name: "Add the captions" }).click();
+  const caps = page.getByRole("region", { name: "Captions", exact: true });
+  await caps.getByRole("button", { name: /Open house/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit captions" });
+  await editor.getByRole("radio", { name: "On video" }).click();
+  await editor.getByRole("button", { name: "Save captions" }).click();
+  await expect(editor).toBeHidden();
+  await expect(caps.getByText("They are drawn into the picture.")).toBeVisible();
+  await caps.getByRole("button", { name: /Open house/ }).click();
+  const text = editor.getByRole("textbox", { name: "Caption text" });
+  await text.fill("आपका स्वागत है");
+  await page.reload();
+  await caps.getByRole("button", { name: /Open house/ }).click();
+  await expect(text).toHaveValue("आपका स्वागत है");
+  await expect(editor.getByText(/Recovered caption edits/)).toBeVisible();
+  const preview = editor.getByRole("img", { name: /Draft caption at/ });
+  await expect(preview).toBeVisible({ timeout: 15000 });
+  const png = await preview.getAttribute("src");
+  await editor.getByRole("button", { name: "Save captions" }).click();
+  await expect(editor).toBeHidden();
+  const latest = await current();
+  const frame = (await app.call(
+    "content.frame",
+    { project_id: id, version: latest.version, at_ms: 0 },
+    ws,
+  )) as FrameImage;
+  expect(png === "data:image/png;base64," + frame.png_base64).toBe(true);
+  await page.getByRole("button", { name: "Preview version 2", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Version 2" });
+  await expect(review.getByText("1080 × 1920 px")).toBeVisible({ timeout: 15000 });
+  await expect(review.getByText(/Separate SRT.*Open house/)).toBeVisible();
+  await review.getByRole("button", { name: "Export version 2" }).click();
+  const files = page.getByRole("region", { name: "Files made from it" });
+  const srt = files.getByRole("button", { name: "Download SRT" });
+  await expect(srt).toBeVisible({ timeout: 60000 });
+  const [download] = await Promise.all([page.waitForEvent("download"), srt.click()]);
+  const { readFileSync } = await import("node:fs");
+  expect(readFileSync(await download.path(), "utf8")).toBe(original);
+  await expect(files.getByRole("button", { name: "Download MP4" })).toBeVisible();
+  expect((await current()).version).toBe(latest.version);
+});

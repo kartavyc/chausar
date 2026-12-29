@@ -34,8 +34,8 @@ pub fn put(k: &Kernel, bytes: &[u8]) -> Result<String> {
     Ok(hash)
 }
 
-/// Move a finished file (a render output) into the store without reading it into memory.
-pub fn put_file(k: &Kernel, file: &Path) -> Result<(String, u64)> {
+/// Stream a file to check a saved render part or store a finished export.
+pub(crate) fn hash_file(file: &Path) -> Result<(String, u64)> {
     let mut f = std::fs::File::open(file)?;
     let mut h = Sha256::new();
     let mut size = 0u64;
@@ -48,7 +48,12 @@ pub fn put_file(k: &Kernel, file: &Path) -> Result<(String, u64)> {
         h.update(&buf[..n]);
         size += n as u64;
     }
-    let hash = hex::encode(h.finalize());
+    Ok((hex::encode(h.finalize()), size))
+}
+
+/// Move a finished file (a render output) into the store without reading it into memory.
+pub fn put_file(k: &Kernel, file: &Path) -> Result<(String, u64)> {
+    let (hash, size) = hash_file(file)?;
     let path = blob_path(k, &hash)?;
     if !path.exists() {
         std::fs::create_dir_all(path.parent().expect("blob dir"))?;

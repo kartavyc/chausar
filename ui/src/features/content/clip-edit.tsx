@@ -7,6 +7,8 @@ import { useCan } from "@/shell/role";
 import { readDraft, writeDraft } from "./draft";
 import { type Edit, type Timeline, type Track, TRACK, secs, length } from "./video-time";
 import { stamp } from "./word-sequence";
+import { seconds } from "./caption-edit";
+import { sourceAt, sourceTrim } from "./source-trim";
 import { sourceRange } from "./clip-finder";
 
 /** Match the actual gap including any overlap from a crossfade. */
@@ -101,7 +103,7 @@ function CaptionReview({ input, busy, change, cancel }: Save & { input: Timeline
 // Some desktop profiles disable or exhaust tab storage. Keep the explicit
 // choice across clip changes and versions even in that case.
 const temporary = new Map<string, boolean>();
-type Tool = "trim" | "split" | "speed" | "move";
+type Tool = "trim" | "split" | "speed" | "move" | "range";
 export function ClipTools({
   p,
   c,
@@ -132,6 +134,9 @@ export function ClipTools({
   const supported = useHas("content.timeline_preview") && can("content.timeline_preview");
   const asset = media.get(c.asset_id ?? "");
   const source = sourceRange(c, asset);
+  const [from, setFrom] = useState(seconds(c.in_ms ?? 0));
+  const [to, setTo] = useState<string>();
+  const [ripple, follow] = useState(false);
   const captions = !!tl.captions?.cues.length && ["video", "audio", "voiceover"].includes(track.kind);
   if (!can("content.timeline_edit") || !c.id || p.state === "archived") return null;
   const id = c.id;
@@ -141,8 +146,11 @@ export function ClipTools({
   const duration = length(c, media);
   const offset = at - start;
   const trackName = track.name || t(TRACK[track.kind]);
+  const sourceMs = asset?.duration_ms ?? 0;
+  const end = to ?? seconds(c.out_ms ?? sourceMs);
+  const range = sourceTrim(c, track, duration, sourceMs, from, end, ripple);
   const step: Edit | null =
-    !value || !Number.isFinite(n) || n < 0 || (ms === 0 && tool !== "move")
+    tool === "range" || !value || !Number.isFinite(n) || n < 0 || (ms === 0 && tool !== "move")
       ? null
       : tool === "trim"
         ? c.asset_id && !c.duration_ms
@@ -153,7 +161,9 @@ export function ClipTools({
           : tool === "speed"
             ? { edit: "speed", clip_id: id, speed: n }
             : { edit: "move", clip_id: id, start_ms: ms };
+  const edits = tool === "range" ? (range?.changed ? range.edits : null) : step ? [step] : null;
   const label: Record<Tool, string> = {
+    range: "Source",
     trim: "New length, in seconds",
     split: "Split this many seconds in",
     speed: "Speed, 1 is as it is",
@@ -167,15 +177,17 @@ export function ClipTools({
   });
   const action = checking?.[0];
   const summary =
-    action?.edit === "delete"
-      ? checking?.some((e) => e.edit === "move")
-        ? t("Remove this clip and close the gap")
-        : t("Remove this clip")
-      : action?.edit === "speed"
-        ? t("Change speed to {x}×", { x: action.speed })
-        : action?.edit === "move"
-          ? t("Move this clip to {time}", { time: stamp(action.start_ms) })
-          : t("Change length to {time}", { time: stamp(ms) });
+    tool === "range" && action?.edit === "trim"
+      ? t("Source {from} to {to}", { from: stamp(action.in_ms!), to: stamp(action.out_ms!) })
+      : action?.edit === "delete"
+        ? checking?.some((e) => e.edit === "move")
+          ? t("Remove this clip and close the gap")
+          : t("Remove this clip")
+        : action?.edit === "speed"
+          ? t("Change speed to {x}×", { x: action.speed })
+          : action?.edit === "move"
+            ? t("Move this clip to {time}", { time: stamp(action.start_ms) })
+            : t("Change length to {time}", { time: stamp(ms) });
   function run(edits: Edit[]) {
     if (busy || (captions && linked && !supported && edits[0]?.edit !== "split")) return;
     // Splitting leaves all times intact. A source with its own speech deserves
@@ -193,7 +205,7 @@ export function ClipTools({
       tabIndex={-1}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!checking && step) run([step]);
+        if (!checking && edits) run(edits);
       }}
     >
       <div className="text-sm">
@@ -212,6 +224,7 @@ export function ClipTools({
         <>
           <Segmented
             label={t("Change")}
+            className="max-w-full flex-wrap h-auto!"
             value={tool}
             onChange={(v) => {
               setTool(v as Tool);
@@ -219,21 +232,66 @@ export function ClipTools({
             }}
             options={[
               { value: "trim", label: t("Length") },
+              ...(source && sourceMs && c.duration_ms == null
+                ? [{ value: "range", label: t("Source range") }]
+                : []),
               { value: "split", label: t("Split") },
               ...(!c.duration_ms ? [{ value: "speed", label: t("Speed") }] : []),
               { value: "move", label: t("Move") },
             ]}
           />
-          <Field label={t(label[tool])}>
-            <Input
-              type="number"
-              step={tool === "speed" ? 0.05 : 0.001}
-              min={tool === "speed" ? 0.25 : tool === "move" ? 0 : 0.001}
-              max={tool === "speed" ? 4 : tool === "split" ? (duration - 1) / 1000 : undefined}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            />
-          </Field>
+          {tool === "range" ? (
+            <div className="grid gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                {(["from", "to"] as const).map((which) => {
+                  const change = which === "from" ? setFrom : setTo;
+                  return (
+                    <div key={which} className="min-w-0">
+                      <Field
+                        label={which === "from" ? t("Source start in seconds") : t("Source end in seconds")}
+                      >
+                        <Input
+                          inputMode="decimal"
+                          value={which === "from" ? from : end}
+                          onChange={(e) => change(e.target.value)}
+                        />
+                      </Field>
+                      <Button
+                        size="sm"
+                        kind="ghost"
+                        disabled={offset < 0 || offset > duration}
+                        onClick={() => change(seconds(Math.min(sourceMs, sourceAt(c, offset))))}
+                      >
+                        {which === "from" ? t("Start here") : t("End here")}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="nums text-xs text-fg2" role="status">
+                {range
+                  ? t("New length {length} · Original file {total}", {
+                      length: stamp(range.length),
+                      total: stamp(sourceMs),
+                    })
+                  : t("Choose a range within {time} that fits the transition.", { time: stamp(sourceMs) })}
+              </p>
+              {range?.movable && (
+                <Checkbox label={t("Shift later clips on this track")} checked={ripple} onChange={follow} />
+              )}
+            </div>
+          ) : (
+            <Field label={t(label[tool])}>
+              <Input
+                type="number"
+                step={tool === "speed" ? 0.05 : 0.001}
+                min={tool === "speed" ? 0.25 : tool === "move" ? 0 : 0.001}
+                max={tool === "speed" ? 4 : tool === "split" ? (duration - 1) / 1000 : undefined}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+              />
+            </Field>
+          )}
           {tool === "split" && (
             <div>
               <Button
@@ -281,7 +339,9 @@ export function ClipTools({
               kind="primary"
               busy={busy}
               disabled={captions && linked && !supported && tool !== "split"}
-              why={!step && t("Give a number first")}
+              why={
+                !edits && (tool === "range" ? t("Change the source range first.") : t("Give a number first"))
+              }
             >
               {captions && linked && tool !== "split" ? t("Review clip change") : t("Apply")}
             </Button>

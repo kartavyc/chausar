@@ -1,5 +1,26 @@
 /** Video editing and soundtrack choices. */
 export const videoHi = {
+  "This file changed. Reopen it before saving.": "यह फ़ाइल बदल गई है। सहेजने से पहले दोबारा खोलें।",
+  "Edit video": "वीडियो बदलें",
+  "Restore the original in the library first.": "पहले लाइब्रेरी में मूल फ़ाइल वापस लाएँ।",
+  "Edits go into a new project. The original file stays in your library.":
+    "बदलाव नए प्रोजेक्ट में सहेजे जाएँगे। मूल फ़ाइल लाइब्रेरी में रहेगी।",
+  "Projects using this file ({n})": "इस फ़ाइल का इस्तेमाल करने वाले प्रोजेक्ट ({n})",
+  "Save your changes before opening a project.": "प्रोजेक्ट खोलने से पहले बदलाव सहेजें।",
+  "Source range": "मूल हिस्सा",
+  "Source start in seconds": "मूल शुरुआत सेकंड में",
+  "Source end in seconds": "मूल अंत सेकंड में",
+  "New length {length} · Original file {total}": "नई अवधि {length} · मूल फ़ाइल {total}",
+  "Choose a range within {time} that fits the transition.":
+    "{time} के अंदर ऐसा हिस्सा चुनें जिसमें बदलाव की अवधि भी आ जाए।",
+  "Shift later clips on this track": "इस ट्रैक की बाद की क्लिप भी खिसकाएँ",
+  "Change the source range first.": "पहले मूल फ़ाइल का हिस्सा बदलें।",
+  "Preview version {n}": "संस्करण {n} की झलक देखें",
+  "Export version {n}": "संस्करण {n} निर्यात करें",
+  "Check framing": "फ़्रेम जाँचें",
+  Watch: "देखें",
+  "Download MP4": "MP4 डाउनलोड करें",
+  "Download SRT": "SRT डाउनलोड करें",
   "Transition length": "बदलाव की अवधि",
   "Edit title card": "शीर्षक बदलें",
   "Edit logo": "लोगो बदलें",

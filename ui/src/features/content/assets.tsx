@@ -1,11 +1,13 @@
 import { engineFetch } from "@/engine/network";
 import { useEffect, useState, type RefObject } from "react";
 import type { Asset } from "@/contracts";
-import { asError, useAction, useCall, useCurrentServer } from "@/engine";
-import { t } from "@/i18n";
+import { asError, useAction, useCall, useCurrentServer, useOp } from "@/engine";
+import { language, t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Waiting, toast } from "@/kit";
 import { useCan } from "@/shell/role";
-import { Thumb } from "./common";
+import { go } from "@/shell/router";
+import { rightsHi } from "./rights-hi";
+import { Thumb, TOPICS } from "./common";
 
 /** A short-lived link is fetched directly from the same engine. Keep it out of history and query storage. */
 export function useAssetFile() {
@@ -150,10 +152,29 @@ export function AssetActions({ asset }: { asset: Asset }) {
 }
 function Details({ asset: a, close }: { asset: Asset; close: () => void }) {
   const can = useCan();
+  const [original] = useState(a);
   const [name, rename] = useState(a.name);
   const [tags, tag] = useState(a.tags.join(", "));
   const [rights, change] = useState(a.rights);
   const edit = can("content.asset_update");
+  const detail = useOp(
+    "content.asset_get",
+    { id: a.id },
+    { topics: TOPICS, enabled: can("content.asset_get") },
+  );
+  const used = detail.data?.used_in ?? [];
+  const problems = detail.data?.problems ?? [];
+  const dirty = original.name !== name || tags !== original.tags.join(", ") || rights !== original.rights;
+  // Analysis can update dimensions and duration while the form is open.
+  // Only block a save when the fields it would replace have changed.
+  const stale = [a, detail.data?.asset].some(
+    (item) =>
+      item &&
+      (item.state !== original.state ||
+        (original.name !== name && item.name !== original.name) ||
+        (tags !== original.tags.join(", ") && JSON.stringify(item.tags) !== JSON.stringify(original.tags)) ||
+        (rights !== original.rights && JSON.stringify(item.rights) !== JSON.stringify(original.rights))),
+  );
   const update = useAction("content.asset_update", { quiet: true, onSuccess: close });
   const archive = useAction("content.asset_archive", { quiet: true, onSuccess: close });
   return (
@@ -173,16 +194,21 @@ function Details({ asset: a, close }: { asset: Asset; close: () => void }) {
             <Button
               kind="primary"
               busy={update.isPending}
-              why={!name.trim() && t("Give it a name")}
+              why={
+                stale ? t("This file changed. Reopen it before saving.") : !name.trim() && t("Give it a name")
+              }
               onClick={() =>
                 update.mutate({
                   id: a.id,
-                  name: name.trim(),
-                  tags: tags
-                    .split(",")
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                  rights,
+                  name: original.name !== name ? name.trim() : undefined,
+                  tags:
+                    tags !== original.tags.join(", ")
+                      ? tags
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean)
+                      : undefined,
+                  rights: rights !== original.rights ? rights : undefined,
                 })
               }
             >
@@ -204,8 +230,40 @@ function Details({ asset: a, close }: { asset: Asset; close: () => void }) {
         <Field label={t("Tags separated by commas")}>
           <Input readOnly={!edit} value={tags} onChange={(e) => tag(e.target.value)} />
         </Field>
+        {can("content.project_get") && used.length > 0 && (
+          <details>
+            <summary className="cursor-pointer">
+              {t("Projects using this file ({n})", { n: used.length })}
+            </summary>
+            <ul className="max-h-48 overflow-auto">
+              {used.map((item) => (
+                <li key={item.project_id}>
+                  <Button
+                    size="sm"
+                    kind="ghost"
+                    why={dirty && t("Save your changes before opening a project.")}
+                    onClick={() => {
+                      close();
+                      go("/content/projects/" + item.project_id);
+                    }}
+                  >
+                    <span className="truncate">{item.title}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {detail.error && <ErrorNote error={detail.error} onRetry={() => void detail.refetch()} />}
         <details>
           <summary className="cursor-pointer">{t("Usage rights")}</summary>
+          {problems.length > 0 && (
+            <ul className="my-2 space-y-1 text-sm text-fg2">
+              {problems.map((item) => (
+                <li key={item.message}>{language() === "hi" ? rightsHi(item.message) : item.message}</li>
+              ))}
+            </ul>
+          )}
           {(["owner", "licence", "attribution", "notes"] as const).map((k) => (
             <Field
               key={k}

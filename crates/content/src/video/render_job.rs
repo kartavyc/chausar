@@ -3,7 +3,7 @@
 
 use super::graph::{self, Cards, Encoder, Media, MediaKind};
 use super::timeline::{Timeline, TrackKind};
-use crate::assets::{self, AssetKind, NewAsset};
+use crate::assets::{self, AssetKind};
 use crate::brand::{self, BrandKit};
 use crate::image::render::{self as draw, Env};
 use crate::image::text::Fonts;
@@ -11,7 +11,6 @@ use crate::image::{Align, Rect, TextStyle, VAlign, encode, smart};
 use crate::proc::Running;
 use crate::projects::{self, Project, ProjectKind};
 use crate::renders::{self, Render, RenderEvent, RenderMachine, RenderState};
-use crate::rights::{Origin, Provenance, Rights};
 use crate::{media, store, tools};
 use chausar_kernel::rusqlite::params;
 use chausar_kernel::{Code, Ctx, Error, JobCtx, JobHandler, Kernel, NewJob, Outcome, Result};
@@ -34,6 +33,12 @@ pub fn start(ctx: &Ctx, p: &Project, preset: Option<&str>, variant: Option<&str>
     }
     tools::need_ffmpeg(&ctx.k)?;
     ctx.write(|tx| {
+        if p.kind == ProjectKind::Video {
+            let t = Timeline::parse(&p.body)?;
+            for id in t.tracks.iter().flat_map(|tr| &tr.clips).filter_map(|c| c.asset_id.as_deref()) {
+                super::output::allowed(&assets::get(tx, &ws, id)?, tx.now)?;
+            }
+        }
         let id = renders::create(tx, &ws, p, renders::RenderFormat::Mp4, preset, variant)?;
         let job = tx.enqueue(
             NewJob::new(&ws, KIND, json!({"render_id": id})).attempts(3).lane(format!("content-render:{id}")),
@@ -79,6 +84,7 @@ pub async fn gather(
     };
     for id in &ids {
         let (a, path) = assets::path(ctx, id)?;
+        super::output::allowed(&a, ctx.k.now())?;
         synthetic |= a.provenance.needs_disclosure();
         staged |= a.provenance.virtually_staged;
         let kind = match a.kind {
@@ -308,6 +314,7 @@ impl JobHandler for RenderVideo {
         let kit = job.read(|c| brand::resolve(c, &ws, p.brand_id.as_deref()))?.map(|b| b.kit);
         let disclosure = disclosure_text(&t, synthetic, staged);
         let label = if t.labelled_in_place { t.disclosure.clone() } else { disclosure.clone() };
+        let layout = store::sha256(&serde_json::to_vec(&(&kit, &label, &t))?);
         let cards = cards(&job, &t, kit, label, &dir).await?;
         let preset = r.preset.as_deref().and_then(crate::presets::find);
         let enc = Encoder {
@@ -319,22 +326,16 @@ impl JobHandler for RenderVideo {
         let mut parts = Vec::new();
         for (i, (a, b)) in windows.iter().enumerate() {
             let out = dir.join(format!("chunk-{i:04}.mp4"));
-            // A chunk finished before a restart is a saved step whose file is still there: skip it.
+            // A restart can find a partial file, a changed brand or a different encoder.
+            // Reuse only intact bytes made with the current picture and filter graph.
+            let args =
+                graph::video_args(&t, &media, &cards, total, *a, *b, &enc, &out.to_string_lossy(), false);
+            let signature = store::sha256(&serde_json::to_vec(&(&args, &layout, &ff.version))?);
             for attempt in 0.. {
-                let name = format!("chunk:{i}:{attempt}");
-                let path: String = job
+                let name = format!("chunk:{i}:{attempt}:{signature}");
+                let mut fresh = false;
+                let digest: (String, u64) = job
                     .step(&name, || async {
-                        let args = graph::video_args(
-                            &t,
-                            &media,
-                            &cards,
-                            total,
-                            *a,
-                            *b,
-                            &enc,
-                            &out.to_string_lossy(),
-                            false,
-                        );
                         let (k, rid, n) = (job.k.clone(), id.clone(), windows.len() as f64);
                         let mut last = 0;
                         run_ffmpeg(&ff.path, &args, b - a, &job.cancel, |f| {
@@ -345,10 +346,11 @@ impl JobHandler for RenderVideo {
                             }
                         })
                         .await?;
-                        Ok(out.to_string_lossy().to_string())
+                        fresh = true;
+                        store::hash_file(&out)
                     })
                     .await?;
-                if Path::new(&path).exists() {
+                if fresh || store::hash_file(&out).is_ok_and(|s| s == digest) {
                     break;
                 }
             }
@@ -398,74 +400,20 @@ impl JobHandler for RenderVideo {
             &cancel,
         )
         .await?;
-        let (hash, size) = store::put_file(&job.k, &fin)?;
-        let title = format!(
-            "{}{}.mp4",
-            p.title,
-            r.variant.as_deref().or(r.preset.as_deref()).map(|v| format!(" ({v})")).unwrap_or_default()
-        );
-        let caption_file = t
-            .captions
-            .as_ref()
-            .filter(|c| !c.burn_in && !c.cues.is_empty())
-            .map(|c| super::captions::to_srt(&c.cues));
-        let elapsed = started.elapsed().as_millis() as i64;
-        let actor = job.actor.to_string();
-        let asset = job.k.db().write_as(&actor, |tx| {
-            let (a, _) = assets::record(
-                tx,
-                &ws,
-                &hash,
-                size as i64,
-                NewAsset {
-                    name: title.clone(),
-                    mime: "video/mp4".into(),
-                    tags: vec!["render".into()],
-                    rights: Rights { licence: Some("owned".into()), ..Default::default() },
-                    provenance: Provenance {
-                        origin: Origin::Rendered,
-                        project_id: Some(p.id.clone()),
-                        render_id: Some(id.clone()),
-                        derived_from: sources.clone(),
-                        synthetic,
-                        virtually_staged: staged,
-                        ..Default::default()
-                    },
-                    width: Some(t.width as i64),
-                    height: Some(t.height as i64),
-                    duration_ms: Some(total),
-                    ..Default::default()
-                },
-            )?;
-            Ok(a)
-        })?;
-        let captions_asset = match caption_file {
-            Some(srt) => Some(
-                assets::save_made(
-                    &job.k,
-                    &ws,
-                    &actor,
-                    srt.as_bytes(),
-                    NewAsset {
-                        name: format!("{}.srt", p.title),
-                        mime: "application/x-subrip".into(),
-                        kind: Some(AssetKind::Document),
-                        tags: vec!["captions".into()],
-                        rights: Rights { licence: Some("owned".into()), ..Default::default() },
-                        provenance: Provenance {
-                            origin: Origin::Rendered,
-                            project_id: Some(p.id.clone()),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    },
-                )?
-                .id,
-            ),
-            None => None,
+        let output = super::output::Output {
+            render: &r,
+            timeline: &t,
+            total,
+            title: &p.title,
+            sources,
+            synthetic,
+            staged,
+            disclosure,
+            chunks: windows.len(),
+            elapsed: started.elapsed().as_millis() as i64,
+            encoder: enc.video,
         };
-        let info = json!({"encoder": enc.video, "hardware": ff.hardware_h264.is_some(), "chunks": windows.len(), "ms": elapsed, "duration_ms": total, "width": t.width, "height": t.height, "disclosure": disclosure, "captions_asset_id": captions_asset, "ffmpeg": ff.version, "ffmpeg_licence": ff.licence});
-        job.write(|tx| renders::finish(tx, &ws, &id, &asset.id, &info))?;
+        output.finish(&job, &ff, &fin).await?;
         let _ = std::fs::remove_dir_all(&dir);
         Outcome::done()
     }
@@ -486,11 +434,21 @@ pub async fn frame(
 ) -> Result<Vec<u8>> {
     let ff = tools::need_ffmpeg(&ctx.k)?;
     let ws = ctx.workspace()?.to_string();
-    let t = timeline_for(ctx, p, preset, variant).await?;
+    let mut t = timeline_for(ctx, p, preset, variant).await?;
     let (media, _, synthetic, staged) = gather(ctx, &t, &ff.probe).await?;
     let total =
         t.duration(&media.iter().filter_map(|(k, m)| m.duration_ms.map(|d| (k.clone(), d))).collect());
     let at = at_ms.clamp(0, (total - 1).max(0));
+    // Allocate only the cards visible at this instant. The full timeline above
+    // still determines duration and disclosure, even when the cursor is in a gap.
+    if let Some(caps) = &mut t.captions {
+        caps.cues.retain(|q| q.start_ms <= at && at < q.end_ms);
+    }
+    for tr in &mut t.tracks {
+        if tr.kind == TrackKind::Text {
+            tr.clips.retain(|c| c.start_ms <= at && at < c.start_ms + c.length(None));
+        }
+    }
     let temp = tempfile::Builder::new().prefix("chausar-frame-").tempdir()?;
     let dir = temp.path();
     let kit = ctx.read(|c| brand::resolve(c, &ws, p.brand_id.as_deref()))?.map(|b| b.kit);
