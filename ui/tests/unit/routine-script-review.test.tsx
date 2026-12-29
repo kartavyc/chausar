@@ -50,13 +50,15 @@ vi.mock("@/engine", async (original) => ({
 vi.mock("@/shell/role", () => ({
   useOwner: () => engine.owner,
   useMay: () => false,
-  useCan: () => (op: string) => op === "conversations.get" || op === "messages.list",
+  useCan: () => (op: string) => op === "conversations.get" || op === "messages.list" || op === "agents.list",
 }));
 vi.mock("@/shell/panel", () => ({
   Panel: ({ children }: { children: ReactNode }) => children,
   closePanel: () => {},
 }));
-vi.mock("@/features/workflows/names", () => ({ useNames: () => ({ team: [], workflows: [] }) }));
+vi.mock("@/features/workflows/names", () => ({
+  useNames: () => ({ team: [], workflows: [], agent: () => "Mira" }),
+}));
 vi.mock("@/features/workflows/schedule", async (original) => ({
   ...(await original<typeof import("@/features/workflows/schedule")>()),
   ScheduleEditor: () => null,
@@ -266,6 +268,145 @@ it("checks the report chat again while the script activation review is open", as
   expect(screen.host.textContent).not.toContain(data.title);
   await screen.click("चालू करें");
   expect(engine.act).not.toHaveBeenCalled();
+  await screen.close();
+});
+
+it.each([null, "chat-main"])(
+  "blocks stale group approval while reviewing a report under %s",
+  async (channel_id) => {
+    const r = {
+      ...paused,
+      do: { prompt: "Count seedlings", conversation_id: "chat-garden", agent_id: "agt_mira" },
+    };
+    const mira = { id: "agt_mira", name: "Mira", state: "active", workspace_id: engine.workspace };
+    const lead = { ...mira, id: "agt_lead", name: "Chausar", lead: true };
+    const chat = {
+      id: r.do.conversation_id,
+      title: "Seedling orders",
+      workspace_id: engine.workspace,
+      origin: "owner",
+      kind: "group",
+      channel_id,
+      channel_state: channel_id ? "open" : null,
+      state: "open",
+      agent_ids: [lead.id, mira.id],
+    };
+    engine.query.mockReturnValue({ data: { ...first, state: "approved" }, refetch: vi.fn() });
+    const screen = await mount();
+    const draw = async (changes: object = {}, roster: object = {}) => {
+      engine.read.mockImplementation((op) =>
+        op === "agents.list"
+          ? { data: [mira, lead], isFetchedAfterMount: true, ...roster }
+          : { data: { ...chat, ...changes }, isFetchedAfterMount: true },
+      );
+      await screen.render(<CheckScriptReview r={r} refresh={async () => {}} />);
+    };
+    await draw({ agent_ids: [lead.id] });
+    expect(screen.button("Resume")).toBeUndefined();
+    await draw();
+    await screen.click("Resume");
+    expect(screen.host.textContent).toContain(chat.title);
+    for (const change of [
+      { agent_ids: [lead.id] },
+      { state: "archived" },
+      { agent_access: "view" },
+      { agent_access: "none" },
+      ...(channel_id ? [{ channel_state: "archived" }] : []),
+    ]) {
+      await draw(change);
+      expect(screen.host.textContent).toContain("Conversation unavailable");
+      expect(screen.host.textContent).not.toContain(chat.title);
+      await screen.click("Switch it on");
+    }
+    for (const roster of [
+      { error: { message: "Access revoked" } },
+      { data: [lead] },
+      { data: [{ ...lead, name: mira.id }] },
+      { data: [{ ...mira, state: "archived" }] },
+      { data: [{ ...mira, workspace_id: "ws_other" }] },
+    ]) {
+      await draw({}, roster);
+      expect(screen.host.textContent).toContain("Conversation unavailable");
+      await screen.click("Switch it on");
+    }
+    expect(engine.act).not.toHaveBeenCalled();
+    await draw();
+    await screen.click("Switch it on");
+    expect(engine.act).toHaveBeenCalledExactlyOnceWith("routines.resume", {
+      id: r.id,
+      expected: r.revision,
+      hash: r.hash,
+      read: true,
+    });
+    await screen.close();
+  },
+);
+
+it("disables resume for a plain schedule when the agent has left its team chat", async () => {
+  const r = {
+    ...paused,
+    check: null,
+    do: { prompt: "Count seedlings", conversation_id: "chat-garden", agent_id: "agt_mira" },
+  };
+  const chat = {
+    id: "chat-garden",
+    workspace_id: engine.workspace,
+    title: "Nursery",
+    kind: "group",
+    agent_ids: ["agt_lead"],
+    state: "open",
+    origin: "owner",
+  };
+  engine.read.mockImplementation((op) => {
+    if (op === "routines.get") return { data: r };
+    if (op === "conversations.get") return { data: chat, isFetchedAfterMount: true };
+    if (op === "agents.list")
+      return {
+        data: [{ id: "agt_mira", workspace_id: engine.workspace, state: "active" }],
+        isFetchedAfterMount: true,
+      };
+    return { data: [] };
+  });
+  const screen = await mount();
+  await screen.render(<RoutinePanel id={r.id} />);
+  expect(screen.host.textContent).toContain("Conversation unavailable");
+  expect(screen.host.textContent).not.toContain(chat.title);
+  expect(screen.button("Resume")?.attributes.has("disabled")).toBe(true);
+  await screen.click("Resume");
+  expect(engine.act).not.toHaveBeenCalled();
+  await screen.close();
+});
+
+it("uses the workspace lead for an unassigned group, and only groups require membership", async () => {
+  const mira = { id: "agt_mira", name: "Mira", state: "active", workspace_id: engine.workspace };
+  const lead = { ...mira, id: "agt_lead", name: "Chausar", lead: true };
+  engine.query.mockReturnValue({ data: { ...first, state: "approved" } });
+  const screen = await mount();
+  const draw = async (kind: string, agent_ids: string[], agent_id?: string) => {
+    const chat = {
+      id: "chat-garden",
+      workspace_id: engine.workspace,
+      title: "Orders",
+      origin: "owner",
+      state: "open",
+      kind,
+      agent_ids,
+    };
+    engine.read.mockImplementation((op) => ({
+      data: op === "agents.list" ? [mira, lead] : chat,
+      isFetchedAfterMount: true,
+    }));
+    const r = { ...paused, do: { prompt: "Count seedlings", conversation_id: chat.id, agent_id } };
+    await screen.render(<CheckScriptReview r={r} refresh={async () => {}} />);
+  };
+  await draw("group", [mira.id]);
+  expect(screen.button("Resume")).toBeUndefined();
+  await draw("group", [mira.id, lead.id]);
+  expect(screen.button("Resume")).toBeDefined();
+  await draw("group", [mira.id], mira.id);
+  expect(screen.button("Resume")).toBeDefined();
+  await draw("direct", [lead.id], mira.id);
+  expect(screen.button("Resume")).toBeDefined();
   await screen.close();
 });
 

@@ -299,3 +299,107 @@ async fn an_approved_script_cannot_resume_into_a_deleted_or_foreign_chat() {
     assert!(model.seen().is_empty());
     c.k.shutdown().await;
 }
+
+async fn approved_report(c: &Ctx, chat: &Value, agent: &Value) -> Value {
+    let r = call(
+        c,
+        "routines.save",
+        json!({
+            "title":"Count seedlings", "paused":true, "schedule":{"every":"1h"},
+            "check":{"script":{"path":SCRIPT}},
+            "do":{"prompt":"Count seedlings.","agent_id":agent,"conversation_id":chat}
+        }),
+    )
+    .await;
+    let id = r["id"].as_str().unwrap();
+    call(c, "routines.script_approve", approval(id, &review(c, id).await)).await;
+    let current = call(c, "routines.get", json!({"id":id})).await;
+    json!({"id":id,"expected":current["revision"],"hash":current["hash"],"read":true})
+}
+
+async fn blocked_report(c: &Ctx, request: &Value) {
+    let err = c.call("routines.resume", request.clone()).await.unwrap_err();
+    assert_eq!(err.code, Code::Conflict);
+    assert_eq!(err.message, "The report conversation is unavailable.");
+    let row = call(c, "routines.get", json!({"id":request["id"]})).await;
+    assert_eq!(row["state"], "paused");
+    assert!(row["next_at"].is_null());
+    assert_eq!(row["revision"], request["expected"]);
+    assert_eq!(review(c, request["id"].as_str().unwrap()).await["state"], "approved");
+}
+
+#[tokio::test]
+async fn approved_reports_recheck_the_main_roster_for_groups_and_discussions() {
+    let model = Scripted::new([answer(REPORT)]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    write(&c, SCRIPT, "return { wake: true };").await;
+    let lead = call(&c, "agents.lead", json!({})).await;
+    let mira = call(&c, "agents.create", json!({"name":"Mira"})).await;
+    let members = json!([lead["id"], mira["id"]]);
+    let room =
+        call(&c, "conversations.create", json!({"kind":"group","title":"Nursery","agent_ids":members})).await;
+    let discussion =
+        call(&c, "conversations.discuss", json!({"channel_id":room["id"],"title":"Seedlings"})).await;
+    let main = approved_report(&c, &room["id"], &mira["id"]).await;
+    let thread = approved_report(&c, &discussion["id"], &mira["id"]).await;
+    let fallback = approved_report(&c, &room["id"], &Value::Null).await;
+    let update = |ids: Value| json!({"id":room["id"],"agent_ids":ids});
+
+    // An approved check does not give the next reader permission to enable it.
+    for role in [chausar_kernel::Role::Member, chausar_kernel::Role::Viewer] {
+        let reader = c.clone().with_actor(Actor::Person { device_id: "dev_nursery".into(), role });
+        assert!(reader.call("routines.resume", thread.clone()).await.is_err());
+    }
+    call(&c, "conversations.update", update(json!([lead["id"]]))).await;
+    blocked_report(&c, &main).await;
+    blocked_report(&c, &thread).await;
+    let live = json!({"title":"Count now","schedule":{"every":"1h"},
+        "do":{"prompt":"Count seedlings.","agent_id":mira["id"],"conversation_id":discussion["id"]}});
+    assert_eq!(c.call("routines.save", live).await.unwrap_err().code, Code::Conflict);
+
+    call(&c, "conversations.update", update(json!([mira["id"]]))).await;
+    blocked_report(&c, &fallback).await;
+    call(&c, "conversations.update", update(members)).await;
+    call(&c, "conversations.archive", json!({"id":room["id"]})).await;
+    blocked_report(&c, &main).await;
+    blocked_report(&c, &thread).await;
+    call(&c, "conversations.restore", json!({"id":room["id"]})).await;
+    call(&c, "conversations.archive", json!({"id":discussion["id"]})).await;
+    blocked_report(&c, &thread).await;
+    assert_work(&c, 0);
+    assert!(model.seen().is_empty());
+
+    call(&c, "conversations.restore", json!({"id":discussion["id"]})).await;
+    assert_eq!(call(&c, "routines.resume", thread.clone()).await["state"], "active");
+    clock.advance(HOUR);
+    let log = settled(&c, thread["id"].as_str().unwrap(), "schedule", c.k.now()).await;
+    assert_eq!(log["outcome"], "done", "{log}");
+    let runs = call(&c, "runs.list", json!({"conversation_id":discussion["id"]})).await;
+    assert_eq!(runs[0]["agent_id"], mira["id"]);
+    assert_eq!(model.seen().len(), 1);
+    assert_eq!(call(&c, "routines.resume", fallback).await["state"], "active");
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_direct_chat_allows_another_agent_but_neither_may_be_archived() {
+    let model = Scripted::new([answer(REPORT)]);
+    let c = open(testkit::temp_home(), Clock::manual(testkit::START), &model).await;
+    write(&c, SCRIPT, "return { wake: true };").await;
+    let chat = call(&c, "conversations.create", json!({"title":"Orders"})).await;
+    let mira = call(&c, "agents.create", json!({"name":"Mira"})).await;
+    let request = approved_report(&c, &chat["id"], &mira["id"]).await;
+    call(&c, "agents.archive", json!({"id":mira["id"]})).await;
+    blocked_report(&c, &request).await;
+    // An agent name matching the saved ID must not take over the approval.
+    call(&c, "agents.create", json!({"name":mira["id"]})).await;
+    blocked_report(&c, &request).await;
+    call(&c, "agents.restore", json!({"id":mira["id"]})).await;
+    call(&c, "conversations.archive", json!({"id":chat["id"]})).await;
+    blocked_report(&c, &request).await;
+    call(&c, "conversations.restore", json!({"id":chat["id"]})).await;
+    assert_eq!(call(&c, "routines.resume", request).await["state"], "active");
+    assert!(model.seen().is_empty());
+    c.k.shutdown().await;
+}
