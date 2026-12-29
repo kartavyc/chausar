@@ -38,6 +38,8 @@ export const hi = {
     "अलग AI चुनने के लिए एजेंट का कदम चैट से बाहर हो और वर्कफ़्लो सिर्फ़ तय समय पर शुरू हो।",
   "Added by an agent": "एजेंट ने जोड़ा",
   "Changed by an agent": "एजेंट ने बदला",
+  "Review the steps and media costs before publishing.": "प्रकाशित करने से पहले कदम और मीडिया का खर्च जाँचें।",
+  "Saved by an agent": "एजेंट ने सहेजा है",
   "An agent updated {steps}.": "एजेंट ने {steps} में बदलाव किया है।",
   "An agent removed {steps}.": "एजेंट ने {steps} हटा दिए हैं।",
   "An agent updated the workflow.": "एजेंट ने वर्कफ़्लो में बदलाव किया है।",

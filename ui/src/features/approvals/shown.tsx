@@ -4,15 +4,15 @@
  * yes is tied to exactly this (`facts.bound`), so nothing here is paraphrased or left out: long text
  * is shortened with a way to open all of it, and what hides in text is shown as the engine marked it.
  * Labels and warnings are the engine's words and are translated; what leaves is shown as it is.
- * Lines the asker wrote (`written`: the input in words) stand apart under their own heading, label as
- * written and never translated, so no label an agent picks can pass for one of Chausar's own lines.
+ * Lines the asker wrote (`written`: the input in words) stand apart under their own heading, with caller-chosen
+ * labels quoted verbatim. Browser reasons stay here even when we can offer a translation.
  */
 import { useId, useState } from "react";
 import type { Shown, ShownChange } from "@/contracts";
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 import { Button, StateIcon, cx } from "@/kit";
-import { reviewText } from "./review-words";
+import { browserAgentLine, intentTranslation, reviewText } from "./review-words";
 
 const isBig = (text: string) => text.length > 420 || text.split("\n").length > 7;
 
@@ -60,19 +60,27 @@ export function ShownList({ shown, all, tool }: { shown: Shown[]; all?: boolean;
 }
 
 export function ShownItem({ item: s, all, tool }: { item: Shown; all?: boolean; tool?: string }) {
-  const text = s.display ?? s.text;
-  const big = isBig(text);
+  const text = reviewText(s, tool);
+  const translation = intentTranslation(s, tool);
+  const label = s.written && !browserAgentLine(s, tool) ? s.label : engine(s.label);
+  const big = isBig(s.display ?? s.text);
   const [open, setOpen] = useState(Boolean(all));
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,28%)_minmax(0,1fr)] @max-[19rem]/approval:grid-cols-1 gap-x-3 wrap-anywhere">
-      <dt className="text-sm leading-5 text-fg2">{s.written ? `“${s.label}”` : engine(s.label)}</dt>
+      <dt className="text-sm leading-5 text-fg2">{s.written ? `“${label}”` : label}</dt>
       <dd className="min-w-0">
         {s.before != null && (
           <p className="whitespace-pre-wrap wrap-anywhere text-mute line-through">{s.before}</p>
         )}
         <p className={cx("whitespace-pre-wrap wrap-anywhere", big && !all && !open && "line-clamp-6")}>
-          {reviewText(s, tool)}
+          {translation ?? text}
         </p>
+        {translation && (
+          <details className="mt-1 text-sm text-fg2">
+            <summary className="cursor-pointer">{t("Original message")}</summary>
+            <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+          </details>
+        )}
         {big && !all && (
           <Button
             kind="ghost"
@@ -163,7 +171,7 @@ function Differences({ changes }: { changes: ShownChange[] }) {
           <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
             {c.before != null && <span className="text-mute line-through">{c.before}</span>}
             {c.before != null && c.after != null && " "}
-            {c.after != null && <span>{engine(c.after)}</span>}
+            {c.after != null && <span>{c.label === "The agent says" ? c.after : engine(c.after)}</span>}
           </dd>
         </div>
       ))}

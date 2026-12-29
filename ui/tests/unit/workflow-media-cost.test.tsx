@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { GenerationProvider, Quote } from "@/contracts";
-import { MediaCost } from "@/features/workflow-media/cost";
+import { MediaCost, MediaPrices } from "@/features/workflow-media/cost";
 import { mediaRequest } from "@/features/workflow-media/request";
 import { prefs } from "@/kit/prefs";
 
@@ -182,4 +182,54 @@ it("reads in Hindi", () => {
   const words = html({ kind: "image", confirm_cost: true });
   for (const part of ["खर्च", "यह अनुमान है।", "भेजने से पहले", "Higgsfield"]) expect(words).toContain(part);
   expect(html({ kind: "image", provider: "fal", count: "{{ a }}" })).toContain("कितने पिछला चरण भरता है");
+});
+
+it("reviews each media order without quoting paused steps or adding different paths together", () => {
+  const picture = {
+    id: "cover",
+    kind: "media",
+    title: "Cover",
+    config: { tool: "content.generate", input: { kind: "image", provider: "fal", confirm_cost: true } },
+  } as const;
+  const read = () =>
+    renderToStaticMarkup(
+      <MediaPrices
+        steps={[
+          picture,
+          { ...picture, id: "held", title: "Next month's cover", paused: true },
+          { ...picture, id: "other", kind: "transform", title: "Unrelated" },
+          {
+            id: "voice",
+            kind: "tool",
+            title: "Subtitles",
+            config: { tool: "content.transcribe", input: { engine: "local" } },
+          },
+          {
+            id: "later",
+            kind: "media",
+            title: "Alternative",
+            config: {
+              tool: "content.generate",
+              input: { kind: "image", provider: "fal", count: "{{ nodes.n.output }}" },
+            },
+          },
+        ]}
+      />,
+    );
+  const html = read();
+  expect(html).toContain("Media costs");
+  expect(html).toContain("A run can skip or repeat steps.");
+  expect(html.match(/\$0.07/g)).toHaveLength(1);
+  expect(html).toContain("You are asked to approve");
+  expect(html).toContain("Paused");
+  expect(html).toContain("Free.");
+  expect(html).toContain("Price not known");
+  expect(html).not.toContain("Unrelated");
+  expect(asked()).toHaveLength(1);
+  expect(
+    env.read.mock.calls.every(([op]) => ["content.providers", "content.generate_quote"].includes(op)),
+  ).toBe(true);
+  prefs.set({ ...prefsBefore, language: "hi" });
+  expect(read()).toContain("मीडिया का खर्च");
+  expect(renderToStaticMarkup(<MediaPrices steps={[]} />)).toBe("");
 });

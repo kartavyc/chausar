@@ -1,4 +1,7 @@
 export const hi = {
+  "Usual AI across workspaces": "सभी वर्कस्पेस का डिफ़ॉल्ट AI",
+  "Saved connection": "सहेजा गया कनेक्शन",
+  "Checking the saved model": "सहेजे गए मॉडल की जाँच हो रही है",
   "Your key and the test go to {origin}. Check who runs this server and what they charge.":
     "आपकी कुंजी और जाँच संदेश {origin} पर जाएँगे। देखें कि यह सर्वर कौन चलाता है और कितना शुल्क लेता है।",
   "This Mac": "यह Mac",

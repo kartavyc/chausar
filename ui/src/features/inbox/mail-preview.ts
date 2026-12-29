@@ -86,21 +86,46 @@ function verifyPng(view: DataView) {
   malformed();
 }
 
+// A scan can contain escaped FF bytes and restart markers. Stop at the next
+// real marker, which may introduce another scan in a progressive JPEG.
+function scanEnd(view: DataView, start: number): number {
+  for (let i = start; i + 1 < view.byteLength; i++) {
+    if (view.getUint8(i) !== 0xff) continue;
+    const tag = view.getUint8(i + 1);
+    if (tag === 0 || (tag >= 0xd0 && tag <= 0xd7)) i++;
+    else if (i === start) malformed();
+    else return i;
+  }
+  malformed();
+}
+
 function verifyJpeg(view: DataView) {
-  const end = view.byteLength - 2;
-  if (end < 12 || view.getUint16(0) !== 0xffd8 || view.getUint16(end) !== 0xffd9) malformed();
+  const end = view.byteLength;
+  if (end < 14 || view.getUint16(0) !== 0xffd8) malformed();
   let frame = false;
-  for (let i = 2; i + 4 <= end;) {
+  let scanned = false;
+  for (let i = 2; i + 2 <= end;) {
     if (view.getUint8(i++) !== 0xff) malformed();
     while (i < end && view.getUint8(i) === 0xff) i++;
-    if (i + 3 > end) malformed();
+    if (i === end) malformed();
     const tag = view.getUint8(i++);
+    if (tag === 0xd9) {
+      // Some cameras pad the final block. Never look past the first EOI for another one.
+      if (!scanned || end - i > 4096) malformed();
+      for (; i < end; i++) {
+        const byte = view.getUint8(i);
+        if (byte !== 0 && byte !== 0x20) malformed();
+      }
+      return;
+    }
+    if (tag === 0 || (tag >= 0xd0 && tag <= 0xd8) || i + 2 > end) malformed();
     const size = view.getUint16(i);
     if (size < 2 || i + size > end) malformed();
     if (tag === 0xda) {
-      // start of scan
-      if (!frame || size < 6 || i + size === end) malformed();
-      return;
+      if (!frame || size < 6) malformed();
+      i = scanEnd(view, i + size);
+      scanned = true;
+      continue;
     }
     if (tag >= 0xc0 && tag <= 0xcf && tag !== 0xc4) {
       if (frame || tag > 0xc2 || size < 8) malformed();

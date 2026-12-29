@@ -10,6 +10,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   SelectionMode,
+  ViewportPortal,
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
@@ -43,6 +44,7 @@ import {
 } from "./model";
 import type { Names } from "./names";
 import { type RunLook, asks } from "./overlay";
+import { AgentCursor } from "./agent-cursor";
 import { type AgentEdits, agentLabel } from "./agent-focus";
 import { detail, nameOf } from "./words";
 
@@ -61,6 +63,8 @@ export type CanvasProps = {
   selected: readonly string[];
   agentChanges?: readonly string[];
   agentEdits?: AgentEdits;
+  agentRevision?: number;
+  agentSuggestion?: string;
   onSelect: (ids: string[]) => void;
   /** Leave out to look only. */
   onChange?: (f: (d: Def) => Def, merge?: string) => void;
@@ -88,6 +92,8 @@ function Board({
   selected,
   agentChanges,
   agentEdits,
+  agentRevision,
+  agentSuggestion,
   onSelect,
   onChange,
   onAdd,
@@ -462,6 +468,17 @@ function Board({
           onInit={show}
           connectionLineStyle={{ stroke: "var(--accent)", strokeWidth: 1.5 }}
         >
+          {onChange && (
+            <ViewportPortal>
+              <AgentCursor
+                def={def}
+                revision={agentRevision}
+                edits={agentEdits}
+                suggestion={agentSuggestion}
+                proposed={agentChanges}
+              />
+            </ViewportPortal>
+          )}
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--line-strong)" />
           {def.nodes.length > 7 && !small && (
             <MiniMap

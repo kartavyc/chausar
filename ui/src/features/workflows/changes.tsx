@@ -1,6 +1,6 @@
 /** What is different between two versions, one sentence each, with the old and new text to open. */
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { WorkflowChange } from "@/contracts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -41,15 +41,19 @@ function Change({
   description?: string;
   showDetails: boolean;
 }) {
+  const label = useId();
   const [open, setOpen] = useState(showDetails);
   const details = c.before !== undefined || c.after !== undefined;
   return (
     <>
       <div className="flex items-start gap-1">
-        <span className="min-w-0 flex-1 wrap-anywhere">{description ?? said(c.text)}</span>
+        <span id={label} className="min-w-0 flex-1 wrap-anywhere">
+          {description ?? said(c.text)}
+        </span>
         {c.node && onPick && c.kind !== "removed" && (
           <button
             type="button"
+            aria-describedby={label}
             className="shrink-0 rounded-sm px-1 text-sm text-mute hover:text-fg"
             onClick={() => onPick(c.node as string)}
           >
@@ -59,6 +63,7 @@ function Change({
         {details && (
           <button
             type="button"
+            aria-describedby={label}
             aria-expanded={open}
             className="flex shrink-0 items-center rounded-sm px-1 text-sm text-mute hover:text-fg"
             onClick={() => setOpen(!open)}

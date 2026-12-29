@@ -27,6 +27,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
 import { CalendarStatus } from "./calendar";
+import { InterviewSource } from "./interview-source";
 import { SlotFields, at } from "./interviews";
 import { useTheirWords } from "./their-words";
 import { INTERVIEW, TOPICS } from "./words";
@@ -84,15 +85,7 @@ function Body({ i }: { i: Interview }) {
             {i.place && ` · ${i.place}`}
           </p>
         )}
-        {i.reference && (
-          <p className="text-sm text-fg2 wrap-anywhere">
-            {t("Set by {what} of {day}: {id}", {
-              what: t(SOURCE[i.reference.source] ?? i.reference.source).toLowerCase(),
-              day: date(i.reference.dated),
-              id: i.reference.id,
-            })}
-          </p>
-        )}
+        {i.reference && <InterviewSource reference={i.reference} review={Boolean(i.calendar_review)} />}
         {i.confirmed_at && (
           <p className="text-sm text-fg2">{t("They confirmed on {day}", { day: date(i.confirmed_at) })}</p>
         )}

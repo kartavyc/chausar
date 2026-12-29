@@ -95,13 +95,27 @@ it("shows only available previews and gives actionable Hindi size guidance", () 
   const choose = vi.fn();
   const html = renderToStaticMarkup(
     <AttachmentChoices
-      choices={[part, { ...part, section: "3", wire_bytes: 7 * 1024 * 1024, available: false }]}
+      choices={[
+        part,
+        { ...part, section: "3", wire_bytes: 7 * 1024 * 1024, available: false },
+        { ...part, section: "4", name: "scan.jpeg" },
+        { ...part, section: "5", name: "note.txt" },
+        { ...part, section: "6", name: "bill.pdf", pdf_preview: true },
+      ]}
       choose={choose}
       preview={choose}
     />,
   );
   expect(html).toContain("तालिका देखें");
+  expect(html).toContain("तस्वीर देखें");
+  expect(html).toContain("टेक्स्ट देखें");
+  expect(html).toContain("PDF देखें");
   expect(html).toContain("छोटी कॉपी माँगें");
+  const table = renderToStaticMarkup(
+    <MailPreviewView name="bill.csv" content={content("bill.csv", "a,b")} />,
+  );
+  for (const label of ["तालिका में खोजें", "पिछला", "अगला", "कुल 1 में से पंक्तियाँ 1 से 1"])
+    expect(table).toContain(label);
   expect(choose).not.toHaveBeenCalled();
 });
 
@@ -168,9 +182,10 @@ it("offers local setup help and flags custom servers even on a known domain", ()
   expect(form()).toContain("ये सेटिंग कहाँ मिलेंगी?");
 });
 
+const jpeg =
+  "/9j/wAALCAABAAEBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9sAQwACAgICAgIDAgIDBQMDAwUGBQUFBQYIBgYGBgYICggICAgICAoKCgoKCgoKDAwMDAwMDg4ODg4PDw8PDw8PDw8P/90ABAAB/9oACAEBAAA/APwDr//Z";
+
 it("accepts a one-pixel JPEG but refuses a missing end marker or an oversized frame", () => {
-  const jpeg =
-    "/9j/wAALCAABAAEBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9sAQwACAgICAgIDAgIDBQMDAwUGBQUFBQYIBgYGBgYICggICAgICAoKCgoKCgoKDAwMDAwMDg4ODg4PDw8PDw8PDw8P/90ABAAB/9oACAEBAAA/APwDr//Z";
   const data = Buffer.from(jpeg, "base64");
   expect(content("scan.jpeg", data)).toEqual({ kind: "image", src: "data:image/jpeg;base64," + jpeg });
   expect(() => content("scan.jpg", data.subarray(0, -2))).toThrow("unsupported");
@@ -178,4 +193,41 @@ it("accepts a one-pixel JPEG but refuses a missing end marker or an oversized fr
   expect(frame).toBeGreaterThan(0);
   data.writeUInt16BE(65535, frame + 5);
   expect(() => content("scan.jpg", data)).toThrow("too large");
+});
+
+it("accepts only bounded camera padding after the first JPEG end marker", () => {
+  const data = Buffer.from(jpeg, "base64");
+  for (const pad of [Buffer.alloc(4096), Buffer.from("  \0 ")]) {
+    const padded = Buffer.concat([data, pad]);
+    expect(content("scan.JPG", padded)).toEqual({
+      kind: "image",
+      src: "data:image/jpeg;base64," + padded.toString("base64"),
+    });
+  }
+  for (const extra of [
+    Buffer.alloc(4097),
+    Buffer.from("\n"),
+    Buffer.from(" PK"),
+    data,
+    Buffer.from([0xff, 0xd9]),
+  ])
+    expect(() => content("scan.jpeg", Buffer.concat([data, extra]))).toThrow("unsupported");
+});
+
+it("requires a nonempty JPEG scan and an end marker outside length-delimited metadata", () => {
+  const data = Buffer.from(jpeg, "base64");
+  const scan = data.indexOf(Buffer.from([0xff, 0xda]));
+  expect(scan).toBeGreaterThan(0);
+  const start = scan + 2 + data.readUInt16BE(scan + 2);
+  const eoi = data.subarray(-2);
+  const comment = Buffer.from([0xff, 0xfe, 0, 4, 0xff, 0xd9]);
+  const withComment = Buffer.concat([data.subarray(0, scan), comment, data.subarray(scan)]);
+  expect(content("scan.jpg", withComment).kind).toBe("image");
+  for (const bad of [
+    Buffer.concat([data.subarray(0, scan), eoi]),
+    Buffer.concat([data.subarray(0, start), eoi]),
+    Buffer.concat([withComment.subarray(0, -2), Buffer.alloc(30)]),
+    Buffer.concat([data.subarray(0, -2), comment]),
+  ])
+    expect(() => content("scan.jpg", bad)).toThrow("unsupported");
 });

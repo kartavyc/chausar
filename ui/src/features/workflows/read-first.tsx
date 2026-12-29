@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { useAction, useOp } from "@/engine";
+import { MediaPrices, pricedStep } from "../workflow-media/cost";
 import { hasStepAI, StepAIReview } from "./step-ai";
 import { notOwners } from "./hands";
 import { t } from "@/i18n";
@@ -95,7 +96,8 @@ export function ReadWorkflow({
     v.hash === expected &&
     (version == null || v.shown_version === version) &&
     (!seen || !review || seen === review);
-  const ai = v && (hasStepAI(v.definition) || !notOwners(v.hands));
+  const media = v?.definition.nodes?.some(pricedStep);
+  const ai = v && (hasStepAI(v.definition) || (!media && !notOwners(v.hands)));
   const publish = useAction("workflows.publish", {
     onSuccess: () => {
       toast({ title: t("It is live, and it is yours now."), tone: "done" });
@@ -106,7 +108,11 @@ export function ReadWorkflow({
     <ReadFirst
       title={t('Make "{title}" live?', { title: v?.title ?? "" })}
       about={
-        v && !notOwners(v.hands) ? t("Review the steps and their AI settings before publishing.") : undefined
+        v && !notOwners(v.hands)
+          ? ai
+            ? t("Review the steps and their AI settings before publishing.")
+            : t("Review the steps and media costs before publishing.")
+          : undefined
       }
       action={t("Make it live")}
       busy={publish.isPending}
@@ -134,6 +140,7 @@ export function ReadWorkflow({
         {(x) =>
           same ? (
             <>
+              <MediaPrices steps={x.definition.nodes} />
               {ai && <StepAIReview def={x.definition} />}
               {x.problems
                 .filter((p) => p.severity === "error")

@@ -1,5 +1,25 @@
 /** Video editing and soundtrack choices. */
 export const videoHi = {
+  "Review cut": "वीडियो जाँचें",
+  "First frame": "पहला फ़्रेम",
+  "First words": "शुरुआती शब्द",
+  "Check numbers": "अंक जाँचें",
+  "Next number": "अगला अंक",
+  Ending: "अंत",
+  "Compare with version {n}": "संस्करण {n} से तुलना करें",
+  "Show one version": "एक संस्करण दिखाएँ",
+  "Fix this caption": "यह कैप्शन सुधारें",
+  "Add opening title": "शुरुआत में शीर्षक जोड़ें",
+  "Discard title changes?": "शीर्षक के बदलाव हटाएँ?",
+  "Your title has not been saved.": "आपका शीर्षक अभी सहेजा नहीं गया है।",
+  "Saved wording for version {n}": "संस्करण {n} में सहेजे गए शब्द",
+  "No subtitle file is attached to this export.": "इस वीडियो के साथ कैप्शन की फ़ाइल नहीं है।",
+  "The SRT file matches the saved words and times.": "SRT फ़ाइल के शब्द और समय सहेजे गए कैप्शन से मेल खाते हैं।",
+  "Could not match the SRT file. Check it before sharing.":
+    "SRT फ़ाइल का मिलान नहीं हो सका। साझा करने से पहले इसे जाँचें।",
+  "The MP4 stays in your library. Nothing is published.": "MP4 आपकी लाइब्रेरी में रहेगी। कुछ भी प्रकाशित नहीं होगा।",
+  "You can close this window. Find this export under Files made from it.":
+    "आप यह विंडो बंद कर सकते हैं। वीडियो इससे बनी फ़ाइलों में मिलेगा।",
   "Watch video": "वीडियो देखें",
   "File {id}": "फ़ाइल {id}",
   "Caption appearance changed.": "कैप्शन का रूप बदल गया है।",

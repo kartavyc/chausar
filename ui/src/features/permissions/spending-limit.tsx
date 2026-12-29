@@ -5,7 +5,8 @@ import { type EngineError, useAction, useHasAll, useOp, useStatus, useWorkspace 
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Load, Section, Select, minorDigits, toast } from "@/kit";
 import { useCan } from "@/shell/role";
-import { Link } from "@/shell/router";
+import { ServiceAllowances } from "./spending-allowances";
+import { MediaLimits } from "./spending-media";
 import { formatSpendingAmount, parseSpendingAmount, spendingAmountText } from "./spending-limit-money";
 
 type View = Output<"permissions.spending_limit">;
@@ -39,7 +40,9 @@ function SpendingLimit({ workspace }: { workspace: Workspace }) {
     "content.spend",
     "content.paid_limit",
   ] as const;
+  const services = ["connectors.list", "connections.allowance"] as const;
   const can = useCan();
+  const showServices = useHasAll(services) && services.every(can);
   const showMedia = useHasAll(media) && media.every(can);
 
   return (
@@ -50,15 +53,8 @@ function SpendingLimit({ workspace }: { workspace: Workspace }) {
         )}{" "}
         {t(
           "AI fees, subscriptions and customer payments are excluded. Paid pictures and videos have separate limits.",
-        )}
-        {showMedia && (
-          <>
-            {" "}
-            <Link to="/content?view=generations" className="underline underline-offset-2">
-              {t("Review media limits")}
-            </Link>
-          </>
-        )}
+        )}{" "}
+        {t("Setting a limit gives no permission to spend. Approval cannot override the limit.")}
       </p>
       {query.error ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
@@ -71,7 +67,7 @@ function SpendingLimit({ workspace }: { workspace: Workspace }) {
                 onRetry={() => void query.refetch()}
               />
             ) : (
-              <div className="grid max-w-lg gap-3 pt-4">
+              <div className="grid max-w-prose min-w-0 gap-3 pt-4 wrap-anywhere">
                 <LimitSummary view={view} />
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -92,6 +88,10 @@ function SpendingLimit({ workspace }: { workspace: Workspace }) {
                     </Button>
                   )}
                 </div>
+                {showServices && (
+                  <ServiceAllowances workspace={workspace.name} currency={view.limit?.amount.currency} />
+                )}
+                {showMedia && <MediaLimits workspace={workspace.name} />}
               </div>
             )
           }
@@ -109,32 +109,50 @@ function LimitSummary({ view }: { view: View }) {
   if (!limit) return <p>{t("No spending limit set")}</p>;
   return (
     <>
-      <p className="font-medium nums">{formatSpendingAmount(limit.amount)}</p>
-      <p className="text-sm text-fg2">
-        {t("{period} · {zone}", { period: t(periods[limit.period]), zone: limit.timezone })}
-      </p>
-      <dl className="grid grid-cols-3 gap-3 rounded-lg border border-line p-3">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <p className="font-medium nums">{formatSpendingAmount(limit.amount)}</p>
+        <p className="text-sm text-fg2">
+          {t("{period} · {zone}", { period: t(periods[limit.period]), zone: limit.timezone })}
+        </p>
+      </div>
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 rounded-lg border border-line p-3">
         {(
           [
+            [t("Available"), view.remaining],
             [t("Spent"), view.spent],
             [t("Pending"), view.reserved],
-            [t("Available"), view.remaining],
           ] as const
         ).map(([label, amount]) => (
           <div key={label} className="min-w-0">
             <dt className="text-sm text-fg2">{label}</dt>
             <dd className="font-medium nums wrap-anywhere">
-              {amount == null ? t("Unavailable") : formatSpendingAmount(amount)}
+              {amount?.currency === limit.amount.currency ? formatSpendingAmount(amount) : t("Unavailable")}
             </dd>
           </div>
         ))}
       </dl>
-      <p className="text-sm text-mute">
-        {t("Pending amounts are set aside and reduce what is available.")}{" "}
-        {t(
-          "A checkout counts as spent when the browser presses the payment button, even if the shop later declines it.",
+      <div className="space-y-1 text-sm text-fg2">
+        {view.remaining?.currency === limit.amount.currency && view.remaining.minor === 0 && (
+          <p className="font-medium text-fg">{t("No room for new payments under this limit.")}</p>
         )}
-      </p>
+        <p>
+          {t(
+            "Payments need a known total in {currency}. Pending and uncertain payments reduce what is available.",
+            { currency: limit.amount.currency },
+          )}
+        </p>
+        <details>
+          <summary className="cursor-pointer font-medium text-fg">{t("What counts as spent?")}</summary>
+          <p className="mt-1">
+            {t(
+              "A checkout counts as spent when the browser presses the payment button, even if the shop later declines it.",
+            )}{" "}
+            {t(
+              "Paid services count at the maximum price for each request. Check the final charge with the service.",
+            )}
+          </p>
+        </details>
+      </div>
     </>
   );
 }

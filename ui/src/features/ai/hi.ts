@@ -1,6 +1,12 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Checking the connection to {name}": "{name} से कनेक्शन की जाँच हो रही है",
+  "Checking sign-in for {name}": "{name} में साइन इन की जाँच हो रही है",
+  "Updating allowed addresses": "अनुमति वाले पतों की सूची बदली जा रही है",
+  "Updating access for {workspace}": "{workspace} की अनुमति बदली जा रही है",
+  "Allowed in {workspace}": "{workspace} में अनुमति है",
+  "Access is off in {workspace}": "{workspace} में अनुमति नहीं है",
   "A chat or other work is using this AI. Let it finish before making a change.":
     "यह AI अभी किसी चैट या दूसरे काम में इस्तेमाल हो रहा है। बदलाव करने से पहले उसे पूरा होने दें।",
   "Work is waiting for this connection. It may resume as soon as the AI is ready.":

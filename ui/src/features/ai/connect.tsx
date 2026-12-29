@@ -85,8 +85,19 @@ const Out = ({ to, children, main }: { to: string; children: string; main?: bool
 
 export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
   // Do not submit a key typed for one account to a replacement shown by a live refresh.
-  const [opened] = useState(() => continuity(p)?.revision);
-  const stale = opened !== continuity(p)?.revision;
+  const identity = JSON.stringify([
+    p.id,
+    p.kind,
+    p.name,
+    p.account,
+    p.connected,
+    p.base_url,
+    p.protocol,
+    p.service,
+    continuity(p)?.revision,
+  ]);
+  const [opened] = useState(identity);
+  const stale = opened !== identity;
   const field = useRef<HTMLInputElement>(null);
   const [entered, setEntered] = useState(false);
   const [error, failed] = useState<EngineError>();
@@ -136,6 +147,19 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
       failed(asError(e));
     }
   };
+  // Unmount the password field and any link to the old key page together.
+  if (stale && !pending)
+    return (
+      <Dialog
+        open
+        title={t("Connect {name}", { name: p.name })}
+        width="sm"
+        onOpenChange={(open) => !open && onClose()}
+        actions={<Button onClick={onClose}>{t("Close")}</Button>}
+      >
+        <p role="alert">{t("This connection changed. Close this window and open the account again.")}</p>
+      </Dialog>
+    );
   return (
     <>
       <Dialog
@@ -157,22 +181,18 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
               {isModelServer(p)
                 ? t("Connect and list models")
                 : asking
-                  ? t("Asking it one short question")
+                  ? t("Checking the connection to {name}", { name: p.name })
                   : t("Connect")}
             </Button>
           </>
         }
       >
         <form id="key" onSubmit={submit} className="flex flex-col gap-4">
-          {stale ? (
-            <p role="alert">{t("This connection changed. Close this window and open the account again.")}</p>
-          ) : (
-            continuity(p) && (
-              <div className="text-sm text-fg2">
-                {savedAccount(p) && <p className="font-medium wrap-anywhere">{savedAccount(p)}</p>}
-                <p>{impact(p, "login")}</p>
-              </div>
-            )
+          {continuity(p) && (
+            <div className="text-sm text-fg2">
+              {savedAccount(p) && <p className="font-medium wrap-anywhere">{savedAccount(p)}</p>}
+              <p>{impact(p, "login")}</p>
+            </div>
           )}
           {server && (
             <div className="text-sm text-fg2">
@@ -393,7 +413,7 @@ function SignInDialog({
   }, []);
   const found = useEffectEvent(() => onFound(p));
   const waits = step?.step === "open_url" || step?.step === "code";
-  const complete = renewing ? waits && renewed(p) : ready;
+  const complete = renewing ? (waits || step?.step === "done") && renewed(p) : ready;
   useEffect(() => {
     if (step && complete) found();
   }, [step, complete]);
@@ -436,7 +456,7 @@ function SignInDialog({
             // Always there once it has begun: nobody should be held here by news that does not come.
             step && (
               <Button kind="primary" busy={check.isPending} onClick={() => check.mutate({ id: p.id })}>
-                {t("I have signed in")}
+                {check.error ? t("Try again") : t("I have signed in")}
               </Button>
             )
           )}
@@ -458,8 +478,12 @@ function SignInDialog({
           {t("After sign-in, a short test may use your plan or cost money.")}
         </p>
       )}
-      {check.error ? (
-        <ErrorNote error={check.error} onRetry={() => check.mutate({ id: p.id })} />
+      {check.isPending ? (
+        <p role="status" className="mt-3 text-sm text-fg2">
+          {t("Checking sign-in for {name}", { name: p.name })}
+        </p>
+      ) : check.error ? (
+        <ErrorNote error={check.error} />
       ) : check.isSuccess ? (
         <p className="mt-3 text-sm text-fg2" role="status">
           {t("Sign-in isn’t confirmed yet. Finish in your browser or cancel and start again.")}
@@ -534,7 +558,7 @@ function HostsDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" |
             why={!asked.length && t("Nothing to allow")}
             onClick={() => allow.mutate()}
           >
-            {allow.isPending ? t("Asking it one short question") : t("Allow and test")}
+            {allow.isPending ? t("Updating allowed addresses") : t("Allow and test")}
           </Button>
         </>
       }

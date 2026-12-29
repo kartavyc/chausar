@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Asset, Clip, ContentProject, FrameAt } from "@/contracts";
 import { asError, useAction, useCall } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, Input, Spinner } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, Input, Spinner, confirm } from "@/kit";
 import { LogoControls, PhotoControls, TitleControls, titleStyle } from "./video-style";
 import { type Edit, type Timeline, type Track, finish, secs, useMedia } from "./video-time";
 
@@ -17,6 +17,7 @@ export type Effect = {
   track?: Track;
   source?: Clip;
   duplicate?: boolean;
+  opening?: boolean;
 };
 export function EffectTools({
   tl,
@@ -88,7 +89,9 @@ function initial(effect: Effect, total: number): Clip {
   const start = cursor >= total - 100 ? Math.max(0, total - duration) : cursor;
   return {
     ...(source ??
-      (kind === "text" ? { text: "", style: titleStyle, rect: { x: 0.07, y: 0.69, w: 0.86, h: 0.2 } } : {})),
+      (kind === "text"
+        ? { text: "", style: titleStyle, rect: { x: 0.07, y: effect.opening ? 0.1 : 0.69, w: 0.86, h: 0.2 } }
+        : {})),
     id: crypto.randomUUID(),
     start_ms: start,
     duration_ms: Math.min(duration, total - start),
@@ -135,12 +138,13 @@ export function EffectEditor({
   effect: Effect;
   stale: boolean;
   close: () => void;
-  saved: (id: string, at: number, version: number) => void;
+  saved: (id: string, at: number, result: ContentProject, fromVersion: number) => void;
 }) {
   const tl = p.body as Timeline;
   const { kind, source, track, duplicate } = effect;
   const replace = !!source && !duplicate;
-  const [c, set] = useState(() => initial(effect, total));
+  const [original] = useState(() => initial(effect, total));
+  const [c, set] = useState(original);
   const [start, setStart] = useState(() => String((c.start_ms ?? 0) / 1000));
   const [duration, setDuration] = useState(() => String((c.duration_ms ?? 5000) / 1000));
   const [position, scrub] = useState(() =>
@@ -200,8 +204,8 @@ export function EffectEditor({
   const preview = useProof(missing ? null : { ...input, at_ms: at });
   const apply = useAction("content.timeline_edit", {
     quiet: true,
-    onSuccess: (video) => {
-      saved(id, at, video.version);
+    onSuccess: (video, submitted) => {
+      saved(id, at, video, submitted.version!);
     },
   });
   const title = photo
@@ -215,6 +219,21 @@ export function EffectEditor({
         : replace
           ? t("Edit logo")
           : t("Add logo");
+  async function cancel() {
+    if (apply.isPending) return;
+    if (
+      kind === "text" &&
+      (c !== original || from !== (original.start_ms ?? 0) || span !== (original.duration_ms ?? 5000)) &&
+      !(await confirm({
+        title: t("Discard title changes?"),
+        about: t("Your title has not been saved."),
+        action: t("Discard changes"),
+        danger: true,
+      }))
+    )
+      return;
+    close();
+  }
   function change(patch: Partial<Clip>) {
     set((old) => ({ ...old, ...patch }));
   }
@@ -224,11 +243,11 @@ export function EffectEditor({
       width="lg"
       title={title}
       onOpenChange={(open) => {
-        if (!open && !apply.isPending) close();
+        if (!open) void cancel();
       }}
       actions={
         <>
-          <Button onClick={close} disabled={apply.isPending}>
+          <Button onClick={() => void cancel()} disabled={apply.isPending}>
             {t("Cancel")}
           </Button>
           <Button

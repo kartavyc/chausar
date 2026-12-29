@@ -18,6 +18,7 @@ import { TOPICS } from "./common";
 import { EffectEditor, EffectTools, type Effect } from "./video-effects";
 import { VideoBrief } from "./video-brief-dialog";
 import { DraftPlayer } from "./video-draft";
+import { ExportReview } from "./video-export";
 import { ClipTools } from "./clip-edit";
 import { ClipFinder, ClipStrip } from "./clip-finder";
 import { useDraftId } from "./draft";
@@ -167,13 +168,43 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
             }}
           />
         )}
-        {editCaptions && (
-          <div>
+        <div className="flex flex-wrap items-center gap-2">
+          {!pending && !history.busy && (
+            <ExportReview
+              id={p.id}
+              version={p.version}
+              editor={{
+                pause: () => seek.current?.(at),
+                caption: editCaptions ? correct : undefined,
+                title:
+                  knownLength &&
+                  me &&
+                  me.role !== "viewer" &&
+                  p.state !== "archived" &&
+                  can("content.timeline_edit")
+                    ? (line) => {
+                        const at = line?.start_ms ?? 0;
+                        seek.current?.(at);
+                        setEffect({
+                          scope,
+                          key,
+                          kind: "text",
+                          track: line?.track,
+                          source: line?.clip,
+                          at,
+                          opening: !line,
+                        });
+                      }
+                    : undefined,
+              }}
+            />
+          )}
+          {editCaptions && (
             <Button size="sm" icon={CaptionIcon} onClick={() => correct()}>
               {cues.length ? t("Edit captions") : t("Write captions")}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
         {saved?.scope === scope && p.version <= saved.version && (
           <p role="status" className="text-xs text-accent-text">
             {t("Saved as a new version")}
@@ -218,11 +249,11 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
           effect={effect}
           stale={effect.key !== key}
           close={() => setEffect(null)}
-          saved={(id, cursor, version) => {
-            setSaved({ scope, version });
+          saved={(id, cursor, result, fromVersion) => {
+            history.record(result, fromVersion);
             setEffect(null);
             setChosen(id);
-            selectedOn(version);
+            selectedOn(result.version);
             setAt(cursor);
           }}
         />

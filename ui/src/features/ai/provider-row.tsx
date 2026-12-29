@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { type Provider, asError, useAction, useHas } from "@/engine";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type Provider, asError, useAction, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Avatar,
@@ -65,6 +65,7 @@ export function ProviderRow({
   focus,
   promptCache,
   setupCodex,
+  onSetup,
   onReady,
 }: {
   p: Provider;
@@ -76,8 +77,11 @@ export function ProviderRow({
   focus?: boolean;
   promptCache?: boolean;
   setupCodex?: boolean;
+  /** Keep this row in its original settings section while a dialog is open. */
+  onSetup?: (p: Provider | null) => void;
   onReady?: (p: Provider) => void;
 }) {
+  const workspace = useWorkspace();
   const go = isGo(p);
   const may = useMayConnectAI() && (!go || !!p.work_revision);
   const row = useRef<HTMLLIElement>(null);
@@ -89,7 +93,7 @@ export function ProviderRow({
   useEffect(() => {
     if (highlighted) {
       row.current?.focus({ preventScroll: true });
-      row.current?.scrollIntoView({ block: "center" });
+      row.current?.scrollIntoView?.({ block: "center" });
     }
   }, [highlighted]);
   const local = useHas("providers.choose_local") && isModelServer(p);
@@ -112,9 +116,20 @@ export function ProviderRow({
   const [open, setOpen] = useState<Next | null>(null);
   const [connectionError, setConnectionError] = useState<ReturnType<typeof asError>>();
   const [models, showModels] = useState(false);
-  const asking = Boolean(useAsking()[p.id]);
+  const progress = useAsking()[p.id];
+  const asking = Boolean(progress);
+  const editing = may && (!!open || selecting || selectingAcp);
+  const holdRow = useEffectEvent(() => onSetup?.(p));
+  useLayoutEffect(() => {
+    if (!editing || !onSetup) return;
+    holdRow();
+    return () => onSetup(null);
+  }, [editing, onSetup]);
   const talk = useAsk();
-  const detect = useAction("providers.detect");
+  const detect = useAction("providers.detect", {
+    quiet: true,
+    onSuccess: () => refreshAccount(),
+  });
   const choose = useAction("providers.set_default");
   const cache = useQueryClient();
   const refreshAccount = () => cache.invalidateQueries({ queryKey: ["providers.list"] });
@@ -290,7 +305,7 @@ export function ProviderRow({
   // Signing in was started and cancelled, or never finished: nothing went wrong, it is where it was
   // before. Only one that worked and stopped is trouble.
   const unfinished = p.state === "needs_sign_in" && !p.answered_at;
-  const wrong = !asking && p.connected && p.state !== "ready" && !unfinished && why;
+
   // Not yet connected, a missing sign-in says why it is needed here.
   const pc = useComputer();
   // From another device, a sign-in is finished with a code, and the engine's computer takes over.
@@ -303,13 +318,20 @@ export function ProviderRow({
   // The key section and the button already explain an empty key, but keep real errors.
   const needsKey = plain && next === "key" && why === t("{name} needs a key.", { name: p.name });
   const checkCatalog = catalog && !catalogModels && p.state !== "not_installed" && next !== "set_up";
-  const sub = asking
-    ? antigravity
-      ? t("Checking Antigravity CLI")
-      : hermes
-        ? t("Checking Hermes")
-        : t("Asking it one short question")
-    : p.connected
+  const status =
+    progress === "test"
+      ? t("Asking it one short question")
+      : progress === "allow"
+        ? t("Updating allowed addresses")
+        : progress || detect.isPending
+          ? t("Checking the connection to {name}", { name: p.name })
+          : allow.isPending
+            ? t("Updating access for {workspace}", { workspace: workspace.name })
+            : null;
+  const wrong = !status && p.connected && p.state !== "ready" && !unfinished && why;
+  const sub =
+    status ??
+    (p.connected
       ? (why ?? (!p.account && costWords(p, pc.here)))
       : p.note
         ? said(p.name, p.note)
@@ -319,7 +341,7 @@ export function ProviderRow({
             ? elsewhere
             : plain
               ? null
-              : costWords(p, pc.here);
+              : costWords(p, pc.here));
   return (
     <>
       <Row
@@ -339,11 +361,15 @@ export function ProviderRow({
               <StateIcon tone="trouble" className="mt-0.5 shrink-0" /> {wrong}
             </span>
           ) : (
-            sub && <span className="whitespace-normal wrap-anywhere">{sub}</span>
+            sub && (
+              <span role={status ? "status" : undefined} className="whitespace-normal wrap-anywhere">
+                {sub}
+              </span>
+            )
           )
         }
         meta={
-          asking ? (
+          status ? (
             <Spinner />
           ) : p.kind === "program" && p.state === "needs_sign_in" && !wrong && !why ? (
             <span>{t("Sign-in needed")}</span>
@@ -412,7 +438,7 @@ export function ProviderRow({
               )
             )}
             {may && !setupCodex && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
-            {may && !access.pending && (p.connected || p.custom) && (
+            {may && !status && !access.pending && (p.connected || p.custom) && (
               <Menu
                 label={t("More for {name}", { name: p.name })}
                 items={menu}
@@ -428,6 +454,7 @@ export function ProviderRow({
           </p>
         )}
         {due && <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">{due}</p>}
+        {detect.error && <ErrorNote error={detect.error} />}
         {connectionError && <ErrorNote error={connectionError} />}
         {may && setupCodex && (
           <div className="pb-3 pl-11 narrow:pl-0">
@@ -503,9 +530,20 @@ export function ProviderRow({
                 {t("The model answered. Allow access here to chat, or choose another AI.")}
               </p>
             )}
+            <p className="mb-1 text-sm text-fg2 wrap-anywhere">
+              {p.works_here
+                ? t("Allowed in {workspace}", { workspace: workspace.name })
+                : t("Access is off in {workspace}", { workspace: workspace.name })}
+            </p>
             <Switch
               checked={p.works_here}
-              disabled={allow.isPending || access.pending || asking}
+              disabled={
+                !!status ||
+                access.pending ||
+                (p.kind === "program" &&
+                  !p.works_here &&
+                  (p.state === "needs_sign_in" || p.state === "not_installed"))
+              }
               onChange={(allowed) => void allowWork(allowed)}
               label={
                 (go || p.custom) && p.kind !== "program"

@@ -1,7 +1,7 @@
 import { SettingTarget } from "./target";
 import { AutomaticReview } from "./automatic-review";
 import { Plus, Search, UserRoundPlus } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { type Provider, useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Link, usePlace } from "@/shell/router";
@@ -24,6 +24,13 @@ import { useProviders } from "@/features/ai/use-providers";
 import { AddAccount, useAccountSetup } from "@/features/ai/accounts";
 import { useMayConnectAI, useComputer } from "@/features/ai/where";
 
+function section(p: Provider) {
+  if (p.connected) return "saved";
+  if (p.kind === "api") return "key";
+  if (p.kind === "local" && p.custom) return "server";
+  return p.state === "not_installed" ? "install" : "here";
+}
+
 /** Which AI Chausar may use, which one it uses, and what that has cost. */
 export function Ai() {
   const workspace = useWorkspace();
@@ -43,14 +50,37 @@ export function Ai() {
   const [finding, setFinding] = useState(false);
   const discover = useLocalServerDiscovery();
   const mine = list.filter((p) => p.connected);
-  const servers = list.filter((p) => !p.connected && p.custom && p.kind === "local");
-  const here = list.filter(
-    (p) => !p.connected && !servers.includes(p) && p.kind !== "api" && p.state !== "not_installed",
+  // Some programs become connected as soon as sign-in starts. Moving the
+  // row then would discard the browser code, cancel button and progress.
+  // Pin only the section. Every fact and permission still comes from list.
+  const [pin, setPin] = useState<{
+    id: string;
+    workspace: string;
+    section: ReturnType<typeof section>;
+    active: boolean;
+  }>();
+  const onSetup = useCallback(
+    (p: Provider | null) => {
+      setPin((prior) =>
+        p
+          ? { id: p.id, workspace: workspace.id, section: section(p), active: true }
+          : prior && { ...prior, active: false },
+      );
+    },
+    [workspace.id],
   );
-  const keys = list.filter((p) => !p.connected && p.kind === "api");
-  const absent = list.filter(
-    (p) => !p.connected && !servers.includes(p) && p.kind !== "api" && p.state === "not_installed",
-  );
+  // A move removes the dialog's original focus target. Focus its replacement
+  // once, without pulling the owner back on later connection updates.
+  const held = pin?.workspace === workspace.id ? pin : undefined;
+  useEffect(() => {
+    if (!pin || pin.active) return;
+    // Briefly highlight the moved row so it is easy to find in its new section.
+    const timer = setTimeout(() => setPin(undefined), 1500);
+    return () => clearTimeout(timer);
+  }, [pin]);
+  const rows = (group: ReturnType<typeof section>) =>
+    list.filter((p) => (held?.active && held.id === p.id ? held.section : section(p)) === group);
+  const absent = rows("install");
   const codex = absent.find((p) => p.id === "codex" && !p.custom);
   const group = (title: string, some: Provider[], plain = false) =>
     some.length > 0 && (
@@ -58,17 +88,23 @@ export function Ai() {
         <List>
           {some.map((p) => (
             <ProviderRow
-              key={p.id}
+              key={JSON.stringify([workspace.id, p.id])}
               p={p}
+              onSetup={onSetup}
               promptCache
               plain={plain}
               renew={!!may && p.connected && p.id === renew}
-              focus={!!may && p.kind === "program" && p.id === program}
+              focus={
+                may &&
+                ((p.kind === "program" && p.id === program) ||
+                  (held?.id === p.id && !held.active && held.section !== section(p)))
+              }
             />
           ))}
         </List>
       </Section>
     );
+  if (query.error) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} />;
   return (
     <Load query={query}>
       {() => (
@@ -102,7 +138,7 @@ export function Ai() {
             </SettingTarget>
           )}
           {may && error && !query.error && <ErrorNote error={error} onRetry={look} />}
-          {group(t("In use"), mine)}
+          {group(t("In use"), rows("saved"))}
           {may && (mine.length > 0 || target === "default-ai") && (
             <Usual key={workspace.id} list={mine} requested={target === "default-ai"} />
           )}
@@ -114,9 +150,9 @@ export function Ai() {
           <SettingTarget name="approval-review" className="mb-10 last:mb-0 empty:hidden">
             <AutomaticReview providers={list} />
           </SettingTarget>
-          {group(t("Custom servers"), servers)}
-          {group(pc.on, here)}
-          {group(t("With a key, paid for as it is used"), keys, true)}
+          {group(t("Custom servers"), rows("server"))}
+          {group(pc.on, rows("here"))}
+          {group(t("With a key, paid for as it is used"), rows("key"), true)}
           {group(t("To install"), more ? absent : absent.filter((p) => p.id === program))}
           <div className="flex flex-wrap items-center gap-2">
             {may && !more && codex && <CodexCopies p={codex} />}

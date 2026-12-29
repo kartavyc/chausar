@@ -5,6 +5,7 @@ import { useHas, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, IconButton, Segmented, Select, StateIcon, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
+import { MediaPrices } from "../workflow-media/cost";
 import { fairName } from "./hands";
 import { type Def, type Step, OUT, portOf, waysOut } from "./model";
 import type { Names } from "./names";
@@ -301,6 +302,7 @@ function Report({
               ? t("Questions wait for a person. Each connected step appears once, including alternate paths.")
               : t("No question asks a person to review this work. Action permissions still apply.")}
           </p>
+          <MediaPrices steps={steps} />
           <ul aria-label={t("Connected steps")}>
             {steps.map((n) => (
               <Jump

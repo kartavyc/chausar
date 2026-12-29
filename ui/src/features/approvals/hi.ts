@@ -259,6 +259,9 @@ export const hi = {
   "This has changed since you opened it. Read it again before you answer.":
     "आपके खोलने के बाद यह बदल गया है। जवाब देने से पहले इसे फिर से पढ़ें।",
   "The page changed. Check the current tab before deciding.": "पेज बदल गया है। फ़ैसला लेने से पहले मौजूदा टैब जाँचें।",
+  '"{label}" looks like paying ("{word}").': '"{label}" से लगता है कि भुगतान होगा ("{word}")।',
+  '"{label}" looks like publishing ("{word}").': '"{label}" से लगता है कि कुछ प्रकाशित होगा ("{word}")।',
+  '"{label}" looks like sending something ("{word}").': '"{label}" से लगता है कि कुछ भेजा जाएगा ("{word}")।',
   "Checkout comparison": "खरीद में बदलाव",
   "Earlier on this page": "पहले पेज पर",
   "The page now shows": "अब पेज पर",

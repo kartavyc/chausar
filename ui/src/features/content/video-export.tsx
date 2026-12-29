@@ -1,13 +1,19 @@
 /** Review a particular version and size without restoring it or queuing a file. */
-import { useEffect, useState } from "react";
-import type { ContentProject, FrameImage, Render } from "@/contracts";
-import { asError, useAction, useCall, useOp, useSignal, useWorkspace } from "@/engine";
-import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Load, Spinner, toast } from "@/kit";
+import { Play } from "lucide-react";
+import { useState } from "react";
+import type { Render } from "@/contracts";
+import { useAction, useOp, useSignal, useWorkspace } from "@/engine";
+import { language, t } from "@/i18n";
+import { said } from "@/i18n/said";
+import { Button, Dialog, ErrorNote, Load, StateLabel, toast } from "@/kit";
 import { useCan } from "@/shell/role";
-import { Download, Player } from "./assets";
+import { Download } from "./assets";
 import { TOPICS } from "./common";
-import { finish, type Timeline, useMedia } from "./video-time";
+import { ExportPlayback } from "./export-playback";
+import { Frames } from "./review-frames";
+import type { Corrections } from "./review-moments";
+import { rightsHi } from "./rights-hi";
+import { renderWords } from "./words";
 import { stamp } from "./word-sequence";
 
 export function ExportReview({
@@ -15,21 +21,57 @@ export function ExportReview({
   version,
   preset,
   historical = false,
+  editor,
 }: {
   id: string;
   version: number;
   preset?: string;
   historical?: boolean;
+  editor?: Corrections & { pause: () => void };
 }) {
   const [open, set] = useState(false);
   const can = useCan();
   if (!can("content.frame") || !can("content.project_get")) return null;
   return (
     <>
-      <Button size="sm" kind="ghost" onClick={() => set(true)}>
-        {historical ? t("Preview version {n}", { n: version }) : t("Check framing")}
+      <Button
+        size="sm"
+        kind={editor ? "plain" : "ghost"}
+        onClick={() => {
+          editor?.pause();
+          set(true);
+        }}
+      >
+        {editor
+          ? t("Review cut")
+          : historical
+            ? t("Preview version {n}", { n: version })
+            : t("Check framing")}
       </Button>
-      {open && <Review id={id} version={version} preset={preset} close={() => set(false)} />}
+      {open && (
+        <Review
+          id={id}
+          version={version}
+          preset={preset}
+          edit={
+            editor && {
+              caption:
+                editor.caption &&
+                ((index) => {
+                  set(false);
+                  editor.caption?.(index);
+                }),
+              title:
+                editor.title &&
+                ((line) => {
+                  set(false);
+                  editor.title?.(line);
+                }),
+            }
+          }
+          close={() => set(false)}
+        />
+      )}
     </>
   );
 }
@@ -38,11 +80,13 @@ function Review({
   id,
   version,
   preset,
+  edit,
   close,
 }: {
   id: string;
   version: number;
   preset?: string;
+  edit?: Corrections;
   close: () => void;
 }) {
   const can = useCan();
@@ -51,12 +95,13 @@ function Review({
     quiet: true,
     onSuccess: () => {
       toast({ title: t("Making the file"), tone: "done" });
-      close();
+      if (!can("content.render_get") || !can("content.asset_link")) close();
     },
   });
   return (
     <Dialog
       open
+      width="lg"
       title={t("Version {n}", { n: version })}
       onOpenChange={(open) => !open && !render.isPending && close()}
       actions={
@@ -64,7 +109,7 @@ function Review({
           <Button kind="ghost" disabled={render.isPending} onClick={close}>
             {t("Close")}
           </Button>
-          {can("content.render") && project.data && !project.error && (
+          {!render.data && can("content.render") && project.data && !project.error && (
             <Button
               kind="primary"
               busy={render.isPending}
@@ -76,81 +121,43 @@ function Review({
         </>
       }
     >
-      <Load query={project}>{(p) => <Frames p={p} preset={preset} />}</Load>
+      {render.data ? (
+        <Result id={render.data.id} />
+      ) : project.error ? (
+        <ErrorNote error={project.error} onRetry={() => void project.refetch()} />
+      ) : (
+        <Load query={project}>
+          {(p) => <Frames p={p} preset={preset} edit={edit} busy={render.isPending} />}
+        </Load>
+      )}
+      {can("content.render") && (
+        <p className="mt-3 text-sm text-fg2">{t("The MP4 stays in your library. Nothing is published.")}</p>
+      )}
       {render.error && <ErrorNote error={render.error} />}
     </Dialog>
   );
 }
 
-function Frames({ p, preset }: { p: ContentProject; preset?: string }) {
-  const tl = p.body as Timeline;
-  const clips = tl.tracks.flatMap((track) => track.clips);
-  const media = useMedia(clips.flatMap((c) => (c.asset_id ? [c.asset_id] : [])));
-  const cues = tl.captions?.cues ?? [];
-  const total = Math.max(1, ...clips.map((c) => finish(c, media)), ...cues.map((q) => q.end_ms));
-  const [cursor, seek] = useState(0);
-  const at = Math.min(cursor, total - 1);
-  const [result, set] = useState<{ at: number; frame?: FrameImage; error?: unknown }>();
-  const call = useCall();
-  useEffect(() => {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => {
-      call("content.frame", { project_id: p.id, version: p.version, preset, at_ms: at }, ctl.signal).then(
-        (frame) => !ctl.signal.aborted && set({ at, frame }),
-        (error) => !ctl.signal.aborted && set({ at, error }),
-      );
-    }, 150);
-    return () => {
-      clearTimeout(timer);
-      ctl.abort();
-    };
-  }, [call, p.id, p.version, preset, at]);
-  const current = result?.at === at ? result : undefined;
-  const frame = current?.frame;
-  const cue = cues.find((q) => q.start_ms <= at && at < q.end_ms);
+function Result({ id }: { id: string }) {
+  const result = useOp("content.render_get", { id }, { topics: TOPICS });
+  if (result.error) return <ErrorNote error={result.error} onRetry={() => void result.refetch()} />;
   return (
-    <div className="grid min-w-0 gap-3">
-      <p className="truncate text-sm font-medium">{p.title}</p>
-      <div className="flex h-[42vh] items-center justify-center rounded-lg bg-inner">
-        {frame ? (
-          <img
-            className="size-full object-contain"
-            alt={t("The video at {at}", { at: stamp(at) })}
-            src={"data:image/png;base64," + frame.png_base64}
-          />
-        ) : current?.error != null ? (
-          <ErrorNote error={asError(current.error)} />
+    <Load query={result}>
+      {(r) =>
+        r.state === "done" && r.asset_id ? (
+          <VideoFiles r={r} mode="inline" />
         ) : (
-          <Spinner label={t("Preparing playback")} />
-        )}
-      </div>
-      <div className="flex flex-wrap justify-between gap-1 text-sm nums">
-        <span>
-          {stamp(at)} / {stamp(total)}
-        </span>
-        {frame && (
-          <span>
-            {frame.width} × {frame.height} px
-          </span>
-        )}
-      </div>
-      <input
-        aria-label={t("Moment")}
-        aria-valuetext={stamp(at)}
-        type="range"
-        className="w-full accent-current"
-        min={0}
-        max={total - 1}
-        step={1}
-        value={at}
-        onChange={(e) => seek(e.currentTarget.valueAsNumber)}
-      />
-      {!!cues.length && (
-        <p className="text-sm whitespace-pre-wrap wrap-anywhere">
-          {tl.captions?.burn_in ? t("On video") : t("Separate SRT")} · {cue?.text ?? t("No caption here")}
-        </p>
-      )}
-    </div>
+          <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+            <StateLabel state={r.state} words={renderWords} />
+            {r.state === "rendering" && <RenderProgress r={r} />}
+            {r.error && (
+              <p className="wrap-anywhere">{language() === "hi" ? rightsHi(said(r.error)) : r.error}</p>
+            )}
+            <p>{t("You can close this window. Find this export under Files made from it.")}</p>
+          </div>
+        )
+      }
+    </Load>
   );
 }
 
@@ -165,11 +172,26 @@ export function RenderProgress({ r }: { r: Render }) {
   return <span className="nums">{Math.max(r.progress, pct)}%</span>;
 }
 
-export function VideoFiles({ r }: { r: Render }) {
+export function VideoFiles({
+  r,
+  mode = "row",
+  pause,
+}: {
+  r: Render;
+  mode?: "row" | "latest" | "inline";
+  pause?: () => void;
+}) {
   const can = useCan();
   const [open, set] = useState(false);
   const id = r.asset_id!;
-  const q = useOp("content.asset_get", { id }, { topics: TOPICS, enabled: open });
+  const q = useOp(
+    "content.asset_get",
+    { id },
+    {
+      topics: TOPICS,
+      enabled: (open || mode === "inline") && can("content.asset_get") && can("content.asset_link"),
+    },
+  );
   const info = r.info as {
     captions_asset_id?: string;
     file_stem?: string;
@@ -181,17 +203,12 @@ export function VideoFiles({ r }: { r: Render }) {
   // Several exports can reuse identical subtitle bytes in the library.
   // Keep matching filenames for the pair selected by the editor.
   const stem = info?.file_stem?.replace(/[\\/:*?"<>|]/g, "_");
-  return (
-    <div className="flex flex-wrap items-center gap-1">
+  const files = (
+    <div className="flex flex-wrap items-center gap-2">
       {info?.file_duration_ms && (
         <span className="text-xs nums text-fg2">
           {info.width} × {info.height} px · {stamp(info.file_duration_ms)}
         </span>
-      )}
-      {can("content.asset_get") && (
-        <Button size="sm" kind="ghost" onClick={() => set(true)}>
-          {t("Watch video")}
-        </Button>
       )}
       <Download id={id} name={stem ? stem + ".mp4" : undefined} label={t("Download MP4")} />
       {info?.captions_asset_id && (
@@ -201,9 +218,52 @@ export function VideoFiles({ r }: { r: Render }) {
           label={t("Download SRT")}
         />
       )}
+    </div>
+  );
+  const playback =
+    can("content.asset_get") &&
+    (q.error ? (
+      <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+    ) : (
+      <Load query={q}>
+        {({ asset }) => (
+          <ExportPlayback key={asset.id} r={r} asset={asset} sidecar={info?.captions_asset_id} />
+        )}
+      </Load>
+    ));
+  if (mode === "inline")
+    return (
+      <div className="grid min-w-0 gap-3">
+        {playback}
+        {files}
+      </div>
+    );
+  const latest = mode === "latest";
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {can("content.asset_get") && (
+        <Button
+          size="sm"
+          kind={latest ? "plain" : "ghost"}
+          icon={latest ? Play : undefined}
+          onClick={() => {
+            pause?.();
+            set(true);
+          }}
+        >
+          {latest ? t("Play exported video") : t("Watch video")}
+        </Button>
+      )}
+      {!latest && files}
       {open && (
-        <Dialog open title={t("Version {n}", { n: r.project_version })} onOpenChange={set}>
-          <Load query={q}>{({ asset }) => <Player key={asset.id} asset={asset} />}</Load>
+        <Dialog
+          open
+          title={t("Version {n}", { n: r.project_version })}
+          onOpenChange={set}
+          actions={files}
+          width="lg"
+        >
+          {playback}
         </Dialog>
       )}
     </div>

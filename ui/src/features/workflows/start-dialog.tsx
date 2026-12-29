@@ -4,6 +4,8 @@ import type { WorkflowOffer } from "@/contracts";
 import { type EngineError, useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea, Waiting } from "@/kit";
+import { MediaPrices } from "../workflow-media/cost";
+import { routes } from "./preflight";
 import type { Config, Def, Step } from "./model";
 import { type Answers, Form, firstAnswers, unfilled } from "./question";
 import { detail, nameOf } from "./words";
@@ -136,6 +138,7 @@ export function StartDialog({
             <Example key={start.id} id={id} start={start} def={def} value={example} onChange={setExample} />
           )
         )}
+        {!ask.dry && <MediaPrices steps={routes(def, from).steps} />}
         {missing && (
           <p role="alert" className="text-fail">
             {missing}

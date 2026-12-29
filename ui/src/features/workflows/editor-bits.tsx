@@ -16,6 +16,7 @@ import { Button, IconButton, StateIcon, toast, toastError, typing, useShortcut }
 import { useNarrow, useRoomy } from "@/shell/layout";
 import { type Def, copy, paste, readClip } from "./model";
 import { handsLine, notOwners, sentences } from "./hands";
+import { pricedStep } from "../workflow-media/cost";
 import { hasStepAI, needsAIReview } from "./step-ai";
 import { ReadWorkflow } from "./read-first";
 import type { Names } from "./names";
@@ -127,8 +128,8 @@ export function LiveButton({
     setBusy(true);
     try {
       if (!(await e.flush())) return;
-      // What somebody else wrote is read in full first.
-      if (notOwners(w.hands) || hasStepAI(e.def)) return setReading(e.hash());
+      // Keep prices, AI choices and the full review of other writers tied to the saved hash.
+      if (notOwners(w.hands) || hasStepAI(e.def) || e.def.nodes.some(pricedStep)) return setReading(e.hash());
       await call("workflows.publish", { id: w.id, hash: e.hash() });
       toast({ title: t("It is live."), tone: "done" });
     } catch (x) {

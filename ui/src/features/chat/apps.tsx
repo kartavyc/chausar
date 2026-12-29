@@ -323,11 +323,13 @@ export function AttachmentPreview({
   file,
   close,
   onOpenLatest,
+  onSource,
   about,
 }: {
   file: FilePart;
   close: () => void;
   onOpenLatest?: () => void;
+  onSource?: () => void;
   about?: string;
 }) {
   const ws = useWorkspace();
@@ -370,29 +372,38 @@ export function AttachmentPreview({
       }}
       about={about ?? (file.version != null ? t("Sent version {n}", { n: file.version }) : undefined)}
       actions={
-        available && (
+        (available || onSource) && (
           <>
-            {edit.button}
-            {canOpen("file") && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  close();
-                  onOpenLatest?.();
-                  openPanel("file", file.file_id);
-                }}
-              >
-                {t("Open latest in Files")}
+            {onSource && (
+              <Button size="sm" onClick={onSource}>
+                {t("Go to message")}
               </Button>
             )}
-            <Button
-              size="sm"
-              onClick={() =>
-                void save(file.file_id, file.name, file.version).catch((e) => toastError(asError(e)))
-              }
-            >
-              {t("Download this version")}
-            </Button>
+            {available && (
+              <>
+                {edit.button}
+                {canOpen("file") && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      close();
+                      onOpenLatest?.();
+                      openPanel("file", file.file_id);
+                    }}
+                  >
+                    {t("Open latest in Files")}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    void save(file.file_id, file.name, file.version).catch((e) => toastError(asError(e)))
+                  }
+                >
+                  {t("Download this version")}
+                </Button>
+              </>
+            )}
           </>
         )
       }

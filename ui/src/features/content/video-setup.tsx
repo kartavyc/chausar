@@ -8,6 +8,8 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, Input, IconButton, Segmente
 import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { Player } from "./assets";
+import { VideoFiles } from "./video-export";
+import { latestExport } from "./video-brief";
 import { Pick, Thumb, TOPICS } from "./common";
 import { type Edit, type Timeline, secs, useMedia, finish } from "./video-time";
 
@@ -61,24 +63,18 @@ function ChooseMedia({
   );
 }
 
-function Watch({ asset, full = false }: { asset: Asset; full?: boolean }) {
+function Watch({ asset }: { asset: Asset }) {
   const [open, setOpen] = useState(false);
   const can = useCan();
   if (!can("content.asset_link") || (asset.kind !== "audio" && asset.kind !== "video")) return null;
   return (
     <>
-      {full ? (
-        <Button size="sm" icon={Play} onClick={() => setOpen(true)}>
-          {t("Play exported video")}
-        </Button>
-      ) : (
-        <IconButton
-          icon={Play}
-          label={t("Preview {name}", { name: asset.name })}
-          size="sm"
-          onClick={() => setOpen(true)}
-        />
-      )}
+      <IconButton
+        icon={Play}
+        label={t("Preview {name}", { name: asset.name })}
+        size="sm"
+        onClick={() => setOpen(true)}
+      />
       {open && (
         <Dialog open onOpenChange={setOpen} title={asset.name}>
           <Player key={asset.id} asset={asset} />
@@ -88,21 +84,16 @@ function Watch({ asset, full = false }: { asset: Asset; full?: boolean }) {
   );
 }
 
-export function LatestExport({ p }: { p: ContentProject }) {
+export function LatestExport({ p, pause }: { p: ContentProject; pause: () => void }) {
   const can = useCan();
   const files = useOp(
     "content.renders",
     { id: p.id },
-    { topics: TOPICS, enabled: can("content.asset_link") },
+    { topics: TOPICS, enabled: can("content.renders") && can("content.asset_link") },
   );
-  const id = files.data?.find(
-    (f) => f.project_version === p.version && f.format === "mp4" && f.state === "done" && f.asset_id,
-  )?.asset_id;
-  const asset = useOp("content.asset_get", { id: id ?? "" }, { topics: TOPICS, enabled: !!id });
-  return asset.data ? (
-    <div>
-      <Watch key={id} asset={asset.data.asset} full />
-    </div>
+  const render = latestExport(p, files.data ?? []);
+  return !files.error && render && can("content.renders") ? (
+    <VideoFiles key={render.id} r={render} mode="latest" pause={pause} />
   ) : null;
 }
 

@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChartNoAxesColumn, FileClock, FolderOpen, MessageSquareText, Table2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { type Conversation, asError, opQuery, useEngine, useWorkspace } from "@/engine";
+import { type Conversation, asError, opQuery, useEngine, useHasAll, useWorkspace } from "@/engine";
 import { useWho } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, SearchField, Select, Time, Waiting, bytes, cx } from "@/kit";
@@ -13,6 +13,8 @@ import { AttachmentPreview } from "./apps";
 import { FileGlyph } from "./parts";
 import { nativeChart } from "./chart-data";
 import { results, type Result } from "./results";
+import { ResultComparison } from "./result-comparison";
+import { textVersions } from "./result-versions";
 import { SpecialPlot } from "./special-plot";
 
 const batch = 40;
@@ -66,7 +68,19 @@ function useResults(c: Conversation) {
 }
 
 export function ResultsPicker({ chat, close }: { chat: Conversation; close: () => void }) {
+  return <ChatResults key={JSON.stringify([chat.workspace_id, chat.id])} chat={chat} close={close} />;
+}
+
+function ChatResults({ chat, close }: { chat: Conversation; close: () => void }) {
   const { query, all } = useResults(chat);
+  const [comparing, compare] = useState(false);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const [lastPreview, rememberPreview] = useState("");
+  const hasReads = useHasAll(["files.read", "files.preview"]);
+  const ws = useWorkspace().id;
   const [filter, setFilter] = useState<Filter>("all");
   const [needle, setNeedle] = useState("");
   const [limit, more] = useState(shown);
@@ -75,10 +89,14 @@ export function ResultsPicker({ chat, close }: { chat: Conversation; close: () =
   const can = useCan();
   const text = needle.trim().toLocaleLowerCase();
   const [history, setHistory] = useState<string>();
+  const [historyRow, rememberRow] = useState("");
   const thread =
     history && all.some((item) => item.kind === "file" && item.file.file_id === history)
       ? history
       : undefined;
+  const versions = useMemo(() => (thread ? textVersions(all, thread) : []), [all, thread]);
+  const mayCompare =
+    hasReads && can("messages.list") && can("files.preview") && can("files.read") && ws === chat.workspace_id;
   const repeats = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of all)
@@ -109,12 +127,17 @@ export function ResultsPicker({ chat, close }: { chat: Conversation; close: () =
   const inPreview = useRef(false);
   const back = () => {
     inPreview.current = false;
+    rememberPreview(picked);
     pick("");
+  };
+  const leaveHistory = () => {
+    setHistory(undefined);
+    requestAnimationFrame(() => historyButton.current?.focus());
   };
   const dismiss = (open: boolean) => {
     if (!open) {
       if (inPreview.current) back();
-      else if (thread) setHistory(undefined);
+      else if (thread) leaveHistory();
       else close();
     }
   };
@@ -130,6 +153,16 @@ export function ResultsPicker({ chat, close }: { chat: Conversation; close: () =
     table: t("Tables"),
   };
   const failed = query.error && !query.isFetchNextPageError;
+  if (comparing)
+    return (
+      <ResultComparison
+        chat={chat.id}
+        versions={!failed && mayCompare ? versions : []}
+        checking={query.isRefetching}
+        back={() => compare(false)}
+        source={source}
+      />
+    );
   // Swap the contents of this dialog for a chart/table instead of mounting
   // a second dismissible layer on top of the first one.
   if (!failed && selected && "view" in selected)
@@ -151,13 +184,26 @@ export function ResultsPicker({ chat, close }: { chat: Conversation; close: () =
     );
   if (!failed && selected?.kind === "file" && bound(selected.file.version) && can("files.preview")) {
     return (
-      <AttachmentPreview file={selected.file} about={revision(selected)} close={back} onOpenLatest={close} />
+      <AttachmentPreview
+        file={selected.file}
+        about={revision(selected)}
+        onSource={() => source(selected)}
+        close={back}
+        onOpenLatest={close}
+      />
     );
   }
   return (
     <Dialog
       open
       title={t("Files and results")}
+      onOpenAutoFocus={(event) => {
+        const target = returnTo.current ?? compareButton.current;
+        if (target) {
+          event.preventDefault();
+          target.focus();
+        }
+      }}
       about={chat.title ? (chat.title.length > 90 ? chat.title.slice(0, 89) + "…" : chat.title) : undefined}
       width="lg"
       onOpenChange={dismiss}
@@ -165,9 +211,23 @@ export function ResultsPicker({ chat, close }: { chat: Conversation; close: () =
       {thread ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-medium">{t("File history in this chat")}</p>
-          <Button size="sm" onClick={() => setHistory(undefined)}>
-            {t("Back to results")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {mayCompare && versions.length >= 2 && (
+              <Button
+                size="sm"
+                ref={compareButton}
+                onClick={() => {
+                  rememberPreview("");
+                  compare(true);
+                }}
+              >
+                {t("Compare versions")}
+              </Button>
+            )}
+            <Button size="sm" ref={backButton} onClick={leaveHistory}>
+              {t("Back to results")}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)_10rem] items-center gap-2 narrow:grid-cols-1">
@@ -265,16 +325,21 @@ export function ResultsPicker({ chat, close }: { chat: Conversation; close: () =
                             <IconButton
                               size="sm"
                               icon={FileClock}
+                              ref={historyRow === item.key ? historyButton : undefined}
                               label={t("History of {file}", { file: item.file.name })}
                               onClick={() => {
+                                rememberRow(item.key);
                                 setHistory(item.file.file_id);
-                                more(shown);
+                                requestAnimationFrame(() =>
+                                  (compareButton.current ?? backButton.current)?.focus(),
+                                );
                               }}
                             />
                           )}
                           {available && (
                             <Button
                               size="sm"
+                              ref={lastPreview === item.key ? returnTo : undefined}
                               onClick={() => {
                                 inPreview.current = true;
                                 pick(item.key);

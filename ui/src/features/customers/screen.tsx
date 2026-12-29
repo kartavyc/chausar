@@ -1,5 +1,5 @@
 import { Download, Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Filter, Query, Sort } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
@@ -12,6 +12,37 @@ import { Directory } from "./directory";
 import { LeadSourceSelect } from "./lead-source";
 
 const pageSize = 50;
+
+// Only typing schedules a write. A restored URL replaces the draft, even when
+// Back or Forward lands on another entry with the same value for this field.
+function useFilterInput(value: string | null, commit: (next: string | null) => void, enabled = true) {
+  const [typed, setTyped] = useState(value ?? "");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => {
+    const restore = () => {
+      clearTimeout(timer.current);
+      setTyped(value ?? "");
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => {
+      clearTimeout(timer.current);
+      window.removeEventListener("popstate", restore);
+    };
+  }, [value, enabled]);
+
+  const change = (next: string) => {
+    clearTimeout(timer.current);
+    setTyped(next);
+    if (enabled && next !== (value ?? "")) timer.current = setTimeout(() => commit(next || null), 200);
+  };
+  const clear = () => {
+    clearTimeout(timer.current);
+    setTyped("");
+    commit(null);
+  };
+  return [typed, change, clear] as const;
+}
 
 export default function CustomersScreen() {
   const owner = useOwner();
@@ -29,10 +60,11 @@ export default function CustomersScreen() {
   const [open, setOpen] = useQueryValue("open");
   const [panel, setPanel] = useQueryValue("panel");
   const [adding, setAdding] = useQueryValue("add");
-  const [typed, setTyped] = useState(q ?? "");
-  const [typedTag, setTypedTag] = useState(tag ?? "");
   const [sort, setSort] = useState<Sort>({ field: "name", dir: "asc" });
-  const [page, setPage] = useState(0);
+  const [position, setPosition] = useState({ page: 0, q, tag });
+  const setPage = (page: number) => setPosition({ page, q, tag });
+  const page = position.q === q && position.tag === tag ? position.page : 0;
+  if (page !== position.page) setPage(0);
   const results = useRef<HTMLDivElement>(null);
   const state = selection === "lead" && !owner ? null : selection;
   const leads = state === "lead";
@@ -64,22 +96,8 @@ export default function CustomersScreen() {
   const bySource = leads && source && sources.includes(source) ? source : null;
   const byTag = filterTags ? tag : null;
 
-  useEffect(() => {
-    if (typed === (q ?? "")) return;
-    const h = setTimeout(() => {
-      setPage(0);
-      setQ(typed || null);
-    }, 200);
-    return () => clearTimeout(h);
-  }, [q, typed, setQ]);
-  useEffect(() => {
-    if (!filterTags || typedTag === (tag ?? "")) return;
-    const h = setTimeout(() => {
-      setPage(0);
-      setTag(typedTag || null);
-    }, 200);
-    return () => clearTimeout(h);
-  }, [filterTags, tag, typedTag, setTag]);
+  const [typed, setTyped, clearSearch] = useFilterInput(q, setQ);
+  const [typedTag, setTypedTag, clearTag] = useFilterInput(tag, setTag, filterTags);
   useEffect(() => {
     if (open && canRead) {
       if (!panel) setPanel("customer:" + open);
@@ -132,13 +150,11 @@ export default function CustomersScreen() {
   );
   const clear = () => {
     setPage(0);
-    setQ(null);
-    setTyped("");
+    clearSearch();
     if (leads) setSource(null);
     else {
       setState(null);
-      setTag(null);
-      setTypedTag("");
+      clearTag();
     }
   };
   const move = (next: number) => {

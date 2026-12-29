@@ -3,12 +3,13 @@
  * figure and how it was worked out are the engine's own (`content.generate_quote`, a local read
  * that sends nothing). When the engine has no price, none is made up.
  */
-import type { GenerationProvider, Quote } from "@/contracts";
+import type { GenerationProvider, Quote, WorkflowNode } from "@/contracts";
 import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { ErrorNote, money } from "@/kit";
 import { OrderLimits } from "../content/order-limits";
+import { kindNames } from "../workflows/words";
 import { Part } from "../workflows/rows";
 import { type MediaRequest, later, mediaRequest } from "./request";
 
@@ -18,12 +19,51 @@ export function MediaCost({ tool, input }: { tool: string; input: unknown }) {
   return null;
 }
 
+export function pricedStep(n: WorkflowNode) {
+  return (
+    (n.kind === "media" || n.kind === "tool") &&
+    (n.config?.tool === "content.generate" || n.config?.tool === "content.transcribe")
+  );
+}
+
+/** One quote per step. A branch may not run, or a loop may order the same thing many times. */
+export function MediaPrices({ steps }: { steps?: WorkflowNode[] }) {
+  const media = steps?.filter(pricedStep);
+  if (!media?.length) return null;
+  return (
+    <section aria-label={t("Media costs")} className="space-y-1 text-sm wrap-anywhere">
+      <h3 className="font-medium">{t("Media costs")}</h3>
+      <p className="text-fg2">{t("Prices are for one use of each step. A run can skip or repeat steps.")}</p>
+      <ul className="divide-y divide-line">
+        {media.map((step) => {
+          const title = step.title?.trim() || t(kindNames[step.kind]);
+          return (
+            <li className="py-2" key={step.id}>
+              {step.paused ? (
+                <p>
+                  {title} · {t("Paused")}
+                </p>
+              ) : step.config?.tool === "content.generate" ? (
+                <GenerationCost title={title} input={step.config.input} />
+              ) : (
+                <CaptionCost title={title} input={step.config?.input} />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+type CostProps = { input: unknown; title?: string };
+
 /** Captions have no price operation: the engine works it out from the file when the step runs. */
-function CaptionCost({ input }: { input: unknown }) {
+function CaptionCost({ input, title }: CostProps) {
   const engine = (input as { engine?: unknown } | undefined)?.engine;
   const free = !later(input) && (engine === undefined || engine === "local");
   return (
-    <Part title={t("Cost")}>
+    <Part title={title ?? t("Cost")}>
       <p>{free ? t("Free. It is made on this computer.") : t("Price not known")}</p>
       {!free && (
         <p className="text-sm text-fg2">
@@ -34,12 +74,12 @@ function CaptionCost({ input }: { input: unknown }) {
   );
 }
 
-function GenerationCost({ input }: { input: unknown }) {
+function GenerationCost({ input, title }: CostProps) {
   const can = useHas("content.generate_quote");
   const providers = useOp("content.providers", {}, { topics: ["connections"] });
   const request = providers.data ? mediaRequest(input, providers.data) : undefined;
   return (
-    <Part title={t("Cost")}>
+    <Part title={title ?? t("Cost")}>
       <div className="flex flex-col gap-1" aria-live="polite">
         {providers.error ? (
           <ErrorNote error={providers.error} onRetry={() => void providers.refetch()} />
@@ -56,7 +96,11 @@ function GenerationCost({ input }: { input: unknown }) {
             <p className="text-sm text-fg2">{t("Update the connected Chausar server to see prices.")}</p>
           </>
         ) : (
-          <Priced request={request} confirm={(input as { confirm_cost?: unknown }).confirm_cost} />
+          <Priced
+            summary={!!title}
+            request={request}
+            confirm={(input as { confirm_cost?: unknown }).confirm_cost}
+          />
         )}
       </div>
     </Part>
@@ -66,7 +110,9 @@ function GenerationCost({ input }: { input: unknown }) {
 function Priced({
   request: { ask, provider, picked },
   confirm,
+  summary,
 }: {
+  summary: boolean;
   request: Extract<MediaRequest, { ask: object }>;
   confirm: unknown;
 }) {
@@ -77,16 +123,16 @@ function Priced({
   return (
     <>
       <Figure q={q} />
-      {q.paid && (ask.kind === "image" || ask.kind === "video") && <RunLimits />}
+      {!summary && q.paid && (ask.kind === "image" || ask.kind === "video") && <RunLimits />}
       <p className="text-sm text-mute wrap-anywhere">
         {said(provider.title)} · {q.model}
       </p>
-      {q.paid && (
+      {q.paid && (!summary || !q.amount) && (
         <p className="text-sm text-fg2 wrap-anywhere">
           {q.amount ? said(q.basis) : said(provider.cost_note)}
         </p>
       )}
-      {q.paid && (
+      {!summary && q.paid && (
         <p className="text-sm text-fg2">
           {q.amount && q.estimate
             ? t("This is an estimate. The provider's bill decides what you pay.")

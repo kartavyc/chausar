@@ -1,4 +1,12 @@
 export const resultsHi = {
+  "Compare versions": "संस्करणों की तुलना करें",
+  "Back to file history": "फ़ाइल के इतिहास पर लौटें",
+  "Later version": "बाद का संस्करण",
+  "Go to message for version {n}": "संस्करण {n} के संदेश पर जाएँ",
+  "Version {n} is unavailable. Check its message or go back to file history.":
+    "संस्करण {n} उपलब्ध नहीं है। उसका संदेश देखें या फ़ाइल के इतिहास पर लौटें।",
+  "The file history changed. Go back and choose the versions again.":
+    "फ़ाइल का इतिहास बदल गया है। वापस जाकर फिर से संस्करण चुनें।",
   "Saved as a draft": "ड्राफ़्ट के तौर पर सहेजा गया",
   "Unavailable for delivery": "भेजने के लिए उपलब्ध नहीं है",
   "Saved and attached · Version {n}": "सहेजी और जोड़ी गई · संस्करण {n}",

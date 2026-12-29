@@ -18,6 +18,34 @@ export function kindWord(tool: string, value: string) {
   return value;
 }
 
+function browserReview(tool?: string) {
+  return tool === "browser.pay" || tool === "browser.send" || tool === "browser.publish";
+}
+
+// Browser operations supply this label even though the reason itself is caller input.
+export function browserAgentLine(row: Shown, tool?: string) {
+  return row.written && browserReview(tool) && row.label === "The agent says";
+}
+
+// Only offer a translation of the exact wording in intent::words. This is still
+// an unverified statement. Keep the original available and never parse marked text.
+export function intentTranslation(row: Shown, tool?: string) {
+  if (language() !== "hi" || !browserAgentLine(row, tool) || row.display != null) return;
+  const match = /^"([^"\r\n]+)" looks like (paying|publishing|sending something) \("([^"\r\n]+)"\)\.$/.exec(
+    row.text,
+  );
+  if (!match) return;
+  const words = { label: match[1]!, word: match[3]! };
+  if (!words.label.toLowerCase().includes(words.word)) return;
+  if (tool === "browser.pay" && match[2] === "paying")
+    return t('"{label}" looks like paying ("{word}").', words);
+  // The browser can escalate either action to a payment review on a money page.
+  if ((tool === "browser.publish" || tool === "browser.pay") && match[2] === "publishing")
+    return t('"{label}" looks like publishing ("{word}").', words);
+  if ((tool === "browser.send" || tool === "browser.pay") && match[2] === "sending something")
+    return t('"{label}" looks like sending something ("{word}").', words);
+}
+
 export function reviewText(row: Shown, tool?: string) {
   if (row.display != null) return row.display;
   const { label, text } = row;
@@ -25,7 +53,7 @@ export function reviewText(row: Shown, tool?: string) {
   // and separate, even for a recognized workspace type.
   if (tool === "workspaces.create" && label === "Kind") return kindWord(tool, text);
   if (row.written) return text;
-  if (tool === "browser.pay" || tool === "browser.send" || tool === "browser.publish") {
+  if (browserReview(tool)) {
     if (label === "Before the press" || label === "Where" || (label === "Form fields" && text === "None."))
       return said(text);
   }

@@ -1,4 +1,7 @@
 export const hi = {
+  "Media costs": "मीडिया का खर्च",
+  "Prices are for one use of each step. A run can skip or repeat steps.":
+    "हर कदम को एक बार चलाने की कीमत दिखाई गई है। कोई कदम छूट सकता है या कई बार चल सकता है।",
   "Price not known": "कीमत पता नहीं",
   "Working out the price": "कीमत निकाली जा रही है",
   "Paid captions are charged by the length of the recording, which is not priced here.":

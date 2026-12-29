@@ -25,6 +25,7 @@ import { type PaletteDrag, StepList, StepPopover } from "./add-step";
 import { ChooseWay, EditingHelp, type Insertion } from "./insert";
 import { useHostDraft, useMay } from "@/shell/role";
 import { AskSide } from "./ask-side";
+import { AgentReview } from "./agent-review";
 import { agentFocus } from "./agent-focus";
 import { Canvas } from "./canvas";
 import { useFile } from "./file";
@@ -103,6 +104,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const workspace = useWorkspace();
   const canBrowse = useMay("workflows.versions") && w.workspace_id === workspace.id;
   const edits = useAgentEdits(w, e, canBrowse);
+  const [review, setReview] = useState<number>();
+  const reviewing = review !== undefined && review === edits?.revision;
   const canRestore = useMay("workflows.restore") && w.state !== "archived";
   const [palette, setPalette] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -206,7 +209,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   };
 
   // --- keyboard ---
-  const editable = mayEdit && !route && !help && !(preview && canBrowse);
+  const editable = mayEdit && !reviewing && !route && !help && !(preview && canBrowse);
   const only = editable && (as === "canvas" || selected.length > 0);
   useShortcut("mod+z", (ev) => (typing(ev.target) ? document.execCommand("undo") : e.undo()), editable);
   useShortcut("mod+shift+z", (ev) => (typing(ev.target) ? document.execCommand("redo") : e.redo()), editable);
@@ -215,7 +218,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   useShortcut(
     "escape",
     () => (selected.length ? setPicked([]) : setSide(null)),
-    !help && !route && !preview && (selected.length > 0 || side !== null),
+    !reviewing && !help && !route && !preview && (selected.length > 0 || side !== null),
   );
   useSteps({ def, selected, only, again, drop, change, select });
 
@@ -421,16 +424,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
           )}
           <KeptCopies editing={e} />
           {notOwners(w.hands) && <Hands view={w} names={names} />}
-          <p
-            role="status"
-            className={
-              edits?.visible
-                ? "max-h-20 overflow-auto border-b border-line px-4 py-2 text-sm wrap-anywhere"
-                : "sr-only"
-            }
-          >
-            {edits && <span key={w.revision}>{edits.message}</span>}
-          </p>
+          <AgentReview edits={edits} pick={inspect} open={reviewing} read={setReview} />
           {run && (
             <RunStrip
               query={shown}
@@ -457,6 +451,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
                 selected={selected}
                 agentChanges={agentChanges}
                 agentEdits={edits?.marks}
+                agentRevision={edits?.revision}
+                agentSuggestion={side === "ask" ? agentDraft?.draft.id : undefined}
                 onSelect={select}
                 onChange={change}
                 drag={drag}

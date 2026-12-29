@@ -751,7 +751,10 @@ export const hi = {
   "{name} said yes to this exact version. It has not gone anywhere yet.":
     "{name} ने इसी संस्करण को हाँ कहा। यह अभी कहीं नहीं गया।",
   "This interview is not here any more.": "यह इंटरव्यू अब यहाँ नहीं है।",
-  "Set by {what} of {day}: {id}": "{day} के {what} से तय: {id}",
+  "Time set by an email dated {day}": "{day} के ईमेल से समय तय हुआ",
+  "Time set by a calendar invitation dated {day}": "{day} के कैलेंडर निमंत्रण से समय तय हुआ",
+  "Time set by a message dated {day}": "{day} के संदेश से समय तय हुआ",
+  "Time set by {source} dated {day}": "{day} के {source} से समय तय हुआ",
   "They confirmed on {day}": "उन्होंने {day} को पुष्टि की",
   "The calendar entry waits until they confirm the time.": "कैलेंडर में तब तक नहीं जुड़ता जब तक वे समय की पुष्टि न करें।",
   "An interview in this saved report has changed.": "इस सहेजी गई रिपोर्ट में शामिल एक इंटरव्यू में बदलाव हुआ है।",

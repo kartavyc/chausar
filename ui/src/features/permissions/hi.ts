@@ -41,6 +41,44 @@ export const hi = {
     "खाते की यह सीमा सभी कार्यक्षेत्रों में ब्राउज़र से चेकआउट के भुगतान और कनेक्टर के शुल्क वाले कामों पर लागू होती है।",
   "AI fees, subscriptions and customer payments are excluded. Paid pictures and videos have separate limits.":
     "इसमें AI का शुल्क, सदस्यता और ग्राहकों से मिलने वाले भुगतान शामिल नहीं हैं। शुल्क वाली तस्वीरों और वीडियो की सीमाएँ अलग हैं।",
+  "Setting a limit gives no permission to spend. Approval cannot override the limit.":
+    "सीमा तय करने से खर्च की अनुमति नहीं मिलती। मंज़ूरी मिलने पर भी सीमा लागू रहेगी।",
+  "No room for new payments under this limit.": "इस सीमा में नए भुगतान के लिए रकम नहीं बची है।",
+  "Payments need a known total in {currency}. Pending and uncertain payments reduce what is available.":
+    "भुगतान की कुल रकम {currency} में पता होनी चाहिए। लंबित और अनिश्चित भुगतान उपलब्ध रकम से घट जाते हैं।",
+  "What counts as spent?": "खर्च में क्या गिना जाता है?",
+  "Paid services count at the maximum price for each request. Check the final charge with the service.":
+    "शुल्क वाली सेवाओं में हर अनुरोध का अधिकतम दाम गिना जाता है। असली शुल्क सेवा से जाँचें।",
+  "The usual approval rules apply. Agents and workflows need approval unless a saved permission covers the request.":
+    "सामान्य मंज़ूरी नियम लागू हैं। अगर अनुरोध के लिए पहले से अनुमति नहीं है, तो एजेंट और कार्यप्रवाह को मंज़ूरी लेनी होगी।",
+  "Paid pictures and videos · {used} open · limit {limit} · no room for new orders":
+    "शुल्क वाली तस्वीरें और वीडियो · {used} लंबित · सीमा {limit} · नए ऑर्डर के लिए जगह नहीं है",
+  "Paid media · {workspace}": "शुल्क वाला मीडिया · {workspace}",
+  "Paid media approval settings are unavailable.": "शुल्क वाले मीडिया की मंज़ूरी की सेटिंग उपलब्ध नहीं है।",
+  "Open picture and video count unavailable.": "लंबित तस्वीरों और वीडियो की गिनती उपलब्ध नहीं है।",
+  "Paid pictures and videos · {used} open · limit {limit} · room for {left} more":
+    "शुल्क वाली तस्वीरें और वीडियो · {used} लंबित · सीमा {limit} · {left} और की जगह",
+  "Agents and workflows cannot order paid pictures or videos.":
+    "एजेंट और कार्यप्रवाह शुल्क वाली तस्वीरें या वीडियो नहीं बनवा सकते।",
+  "Each agent or workflow run has a limit of {limit} paid pictures and videos in total.":
+    "हर एजेंट या कार्यप्रवाह एक बार में कुल मिलाकर ज़्यादा से ज़्यादा {limit} शुल्क वाली तस्वीरें और वीडियो बनवा सकता है।",
+  "Your direct orders count only toward the workspace limit for open pictures and videos.":
+    "आपके सीधे ऑर्डर सिर्फ़ कार्यक्षेत्र की लंबित तस्वीरों और वीडियो की सीमा में गिने जाते हैं।",
+  "Recorded charges and estimates": "दर्ज शुल्क और अनुमान",
+  "Provider and owner records": "सेवा और मालिक के दर्ज किए गए शुल्क",
+  "Finished without an estimate · {count}": "बिना अनुमान के पूरे हुए काम · {count}",
+  "Paid service allowances · {workspace}": "शुल्क वाली सेवाओं के लिए खर्च की अनुमति · {workspace}",
+  "Review connections": "कनेक्शन देखें",
+  "An allowance can let agents use a service without asking. Without a matching permission, paid requests need approval. The account limit still applies.":
+    "तय रकम तक एजेंट बिना पूछे सेवा इस्तेमाल कर सकते हैं। लागू अनुमति न होने पर शुल्क वाले अनुरोध के लिए मंज़ूरी चाहिए। खाते की सीमा फिर भी लागू रहेगी।",
+  "Check this connection before use.": "इस्तेमाल से पहले यह कनेक्शन जाँचें।",
+  "Could not verify this service allowance.": "इस सेवा के लिए तय रकम की पुष्टि नहीं हो सकी।",
+  "No 30-day allowance set": "30 दिनों के लिए कोई रकम तय नहीं है",
+  "{left} left of {amount}": "{amount} में से {left} बाकी",
+  "Remaining allowance unavailable": "बची हुई रकम उपलब्ध नहीं है",
+  "{amount} used in the last 30 days": "पिछले 30 दिनों में {amount} इस्तेमाल हुए",
+  "The account limit blocks payments outside {currency}.":
+    "खाते की सीमा के कारण सिर्फ़ {currency} में भुगतान हो सकता है।",
   "Review media limits": "मीडिया की सीमाएँ देखें",
   "Could not verify the spending limit for this workspace.":
     "इस कार्यक्षेत्र के लिए खर्च की सीमा की पुष्टि नहीं हो सकी।",

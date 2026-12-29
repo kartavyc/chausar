@@ -34,7 +34,12 @@ function affected(before: WorkflowDefinition, after: WorkflowDefinition) {
     marks.set(node.id, previous ? "changed" : "added");
     names.push(node.title?.trim() || node.id);
   }
-  return { marks, names, removed: Array.from(prior.values(), (n) => n.title?.trim() || n.id) };
+  return {
+    marks,
+    names,
+    lines: links.size > 0,
+    removed: Array.from(prior.values(), (n) => n.title?.trim() || n.id),
+  };
 }
 
 /** workflows.get and workflows.versions refresh on the same events, in either order.
@@ -96,12 +101,15 @@ export function useAgentEdits(view: WorkflowView, editing: Editing, canBrowse: b
     () => !!changes && sameValue(compared, defOf(view.definition)),
     [changes, compared, view.definition],
   );
-  if (!changes || (!local && !matches)) return;
+  if (!changes || !base || (!local && !matches)) return;
   if (local && matches && editing.saving !== "clash") return;
   const { marks, names, removed } = changes;
   return {
     marks: local ? undefined : marks,
-    visible: local || removed.length > 0 || !marks.size,
+    revision: view.revision,
+    before: base.definition,
+    after: view.definition,
+    lines: changes.lines,
     message: sentences([
       names.length ? t("An agent updated {steps}.", { steps: names.join(", ") }) : undefined,
       removed.length ? t("An agent removed {steps}.", { steps: removed.join(", ") }) : undefined,

@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import { type Provider, useAction, useHas, useOp } from "@/engine";
 import { useAsking, works } from "@/features/ai/ask";
 import { useCodexStatus } from "@/features/ai/codex-copies";
-import { nextFor } from "@/features/ai/next";
+import { costWords, nextFor } from "@/features/ai/next";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { useProviders } from "@/features/ai/use-providers";
 import { useComputer } from "@/features/ai/where";
@@ -32,6 +32,14 @@ function firstOffer(list: Provider[]) {
         nextFor(p) === "key",
     )
   );
+}
+
+// A saved choice stays above the alternatives, even when its program is
+// missing or its sign-in has expired. Never guess between multiple accounts.
+function resumeOffer(list: Provider[]) {
+  const usual = list.filter((p) => p.default);
+  const saved = usual.length ? usual : list.filter((p) => p.connected);
+  return saved.length === 1 ? saved[0] : undefined;
 }
 
 function offerText(p: Provider) {
@@ -75,10 +83,13 @@ export function Choices({
   const pc = useComputer();
   // Keep the same row mounted through a sign-in, including when a test changes
   // the order of the list. Never suggest a replacement for a saved connection.
-  const [featuredId] = useState(() =>
-    welcome && !welcome.resume && !welcome.review ? firstOffer(list)?.id : undefined,
-  );
-  const featured = list.find((p) => p.id === featuredId && !p.custom);
+  const [offer] = useState(() => {
+    if (!welcome || welcome.review) return;
+    const p = welcome.resume ? resumeOffer(list) : firstOffer(list);
+    if (p) return { id: p.id, custom: p.custom, resume: welcome.resume };
+  });
+  const featured = list.find((p) => p.id === offer?.id && p.custom === offer.custom);
+  const resuming = featured && (featured.default || featured.connected);
   const [showOptions, expand] = useState(welcome?.resume ?? false);
   const options = featured ? list.filter((p) => p !== featured) : list;
   const codex = firstSetup && options.find((p) => p.id === "codex" && !p.custom);
@@ -235,21 +246,31 @@ export function Choices({
   );
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {firstSetup && mayConnect && !error && !busy && <FinishChoice list={list} />}
       {welcome && featured && (
         <div>
-          <p className="text-sm text-fg2 wrap-anywhere">{offerText(featured)}</p>
+          <p className="text-sm text-fg2 wrap-anywhere">
+            {resuming
+              ? featured.default
+                ? t("Usual AI across workspaces")
+                : t("Saved connection")
+              : offer?.resume
+                ? costWords(featured, pc.here)
+                : offerText(featured)}
+          </p>
           <List>
             <ProviderRow
               key={featured.base_url ?? featured.id}
               p={featured}
               plain={featured.kind === "api"}
-              main={!expanded && !busy}
-              setupCodex={featured.id === "codex"}
+              main={(!expanded || !!resuming) && !busy}
+              setupCodex={featured.id === "codex" && !featured.custom}
               onReady={ready}
             />
           </List>
         </div>
+      )}
+      {firstSetup && mayConnect && !error && !busy && !looking && !query.isFetching && (
+        <FinishChoice list={list} />
       )}
       {welcome && alternatives && !downloading && !interrupted && !welcome.review && (
         <div>
@@ -305,6 +326,7 @@ function FinishChoice({ list }: { list: Provider[] }) {
   if (check && choices.error)
     return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
   const confirmed = check && !choices.isPending && !choices.isFetching;
+  if (check && !confirmed) return <p role="status">{t("Checking the saved model")}</p>;
   const catalog = confirmed && offersAcpModels(usual);
   const missing = confirmed && !hasRoute(usual, saved);
   const model = catalog && !missing && listedModel(usual, saved?.model);
@@ -333,9 +355,10 @@ function FinishChoice({ list }: { list: Provider[] }) {
                 key={p.id}
                 className="h-auto! max-w-full py-1.5 whitespace-normal! wrap-anywhere"
                 disabled={choose.isPending}
+                busy={choose.isPending && choose.variables?.id === p.id}
                 onClick={() => choose.mutate({ id: p.id })}
               >
-                {t("Use {name} by default", { name: p.name })}
+                {t("Use {name} by default", { name: p.account ? [p.name, p.account].join(" · ") : p.name })}
               </Button>
             ))}
           </div>

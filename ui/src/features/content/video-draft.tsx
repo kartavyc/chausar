@@ -306,7 +306,7 @@ export function DraftPlayer({
               {t("Lower resolution with the saved sound mix. No file is added to your library.")}
             </p>
           )}
-          {!compact && <LatestExport p={p} />}
+          {!compact && <LatestExport p={p} pause={() => seek(at)} />}
         </div>
       </div>
     </Section>
