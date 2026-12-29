@@ -4,7 +4,7 @@ import { usePeople } from "@/features/agents/use-agents";
 import { toastError } from "@/kit";
 import { useCan } from "@/shell/role";
 import { usePlace } from "@/shell/router";
-import { downloadChat } from "./record";
+import { downloadChat, replyLabels } from "./record";
 import { recordNames } from "./record-markdown";
 
 export function useChatDownload(chat: Conversation, allowed: boolean) {
@@ -53,7 +53,7 @@ export function useChatDownload(chat: Conversation, allowed: boolean) {
         hasPeople && can("people.list") ? call("people.list", {}, signal) : hasPeople ? [] : (list ?? []),
         hasProviders && can("providers.list") ? call("providers.list", {}, signal) : [],
       ]);
-      const labels = new Map(providers.filter((p) => p.id !== p.name).map((p) => [p.id, p.name]));
+      const labels = replyLabels(providers);
       await downloadChat(chat, call, recordNames(workspace, agents, people), signal, labels, {
         tasks: hasTasks && can("tasks.get"),
         products: hasProducts && can("messages.products"),

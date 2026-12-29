@@ -58,6 +58,7 @@ import { replyWords } from "@/features/content/reply-words";
 const MakePost = lazy(() => import("@/features/content/from-reply"));
 
 export type MessageProps = {
+  providerLabels: ReadonlyMap<string, string>;
   canChat: boolean;
   reactionReader?: string;
   reconnect?: McpServer[];
@@ -145,7 +146,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       : items;
   const writing = m.state === "writing";
   const next = useSyncExternalStore(store.subscribe, () => laterReply(m, store.getList()));
-  const source = replySource(m);
+  const source = replySource(m, p.providerLabels);
   // What it did before it was cut off stays in sight. Only the words that were said again are folded.
   const last = parts.at(-1);
   const firstTry =

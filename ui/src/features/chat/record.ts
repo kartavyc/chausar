@@ -3,6 +3,11 @@ import { t } from "@/i18n";
 import { recordPassage, recordReply, recordSection, recordTitle, type RecordNames } from "./record-markdown";
 import { readLinkedRecordCards, type RecordCardAccess } from "./record-linked-cards";
 
+/** Leave out raw IDs when an account is gone or unavailable to this reader. */
+export function replyLabels(accounts: readonly { id: string; name: string }[]) {
+  return new Map(accounts.filter((p) => p.id !== p.name).map((p) => [p.id, p.name]));
+}
+
 /** Only identify the provider and model recorded on this reply. A default can change later. */
 export function replySource(m: Message, labels?: ReadonlyMap<string, string>) {
   if (m.sender.kind !== "agent") return "";

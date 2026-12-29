@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { asError, type Conversation, type Message } from "@/engine";
+import { asError, type Conversation, type Message, useOp, useWorkspace, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Markdown, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
 import { useReducedMotion } from "@/kit/startup-motion";
@@ -25,6 +25,7 @@ import { useSendItem } from "./send-item";
 import { CatchUpBar, useCatchUp } from "./catch-up";
 import { liveReply, readRunTarget } from "./run-selection";
 import { usePlace } from "@/shell/router";
+import { replyLabels } from "./record";
 import { MessageRow } from "./message";
 import { useMessageSideActions } from "./message-side";
 import { usePrivateFollowUp } from "./private-room-chat";
@@ -110,6 +111,12 @@ export function TranscriptView({
   const findQuery = find?.query;
   useFindHighlights(box, findQuery ?? "", find?.ids, activeMatch);
   const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
+  const workspace = useWorkspace().id;
+  const online = useStatus().state === "online";
+  const canSeeProviders = useMay("providers.list") && online && conversation.workspace_id === workspace;
+  const providers = useOp("providers.list", {}, { enabled: canSeeProviders });
+  const visibleProviders = canSeeProviders && !providers.error ? providers.data : undefined;
+  const labels = useMemo(() => replyLabels(visibleProviders ?? []), [visibleProviders]);
   const mayAnswer = useMay("messages.answer");
   const showQuestions =
     mayAnswer &&
@@ -355,6 +362,7 @@ export function TranscriptView({
                   <ReplyMessage key={space?.reader} value={m.id}>
                     <MessageRow
                       message={m}
+                      providerLabels={labels}
                       {...{ liveRun: liveReply(conversation, m) }}
                       group={conversation.kind === "group"}
                       onForward={forward.open}

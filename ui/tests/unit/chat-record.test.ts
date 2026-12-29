@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EngineError, type Message, type Part, type useCall } from "@/engine";
-import { downloadChat, recordFilename, replySource } from "@/features/chat/record";
+import { downloadChat, recordFilename, replyLabels, replySource } from "@/features/chat/record";
 import { recordNames, recordSection, recordTitle } from "@/features/chat/record-markdown";
 import { prefs } from "@/kit/prefs";
 
@@ -33,6 +33,19 @@ function message(seq: number, parts: Part[], attrs: Partial<Message> = {}): Mess
     ...attrs,
   };
 }
+
+it("identifies the recorded account even when another login has the same model", () => {
+  const reply = message(1, [], {
+    sender: agent,
+    provenance: { provider: "codex_original", model: "ink" },
+  });
+  const selected = { id: "codex_selected", name: "Codex · Press" };
+  const original = { id: "codex_original", name: "Codex · Studio" };
+  expect(replySource(reply, replyLabels([selected, original]))).toBe("Codex · Studio · ink");
+  expect(replySource(reply, replyLabels([selected]))).toBe("ink");
+  expect(replySource(reply, replyLabels([{ ...original, name: original.id }]))).toBe("ink");
+});
+
 const attachment = {
   name: "https://files.example/hidden/floor`[plan].pdf?key=hidden-query",
   file_id: "hidden-file-id",
