@@ -9,6 +9,8 @@
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 
+const codexWarning =
+  "Use your own personal ChatGPT sign-in. Allow this workspace only if everyone who can start work here may use this account.";
 export const antigravityWarning =
   "Antigravity CLI uses a separate Google sign-in for Chausar. Starting a new sign-in removes the previous CLI sign-in, its local history, saved AI choices and business permissions for this connection. Connecting opens an empty session with Google to list your plan’s models. The session may stay in your history. No message is sent until you test a model.";
 const antigravityLogin =
@@ -111,6 +113,7 @@ const TEST = "This is a connection test. Reply with the single word: ready";
 
 /** What the engine said about this provider, in the person's language where it is one of these. */
 export function said(name: string, text: string): string {
+  if (text === codexWarning) return t(codexWarning);
   if (text === antigravityWarning) return t(antigravityWarning);
   if (text === antigravityLogin) return t(antigravityLogin);
   if (text === antigravitySetup) return t(antigravitySetup);

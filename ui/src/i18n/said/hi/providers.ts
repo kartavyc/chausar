@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Codex could not verify this personal ChatGPT account. Add a separate sign-in to use a different account.":
+    "Codex इस निजी ChatGPT खाते की पुष्टि नहीं कर पाया। दूसरा खाता इस्तेमाल करने के लिए अलग साइन इन जोड़ें।",
+  "Enter only a label for a separate Codex sign-in.": "अलग Codex साइन इन के लिए सिर्फ़ एक लेबल भरें।",
+  "Sign in with ChatGPT": "ChatGPT से साइन इन करें",
+  "The connection was removed but its local Codex folder could not be deleted.":
+    "कनेक्शन हटा दिया गया लेकिन उसका स्थानीय Codex फ़ोल्डर नहीं मिट सका।",
   "The program changed. Review its access again.": "प्रोग्राम बदल गया है। इसकी पहुँच की फिर से जाँच करें।",
   "Sign in to Antigravity CLI on the computer running Chausar.":
     "जिस कंप्यूटर पर Chausar चलता है, उस पर Antigravity CLI में साइन इन करें।",

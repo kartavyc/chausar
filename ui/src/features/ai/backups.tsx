@@ -300,7 +300,7 @@ export function Backups({
                 />
                 <p className="text-fg2">
                   {t(
-                    "In each workspace, Chausar compares consecutive backups for the same OpenAI or Anthropic model and thinking level. It uses limits from the last minute. Missing or equal readings keep your order. Pinned accounts stay fixed.",
+                    "In each workspace, Chausar compares consecutive backups for the same Codex, OpenAI or Anthropic model and thinking level. It uses limits from the last minute. Missing or equal readings keep your order. Pinned accounts stay fixed.",
                   )}
                 </p>
               </div>

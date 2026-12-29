@@ -72,6 +72,10 @@ pub enum ProviderKind {
 pub struct Reach {
     /// Explicit grants are required even for a personal workspace. Existing setups are unchanged.
     pub scoped: bool,
+    /// A dedicated Codex home. Initially unbound, then permanently tied to
+    /// the first verified personal account, even across a disconnect.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_owner: Option<String>,
     /// Opaque identity of an explicit client replacement. Independent of health checks,
     /// timestamps and vault rewrites, including re-entering the same credential.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -118,6 +122,9 @@ impl Reach {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Provider {
+    /// An additional Codex sign-in with its own history and workspace grants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_account: Option<bool>,
     /// Extra named key using that service's native protocol and locked address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<AccountService>,
@@ -208,9 +215,13 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
         Ok(raw.and_then(|t| serde_json::from_str(&t).ok()))
     };
     Ok(Provider {
+        codex_account: reach.codex_owner.as_ref().map(|_| true),
         service: reach.service,
-        protocol: (reach.custom && reach.service.is_none() && reach.command.is_empty())
-            .then(|| reach.protocol.unwrap_or_default()),
+        protocol: (reach.custom
+            && reach.codex_owner.is_none()
+            && reach.service.is_none()
+            && reach.command.is_empty())
+        .then(|| reach.protocol.unwrap_or_default()),
         manual_model: reach.manual_model.clone(),
         id: r.get("id")?,
         name: r.get("name")?,
@@ -322,7 +333,7 @@ pub(crate) fn review_plan_checked(db: &rusqlite::Connection, id: &str) -> Result
         .optional()?)
 }
 
-fn clear_review_plan(tx: &Tx, id: &str) -> Result<()> {
+pub(super) fn clear_review_plan(tx: &Tx, id: &str) -> Result<()> {
     tx.execute("DELETE FROM settings WHERE key=?", [review_plan_key(id)])?;
     Ok(())
 }
@@ -360,6 +371,18 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     let before = get(tx, id)?;
     if before.disabled {
         return Ok(before);
+    }
+    if let Some(owner) = &before.reach.codex_owner
+        && h.found == Found::Proven
+        && how == Look::Check
+    {
+        let key = crate::codex::owner_key(h.account.as_deref().ok_or_else(|| crate::fault::no_access(id))?);
+        if owner.is_empty() {
+            let reach = Reach { codex_owner: Some(key), ..before.reach.clone() };
+            set_reach(tx, id, &reach)?;
+        } else if *owner != key {
+            return Err(crate::fault::no_access(id));
+        }
     }
     super::sign_in_expiry::observe(tx, &before, h, how)?;
     let now_as = h.account.as_deref().map(mark);
@@ -573,6 +596,9 @@ pub(super) fn new_sign_in(tx: &Tx, id: &str, reach: &Reach) -> Result<()> {
 /// The owner says it may be used.
 pub fn connect(tx: &Tx, id: &str) -> Result<Provider> {
     let before = get(tx, id)?;
+    if before.codex_account.is_some() && !before.connected {
+        keep_default(tx)?;
+    }
     tx.execute(
         "UPDATE providers SET connected_at=COALESCE(connected_at,?), disabled=0 WHERE id=?",
         params![tx.now, id],

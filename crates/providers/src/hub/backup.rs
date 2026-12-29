@@ -4,7 +4,7 @@ use super::{Connection, ProviderHub, Resolved, store};
 use crate::models::Kind;
 
 impl ProviderHub {
-    fn quota(&self, db: &Connection, resolved: &Resolved) -> Option<(Kind, String, u16)> {
+    fn quota(&self, db: &Connection, resolved: &Resolved) -> Option<(Option<Kind>, String, u16)> {
         let entry = self.entry(&resolved.provider_id)?;
         if entry.client_id != resolved.client_id
             || !std::sync::Arc::ptr_eq(&entry.runtime, &resolved.base_runtime)
@@ -18,8 +18,25 @@ impl ProviderHub {
                 p.models.into_iter().find(|m| m.is_default)?.id
             }
         };
-        let (service, remaining) = entry.backend?.fallback_quota(&resolved.workspace, &model)?;
-        Some((service, model, remaining))
+        let backend = entry.backend?;
+        if let Some(codex) = backend.codex() {
+            let now = codex.clock.now();
+            let p = store::get(db, &resolved.provider_id).ok()?;
+            let checked = store::review_plan_checked(db, &p.id).ok()??;
+            if p.checked_at != Some(checked)
+                || !(0..chausar_kernel::MINUTE).contains(&now.checked_sub(checked)?)
+                || p.spent
+                || p.account.is_none()
+                || p.models.iter().filter(|m| m.id == model).count() != 1
+                || entry.signing_in.lock().ok()?.is_some()
+            {
+                return None;
+            }
+            let room = self.review_plan_remaining(db, resolved, now).ok()??;
+            return Some((None, model, u16::from(room) * 100));
+        }
+        let (service, remaining) = backend.fallback_quota(&resolved.workspace, &model)?;
+        Some((Some(service), model, remaining))
     }
 
     pub(super) fn prefer_quota(

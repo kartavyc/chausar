@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type Provider, useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, percent, when, useNow } from "@/kit";
-import { CreditNotice } from "./plan-credits";
+import { CreditNotice, isCodexAccount } from "./plan-credits";
 import { planWindow, resetTime } from "./plan-window";
 import { useMayConnectAI } from "./where";
 
@@ -10,7 +10,7 @@ import { useMayConnectAI } from "./where";
 export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean }) {
   const may = useMayConnectAI();
   const supported = useHas("providers.detect");
-  const refresh = !readOnly && may && supported && p.kind === "program" && !p.custom && p.id === "codex";
+  const refresh = !readOnly && may && supported && isCodexAccount(p);
   if (!p.connected || p.state === "needs_sign_in" || p.state === "not_installed") return null;
   if (!p.limits.length && !refresh) return null;
   return (

@@ -50,7 +50,7 @@ struct SetPromptCache {
 pub(super) fn kind(listed: &Listed, p: &Provider) -> CacheKind {
     match listed.make {
         Make::Claude => CacheKind::ClaudeCode,
-        Make::Codex => CacheKind::Automatic,
+        Make::Codex(_) => CacheKind::Automatic,
         Make::Api(_) => match listed.native_api(&p.reach) {
             Some(Kind::Anthropic) => CacheKind::AnthropicApi,
             Some(Kind::OpenAi | Kind::Gemini) => CacheKind::Automatic,

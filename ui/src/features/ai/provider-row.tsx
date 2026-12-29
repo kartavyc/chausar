@@ -22,6 +22,7 @@ import {
   toastError,
 } from "@/kit";
 import { Plan } from "./plan";
+import { isCodexAccount } from "./plan-credits";
 import { useAsk, useAsking, works } from "./ask";
 import { CodexCopies } from "./codex-copies";
 import { LocalModels, isModelServer } from "./local-models";
@@ -83,6 +84,7 @@ export function ProviderRow({
 }) {
   const workspace = useWorkspace();
   const go = isGo(p);
+  const namedCodex = p.custom && isCodexAccount(p);
   const may = useMayConnectAI() && (!go || !!p.work_revision);
   const row = useRef<HTMLLIElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -250,6 +252,7 @@ export function ProviderRow({
     if (n === "use") return connect(p);
     if (n === "check") return detect.mutate({ id: p.id });
     if (n === "test") {
+      if (namedCodex && !p.works_here) return connect(p);
       if (catalog) return catalogModels ? selectAcp(true) : connect(p);
       void test();
     } else setOpen(n);
@@ -263,7 +266,10 @@ export function ProviderRow({
         label: t("Use it unless an agent says otherwise"),
         onSelect: () => (catalog ? selectAcp(true) : local ? select(true) : choose.mutate({ id: p.id })),
       },
-    p.connected && !restricted && next !== "test" && { label: t("Test it"), onSelect: () => act("test") },
+    p.connected &&
+      !restricted &&
+      !(namedCodex && !p.works_here) &&
+      next !== "test" && { label: t("Test it"), onSelect: () => act("test") },
     p.kind !== "program" &&
       p.connected &&
       !restricted && {
@@ -277,7 +283,17 @@ export function ProviderRow({
       onSelect: async () => {
         const yes = await confirm({
           title: t("Stop using {name}?", { name: p.name }),
-          about: [savedAccount(p), impact(p, "stop"), stopWords(p)].filter(Boolean).join(" "),
+          about: [
+            savedAccount(p),
+            impact(p, "stop"),
+            namedCodex &&
+              t(
+                "This keeps its Codex sign-in and history here. Reconnecting requires fresh workspace access.",
+              ),
+            stopWords(p),
+          ]
+            .filter(Boolean)
+            .join(" "),
           action: t("Stop using it"),
           danger: true,
         });
@@ -291,7 +307,17 @@ export function ProviderRow({
         if (
           await confirm({
             title: t("Remove {name}?", { name: p.name }),
-            about: [savedAccount(p), impact(p, "stop"), removeWords()].filter(Boolean).join(" "),
+            about: [
+              savedAccount(p),
+              impact(p, "stop"),
+              namedCodex &&
+                t(
+                  "This deletes only this account’s local Codex sign-in and history. Your chats in Chausar remain.",
+                ),
+              removeWords(),
+            ]
+              .filter(Boolean)
+              .join(" "),
             action: t("Remove it"),
             danger: true,
           })
@@ -542,11 +568,13 @@ export function ProviderRow({
                 access.pending ||
                 (p.kind === "program" &&
                   !p.works_here &&
-                  (p.state === "needs_sign_in" || p.state === "not_installed"))
+                  ((namedCodex && (!p.work_revision || !p.answered_at || p.state !== "ready")) ||
+                    p.state === "needs_sign_in" ||
+                    p.state === "not_installed"))
               }
               onChange={(allowed) => void allowWork(allowed)}
               label={
-                (go || p.custom) && p.kind !== "program"
+                namedCodex || ((go || p.custom) && p.kind !== "program")
                   ? t("Allow {name} in this workspace", { name: p.name })
                   : t("Let it work for this business")
               }

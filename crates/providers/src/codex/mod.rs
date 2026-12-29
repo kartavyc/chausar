@@ -1,4 +1,4 @@
-//! Codex through `codex app-server`: one long-lived process per engine, JSON-RPC over stdio.
+//! Codex through `codex app-server`: one long-lived process per sign-in, JSON-RPC over stdio.
 //!
 //! Protocol facts this relies on, seen with 0.178.0-alpha.5 (`docs/verification/providers.md`):
 //! - Resuming a conversation that is still loaded keeps its old settings, including the MCP token.
@@ -10,6 +10,8 @@
 //! - A turn that fails with `responseStreamDisconnected` is over and stays in the conversation, which
 //!   is still loaded. It goes on once, in a new turn there, if nothing is in doubt (`recovery`).
 
+mod account;
+pub(crate) use account::owner_key;
 mod answers;
 mod health;
 mod items;
@@ -66,6 +68,8 @@ fn system() -> Option<PathBuf> {
 }
 
 pub struct Codex {
+    named: Option<account::Named>,
+    pub(crate) clock: chausar_kernel::Clock,
     pub(crate) copies: Option<managed::Copies>,
     /// A fixed program, for tests and odd installs. Otherwise it is looked for.
     program: Option<Launch>,
@@ -133,11 +137,22 @@ impl Codex {
             Ok(p) => Home::Passing(p),
             Err(_) => Home::Kept(std::env::temp_dir().join(chausar_kernel::new_id("codex"))),
         };
-        Self { copies: None, program, home, live: Arc::default(), changed: watch::Sender::new(0), idle: IDLE }
+        Self {
+            named: None,
+            clock: Default::default(),
+            copies: None,
+            program,
+            home,
+            live: Arc::default(),
+            changed: watch::Sender::new(0),
+            idle: IDLE,
+        }
     }
     /// With its folder at `home`, made if missing and closed to other users of this computer.
     pub fn at(program: Option<Launch>, home: PathBuf) -> Self {
         Self {
+            named: None,
+            clock: Default::default(),
             copies: None,
             program,
             home: Home::Kept(home),
@@ -157,15 +172,6 @@ impl Codex {
             Home::Kept(p) => p,
             Home::Passing(p) => p.path(),
         }
-    }
-    /// Managed copies are separate from the sign-in directory. An explicit
-    /// program supplied to any other constructor always takes precedence.
-    pub(crate) fn standard(programs: PathBuf) -> Self {
-        let mut codex = Self::at(None, programs.join(ID).join("home"));
-        if cfg!(all(target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64"))) {
-            codex.copies = Some(managed::Copies::new(programs.join("codex-copies")));
-        }
-        codex
     }
     async fn launch(&self) -> Result<Option<Launch>> {
         let mut l = match &self.program {
@@ -189,13 +195,15 @@ impl Codex {
     }
     async fn server(&self) -> Result<Arc<Server>> {
         let mut live = self.live.lock().await;
+        self.check_registered()?;
+        self.check_folder()?;
         if let Some(s) = live.as_ref().filter(|s| !s.peer.is_gone()) {
             return Ok(s.clone());
         }
         paths::load().await;
         let launch = self.launch().await?.ok_or_else(|| fault::not_installed(ID, NAME))?;
         crate::private::only_ours(self.home())?;
-        let s = Server::start(&launch, self.changed.clone()).await?;
+        let s = Server::start(&launch, self.changed.clone(), self.named.is_some()).await?;
         *live = Some(s.clone());
         tokio::spawn(end_when_idle(Arc::downgrade(&self.live), Arc::downgrade(&s), self.idle));
         Ok(s)
@@ -444,6 +452,7 @@ impl Runtime for Codex {
         let s = self.server().await?;
         let login = Login::read(s.clone(), self.changed.subscribe()).await?;
         let account = &login.account;
+        self.check_login(account, false)?;
         let reopen = match req.reopen.take() {
             Some(check) => match check.verified(account) {
                 Some(true) if req.session.as_deref().is_some_and(ours) => Some(Arc::new(check)),
@@ -655,6 +664,10 @@ impl Runtime for Codex {
             return Ok(SessionRemoval::Retained);
         }
         let s = self.server().await?;
+        if self.named.is_some() {
+            let login = Login::read(s.clone(), self.changed.subscribe()).await?;
+            self.check_login(&login.account, false)?;
+        }
         let thread = json!({ "threadId": split(session).0 });
         match s.call("thread/delete", thread.clone()).await {
             Ok(_) => Ok(SessionRemoval::Deleted),

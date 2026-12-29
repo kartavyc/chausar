@@ -125,6 +125,9 @@ impl Backend for Codex {
             h.found = Found::NeedsSignIn;
             return h.because(SIGNED_OUT, Fix::new(FixKind::SignIn, "Sign in with ChatGPT"));
         }
+        if let Err(e) = self.check_login(&account, true) {
+            return Health::broken(&e);
+        }
         h.models = s.models().await.unwrap_or_default();
         if a["type"] != "chatgpt" {
             h.account = Some(if a["type"] == "apiKey" { "OpenAI API key" } else { "Custom provider" }.into());
@@ -152,12 +155,27 @@ impl Backend for Codex {
                 );
             }
         }
+        if self.named.is_some() {
+            let same = s.call("account/read", json!({"refreshToken":false})).await.is_ok_and(|now| {
+                now["account"] == account["account"] && self.check_login(&now, true).is_ok()
+            });
+            if !same {
+                return Health::broken(&crate::fault::no_access(ID));
+            }
+        }
         h
+    }
+
+    fn caution(&self) -> Option<String> {
+        self.named.as_ref().map(|_| "Use your own personal ChatGPT sign-in. Allow this workspace only if everyone who can start work here may use this account.".into())
     }
 
     async fn sign_in(&self, way: SignInWay) -> Result<SignIn> {
         let s = self.server().await?;
         let account = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
+        if !account["account"].is_null() {
+            self.check_login(&account, true)?;
+        }
         // Starting over would replace the account the owner already uses in Codex.
         if !account["account"].is_null() && s.call("account/rateLimits/read", json!({})).await.is_ok() {
             return Ok(SignIn::Done);

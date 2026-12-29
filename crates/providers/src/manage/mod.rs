@@ -13,7 +13,7 @@ pub(crate) mod prompt_cache;
 mod rediscover;
 pub(crate) mod registry;
 pub(crate) mod roster;
-mod selection;
+pub(crate) mod selection;
 mod service;
 pub(crate) mod sign_in_expiry;
 pub(crate) mod store;
@@ -52,6 +52,13 @@ impl Providers {
         let mut all = roster::standard();
         all.retain(|l| ids.contains(&l.id.as_str()));
         Self { hub: Arc::new(ProviderHub::managed()), roster: Arc::new(all) }
+    }
+    /// Run the standard Codex roster against a fixed app-server executable in tests.
+    #[doc(hidden)]
+    pub fn codex_with(program: crate::process::Launch) -> Self {
+        let mut providers = Self::known(&[crate::codex::ID]);
+        Arc::make_mut(&mut providers.roster)[0].make = Make::Codex(Some(program));
+        providers
     }
     /// Only these, for tests. Everything else works as it does for real.
     pub fn only(all: Vec<(&str, &str, ProviderKind, Arc<dyn Backend>)>) -> Self {
@@ -218,10 +225,21 @@ pub(crate) struct Desk {
 }
 impl Desk {
     fn listed(&self, p: &Provider) -> Option<Listed> {
+        if p.reach.codex_owner.is_some() {
+            return self
+                .codex_account(&p.id, &p.name)
+                .filter(|_| p.custom && p.reach.scoped && p.kind == ProviderKind::Program);
+        }
         if p.custom {
             return Some(Listed::custom(&p.id, &p.name, &p.reach));
         }
         self.roster.iter().find(|l| l.id == p.id).cloned()
+    }
+    fn codex_account(&self, id: &str, name: &str) -> Option<Listed> {
+        let mut account = self.roster.iter().find(|l| matches!(l.make, Make::Codex(_)))?.clone();
+        account.id = id.into();
+        account.name = name.into();
+        Some(account)
     }
     fn backend(&self, id: &str) -> Result<Arc<dyn Backend>> {
         self.hub.entry(id).and_then(|e| e.backend).ok_or_else(|| Error::not_found("provider", id))

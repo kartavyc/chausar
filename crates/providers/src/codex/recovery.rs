@@ -171,6 +171,8 @@ pub struct Access {
     label: String,
     connected: Ms,
     grant: Option<Ms>,
+    #[serde(default)]
+    revision: Option<i64>,
     home: String,
 }
 
@@ -219,7 +221,9 @@ impl ProviderHub {
         }
         let p = store::get(tx, id).ok()?;
         let label = p.account.as_deref()?;
-        if p.kind != ProviderKind::Program
+        if p.reach.client_id != e.client_id
+            || p.reach.codex_owner.as_ref().is_some_and(|owner| *owner != super::owner_key(label))
+            || p.kind != ProviderKind::Program
             || p.disabled
             || !p.connected
             || p.state != ProviderState::Ready
@@ -241,7 +245,9 @@ impl ProviderHub {
         if grant.is_none() && (p.reach.scoped || store::allowed(tx, id, workspace).ok()? == Some(false)) {
             return None;
         }
+        let revision = crate::manage::selection::last_account_edit(tx, id, workspace).ok()?;
         Some(Access {
+            revision,
             provider: id.into(),
             workspace: workspace.into(),
             label: digest(label),

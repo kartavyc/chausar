@@ -47,7 +47,7 @@ fn last_edit(db: &Connection) -> Result<Option<i64>> {
     )?)
 }
 
-fn last_account_edit(db: &Connection, id: &str, workspace: &str) -> Result<Option<i64>> {
+pub(crate) fn last_account_edit(db: &Connection, id: &str, workspace: &str) -> Result<Option<i64>> {
     let changed: Option<i64> = db.query_row(
         "SELECT max(seq) FROM events WHERE topic='providers' AND entity_id=?1
          AND (kind='review_account_changed' OR (kind='access_revoked' AND workspace_id=?2))",

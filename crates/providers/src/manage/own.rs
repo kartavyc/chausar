@@ -18,6 +18,9 @@ pub(super) const CUSTOM_TEST_LIMIT: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Add {
+    /// Create a separate, initially signed-out Codex account. Use providers.sign_in next.
+    #[serde(default)]
+    pub codex_account: bool,
     /// Another named API key on the service's own address. Mutually exclusive with a server or program.
     #[serde(default)]
     pub service: Option<AccountService>,
@@ -78,6 +81,24 @@ impl Desk {
             || fault::scrub(name) != name
         {
             return Err(Error::invalid("Give it a name of up to 60 letters."));
+        }
+        if i.codex_account {
+            if i.service.is_some()
+                || i.key.is_some()
+                || i.base_url.is_some()
+                || i.command.is_some()
+                || !i.args.is_empty()
+                || !i.hosts.is_empty()
+                || i.protocol.is_some()
+                || i.manual_model.is_some()
+                || i.test_model.is_some()
+                || i.use_as_first_default
+                || i.agreed
+                || i.reviewed_access.is_some()
+            {
+                return Err(Error::invalid("Enter only a label for a separate Codex sign-in."));
+            }
+            return self.add_codex(c, name);
         }
         let given =
             |t: &Option<String>| t.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
@@ -171,6 +192,44 @@ impl Desk {
         done
     }
 
+    fn add_codex(&self, c: &Ctx, label: &str) -> Result<Provider> {
+        if !matches!(c.actor, chausar_kernel::Actor::Owner) || c.approval().is_some() {
+            return Err(Error::new(Code::Denied, "Only the owner can use this."));
+        }
+        c.workspace()?;
+        let id = new_id("codex");
+        let name = format!("Codex · {label}");
+        let listed = self.codex_account(&id, &name).ok_or_else(|| Error::not_found("provider", "codex"))?;
+        let reach = Reach {
+            custom: true,
+            scoped: true,
+            codex_owner: Some(String::new()),
+            client_id: new_id("client"),
+            ..Default::default()
+        };
+        let backend = listed.build_saved(&c.k, &reach)?;
+        let p = c.write(|tx| {
+            if store::list(tx)?.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
+                return Err(Error::conflict(
+                    "There is already an AI with that name. Choose a different name.",
+                )
+                .data(json!({"need":"different_name"})));
+            }
+            store::ensure(tx, &id, &name, listed.kind, &reach)?;
+            let health = crate::backend::Health::new(crate::backend::Found::NeedsSignIn).because(
+                "Sign in with ChatGPT",
+                crate::backend::Fix::new(crate::backend::FixKind::SignIn, "Sign in with ChatGPT"),
+            );
+            store::apply(tx, &id, &health, super::Look::Glance)
+        })?;
+        let news = backend.changed();
+        self.hub.add_backend(&id, &name, &reach.client_id, backend);
+        if let Some(news) = news {
+            tokio::spawn(self.clone().follow(c.k.clone(), id, news));
+        }
+        Ok(p)
+    }
+
     pub(super) async fn probe_selected(
         c: &Ctx,
         workspace: &str,
@@ -250,6 +309,7 @@ impl Desk {
             self.reviewed_connection(tx, id, reviewed, c)?;
             c.k.vault().remove_prefix(tx, &roster::key_name(id))?;
             super::sign_in_expiry::forget(tx, id)?;
+            store::clear_review_plan(tx, id)?;
             store::retire_backup(tx, id)?;
             tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;
             tx.execute("DELETE FROM providers WHERE id=?", [id])?;
@@ -262,7 +322,11 @@ impl Desk {
             })
         })?;
         if let Some(b) = self.hub.remove(id).and_then(|e| e.backend) {
+            b.cancel_sign_in().await;
             b.stop().await;
+            if let Some(codex) = b.codex() {
+                codex.remove_account().await?;
+            }
             b.clear().await;
         }
         Ok(())

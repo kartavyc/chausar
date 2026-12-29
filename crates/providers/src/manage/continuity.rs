@@ -69,14 +69,16 @@ impl Desk {
         reviewed: Option<&str>,
         c: &Ctx,
     ) -> Result<()> {
-        if let Some(revision) = reviewed {
-            let p = store::get(db, id)?;
-            if !p.connected || self.continuity(db, &p, c)?.revision != revision {
-                return Err(Error::conflict(
-                    "The model, server or usual AI changed. Refresh the list and choose again.",
-                )
-                .data(serde_json::json!({"need":"connection_review"})));
-            }
+        let p = store::get(db, id)?;
+        let stale = match reviewed {
+            None => p.codex_account.is_some() && p.connected,
+            Some(revision) => !p.connected || self.continuity(db, &p, c)?.revision != revision,
+        };
+        if stale {
+            return Err(Error::conflict(
+                "The model, server or usual AI changed. Refresh the list and choose again.",
+            )
+            .data(serde_json::json!({"need":"connection_review"})));
         }
         Ok(())
     }

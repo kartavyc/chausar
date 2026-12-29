@@ -1,6 +1,21 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Choose Sign in beside {name}.": "{name} के पास साइन इन चुनें।",
+  "Add a separate sign-in for your own personal ChatGPT account. Other Codex sign-ins stay as they are.":
+    "अपने निजी ChatGPT खाते के लिए अलग साइन इन जोड़ें। Codex के बाकी साइन इन वैसे ही रहेंगे।",
+  "Enter an account label": "खाते का लेबल भरें",
+  "Codex with ChatGPT": "ChatGPT के साथ Codex",
+  "Choose a label teammates can see. Leave out private details.":
+    "ऐसा लेबल चुनें जो टीम के लोग देख सकें। निजी जानकारी न डालें।",
+  "Next, sign in beside the new label. One short test may use your plan. Check the account shown before allowing a workspace to use it.":
+    "अब नए लेबल के पास साइन इन करें। एक छोटे परीक्षण में आपका प्लान इस्तेमाल हो सकता है। किसी कार्यक्षेत्र को अनुमति देने से पहले दिखाया गया खाता जाँचें।",
+  "This keeps its Codex sign-in and history here. Reconnecting requires fresh workspace access.":
+    "इसका Codex साइन इन और इतिहास यहाँ रहेगा। दोबारा जोड़ने पर कार्यक्षेत्र की अनुमति फिर देनी होगी।",
+  "This deletes only this account’s local Codex sign-in and history. Your chats in Chausar remain.":
+    "सिर्फ़ इस खाते का स्थानीय Codex साइन इन और इतिहास मिटेगा। Chausar में आपकी चैट बनी रहेंगी।",
+  "Use your own personal ChatGPT sign-in. Allow this workspace only if everyone who can start work here may use this account.":
+    "अपने निजी ChatGPT खाते से साइन इन करें। इस कार्यक्षेत्र को तभी अनुमति दें जब यहाँ काम शुरू कर सकने वाले सभी लोग इस खाते का इस्तेमाल कर सकते हों।",
   "Checking the connection to {name}": "{name} से कनेक्शन की जाँच हो रही है",
   "Checking sign-in for {name}": "{name} में साइन इन की जाँच हो रही है",
   "Updating allowed addresses": "अनुमति वाले पतों की सूची बदली जा रही है",
@@ -204,8 +219,8 @@ export const hi = {
   "Shared backups with more quota left may go first.":
     "जिन साझा वैकल्पिक खातों में ज़्यादा कोटा बचा है, उन्हें पहले आज़माया जा सकता है।",
   "Prefer shared backups with more quota left": "ज़्यादा बचे कोटे वाले साझा वैकल्पिक खाते पहले आज़माएँ",
-  "In each workspace, Chausar compares consecutive backups for the same OpenAI or Anthropic model and thinking level. It uses limits from the last minute. Missing or equal readings keep your order. Pinned accounts stay fixed.":
-    "हर कार्यस्थान में Chausar एक ही OpenAI या Anthropic मॉडल और सोच के स्तर वाले लगातार आने वाले वैकल्पिक खातों की तुलना करता है। पिछले एक मिनट की जानकारी न मिले या बचा कोटा बराबर हो तो आपका क्रम ही रहता है। तय खाते नहीं बदलते।",
+  "In each workspace, Chausar compares consecutive backups for the same Codex, OpenAI or Anthropic model and thinking level. It uses limits from the last minute. Missing or equal readings keep your order. Pinned accounts stay fixed.":
+    "हर कार्यस्थान में Chausar एक ही Codex, OpenAI या Anthropic मॉडल और सोच के स्तर वाले लगातार आने वाले वैकल्पिक खातों की तुलना करता है। पिछले एक मिनट की जानकारी न मिले या बचा कोटा बराबर हो तो आपका क्रम ही रहता है। तय खाते नहीं बदलते।",
   "Saving a changed list turns off quota ordering.":
     "बदली हुई सूची सहेजने पर कोटे के हिसाब से क्रम तय करना बंद हो जाएगा।",
   "Backup accounts": "वैकल्पिक खाते",

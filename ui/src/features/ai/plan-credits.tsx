@@ -5,19 +5,14 @@ import { useNow } from "@/kit";
 type Plan = Pick<
   Provider,
   "id" | "kind" | "custom" | "connected" | "state" | "works_here" | "checked_at" | "limits"
->;
+> & { codex_account?: boolean | null };
+
+export const isCodexAccount = (p: Pick<Plan, "kind" | "id" | "custom" | "codex_account">) =>
+  p.kind === "program" && (p.custom ? p.codex_account === true : p.id === "codex");
 
 /** A limit is advisory. Only Codex decides whether a reply can run and how it is billed. */
 export function planCredits(p: Plan, now: number): boolean | undefined {
-  if (
-    p.id !== "codex" ||
-    p.kind !== "program" ||
-    p.custom ||
-    !p.connected ||
-    p.state !== "ready" ||
-    p.works_here === false
-  )
-    return;
+  if (!isCodexAccount(p) || !p.connected || p.state !== "ready" || p.works_here === false) return;
   if (p.checked_at == null || p.checked_at <= 0 || !(now >= p.checked_at && now - p.checked_at < 3_600_000))
     return;
   let result: boolean | undefined;

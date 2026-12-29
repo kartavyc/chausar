@@ -40,7 +40,8 @@ export function Ai() {
   const { query: parameters } = usePlace();
   const target = parameters.get("show");
   const renew = parameters.get("provider");
-  const program = parameters.get("program");
+  const [added, setAdded] = useState<string>();
+  const program = added ?? parameters.get("program");
   // A jump to a preference should not start discovery of local programs.
   const { query, list, looking, look, error } = useProviders(!!may && !target && !renew && !program);
   const [account, requestAccount] = useState(false);
@@ -169,7 +170,11 @@ export function Ai() {
             )}
           </div>
           {may && account && setup && (
-            <AddAccount key={`add-account:${workspace.id}`} close={() => requestAccount(false)} />
+            <AddAccount
+              key={`add-account:${workspace.id}`}
+              onAdded={setAdded}
+              close={() => requestAccount(false)}
+            />
           )}
           {may && adding && (
             <AddOwn

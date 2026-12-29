@@ -40,7 +40,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Server {
-    pub async fn start(launch: &Launch, changed: watch::Sender<u64>) -> Result<Arc<Server>> {
+    pub async fn start(
+        launch: &Launch,
+        changed: watch::Sender<u64>,
+        require_file: bool,
+    ) -> Result<Arc<Server>> {
         let (peer, incoming) = Peer::start(launch, false)?;
         let hello = json!({
             "clientInfo": { "name": "chausar", "title": "Chausar", "version": env!("CARGO_PKG_VERSION") },
@@ -59,6 +63,12 @@ impl Server {
         let config =
             peer.call("config/read", json!({ "includeLayers": false }), QUICK).await.unwrap_or_default();
         // Kept anywhere but a file in our folder, a sign-in could be the owner's own.
+        if require_file && config["config"]["cli_auth_credentials_store"] != "file" {
+            peer.stop();
+            return Err(
+                fault::down(super::ID, super::NAME).detail("Codex did not confirm isolated file storage")
+            );
+        }
         if let Some(store) = config["config"]["cli_auth_credentials_store"].as_str().filter(|s| *s != "file")
         {
             peer.stop();

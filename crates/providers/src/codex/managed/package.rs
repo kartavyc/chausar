@@ -235,7 +235,7 @@ pub(super) async fn probe(program: PathBuf, version: &str) -> Result<()> {
     ]
     .map(str::to_owned)
     .into();
-    let s = Server::start(&l, watch::Sender::new(0)).await?;
+    let s = Server::start(&l, watch::Sender::new(0), false).await?;
     let config = s.peer.call("config/read", json!({"includeLayers":false}), Duration::from_secs(10)).await;
     s.peer.stop();
     if s.version.as_deref() != Some(version)

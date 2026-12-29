@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub enum Make {
-    Codex,
+    Codex(Option<crate::process::Launch>),
     Claude,
     Acp(Program),
     Api(Kind),
@@ -79,7 +79,10 @@ impl Listed {
         saved: Option<&Kernel>,
     ) -> Result<Arc<dyn Backend>> {
         Ok(match &self.make {
-            Make::Codex => Arc::new(Codex::standard(home.dir("programs")?)),
+            Make::Codex(program) => {
+                let k = saved.ok_or_else(|| crate::fault::no_access(&self.id))?;
+                Arc::new(Codex::standard(k, &self.id, program.clone())?)
+            }
             Make::Claude => Arc::new(
                 Claude::at(None, home.dir("programs")?.join(claude::ID).join("home"))
                     .with_prompt_cache(saved.map(prompt_cache::host_mode)),
@@ -123,7 +126,7 @@ fn api_base(reach: &Reach) -> &str {
 pub fn standard() -> Vec<Listed> {
     use ProviderKind::{Api as Key, Local, Program as Tool};
     let mut all = vec![
-        Listed::new(codex::ID, codex::NAME, Tool, Make::Codex),
+        Listed::new(codex::ID, codex::NAME, Tool, Make::Codex(None)),
         Listed::new(claude::ID, claude::NAME, Tool, Make::Claude),
         Listed::new("openai", "OpenAI", Key, Make::Api(Kind::OpenAi)),
         Listed::new("anthropic", "Anthropic", Key, Make::Api(Kind::Anthropic)),

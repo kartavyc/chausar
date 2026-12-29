@@ -154,6 +154,20 @@ fn occupied(live: &Option<Arc<super::Server>>) -> bool {
 }
 
 impl Codex {
+    // All local sign-ins share the selected executable. Hold each idle server
+    // until the switch commits, and only then retire the old process.
+    pub(crate) fn pause_for_switch(&self) -> Result<impl FnOnce() + '_> {
+        let mut live = self.live.try_lock().map_err(|_| busy())?;
+        if occupied(&live) {
+            return Err(busy());
+        }
+        Ok(move || {
+            if let Some(server) = live.take() {
+                server.peer.stop();
+            }
+        })
+    }
+
     pub(crate) fn switch_busy(&self) -> bool {
         self.live.try_lock().map_or(true, |live| occupied(&live))
     }

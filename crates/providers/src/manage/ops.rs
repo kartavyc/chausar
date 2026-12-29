@@ -155,7 +155,7 @@ impl Desk {
         // successful plan check can say anything about extra credits.
         if p.limits.iter().any(|l| l.credits_available.is_some())
             && (!matches!(c.actor, Actor::Owner)
-                || p.id != "codex"
+                || (p.id != "codex" && p.codex_account.is_none())
                 || p.disabled
                 || p.spent
                 || p.checked_at.is_none()
@@ -591,7 +591,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     );
     op!(
         Op::new(Effect::Admin, "providers.add", "Add your own AI provider")
-            .describe("Add a named key for a supported service, a custom model server, or an Agent Client Protocol program.")
+            .describe("Add a separate Codex sign-in, a named key for a supported service, a custom model server, or an Agent Client Protocol program.")
             .ui_only()
             .timeout(240),
         |d, c, i: Add| d.add(&c, i).await.map(|p| d.show(&c, p))
@@ -619,7 +619,11 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 } else if i.allowed {
                     let mut p = store::get(tx, &i.id)?;
                     d.disclose(&mut p);
-                    let review = p.kind == ProviderKind::Program && p.before_connect.is_some();
+                    let named = p.codex_account.is_some();
+                    if named && (p.state != ProviderState::Ready || p.answered_at.is_none() || p.account.is_none()) {
+                        return Err(fault::no_access(&p.id));
+                    }
+                    let review = named || (p.kind == ProviderKind::Program && p.before_connect.is_some());
                     if (review || i.reviewed.is_some())
                         && (!matches!(c.actor, Actor::Owner)
                             || !p.connected || p.disabled
@@ -759,8 +763,12 @@ pub fn register(s: &mut Setup, desk: Desk) {
         |d, c, i: Pick| {
             let choice = d.pick(&c, i)?;
             c.write(|tx| {
-                // Choosing it is saying that it may be used.
-                store::connect(tx, choice.provider_id.as_deref().unwrap_or_default())?;
+                let id = choice.provider_id.as_deref().unwrap_or_default();
+                if store::get(tx, id)?.codex_account.is_some() {
+                    d.hub.check_pick(tx, c.workspace()?, &choice)?;
+                } else {
+                    store::connect(tx, id)?;
+                }
                 store::set_default(tx, &choice)?;
                 super::selection::choices(tx, c.is_host_owner())
             })

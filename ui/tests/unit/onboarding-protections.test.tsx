@@ -41,7 +41,9 @@ vi.mock("@/engine", async (original) => ({
   useHas: () => false,
   useHasAll: () => false,
   useOp: () => ({}),
-  useOperations: () => ({}),
+  useOperations: () => ({
+    data: new Map([["providers.add", { input_schema: { properties: { codex_account: {} } } }]]),
+  }),
   useWorkspace: () => ({ id: "workspace-fixture", name: "Sample business" }),
 }));
 vi.mock("@/features/ai/use-providers", () => ({
@@ -72,10 +74,17 @@ vi.mock("@/kit", async (original) => ({
   confirm,
   isMac: true,
   Avatar: () => null,
-  Select: ({ onChange }: { onChange: (value: string) => void }) => (
-    <button type="button" onClick={() => onChange("anthropic")}>
-      Anthropic
-    </button>
+  Select: ({ onChange, options }: { onChange: (value: string) => void; options: { value: string }[] }) => (
+    <>
+      {options?.some((o) => o.value === "codex") && (
+        <button type="button" onClick={() => onChange("codex")}>
+          Codex
+        </button>
+      )}
+      <button type="button" onClick={() => onChange("anthropic")}>
+        Anthropic
+      </button>
+    </>
   ),
   Segmented: ({
     options,
@@ -536,6 +545,35 @@ it("discards a named account key when switching services and after a failed test
     key: "fixture-two",
   });
   expect(client.getMutationCache().getAll()).toHaveLength(0);
+  client.clear();
+});
+
+it("creates only a labeled Codex slot and discards any API key from the previous service", async () => {
+  const client = new QueryClient();
+  const close = vi.fn();
+  const added = vi.fn();
+  call.mockResolvedValueOnce({ id: "codex_second", name: "Codex · Studio" });
+  await render(
+    <QueryClientProvider client={client}>
+      <AddAccount close={close} onAdded={added} />
+    </QueryClientProvider>,
+  );
+  const fields = () => host.find((el) => el.tagName === "INPUT");
+  for (const [index, value] of ["Studio", "fixture-only"].entries()) {
+    const field = fields()[index]!;
+    const props = Object.entries(field).find(([key]) =>
+      key.startsWith("__reactProps"),
+    )?.[1] as ComponentProps<"input">;
+    Object.assign(field, { value });
+    await act(() => props.onChange?.({ target: { value } } as never));
+  }
+  await click("Codex");
+  expect(fields()).toHaveLength(1);
+  expect(host.textContent).toContain("Check the account shown before allowing a workspace");
+  await act(async () => void dispatch(host, host.find((el) => el.tagName === "FORM")[0]!, "submit"));
+  expect(call).toHaveBeenCalledExactlyOnceWith("providers.add", { name: "Studio", codex_account: true });
+  expect(added).toHaveBeenCalledWith("codex_second");
+  expect(close).toHaveBeenCalledOnce();
   client.clear();
 });
 

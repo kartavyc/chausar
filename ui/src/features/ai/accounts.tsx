@@ -7,10 +7,15 @@ import { Button, Dialog, Field, Input, Select, ErrorNote, toast } from "@/kit";
 import { works } from "./ask";
 
 // Older servers know providers.add but accept neither named accounts nor a manual model.
-export function useAccountSetup() {
+function useAccountFields() {
   const spec = useOperations().data?.get("providers.add")?.input_schema as
     { properties?: Record<string, unknown> } | undefined;
-  return !!spec?.properties?.service && !!spec.properties.manual_model;
+  return spec?.properties;
+}
+
+export function useAccountSetup() {
+  const fields = useAccountFields();
+  return !!fields?.service && !!fields.manual_model;
 }
 
 const services: Record<AccountService, string> = {
@@ -59,8 +64,10 @@ export function ManualModel({
   );
 }
 
-export function AddAccount({ close }: { close: () => void }) {
-  const [service, setService] = useState<AccountService>("openai");
+export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (id: string) => void }) {
+  const supported = !!useAccountFields()?.codex_account;
+  const [service, setService] = useState<AccountService | "codex">("openai");
+  const codex = service === "codex";
   const key = useRef<HTMLInputElement>(null);
   const [entered, setEntered] = useState(false);
   const clear = () => {
@@ -72,19 +79,27 @@ export function AddAccount({ close }: { close: () => void }) {
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const [error, failed] = useState<EngineError>();
-  const short = !name.trim() || !entered;
+  const short = !name.trim() || (codex ? !supported : !entered);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const value = key.current?.value.trim();
-    if (!value || short || pending) return;
+    if ((!codex && !value) || short || pending) return;
     // Keep credentials out of mutation history and out of failed forms.
     clear();
     setPending(true);
     failed(undefined);
     try {
-      const p = await call("providers.add", { name: name.trim(), service, key: value });
+      const input =
+        service === "codex"
+          ? { name: name.trim(), codex_account: true }
+          : { name: name.trim(), service, key: value };
+      const p = await call("providers.add", input);
       void client.invalidateQueries({ queryKey: ["providers.list"] });
-      toast(works(p) ? t("{name} answered", { name: p.name }) : t("Check the connection before using it."));
+      if (codex) {
+        onAdded?.(p.id);
+        toast(t("Choose Sign in beside {name}.", { name: p.name }));
+      } else
+        toast(works(p) ? t("{name} answered", { name: p.name }) : t("Check the connection before using it."));
       close();
     } catch (e) {
       failed(asError(e));
@@ -96,9 +111,15 @@ export function AddAccount({ close }: { close: () => void }) {
     <Dialog
       open
       title={t("Add account")}
-      about={t(
-        "Use another API key without replacing an existing account. Choose it for an agent or a chat by its label.",
-      )}
+      about={
+        codex
+          ? t(
+              "Add a separate sign-in for your own personal ChatGPT account. Other Codex sign-ins stay as they are.",
+            )
+          : t(
+              "Use another API key without replacing an existing account. Choose it for an agent or a chat by its label.",
+            )
+      }
       width="sm"
       onOpenChange={(o) => !o && !pending && close()}
       actions={
@@ -111,9 +132,9 @@ export function AddAccount({ close }: { close: () => void }) {
             form="named-account"
             type="submit"
             busy={pending}
-            why={short && t("Enter the label and key")}
+            why={short && (codex ? t("Enter an account label") : t("Enter the label and key"))}
           >
-            {t("Add and test")}
+            {codex ? t("Add account") : t("Add and test")}
           </Button>
         </>
       }
@@ -122,11 +143,14 @@ export function AddAccount({ close }: { close: () => void }) {
         <Field label={t("AI service")}>
           <Select
             value={service}
-            options={Object.entries(services).map(([value, label]) => ({ value, label }))}
+            options={[
+              ...Object.entries(services).map(([value, label]) => ({ value, label })),
+              ...(supported ? [{ value: "codex", label: t("Codex with ChatGPT") }] : []),
+            ]}
             disabled={pending}
             onChange={(v) => {
               if (v !== service) {
-                setService(v as AccountService);
+                setService(v as typeof service);
                 clear();
                 failed(undefined);
               }
@@ -135,7 +159,11 @@ export function AddAccount({ close }: { close: () => void }) {
         </Field>
         <Field
           label={t("Account label")}
-          hint={t("Your label is visible to teammates. It does not verify who owns the key.")}
+          hint={
+            codex
+              ? t("Choose a label teammates can see. Leave out private details.")
+              : t("Your label is visible to teammates. It does not verify who owns the key.")
+          }
         >
           <Input
             value={name}
@@ -145,17 +173,27 @@ export function AddAccount({ close }: { close: () => void }) {
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label={t("Key")} hint={t("Kept encrypted where Chausar runs, and never shown again.")}>
-          <Input
-            type="password"
-            disabled={pending}
-            autoComplete="off"
-            spellCheck={false}
-            ref={key}
-            onChange={(e) => setEntered(!!e.target.value.trim())}
-          />
-        </Field>
-        <ScopeNote />
+        {codex ? (
+          <p className="rounded-lg border border-line p-3 text-sm text-fg2">
+            {t(
+              "Next, sign in beside the new label. One short test may use your plan. Check the account shown before allowing a workspace to use it.",
+            )}
+          </p>
+        ) : (
+          <>
+            <Field label={t("Key")} hint={t("Kept encrypted where Chausar runs, and never shown again.")}>
+              <Input
+                type="password"
+                disabled={pending}
+                autoComplete="off"
+                spellCheck={false}
+                ref={key}
+                onChange={(e) => setEntered(!!e.target.value.trim())}
+              />
+            </Field>
+            <ScopeNote />
+          </>
+        )}
         {error && <ErrorNote error={error} />}
       </form>
     </Dialog>
