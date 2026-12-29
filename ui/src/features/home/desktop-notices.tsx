@@ -9,11 +9,11 @@ import { go } from "@/shell/router";
 import { type Need, useNeedsYou } from "./use-needs-you";
 
 const words = (n: Need): string =>
-  n.kind === "approval" ? n.approval.summary : n.kind === "stuck" ? n.task.title : n.run.title;
+  n.kind === "approval" ? n.approval.summary : n.kind === "wait" ? n.run.title : n.task.title;
 
 /** The agents whose work it is, so each one's own choice (Details, "When it may tell you") counts. */
 const whose = (n: Need): string[] =>
-  n.kind === "approval" ? n.approval.agents : n.kind === "stuck" ? [n.task.agent_id ?? ""] : [n.run.agent_id];
+  n.kind === "approval" ? n.approval.agents : n.kind === "wait" ? [n.run.agent_id] : [n.task.agent_id ?? ""];
 
 export function DesktopNotices() {
   const on = useStore(prefs, (p) => p.desktopNotices);
@@ -48,9 +48,10 @@ export function DesktopNotices() {
       const who = whose(n).map((id) => byId.get(id)?.notify ?? "needs_you");
       return who.length === 0 || who.some((w) => w !== "nothing");
     };
-    const fresh = told.current ? list.filter((n) => !told.current?.has(n.key) && mayTell(n)) : [];
+    const requests = list.filter((n) => n.kind !== "overdue");
+    const fresh = told.current ? requests.filter((n) => !told.current?.has(n.key) && mayTell(n)) : [];
     // What was already waiting when the app opened is on Home, not news.
-    told.current = new Set(list.map((n) => n.key));
+    told.current = new Set(requests.map((n) => n.key));
     if (!on || quiet || document.hasFocus()) return;
     for (const n of fresh.slice(0, 3)) {
       // Requests are told by `NoticesPoll`, grouped, kept to the quiet hours and taken back when answered.

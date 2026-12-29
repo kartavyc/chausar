@@ -1,7 +1,8 @@
 import type { Approval } from "@/contracts";
-import { type Run, type Task, useOp, useWorkspace } from "@/engine";
+import { type Run, useOp, useWorkspace } from "@/engine";
 import { useWaiting } from "@/features/approvals/waiting";
 import { useCan } from "@/shell/role";
+import { boardPage, boardTopics, taskNeeds, type TaskNeed } from "./attention-tasks";
 import { checkHome } from "./checks";
 import { useMovedWaiting } from "@/features/connections/moved";
 
@@ -12,13 +13,13 @@ const needsYou = (w: Wait) =>
 export type Need =
   | { kind: "approval"; key: string; at: number; approval: Approval }
   | { kind: "wait"; key: string; at: number; run: Run; wait: Wait }
-  | { kind: "stuck"; key: string; at: number; task: Task };
+  | TaskNeed;
 
-/** Everything that cannot go on without the person, newest first. */
+/** Requests and overdue work, newest first. */
 export function useNeedsYou() {
   const can = useCan();
   const me = useOp("people.me", {});
-  const ws = useWorkspace().id;
+  const { id: ws, state } = useWorkspace();
   const approvals = useWaiting();
   const pending = can("approvals.list") ? approvals.list.filter((a) => a.workspace_id === ws) : [];
   const approvalCount = pending.filter((a) => a.state === "pending").length;
@@ -27,11 +28,9 @@ export function useNeedsYou() {
     { state: "waiting", limit: 50 },
     { enabled: can("runs.list"), topics: ["messages", "approvals"] },
   );
-  const stuck = useOp(
-    "tasks.board",
-    { focus: "needs_help" },
-    { enabled: can("tasks.board"), topics: ["runs"] },
-  );
+  const board = { enabled: state === "active" && can("tasks.board"), topics: boardTopics };
+  const stuck = useOp("tasks.board", { focus: "needs_help" }, board);
+  const overdue = useOp("tasks.board", { focus: "overdue" }, { ...board, every: 60_000 });
   // Workflow questions share the queue, but have their own answer forms.
   const questions = useOp(
     "workflows.questions",
@@ -39,7 +38,9 @@ export function useNeedsYou() {
     { topics: ["workflow_runs", "workflow_steps"], enabled: can("workflows.questions") },
   );
   const waits = runs.isEnabled ? (runs.data?.filter((r) => r.workspace_id === ws) ?? []) : [];
-  const tasks = stuck.isEnabled ? (stuck.data?.tasks.filter((task) => task.workspace_id === ws) ?? []) : [];
+  const help = boardPage(stuck);
+  const late = boardPage(overdue);
+  const tasks = taskNeeds(ws, help?.tasks, late?.tasks);
   const list: Need[] = [
     ...pending.map((a) => ({ kind: "approval" as const, key: a.id, at: a.created_at, approval: a })),
     // An approval has its own card, and waiting for a teammate or a time is nothing to act on.
@@ -48,12 +49,7 @@ export function useNeedsYou() {
         .filter(needsYou)
         .map((wait) => ({ kind: "wait" as const, key: wait.id, at: wait.created_at, run, wait })),
     ),
-    ...tasks.map((task) => ({
-      kind: "stuck" as const,
-      key: task.id,
-      at: task.updated_at,
-      task,
-    })),
+    ...tasks,
   ];
   // A skill an agent proposed waits for the owner's yes (SkillProposals draws them).
   const skills = useOp(
@@ -70,10 +66,10 @@ export function useNeedsYou() {
     : 0;
   // A record an agent or workflow moved to another client, and a message refused for it (MovedList).
   const moved = useMovedWaiting();
-  // Desktop notifications announce only the cards in list. Waiting for unrelated
-  // background requests there could suppress a new question during an outage.
+  // Desktop notifications announce new requests. A failed deadline check
+  // must not suppress a new question during an outage.
   const cardChecks = [me, ...(can("approvals.list") ? [approvals.query] : []), runs, stuck];
-  const checks = [...cardChecks, questions, skills, jobs, moved.query];
+  const checks = [...cardChecks, overdue, questions, skills, jobs, moved.query];
   const asked = questions.isEnabled ? (questions.data ?? []) : [];
   const relocated = moved.query.isEnabled ? moved.list : [];
   return {
@@ -91,7 +87,9 @@ export function useNeedsYou() {
     proposed,
     stopped,
     approvalCount,
-    moreTasks: stuck.isEnabled && !!stuck.data?.more,
+    taskIds: new Set(tasks.map((n) => n.key)),
+    moreTasks: !!help?.more,
+    moreOverdue: !!late?.more,
     checks,
     ready: checkHome(checks).ready,
     cardsReady: checkHome(cardChecks).ready,

@@ -77,7 +77,7 @@ for (const hindi of [false, true]) {
         });
       });
       await app.open(page, "/", ws);
-      const name = hindi ? "काम की समीक्षा करें" : "Review work";
+      const name = hindi ? "सहेजे गए मामले" : "Saved findings";
       const review = page.getByRole("button", { name, exact: true });
       await expect(review).toBeVisible();
       expect(delayed).toHaveLength(0);
@@ -118,7 +118,7 @@ for (const hindi of [false, true]) {
       await input.fill("Toronto");
       await expect(dialog).not.toContainText("Orchid collection");
       await expect(dialog).toContainText("Spring catalogue");
-      await dialog.getByRole("button", { name: hindi ? "काम की सूची अपडेट करें" : "Refresh work list" }).click();
+      await dialog.getByRole("button", { name: hindi ? "सूची अपडेट करें" : "Refresh list" }).click();
       await expect(input).toHaveValue("Toronto");
       await page.keyboard.press("Escape");
       await expect(review).toBeFocused();

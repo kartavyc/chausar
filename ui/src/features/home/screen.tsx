@@ -20,6 +20,7 @@ import { Updates } from "./updates";
 import { NeedsYou } from "./needs-you";
 import { suggestionsFor } from "./priority";
 
+import { boardPage, boardTopics, remainingAssignments } from "./attention-tasks";
 import { useNeedsYou } from "./use-needs-you";
 import { MyWork } from "@/features/work/mine";
 import { Week } from "@/features/plans/week";
@@ -33,7 +34,7 @@ const SETTLED = new Set(["done", "cancelled", "failed"]);
 
 export default function Home() {
   const box = useRef<HomeBox>(null);
-  const { timezone, id: ws } = useWorkspace();
+  const { timezone, id: ws, state } = useWorkspace();
   const localZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const away =
     localZone !== new Intl.DateTimeFormat(locale(), { timeZone: timezone }).resolvedOptions().timeZone;
@@ -54,17 +55,11 @@ export default function Home() {
   const assigned = useOp(
     "tasks.board",
     { focus: "mine" },
-    { enabled: people && can("tasks.board"), topics: ["devices", "runs"] },
+    { enabled: state === "active" && people && can("tasks.board"), topics: boardTopics },
   );
-  const mine = assigned.isEnabled
-    ? (assigned.data?.tasks ?? []).filter(
-        (task) => task.workspace_id === ws && task.state !== "stuck" && task.state !== "failed",
-      )
-    : [];
-  const shown = new Set([
-    ...mine.map((task) => task.id),
-    ...needs.list.filter((n) => n.kind === "stuck").map((n) => n.key),
-  ]);
+  const assignments = boardPage(assigned);
+  const mine = remainingAssignments(ws, needs.taskIds, assignments?.tasks);
+  const shown = new Set([...needs.taskIds, ...mine.map((task) => task.id)]);
   const yours = work.filter(
     (x) => !shown.has(x.task_id) && !x.agent_id && !x.has_person && !SETTLED.has(x.state),
   );
@@ -129,6 +124,7 @@ export default function Home() {
     : 0;
   const counts = {
     needs: needs.count,
+    moreTasks: needs.moreTasks || needs.moreOverdue || !!assignments?.more,
     yours: yours.length + mine.length,
     next: home.items.length + suggestions.length,
     aside: notices.length + reminders.items.length + dueMeetings.length,
@@ -146,6 +142,7 @@ export default function Home() {
     hasBriefing ||
     hasGoal ||
     mine.length ||
+    assignments?.more ||
     yours.length ||
     activity.current.working.length ||
     activity.current.pending.length
@@ -240,6 +237,11 @@ export default function Home() {
           <div className="min-w-0 space-y-6 empty:hidden @min-[50rem]:row-span-2 @min-[50rem]:pt-1 [&>section]:mb-0">
             <Running {...activity.current} />
             <MyWork tasks={mine} />
+            {!mine.length && assignments?.more && (
+              <Link className="text-sm text-link hover:underline" to="/work?focus=mine">
+                {t("See my tasks")}
+              </Link>
+            )}
             <Briefing b={briefing} yours={yours} />
             {hasGoal && <Goal goal={goal} />}
           </div>

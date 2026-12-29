@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { useAction, useWorkspace } from "@/engine";
+import { useAction, useHas, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Input, Time, date, money, cx } from "@/kit";
 import {
@@ -15,13 +15,14 @@ import {
   MessagesSquare,
   ListChecks,
 } from "lucide-react";
-import { openPanel } from "@/shell/panel";
+import { canOpen, openPanel } from "@/shell/panel";
 import { taskReview, useTaskTeam } from "@/features/work/review";
 import { useResponsiblePeople } from "@/features/work/people";
 import { needsActionReview, taskProblem } from "@/features/work/words";
 import { Link, go } from "@/shell/router";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { WatchedApproval } from "@/features/approvals/watching";
+import type { TaskNeed } from "./attention-tasks";
 import type { Need, useNeedsYou } from "./use-needs-you";
 import { agentName } from "@/features/agents/names";
 import { useCan, useMay } from "@/shell/role";
@@ -47,6 +48,7 @@ type Row = Ranked & {
   detail: ReactNode;
   meta?: string;
   decided?: boolean;
+  overdue?: boolean;
 };
 
 function request(n: Need): Row {
@@ -64,15 +66,19 @@ function request(n: Need): Row {
     };
   }
   if (n.kind === "wait") return { ...base, icon: CircleHelp, title: n.wait.title, detail: <Held need={n} /> };
+  const title =
+    n.kind === "overdue"
+      ? n.task.title
+      : n.task.state === "failed"
+        ? t("Did not finish: {what}", { what: n.task.title })
+        : t("Stuck: {what}", { what: n.task.title });
   return {
     ...base,
     icon: ClipboardList,
-    title:
-      n.task.state === "failed"
-        ? t("Did not finish: {what}", { what: n.task.title })
-        : t("Stuck: {what}", { what: n.task.title }),
+    title,
+    overdue: n.task.overdue,
     meta: n.task.overdue ? t("Overdue") : undefined,
-    detail: <Stuck need={n} />,
+    detail: <TaskCard need={n} title={title} />,
   };
 }
 
@@ -182,7 +188,7 @@ function rowsFor({ needs, suggestions, notices, reminders }: Queue) {
 }
 
 export function NeedsYou(props: Queue) {
-  const { approvalCount, list, moreTasks } = props.needs;
+  const { approvalCount, list, moreTasks, moreOverdue } = props.needs;
   const [all, setAll] = useState(false);
   const [expanded, setExpanded] = useState<string>();
   // Keep the actual form mounted when a higher-priority request arrives.
@@ -193,6 +199,8 @@ export function NeedsYou(props: Queue) {
   const open = rows.filter((r) => !r.decided);
   const first = open[0];
   const more = open.length > 3;
+  // Even when the first three rows are approvals, keep late work in reach.
+  const hiddenOverdue = !all && !open.slice(0, 3).some((r) => r.overdue) && open.some((r) => r.overdue);
   const total = props.needs.count + props.suggestions.length + props.notices.length + props.reminders.length;
   const show = (key: string) => setExpanded(expanded === key ? undefined : key);
   return (
@@ -252,13 +260,22 @@ export function NeedsYou(props: Queue) {
                   setAll(!all);
                 }}
               >
-                {all ? t("Show less") : t("Review all ({n})", { n: total })}
+                {all
+                  ? t("Show less")
+                  : moreTasks || moreOverdue
+                    ? t("Show more")
+                    : t("Review all ({n})", { n: total })}
               </Button>
             )}
           </div>
         );
       })}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2 empty:hidden">
+        {(moreOverdue || hiddenOverdue) && (
+          <Link to="/work?focus=overdue" className="text-sm text-link hover:underline">
+            {t("See all overdue tasks")}
+          </Link>
+        )}
         {(moreTasks || list.filter((n) => n.kind === "stuck").length > 1) && (
           <Link to="/work?focus=needs_help" className="text-sm text-link hover:underline">
             {t("See all tasks needing help")}
@@ -343,13 +360,21 @@ function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }
   );
 }
 
-function Stuck({ need: { task } }: { need: Extract<Need, { kind: "stuck" }> }) {
+function TaskCard({ need: { task, kind }, title }: { need: TaskNeed; title: string }) {
   const { timezone } = useWorkspace();
   const { current, eligible, source } = useTaskTeam(task);
   const { name } = useResponsiblePeople();
   const key = task.responsibility?.person_key;
+  const due = task.due_at == null ? undefined : date(task.due_at, { timeZone: timezone });
   const again = useAction("tasks.handoff");
-  const retry = useMay("tasks.handoff") && eligible && !task.waiting_for?.length && !needsActionReview(task);
+  const canRead = useMay("tasks.get");
+  const linked = useHas("tasks.get") && canRead && canOpen("task");
+  const retry =
+    useMay("tasks.handoff") &&
+    kind === "stuck" &&
+    eligible &&
+    !task.waiting_for?.length &&
+    !needsActionReview(task);
   const may = useMay("tasks.update");
   return (
     <article className={card}>
@@ -361,21 +386,23 @@ function Stuck({ need: { task } }: { need: Extract<Need, { kind: "stuck" }> }) {
         </span>
       )}
       <div className="min-w-0 flex-1 wrap-anywhere">
-        <h3 className="font-medium">
-          {task.state === "failed"
-            ? t("Did not finish: {what}", { what: task.title })
-            : t("Stuck: {what}", { what: task.title })}
-        </h3>
+        <h3 className="font-medium">{title}</h3>
         <p className="mt-0.5 text-sm text-fg2">
           {[key && t("Responsible · {name}", { name: name(key) }), task.agent_id && agentName(current)]
             .filter(Boolean)
             .join(" · ") || t("Unassigned")}
-          {task.due_at != null && (
+          {due && (
             <>
               {" "}
               ·{" "}
               <span className={task.overdue ? "font-medium text-fail" : undefined}>
-                {t("Due {day}", { day: date(task.due_at, { timeZone: timezone }) })}
+                {task.overdue ? (
+                  <>
+                    {t("Overdue")} · {due}
+                  </>
+                ) : (
+                  t("Due {day}", { day: due })
+                )}
               </span>
             </>
           )}
@@ -383,14 +410,16 @@ function Stuck({ need: { task } }: { need: Extract<Need, { kind: "stuck" }> }) {
         {task.problem && (
           <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm">{taskProblem(task.problem)}</p>
         )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            kind={retry ? "plain" : "primary"}
-            disabled={again.isPending}
-            onClick={() => openPanel("task", task.id)}
-          >
-            {may ? t("Review task") : t("View task")}
-          </Button>
+        <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
+          {linked && (
+            <Button
+              kind={retry ? "plain" : "primary"}
+              disabled={again.isPending}
+              onClick={() => openPanel("task", task.id)}
+            >
+              {!may ? t("View task") : kind === "overdue" ? t("Open task") : t("Review task")}
+            </Button>
+          )}
           {retry && current && (
             <Button
               kind="primary"

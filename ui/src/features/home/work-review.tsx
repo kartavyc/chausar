@@ -57,7 +57,7 @@ function ReviewButton({ fresh }: { fresh: boolean }) {
   return (
     <>
       <Button icon={ListChecks} aria-haspopup="dialog" onClick={() => set(true)}>
-        {t("Review work")}
+        {t("Saved findings")}
       </Button>
       {show && <Review close={() => set(false)} />}
     </>
@@ -93,7 +93,7 @@ function Review({ close }: { close: () => void }) {
   return (
     <Dialog
       open
-      title={t("Review work")}
+      title={t("Saved findings")}
       width="lg"
       onOpenChange={(v) => !v && close()}
       about={
@@ -115,7 +115,7 @@ function Review({ close }: { close: () => void }) {
               if (hasTimes) void times.refetch();
             }}
           >
-            {t("Refresh work list")}
+            {t("Refresh list")}
           </Button>
         </>
       }
@@ -174,9 +174,7 @@ function Review({ close }: { close: () => void }) {
           </div>
           {!matches.length ? (
             <p role="status" className="py-6 text-center text-fg2">
-              {rows.length
-                ? t("No findings match these filters.")
-                : t("No open findings for this workspace.")}
+              {rows.length ? t("No findings match these filters.") : t("No saved findings need review.")}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-line border-t border-line">
