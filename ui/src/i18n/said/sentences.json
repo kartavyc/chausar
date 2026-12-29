@@ -2469,6 +2469,10 @@
       "crate": "business"
     },
     {
+      "text": "Bring a window with a unique title to the front, then return to Chausar and review it again.",
+      "crate": "computer"
+    },
+    {
       "text": "Bring a workflow back",
       "crate": "workflows"
     },
@@ -2523,6 +2527,10 @@
     {
       "text": "Bring the bill up to date",
       "crate": "market"
+    },
+    {
+      "text": "Bring the window forward, return to Chausar and review it again.",
+      "crate": "computer"
     },
     {
       "text": "Bring this agent back before reviewing its instructions.",
@@ -3197,6 +3205,10 @@
       "crate": "computer"
     },
     {
+      "text": "Chausar cannot verify the active Mac desktop. Sign in on that Mac and review the window again.",
+      "crate": "computer"
+    },
+    {
       "text": "Chausar cannot watch the files folder for changes.",
       "crate": "files"
     },
@@ -3235,6 +3247,10 @@
     {
       "text": "Chausar could not connect to its browser.",
       "crate": "browser"
+    },
+    {
+      "text": "Chausar could not identify one window for this question.",
+      "crate": "computer"
     },
     {
       "text": "Chausar could not match the WAHA session to this pairing attempt.",
@@ -3513,6 +3529,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Check each caption’s start, end and text. Leave a blank line between captions.",
+      "crate": "content"
+    },
+    {
       "text": "Check email sign-in on this device",
       "crate": "server"
     },
@@ -3527,6 +3547,10 @@
     {
       "text": "Check for newly installed AI programs",
       "crate": "providers"
+    },
+    {
+      "text": "Check for private data before sending this full address to the site. {url}",
+      "crate": "connect"
     },
     {
       "text": "Check for private fields, links, markup or controls that use hidden values.",
@@ -3745,6 +3769,10 @@
       "crate": "market"
     },
     {
+      "text": "Check the caption text, size and timing before previewing.",
+      "crate": "content"
+    },
+    {
       "text": "Check the chart data and chart type.",
       "crate": "dashboards"
     },
@@ -3783,6 +3811,10 @@
     {
       "text": "Check the desk record, the linked candidate and the last letter, then start erasure again.",
       "crate": "market"
+    },
+    {
+      "text": "Check the destination and open its public address directly.",
+      "crate": "net"
     },
     {
       "text": "Check the device and both workspaces before confirming this person.",
@@ -4051,6 +4083,10 @@
     {
       "text": "Check the skill and its publisher in Marketplace before trying again.",
       "crate": "market"
+    },
+    {
+      "text": "Check the source clips and try the export again.",
+      "crate": "content"
     },
     {
       "text": "Check the source files, then try again.",
@@ -5025,6 +5061,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose one element reference, one named control or one pair of coordinates.",
+      "crate": "browser"
+    },
+    {
       "text": "Choose one emoji.",
       "crate": "agents"
     },
@@ -5041,6 +5081,10 @@
       "crate": "files"
     },
     {
+      "text": "Choose one matching option for each value.",
+      "crate": "browser"
+    },
+    {
       "text": "Choose one number, group and currency to watch.",
       "crate": "dashboards"
     },
@@ -5055,6 +5099,10 @@
     {
       "text": "Choose one of the record's dates to watch.",
       "crate": "business"
+    },
+    {
+      "text": "Choose one open window before taking a picture.",
+      "crate": "computer"
     },
     {
       "text": "Choose one question, up to 2,000 characters.",
@@ -5450,6 +5498,10 @@
     },
     {
       "text": "Close this profile’s open browser window before opening another site.",
+      "crate": "browser"
+    },
+    {
+      "text": "Close this tab and start again. Check for a completed payment before trying again.",
       "crate": "browser"
     },
     {
@@ -5929,10 +5981,6 @@
       "crate": "connect"
     },
     {
-      "text": "Could not choose that: {why}.",
-      "crate": "browser"
-    },
-    {
       "text": "Could not count these runs. Refresh the dashboard.",
       "crate": "dashboards"
     },
@@ -6023,10 +6071,6 @@
     {
       "text": "Could not start the helper program.",
       "crate": "content"
-    },
-    {
-      "text": "Could not take a picture of the screen.",
-      "crate": "computer"
     },
     {
       "text": "Could not verify stock for this variant.",
@@ -12477,6 +12521,10 @@
       "crate": "content"
     },
     {
+      "text": "Only {host} receives the full address. Rules for {site} also apply. Check {url}",
+      "crate": "connect"
+    },
+    {
       "text": "Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.",
       "crate": "computer"
     },
@@ -12801,6 +12849,10 @@
       "crate": "social"
     },
     {
+      "text": "Open the public details page. Review any payment separately in the browser.",
+      "crate": "net"
+    },
+    {
       "text": "Open the record and check its client.",
       "crate": "connect"
     },
@@ -12883,6 +12935,10 @@
     {
       "text": "OpenRouter refused this request because of a credit or spending limit.",
       "crate": "providers"
+    },
+    {
+      "text": "Opened a read-only copy. Scripts and forms are disabled.",
+      "crate": "browser"
     },
     {
       "text": "Opened by",
@@ -15145,6 +15201,10 @@
       "crate": "server"
     },
     {
+      "text": "Review checks on candidate payments",
+      "crate": "careers"
+    },
+    {
       "text": "Review clearing a team channel",
       "crate": "agents"
     },
@@ -15227,6 +15287,10 @@
     {
       "text": "Review one two-way phone test",
       "crate": "connect"
+    },
+    {
+      "text": "Review one window for a question",
+      "crate": "computer"
     },
     {
       "text": "Review one window for control",
@@ -17085,6 +17149,10 @@
       "crate": "plans"
     },
     {
+      "text": "Several new addresses were tried on this site today. Check the next address before sending it. {url}",
+      "crate": "connect"
+    },
+    {
       "text": "Shape",
       "crate": "content"
     },
@@ -18157,6 +18225,10 @@
       "crate": "agents"
     },
     {
+      "text": "Take a new snapshot and check the destination before continuing.",
+      "crate": "browser"
+    },
+    {
       "text": "Take a new snapshot and pick a visible element.",
       "crate": "browser"
     },
@@ -18169,6 +18241,10 @@
       "crate": "browser"
     },
     {
+      "text": "Take a new snapshot and use the exact element reference.",
+      "crate": "browser"
+    },
+    {
       "text": "Take a new snapshot, and ask again for what the page says now.",
       "crate": "browser"
     },
@@ -18178,6 +18254,10 @@
     },
     {
       "text": "Take a new snapshot.",
+      "crate": "browser"
+    },
+    {
+      "text": "Take a new snapshot. Ask the owner to enter private details.",
       "crate": "browser"
     },
     {
@@ -19817,6 +19897,10 @@
       "crate": "connect"
     },
     {
+      "text": "The Mac running Chausar is locked. Unlock it and review the window again.",
+      "crate": "computer"
+    },
+    {
       "text": "The OpenAI-compatible API requires a loopback address.",
       "crate": "server"
     },
@@ -19839,6 +19923,18 @@
     {
       "text": "The PDF unpacks to more than {value} MB.",
       "crate": "files"
+    },
+    {
+      "text": "The SMTP server is busy. Try again later.",
+      "crate": "connect"
+    },
+    {
+      "text": "The SMTP server refused the request. Check the outgoing mail settings.",
+      "crate": "connect"
+    },
+    {
+      "text": "The SMTP server refused the sign-in.",
+      "crate": "connect"
     },
     {
       "text": "The Slack app is not in that channel.",
@@ -20621,6 +20717,10 @@
       "crate": "connect"
     },
     {
+      "text": "The exported file does not match the video size, sound or timing.",
+      "crate": "content"
+    },
+    {
       "text": "The fee letter still needs to be linked to the candidate file.",
       "crate": "market"
     },
@@ -20929,6 +21029,10 @@
       "crate": "business"
     },
     {
+      "text": "The link changed or redirected. Chausar stopped before following it.",
+      "crate": "browser"
+    },
+    {
       "text": "The linked email does not have the exact question or approval needed for this stage.",
       "crate": "market"
     },
@@ -21013,10 +21117,6 @@
       "crate": "connect"
     },
     {
-      "text": "The mail server is busy: {msg}",
-      "crate": "connect"
-    },
-    {
       "text": "The mail server listed this folder more than once.",
       "crate": "connect"
     },
@@ -21029,7 +21129,7 @@
       "crate": "connect"
     },
     {
-      "text": "The mail server refused: {msg}",
+      "text": "The mail server refused: {rest}",
       "crate": "connect"
     },
     {
@@ -21509,6 +21609,10 @@
       "crate": "browser"
     },
     {
+      "text": "The page does not identify one control with that name.",
+      "crate": "browser"
+    },
+    {
       "text": "The page has changed since this was asked for.",
       "crate": "browser"
     },
@@ -21731,6 +21835,10 @@
     {
       "text": "The primary agent or daily updates changed. Review your choices again.",
       "crate": "business"
+    },
+    {
+      "text": "The private browser session ended.",
+      "crate": "browser"
     },
     {
       "text": "The private computer has no shared folder.",
@@ -22027,6 +22135,10 @@
     {
       "text": "The selected calendar is no longer available for writing.",
       "crate": "connect"
+    },
+    {
+      "text": "The selected field changed or lost focus.",
+      "crate": "browser"
     },
     {
       "text": "The selected files or their sharing restrictions changed. Review the attachments again.",
@@ -22351,6 +22463,10 @@
     {
       "text": "The website or its link changed. Review the version again.",
       "crate": "content"
+    },
+    {
+      "text": "The window changed or its temporary access ended.",
+      "crate": "computer"
     },
     {
       "text": "The window handoff changed or ended. Ask again on the paired device.",
@@ -23081,6 +23197,10 @@
       "crate": "connect"
     },
     {
+      "text": "This IMAP login changed. Restore the original server and user name or connect a separate mailbox.",
+      "crate": "connect"
+    },
+    {
       "text": "This Linq number already has a connection. Repair or disconnect it first.",
       "crate": "connect"
     },
@@ -23093,8 +23213,16 @@
       "crate": "files"
     },
     {
+      "text": "This PDF page could not be previewed. Try downloading the attachment.",
+      "crate": "connect"
+    },
+    {
       "text": "This PowerPoint file is damaged.",
       "crate": "files"
+    },
+    {
+      "text": "This SMTP server does not offer password sign-in.",
+      "crate": "connect"
     },
     {
       "text": "This WhatsApp chat has new or changed messages. Nothing was sent.",
@@ -23131,6 +23259,10 @@
     {
       "text": "This address already starts another workflow on this mailbox.",
       "crate": "workflows"
+    },
+    {
+      "text": "This address looks like a payment or an order.",
+      "crate": "net"
     },
     {
       "text": "This agent already handles the conversation.",
@@ -24057,6 +24189,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "This page redirected to a different site or an address that could send data.",
+      "crate": "net"
+    },
+    {
       "text": "This page’s original chat is unavailable.",
       "crate": "dashboards"
     },
@@ -24219,6 +24355,10 @@
     {
       "text": "This question is closed. Send a new message if it still matters.",
       "crate": "agents"
+    },
+    {
+      "text": "This question only allows reading one window.",
+      "crate": "computer"
     },
     {
       "text": "This receipt cannot be linked to the statement line.",
@@ -24719,6 +24859,10 @@
     {
       "text": "This was stopped.",
       "crate": "agents"
+    },
+    {
+      "text": "This web address contains sign-in or payment details.",
+      "crate": "net"
     },
     {
       "text": "This week in the plan",
@@ -25425,6 +25569,10 @@
       "crate": "server"
     },
     {
+      "text": "Use a mail server port from 1 to 65535.",
+      "crate": "connect"
+    },
+    {
       "text": "Use a model client key.",
       "crate": "server"
     },
@@ -25462,6 +25610,10 @@
     },
     {
       "text": "Use a public address. The owner can allow a host on their own network in settings.",
+      "crate": "net"
+    },
+    {
+      "text": "Use a public link without credentials. Sign in privately in the browser if needed.",
       "crate": "net"
     },
     {
@@ -26185,7 +26337,7 @@
       "crate": "careers"
     },
     {
-      "text": "We haven't verified this payment yet. A team member will check with the payment provider.",
+      "text": "We haven't verified the current payment status. A team member will check with the payment provider.",
       "crate": "careers"
     },
     {

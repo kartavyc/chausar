@@ -502,6 +502,8 @@ export type AgentLevel = "none" | "view" | "chat" | "manage";
 /** Delivery details for a request that was allowed by an agent email rule. Never return the delivery job, its authority, or the full message metadata. */
 export type AgentMailCard = {
   id: string;
+  sender?: string | null;
+  attachments?: Attachment[] | null;
   thread_id: string;
   recipient: string;
   subject?: string | null;
@@ -1522,6 +1524,8 @@ export type AttachmentDownload = {
   message_id: string;
   section: string;
   reference: string;
+  /** Also render this one-based PDF page in the sandbox. Never open a PDF URL. */
+  pdf_page?: number | null;
 };
 
 export type AttachmentMessage = {
@@ -2391,6 +2395,15 @@ export type CaptionStyle = {
   uppercase?: boolean;
   /** Where on the frame: `bottom`, `middle` or `top`. */
   position?: string | null;
+};
+
+export type Captions = {
+  /** BCP 47 language, such as `en` or `hi`. */
+  language?: string | null;
+  cues?: Cue[];
+  style?: CaptionStyle;
+  /** Draw them into the picture. Otherwise they ship as a separate file. */
+  burn_in?: boolean;
 };
 
 export type CaptionsExport = {
@@ -3457,6 +3470,7 @@ export type ComputerTaskStarted = {
 
 export type ComputerUse = {
   workspace_id: string;
+  reading_window?: boolean;
   workspace: string;
   state: ControlState;
   app?: string | null;
@@ -5011,6 +5025,7 @@ export type DownloadedMailAttachment = {
   reference: string;
   name: string;
   base64: string;
+  pdf_preview?: MailPdfPage | null;
 };
 
 export type Draft = {
@@ -6354,6 +6369,8 @@ export type Frame = {
 };
 
 export type FrameAt = {
+  /** Replace saved captions for this preview only. Empty cues remove them. */
+  captions?: Captions | null;
   /** Preview a proposed picture, logo or title. Requires the current saved version and editor access. Nothing is saved or added to the library. */
   edits?: Edit2[];
   project_id: string;
@@ -8376,6 +8393,8 @@ export type MailAttachment = {
   reference: string;
   name: string;
   available: boolean;
+  pdf_preview?: boolean | null;
+  wire_bytes?: number | null;
 };
 
 /** One provider folder eligible for new-mail checks. */
@@ -8391,6 +8410,12 @@ export type MailFolderDeletion = {
   folder: string;
   /** The exact reference from mail.review_folder_deletion. */
   review: string;
+};
+
+export type MailPdfPage = {
+  page: number;
+  pages: number;
+  png: string;
 };
 
 export type Mailbox = {
@@ -11665,6 +11690,7 @@ export type PathIn = {
 
 export type PaymentAnswer = {
   confirmed: boolean;
+  status: PaymentFinding;
   text: string;
 };
 
@@ -11673,6 +11699,9 @@ export type PaymentAsk = {
   /** The id of the payment record, if there is one. */
   payment_id?: string | null;
 };
+
+/** Observations of the provider, independent of the state of the local books. */
+export type PaymentFinding = "confirmed" | "pending" | "reversed" | "partial_refund" | "disputed" | "unavailable" | "disconnected" | "mismatch" | "unknown";
 
 /** An amount as minor units, or as text in the currency's own form (`2499.00`). */
 export type PaymentInput = {
@@ -11694,6 +11723,27 @@ export type PaymentInput = {
   bank_line?: string | null;
   /** What shows the money arrived when there is no bank line: the id of the message that says so, or of a stored file such as a receipt. Agents must give one or the other. */
   evidence?: string | null;
+};
+
+export type PaymentReview = {
+  candidate_id: string;
+  name: string;
+  payment_id: string;
+  reference: string;
+  amount: Money;
+  provider_payment_id?: string | null;
+  first_confirmed_at?: number | null;
+  last_confirmed_at?: number | null;
+  reversed_at?: number | null;
+  status: PaymentFinding;
+  checked_at?: number | null;
+  last_result?: PaymentFinding | null;
+  last_result_at?: number | null;
+};
+
+export type PaymentReviews = {
+  candidate_id?: string | null;
+  payment_id?: string | null;
 };
 
 export type PdfIn = {
@@ -18206,6 +18256,7 @@ export type Status6 = {
   permissions: Permissions;
   /** The engine host, which may differ from the device displaying the chat. */
   window_problem?: string | null;
+  reading_window?: boolean;
   /** Only owner devices may read computer output. */
   shared: boolean;
   /** Changes each time control moves, even within the same millisecond. */
@@ -18907,6 +18958,11 @@ export type TaskUpdate = {
   problem?: string | null;
   /** Added to what is there. */
   evidence?: Evidence[];
+};
+
+export type TaskWindowReview = {
+  instance: string;
+  window: Window2;
 };
 
 export type TasksList = {
@@ -20097,6 +20153,8 @@ export type VideoPreview = {
   project_id: string;
   version: number;
   at_ms: number;
+  /** Replace saved captions for this preview only. Empty cues remove them. */
+  captions?: Captions | null;
 };
 
 /** A piece of interface described as data. No HTML and no code. */
@@ -20771,6 +20829,11 @@ export type WindowPicture = {
   live_window?: string | null;
   preview: string;
   base64: string;
+};
+
+export type WindowReviewIn = {
+  instance: string;
+  revision: number;
 };
 
 /** One bounded scroll within a reviewed window. Native support must never move the global pointer, send a key or redirect input to a different window. */
@@ -22604,6 +22667,8 @@ export interface Ops {
   "careers.page_revoke": { input: Of; output: Done };
   /** Ask the team to verify a candidate's payment (write) */
   "careers.payment_check": { input: PaymentAsk; output: PaymentAnswer };
+  /** Review checks on candidate payments (read) */
+  "careers.payment_reviews": { input: PaymentReviews; output: PaymentReview[] };
   /** Read the rules of the service (read) */
   "careers.policy": { input: Empty; output: Policy2 | null };
   /** Change the rules agents work by (write) */
@@ -22776,6 +22841,8 @@ export interface Ops {
   "computer.release": { input: Empty3; output: Done3 };
   /** Allow computer control again (write) */
   "computer.reset": { input: ComputerReview; output: Done3 };
+  /** Review one window for a question (read) */
+  "computer.review_window": { input: WindowReviewIn; output: TaskWindowReview };
   /** Close a development sandbox (delete) */
   "computer.sandbox_close": { input: ById2; output: RecordType };
   /** Start a development sandbox (act) */
