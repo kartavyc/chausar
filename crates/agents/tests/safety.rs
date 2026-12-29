@@ -113,7 +113,7 @@ async fn an_agent_that_may_only_look_stays_offline() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn someone_at_a_paired_device_is_not_the_owner() {
-    let d = Desk::new(Scripted::echo()).await;
+    let d = Desk::with_member(Scripted::echo(), "dev_1").await;
     let conv = d.chat().await;
     let guest =
         d.owner().with_actor(Actor::Person { device_id: "dev_1".into(), role: chausar_kernel::Role::Member });
