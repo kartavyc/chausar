@@ -39,7 +39,7 @@ function lines(s: Socket, on: (line: string) => void) {
   s.on("error", () => {});
 }
 
-export async function standInMail(): Promise<StandInMail> {
+export async function standInMail(afterData?: Promise<"confirm" | "disconnect">): Promise<StandInMail> {
   const sent: Sent[] = [];
   const inbox: { raw: string; received: string }[] = [];
   const smtp = createServer((s) => {
@@ -54,7 +54,13 @@ export async function standInMail(): Promise<StandInMail> {
           data = null;
           from = "";
           to = [];
-          s.write("250 kept\r\n");
+          // The mailbox has kept the message even if its final reply never reaches the sender.
+          if (afterData)
+            void afterData.then((reply) => {
+              if (reply === "disconnect") s.destroy();
+              else s.write("250 kept\r\n");
+            });
+          else s.write("250 kept\r\n");
         } else data.push(line);
         return;
       }
