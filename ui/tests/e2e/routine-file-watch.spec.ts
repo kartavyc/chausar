@@ -53,6 +53,8 @@ test("save and reopen a file check with an explicit agent and both scheduled tim
   await editor.getByRole("combobox", { name: "Look at" }).click();
   await page.getByRole("option", { name: "Files or folders" }).click();
   await expect(editor.getByText(/The first scheduled check records what is there/)).toBeVisible();
+  const replacements = "Also detect file replacements and empty folder changes";
+  await expect(editor.getByRole("switch", { name: replacements })).toBeChecked();
   const paths = editor.getByLabel("Paths to watch");
   const save = editor.getByRole("button", { name: "Save", exact: true });
   await paths.fill("Reports/stock.md\nIncoming");
@@ -74,13 +76,14 @@ test("save and reopen a file check with an explicit agent and both scheduled tim
     do: { agent_id: agent.id, prompt: "Review the stock sheets." },
     check: {
       op: "files.watch_paths",
-      input: { agent_id: agent.id, paths: ["Reports/stock.md", "Incoming"] },
+      input: { agent_id: agent.id, paths: ["Reports/stock.md", "Incoming"], include_replacements: true },
       only_if: "changed",
     },
   });
   await page.getByRole("button", { name: "Change", exact: true }).click();
   const reopened = page.getByRole("dialog", { name: "Change the routine" });
   await expect(reopened.getByRole("combobox", { name: "Who" })).toHaveText(agent.name);
+  await expect(reopened.getByRole("switch", { name: replacements })).toBeChecked();
   await expect(reopened.getByLabel("Paths to watch")).toHaveValue("Reports/stock.md\nIncoming");
   await expect(
     reopened.getByRole("group", { name: "Schedule 2" }).getByLabel("At", { exact: true }),

@@ -1,5 +1,6 @@
 import type { WorkflowRunView } from "@/contracts";
 import { useOp } from "@/engine";
+import { fileWatchRunReason } from "@/features/routines/file-watch";
 import {
   callerConversation,
   missedTimes,
@@ -9,7 +10,7 @@ import {
   scheduleLine,
 } from "@/features/routines/origin";
 import { t } from "@/i18n";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
 import type { Names } from "./names";
 
@@ -31,6 +32,7 @@ function AgentRequest({ caller, by, workspace }: { caller: string; by: string; w
 
 export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }) {
   const can = useCan();
+  const owner = useOwner();
   const retryOf = run.options?.retry_of;
   if (retryOf) {
     return (
@@ -65,7 +67,8 @@ export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }
     <div className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 pb-1 text-sm text-fg2">
       {text && (
         <span className="min-w-0 wrap-anywhere">
-          {text} · {t("Recorded {time}", { time: occurrence(log?.at ?? run.created_at) })}
+          {owner && fileWatchRunReason(run)} {text} ·{" "}
+          {t("Recorded {time}", { time: occurrence(log?.at ?? run.created_at) })}
         </span>
       )}
       {log && can("routines.get") && can("routines.history") && (

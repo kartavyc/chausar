@@ -26,7 +26,7 @@ import {
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
 import { useCan, useMay, useOwner } from "@/shell/role";
-import { fileWatchMissingNote, isFileWatch } from "./file-watch";
+import { fileWatchMissingNote, fileWatchReason, isFileWatch } from "./file-watch";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
@@ -404,7 +404,9 @@ function Detail({
                   title={occurrence(x.at)}
                   sub={
                     <span className="block whitespace-normal wrap-anywhere text-pretty">
-                      <span className="block">{routineOrigin(x, names)}</span>
+                      <span className="block">
+                        {owner && fileWatchReason(r, x)} {routineOrigin(x, names)}
+                      </span>
                       {x.outcome === "skipped"
                         ? t("An earlier run was still open.")
                         : x.outcome === "failed"

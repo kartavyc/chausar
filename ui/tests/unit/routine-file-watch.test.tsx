@@ -1,25 +1,47 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import type { RoutineRow, WorkflowSchedule } from "@/contracts";
+import type { RoutineLog, RoutineRow, WorkflowRunView, WorkflowSchedule } from "@/contracts";
 import { EditRoutine } from "@/features/routines/edit";
-import { fileWatchMissingNote, fileWatchPathProblem, fileWatchPaths } from "@/features/routines/file-watch";
+import {
+  fileWatchMissingNote,
+  fileWatchPathProblem,
+  fileWatchPaths,
+  fileWatchReason,
+  fileWatchRunReason,
+} from "@/features/routines/file-watch";
+import { RunOrigin } from "@/features/workflows/run-origin";
+import type { Names } from "@/features/workflows/names";
 import { said } from "@/i18n/said";
 import { TipProvider } from "@/kit";
 import { prefs } from "@/kit/prefs";
 import { Document, dispatch } from "./fake-dom";
 
-const server = vi.hoisted(() => ({ owner: true, supportsWatch: true, save: vi.fn() }));
+const server = vi.hoisted(() => ({ owner: true, supportsWatch: true, replacements: false, save: vi.fn() }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useAction: () => ({ mutateAsync: server.save }),
   useHas: () => false,
   useHasAll: () => false,
   useOp: () => ({}),
-  useOperations: () => ({ data: new Map(server.supportsWatch ? [["files.watch_paths", {}]] : []) }),
+  useOperations: () => ({
+    data: new Map(
+      server.supportsWatch
+        ? [
+            [
+              "files.watch_paths",
+              server.replacements
+                ? { input_schema: { properties: { include_replacements: { type: "boolean" } } } }
+                : {},
+            ],
+          ]
+        : [],
+    ),
+  }),
   useWorkspace: () => ({ id: "ws_stock", timezone: "UTC" }),
 }));
-vi.mock("@/shell/role", () => ({ useOwner: () => server.owner }));
+vi.mock("@/shell/role", () => ({ useOwner: () => server.owner, useCan: () => () => false }));
 vi.mock("@/features/workflows/names", () => ({
   useNames: () => ({ team: [{ id: "ag_stock", name: "Stock", state: "active", dir: "Agents/Stock" }] }),
 }));
@@ -51,15 +73,32 @@ vi.mock("@/kit", async (original) => ({
         {label}
       </button>
     )),
-  Switch: ({ onChange }: { onChange: (value: boolean) => void }) => (
-    <button onClick={() => onChange(true)}>Look first</button>
-  ),
+  Switch: ({
+    label,
+    checked,
+    hint,
+    onChange,
+  }: {
+    label: string;
+    checked: boolean;
+    hint?: string;
+    onChange: (value: boolean) => void;
+  }) =>
+    label.startsWith("Also detect") ? (
+      <>
+        <button onClick={() => onChange(!checked)}>{label}</button>
+        {hint}
+      </>
+    ) : (
+      <button onClick={() => onChange(true)}>Look first</button>
+    ),
 }));
 
 const initialPrefs = prefs.get();
 afterEach(() => {
   prefs.set(initialPrefs);
   server.owner = server.supportsWatch = true;
+  server.replacements = false;
   server.save.mockReset();
   vi.unstubAllGlobals();
 });
@@ -225,4 +264,79 @@ it("keeps the relative path intact in a Hindi missing-file error", () => {
   expect(said("Missing files or folders: Reports/stock.md.")).toBe(
     "ये फ़ाइलें या फ़ोल्डर नहीं मिले। Reports/stock.md",
   );
+});
+
+it("enables replacement checks on new selections when supported and keeps the original baseline on edits", async () => {
+  server.replacements = true;
+  const label = "Also detect file replacements and empty folder changes";
+  await inEditor(async (ui) => {
+    await ui.draw(saved);
+    await ui.click("Save");
+    expect(server.save.mock.lastCall?.[0].check.input).toEqual(saved.check?.input);
+    await ui.click(label);
+    expect(ui.text()).toContain("The next check will record a new starting point");
+    await ui.click("Save");
+    expect(server.save.mock.lastCall?.[0].check.input).toEqual({
+      ...saved.check?.input,
+      include_replacements: true,
+    });
+  });
+  await inEditor(async (ui) => {
+    const enhanced = {
+      ...saved,
+      check: { ...saved.check!, input: { ...saved.check?.input, include_replacements: true } },
+    };
+    await ui.draw(enhanced);
+    await ui.click("Save");
+    expect(server.save.mock.lastCall?.[0].check.input).toEqual(enhanced.check.input);
+    server.replacements = false;
+    await ui.draw(enhanced);
+    expect(ui.text()).toContain("File checks are unavailable to you on this server.");
+    await ui.click("Save");
+    expect(server.save).toHaveBeenCalledTimes(3);
+  });
+});
+
+it("attributes only real scheduled file changes and keeps the original cause in both languages after edits", () => {
+  const log: RoutineLog = {
+    id: 1,
+    routine_id: saved.id,
+    run_id: "first",
+    due_at: 1,
+    at: 1,
+    source: "schedule",
+    outcome: "done",
+    provenance: { by: "system:routines", schedule: saved.schedule, revision: saved.revision },
+  };
+  const run = {
+    id: "first",
+    routine_id: saved.id,
+    root_run_id: "first",
+    mode: "live",
+    cause: { source: "schedule", by: "system:routines" },
+    routine_log: log,
+    input: { file_mark: "a".repeat(64) },
+  } as WorkflowRunView;
+  const reason = "A scheduled check found a change in the watched files or folders.";
+  expect(fileWatchReason(saved, log)).toBe(reason);
+  expect(fileWatchRunReason(run)).toBe(reason);
+  const opened = () => renderToStaticMarkup(<RunOrigin run={run} names={{} as Names} />);
+  expect(opened()).toContain(reason);
+  server.owner = false;
+  expect(opened()).not.toContain(reason);
+  server.owner = true;
+  expect(fileWatchReason({ ...saved, revision: "different" }, log)).toBeUndefined();
+  expect(fileWatchReason(saved, { ...log, run_id: null, outcome: "skipped" })).toBeUndefined();
+  for (const source of ["manual", "test", "agent", "workflow"]) {
+    expect(fileWatchReason(saved, { ...log, source })).toBeUndefined();
+    expect(fileWatchRunReason({ ...run, routine_log: { ...log, source } })).toBeUndefined();
+  }
+  expect(fileWatchRunReason({ ...run, input: { check: { file_mark: "a".repeat(64) } } })).toBeUndefined();
+  expect(fileWatchRunReason({ ...run, root_run_id: "other" })).toBeUndefined();
+  expect(fileWatchRunReason({ ...run, routine_id: "other" })).toBeUndefined();
+  expect(fileWatchRunReason({ ...run, mode: "dry" })).toBeUndefined();
+  prefs.set({ ...initialPrefs, language: "hi" });
+  expect(fileWatchRunReason(run)).toBe("तय समय पर जाँच में चुनी हुई फ़ाइलों या फ़ोल्डरों में बदलाव मिला।");
+  expect(fileWatchReason(saved, log)).toBe(fileWatchRunReason(run));
+  expect(opened()).toContain("तय समय पर जाँच में चुनी हुई फ़ाइलों या फ़ोल्डरों में बदलाव मिला।");
 });

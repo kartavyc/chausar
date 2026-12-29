@@ -10,6 +10,10 @@ struct WatchPaths {
     agent_id: String,
     /// One to twenty file or folder paths relative to this agent's folder.
     paths: Vec<String>,
+    /// Include empty folder names and replacements that keep the old size
+    /// and modification time. Omit for a watch using the original baseline.
+    #[serde(default)]
+    include_replacements: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -23,7 +27,8 @@ struct WatchedPaths {
 fn allowed(c: &Ctx) -> bool {
     matches!(c.actor, Actor::Owner)
         || matches!(&c.actor, Actor::Workflow { workflow_id, run_id, step: Some(step), reach: None }
-            if step == "check" && run_id == &format!("check:{workflow_id}"))
+            if (workflow_id == "new" || workflow_id.starts_with("rtn_"))
+                && step == "check" && run_id == &format!("check:{workflow_id}"))
 }
 
 pub(super) fn register(s: &mut Setup) {
@@ -115,7 +120,11 @@ mod disk {
         let home = c.k.home().root().to_owned();
         let ws = c.workspace()?.to_owned();
         let base = dir.clone();
-        let result = crate::blocking(move || walk(&home, &ws, base, i.paths)).await;
+        let result = crate::blocking(move || {
+            let (files, fingerprint) = settled(|| walk(&home, &ws, &base, &i.paths, i.include_replacements))?;
+            Ok(WatchedPaths { folder: base, paths: i.paths, files, fingerprint })
+        })
+        .await;
         if folder(&c, &i.agent_id)? != dir {
             return Err(denied());
         }
@@ -166,7 +175,9 @@ mod disk {
     #[derive(Default)]
     struct Listing {
         visited: usize,
-        files: BTreeMap<String, String>,
+        include_replacements: bool,
+        entries: BTreeMap<String, String>,
+        files: usize,
     }
 
     fn large() -> Error {
@@ -184,14 +195,26 @@ mod disk {
         ) -> Result<()> {
             match FileType::from_raw_mode(info.st_mode) {
                 FileType::RegularFile if info.st_nlink == 1 => {
-                    let mark = format!("{}:{}:{}", info.st_size, info.st_mtime, info.st_mtime_nsec);
-                    self.files.insert(path.to_owned(), mark);
+                    // Editors often save by renaming a replacement over the original.
+                    // Keep the file identity inside the digest. A chmod or a duplicate
+                    // notification alone must not start work.
+                    let mut mark = format!("{}:{}:{}", info.st_size, info.st_mtime, info.st_mtime_nsec);
+                    if self.include_replacements {
+                        mark.push_str(&format!(":{}", info.st_ino));
+                    }
+                    if self.entries.insert(path.to_owned(), mark).is_none() {
+                        self.files += 1;
+                    }
                 }
                 FileType::Directory => {
-                    let dir = open(parent, name).map_err(|_| denied())?;
+                    let dir = open(parent, name).map_err(entry_error)?;
                     let opened = fs::fstat(&dir).map_err(|_| denied())?;
                     if (info.st_dev, info.st_ino) != (opened.st_dev, opened.st_ino) {
-                        return Err(denied());
+                        return Err(changed());
+                    }
+                    if self.include_replacements {
+                        // Directory times also change for ignored temporary files.
+                        self.entries.insert(path.to_owned(), format!("dir:{}", info.st_ino));
                     }
                     for item in Dir::read_from(&dir).map_err(|_| denied())? {
                         let item = item.map_err(|_| denied())?;
@@ -206,7 +229,7 @@ mod disk {
                         if ignored(child) {
                             continue;
                         }
-                        let entry = stat(&dir, child).map_err(|_| denied())?;
+                        let entry = stat(&dir, child).map_err(entry_error)?;
                         self.visit(&dir, child, &format!("{path}/{child}"), entry, depth + 1)?;
                     }
                 }
@@ -223,7 +246,42 @@ mod disk {
             .recovery("Restore the missing paths or edit the routine, then resume it.")
     }
 
-    fn walk(home: &Path, ws: &str, folder: String, paths: Vec<String>) -> Result<WatchedPaths> {
+    fn changed() -> Error {
+        Error::conflict("It was changed since you looked at it.")
+            .recovery("Check the agent and its folder, then resume the routine.")
+    }
+
+    fn entry_error(e: Errno) -> Error {
+        if e == Errno::NOENT { changed() } else { denied() }
+    }
+
+    type Snapshot = (usize, String);
+
+    // Reopen from the private home each time. A directory descriptor can
+    // still be readable after it has been renamed out of the selected tree.
+    // Require two matching scans, with a bounded retry for a concurrent save.
+    fn settled(mut read: impl FnMut() -> Result<Snapshot>) -> Result<Snapshot> {
+        let mut previous = None;
+        for attempt in 0..4 {
+            match read() {
+                Ok(now) if previous.as_ref() == Some(&now) => return Ok(now),
+                Ok(now) => previous = Some(now),
+                Err(e) if e.code == Code::Conflict => previous = None,
+                // A paired rename may briefly leave a selected path absent.
+                Err(e) if e.code == Code::NotFound && attempt == 0 => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(changed())
+    }
+
+    fn walk(
+        home: &Path,
+        ws: &str,
+        folder: &str,
+        paths: &[String],
+        include_replacements: bool,
+    ) -> Result<Snapshot> {
         let mut root = fs::open(home, DIRECTORY, Mode::empty()).map_err(|_| denied())?;
         for part in ["files", ws].into_iter().chain(folder.split('/')) {
             root = match open(&root, part) {
@@ -234,9 +292,9 @@ mod disk {
                 Err(_) => return Err(denied()),
             };
         }
-        let mut listing = Listing::default();
+        let mut listing = Listing { include_replacements, ..Default::default() };
         let mut missing = vec![];
-        'paths: for path in &paths {
+        'paths: for path in paths {
             let mut parts = path.split('/');
             let name = parts.next_back().ok_or_else(denied)?;
             let mut parent = None;
@@ -260,7 +318,7 @@ mod disk {
         if !missing.is_empty() {
             return Err(missing_paths(&missing));
         }
-        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&listing.files)?));
-        Ok(WatchedPaths { folder, paths, files: listing.files.len(), fingerprint })
+        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&listing.entries)?));
+        Ok((listing.files, fingerprint))
     }
 }

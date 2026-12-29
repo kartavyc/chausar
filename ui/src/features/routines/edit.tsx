@@ -106,7 +106,15 @@ export function EditRoutine({
   const what = whatOf(act);
   const owner = useOwner();
   const operations = useOperations();
-  const canWatchFiles = !!owner && !operations.error && !!operations.data?.has(fileWatchOp);
+  const watchOp = operations.data?.get(fileWatchOp);
+  const schema = watchOp?.input_schema as { properties?: Record<string, unknown> } | undefined;
+  const supportsReplacements = !!schema?.properties?.include_replacements;
+  // Keep an existing watch's comparison unchanged unless the owner opts in.
+  // A different check intentionally learns a fresh baseline at the next tick.
+  const savedReplacements = isFileWatch(r?.check) && r?.check?.input?.include_replacements === true;
+  const [replacements, setReplacements] = useState(isFileWatch(r?.check) ? savedReplacements : true);
+  const canWatchFiles =
+    !!owner && !operations.error && !!watchOp && (!savedReplacements || supportsReplacements);
   const blockedFileWatch = !canWatchFiles && (watchesFiles || isFileWatch(r?.check));
   const watchAction = "prompt" in act && !act.conversation_id ? act : undefined;
   const watchAgents = names.team.filter(
@@ -204,7 +212,11 @@ export function EditRoutine({
         watchesFiles && watchAgent
           ? {
               op: fileWatchOp,
-              input: { agent_id: watchAgent.id, paths: watchPaths },
+              input: {
+                agent_id: watchAgent.id,
+                paths: watchPaths,
+                ...(supportsReplacements && replacements ? { include_replacements: true } : {}),
+              },
               only_if: "changed" as const,
             }
           : script && check !== r?.check
@@ -456,6 +468,20 @@ export function EditRoutine({
                           spellCheck={false}
                         />
                       </Field>
+                      {supportsReplacements && (
+                        <Switch
+                          label={t("Also detect file replacements and empty folder changes")}
+                          checked={replacements}
+                          onChange={setReplacements}
+                          hint={
+                            isFileWatch(r?.check) && savedReplacements !== replacements
+                              ? t(
+                                  "The next check will record a new starting point without running the routine.",
+                                )
+                              : undefined
+                          }
+                        />
+                      )}
                     </>
                   )
                 }

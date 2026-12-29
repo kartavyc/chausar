@@ -1,4 +1,4 @@
-import type { RoutineCheck } from "@/contracts";
+import type { RoutineCheck, RoutineLog, RoutineRow, WorkflowRunView } from "@/contracts";
 import { t } from "@/i18n";
 
 export const fileWatchOp = "files.watch_paths";
@@ -39,4 +39,52 @@ export function fileWatchPathProblem(paths: string[]): string | undefined {
     return t("Use paths inside the agent’s folder, with / between folders.");
   const keys = paths.map((path) => Array.from(path, (character) => character.toLowerCase()).join(""));
   if (new Set(keys).size !== paths.length) return t("Enter each path once.");
+}
+
+function scheduledChange(log: RoutineLog) {
+  return (
+    log.source === "schedule" &&
+    log.run_id &&
+    log.provenance?.by === "system:routines" &&
+    log.provenance.schedule &&
+    !log.provenance.trial
+  );
+}
+
+function reason() {
+  return t("A scheduled check found a change in the watched files or folders.");
+}
+
+// The list has no run input. Only attribute a matching saved revision here.
+export function fileWatchReason(row: RoutineRow, log: RoutineLog) {
+  if (
+    isFileWatch(row.check) &&
+    scheduledChange(log) &&
+    log.routine_id === row.id &&
+    row.revision &&
+    log.provenance?.revision === row.revision
+  )
+    return reason();
+}
+
+// The opened root has its own evidence, even after the owner edits the routine.
+// A manual start or a test can also carry a file mark without a change.
+export function fileWatchRunReason(run: WorkflowRunView) {
+  const log = run.routine_log;
+  const input = run.input as { file_mark?: unknown } | null;
+  if (
+    log &&
+    scheduledChange(log) &&
+    run.mode === "live" &&
+    !run.workflow_id &&
+    !run.parent_step_id &&
+    log.run_id === run.id &&
+    run.root_run_id === run.id &&
+    run.routine_id === log.routine_id &&
+    run.cause.source === "schedule" &&
+    run.cause.by === log.provenance?.by &&
+    typeof input?.file_mark === "string" &&
+    /^[0-9a-f]{64}$/.test(input.file_mark)
+  )
+    return reason();
 }

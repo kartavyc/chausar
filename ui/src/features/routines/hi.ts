@@ -56,6 +56,12 @@ export const hi = {
   "Files or folders": "फ़ाइलें या फ़ोल्डर",
   "Looking first did not work.": "शुरुआती जाँच में समस्या आई।",
   "Missing files or folders: {names}.": "ये फ़ाइलें या फ़ोल्डर नहीं मिले। {names}",
+  "Also detect file replacements and empty folder changes":
+    "फ़ाइल बदलकर दूसरी रखने और खाली फ़ोल्डर में बदलाव का भी पता लगाएँ",
+  "The next check will record a new starting point without running the routine.":
+    "अगली जाँच में मौजूदा स्थिति दर्ज होगी। नियमित काम शुरू नहीं होगा।",
+  "A scheduled check found a change in the watched files or folders.":
+    "तय समय पर जाँच में चुनी हुई फ़ाइलों या फ़ोल्डरों में बदलाव मिला।",
   "Paths to watch": "नज़र रखने के लिए पथ",
   "Enter one file or folder path per line, starting inside the agent’s workspace folder.":
     "हर पंक्ति में एक फ़ाइल या फ़ोल्डर का पथ डालें। पथ एजेंट के कार्यस्थल फ़ोल्डर के अंदर से शुरू करें।",
