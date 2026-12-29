@@ -273,7 +273,7 @@ test("a private message branch and a temporary question have text context but no
   expect(await history(main.id)).not.toMatch(/What label|What is the order/);
 });
 
-test("a channel and inbox keep separate live tabs, and a main chat mention does not grant its side chat access", async ({
+test("main and side mentions each share one isolated tab without passing access to the other chat", async ({
   app,
   page,
 }, info) => {
@@ -320,13 +320,7 @@ test("a channel and inbox keep separate live tabs, and a main chat mention does 
   expect(packing).toMatchObject({ agent_id: agent_ids[0], live: true });
   expect(ink).toMatchObject({ agent_id: agent_ids[0], live: true, profile_id: packing.profile_id });
 
-  async function check(
-    chat: string,
-    question: string,
-    tab: Tab,
-    visible: Tab[],
-    share?: "mention" | "operation",
-  ) {
+  async function check(chat: string, question: string, tab: Tab, visible: Tab[], mention?: "main" | "side") {
     let list: unknown, read: unknown;
     const reply = "Check " + app.ai.turns.length + " finished.";
     app.ai.turns.push({
@@ -341,7 +335,9 @@ test("a channel and inbox keep separate live tabs, and a main chat mention does 
         },
       ],
     });
-    if (share === "mention") {
+    if (mention) {
+      const before = sent.length;
+      await expect(page).toHaveURL(app.url + "/chat/" + chat);
       const box = page.locator("[data-chat-main] textarea[data-message]");
       await box.fill(question);
       await box.press("End");
@@ -355,17 +351,18 @@ test("a channel and inbox keep separate live tabs, and a main chat mention does 
         .click();
       const chip = page.getByRole("status").filter({ hasText: "Only the tab ID" });
       await expect(chip).toContainText(tab.id.slice(-6));
-      expect(sent).toEqual([]);
+      expect(sent).toHaveLength(before);
       expect(await history(chat)).not.toContain(question);
-      await page.screenshot({ path: info.outputPath("direct-mention.png") });
+      await expect(button("Send and post result in main chat")).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath(mention + "-mention.png") });
       await button("Send").click();
-      await expect.poll(() => sent.length).toBe(1);
-      expect(sent[0]).toMatchObject({ conversation_id: chat, ...target, browser_tab: tab.id });
-      expect(sent[0]?.text).toContain("Use only browser tab " + tab.id);
-      expect(sent[0]?.page_excerpt).toBeUndefined();
+      await expect.poll(() => sent.length).toBe(before + 1);
+      expect(sent[before]).toMatchObject({ conversation_id: chat, ...target, browser_tab: tab.id });
+      expect(sent[before]?.text).toContain("Use only browser tab " + tab.id);
+      expect(sent[before]?.page_excerpt).toBeUndefined();
       expect(JSON.stringify(sent)).not.toMatch(/Workshop records|Carton count|Ink batch|127\.0\.0\.1/);
     } else {
-      await send(chat, question, { ...target, ...(share === "operation" && { browser_tab: tab.id }) });
+      await send(chat, question, target);
     }
     await expect.poll(() => history(chat), { timeout: 20_000 }).toContain(reply);
     expect(list).toEqual(expect.stringContaining('<outside source="browser.tabs">'));
@@ -383,24 +380,36 @@ test("a channel and inbox keep separate live tabs, and a main chat mention does 
   await check(channel.id, "Team tries inbox", ink, [packing]);
   await check(inbox.id, "Inbox tries team", packing, [ink]);
   await check(topic.id, "Discussion tries team", packing, []);
+  async function openSidePicker(id: string, eligible: boolean) {
+    await panel.getByRole("button", { name: "Open in full" }).click();
+    await expect(page).toHaveURL(app.url + "/chat/" + id);
+    await button("Browse beside chat").click();
+    await expect(picker.getByText(/used this tab from another chat/)).toHaveCount(2);
+    await expect(picker).not.toContainText(/Workshop records|\/packing|\/ink|Packing team|Customer notes/);
+    await expect(picker.getByRole("button", { name: /Mention tab/ })).toHaveCount(eligible ? 2 : 0);
+    if (eligible) await page.screenshot({ path: info.outputPath("side-picker.png") });
+    await page.keyboard.press("Escape");
+  }
+  const sideNav = page.getByRole("navigation", { name: "Side chats" });
+  const back = sideNav.getByRole("link", { name: "Main chat" });
   await app.open(page, "/chat/" + channel.id, ws);
   const teamSide = await createSide(channel, "Packing follow-up");
+  await openSidePicker(teamSide, false);
   await check(teamSide, "Team side tries packing", packing, []);
   await page.goto(app.url + "/chat/" + inbox.id);
   const inboxSide = await createSide(inbox, "Customer follow-up");
+  await openSidePicker(inboxSide, false);
   await check(inboxSide, "Inbox side tries ink", ink, []);
   await page.goto(app.url + "/chat/" + main.id);
   const side = await createSide(main, "Second proof");
-  await panel.getByRole("button", { name: "Open in full" }).click();
-  await expect(page).toHaveURL(app.url + "/chat/" + side);
-  await button("Browse beside chat").click();
-  await expect(picker.getByText(/used this tab from another chat/)).toHaveCount(2);
-  await expect(picker).not.toContainText(/Workshop records|\/packing|\/ink|Packing team|Customer notes/);
-  await page.screenshot({ path: info.outputPath("side-picker.png") });
+  await openSidePicker(side, true);
+  await button("Tools").click();
+  await expect(page.getByRole("menuitem", { name: "Mention a browser tab" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Choose a connected tool" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.getByRole("navigation", { name: "Side chats" }).getByRole("link", { name: "Main chat" }).click();
+  await back.click();
   await check(main.id, "Main tries team", packing, []);
-  await check(main.id, "Review chosen team tab", packing, [packing], "mention");
+  await check(main.id, "Review chosen team tab", packing, [packing], "main");
   // Quoting the exact words that accompany a mention cannot reproduce the grant.
   await check(
     side,
@@ -410,13 +419,12 @@ test("a channel and inbox keep separate live tabs, and a main chat mention does 
   );
   expect(await history(side)).not.toContain("Review chosen team tab");
 
-  // The owner operation can grant a side chat a tab explicitly. No other chat gets that grant.
-  await check(side, "Side reads chosen ink tab", ink, [ink], "operation");
+  await sideNav.getByRole("button", { name: "Second proof" }).click();
+  await panel.getByRole("button", { name: "Open in full" }).click();
+  await check(side, "Side reads chosen ink tab", ink, [ink], "side");
+  await back.click();
   // Returning a result shares just that reply, even when the side task reads its granted tab.
-  await page
-    .getByRole("navigation", { name: "Side chats" })
-    .getByRole("button", { name: "Second proof" })
-    .click();
+  await sideNav.getByRole("button", { name: "Second proof" }).click();
   const question = "Return a short status";
   let resultRead: unknown;
   app.ai.turns.push({
@@ -445,4 +453,45 @@ test("a channel and inbox keep separate live tabs, and a main chat mention does 
   expect(await history(main.id)).not.toContain(ink.id);
   await check(main.id, "Main tries ink after the result", ink, [packing]);
   expect(await history(main.id)).not.toMatch(/Ink batch 82|Side reads chosen ink tab|Return a short status/);
+});
+
+test("a saved side mention stays unsent if its parent becomes a team during review", async ({
+  app,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const ws = await app.workspace("Proof desk");
+  const main = (await app.call("conversations.create", { title: "Proofs" }, ws)) as Conversation;
+  const other = (await app.call("agents.create", { name: "Ravi" }, ws)) as Agent;
+  await app.call("browser.open", { url: origin + "/packing" }, ws);
+  let reviewing = false;
+  let resume: (() => void) | undefined;
+  const sent: MessageSend[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.op === "messages.send") sent.push(frame.input);
+      if (reviewing && frame.op === "conversations.get" && frame.input.id === main.id && !resume)
+        resume = () => server.send(message);
+      else server.send(message);
+    });
+  });
+  const { panel, createSide, history } = desk(app, page, ws);
+  await app.open(page, "/chat/" + main.id, ws);
+  const side = await createSide(main, "Review cartons");
+  const box = panel.locator("textarea[data-message]");
+  await box.pressSequentially("Read this @tab:");
+  await page.getByRole("listbox", { name: "Mention a browser tab" }).getByRole("option").click();
+  await expect(panel.getByText(/Only the tab ID is added/)).toBeVisible();
+  reviewing = true;
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => !!resume).toBe(true);
+  await app.call("conversations.update", { id: main.id, agent_ids: [...main.agent_ids, other.id] }, ws);
+  resume!();
+  await expect(page.getByText(/Couldn’t confirm this tab and agent/).first()).toBeVisible();
+  await expect(box).toHaveValue("Read this ");
+  await expect(panel.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  expect(sent).toEqual([]);
+  expect(await history(side)).toBe("[]");
 });

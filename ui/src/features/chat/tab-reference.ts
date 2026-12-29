@@ -1,4 +1,4 @@
-import type { Agent, BrowserElement, BrowserElements, Profile, Tab } from "@/contracts";
+import type { Agent, BrowserElement, BrowserElements, Conversation, Profile, Tab } from "@/contracts";
 import type { useCall } from "@/engine";
 import { EngineError } from "@/engine";
 import { t } from "@/i18n";
@@ -122,6 +122,34 @@ export function elementRole(role: string) {
   return roles[role] ?? t("Table cell");
 }
 
+// A saved side chat can also belong to a channel or inbox thread. Check its
+// actual parent, including when sending from a restored draft or another window.
+export function canMentionInSide(
+  side: Conversation,
+  parent: Conversation | undefined,
+  workspace: string,
+  agent: string,
+) {
+  return (
+    side.kind === "side" &&
+    !!side.parent_id &&
+    parent?.id === side.parent_id &&
+    parent.kind === "direct" &&
+    !parent.parent_id &&
+    [side, parent].every(
+      (chat) =>
+        chat.origin === "owner" &&
+        chat.workspace_id === workspace &&
+        chat.state === "open" &&
+        !chat.channel_id &&
+        !chat.routine_run_id &&
+        !chat.about &&
+        chat.agent_ids.length === 1 &&
+        chat.agent_ids[0] === agent,
+    )
+  );
+}
+
 export async function reviewTabMention(
   call: ReturnType<typeof useCall>,
   ref: TabRef,
@@ -146,6 +174,10 @@ export async function reviewTabMention(
   ]).catch(() => {
     throw error();
   });
+  const parent =
+    c?.kind === "side" && c.parent_id && !ref.elements
+      ? await call("conversations.get", { id: c.parent_id }, signal).catch(() => undefined)
+      : undefined;
   const tab = tabs.find((x) => x.id === ref.id);
   if (
     signal.aborted ||
@@ -156,7 +188,7 @@ export async function reviewTabMention(
       (!c ||
         c.id !== chat ||
         c.workspace_id !== workspace ||
-        c.kind !== "direct" ||
+        (c.kind !== "direct" && !canMentionInSide(c, parent, workspace, a.id)) ||
         c.state !== "open" ||
         c.agent_ids.length !== 1 ||
         c.agent_ids[0] !== a.id)) ||

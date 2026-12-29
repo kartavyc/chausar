@@ -24,6 +24,7 @@ export function useTabChoice(
   draft: DraftStore,
   target: Agent | undefined,
   enabled: boolean,
+  allowElements: boolean,
   mark: string | undefined,
   typed: string,
   focus: () => void,
@@ -47,7 +48,8 @@ export function useTabChoice(
   }, [draft, workspace, target?.id, owner]);
   const chosen = useStore(draft, (d) => d.tab);
   const canChoose = !!owner && supported && enabled && !!target && canReadTabs(target, workspace);
-  const recipient = canChoose && target && canReadTabs(target, workspace, true) ? target.id : undefined;
+  const recipient =
+    allowElements && canChoose && target && canReadTabs(target, workspace, true) ? target.id : undefined;
   useLayoutEffect(() => {
     if (!recipient) return;
     recipients.set((m) => new Map(m).set(draft, recipient));

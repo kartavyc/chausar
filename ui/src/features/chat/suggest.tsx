@@ -111,7 +111,8 @@ export function useSuggest(
   const tabs = useTabChoice(
     draft,
     target,
-    actions.tabs && actions.direct && !pin && !hasTool && !disabled,
+    actions.tabs && !pin && !hasTool && !disabled,
+    actions.direct,
     dismissed ? undefined : mark,
     typed,
     () => area.current?.focus(),

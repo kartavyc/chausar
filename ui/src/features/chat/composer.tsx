@@ -43,7 +43,7 @@ import {
 } from "@/kit";
 import { comboOf } from "@/kit/keys";
 import { useNarrow } from "@/shell/layout";
-import { reviewTabMention, type TabRef } from "./tab-reference";
+import { canMentionInSide, reviewTabMention, type TabRef } from "./tab-reference";
 import { useSuggest } from "./suggest";
 import { textOf } from "./parts";
 import { VoiceButtons, VoiceLine, useVoice } from "./talk";
@@ -428,6 +428,19 @@ export function Composer({
     requestAnimationFrame(() => area.current?.focus());
     return true;
   };
+  const direct = !conversation || conversation.kind === "direct";
+  const parentId = conversation?.kind === "side" && !privateSide ? conversation.parent_id : undefined;
+  const tabParent = useOp(
+    "conversations.get",
+    { id: parentId ?? "" },
+    { enabled: !!owner && !!parentId, topics: ["agents", "devices", "workspaces"] },
+  );
+  const sideTabs =
+    !!conversation &&
+    conversation.id === conversationId &&
+    !!target &&
+    !tabParent.error &&
+    canMentionInSide(conversation, tabParent.data, workspace.id, target.id);
   const suggest = useSuggest(
     side || compact ? "" : text,
     setText,
@@ -450,8 +463,8 @@ export function Composer({
         !hasReferences &&
         !element &&
         !talking,
-      tabs: !scratch && (areaKey === "new" || !!conversationId),
-      direct: !conversation || conversation.kind === "direct",
+      tabs: !scratch && (areaKey === "new" || !!conversationId) && (direct || sideTabs),
+      direct,
       references:
         !scratch &&
         (!!conversationId || areaKey === "home" || areaKey === "new" || areaKey.startsWith("dock-")),
