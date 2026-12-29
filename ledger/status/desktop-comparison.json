@@ -191,9 +191,9 @@
       },
       {
         "id": "OB-agents-032",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/sessions.rs",
-        "note": "Twenty session checks cover active turns, direct and shared chat cleanup, and changes of login before, during and after dispatch. Old sessions without proof of the original account remain retained. Live provider archive and deletion remain unverified."
+        "note": "Clearing a chat or removing an agent stops current work and targets saved sessions for that account. Tests cover different logins, shared history, restart and uncertain outcomes. Claude deletion and the Codex archive fallback use local substitutes. An archive is reported as a retained copy. Older sessions without an established owner stay untouched. Live provider deletion remains unverified."
       },
       {
         "id": "OB-agents-033",
@@ -577,7 +577,7 @@
         "id": "OB-providers-004",
         "status": "partial",
         "file": "ui/tests/e2e/ai-programs.spec.ts",
-        "note": "First run separates free models and tests the chosen model. Rechecking OpenCode after sign-out keeps Settings open. English and Hindi desktop cases use a local program double. Live sign-in, real keys and service availability are unverified."
+        "note": "Installed OpenCode supports free model selection and in-session compaction. The desktop can also test and store a Go key directly in the vault with owner review. Direct Go inference is a separate connection from the installed program. Pinned program installation, automatic upgrades and real provider verification remain open."
       },
       {
         "id": "OB-providers-005",
@@ -937,7 +937,7 @@
         "id": "OB-marketplace-002",
         "status": "partial",
         "file": "ui/tests/unit/market-app-directory.test.ts",
-        "note": "The local catalog contains 267 listings from 56f00971. OpenBot 686e46b has 269 and the service names differ. Hosted refresh, cache validation and installation of companion skills with review and rollback remain open."
+        "note": "The directory now matches the 269 reference listings, including the separate Customer.io EU, Monid, Paper Cloud and Plugent routes. Earlier manual HeyReach and Excalidraw setups stay available outside the catalog. ETag refresh from a hosted service and reviewed installation of companion skills with rollback remain open."
       },
       {
         "id": "OB-marketplace-003",
@@ -1049,9 +1049,9 @@
       },
       {
         "id": "OB-communications-009",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/agent_mail.rs",
-        "note": "One owner request saves a reply and a signature in two decisions. Sending needs separate approval. Loopback checks cover search, reading, marking, filing, delivery, declined changes and a lost acknowledgement. A changed saved reply disables the open card. Member confirmation and countdown have separate tests. Renaming and deleting saved replies remain manual."
+        "note": "Agents can search, read, mark and file mail. English and Hindi requests separately review changes to saved replies, signatures and delivery. A member can confirm a current grant. An owner can stop an allowed send during the countdown. Tests reject changed accounts and leave lost acknowledgements uncertain. Sender rules remain owner-only. Rich signature libraries and live delivery remain outside the tested scope."
       },
       {
         "id": "OB-communications-010",
@@ -1097,9 +1097,9 @@
       },
       {
         "id": "OB-communications-017",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-meeting-invite.spec.ts",
-        "note": "The owner can review a link in chat or a draft, cancel, leave and return to separate visit transcripts and private notes. A live view rechecks admission before reopening and discards expired captions. Local cases use a scripted participant. Live Google Meet guest admission, reconnect and caption delivery remain unverified."
+        "status": "tested",
+        "file": "crates/connect/tests/meetings.rs",
+        "note": "Desktop tests start a guest review from chat, cancel it, reconcile an uncertain join, leave and rejoin. A local meeting service exercises live captions, admission changes, speaker review and separate transcripts after restart. Release builds refuse the test endpoint. Live admission, audio and captions on an actual call remain unverified."
       },
       {
         "id": "OB-communications-018",
@@ -1907,9 +1907,9 @@
       },
       {
         "id": "OB-account-001",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/server/src/account/tests.rs",
-        "note": "An optional email service supports expiring one-time codes, request limits, verification and device-bound sessions for secure owners. Live delivery, an independent hosted account and workspace sign-in remain unverified."
+        "note": "Optional email sign-in checks a short-lived code, device and fresh proof for the configured site and action. Tests enforce address and device limits, reject reuse and keep workspace permissions separate. Local email and Turnstile substitutes and a browser passkey were exercised. Delivery and the live challenge service remain unverified."
       },
       {
         "id": "OB-account-002",
