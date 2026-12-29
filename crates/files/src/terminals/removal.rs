@@ -65,7 +65,7 @@ impl Terminals {
             tx.advance::<TerminalMachine>(&id, TerminalEvent::Stop, Some("agent deleted"))?;
         }
         for id in started(tx, ws, agent)? {
-            crate::cleanup::queue_command(&self.k, tx, &id)?;
+            crate::cleanup::queue_command(tx, &id)?;
         }
         Ok(())
     }

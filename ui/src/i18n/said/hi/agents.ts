@@ -139,6 +139,15 @@ export const hi: Words = {
   "Start work for the teammate without waiting for a reply.": "जवाब का इंतज़ार किए बिना साथी के लिए काम शुरू करें।",
   "Teammate delivery changed. Review the message again.":
     "साथी को संदेश पहुँचाने का तरीका बदल गया है। संदेश दोबारा जाँचें।",
+  "Review deleting a conversation": "चैट हटाने की समीक्षा करें",
+  "The chat changed. Review it again before deleting.": "चैट बदल गई है। हटाने से पहले फिर से जाँचें।",
+  "Check deletion details": "हटाने का विवरण देखें",
+  "Check deletion details in Agents.": "एजेंट में हटाने का विवरण देखें।",
+  "Provider sessions": "प्रदाता के सत्र",
+  "Folder kept": "फ़ोल्डर बना रहेगा",
+  "Linked folders kept": "जुड़े हुए फ़ोल्डर बने रहेंगे",
+  "Only verified empty command folders can be removed. Files, links and saved output stay. Detached programs may keep running.":
+    "सिर्फ़ कमांड के सत्यापित खाली फ़ोल्डर हटाए जा सकते हैं। फ़ाइलें, लिंक और सहेजे गए नतीजे बने रहते हैं। अलग हुए प्रोग्राम चलते रह सकते हैं।",
   "Review what deleting an agent does": "देखें कि एजेंट हटाने पर क्या होगा",
   "The agent removal review changed.": "एजेंट हटाने की समीक्षा में बदलाव हुआ है।",
   "Review the agent again before deleting it.": "हटाने से पहले एजेंट की फिर से समीक्षा करें।",

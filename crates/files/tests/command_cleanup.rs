@@ -68,7 +68,7 @@ fn left_behind(k: &Kernel, agent: &str, state: &str) -> (String, PathBuf) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_command_is_cleaned_up_after_a_failure_and_a_restart() {
+async fn a_lost_legacy_command_has_no_proof_and_cannot_claim_a_folder_after_restart() {
     let (home, clock) = (testkit::temp_home(), Clock::manual(testkit::START));
     let k = open(&home, &clock);
     let (id, folder) = left_behind(&k, "agt_mira", "running");
@@ -84,7 +84,7 @@ async fn a_lost_command_is_cleaned_up_after_a_failure_and_a_restart() {
     symlink(root.join("held"), root.join("tmp")).unwrap();
 
     k.start().await.unwrap();
-    testkit::eventually("the refused cleanup backed off", || jobs(&k, "queued", 1) == 1).await;
+    testkit::eventually("the unverified folder was retained", || jobs(&k, "done", 1) == 1).await;
     assert_eq!(state(&k, &id), "lost");
     assert!(root.join("held").join(&id).join("cache/part.tmp").exists());
     k.shutdown().await;
@@ -95,8 +95,10 @@ async fn a_lost_command_is_cleaned_up_after_a_failure_and_a_restart() {
     clock.advance(MINUTE);
     let k = open(&home, &clock);
     k.start().await.unwrap();
-    testkit::eventually("the cleanup finished after the restart", || jobs(&k, "done", 2) == 1).await;
-    assert!(!folder.exists());
+    assert_eq!(jobs(&k, "done", 1), 1);
+    assert_eq!(fs::read_link(folder.join("link.txt")).unwrap(), kept);
+    assert!(folder.join("link").is_symlink());
+    assert!(folder.join("cache/part.tmp").is_file());
     assert!(other.is_dir());
     assert_eq!(fs::read_to_string(kept).unwrap(), "the owner's");
     assert_eq!(fs::read_to_string(root.join(format!("{id}.log"))).unwrap(), "saved output");
@@ -131,7 +133,7 @@ async fn leaving_an_agent_is_atomic_and_spares_missing_replaced_and_other_folder
 
     k.start().await.unwrap();
     testkit::eventually("every request was settled", || jobs(&k, "done", 1) == 3).await;
-    assert!(!stops.exists());
+    assert!(stops.join("cache/part.tmp").is_file());
     assert!(!missing.exists());
     assert_eq!(fs::read_to_string(replaced.join("mine.txt")).unwrap(), "keep this");
     assert!(replaced.with_extension("moved").join("cache/part.tmp").exists());
@@ -140,7 +142,7 @@ async fn leaving_an_agent_is_atomic_and_spares_missing_replaced_and_other_folder
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_command_that_ignores_the_request_is_ended_before_its_folder_goes() {
+async fn a_command_that_ignores_the_request_is_ended_and_its_files_stay() {
     if chausar_confine::support() == chausar_confine::Support::None {
         return; // An agent's command never starts by itself here.
     }
@@ -170,7 +172,7 @@ async fn a_command_that_ignores_the_request_is_ended_before_its_folder_goes() {
     // Asking again finds nothing left to stop.
     assert!(t.end_agent(&ws, "agt_mira").await.unwrap());
     testkit::eventually("the cleanup finished", || jobs(&k, "done", 1) == 1).await;
-    assert!(!folder.exists());
+    assert_eq!(fs::read_to_string(folder.join("made.tmp")).unwrap(), "made\n");
     assert_eq!(state(&k, &id), "stopped");
 
     // A call that was already on its way starts nothing.

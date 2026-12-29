@@ -8,6 +8,8 @@ use chausar_kernel::shown::{self, Item, Shown};
 use chausar_kernel::{Ctx, Error, Ms, Result, rusqlite::params};
 use sha2::{Digest, Sha256};
 
+mod bindings;
+
 /// The label the question and the hold share.
 pub const GONE: &str = "Gone for good";
 const PROVIDER_HISTORY: &str =
@@ -38,14 +40,24 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
     let sessions = q
         .query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut destinations = std::collections::BTreeMap::new();
+    for (provider, _, _) in &sessions {
+        if !destinations.contains_key(provider) {
+            destinations.insert(provider.clone(), crate::session::destination(c, provider)?);
+        }
+    }
     let copies = cleanup_targets(c, id, false)?;
     let keys = if copies.is_empty() {
         serde_json::to_vec(&sessions)?
     } else {
         serde_json::to_vec(&(sessions, copies))?
     };
-    let history = hex::encode(Sha256::digest(keys));
+    let history = hex::encode(
+        Sha256::new().chain_update(keys).chain_update(serde_json::to_vec(&destinations)?).finalize(),
+    );
     let mut version = format!("{n}:{}:{}:{settings}:{history}", last.unwrap_or(0), upd.unwrap_or(0));
+    version.push(':');
+    version.push_str(&bindings::transcript(c, id)?);
     let mut detail = format!("{n} messages, everything said in it");
     let mut q =
         c.prepare_cached("SELECT revision FROM channel_memories WHERE conversation_id=? ORDER BY id")?;
@@ -142,15 +154,11 @@ fn agent_gone(c: &Connection, id: &str, chats: &[String]) -> Result<Vec<Item>> {
             ..Default::default()
         });
     }
-    let (n, ver): (i64, Option<String>) = c.query_row(
-        "SELECT COUNT(*), group_concat(id || ':' || updated_at, ',') FROM (SELECT id, updated_at FROM memories WHERE agent_id=? ORDER BY id)",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    let (n, ver) = bindings::memories(c, id)?;
     if n > 0 {
         out.push(Item {
             id: format!("memories:{id}"),
-            version: ver.unwrap_or_default(),
+            version: ver,
             name: "What only it remembered".into(),
             detail: format!("{n} memories"),
             ..Default::default()
@@ -226,6 +234,9 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
 pub(crate) struct AgentRemoval {
     #[cfg(unix)]
     pub scratch: crate::brain::Rechecks,
+    pub previous: Option<i64>,
+    pub has_dependents: bool,
+    pub kept_chats: usize,
     pub chats: Vec<String>,
     pub runs: Vec<String>,
     pub shown: Vec<Shown>,
@@ -257,6 +268,7 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         [id],
         |r| r.get(0),
     )?;
+    let prior_instructions = versions.is_some();
     if let Some(ids) = versions {
         let mut history = Shown::new("Removed", "Earlier agent instructions");
         history.digest = Some(hex::encode(Sha256::digest(ids)));
@@ -283,7 +295,8 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
     if private_runs > 0 {
         out.push(Shown::new("Private replies stopped", private_runs.to_string()));
     }
-    for r in routines(db, &a.workspace_id, id) {
+    let routines = routines(db, &a.workspace_id, id);
+    for r in &routines {
         out.push(Shown::new(
             "Stops with it",
             format!("The routine \"{r}\" asks it to work and will fail from now on"),
@@ -303,6 +316,13 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         "Stays",
         "Its folder of files, linked folders, shared memories, tasks, receipts and activity records.",
     ));
+    let has_sessions = bindings::history(db, a, &mut out)?;
+    if !a.profile.dir.is_empty() {
+        out.push(Shown::new("Folder kept", &a.profile.dir));
+    }
+    if !a.profile.extra_dirs.is_empty() {
+        out.push(Shown::new("Linked folders kept", a.profile.extra_dirs.len().to_string()));
+    }
     // Bind the identities as well as the reviewed titles, which can be identical.
     let kept_ids: Vec<_> = kept.iter().map(|chat| &chat.id).collect();
     let mut private_chats = 0;
@@ -320,20 +340,34 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
     #[cfg(unix)]
     out.push(Shown::new(
         "Temporary folders",
-        "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
+        "Only verified empty command folders can be removed. Files, links and saved output stay. Detached programs may keep running.",
     ));
     #[cfg(unix)]
     let scratch = crate::brain::Rechecks::review(db, &a.workspace_id, id)?;
     #[cfg(unix)]
     scratch.show(&mut out)?;
     let mut seal = Shown::new("Review", "Chausar checks this list again before deleting the agent.");
-    let revision =
-        hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, &runs, &commands, tasks, &out))?));
+    let previous: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events WHERE topic='agents' AND kind='deleted' AND workspace_id=? AND entity_id=?",
+        params![a.workspace_id,id],|r| r.get(0))?;
+    let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(
+        a, previous, kept_ids, &runs, &commands, &tasks, &out,
+    ))?));
     seal.digest = Some(revision.clone());
     out.push(seal);
     Ok(AgentRemoval {
         #[cfg(unix)]
         scratch,
+        previous,
+        has_dependents: prior_instructions
+            || !items.is_empty()
+            || !kept.is_empty()
+            || !runs.is_empty()
+            || !commands.is_empty()
+            || !tasks.is_empty()
+            || !routines.is_empty()
+            || has_sessions,
+        kept_chats: kept.len(),
         chats,
         runs: runs.into_iter().map(|(id, _)| id).collect(),
         shown: out,

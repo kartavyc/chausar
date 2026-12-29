@@ -116,6 +116,9 @@ async fn reviewed_recheck_is_atomic_waits_for_the_lease_and_survives_restart() {
     d.ok("agents.remove", input.clone()).await;
     testkit::eventually("cleanup waits for the folder", || jobs(&d, &empty, "waiting") == 1).await;
     assert!(empty.is_dir());
+    let status = d.ok("agents.removal_status", input.clone()).await;
+    assert!(status["removed"][0]["folders"]["pending"].as_u64().unwrap() >= 1);
+    assert!(!status.to_string().contains("think_"));
     let d = d.restart().await;
     drop(lock);
     d.clock.advance(MINUTE + 1);
@@ -123,6 +126,12 @@ async fn reviewed_recheck_is_atomic_waits_for_the_lease_and_survives_restart() {
         jobs(&d, &empty, "done") == 2 && jobs(&d, &kept, "done") == 2
     })
     .await;
+    let result = d.ok("agents.removal_status", input.clone()).await;
+    let folders = &result["removed"][0]["folders"];
+    assert_eq!(folders["pending"], 0);
+    assert_eq!(folders["retained"], 1);
+    assert_eq!(folders["removed_or_absent"], 1);
+    assert!(!result.to_string().contains("draft.txt"));
     d.ok("agents.remove", input).await;
     assert_eq!(jobs(&d, &empty, ""), 2);
     assert!(!empty.exists());

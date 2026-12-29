@@ -18,6 +18,11 @@ function localize(line: Shown): Shown {
   // Chat titles and names are data. Translate only sentences written by the engine.
   if (line.written || line.display) return line;
   if (line.label === "Gone for good") return { ...line, label: t("Gone for good"), text: said(line.text) };
+  if (line.label === "Provider sessions") {
+    const [, name, total, shared] = /^(.*) · (\d+) · (\d+) shared$/s.exec(line.text) ?? [];
+    if (name && total && shared)
+      return { ...line, text: name + "\n" + t("{total} sessions · {shared} shared", { total, shared }) };
+  }
   if (line.label === "Goes") {
     const [, title, messages] = /^(.*), (\d+) messages, everything said in it$/s.exec(line.text) ?? [];
     if (title !== undefined && messages !== undefined) {

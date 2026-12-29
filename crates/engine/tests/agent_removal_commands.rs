@@ -1,4 +1,4 @@
-//! Deleting an agent ends the commands it started and removes only their private folders.
+//! Deleting an agent ends the commands it started and preserves nonempty private folders.
 #![cfg(target_os = "macos")]
 
 use chausar_kernel::{Ctx, testkit};
@@ -46,7 +46,20 @@ async fn deleting_an_agent_ends_its_commands_and_keeps_everything_else() {
 
     let reviewed = json!({"id": mira, "reviewed": review["revision"]});
     ok(&owner, "agents.remove", reviewed.clone()).await;
-    testkit::eventually("its private folder is gone", || !private(&doomed).exists()).await;
+    testkit::eventually("the nonempty folder was retained", || {
+        k.db()
+            .read(|db| {
+                Ok(db.prepare_cached(
+            "SELECT 1 FROM jobs WHERE kind='files.cleanup' AND payload->>'$.Command.id'=? AND state='done'
+             AND result->>'$.folder'='retained'")?.exists([&doomed])?)
+            })
+            .unwrap()
+    })
+    .await;
+    let result = ok(&owner, "agents.removal_status", reviewed.clone()).await;
+    assert_eq!(result["removed"][0]["folders"]["retained"], 1);
+    assert_eq!(result["removed"][0]["stopping"], false);
+    assert_eq!(std::fs::read_to_string(private(&doomed).join("made.tmp")).unwrap(), "made\n");
     ok(&owner, "agents.remove", reviewed).await;
 
     assert_eq!(state(&owner, &doomed).await, "stopped");

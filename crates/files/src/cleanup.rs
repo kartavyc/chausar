@@ -52,10 +52,12 @@ enum Candidate {
         id: String,
         node: Node,
     },
-    /// The private home of one confined command. `None` when it could not be looked at.
+    /// Old jobs only inspected the path after the command ran. They cannot prove ownership.
     Command {
         id: String,
         node: Option<Node>,
+        #[serde(default)]
+        parent: Option<Node>,
     },
 }
 
@@ -103,66 +105,8 @@ pub(super) fn command_key(id: &str) -> String {
     format!("terminal-folder:{id}")
 }
 
-/// Where a confined command had its home, if a real folder is still there. The place is made from
-/// the generated terminal ID and never from its working folder, command or saved paths.
-fn command_folder(k: &Kernel, id: &str) -> Result<Option<(PathBuf, Node)>> {
-    if !id
-        .strip_prefix("term_")
-        .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
-    {
-        return Ok(None);
-    }
-    let root = k.home().root().join("terminals");
-    let tmp = root.join("tmp");
-    for parent in [&root, &tmp] {
-        match symlink_metadata(parent) {
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => return Err(Error::internal("command folder redirected")),
-        }
-    }
-    let path = tmp.join(id);
-    match symlink_metadata(&path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
-        Ok(meta) if meta.is_dir() => Ok(Some((path, Node::of(&meta)?))),
-        // A link or a file in its place is not what the command was given.
-        Ok(_) => Ok(None),
-    }
-}
-
-/// Removes the folder with what the command left in it. Links inside are removed, never followed.
-fn remove_command(k: &Kernel, id: &str, node: Option<Node>) -> Result<()> {
-    let Some((path, found)) = command_folder(k, id)? else { return Ok(()) };
-    if node.is_some_and(|node| node != found) {
-        return Ok(());
-    }
-    match std::fs::remove_dir_all(&path) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
-}
-
-/// Queue the folder of a command that has ended or is being stopped, if it is still there.
-pub(super) fn queue_command(k: &Kernel, tx: &Tx, id: &str) -> Result<()> {
-    let node = match command_folder(k, id) {
-        Ok(None) => return Ok(()),
-        Ok(Some((_, node))) => Some(node),
-        // A folder that cannot be read now must not lose the request, or hold up a removal.
-        Err(_) => None,
-    };
-    Candidate::Command { id: id.into(), node }.queue(tx)
-}
-
-/// The command has ended: remove its folder now, or leave it to the queue.
-pub(super) fn discard_command(k: &Kernel, id: &str) {
-    if remove_command(k, id, None).is_err()
-        && let Err(e) = k.db().write(|tx| queue_command(k, tx, id))
-    {
-        tracing::warn!(error = ?e, "could not queue command folder cleanup");
-    }
-}
+mod command;
+pub(super) use command::{prepare_command, queue_command};
 
 fn referenced(db: &Connection, sha: &str) -> Result<bool> {
     Ok(db.query_row(
@@ -250,10 +194,28 @@ impl JobHandler for Cleanup {
             return Err(Error::internal("file cleanup belongs to the local engine"));
         }
         let candidate: Candidate = job.payload()?;
-        if let Candidate::Command { id, .. } = &candidate
-            && Terminals::of(&job.k)?.live(id)
-        {
-            return Ok(Outcome::Wait { key: command_key(id), until: Some(job.k.now() + MINUTE) });
+        if let Candidate::Command { id, node, parent } = candidate {
+            // Publication and registration of a live command share the start lock.
+            {
+                let _starts = crate::terminals::removal::hold_starts();
+                if Terminals::of(&job.k)?.live(&id)
+                    || job.k.db().read(|db| {
+                        Ok(db
+                            .prepare_cached("SELECT 1 FROM terminals WHERE id=? AND state='running'")?
+                            .exists([&id])?)
+                    })?
+                {
+                    return Ok(Outcome::Wait { key: command_key(&id), until: Some(job.k.now() + MINUTE) });
+                }
+            }
+            let k = job.k.clone();
+            let state =
+                crate::blocking(move || command::remove(&k, &id, node, parent)).await.map_err(|e| {
+                    Error::new(Code::Unavailable, "An agent’s temporary folder could not be cleaned up.")
+                        .recovery("Try the cleanup again from Home.")
+                        .detail(e.detail.unwrap_or(e.message))
+                })?;
+            return Ok(Outcome::Done(serde_json::json!({"folder":state})));
         }
         let store = Store::new(job.k.clone());
         // A sharing violation or temporary loss of directory access is retryable here.
@@ -263,11 +225,7 @@ impl JobHandler for Cleanup {
                 let id = uuid::Uuid::parse_str(&id).map_err(Error::internal)?;
                 remove_upload(&spool_path(&store.k, id), node)
             }
-            Candidate::Command { id, node } => remove_command(&store.k, &id, node).map_err(|e| {
-                Error::new(Code::Unavailable, "An agent’s temporary folder could not be cleaned up.")
-                    .recovery("Try the cleanup again from Home.")
-                    .detail(e.detail.unwrap_or(e.message))
-            }),
+            Candidate::Command { .. } => unreachable!(),
         })
         .await
         .map_err(|e| if e.code == Code::Unavailable { e } else { Error::internal(e) })?;

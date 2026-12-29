@@ -28,6 +28,7 @@ import {
 } from "@/kit";
 import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
+import { RemovalHistory } from "./removal-status";
 import { AgentDefaults } from "./defaults";
 import { SharedGuidance } from "./guidance";
 import { useCorrectComputer } from "./open-computer";
@@ -169,6 +170,7 @@ function CurrentTeam() {
           )}
         </Section>
       )}
+      {owner && <RemovalHistory />}
       {controls.panels}
       {isNew && owner && <NewAgent onClose={() => setNew(null)} />}
     </Page>

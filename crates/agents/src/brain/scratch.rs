@@ -294,7 +294,8 @@ mod unix {
             .ok_or_else(|| Error::internal("agents module is not registered"))?;
         let runs: Vec<String> = serde_json::from_str(&runs)?;
         let commands = chausar_files::terminals::Terminals::of(&job.k).ok();
-        if runs.iter().any(|run| live.free.used(run))
+        let driving = live.driving();
+        if runs.iter().any(|run| live.free.used(run) || driving.contains(run))
             || commands.map(|t| t.agent_is_running(ws, &agent)).transpose()?.unwrap_or(false)
         {
             return Ok(Some(Outcome::Again { at: job.k.now() + chausar_kernel::SECOND }));

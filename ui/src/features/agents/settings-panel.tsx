@@ -5,7 +5,7 @@ import { Button, ErrorNote, Segmented, Waiting } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useRole } from "@/shell/role";
-import { Link } from "@/shell/router";
+import { Link, go } from "@/shell/router";
 import { useAgentActions } from "./actions";
 import { AgentAbout } from "./agent";
 import { memberNoticeAgent, useMemberNoticeAccess } from "./member-notice-access";
@@ -85,6 +85,8 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
 function Manage({ agent, profile }: { agent: Agent; profile: string }) {
   const controls = useAgentActions(true);
   const trigger = useRef<HTMLButtonElement>(null);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const history = controls.historyAction(agent, () => historyTrigger);
   const remove = controls.removalAction(agent, () => trigger);
   const link = "underline decoration-line-strong underline-offset-2 hover:text-fg";
   return (
@@ -106,10 +108,28 @@ function Manage({ agent, profile }: { agent: Agent; profile: string }) {
           </Link>
         </li>
       </ul>
+      <div className="mt-5 flex flex-wrap gap-2">
+        {agent.state === "active" && !agent.hidden && controls.allowChat(agent.id) && (
+          <Button onClick={() => go("/chat/new?with=" + encodeURIComponent(agent.id))}>
+            {t("New chat")}
+          </Button>
+        )}
+        {history && (
+          <Button ref={historyTrigger} icon={history.icon} onClick={history.onSelect}>
+            {history.label}
+          </Button>
+        )}
+      </div>
       {remove && (
-        <Button ref={trigger} kind="danger" icon={remove.icon} onClick={remove.onSelect} className="mt-5">
-          {remove.label}
-        </Button>
+        <section className="mt-5 space-y-2 border-t border-line pt-4">
+          <h3 className="font-medium">{t("Delete agent")}</h3>
+          <p className="text-sm text-fg2">
+            {t("Review private chats and memories before deleting. Shared chats and workspace files stay.")}
+          </p>
+          <Button ref={trigger} kind="danger" icon={remove.icon} onClick={remove.onSelect}>
+            {remove.label}
+          </Button>
+        </section>
       )}
       {controls.panels}
     </>

@@ -193,7 +193,7 @@ impl Terminals {
             };
             for id in &ids {
                 tx.advance::<TerminalMachine>(id, TerminalEvent::Lose, Some("engine restarted"))?;
-                crate::cleanup::queue_command(&self.k, tx, id)?;
+                crate::cleanup::queue_command(tx, id)?;
             }
             Ok(ids.len())
         })
@@ -219,20 +219,15 @@ impl Terminals {
         let id = new_id("term");
         // A confined command gets its own temporary folder, which is also its home: no settings,
         // keys or history of the person's.
-        let private = match &s.confine {
-            Some(_) => {
-                let p = self.k.home().dir("terminals")?.join("tmp").join(&id);
-                std::fs::create_dir_all(&p)?;
-                Some(p.canonicalize()?)
-            }
-            None => None,
-        };
+        let private =
+            s.confine.as_ref().map(|_| crate::cleanup::prepare_command(&self.k, &id)).transpose()?;
+        let folder = private.as_ref().map(|(path, _)| path);
         let ports: Vec<u16> = match s.confine.as_ref().map(|r| &r.net) {
             Some(chausar_confine::Net::LocalPorts(p)) => p.clone(),
             Some(chausar_confine::Net::Open { local_ports, .. }) => local_ports.clone(),
             _ => vec![],
         };
-        let (program, args) = match (&s.confine, &private) {
+        let (program, args) = match (&s.confine, folder) {
             (Some(rules), Some(tmp)) => {
                 let mut rules = chausar_confine::Rules { tmp: tmp.clone(), ..rules.clone() };
                 // Its own terminal and no other.
@@ -249,7 +244,7 @@ impl Terminals {
         let mut cmd = CommandBuilder::new(program);
         cmd.args(args);
         env::clean_pty(&mut cmd);
-        if let Some(tmp) = &private {
+        if let Some(tmp) = folder {
             cmd.env("HOME", tmp);
             cmd.env("TMPDIR", tmp);
             // zsh writes here-documents under TMPPREFIX (default /tmp/zsh), not TMPDIR.
@@ -297,6 +292,9 @@ impl Terminals {
                 "INSERT INTO terminals(id,workspace_id,kind,title,command,cwd,state,pid,by,log_path,cols,rows,created_at,updated_at,confinement) VALUES(?,?,?,?,?,?,'running',?,?,?,?,?,?,?,?)",
                 params![id, s.ws, chausar_kernel::enum_str(&s.kind)?, title, command, s.cwd_shown, pid, s.by, log_path.to_string_lossy(), size.cols, size.rows, tx.now, tx.now, chausar_kernel::enum_str(&s.confinement)?],
             )?;
+            if let Some((_, job)) = private {
+                tx.enqueue(job)?;
+            }
             tx.emit(NewEvent::new(&s.ws, "terminals", "created", &id, json!({"kind": s.kind, "title": title})))?;
             Ok(tx.query_row("SELECT * FROM terminals WHERE id=?", [&id], load)?)
         })?;
@@ -314,7 +312,7 @@ impl Terminals {
         });
         busy::register(&id, s.places.clone());
         self.live.0.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), session.clone());
-        self.pump(id.clone(), s.ws.clone(), reader, session, log_path, child, private.is_some());
+        self.pump(id.clone(), s.ws.clone(), reader, session, log_path, child);
         Ok(t)
     }
 
@@ -327,7 +325,6 @@ impl Terminals {
         session: Arc<Session>,
         log: PathBuf,
         mut child: Box<dyn portable_pty::Child + Send + Sync>,
-        private: bool,
     ) {
         let k = self.k.clone();
         let ended = session.clone();
@@ -372,9 +369,6 @@ impl Terminals {
             }
             live.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
             busy::release(&id);
-            if private {
-                crate::cleanup::discard_command(&k, &id);
-            }
             let code = status.ok().map(|s| s.exit_code() as i32);
             let _ = k.db().write(|tx| {
                 let state: String =

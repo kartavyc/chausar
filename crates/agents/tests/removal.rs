@@ -139,3 +139,112 @@ async fn an_approved_removal_rolls_back_if_its_result_cannot_be_committed() {
     d.ok("conversations.get", json!({"id":private})).await;
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_screens_cancelled_calls_and_reused_ids_cannot_bypass_review() {
+    use chausar_kernel::kernel::ClientConnection;
+    use tokio_util::sync::CancellationToken;
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d.agent("Mira").await;
+    let private = chat(&d, "A private file", &[&agent]).await;
+    let target = json!({"id":agent});
+    let scripted = d.agent("Scripted").await;
+    let chat_by_script = chat(&d, "From a local script", &[&scripted]).await;
+    d.owner()
+        .with_client_connection(ClientConnection::new(CancellationToken::new()))
+        .with_local_script()
+        .call("agents.remove", json!({"id":scripted}))
+        .await
+        .unwrap();
+    assert_eq!(
+        d.call("conversations.get", json!({"id":chat_by_script})).await.unwrap_err().code,
+        Code::NotFound
+    );
+    let paired = d.owner().with_paired(true);
+    let desktop = d.owner().with_client_connection(ClientConnection::new(CancellationToken::new()));
+    for caller in [&paired, &desktop] {
+        assert_eq!(caller.call("agents.remove", target.clone()).await.unwrap_err().code, Code::Conflict);
+    }
+    let review = d.ok("agents.remove_preview", target.clone()).await;
+    let input = json!({"id":agent,"reviewed":review["revision"]});
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert_eq!(
+        d.owner().with_cancel(cancel).call("agents.remove", input.clone()).await.unwrap_err().code,
+        Code::Cancelled
+    );
+    d.ok("conversations.get", json!({"id":private})).await;
+    assert_eq!(d.ok("agents.removal_status", input.clone()).await["removed"], json!([]));
+    d.k.db()
+        .write(|tx| {
+            tx.execute("CREATE TABLE original_agent AS SELECT * FROM agents WHERE id=?", [&agent])?;
+            Ok(())
+        })
+        .unwrap();
+    paired.call("agents.remove", input.clone()).await.unwrap();
+    let d = d.restart().await;
+    let receipt = d.ok("agents.removal_status", input.clone()).await;
+    assert_eq!(receipt["removed"][0]["deleted_chats"], 1);
+    assert!(!receipt.to_string().contains("A private file"));
+    assert_eq!(
+        d.ok("agents.removal_status", json!({"id":agent,"reviewed":"unrelated"})).await["removed"],
+        json!([])
+    );
+    d.k.db()
+        .write(|tx| {
+            tx.execute("INSERT INTO agents SELECT * FROM original_agent", [])?;
+            Ok(())
+        })
+        .unwrap();
+    for old in [target.clone(), input] {
+        assert_eq!(d.call("agents.remove", old).await.unwrap_err().code, Code::Conflict);
+    }
+    d.ok("agents.get", target).await;
+    assert_eq!(
+        testkit::agent(&d.k, &agent).call("agents.removal_status", json!({})).await.unwrap_err().code,
+        Code::Denied
+    );
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn same_clock_edit_invalidates_agent_and_chat_reviews_even_when_the_counts_match() {
+    use chausar_agents::{
+        message,
+        types::{Part, Sender},
+    };
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d.agent("Mira").await;
+    let private = chat(&d, "Proofs", &[&agent]).await;
+    let ws = testkit::first_workspace(&d.k);
+    let msg = d
+        .owner()
+        .write(|tx| {
+            message::insert(
+                tx,
+                message::NewMessage::new(&ws, &private, &Sender::Owner, vec![Part::text("first version")]),
+            )
+        })
+        .unwrap();
+    let review = d.ok("agents.remove_preview", json!({"id":agent})).await;
+    let chat_review = d.ok("conversations.remove_preview", json!({"id":private})).await;
+    assert_eq!(chat_review["messages"], 1);
+    d.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE messages SET text='edited on a frozen clock' WHERE id=?", [&msg])?;
+            Ok(())
+        })
+        .unwrap();
+    for (op, id, revision) in [
+        ("agents.remove", &agent, &review["revision"]),
+        ("conversations.remove", &private, &chat_review["revision"]),
+    ] {
+        assert_eq!(d.call(op, json!({"id":id,"reviewed":revision})).await.unwrap_err().code, Code::Conflict);
+    }
+    d.ok("agents.get", json!({"id":agent})).await;
+    let next = d.ok("conversations.remove_preview", json!({"id":private})).await;
+    assert!(!next.to_string().contains("frozen clock"));
+    d.ok("conversations.remove", json!({"id":private,"reviewed":next["revision"]})).await;
+    assert_eq!(d.call("conversations.get", json!({"id":private})).await.unwrap_err().code, Code::NotFound);
+    d.k.shutdown().await;
+}

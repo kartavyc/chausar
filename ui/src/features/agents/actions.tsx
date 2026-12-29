@@ -22,7 +22,7 @@ import {
 import { useId, useState, type RefObject } from "react";
 import { type Agent, useAction, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, Input, confirm, type MenuItem } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, Input, confirm, toast, type MenuItem } from "@/kit";
 import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useAgentWindow } from "@/features/chat/dock-target";
@@ -58,6 +58,10 @@ export function useAgentActions(detail = false) {
   const archive = useAction("agents.archive");
   const restore = useAction("agents.restore");
   const server = useCurrentServer();
+  const status = useHasAll(["agents.removal_status"]);
+  // Once the device loses access, restoring it must not reopen the previous review.
+  if (panel && (!id || (panel.view === "remove" && (!owner || panel.serverId !== server.id))))
+    show(undefined);
   const mayCopy = owner && can("agents.duplicate") && can("agents.get");
   const history =
     useHasAll(["conversations.list", "conversations.get", "messages.list"]) &&
@@ -72,13 +76,31 @@ export function useAgentActions(detail = false) {
   const allowChat = (id: string) =>
     can("messages.send") && can("conversations.create") && access([id], "chat");
   function removalAction(agent: Agent, returnTo: () => RefObject<HTMLElement | null>, sidebar = false) {
-    if (agent.lead || !owner || !can("agents.remove")) return false;
+    if (
+      agent.lead ||
+      !owner ||
+      agent.workspace_id !== workspace ||
+      !access([agent.id], "manage") ||
+      !can("agents.remove")
+    )
+      return false;
     return {
       label: t("Delete"),
       icon: Trash2,
       danger: true,
       onSelect: () => show({ agent, view: "remove", serverId: server.id, sidebar, returnTo: returnTo() }),
     };
+  }
+  function historyAction(agent: Agent, returnTo: () => RefObject<HTMLElement | null>) {
+    return (
+      history &&
+      agent.workspace_id === workspace &&
+      access([agent.id], "view") && {
+        label: t("Chat history"),
+        icon: History,
+        onSelect: () => show({ agent, view: "history", returnTo: returnTo() }),
+      }
+    );
   }
   function actions(
     a: Agent,
@@ -160,11 +182,7 @@ export function useAgentActions(detail = false) {
       ...(!sidebar && talk && a.workspace_id === workspace && hasLink && access([id], "view")
         ? copyLink(id)
         : []),
-      history && {
-        label: t("Chat history"),
-        icon: History,
-        onSelect: () => show({ agent: a, view: "history", returnTo: returnTo() }),
-      },
+      historyAction(a, returnTo),
       !sidebar &&
         talk &&
         allowChat(id) && {
@@ -218,18 +236,23 @@ export function useAgentActions(detail = false) {
   return {
     actions,
     removalAction,
+    historyAction,
     openAgent,
     allowChat,
     panels:
       panel &&
       id &&
-      (panel.view === "history" && history ? (
+      (panel.view === "history" && history && access([id], "view") ? (
         <AgentHistory key={id} {...panel} close={close} />
       ) : panel.view === "copy" && mayCopy ? (
         <CopyAgent key={JSON.stringify([server.id, workspace, id])} {...panel} close={close} />
       ) : panel.view === "group" && mayUpdate(id) ? (
         <Group key={id} {...panel} close={close} />
-      ) : panel.view === "remove" && role !== false && panel.serverId === server.id ? (
+      ) : panel.view === "remove" &&
+        owner &&
+        can("agents.remove") &&
+        access([id], "manage") &&
+        panel.serverId === server.id ? (
         <RemoveAgent
           key={JSON.stringify([server.id, workspace, id])}
           agent={panel.agent}
@@ -237,6 +260,7 @@ export function useAgentActions(detail = false) {
           close={close}
           onRemoved={() => {
             close();
+            if (status) toast(t("Agent deleted. Check deletion details in Agents."));
             if (!panel.sidebar || location.pathname === "/agents/" + id) go("/agents", { replace: true });
           }}
         />

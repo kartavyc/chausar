@@ -12,12 +12,25 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-const JOB: &str = "agents.leave_session";
+mod destination;
+pub(crate) use destination::destination;
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum Reason<'a> {
+    #[default]
+    Other,
+    Transcript {
+        channel: bool,
+    },
+    Removal(&'a str),
+}
+
+pub(super) const JOB: &str = "agents.leave_session";
 
 /// Ask the runtime to delete its copy after the turn that used it has settled.
 /// Only for sessions given up on purpose. A session id that merely changed can be the same session.
 pub fn leave(tx: &Tx, ws: &str, provider: &str, session: &str, conversation: Option<&str>) -> Result<()> {
-    enqueue(tx, ws, provider, session, conversation, &[], false)
+    enqueue(tx, ws, provider, session, conversation, &[], Reason::Other)
 }
 
 fn key(session: &str) -> &str {
@@ -35,11 +48,17 @@ fn enqueue(
     session: &str,
     conversation: Option<&str>,
     runs: &[String],
-    channel_history: bool,
+    reason: Reason<'_>,
 ) -> Result<()> {
+    let removal = match reason {
+        Reason::Removal(id) => Some(id),
+        _ => None,
+    };
     let what = json!({
         "provider_id": provider, "session": session, "conversation_id": conversation, "runs": runs,
-        "channel_history": channel_history
+        "channel_history": matches!(reason,Reason::Transcript{channel:true}),
+        "transcript": matches!(reason,Reason::Transcript{..}),
+        "removal": removal, "destination": destination(tx,provider)?
     });
     // Every release records its own settling turns. A running job may already have seen
     // the binding we are taking away, so reusing that job could lose this release.
@@ -48,12 +67,27 @@ fn enqueue(
 }
 
 pub(super) fn leave_from_turn(tx: &Tx, run: &Run, provider: &str, session: &str) -> Result<()> {
-    let channel_history = tx
-        .prepare_cached(
-            "SELECT 1 FROM events WHERE entity_id=?1 AND topic='conversations' AND kind='cleared'
-         AND json_extract(data,'$.channel_history')=1 AND NOT EXISTS(SELECT 1 FROM runs WHERE id=?2)",
-        )?
-        .exists([&run.conversation_id, &run.id])?;
+    // A cancelled turn can still return a previously unknown session. Attach
+    // it to its deletion even when the original chat has already gone.
+    let removal: Option<String> = tx
+        .query_row(
+            "SELECT data->>'$.cleanup' FROM events WHERE workspace_id=?1 AND entity_id=?2
+         AND topic='agents' AND kind='deleted' AND NOT EXISTS(SELECT 1 FROM agents WHERE id=?2)
+         ORDER BY seq DESC LIMIT 1",
+            params![run.workspace_id, run.agent_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    let cleared: Option<bool> = tx.query_row(
+        "SELECT coalesce(data->>'$.channel_history',0) FROM events WHERE workspace_id=?1 AND entity_id=?2
+         AND topic='conversations' AND kind IN ('cleared','deleted') AND NOT EXISTS(SELECT 1 FROM runs WHERE id=?3)
+         ORDER BY seq DESC LIMIT 1",params![run.workspace_id,run.conversation_id,run.id],|r| r.get(0)).optional()?;
+    let reason = removal
+        .as_deref()
+        .map(Reason::Removal)
+        .or_else(|| cleared.map(|channel| Reason::Transcript { channel }))
+        .unwrap_or_default();
     enqueue(
         tx,
         &run.workspace_id,
@@ -61,14 +95,14 @@ pub(super) fn leave_from_turn(tx: &Tx, run: &Run, provider: &str, session: &str)
         session,
         Some(&run.conversation_id),
         std::slice::from_ref(&run.id),
-        channel_history,
+        reason,
     )
 }
 
 /// Give up the sessions of a conversation: all of them, or one agent's, or that with one provider.
 pub fn drop_all(tx: &Tx, conversation: &str, agent: Option<&str>, provider: Option<&str>) -> Result<()> {
     let runs = open_turns(tx, conversation, agent)?;
-    release(tx, conversation, agent, provider, &runs, false)
+    release(tx, conversation, agent, provider, &runs, Reason::Other)
 }
 
 /// The provider already has private arguments, even if it never reaches the tool host.
@@ -91,7 +125,7 @@ pub(super) fn release_private(tx: &Tx, run: &Run, provider: &str, session: Optio
     if !runs.contains(&run.id) {
         runs.push(run.id.clone());
     }
-    release(tx, &run.conversation_id, Some(&run.agent_id), Some(provider), &runs, false)
+    release(tx, &run.conversation_id, Some(&run.agent_id), Some(provider), &runs, Reason::Other)
 }
 
 pub(super) fn open_turns(
@@ -112,7 +146,7 @@ pub(super) fn release(
     agent: Option<&str>,
     provider: Option<&str>,
     runs: &[String],
-    channel_history: bool,
+    reason: Reason<'_>,
 ) -> Result<()> {
     let mut q = tx.prepare_cached(
         "SELECT c.workspace_id, s.provider_id, min(s.session) FROM agent_session_history s
@@ -132,7 +166,7 @@ pub(super) fn release(
         params![conversation, agent, provider],
     )?;
     for (ws, provider, session) in all {
-        enqueue(tx, &ws, &provider, &session, Some(conversation), runs, channel_history)?;
+        enqueue(tx, &ws, &provider, &session, Some(conversation), runs, reason)?;
     }
     Ok(())
 }
@@ -217,11 +251,15 @@ struct Left {
     runs: Vec<String>,
     #[serde(default)]
     channel_history: bool,
+    #[serde(default)]
+    transcript: bool,
+    destination: Option<String>,
+    removal: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum CleanupOutcome {
+pub(super) enum CleanupOutcome {
     Pending,
     Deleted,
     Archived,
@@ -256,7 +294,7 @@ pub(super) fn channel_cleanup(db: &rusqlite::Connection, ws: &str, chat: &str) -
     .collect()
 }
 
-fn provider_name(db: &rusqlite::Connection, id: &str) -> String {
+pub(super) fn provider_name(db: &rusqlite::Connection, id: &str) -> String {
     db.query_row("SELECT name FROM providers WHERE id=?", [id], |r| r.get(0))
         .optional()
         .unwrap_or_default()
@@ -264,13 +302,19 @@ fn provider_name(db: &rusqlite::Connection, id: &str) -> String {
 }
 
 fn tell(tx: &Tx, ws: &str, l: &Left, queued_at: Ms, outcome: SessionRemoval) -> Result<()> {
-    // A channel clear also supersedes notices from cleanup already pending for that timeline.
+    // Clearing a transcript also supersedes notices from cleanup already pending for that timeline.
     if outcome == SessionRemoval::Deleted
+        || l.removal.is_some()
         || l.channel_history
+        // A stopped turn can hand back a new session after the clear committed.
+        // Never write its outcome back into the surviving conversation.
+        || (l.transcript && tx.prepare_cached(
+            "SELECT 1 FROM conversations WHERE id=? AND workspace_id=?",
+        )?.exists(params![l.conversation_id, ws])?)
         || tx
             .prepare_cached(
                 "SELECT 1 FROM events WHERE entity_id=? AND workspace_id=? AND at>=?
-                 AND topic='conversations' AND kind='cleared' AND json_extract(data,'$.channel_history')=1",
+                 AND topic='conversations' AND kind='cleared'",
             )?
             .exists(params![l.conversation_id, ws, queued_at])?
     {
@@ -318,8 +362,13 @@ fn blockers(job: &JobCtx, l: &Left, lane: &str) -> Result<(bool, bool)> {
              WHERE lane=? AND state IN ('queued','running','waiting')",
         )?;
         let siblings = q.query_map([lane], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-        let driving = job.k.ext::<crate::run::live::Live>().map(|live| live.driving()).unwrap_or_default();
-        let busy = l.runs.iter().chain(&siblings).any(|id| driving.contains(id));
+        let live = job.k.ext::<crate::run::live::Live>();
+        let driving = live.as_ref().map(|live| live.driving()).unwrap_or_default();
+        let busy = l
+            .runs
+            .iter()
+            .chain(&siblings)
+            .any(|id| driving.contains(id) || live.as_ref().is_some_and(|x| x.free.used(id)));
         Ok((shared, busy))
     })
 }
@@ -328,7 +377,8 @@ fn earlier_result(job: &JobCtx, lane: &str) -> Result<Option<Outcome>> {
     job.read(|c| {
         let result: Option<Option<String>> = c
             .query_row(
-                "SELECT result FROM jobs WHERE lane=? AND id<>? AND updated_at>=?
+                "SELECT result FROM jobs WHERE lane=?1 AND id<>?2 AND updated_at>=?3
+             AND payload->>'$.destination'=(SELECT payload->>'$.destination' FROM jobs WHERE id=?2)
              AND (state='failed' OR (state='done' AND json_extract(result,'$.history')<>'shared'))
              ORDER BY updated_at DESC LIMIT 1",
                 params![lane, job.job.id, job.job.created_at],
@@ -361,7 +411,18 @@ async fn remove_once(
 ) -> Result<Attempt> {
     job.step("provider_outcome", || async {
         // If the worker dies after dispatch, its next run must not repeat the provider action.
+        let l: Left = job.payload()?;
         let first = job.k.db().write(|tx| {
+            if l.destination.is_none() || l.destination != destination(tx, &l.provider_id)?
+                || tx.prepare_cached("SELECT 1 FROM agent_session_history WHERE provider_id=? AND session_key=?")?
+                    .exists(params![l.provider_id,key(session)])?
+                || tx.prepare_cached("SELECT 1 FROM jobs j JOIN job_steps step ON step.job_id=j.id
+                    WHERE j.lane=? AND step.name='provider_dispatched' AND j.id<>? AND NOT EXISTS(
+                      SELECT 1 FROM job_steps WHERE job_id=j.id AND name='provider_outcome')")?
+                    .exists(params![lane(&l.provider_id, session)?,job.job.id])?
+            {
+                return Ok(false);
+            }
             Ok(tx.execute(
                 "INSERT OR IGNORE INTO job_steps(job_id,name,output,at) VALUES(?,'provider_dispatched','null',?)",
                 params![job.job.id, tx.now],
@@ -390,6 +451,10 @@ impl JobHandler for Leave {
         }
         if shared {
             return Ok(Outcome::Done(json!({"history": "shared"})));
+        }
+        if l.destination.is_none() || l.destination != job.read(|db| destination(db, &l.provider_id))? {
+            // Includes pre-upgrade requests that carry no proof of the intended account.
+            return Ok(Outcome::Done(json!({"history": "retained"})));
         }
         if let Some(earlier) = earlier_result(&job, &lane)? {
             return Ok(earlier);

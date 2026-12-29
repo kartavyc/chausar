@@ -1,6 +1,6 @@
 //! What is deleted here is deleted from the runtime's own copy of the conversation as well.
 mod common;
-use chausar_kernel::testkit::eventually;
+use chausar_kernel::testkit::{self, eventually};
 use chausar_kernel::{Code, Error};
 use chausar_providers::ProviderHub;
 use chausar_providers::runtime::{
@@ -602,4 +602,131 @@ async fn a_question_on_its_own_leaves_nothing_with_the_program() {
     d.until(&run, "done").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(d.brain.forgotten(), before, "the chat keeps its own ({asked:?})");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changing_only_the_retained_chat_session_invalidates_the_review_and_approval() {
+    let d = Desk::new(Scripted::echo()).await;
+    let lead = id(&d.lead().await);
+    let agent = d.agent("Mira").await;
+    let shared = in_chat(&d, &[&lead, &agent]).await;
+    bind(&d, &shared, &agent, "scripted", "keeper#private");
+    let first = d.ok("agents.remove_preview", json!({"id":agent})).await;
+    let request = testkit::agent(&d.k, &lead).call("agents.remove", json!({"id":agent})).await.unwrap_err();
+    assert_eq!(request.code, Code::ApprovalRequired);
+    let approval = text(&request.data.unwrap(), "approval_id");
+    let card = d.ok("approvals.get", json!({"id":approval})).await;
+    assert!(!card.to_string().contains("keeper#private"));
+    // No new messages, no change of title, and the agent still has exactly one session.
+    bind(&d, &shared, &lead, "scripted", "keeper#team");
+    let old = json!({"id":agent,"reviewed":first["revision"]});
+    assert_eq!(d.call("agents.remove", old).await.unwrap_err().code, Code::Conflict);
+    if d.call("approvals.answer", json!({"id":approval,"approve":true,"seen":card["facts"]["bound"]}))
+        .await
+        .is_ok()
+    {
+        eventually("stale approval to settle", || {
+            d.k.db()
+                .read(|db| {
+                    Ok(db.query_row(
+                        "SELECT state<>'approved' FROM approvals WHERE id=?",
+                        [&approval],
+                        |r| r.get::<_, bool>(0),
+                    )?)
+                })
+                .unwrap()
+        })
+        .await;
+    }
+    d.ok("agents.get", json!({"id":agent})).await;
+    assert!(d.brain.forgotten().is_empty());
+    let next = d.ok("agents.remove_preview", json!({"id":agent})).await;
+    assert!(next["shown"].to_string().contains("1 shared"));
+    let input = json!({"id":agent,"reviewed":next["revision"]});
+    d.ok("agents.remove", input.clone()).await;
+    eventually("shared session retained", || cleaning(&d, "keeper#private").0 == "done").await;
+    let report = d.ok("agents.removal_status", input).await;
+    assert_eq!(report["removed"][0]["history"][0]["outcome"], "shared");
+    assert_eq!(report["removed"][0]["kept_chats"], 1);
+    assert!(!report.to_string().contains("keeper"));
+    assert!(d.brain.forgotten().is_empty());
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_after_dispatch_never_repeats_or_claims_deletion_and_a_changed_account_is_left_alone() {
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d.agent("Mira").await;
+    let chat = in_chat(&d, &[&agent]).await;
+    for session in ["unknown", "changed", "normal"] {
+        bind(&d, &chat, &agent, "scripted", session);
+    }
+    // Stop the queue at the exact boundary between dispatch and a recorded reply.
+    d.k.db().write(|tx| {
+        tx.execute_batch("CREATE TRIGGER simulate_cut AFTER INSERT ON jobs WHEN NEW.kind='agents.leave_session'
+            BEGIN
+              UPDATE jobs SET run_at=NEW.created_at+60000 WHERE id=NEW.id;
+              INSERT INTO job_steps(job_id,name,output,at) SELECT NEW.id,'provider_dispatched','null',NEW.created_at
+                WHERE NEW.payload->>'$.session'='unknown';
+              UPDATE jobs SET payload=json_set(payload,'$.destination','former-account') WHERE id=NEW.id
+                AND NEW.payload->>'$.session'='changed';
+            END;")?;
+        Ok(())
+    }).unwrap();
+    let review = d.ok("agents.remove_preview", json!({"id":agent})).await;
+    let input = json!({"id":agent,"reviewed":review["revision"]});
+    d.ok("agents.remove", input.clone()).await;
+    let report = d.ok("agents.removal_status", input.clone()).await;
+    let pending = report["removed"][0]["history"].as_array().unwrap();
+    assert_eq!(pending.iter().map(|row| row["requests"].as_u64().unwrap()).sum::<u64>(), 3);
+    assert!(pending.iter().all(|row| row["outcome"] == "pending"));
+    let d = d.restart().await;
+    d.clock.advance(61_000);
+    eventually("all interrupted removals settle", || {
+        cleaning(&d, "unknown").0 == "failed"
+            && cleaning(&d, "changed").0 == "done"
+            && cleaning(&d, "normal").0 == "done"
+    })
+    .await;
+    assert_eq!(d.brain.forgotten(), ["normal"]);
+    let report = d.ok("agents.removal_status", input.clone()).await;
+    let rows = report["removed"][0]["history"].as_array().unwrap();
+    for expected in ["failed", "retained", "deleted"] {
+        assert!(rows.iter().any(|row| row["outcome"] == expected), "{report}");
+    }
+    for hidden in ["former-account", "unknown", "normal", "provider_dispatched"] {
+        assert!(!report.to_string().contains(hidden));
+    }
+    d.ok("agents.remove", input).await;
+    assert_eq!(d.brain.forgotten(), ["normal"]);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_direct_clear_reports_retention_without_reopening_the_empty_transcript() {
+    let d = Desk::new(Scripted::echo()).await;
+    let lead = id(&d.lead().await);
+    let chat = d.chat().await;
+    d.k.ext::<ProviderHub>().unwrap().add("keeps", "Sample provider", Arc::new(Keeps(d.brain.clone(), true)));
+    // Model a late session whose cleanup was queued after the clear event.
+    d.k.db()
+        .write(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER late_release AFTER INSERT ON jobs WHEN NEW.kind='agents.leave_session'
+            BEGIN UPDATE jobs SET created_at=NEW.created_at+1 WHERE id=NEW.id; END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    bind(&d, &chat, &lead, "keeps", "surviving-copy");
+    d.ok("conversations.clear", json!({"id":chat})).await;
+    eventually("retention reported", || cleaning(&d, "surviving-copy").0 == "done").await;
+    assert!(d.said(&chat).await.is_empty());
+    let d = d.restart().await;
+    let status = d.ok("agents.removal_status", json!({})).await;
+    assert_eq!(status["chat_history"][0]["outcome"], "retained");
+    assert_eq!(status["chat_history"][0]["provider_id"], "keeps");
+    assert!(!status.to_string().contains("surviving-copy"));
+    assert!(d.said(&chat).await.is_empty());
+    d.k.shutdown().await;
 }

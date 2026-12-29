@@ -1,4 +1,43 @@
 export const actionHi = {
+  "Private side chats started from these messages will also be deleted.":
+    "इन संदेशों से शुरू की गई निजी अलग चैट भी हट जाएँगी।",
+  "Messages {messages} · Queued {queued} · Provider sessions {copies}":
+    "संदेश {messages} · कतार में {queued} · प्रदाता के सत्र {copies}",
+  "Previous connection": "पिछला कनेक्शन",
+  "Delete agent": "एजेंट हटाएँ",
+  "Review private chats and memories before deleting. Shared chats and workspace files stay.":
+    "हटाने से पहले निजी चैट और यादें जाँचें। साझा चैट और वर्कस्पेस की फ़ाइलें बनी रहेंगी।",
+  "Agent deleted": "एजेंट हटा दिया गया",
+  "Agent deleted. Check deletion details in Agents.":
+    "एजेंट हटा दिया गया। जानकारी के लिए एजेंट में हटाने का विवरण देखें।",
+  "{total} sessions · {shared} shared": "{total} सत्र · {shared} साझा",
+  "Waiting for provider cleanup": "प्रदाता की सफ़ाई का इंतज़ार है",
+  "Kept because another chat or agent uses it": "दूसरी चैट या एजेंट के इस्तेमाल के कारण रखा गया",
+  "Archived, a copy remains": "संग्रह में रखा गया, एक कॉपी बनी हुई है",
+  "A copy may remain": "एक कॉपी बची हो सकती है",
+  "Provider reported deletion": "प्रदाता ने हटाने की सूचना दी",
+  "Deletion unconfirmed": "हटाने की पुष्टि नहीं हुई",
+  "{n} requests": "{n} अनुरोध",
+  "Check the original provider account for any remaining copies.":
+    "बची हुई कॉपियों के लिए प्रदाता का मूल खाता जाँचें।",
+  "Chats deleted {gone} · Chats kept {kept}": "हटाई गई चैट {gone} · रखी गई चैट {kept}",
+  "Some tracked work is still stopping.": "कुछ दर्ज किए गए काम अब भी रुक रहे हैं।",
+  "Temporary folders waiting for cleanup · {n}": "सफ़ाई का इंतज़ार कर रहे अस्थायी फ़ोल्डर · {n}",
+  "Temporary folders removed or already gone · {n}": "हटाए गए या पहले से मौजूद नहीं थे ऐसे अस्थायी फ़ोल्डर · {n}",
+  "Folders kept because they contain files or could not be verified · {n}":
+    "फ़ाइलें होने या पुष्टि न हो पाने के कारण रखे गए फ़ोल्डर · {n}",
+  "Folder cleanup unconfirmed · {n}": "फ़ोल्डर की सफ़ाई की पुष्टि नहीं हुई · {n}",
+  "Retry folder cleanup": "फ़ोल्डर की सफ़ाई फिर करें",
+  "Deleted agents": "हटाए गए एजेंट",
+  "Workspace files and linked folders stay. Detached programs may keep running.":
+    "वर्कस्पेस की फ़ाइलें और जुड़े फ़ोल्डर बने रहते हैं। अलग हुए प्रोग्राम चलते रह सकते हैं।",
+  "No matching deletion is recorded yet.": "इस अनुरोध के लिए हटाने का कोई रिकॉर्ड अभी नहीं है।",
+  "No agent deletions recorded.": "किसी एजेंट को हटाने का रिकॉर्ड नहीं है।",
+  "Provider requests for cleared or deleted chats": "साफ़ की गई या हटाई गई चैट के लिए प्रदाता को भेजे अनुरोध",
+  "Most recent": "सबसे हाल के",
+  "Older deletions": "पहले हटाए गए",
+  "Deletion details": "हटाने का विवरण",
+  "Check deletion details": "हटाने का विवरण देखें",
   "Chat history": "पिछली चैट",
   "Move to group": "समूह बदलें",
   "Show in the list": "सूची में दिखाएँ",

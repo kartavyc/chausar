@@ -15,12 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod status;
+
 const REMOVE: &str = "agents.remove";
 
 #[derive(Deserialize, JsonSchema)]
 struct RemoveAgent {
     id: String,
-    /// The exact review read on the desktop. Older callers can still delete by ID.
+    /// The exact review read on the desktop. Required for paired owners and destructive screen actions.
     reviewed: Option<String>,
 }
 
@@ -40,7 +42,10 @@ fn target(db: &Connection, ws: &str, id: &str) -> Result<Agent> {
 
 fn review(c: &Ctx, id: &str) -> Result<AgentRemoval> {
     let ws = c.workspace()?;
-    c.read(|db| agent_removal(db, &target(db, ws, id)?))
+    c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        agent_removal(&snapshot, &target(&snapshot, ws, id)?)
+    })
 }
 
 fn changed() -> Error {
@@ -60,7 +65,14 @@ fn removed(db: &Connection, ws: &str, id: &str, revision: &str) -> Result<Option
     Ok(runs.map(|runs| serde_json::from_str(&runs)).transpose()?)
 }
 
-fn release_sessions(k: &Kernel, tx: &Tx, ws: &str, agent: &str, leased: &BTreeSet<String>) -> Result<()> {
+fn release_sessions(
+    k: &Kernel,
+    tx: &Tx,
+    ws: &str,
+    agent: &str,
+    leased: &BTreeSet<String>,
+    cleanup: &str,
+) -> Result<()> {
     let pending = k.ext::<Live>().map(|live| live.driving()).unwrap_or_default();
     let pending = serde_json::to_string(&pending.iter().chain(leased).collect::<Vec<_>>())?;
     let chats = tx
@@ -80,7 +92,14 @@ fn release_sessions(k: &Kernel, tx: &Tx, ws: &str, agent: &str, leased: &BTreeSe
         let runs = turns
             .query_map(params![ws, agent, chat, pending], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
-        crate::session::release(tx, &chat, Some(agent), None, &runs, false)?;
+        crate::session::release(
+            tx,
+            &chat,
+            Some(agent),
+            None,
+            &runs,
+            crate::session::Reason::Removal(cleanup),
+        )?;
     }
     Ok(())
 }
@@ -88,6 +107,21 @@ fn release_sessions(k: &Kernel, tx: &Tx, ws: &str, agent: &str, leased: &BTreeSe
 fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) -> Result<Done> {
     let ws = c.workspace()?;
     let agreed = c.agreed()?;
+    // Noninteractive local callers still use the ID contract. Freeze what
+    // that call names before waiting for the writer, without opting it into
+    // the extra scratch cleanup that only a reviewed request authorizes.
+    let legacy = if i.reviewed.is_none() && agreed.is_none() {
+        let first = review(c, &i.id)?;
+        if first.previous.is_some()
+            || !c.is_host_owner() && !matches!(c.actor, Actor::System { .. })
+            || c.client_connection().is_some() && !c.is_local_script() && first.has_dependents
+        {
+            return Err(changed());
+        }
+        Some(first.revision)
+    } else {
+        None
+    };
     c.write_with_approval_result(REMOVE, |tx| {
         let a = match target(tx, ws, &i.id) {
             Ok(agent) => agent,
@@ -103,7 +137,7 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
             Err(e) => return Err(e),
         };
         let plan = agent_removal(tx, &a)?;
-        if i.reviewed.as_ref().is_some_and(|revision| revision != &plan.revision)
+        if i.reviewed.as_ref().or(legacy.as_ref()).is_some_and(|revision| revision != &plan.revision)
             || agreed.as_ref().is_some_and(|facts| {
                 !facts.shown.iter().any(|line| {
                     line.label == "Review" && line.digest.as_deref() == Some(plan.revision.as_str())
@@ -113,6 +147,9 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
             return Err(changed());
         }
 
+        if c.cancel.is_cancelled() {
+            return Err(Error::new(Code::Cancelled, "Stopped."));
+        }
         if a.state == AgentState::Active {
             tx.advance::<AgentMachine>(&a.id, AgentEvent::Pause, None)?;
         }
@@ -122,11 +159,25 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
                 contributor_work(tx, ws, &a.id, Some(&leased))?.into_iter().map(|(id, _)| id).collect();
         }
         // Record the turns using these bindings before fencing closes them or chat deletion removes them.
-        release_sessions(&c.k, tx, ws, &a.id, &leased)?;
+        let cleanup = chausar_kernel::new_id("cleanup");
+        release_sessions(&c.k, tx, ws, &a.id, &leased, &cleanup)?;
+        // Stopped read-only turns can be exiting after the run closed. Record
+        // their identities too, so the owner can see the remaining work.
+        if let Some(live) = c.k.ext::<Live>() {
+            let driving = serde_json::to_string(&live.driving())?;
+            let mut query = tx.prepare_cached(
+                "SELECT id FROM runs WHERE workspace_id=? AND agent_id=?
+                 AND id IN (SELECT value FROM json_each(?))",
+            )?;
+            for run in query.query_map(params![ws, a.id, driving], |r| r.get::<_, String>(0))? {
+                draining.insert(run?);
+            }
+        }
         fence(&c.k, tx, ws, &plan.runs, &leased)?;
         if let Ok(terminals) = Terminals::of(&c.k) {
             terminals.leave_agent(tx, ws, &a.id)?;
         }
+        let deleted_chats = plan.chats.len();
         for id in plan.chats {
             crate::conversation::remove(tx, &id)?;
         }
@@ -152,7 +203,10 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
             "agents",
             "deleted",
             &a.id,
-            json!({"name": a.name, "removal_revision": i.reviewed, "draining_runs": draining}),
+            json!({
+                "name": a.name, "removal_revision": i.reviewed, "draining_runs": draining,
+                "cleanup": cleanup, "deleted_chats": deleted_chats, "kept_chats": plan.kept_chats
+            }),
         ))?;
         // A legacy delete by ID alone did not confirm the extra cleanup.
         #[cfg(unix)]
@@ -161,6 +215,9 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
                 && matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Owner, .. }))
         {
             plan.scratch.queue(tx, ws, _deletion)?;
+        }
+        if c.cancel.is_cancelled() {
+            return Err(Error::new(Code::Cancelled, "Stopped."));
         }
         Ok(DONE)
     })
@@ -189,15 +246,17 @@ async fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
         programs.is_ok() && matches!(commands, Ok(true))
     })
     .await
-    .map_err(|e| Error::internal(e.to_string()))?;
+    .unwrap_or(false);
     if !stopped {
         return Err(Error::new(Code::Timeout, "The agent was deleted. Some work is still stopping.")
-            .recovery("Open the interrupted run to review what happened."));
+            .data(json!({"deleted":true}))
+            .recovery("Check deletion details in Agents."));
     }
     Ok(DONE)
 }
 
 pub(super) fn register(s: &mut Setup) {
+    status::register(s);
     s.ops.add(
         Op::read("agents.remove_preview", "Review what deleting an agent does").ui_only().owner_only(),
         |c: Ctx, i: ById| async move {

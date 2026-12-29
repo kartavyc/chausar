@@ -1,9 +1,10 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Agent } from "@/contracts";
 import { useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Waiting } from "@/kit";
 import { agentName } from "./names";
+import { DeletionDetails } from "./removal-status";
 import { AgentRemovalReview } from "./removal-review";
 
 export function RemoveAgent({
@@ -18,6 +19,8 @@ export function RemoveAgent({
   onRemoved: () => void;
 }) {
   const supported = useHas("agents.remove_preview");
+  const status = useHas("agents.removal_status");
+  const [checking, check] = useState(false);
   const review = useAction("agents.remove_preview", { quiet: true });
   const remove = useAction("agents.remove", { quiet: true, onSuccess: onRemoved });
   const { id } = agent;
@@ -30,31 +33,42 @@ export function RemoveAgent({
     }
   }, [id, load, supported]);
 
-  const stale = remove.error?.code === "conflict";
+  const stale = remove.error?.code === "conflict" || remove.error?.code === "not_found";
+  const deleted = (remove.error?.data as { deleted?: boolean } | undefined)?.deleted === true;
+  const name = review.data?.shown.find((line) => line.label === "Agent" && !line.written)?.text;
+  const confirmed = review.data && { id, reviewed: review.data.revision };
   const busy = review.isPending || remove.isPending;
   function reload() {
+    check(false);
     remove.reset();
     load({ id });
   }
   function confirm() {
-    if (!busy && supported && !stale && review.data) {
-      remove.mutate({ id, reviewed: review.data.revision });
+    if (!busy && supported && !stale && !deleted && confirmed) {
+      check(false);
+      remove.mutate(confirmed);
     }
   }
 
   return (
     <Dialog
       open
-      title={t("Delete {name}?", { name: agentName(agent) })}
-      about={t("Review what will be deleted and what will stay.")}
+      title={
+        checking
+          ? t("Deletion details")
+          : deleted
+            ? t("Agent deleted")
+            : t("Delete {name}?", { name: agentName(name ? { name } : agent) })
+      }
+      about={deleted || checking ? undefined : t("Review what will be deleted and what will stay.")}
       returnTo={returnTo}
-      onOpenChange={(open) => !open && !remove.isPending && close()}
+      onOpenChange={(open) => !open && !remove.isPending && (deleted ? onRemoved() : close())}
       actions={
         <>
-          <Button onClick={close} disabled={remove.isPending}>
-            {t("Cancel")}
+          <Button autoFocus onClick={deleted ? onRemoved : close} disabled={remove.isPending}>
+            {deleted || checking ? t("Done") : t("Cancel")}
           </Button>
-          {review.error || stale ? (
+          {deleted || checking ? null : review.error || stale ? (
             <Button kind="primary" disabled={!supported || busy} onClick={reload}>
               {t("Review again")}
             </Button>
@@ -73,9 +87,22 @@ export function RemoveAgent({
     >
       {!supported && <p>{t("Update this engine to review agent removal.")}</p>}
       {review.isPending && <Waiting />}
-      {review.data && <AgentRemovalReview shown={review.data.shown} />}
+      {review.data && !stale && !deleted && !checking && (
+        <AgentRemovalReview key={review.data.revision} shown={review.data.shown} />
+      )}
       {review.error && <ErrorNote error={review.error} />}
       {remove.error && <ErrorNote error={remove.error} />}
+      {status &&
+        confirmed &&
+        remove.error &&
+        remove.error.code !== "conflict" &&
+        (deleted || checking ? (
+          <DeletionDetails review={confirmed} />
+        ) : (
+          <Button size="sm" className="mt-3" onClick={() => check(true)}>
+            {t("Check deletion details")}
+          </Button>
+        ))}
     </Dialog>
   );
 }

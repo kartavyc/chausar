@@ -28,6 +28,7 @@ pub(crate) mod message_sides;
 pub(crate) mod new_chat;
 pub(crate) mod products;
 mod reads;
+mod removal;
 pub(crate) mod reply_preview;
 pub(crate) mod room_digest;
 mod routine;
@@ -618,7 +619,14 @@ fn discard_history(tx: &Tx, v: &Conversation, reason: &str, channel_history: boo
     let id = &v.id;
     let running = crate::session::open_turns(tx, id, None)?;
     crate::run::stop_conversation(tx, id, reason)?;
-    crate::session::release(tx, id, None, None, &running, channel_history)?;
+    crate::session::release(
+        tx,
+        id,
+        None,
+        None,
+        &running,
+        crate::session::Reason::Transcript { channel: channel_history },
+    )?;
     crate::memory::service::clear_conversation(tx, &v.workspace_id, id)?;
     tx.execute(
         "DELETE FROM messages_fts WHERE rowid IN (SELECT seq FROM messages WHERE conversation_id=?)",
@@ -669,8 +677,8 @@ fn clear_history(c: &Ctx, id: &str) -> Result<()> {
             return Err(Error::invalid("Choose a one-to-one conversation to clear."));
         }
         message_sides::remove_for(tx, ws, id, None)?;
-        discard_history(tx, &v, "The conversation was cleared.", false)?;
         tx.execute("DELETE FROM queued_messages WHERE conversation_id=?", [id])?;
+        discard_history(tx, &v, "The conversation was cleared.", false)?;
         erase_transcript(tx, ws, id, json!({}))
     })
 }
@@ -791,6 +799,7 @@ pub(crate) fn register(s: &mut Setup) {
     import::register(s);
     message_sides::register(s);
     reads::register(s);
+    removal::register(s);
     room_digest::register(s);
     routine::register(s);
     clear_channel::register(s);
@@ -962,11 +971,16 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(|c: Ctx, v: serde_json::Value| async move {
                 crate::gone::conversation_shown(&c, v["id"].as_str().unwrap_or_default())
             }),
-        |c: Ctx, i: ById| async move {
+        |c: Ctx, i: removal::RemoveConversation| async move {
             let ws = c.workspace()?.to_string();
             let agreed = c.agreed()?;
             c.write(|tx| {
                 in_workspace(tx, &ws, &i.id)?;
+                if let Some(reviewed) = &i.reviewed
+                    && removal::review(tx, &ws, &i.id)?.revision != *reviewed
+                {
+                    return Err(Error::conflict("The chat changed. Review it again before deleting."));
+                }
                 if !channel::children(tx, &ws, &i.id)?.is_empty() {
                     return Err(Error::conflict("Remove the discussions before deleting this team chat."));
                 }
