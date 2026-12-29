@@ -217,6 +217,11 @@ it("groups replayed observations across text without combining independent helpe
     { index: 2, step: second },
   ]);
   const displayed = displayParts(parts, false);
+  // A saved reply already carries the interruption markers when it arrives.
+  expect(providerReports(displayed)).toEqual([
+    { index: 4, step: final },
+    { index: 2, step: { ...second, state: "interrupted" } },
+  ]);
   expect(groupProviderParts(parts, displayed)).toEqual([
     final,
     { ...second, state: "interrupted" },

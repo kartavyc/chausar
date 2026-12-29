@@ -21,8 +21,15 @@ export function staleHelperSignal(current: Part | undefined, signal: Part) {
   if (current.type !== "tool" || current.call !== signal.call || !isProviderHelper(current)) return true;
   const old = reportData(current.input);
   const next = reportData(signal.input);
-  if (current.state !== "running" && old.status !== "launched") return true;
-  if (signal.state !== "running" && next.status !== "launched") return false;
+  // On reload the engine marks unfinished steps in a closed reply as
+  // interrupted. Only an explicit provider result closes those observations.
+  const provisional = (step: ToolPart, status: unknown) =>
+    step.state === "running" ||
+    status === "launched" ||
+    (step.state === "interrupted" && (status === "running" || status === "pending"));
+  if (!provisional(current, old.status)) return true;
+  if (!provisional(signal, next.status)) return false;
+  if (current.state === "interrupted" && signal.state === "running") return true;
   if (next.status === "pending" && old.status !== "pending") return true;
   if (typeof old.calls === "number" && typeof next.calls === "number" && old.calls > next.calls) return true;
   // A provider may count a call before naming the action. A delayed count-only
