@@ -2,6 +2,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Stage } from "./fixtures";
+import { namedAccounts } from "./named-accounts";
+import { pairMember } from "./pair-member";
 
 const fixture = fileURLToPath(
   new URL("../../../crates/connect/tests/fixtures/mcp_server.py", import.meta.url),
@@ -15,6 +17,60 @@ const add = async (app: Stage, ws: string, arg?: string) => {
   };
   return (await app.call("mcp.add", { name: "memos", transport }, ws)) as { id: string };
 };
+
+test("a member can retry a failed HTTP check without managing the account or starting a program", async ({
+  fresh,
+  page,
+}) => {
+  const { server, url, seen, revoked, calls } = await namedAccounts();
+  try {
+    const ws = await fresh.workspace("Warehouse");
+    const base = (await fresh.call("mcp.add", { name: "Stock", transport: { kind: "http", url } }, ws)) as {
+      id: string;
+    };
+    const account = (await fresh.call(
+      "mcp.add_account",
+      {
+        id: base.id,
+        label: "Cartons",
+        token: "local-first",
+      },
+      ws,
+    )) as { id: string };
+    const local = await add(fresh, ws);
+    await fresh.call("mcp.test", { id: account.id }, ws);
+    const { token } = await pairMember(fresh, ws);
+    await page.addInitScript(
+      ([host, id]) => localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: id })),
+      [new URL(fresh.url).host, ws] as const,
+    );
+    await page.goto(fresh.url + "/#token=" + token);
+    const open = (id: string) => page.goto(fresh.url + "/connections?panel=mcp:" + id);
+    const panel = page.getByRole("complementary", { name: "Details" });
+    const button = (name: string) => panel.getByRole("button", { name, exact: true });
+    await open(local.id);
+    await expect(panel.getByText("memos", { exact: true }).first()).toBeVisible();
+    await expect(button("Check")).toHaveCount(0);
+    await open(account.id);
+    await expect(button("Check")).toBeEnabled();
+    for (const label of ["Remove", "Sign in", "Sign out", "Add another account"])
+      await expect(button(label)).toHaveCount(0);
+    revoked.add("Bearer local-first");
+    await button("Check").click();
+    await expect(panel.getByRole("alert")).toContainText("ask the owner");
+    await expect(panel).not.toContainText("local-first");
+    revoked.clear();
+    seen.length = 0;
+    await button("Retry check").click();
+    await expect(panel.getByText("lookup", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    expect(new Set(seen)).toEqual(new Set(["Bearer local-first"]));
+    expect(calls).toEqual([]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
 
 test("preview a local resource and a prompt without sharing either with a chat", async ({
   page,

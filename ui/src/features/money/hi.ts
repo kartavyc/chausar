@@ -366,7 +366,7 @@ export const hi = {
     "Dr लिखी पंक्ति में पैसा बाहर जा रहा है। Cr लिखी पंक्ति में पैसा आ रहा है।",
   "Open the PDF in Files": "फ़ाइलों में PDF खोलें",
   "What the paper lacks": "कागज़ में क्या कम है",
-  "The printed invoice would lack:": "छपे बिल में यह कम होगा:",
+  "The printed invoice would lack:": "छपे हुए बिल में ये जानकारी नहीं होगी:",
   "Who the payment came from": "भुगतान किसने किया",
   "The customer's name": "ग्राहक का नाम",
   "An invoice number": "बिल का नंबर",

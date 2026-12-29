@@ -286,7 +286,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Sidebar → Agent notifications | Mute one agent from the keyboard, recover a stale change and prevent a paired member from muting the agent. | sidebar-agent-notifications | 4 | |
 | Chat → Private reply | Keep the original agent after changing the main roster. Edit a draft while waiting for a reply. | private-side-composer | 2 | |
 | Agents → Remove an agent | Cancel removal, review changed work again and check that a replacement agent cannot inherit a retained instruction folder. | agent-removal | 2 | |
-| Tools → MCP servers | Preview a local server, recover from startup failure and review sign-in and saved settings. | mcp-library | 6 | |
+| Tools → MCP servers | Preview a local server, recover from startup failure and let an authorized member retry a remote check without changing sign-in or saved settings. | mcp-library | 7 | |
 | Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 5 | |
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |

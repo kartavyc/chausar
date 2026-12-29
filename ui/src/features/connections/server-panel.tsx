@@ -21,7 +21,7 @@ import {
 } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { closePanel, Panel } from "@/shell/panel";
-import { useOwner } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { Note } from "./belongs";
 import { githubMcp } from "./browser-route";
 import { GitHubDevice } from "./github-device";
@@ -124,6 +124,8 @@ function Detail({
   onRemoved: () => void;
 }) {
   const owner = useOwner() === true;
+  const supportsCheck = useHas("mcp.test");
+  const mayCheck = useMay("mcp.test");
   const mayAnswer = useHas("mcp.hand_over");
   const hasOutput = useHas("mcp.output");
   const http = s.transport.kind === "http";
@@ -189,9 +191,22 @@ function Detail({
   const allowed = !s.offered || s.offered.current;
   const active = s.enabled && allowed;
   const available = active && !s.asking && !pending;
+  // Checking an HTTP service refreshes its tools. Starting a local program,
+  // changing an account or managing an offer still belongs to the owner.
+  const memberCheck =
+    !owner &&
+    supportsCheck &&
+    mayCheck &&
+    http &&
+    !reviewAccess &&
+    !s.offered &&
+    !needsLogin &&
+    active &&
+    !s.asking;
   const failure = owner && !waiting && !test.isPending ? checkFailure(s, test.error) : undefined;
+  const retry = memberCheck && !test.isPending && !!checkFailure(s, test.error);
   const localFailure = failure && !http && s.state === "failed";
-  const checked = s.state === "ready" && !failure;
+  const checked = s.state === "ready" && !failure && !retry;
   const check = () => test.mutate({ id: s.id }, { onError: refresh });
   const answer = async (asking: McpAsking, give: boolean) => {
     if (
@@ -259,6 +274,23 @@ function Detail({
             <p className="text-fg2">{t("Only the owner can decide where saved keys go.")}</p>
           )}
           {handover.error && <ErrorNote error={handover.error} />}
+        </div>
+      )}
+      {memberCheck && (
+        <div className="space-y-2">
+          {test.isPending && (
+            <p role="status" className="text-sm text-fg2">
+              {t("Waiting for the server to list its tools.")}
+            </p>
+          )}
+          {retry && (
+            <p role="alert" className="text-sm">
+              {t("The check failed. Try again or ask the owner to check the connection.")}
+            </p>
+          )}
+          <Button size="sm" disabled={!available || waiting} busy={test.isPending} onClick={check}>
+            {retry ? t("Retry check") : t("Check")}
+          </Button>
         </div>
       )}
       {owner && (
@@ -414,7 +446,11 @@ function Detail({
       )}
       <Section title={t("Its tools")}>
         {needsLogin ? (
-          <p className="text-fg2">{t("Sign in to see this account’s tools.")}</p>
+          <p className="text-fg2">
+            {owner
+              ? t("Sign in to see this account’s tools.")
+              : t("Ask the owner to sign in to use this account’s tools.")}
+          </p>
         ) : !checked && s.tools.length > 0 ? (
           <p className="text-fg2">
             {t("The previous tool list is unavailable until the server passes a check.")}

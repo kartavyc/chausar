@@ -1,5 +1,9 @@
 export const resourcesHi = {
   "Could not check {name}": "{name} की जाँच नहीं हो सकी",
+  "The check failed. Try again or ask the owner to check the connection.":
+    "जाँच नहीं हो सकी। फिर कोशिश करें या मालिक से कनेक्शन की जाँच करने को कहें।",
+  "Ask the owner to sign in to use this account’s tools.":
+    "इस खाते के टूल इस्तेमाल करने के लिए मालिक से साइन इन करने को कहें।",
   "Could not read the server output summary. Try again.": "सर्वर के संदेशों का सार नहीं पढ़ सके। फिर कोशिश करें।",
   "The program produced no error output during startup. Check whether it is waiting for input or sign-in.":
     "शुरू होते समय प्रोग्राम ने कोई त्रुटि संदेश नहीं दिया। जाँचें कि उसे किसी इनपुट या साइन इन का इंतज़ार तो नहीं है।",
