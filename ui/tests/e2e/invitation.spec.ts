@@ -87,6 +87,8 @@ test("a fresh desktop joins another engine explicitly without changing its own l
     if (r.url().startsWith(app.url)) calls.push(r.url());
   });
   await page.goto("http://tauri.localhost/");
+  const computers = page.getByRole("button", { name: "Join a team or switch computers" });
+  await computers.click();
   await page.getByRole("button", { name: "Join by invitation" }).click();
   const field = page.getByLabel("One-time invitation link");
   const review = page.getByRole("button", { name: "Review invitation" });
@@ -116,7 +118,8 @@ test("a fresh desktop joins another engine explicitly without changing its own l
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(calls.filter((c) => c.endsWith("/api/pair"))).toHaveLength(1);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Which AI should do the work?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect AI" })).toBeVisible();
+  await computers.click();
   await page.getByRole("button", { name: "Open " + new URL(app.url).host }).click();
   await expect(workspace).toBeVisible();
   expect(await page.evaluate((code) => JSON.stringify(localStorage).includes(code), p.code)).toBe(false);
@@ -127,7 +130,8 @@ test("a fresh desktop joins another engine explicitly without changing its own l
     .getByRole("dialog", { name: "Sign out of this device?" })
     .getByRole("button", { name: "Sign out" })
     .click();
-  await expect(page.getByRole("heading", { name: "Which AI should do the work?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect AI" })).toBeVisible();
+  await computers.click();
   await expect(page.getByRole("button", { name: "Open " + new URL(app.url).host })).toHaveCount(0);
 });
 

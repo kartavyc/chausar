@@ -70,7 +70,8 @@ function QuietMonth({
   invoices: () => void;
 }) {
   const canWrite = useMay("money.invoice_create");
-  const canAdd = useMay("objects.create");
+  const canCreate = useMay("objects.create");
+  const canAdd = useHas("objects.create") && canCreate;
   const drafts = useOp(
     "objects.query",
     { type: "invoice", where: [{ field: "state", op: "eq", value: "draft" }], limit: 1 },
@@ -98,9 +99,35 @@ function QuietMonth({
       action={
         hasCustomers
           ? canWrite && <Button onClick={write}>{t("Write an invoice")}</Button>
-          : canAdd && <AddCustomer type="customer" sources={[]} />
+          : canAdd && <FirstCustomer />
       }
     />
+  );
+}
+
+function FirstCustomer() {
+  const [adding, setAdding] = useState(false);
+  const read = useMay("objects.type_get");
+  const schema = useHas("objects.type_get") && read;
+  const kind = useOp(
+    "objects.type_get",
+    { name: "customer" },
+    { enabled: schema && adding, topics: ["object_types", "devices"] },
+  );
+  return (
+    <>
+      <Button onClick={() => setAdding(true)}>{t("Add a customer")}</Button>
+      {adding &&
+        (schema && !kind.error && !kind.data ? (
+          <Waiting rows={1} />
+        ) : (
+          <AddCustomer
+            type="customer"
+            kind={schema && !kind.error ? kind.data : undefined}
+            close={() => setAdding(false)}
+          />
+        ))}
+    </>
   );
 }
 

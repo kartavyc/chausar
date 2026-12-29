@@ -112,6 +112,7 @@ test("Settings opts in a read-only calendar and Calendar shows move, cancellatio
   calendar.events.set("cancel", invitation("cancel", "Fixture cancellation", start));
   calendar.events.set("remove", invitation("remove", "Fixture disappearance", start));
   await open(fresh, page, calendar.workspace, "/settings", "en");
+  await page.getByRole("button", { name: "Work and apps", exact: true }).click();
   await page.getByRole("link", { name: "Private meeting reminders", exact: true }).click();
   await page.getByRole("button", { name: "Refresh calendar list", exact: true }).click();
   const choice = page.getByRole("checkbox", { name: calendarName, exact: true });

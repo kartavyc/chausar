@@ -81,6 +81,7 @@ test("desktop watches an exact variant, shows its local alert, and can stop afte
       });
     });
     await fresh.open(page, "/settings", ws);
+    await page.getByRole("button", { name: "Work and apps", exact: true }).click();
     await page.getByRole("link", { name: "Watching", exact: true }).click();
     await page.getByRole("button", { name: "Watch something" }).click();
     const dialog = page.getByRole("dialog", { name: "Watch something" });

@@ -40,6 +40,7 @@ test("a customer reads the same on Customers and Records, and the next ones can 
     );
   await app.open(page, "/records", ws);
   const main = page.getByRole("main");
+  await main.getByRole("link", { name: "Customer fields and views" }).click();
   await expect(main.getByText("First 200 of 230")).toBeVisible();
   await expect(main.getByText("+91 98000 00001").first()).toBeVisible();
   await expect(main.getByText("Active").first()).toBeVisible();
