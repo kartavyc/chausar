@@ -4,6 +4,11 @@ import type { Words } from "../../said-match";
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
   ...conversionMessages,
+  "The matching payments changed. Check the entries again.":
+    "मेल खाने वाले भुगतान बदल गए हैं। प्रविष्टियाँ फिर से जाँचें।",
+  "A payment with this reference and amount is already recorded.": "इस संदर्भ और राशि का भुगतान पहले से दर्ज है।",
+  "Check your bank or payment provider. Record another payment only if you received the money separately.":
+    "अपने बैंक या भुगतान सेवा से जाँच करें। एक और भुगतान तभी दर्ज करें जब आपको अलग से पैसे मिले हों।",
   About: "किसके बारे में",
   "an address": "एक पता",
   "a published {type_}": "एक प्रकाशित {type_}",

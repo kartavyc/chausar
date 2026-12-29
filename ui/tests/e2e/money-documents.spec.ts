@@ -288,6 +288,44 @@ test("a statement line links to an existing receipt without recording a second p
   expect(await app.call("objects.get", { id: invoice.id }, ws)).toEqual(before);
 });
 
+test("a repeated payment reference needs review before counting a second receipt", async ({ page, app }) => {
+  const ws = await app.workspace("Cedar Example");
+  const who = await customer(app.call, ws);
+  const invoice = (await app.call(
+    "money.invoice_create",
+    { customer: who, lines: [{ description: "Fixture work", unit_minor: 50000 }] },
+    ws,
+  )) as Obj;
+  await app.call("money.invoice_issue", { id: invoice.id }, ws);
+  const input = { invoice: invoice.id, amount_minor: 12345, reference: "Cedar-354" };
+  await app.call("money.payment_record", input, ws);
+  await app.open(page, `/money?panel=invoice:${invoice.id}`, ws);
+  await page.getByRole("button", { name: "Record a payment" }).click();
+  const dialog = page.getByRole("dialog", { name: "Record a payment" });
+  await dialog.getByLabel("Amount received").fill("123.45");
+  const reference = dialog.getByLabel("Payment reference");
+  await reference.fill(input.reference);
+  const record = dialog.getByRole("button", { name: "Record payment", exact: true });
+  await record.click();
+  await expect(dialog.getByRole("alert")).toContainText("already recorded");
+  const another = dialog.getByRole("button", { name: "Record another payment" });
+  await expect(another).toBeDisabled();
+  const verify = dialog.getByRole("checkbox", { name: "I verified that this is a separate payment" });
+  await verify.check();
+  await reference.fill("Cedar-355");
+  await expect(verify).toHaveCount(0);
+  await reference.fill(input.reference);
+  await record.click();
+  await expect(verify).not.toBeChecked();
+  await expect(another).toBeDisabled();
+  const books = () => app.call("money.summary", {}, ws);
+  expect(await books()).toMatchObject({ received: { INR: { minor: 12345 } } });
+  await verify.check();
+  await another.click();
+  await expect(dialog).toBeHidden();
+  expect(await books()).toMatchObject({ received: { INR: { minor: 24690 } } });
+});
+
 test("issuing an invoice puts its PDF in Files, where it stays", async ({ page, app }) => {
   const ws = await app.workspace("Bakul Bakery");
   const who = await customer(app.call, ws);

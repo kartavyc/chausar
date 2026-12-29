@@ -12135,6 +12135,8 @@ export type PaymentInput = {
   /** Or split it across several invoices. */
   allocations?: Allocation[];
   reference?: string | null;
+  /** Only for a separate manual payment you verified. Pass data.review from the duplicate conflict. */
+  reviewed_duplicate?: string | null;
   bank_line?: string | null;
   /** What shows the money arrived when there is no bank line: the id of the message that says so, or of a stored file such as a receipt. Agents must give one or the other. */
   evidence?: string | null;

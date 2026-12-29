@@ -1,15 +1,93 @@
 //! Proof of receipt and the owner review that covers a payment change.
 
-use super::payments::Allocation;
+use super::docs::{minor, text};
+use super::payments::{self, Allocation};
 use super::reconcile::{self, BankLine, StatementSource};
+use crate::objects::{self, Fields};
 use crate::util::sha256_hex;
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Actor, Code, Ctx, Error, Money, Op, Result, Tx};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
 
 pub(crate) fn once(op: Op) -> Op {
     op.owners_yes("The owner reviews each payment change.").fixed_approval()
+}
+
+pub(super) fn reference(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|r| {
+        !r.is_empty()
+            && !r.chars().all(|c| matches!(c, '-' | '–' | '—'))
+            && !["n/a", "na", "none", "null"].iter().any(|empty| r.eq_ignore_ascii_case(empty))
+    })
+}
+
+/// Compare the resolved payment under the same write lock as save. A link can cover
+/// several payments, and the date a person enters can differ from the original.
+pub(super) fn check_manual(
+    tx: &Tx,
+    ws: &str,
+    fields: &Fields,
+    allocations: &[Allocation],
+    reviewed: Option<&str>,
+) -> Result<()> {
+    let changed = || Error::conflict("The matching payments changed. Check the entries again.");
+    let Some(wanted) = reference(text(fields, "reference")) else {
+        return if reviewed.is_some() { Err(changed()) } else { Ok(()) };
+    };
+    let mut split: Vec<_> = allocations.iter().map(|a| (a.invoice.clone(), a.minor)).collect();
+    split.sort_unstable();
+    let mut query = tx.prepare_cached(&format!(
+        "SELECT {} FROM objects p WHERE p.workspace_id=?1 AND p.type='payment'
+           AND p.merged_into IS NULL AND p.archived_at IS NULL
+           AND json_extract(p.fields,'$.amount.minor')=?2 AND json_extract(p.fields,'$.amount.currency')=?3
+           AND json_extract(p.fields,'$.customer') IS ?4 AND json_extract(p.fields,'$.method')=?5
+           AND json_extract(p.fields,'$.bank_line') IS NULL AND json_extract(p.fields,'$.evidence') IS NULL
+           AND {} ORDER BY p.id",
+        objects::COLS,
+        objects::visible_sql("p")
+    ))?;
+    let rows = query.query_map(
+        params![
+            ws,
+            minor(fields, "amount"),
+            fields["amount"]["currency"].as_str(),
+            text(fields, "customer"),
+            text(fields, "method")
+        ],
+        objects::row,
+    )?;
+    let mut history = Vec::new();
+    let mut matches = Vec::new();
+    for row in rows {
+        let p = row?;
+        if reference(text(&p.fields, "reference")) != Some(wanted)
+            || minor(&p.fields, "tds") != minor(fields, "tds")
+        {
+            continue;
+        }
+        let mut existing = payments::allocations(&p);
+        existing.sort_unstable();
+        if existing != split {
+            continue;
+        }
+        // A reviewed repeat that was subsequently reversed must still invalidate its old review.
+        history.push((p.id.clone(), p.state.clone()));
+        if matches!(p.state.as_deref(), Some("pending" | "cleared")) {
+            matches.push(json!({"payment":p.id,"received_on":text(&p.fields,"received_on"),"state":p.state}));
+        }
+    }
+    if matches.is_empty() {
+        return if reviewed.is_some() { Err(changed()) } else { Ok(()) };
+    }
+    let review = sha256_hex(&serde_json::to_vec(&(ws, fields, history))?);
+    if reviewed == Some(&review) {
+        return Ok(());
+    }
+    Err(Error::conflict("A payment with this reference and amount is already recorded.")
+        .recovery("Check your bank or payment provider. Record another payment only if you received the money separately.")
+        .data(json!({"code":"PAYMENT_DUPLICATE","review":review,"matches":matches})))
 }
 
 pub(super) enum Evidence {

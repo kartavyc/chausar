@@ -64,6 +64,9 @@ pub struct PaymentInput {
     pub allocations: Vec<Allocation>,
     #[serde(default)]
     pub reference: Option<String>,
+    /// Only for a separate manual payment you verified. Pass data.review from the duplicate conflict.
+    #[serde(default)]
+    pub reviewed_duplicate: Option<String>,
     #[serde(default)]
     pub bank_line: Option<String>,
     /// What shows the money arrived when there is no bank line: the id of the message that says
@@ -322,8 +325,13 @@ pub(crate) async fn record_shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     c.read(|db| Ok(prepare(&c, db, ws, c.k.now(), i)?.shown))
 }
 
-pub(crate) fn record(c: &Ctx, tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
-    save(c, tx, ws, prepare(c, tx, ws, tx.now, i)?, "money.payment_record")
+pub(crate) fn record(c: &Ctx, tx: &Tx, ws: &str, mut i: PaymentInput) -> Result<Object> {
+    let review = i.reviewed_duplicate.take();
+    let payment = prepare(c, tx, ws, tx.now, i)?;
+    if payment.evidence.is_manual() {
+        payment_review::check_manual(tx, ws, &payment.fields, &payment.allocations, review.as_deref())?;
+    }
+    save(c, tx, ws, payment, "money.payment_record")
 }
 
 /// The lines attached when reconciling an existing receipt. Original bank evidence stays claimed.

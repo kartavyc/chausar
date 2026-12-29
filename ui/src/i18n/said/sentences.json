@@ -753,6 +753,10 @@
       "crate": "business"
     },
     {
+      "text": "A payment with this reference and amount is already recorded.",
+      "crate": "business"
+    },
+    {
       "text": "A person already answered a question in this run.",
       "crate": "workflows"
     },
@@ -4399,6 +4403,10 @@
     {
       "text": "Check your access to this chat and the selected AI.",
       "crate": "agents"
+    },
+    {
+      "text": "Check your bank or payment provider. Record another payment only if you received the money separately.",
+      "crate": "business"
     },
     {
       "text": "Check your internet connection. If other sites open, the trouble is with {name}: try again later.",
@@ -21715,6 +21723,10 @@
     {
       "text": "The marker keeps earlier messages outside the active chat.",
       "crate": "agents"
+    },
+    {
+      "text": "The matching payments changed. Check the entries again.",
+      "crate": "business"
     },
     {
       "text": "The meeting changed. The draft was discarded.",

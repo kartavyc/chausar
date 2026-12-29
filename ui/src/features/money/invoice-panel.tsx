@@ -4,6 +4,7 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
+  Checkbox,
   Dialog,
   ErrorNote,
   Facts,
@@ -232,7 +233,21 @@ function Receipts({ invoice, currency }: { invoice: string; currency: string }) 
 
 function Pay({ invoice, left, close }: { invoice: string; left: Money; close: () => void }) {
   const [value, setValue] = useState<Money | null>(left);
+  const [reference, setReference] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const pay = useAction("money.payment_record", { quiet: true, onSuccess: close });
+  const data = pay.error?.data as
+    | {
+        code?: string;
+        review?: string;
+        matches?: { payment: string; received_on: string }[];
+      }
+    | undefined;
+  const review = data?.code === "PAYMENT_DUPLICATE" ? data.review : undefined;
+  function resetReview() {
+    setConfirmed(false);
+    pay.reset();
+  }
   return (
     <Dialog
       open
@@ -241,21 +256,76 @@ function Pay({ invoice, left, close }: { invoice: string; left: Money; close: ()
       about={t("{left} is left to pay.", { left: money(left) })}
       width="sm"
       actions={
-        <Button
-          kind="primary"
-          busy={pay.isPending}
-          why={!value && t("Type an amount first")}
-          onClick={() =>
-            value && pay.mutate({ invoice, amount_minor: value.minor, currency: value.currency })
-          }
-        >
-          {t("Record payment")}
-        </Button>
+        <>
+          <Button kind="plain" onClick={close}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            kind="primary"
+            busy={pay.isPending}
+            why={
+              !value
+                ? t("Type an amount first")
+                : review && !confirmed && t("Confirm the separate payment first")
+            }
+            onClick={() => {
+              if (!value || (review && !confirmed)) return;
+              setConfirmed(false);
+              pay.mutate({
+                invoice,
+                amount_minor: value.minor,
+                currency: value.currency,
+                reference: reference.trim() || undefined,
+                reviewed_duplicate: review,
+              });
+            }}
+          >
+            {review ? t("Record another payment") : t("Record payment")}
+          </Button>
+        </>
       }
     >
-      <Field label={t("Amount received")} error={pay.error?.message}>
-        <MoneyInput value={value} onChange={setValue} currency={left.currency} autoFocus />
-      </Field>
+      <div className="flex flex-col gap-4">
+        <Field label={t("Amount received")}>
+          <MoneyInput
+            value={value}
+            disabled={pay.isPending}
+            onChange={(amount) => {
+              resetReview();
+              setValue(amount);
+            }}
+            currency={left.currency}
+            autoFocus
+          />
+        </Field>
+        <Field label={t("Payment reference")} optional>
+          <Input
+            value={reference}
+            disabled={pay.isPending}
+            onChange={(e) => {
+              resetReview();
+              setReference(e.target.value);
+            }}
+          />
+        </Field>
+        {pay.error && <ErrorNote error={pay.error} />}
+        {review && value && (
+          <>
+            <ul className="text-sm text-fg2 wrap-anywhere">
+              {data?.matches?.map((match) => (
+                <li key={match.payment}>
+                  {day(match.received_on)} · {money(value)} · {reference.trim()}
+                </li>
+              ))}
+            </ul>
+            <Checkbox
+              checked={confirmed}
+              onChange={setConfirmed}
+              label={t("I verified that this is a separate payment")}
+            />
+          </>
+        )}
+      </div>
     </Dialog>
   );
 }

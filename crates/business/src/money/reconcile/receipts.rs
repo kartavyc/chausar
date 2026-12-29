@@ -1,6 +1,7 @@
 //! Existing receipts are matched in the same write transaction that consumes the statement line.
 
 use super::{BankLine, Suggestion, mark_matched, open_line, suggestion_invoices, suggestions_for};
+use crate::money::payment_review::reference;
 use crate::money::{docs, payment_review, payments};
 use crate::{objects, util};
 use chausar_kernel::shown::Shown;
@@ -78,14 +79,6 @@ pub(crate) enum ReceiptMatchStatus {
     CanLink,
     AlreadyLinked,
     NotCleared,
-}
-
-fn reference(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|r| {
-        !r.is_empty()
-            && !r.chars().all(|c| matches!(c, '-' | '–' | '—'))
-            && !["n/a", "na", "none", "null"].iter().any(|empty| r.eq_ignore_ascii_case(empty))
-    })
 }
 
 struct Match {
