@@ -302,6 +302,8 @@ export class StandInAi {
   private server: Server | null = null;
   /** Every key it was shown, so a test can prove that none went elsewhere. */
   seen: string[] = [];
+  /** The existing key can run out of credit after setup. */
+  outOfCredit = false;
   /** The models it lists. */
   models = ["small-test-1"];
   /** Listed, but refused when asked for, as OpenAI does for a model the account may not use. */
@@ -344,7 +346,7 @@ export class StandInAi {
         data: this.models.map((id) => ({ id, object: "model" })),
       });
     if (!q.url?.endsWith("/responses")) return say(404, { error: { message: "Not here" } });
-    if (key === KEYS.noCredit)
+    if (key === KEYS.noCredit || this.outOfCredit)
       return say(429, {
         error: {
           message: "You exceeded your current quota.",
