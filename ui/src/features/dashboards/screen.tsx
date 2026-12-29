@@ -10,6 +10,7 @@ import { useCan } from "@/shell/role";
 import { YearReview } from "./year";
 import { Recent } from "./recent";
 import { AskBox } from "./ask";
+import { ReportEditor, useReportAccess, type ReportDraft } from "./report-editor";
 import { ReportRequests } from "./report-requests";
 import { RecordPage, useRecordPage } from "./record-page";
 import { Library } from "./library";
@@ -25,6 +26,8 @@ function WorkspaceDashboards() {
   const records = useRecordPage();
   const [building, build] = useState(false);
   const list = useOp("dashboards.list", {});
+  const rights = useReportAccess();
+  const [draft, edit] = useState<ReportDraft>();
   const templates = useOp("dashboards.templates", {});
   const make = useAction("dashboards.from_template");
   const starting = useRef(false);
@@ -88,7 +91,21 @@ function WorkspaceDashboards() {
         <RecordPage close={() => build(false)} done={(d) => go("/dashboards/" + encodeURIComponent(d.id))} />
       )}
       <Decisions />
-      <ReportRequests />
+      <ReportRequests
+        boards={rights.edit && !list.error ? list.data?.filter((d) => d.pages.length < 20) : undefined}
+        start={(base, topic) => edit({ base, topic })}
+      />
+      {draft && rights.edit && (
+        <ReportEditor
+          draft={draft}
+          current={list.data?.find((d) => d.id === draft.base.id) ?? draft.base}
+          close={() => edit(undefined)}
+          done={(id) => {
+            edit(undefined);
+            go("/dashboards/" + encodeURIComponent(draft.base.id) + "?page=" + encodeURIComponent(id));
+          }}
+        />
+      )}
       <Load query={list}>
         {(all) =>
           all.length ? (

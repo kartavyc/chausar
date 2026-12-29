@@ -27,16 +27,21 @@ import {
 import { useOwner } from "@/shell/role";
 import { reportOf } from "./report-data";
 import { StarterChoices } from "./report-requests";
-import { MoneySources } from "./report-sources";
-import { outlineFor, workspaceDay, type Topic } from "./report-starters";
+import { ReportBuilder } from "./report-builder";
+import { outlineFor, workspaceDay, type Notes, type Topic } from "./report-starters";
 import { ReportFrame } from "./report-view";
 
 type Format = "markdown" | "html";
-export type ReportDraft = { base: Dashboard; page?: Page };
+export type ReportDraft = { base: Dashboard; page?: Page; topic?: Topic };
 
 export function useReportAccess() {
   const owner = useOwner();
-  const edit = useHasAll(["dashboards.report_save", "dashboards.report_preview", "dashboards.data"]);
+  const edit = useHasAll([
+    "dashboards.get",
+    "dashboards.report_save",
+    "dashboards.report_preview",
+    "dashboards.data",
+  ]);
   const remove = useHas("dashboards.report_remove");
   return { edit: !!owner && edit, remove: !!owner && edit && remove };
 }
@@ -95,6 +100,12 @@ export function ReportActions({
   );
 }
 
+function startOutline(topic: Topic, zone: string) {
+  const day = workspaceDay(zone);
+  const notes: Notes = {};
+  return { topic, day, zone, notes, ...outlineFor(topic, day, notes, zone) };
+}
+
 export function ReportEditor({
   draft,
   current,
@@ -110,12 +121,21 @@ export function ReportEditor({
   const original = reportOf(page)?.options;
   const initial = typeof original?.body === "string" ? original.body : "";
   const kind = original?.format === "html" ? "html" : "markdown";
-  const [title, rename] = useState(page?.title ?? "");
-  const [format, choose] = useState<Format>(kind);
-  const [body, write] = useState(initial);
   const { timezone } = useWorkspace();
-  // Allow switching outlines until the first body edit. Keep any title the owner typed.
-  const [outline, pick] = useState<{ topic: Topic; day: string; title: string }>();
+  const [outline, pick] = useState(() =>
+    draft.topic && !page ? startOutline(draft.topic, timezone) : undefined,
+  );
+  const [title, rename] = useState(page?.title ?? outline?.title ?? "");
+  const [format, choose] = useState<Format>(kind);
+  const [manual, write] = useState(initial);
+  // Keep the exact text reviewed, even if the workspace time zone changes while the preview is open.
+  const body = outline?.body ?? manual;
+  // The first entry locks the choice so a new outline can't erase the owner's answers.
+  const started = !!(
+    outline?.notes.amounts ||
+    outline?.notes.records?.length ||
+    Object.values(outline?.notes.answers ?? {}).some(Boolean)
+  );
   const [preview, review] = useState<string>();
   const [error, fail] = useState<EngineError>();
   const [busy, setBusy] = useState(false);
@@ -208,6 +228,11 @@ export function ReportEditor({
       }
     >
       <div className="flex min-w-0 flex-col gap-3">
+        {draft.topic && (
+          <p className="text-sm font-medium wrap-anywhere">
+            {t("Dashboard · {name}", { name: t(base.title) })}
+          </p>
+        )}
         {stale ? (
           <p role="alert" className="rounded-md bg-wait-soft p-3 text-sm">
             {t("The dashboard changed. Copy your source before closing, then reopen the latest version.")}
@@ -231,27 +256,31 @@ export function ReportEditor({
           </>
         ) : (
           <>
-            {!page && format === "markdown" && (!body || outline) && !busy && !stale && (
+            {!page && format === "markdown" && (!body || (outline && !started)) && !busy && !stale && (
               <div className="space-y-2">
                 <h3 className="font-medium">{t("Start with an outline")}</h3>
                 <StarterChoices
                   selected={outline?.topic}
                   choose={(topic) => {
-                    const day = workspaceDay(timezone);
-                    const next = outlineFor(topic, day);
+                    const next = startOutline(topic, timezone);
                     fail(undefined);
                     if (!title.trim() || title === outline?.title) rename(next.title);
-                    write(next.body);
-                    pick({ topic, day, title: next.title });
+                    pick(next);
                   }}
                 />
               </div>
             )}
-            {outline?.topic === "figures" && format === "markdown" && !busy && connected && !stale && (
-              <MoneySources
-                insert={(text) => {
-                  write(outlineFor("figures", outline.day, text).body);
-                  pick(undefined);
+            {outline && format === "markdown" && !busy && connected && !stale && (
+              <ReportBuilder
+                key={outline.topic}
+                topic={outline.topic}
+                notes={outline.notes}
+                change={(notes) => {
+                  pick({
+                    ...outline,
+                    notes,
+                    body: outlineFor(outline.topic, outline.day, notes, outline.zone).body,
+                  });
                   fail(undefined);
                 }}
               />

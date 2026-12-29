@@ -2,6 +2,19 @@
 
 Start with what the owner needs to decide. Give the figures, the time period and where the numbers came from. Put the next step close to the result it follows from. The [example shop report](../crates/dashboards/tests/shop-week.html) uses fictional figures and adapts to a narrow phone.
 
+## Start with your records
+
+In **Dashboards → Reports and briefings**, choose **Business figures**, **Plan my day**, **Meeting briefing**, **Status update** or **Deep research**. Choose **Write on a dashboard** and pick a saved dashboard. You can also open a dashboard and choose **Add report**. If you have no dashboards yet, make one from a template first.
+
+- Open a Money amount to check its records. **Insert these figures in the report** copies the period, amounts, currencies and source counts. The outstanding balance covers all open invoices. A missing amount stays missing.
+- For other reports, choose the appointments, promises, tasks or saved evidence to include. Check the exact text of each line. A title can contain private details. The date on a source may be when it was updated or captured.
+- Open **Fill in the sections**. Add findings next to their sources and give the period and unit for each figure. Put estimates and their basis in the estimates field. Unanswered questions appear under **Still to check** once you add content.
+- Review the text, choose **Preview report**, then **Save report**. Everyone with access to the dashboard can read it. The page is a dated copy. To revise it, reopen the page and choose **Edit report**. Editing the Markdown directly keeps the text and ends the guided steps.
+
+Writing on a dashboard uses no model. **Open as draft** is a separate option for chat. It copies your request and context, leaves records behind and waits for you to review the message. Opening a starter never searches the web, reads your mail or sends a message.
+
+## Preview and save with operations
+
 Use `dashboards.report_preview` with `format` set to `html` or `markdown` and the whole page as `body`. Preview uses the same checks as saving. Fix any error and preview again. A rejected edit leaves the saved version unchanged. Read the latest dashboard with `dashboards.get`, then call `dashboards.report_save` with the same body, format, dashboard id, version and a title. Include the report’s page id in `page` to update that tab. Only its original agent or the owner can change it. Saving an identical report keeps the same version.
 
 ## What fits on a page

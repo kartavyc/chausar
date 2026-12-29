@@ -1,8 +1,10 @@
+import { FilePenLine } from "lucide-react";
+import type { Dashboard } from "@/contracts";
 import { useState } from "react";
 import { useHasAll, useWorkspace } from "@/engine";
 import { useOfferDraft } from "@/features/chat/draft-offer";
 import { t } from "@/i18n";
-import { Button, Field, Textarea, cx } from "@/kit";
+import { Button, Field, Menu, Textarea, cx } from "@/kit";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 import { ReportSources } from "./report-sources";
@@ -32,14 +34,22 @@ export function StarterChoices({ selected, choose }: { selected?: Topic; choose:
 type Draft = { request: string; context: string };
 const chat = ["conversations.create", "messages.send"] as const;
 
-export function ReportRequests() {
+export function ReportRequests({
+  boards,
+  start,
+}: {
+  boards?: Dashboard[];
+  start?: (board: Dashboard, topic: Topic) => void;
+}) {
   const { timezone } = useWorkspace();
   const can = useCan();
   const available = useHasAll(chat);
   const offer = useOfferDraft("new");
   const [topic, select] = useState<Topic>();
   const [drafts, set] = useState<Partial<Record<Topic, Draft>>>({});
-  if (!available || !chat.every(can)) return null;
+  const ask = available && chat.every(can);
+  const write = !!boards?.length && !!start;
+  if (!ask && !write) return null;
   const draft = topic && drafts[topic];
   const change = (patch: Partial<Draft>) => {
     if (topic && draft) set({ ...drafts, [topic]: { ...draft, ...patch } });
@@ -61,7 +71,21 @@ export function ReportRequests() {
           }}
         />
       </div>
-      {topic && draft && (
+      {topic && write && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Menu
+            align="start"
+            trigger={<Button icon={FilePenLine}>{t("Write on a dashboard")}</Button>}
+            label={t("Choose a dashboard")}
+            items={[
+              { heading: t("Choose a dashboard") },
+              ...boards.map((board) => ({ label: t(board.title), onSelect: () => start(board, topic) })),
+            ]}
+          />
+          <span className="text-sm text-fg2">{t("Pick records and write it yourself. No AI needed.")}</span>
+        </div>
+      )}
+      {topic && ask && draft && (
         <div
           key={topic}
           className="mt-4 grid min-w-0 grid-cols-1 gap-5 border-b border-line pb-5 @3xl:grid-cols-[3fr_2fr]"

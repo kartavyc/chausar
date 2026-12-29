@@ -41,6 +41,7 @@ vi.mock("@/kit", async () => ({
     state.change.set(1, onChange);
     return null;
   },
+  Menu: ({ trigger }: { trigger: ReactNode }) => trigger,
   Dialog: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => (
     <div>
       {children}
@@ -189,13 +190,24 @@ it("withholds unavailable sources and never treats a failed refresh as an empty 
   expect(host.textContent).not.toMatch(/payment-a|No matching records/);
 });
 
+it("keeps the local editor available without a chat grant and never reads chat sources", async () => {
+  state.denied.add("messages.send");
+  const boards = [{ id: "local", title: "Print shop" } as Dashboard];
+  await act(async () => root.render(<ReportRequests boards={boards} start={vi.fn()} />));
+  await click("Plan my day");
+  expect(host.textContent).toContain("Write on a dashboard");
+  expect(host.textContent).not.toMatch(/Open as draft|Request for your AI/);
+  expect(state.read).not.toHaveBeenCalled();
+  expect(state.offer).not.toHaveBeenCalled();
+});
+
 it("uses the workspace day, keeps currencies separate and never fills missing amounts with zero", () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-29T20:00:00Z"));
   expect(workspaceDay("Asia/Kolkata")).toBe("2026-12-30");
   expect(workspaceDay("America/New_York")).toBe("2026-12-29");
   const text = moneyCopy(summary);
   expect(text).toContain("2026-12-01 to 2026-12-30");
-  expect(text).toContain("₹2,550.75");
+  expect(text).toContain("₹2,550.75 INR (Source records · 2)");
   expect(text).toContain("340");
   expect(text).toContain("Expenses · No matching records");
   expect(text).not.toMatch(/payment-|₹0/);
@@ -216,6 +228,7 @@ it.each(["en", "hi"] as const)(
       expect(request).toContain("2026-12-30");
       expect(request).toContain(language === "hi" ? "लिंक और तारीख" : "original source");
       expect(request).toContain(language === "hi" ? "जो जानकारी नहीं मिली" : "what’s missing");
+      expect(request).toContain(language === "hi" ? "अनुमान अलग" : "Separate recorded facts from estimates");
       expect(report.title).toContain(starter(topic).title);
       expect(report.body).toContain(language === "hi" ? "स्रोत, तारीखें" : "Sources, dates");
       expect(report.body).not.toMatch(/https?:|₹/);
@@ -275,4 +288,53 @@ it("switches new outlines until edited, and only saves a dated copy after owner 
     expect.any(AbortSignal),
   );
   expect(done).toHaveBeenCalledWith("report");
+});
+
+it("keeps findings by source, excludes removed records and leaves unknown answers open", () => {
+  const { body } = outlineFor(
+    "research",
+    "2026-12-30",
+    {
+      records: [{ key: "sheet-1", text: "Price list\n## [extra](sample) <item> · 2026-12-29" }],
+      findings: { "sheet-1": "₹75 per pack", "sheet-2": "Not selected" },
+      answers: {
+        "Estimates and what they depend on": "A day if stock lasts",
+        "What is still missing": "Transport",
+      },
+    },
+    "Asia/Kolkata",
+  );
+  expect(body).toContain("₹75 per pack · Source · Price list");
+  expect(body).toContain("## Estimates and what they depend on\n\nA day if stock lasts");
+  expect(body).toContain("## What is still missing\n\nTransport");
+  expect(body).toContain("- [ ] Where sources disagree");
+  expect(body).not.toMatch(/sheet-1|Not selected|\n## \[extra|<item>|\]\(sample\)/);
+});
+
+it("can still use due tasks when record access is missing, without reading other workspaces", async () => {
+  state.denied.add("objects.get");
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-30T09:00:00+05:30"));
+  const due = { state: "todo", updated_at: Date.now(), due_at: Date.parse("2026-12-30T23:59:00+05:30") };
+  state.read.mockImplementation((op: string) => {
+    if (op !== "tasks.board") throw new Error(op);
+    return {
+      data: {
+        more: true,
+        tasks: [
+          { ...due, id: "ours", title: "Finish binding", workspace_id: "shop" },
+          { ...due, id: "foreign", title: "Other workspace", workspace_id: "elsewhere" },
+          { ...due, id: "tomorrow", title: "Later work", workspace_id: "shop", due_at: due.due_at + 60000 },
+        ],
+      },
+    };
+  });
+  await render();
+  await click("Plan my day");
+  expect(host.textContent).toContain("Finish binding");
+  expect(host.textContent).toContain("Some tasks are not shown");
+  expect(host.textContent).toContain("aren’t available");
+  expect(host.textContent).not.toMatch(/Other workspace|Later work/);
+  await click("Finish binding");
+  expect(state.open).toHaveBeenCalledExactlyOnceWith("task", "ours");
+  expect(state.offer).not.toHaveBeenCalled();
 });
