@@ -80,7 +80,10 @@ impl Writer {
             *saved = Some(crate::redact::value(&report));
         } else {
             *state = if ok { ToolState::Done } else { ToolState::Failed };
-            *saved = Some(crate::run::turn::short(&crate::redact::value(output)));
+            // A provider can repeat the draft under any call id. Only the exact
+            // host wait above is attributable once it has private arguments.
+            *saved =
+                (!self.has_private_reply()).then(|| crate::run::turn::short(&crate::redact::value(output)));
         }
         self.put(&mut inner, item, part)
     }

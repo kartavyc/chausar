@@ -8,6 +8,7 @@ use chausar_kernel::{Code, Ctx, Error, Kernel, NewEvent, Result, Tx};
 use rusqlite::params;
 use serde_json::{json, to_value};
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,7 @@ pub struct Writer {
     turn: u32,
     sender: Sender,
     inner: Mutex<Inner>,
+    pub(super) private_reply: Arc<AtomicBool>,
 }
 
 impl Writer {
@@ -58,11 +60,15 @@ impl Writer {
             run: run.id.clone(),
             turn: run.turn,
             sender: Sender::Agent { agent_id: run.agent_id.clone() },
+            private_reply: Arc::default(),
             inner: Mutex::new(Inner { provenance, ..Default::default() }),
         }
     }
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub(super) fn has_private_reply(&self) -> bool {
+        self.private_reply.load(Ordering::Acquire)
     }
     pub(crate) fn provider(&self) -> Option<String> {
         self.lock().provenance.provider.clone()

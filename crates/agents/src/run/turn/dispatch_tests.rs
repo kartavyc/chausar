@@ -106,6 +106,8 @@ fn prompt(k: &Kernel, a: &Agent, writable: bool) -> (Run, DispatchGuard) {
     let run = opened.run;
     let tools = Arc::new(TurnTools {
         host: Tools::none(),
+        private_reply: Arc::default(),
+        guard_native: true,
         calls: Semaphore::new(Semaphore::MAX_PERMITS),
         native_replies: Mutex::default(),
         ctx: ctx.clone(),

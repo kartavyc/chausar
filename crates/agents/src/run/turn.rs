@@ -24,6 +24,7 @@ use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
@@ -35,6 +36,7 @@ mod dispatch_tests;
 mod events;
 mod failed;
 mod native_writer;
+mod private_reply;
 use failed::failed;
 
 /// A turn that shows no sign of life for this long is given up.
@@ -98,6 +100,7 @@ struct Opened {
     run: Run,
     agent: Agent,
     session: Session,
+    continued_reply: bool,
     told: Assembled,
     search: Option<provider::MemoryProviderSetting>,
     prompt_guard: Option<PromptGuard>,
@@ -109,6 +112,8 @@ struct Opened {
 /// before deciding whether the dispatch records are complete enough to publish observations.
 struct TurnTools {
     host: Arc<dyn ToolHost>,
+    private_reply: Arc<AtomicBool>,
+    guard_native: bool,
     calls: Semaphore,
     native_replies: Mutex<HashSet<String>>,
     ctx: Ctx,
@@ -135,6 +140,7 @@ impl ToolHost for TurnTools {
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
         let _call =
             self.calls.try_acquire().map_err(|_| Error::new(Code::Cancelled, "This work was stopped."))?;
+        self.protect_reply(name, &input)?;
         self.host.call(name, input).await
     }
 
@@ -143,6 +149,9 @@ impl ToolHost for TurnTools {
     }
 
     fn native_prompt_guard(&self, writable: bool) -> Result<Option<DispatchGuard>> {
+        if !self.guard_native {
+            return self.host.native_prompt_guard(writable);
+        }
         Ok(Some(self.native_prompt(writable)?))
     }
 
@@ -151,6 +160,9 @@ impl ToolHost for TurnTools {
         act: Option<&OwnAct>,
         approval_id: Option<&str>,
     ) -> Result<DispatchGuard> {
+        if !self.guard_native {
+            return self.host.before_native_action(act, approval_id).await;
+        }
         self.native_action(act, approval_id)
     }
 }
@@ -313,8 +325,17 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             Ok(opened)
         })?
     };
-    let Some(Opened { run, agent: a, session: s, mut told, search, mut prompt_guard, voice, handoff_files }) =
-        opened
+    let Some(Opened {
+        run,
+        agent: a,
+        session: s,
+        continued_reply,
+        mut told,
+        search,
+        mut prompt_guard,
+        voice,
+        handoff_files,
+    }) = opened
     else {
         return Ok(());
     };
@@ -415,19 +436,20 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         Arc::new(crate::brain::NoTools)
     };
     let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
-    let guarded_tools = (native_runtime || r.runtime.tracks_native_prompt_dispatch()).then(|| {
-        Arc::new(TurnTools {
-            host: tools.clone(),
-            calls: Semaphore::new(Semaphore::MAX_PERMITS),
-            native_replies: Mutex::default(),
-            ctx: ctx.clone(),
-            run: run.clone(),
-            provider: r.clone(),
-            cancel: turn_cancel.clone(),
-            native_ceiling: !answer_only && crate::toolbox::unrestricted(&a.profile.tools),
-        })
+    writer.private_reply.store(continued_reply, Ordering::Release);
+    let guarded_tools = Arc::new(TurnTools {
+        host: tools,
+        private_reply: writer.private_reply.clone(),
+        guard_native: native_runtime || r.runtime.tracks_native_prompt_dispatch(),
+        calls: Semaphore::new(Semaphore::MAX_PERMITS),
+        native_replies: Mutex::default(),
+        ctx: ctx.clone(),
+        run: run.clone(),
+        provider: r.clone(),
+        cancel: turn_cancel.clone(),
+        native_ceiling: !answer_only && crate::toolbox::unrestricted(&a.profile.tools),
     });
-    let tools: Arc<dyn ToolHost> = guarded_tools.as_ref().map_or(tools, |host| host.clone());
+    let tools: Arc<dyn ToolHost> = guarded_tools.clone();
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
     // ACP gives the runtime its working directory even when its own tools are off.
     let private = answer_only.then(PrivateDir::new).transpose()?;
@@ -486,7 +508,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         began_at: k.now(),
         usage: Usage::default(),
         calls: 0,
-        tool_activity: false,
+        // A continued draft has already been written by the approval job.
+        tool_activity: continued_reply,
         changed: false,
         accepted: false,
         names,
@@ -607,7 +630,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     heard = Instant::now();
                     let late = turn_cancel.is_cancelled() && !t.holds()?;
                     let money = matches!(e, TurnEvent::Usage(_));
-                    match t.event(e, &s, &told, late) {
+                    match t.receive(e, &s, &told, late) {
                         // No longer its turn. The runtime is told, and may still hand in its session.
                         Err(e) if e.code == Code::Cancelled => turn_cancel.cancel(),
                         Err(e) => break Err(e),
@@ -620,7 +643,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 r = &mut work => {
                     while let Ok(e) = seen.try_recv() {
                         let late = turn_cancel.is_cancelled() && !t.holds()?;
-                        t.event(e, &s, &told, late).or_else(|e| if e.code == Code::Cancelled { Ok(()) } else { Err(e) })?;
+                        t.receive(e, &s, &told, late).or_else(|e| if e.code == Code::Cancelled { Ok(()) } else { Err(e) })?;
                     }
                     break r;
                 }
@@ -656,14 +679,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         // It would not end by itself and is being killed as a group: that takes a moment.
         tokio::time::sleep(plan::free::KILLED).await;
     }
-    if let Some(host) = guarded_tools {
-        host.calls.close();
-        if host.calls.available_permits() != Semaphore::MAX_PERMITS {
-            t.unsettled_host_call = true;
-            t.tool_activity = true;
-            t.release_private_session()?;
-        }
+    guarded_tools.calls.close();
+    if guarded_tools.calls.available_permits() != Semaphore::MAX_PERMITS {
+        t.unsettled_host_call = true;
+        t.tool_activity = true;
+        t.release_private_session()?;
     }
+    drop(guarded_tools);
     drop((lease, free)); // the program is gone
     let (delivered, unread) = live.settle(
         &t.run.id,
@@ -671,7 +693,10 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         result.as_ref().ok().map(|e| e.leftover.as_slice()),
         receipts.as_ref(),
     );
-    if let Ok(e) = &result {
+    if let Ok(e) = &mut result {
+        if t.writer.has_private_reply() {
+            e.model = None;
+        }
         t.usage = e.usage.clone();
     }
     // Its sign-in may have gone before the news of it came: that is the same story, not a new one.
@@ -898,7 +923,13 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     // A resumed provider can retain its old developer instructions. Compare the actual
     // instruction at turn open, including changes to the tools available for this task.
     let commit_credit = agent::commit_attribution::applies(tx, &run, &a)?;
-    let s = if s.id.is_some() && now.commit_credit != commit_credit {
+    // Only the writer connection knows which drafts survived the approval wait.
+    let continued_reply =
+        run.turn > 1 && !chausar_files::store::reply::continued(tx, &run.id, run.turn)?.is_empty();
+    let s = if continued_reply {
+        session::drop_all(tx, &run.conversation_id, Some(&a.id), Some(&r.provider_id))?;
+        Session::default()
+    } else if s.id.is_some() && now.commit_credit != commit_credit {
         session::after_rule_change(tx, &run, &r.provider_id)?;
         Session { compact_next: s.compact_next, ..Session::default() }
     } else {
@@ -940,7 +971,17 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
     }
     crate::memory::used(tx, &run, &told.memories)?;
-    Ok(Some(Opened { run, agent: a, session: s, told, search, prompt_guard, voice, handoff_files }))
+    Ok(Some(Opened {
+        run,
+        agent: a,
+        session: s,
+        continued_reply,
+        told,
+        search,
+        prompt_guard,
+        voice,
+        handoff_files,
+    }))
 }
 fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     for id in ids {
@@ -962,7 +1003,8 @@ impl Turn<'_> {
         self.k.db().read(|c| super::holds(c, &self.run.id, self.run.turn))
     }
     fn private_project(&self, db: &rusqlite::Connection) -> Result<bool> {
-        Ok(self.unsettled_host_call
+        Ok(self.writer.has_private_reply()
+            || self.unsettled_host_call
             || self.unclassified_tool_stream
             || !self.private_calls.is_empty()
             || project_called(db, &self.run.id, self.run.turn)?
