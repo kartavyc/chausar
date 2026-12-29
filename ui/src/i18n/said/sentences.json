@@ -3837,6 +3837,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check the app in Connections and its skills in Marketplace before trying again.",
+      "crate": "market"
+    },
+    {
       "text": "Check the app password, then repair the connection.",
       "crate": "connect"
     },
@@ -4201,6 +4205,10 @@
       "crate": "market"
     },
     {
+      "text": "Check the source address or ask its publisher for a corrected list.",
+      "crate": "market"
+    },
+    {
       "text": "Check the source clips and try the export again.",
       "crate": "content"
     },
@@ -4271,6 +4279,10 @@
     {
       "text": "Check two-way phone test availability",
       "crate": "connect"
+    },
+    {
+      "text": "Check unfinished app installations",
+      "crate": "market"
     },
     {
       "text": "Check voice note writing",
@@ -5109,6 +5121,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose conversations for one business at a time.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose customer or lead as the record type.",
       "crate": "business"
     },
@@ -5155,6 +5171,10 @@
     {
       "text": "Choose just one reference picture for this provider.",
       "crate": "content"
+    },
+    {
+      "text": "Choose memories for messaging apps",
+      "crate": "agents"
     },
     {
       "text": "Choose messages with text up to 64 KB each.",
@@ -12801,6 +12821,10 @@
       "crate": "social"
     },
     {
+      "text": "Open Installed in Marketplace to review and undo the unfinished installation.",
+      "crate": "market"
+    },
+    {
       "text": "Open Moving over to see what is left to do.",
       "crate": "careers"
     },
@@ -13269,10 +13293,6 @@
       "crate": "market"
     },
     {
-      "text": "Packages read without encryption could be changed on the way.",
-      "crate": "market"
-    },
-    {
       "text": "Page",
       "crate": "browser"
     },
@@ -13343,6 +13363,10 @@
     {
       "text": "Part of its normal work.",
       "crate": "kernel"
+    },
+    {
+      "text": "Part of the app installation still needs attention.",
+      "crate": "market"
     },
     {
       "text": "Part of this engine itself, not of any workspace.",
@@ -15621,6 +15645,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review memories for messaging apps",
+      "crate": "agents"
+    },
+    {
       "text": "Review notes counted toward an agent’s limit",
       "crate": "agents"
     },
@@ -15789,6 +15817,10 @@
       "crate": "market"
     },
     {
+      "text": "Review the skill {title}",
+      "crate": "market"
+    },
+    {
       "text": "Review the teaching proposal before changing this skill.",
       "crate": "agents"
     },
@@ -15803,6 +15835,10 @@
     {
       "text": "Review this agent before copying check-ins.",
       "crate": "agents"
+    },
+    {
+      "text": "Review this app and its skills separately.",
+      "crate": "market"
     },
     {
       "text": "Review this on the computer being shared.",
@@ -18985,7 +19021,7 @@
       "crate": "connect"
     },
     {
-      "text": "That address answered {res}.",
+      "text": "That address answered {status}.",
       "crate": "market"
     },
     {
@@ -21749,6 +21785,10 @@
       "crate": "careers"
     },
     {
+      "text": "The new app and its new skills were undone. Review the package before trying again.",
+      "crate": "market"
+    },
+    {
       "text": "The new record changed. Ask for approval again.",
       "crate": "business"
     },
@@ -22765,6 +22805,10 @@
       "crate": "kernel"
     },
     {
+      "text": "The source changed. Check the saved list again.",
+      "crate": "market"
+    },
+    {
       "text": "The speech model is not on this computer yet.",
       "crate": "content"
     },
@@ -22943,6 +22987,10 @@
     {
       "text": "The two-way test audio was interrupted.",
       "crate": "connect"
+    },
+    {
+      "text": "The unfinished installation changed.",
+      "crate": "market"
     },
     {
       "text": "The update or the answers changed since the dry run the owner agreed to.",
@@ -26001,6 +26049,10 @@
       "crate": "business"
     },
     {
+      "text": "Undo an unfinished app installation",
+      "crate": "market"
+    },
+    {
       "text": "Undoing a merge moves records back from one client to another.",
       "crate": "business"
     },
@@ -26239,6 +26291,10 @@
     {
       "text": "Use a public address. The owner can allow a host on their own network in settings.",
       "crate": "net"
+    },
+    {
+      "text": "Use a public index address without a password, query or fragment.",
+      "crate": "market"
     },
     {
       "text": "Use a public link without credentials. Sign in privately in the browser if needed.",

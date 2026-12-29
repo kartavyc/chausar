@@ -256,6 +256,8 @@ export type Actor = {
 };
 
 export type Add = {
+  /** Create a separate, initially signed-out Codex account. Use providers.sign_in next. */
+  codex_account?: boolean;
   /** Another named API key on the service's own address. Mutually exclusive with a server or program. */
   service?: AccountService | null;
   /** Only for a custom server. Defaults to Chat Completions. */
@@ -379,7 +381,7 @@ export type Agent = {
   fallback_ai?: Choice | null;
   /** Owner review from agents.get. Changes to chat activity do not invalidate it. */
   copy_revision?: string | null;
-  /** Personal override for the current member, only on agents.list. */
+  /** Personal override for the current reader, only on agents.list. */
   reader_notify?: Notify | null;
   /** Only an opaque revision. Pixels are never part of a profile or model tool. */
   portrait?: string | null;
@@ -622,6 +624,8 @@ export type AgentUpdate = {
   /** The level and tool list shown when the owner reviewed an access change. */
   expected_autonomy?: Autonomy | null;
   expected_tools?: string[] | null;
+  expected_network?: boolean | null;
+  expected_extra_dirs?: string[] | null;
   /** Host owner only. Include the revision received with the agent. */
   management?: AgentManagement | null;
   /** Empty for ordinary active skills, ["@none"] for none, or a list of allowed skill IDs. */
@@ -744,6 +748,12 @@ export type AllowIn = {
 export type AllowMemoryAi = {
   /** An allowed account and one of its listed models, both named. */
   choice: Choice;
+  seen: string;
+};
+
+export type AllowProfileAccess = {
+  id: string;
+  approval_id: string;
   seen: string;
 };
 
@@ -8837,6 +8847,15 @@ export type MarkIn = {
   withheld?: string | null;
 };
 
+export type MarketAppProgress = {
+  installation: string;
+  title: string;
+  total: number;
+  saved: string[];
+  revision: string;
+  busy: boolean;
+};
+
 export type MarketChange = {
   version: string;
   text: string;
@@ -8862,6 +8881,7 @@ export type MarketDetail = {
   source: MarketSourceRef;
   licence: string;
   installed?: MarketInstalledRef | null;
+  companion_skills?: string[];
   /** A newer version from the same source and publisher. */
   update?: string | null;
   /** Why it fits this business, from what the workspace really has. */
@@ -9085,6 +9105,7 @@ export type MarketListing = {
   source: MarketSourceRef;
   licence: string;
   installed?: MarketInstalledRef | null;
+  companion_skills?: string[];
   /** A newer version from the same source and publisher. */
   update?: string | null;
   /** Why it fits this business, from what the workspace really has. */
@@ -9315,6 +9336,11 @@ export type MarketSuggestion = {
   version: string;
   installed: boolean;
   another_source_installed: boolean;
+};
+
+export type MarketUndoApp = {
+  installation: string;
+  revision: string;
 };
 
 export type MarketUpdate = {
@@ -10509,6 +10535,32 @@ export type MessagesSearch = {
   conversation_id?: string | null;
   agent_id?: string | null;
   limit?: number | null;
+};
+
+export type MessagingMemory = {
+  revision: string;
+  notes: MessagingNote[];
+  scopes: MessagingScope[];
+  selected_notes: string[];
+  selected_scopes: string[];
+  needs_review: boolean;
+};
+
+export type MessagingNote = {
+  version: string;
+  text: string;
+};
+
+/** Connect supplies only the addressed reviews a host owner may link to a team chat. A run lookup must also verify the exact job and keyed ask. */
+export type MessagingScope = {
+  id: string;
+  channel: string;
+  connection_id: string;
+  account: string;
+  business?: string | null;
+  thread: string;
+  sender: string;
+  agent_id: string;
 };
 
 export type Metering = "unknown" | "running" | "always";
@@ -14330,6 +14382,8 @@ export type Provenance2 = {
 };
 
 export type Provider = {
+  /** An additional Codex sign-in with its own history and workspace grants. */
+  codex_account?: boolean | null;
   /** Extra named key using that service's native protocol and locked address. */
   service?: AccountService | null;
   /** The request format of a custom server. Existing servers use Chat Completions. */
@@ -16828,6 +16882,13 @@ export type SaveLibrary = {
   expected: string;
   replies: ReplySnippet[];
   signature: string;
+};
+
+export type SaveMessagingMemory = {
+  id: string;
+  revision: string;
+  notes: string[];
+  scopes: string[];
 };
 
 export type SavePostResult = {
@@ -22611,6 +22672,8 @@ export interface Ops {
   "activity.states": { input: ById; output: Transition[] };
   /** See whether agents can start fresh chats (read) */
   "agents.agent_started_chats": { input: GetAgentStartedChats; output: AgentStartedChats };
+  /** Allow the reviewed increase in agent access (admin) */
+  "agents.allow_profile_access": { input: AllowProfileAccess; output: Done };
   /** Apply defaults to selected agents (admin) */
   "agents.apply_defaults": { input: ApplyAgentDefaults; output: number };
   /** Apply workspace instructions to an agent (admin) */
@@ -23743,6 +23806,8 @@ export interface Ops {
   "conversations.member_threads": { input: ById; output: MemberThread[] };
   /** Find private side chats for a conversation (read) */
   "conversations.message_sides": { input: ById; output: MessageSide[] };
+  /** Review memories for messaging apps (read) */
+  "conversations.messaging_memory": { input: ById; output: MessagingMemory };
   /** Open a private chat with an agent (write) */
   "conversations.open_member_chat": { input: ById; output: ById };
   /** Start a private side chat from a message (write) */
@@ -23775,6 +23840,8 @@ export interface Ops {
   "conversations.save_channel_memory": { input: SaveChannelMemory; output: ChannelMemories };
   /** Save a private chat memory (write) */
   "conversations.save_member_memory": { input: SaveChannelMemory; output: ChannelMemories };
+  /** Choose memories for messaging apps (admin) */
+  "conversations.save_messaging_memory": { input: SaveMessagingMemory; output: MessagingMemory };
   /** Change AI after this chat finishes its work (write) */
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Change your alert pause for this chat (write) */
@@ -24261,6 +24328,8 @@ export interface Ops {
   "mail.delete_folder": { input: MailFolderDeletion; output: FolderResult };
   /** Check an empty mail folder for deletion (fetch) */
   "mail.review_folder_deletion": { input: CheckMailFolder; output: MailFolderDeletion };
+  /** Check unfinished app installations (read) */
+  "market.app_installs": { input: Empty; output: MarketAppProgress[] };
   /** Share as a file (read) */
   "market.export": { input: MarketExport; output: MarketExported };
   /** See what sharing a business would put in the file (read) */
@@ -24313,6 +24382,8 @@ export interface Ops {
   "market.submit": { input: MarketSubmit; output: MarketSubmission };
   /** Suggest a marketplace package in chat (read) */
   "market.suggest": { input: MarketSuggest; output: MarketSuggestion };
+  /** Undo an unfinished app installation (delete) */
+  "market.undo_app_install": { input: MarketUndoApp; output: Done };
   /** Update an installed package (admin) */
   "market.update": { input: MarketUpdateInput; output: MarketInstalled };
   /** Withdraw a shared version (admin) */
