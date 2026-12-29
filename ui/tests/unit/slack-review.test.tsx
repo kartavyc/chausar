@@ -4,7 +4,12 @@ import type { Thread } from "@/contracts";
 import { Assign } from "@/features/inbox/people";
 import { prefs } from "@/kit/prefs";
 
-vi.mock("@/engine", () => ({ useAction: () => ({ isPending: false }) }));
+const access = vi.hoisted(() => ({ host_owner: true }));
+vi.mock("@/engine", () => ({
+  useAction: () => ({ isPending: false }),
+  useHasAll: () => true,
+  useOp: () => ({ data: access }),
+}));
 vi.mock("@/shell/role", () => ({ useMay: () => true }));
 vi.mock("@/features/agents/use-agents", () => ({
   useAgents: () => {
@@ -14,7 +19,10 @@ vi.mock("@/features/agents/use-agents", () => ({
 }));
 
 const original = prefs.get();
-afterEach(() => prefs.set(original));
+afterEach(() => {
+  access.host_owner = true;
+  prefs.set(original);
+});
 
 function show(review?: boolean, changes: Partial<Thread> = {}) {
   const thread = { id: "thr_test", channel: "slack", assigned_agent: "agt_desk", ...changes } as Thread;
@@ -43,5 +51,21 @@ it("explains which messages may start a workflow and who prepares a reply", () =
       language === "en" ? "11 earlier messages in this thread" : "11 पुराने संदेश",
     );
     expect(show(true, { group_chat: true })).toContain(group);
+  }
+});
+
+it("points the local owner to team notes from supported conversations in both languages", () => {
+  for (const [language, link] of [
+    ["en", "Link messaging apps"],
+    ["hi", "मैसेजिंग ऐप जोड़ें"],
+  ] as const) {
+    prefs.set({ ...original, language });
+    access.host_owner = true;
+    expect(show(true)).toContain(link);
+    expect(show(true, { channel: "discord" })).toContain(link);
+    expect(show(true, { channel: "telegram", group_chat: true })).toContain(link);
+    expect(show(true, { channel: "telegram", group_chat: false })).not.toContain(link);
+    access.host_owner = false;
+    expect(show(true)).not.toContain(link);
   }
 });
