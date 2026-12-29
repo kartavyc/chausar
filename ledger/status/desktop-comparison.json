@@ -1020,8 +1020,8 @@
       {
         "id": "OB-communications-004",
         "status": "partial",
-        "file": "crates/connect/tests/whatsapp_device.rs",
-        "note": "The local WAHA bridge fixture covers linking, expiry, consent, media and replay. Cancelling a stale QR review cannot unlink a completed pairing. The direct reply path refuses groups. The attachment opt-out check still needs a confirmed run. Real phone pairing and live group or file delivery remain unverified."
+        "file": "crates/outreach/tests/linked_whatsapp.rs",
+        "note": "Local phone-bridge tests cover linking, QR expiry, file opt-out, Hindi captions, consent withdrawn while replies wait and an uncertain group acknowledgement across restart. The direct reply path refuses groups. Real pairing and group delivery remain open."
       },
       {
         "id": "OB-communications-005",
@@ -1055,9 +1055,9 @@
       },
       {
         "id": "OB-communications-010",
-        "status": "partial",
-        "file": "ui/tests/e2e/inbox-assist.spec.ts",
-        "note": "The shared Inbox composer offers suggestions, editing, undo and a microphone. The local suggestion and saved-draft cases use Telegram. They protect newer text and allow editing a copy without sending. Mail-specific suggestion and microphone dictation together remain unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/inbox-mail-reply-assist.spec.ts",
+        "note": "In a local mail account the owner dictated a reply, asked for wording and recovered the exact draft after reload. English and Hindi checks covered edits while waiting, changed senders, newer mail and zero sends. Speech and AI used test responses. Microphone quality is unverified."
       },
       {
         "id": "OB-communications-011",
@@ -1091,9 +1091,9 @@
       },
       {
         "id": "OB-communications-016",
-        "status": "partial",
-        "file": "ui/tests/e2e/routine-webhook-access.spec.ts",
-        "note": "Signed events and filters start a reviewed routine. Owners can give one agent expiring access to submit events without revealing the secret. Local tests covered delivery IDs, expiry and revocation before approval in English and Hindi. The hosted relay is unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/webhook-publish.spec.ts",
+        "note": "A signed event reached a local routine once after review. A delayed activation from another window could not replace a stricter filter. English and Hindi checks cover sample events, typed rules, key rotation and expiring, revocable access for one agent without showing the secret. Public hosting is unverified."
       },
       {
         "id": "OB-communications-017",
@@ -2484,9 +2484,9 @@
         "id": "RZ-038",
         "area": "Voice",
         "name": "Join a meeting and answer the group",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/src/meetings/streaming/tests/mentions.rs",
-        "note": "A manual Google Meet visit requires separate consent for public chat mentions. A loopback participant joins, filters private and duplicate messages, drafts a private answer and rejects changed or revoked replies. Separate reply tests cover a fresh send after restore and duplicate suppression. The mention case stops before a successful post. Live group delivery remains unverified.",
+        "note": "A local meeting participant answered one public mention after approval. Private material stayed out of the post. Changed, expired and revoked decisions blocked replies, and restart did not repeat delivery. Google Meet admission and delivery still need live checks.",
         "upstream": [
           "packages/adapters/src/meetings/meeting-service.ts"
         ]
