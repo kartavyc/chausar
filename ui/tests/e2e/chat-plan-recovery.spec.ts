@@ -41,3 +41,50 @@ for (const language of ["en", "hi"]) {
     expect(app.ai.seen).toHaveLength(before);
   });
 }
+
+test("an earlier credit error offers scheduling during a newer reply even with an empty queue", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Rang prints");
+  const chat = (await app.call("conversations.create", { title: "Order book" }, ws)) as Conversation;
+  const input = { conversation_id: chat.id };
+  app.ai.outOfCredit = true;
+  await app.call("messages.send", { ...input, text: "Prepare a price list" }, ws);
+  await expect
+    .poll(() => app.call("runs.list", input, ws))
+    .toMatchObject([{ state: "failed", error: { code: "budget_exceeded" } }]);
+  app.ai.outOfCredit = false;
+  await app.call("providers.test", { id: "openai" }, ws);
+  const text = "Count the orders";
+  const gate = Promise.withResolvers<void>();
+  app.ai.asked = [];
+  app.ai.turns.push({
+    when: text,
+    steps: [
+      async () => {
+        await gate.promise;
+        return { text: "Six orders." };
+      },
+    ],
+  });
+  try {
+    await app.call("messages.send", { ...input, text }, ws);
+    await expect.poll(() => app.ai.asked?.length).toBe(1);
+    await app.open(page, "/chat/" + chat.id, ws);
+    const plan = "Review AI plan";
+    await page.getByRole("button", { name: plan }).click();
+    const dialog = page.getByRole("dialog", { name: plan });
+    await expect(dialog).toContainText("OpenAI");
+    await dialog.getByRole("button", { name: "Use another AI", exact: true }).click();
+    const schedule = page.getByRole("dialog", { name: "AI for this chat" });
+    await expect(schedule.getByRole("button", { name: "Choose next AI" })).toBeEnabled();
+    expect(await app.call("conversations.get", { id: chat.id }, ws)).toMatchObject({
+      active: [{ state: "working" }],
+      queued: 0,
+    });
+    expect(app.ai.asked).toHaveLength(1);
+  } finally {
+    gate.resolve();
+  }
+});
