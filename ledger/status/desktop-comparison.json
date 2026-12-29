@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "crates/agents/tests/autonomy_revocation.rs",
-        "note": "Lowering permissions withdraws outstanding native requests, including a reply in validation. A dispatched action requires review. A higher setting does not approve existing requests. Separate live program permissions still need testing."
+        "file": "ui/tests/e2e/personal-program.spec.ts",
+        "note": "Raising autonomy leaves the existing request pending. Lowering it withdraws the request without authorizing the command. A dispatched action requires review. Permission levels differ from the reference and live program enforcement remains unverified."
       },
       {
         "id": "OB-agents-010",
@@ -625,7 +625,7 @@
         "id": "OB-providers-012",
         "status": "partial",
         "file": "crates/providers/tests/manage.rs",
-        "note": "Settings supports account setup, model visibility and selected cache controls. The owner can review active or waiting work, backups and renewal deadlines. Reviewed changes reject stale accounts and replacing a login retires its grants and backup choices. Older callers can omit that review. Live sign-in, usage and equivalent controls across providers remain unverified."
+        "note": "Settings supports account setup, model visibility and selected cache controls. A changed sign-in prevents an old approval granting business access even if the label and expiry stay the same. Rechecking the same login preserves approval. Older callers, equivalent settings across providers and live usage still need work."
       },
       {
         "id": "OB-providers-013",
@@ -839,9 +839,9 @@
       },
       {
         "id": "OB-browser-022",
-        "status": "partial",
-        "file": "crates/browser/src/hub/location_tests.rs",
-        "note": "Two synthetic engine checks passed for remembered location permissions. Sharing defaults to the current tab. A five-minute opt-in requires the same exact origin, workspace, agent and device. Real device location was never read."
+        "status": "tested",
+        "file": "ui/tests/e2e/browser-location.spec.ts",
+        "note": "A paired owner device supplied a simulated location to a requesting tab. Local checks covered one-minute expiry, a five-minute choice scoped by site, agent and device, revocation during a reading, and a different member or port. Physical sensors and native permission prompts remain unverified."
       },
       {
         "id": "OB-computer_use-001",
@@ -1619,9 +1619,9 @@
       },
       {
         "id": "OB-onboarding-004",
-        "status": "partial",
-        "file": "ui/tests/unit/onboarding-protections.test.tsx",
-        "note": "Personal programs with unrestricted access require review before sign-in. A changed warning or account invalidates the choice. Cancellation or disconnect requires fresh consent, and raising autonomy has a separate confirmation. First launch grants no blanket access. Installed programs remain unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/personal-program.spec.ts",
+        "note": "Before a full-access program starts, the owner sees the risk and can cancel. Consent is per program, with separate business approval. A scripted Hindi setup covered cancellation, disconnect, restart and a changed sign-in with the same visible details. First launch gives no blanket access. Live programs remain unverified."
       },
       {
         "id": "OB-onboarding-005",
@@ -2473,9 +2473,9 @@
         "id": "RZ-037",
         "area": "Voice",
         "name": "Voice conversation with interruptions",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/voice-turns.spec.ts",
-        "note": "Tests simulate English and Hindi commands, interruptions and sentence-level recovery, background speech and changes to the addressed agent. Real device audio and provider timing remain unverified.",
+        "note": "Scripted English and Hindi speech interrupts an answer and resumes at the sentence boundary. Tests cover background speech, a failed sentence, mute during recovery and an agent renamed during transcription. Room acoustics and real service latency remain unverified.",
         "upstream": [
           "packages/adapters/src/calls/live-voice-bridge.ts"
         ]
@@ -3859,9 +3859,9 @@
         "id": "RZ-155",
         "area": "Messaging",
         "name": "Link a messaging identity to a bot with a short-lived code",
-        "status": "partial",
-        "file": "ui/tests/e2e/inbox-sender-pairing.spec.ts",
-        "note": "The owner selects a bot for a known direct sender. Redeeming the short-lived code in that chat moves it once. Synthetic WhatsApp and Telegram cases cover replacement, cancellation, wrong senders, group isolation and code privacy. The newer reference’s separate confirmation reply after identification and live delivery remain unverified.",
+        "status": "tested",
+        "file": "crates/connect/tests/sender_pairing/confirmation.rs",
+        "note": "A direct Telegram or WhatsApp sender must reply to the original code with the confirmation in English or Hindi. The previous assignment stays in place until then. Local tests reject forwards, repeats, wrong senders, a changed destination or login, expired codes and interrupted pairings. Carrier delivery remains unverified.",
         "upstream": [
           "apps/api/src/messaging/messaging-owner-commands.ts",
           "apps/api/src/routes/messaging.ts"
@@ -4006,9 +4006,9 @@
         "id": "RZ-167",
         "area": "Voice",
         "name": "Answer an incoming in-app bot call on just one device",
-        "status": "partial",
-        "file": "ui/tests/e2e/incoming-agent-call.spec.ts",
-        "note": "A single owner device answers an incoming agent ring. Local tests cover competing answers, decline, expiry, Hindi controls and keeping the microphone off. Calls across physical devices remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/incoming-call-handoff.spec.ts",
+        "note": "Two separately paired owner sessions raced to answer the same call. Only one entered voice mode and neither opened the microphone automatically. Local tests also cover decline and expiry. Physical phones, network timing and microphone permissions remain unverified.",
         "upstream": [
           "packages/adapters/src/calls/call-request.ts"
         ]
@@ -4017,9 +4017,9 @@
         "id": "RZ-168",
         "area": "Voice",
         "name": "Delegate an utterance to background work during a live call",
-        "status": "partial",
-        "file": "crates/agents/tests/spoken_delegate.rs",
-        "note": "One spoken request can create one background task across steering, approvals and recovery. Seven engine checks and a simulated live call passed separately. The combined path with real audio remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/incoming-call-handoff.spec.ts",
+        "note": "During a locally simulated call, a spoken request created one background task. A duplicate was refused, the result survived a reload and a lost connection kept unfinished speech in the original draft. Real devices and live speech services remain unverified.",
         "upstream": [
           "packages/adapters/src/calls/live-voice-delegations.ts"
         ]
