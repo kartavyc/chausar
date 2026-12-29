@@ -447,7 +447,12 @@ fn changes(c: &Connection, candidate: &str, lines: &[Line]) -> Result<Vec<Change
     );
     Ok(out)
 }
-fn print(candidate: &str, opportunity: Option<&str>, kind: DocKind, lines: &[Line]) -> Result<String> {
+pub(super) fn print(
+    candidate: &str,
+    opportunity: Option<&str>,
+    kind: DocKind,
+    lines: &[Line],
+) -> Result<String> {
     Ok(text::sha(&json!([candidate, opportunity, kind, lines]).to_string()))
 }
 

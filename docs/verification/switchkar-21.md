@@ -2,7 +2,9 @@
 
 Checked the public checkout at `65f0b4cc0` with the supplied bin124 CLI and ui119test bundle. The [Playwright cases](../../ui/tests/e2e/switchkar-21.spec.ts) call the running engine and use Chromium for owner and member screens. Each case starts with a fresh home. All people, model replies, mailboxes, 410 responses and employer receipts are local fixtures. No native app, live account or employer login was used. The binaries were supplied separately and were not rebuilt.
 
-Seven distinct existing cases passed. The second command also reruns the ranking case. The new suite has eleven cases, including two for AC-024. Ten passed and AC-029 fails on the missing cover note. “Observed” covers the tested behavior only. “Partial” identifies a missing outcome or one that the local checks could not establish. Operation names below use the `careers.` prefix unless given in full.
+The follow-up patch adds the cover note and an additional AC-029 case for a changed file. It awaits verification with a rebuilt CLI and UI. The results below describe the original build.
+
+Seven distinct existing cases passed. The second command also reruns the ranking case. At the time of this check the new suite had eleven cases, including two for AC-024. Ten passed and AC-029 fails on the missing cover note. “Observed” covers the tested behavior only. “Partial” identifies a missing outcome or one that the local checks could not establish. Operation names below use the `careers.` prefix unless given in full.
 
 | ID | Result | Evidence from the running build |
 | --- | --- | --- |
@@ -45,7 +47,7 @@ node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/results" 
 
 ## Fix first
 
-1. Keep the approved cover note in [the handed-over page item](../../crates/careers/src/page.rs#L147). Use the version accepted by the member. Show the checklist before approval too. Retain the distinction between reported and confirmed.
+1. Keep the approved cover note in [the handed-over page item](../../crates/careers/src/page/application.rs). Use the version accepted by the member. Show the checklist before approval too. Retain the distinction between reported and confirmed.
 2. Schedule the non-board [vacancy recheck](../../crates/careers/src/sources/mod.rs#L473). The [careers clock](../../crates/careers/src/lib.rs#L108) ages roles and schedules source reads. No automatic caller of `roles_recheck` was found. Test unattended closure and delivery to the single intended member.
 3. Show the employer exclusion reason on the member’s page. Surface interest, watch tier and per-site permission in the existing Job search screens. No dedicated controls for those three operations were found in the React feature. Add cover-note review to [Prepare an application](../../ui/src/features/careers/matching.tsx#L135).
 

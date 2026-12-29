@@ -6,8 +6,7 @@ use crate::db::{count, opt, setting, strings};
 use crate::machines::*;
 use crate::opportunities::{self, AnswerKind, Decline, Told};
 use crate::{
-    Config, access, applications, candidates, documents, evidence, flags, interviews, prefs, stages, text,
-    time,
+    Config, access, applications, candidates, evidence, flags, interviews, prefs, stages, text, time,
 };
 use axum::Router;
 use axum::extract::{Form, Path, State};
@@ -20,6 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod application;
 #[cfg(test)]
 mod tests;
 
@@ -79,6 +79,10 @@ const DECLINES: &[(&str, &str, bool)] = &[
 
 /// Everything waiting for this candidate, in the order it matters.
 fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
+    items_in(c, candidate, now, false)
+}
+
+fn items_in(c: &Connection, candidate: &str, now: Ms, hi: bool) -> Result<Vec<PageItem>> {
     let mut out = vec![];
     let zone = candidates::get(c, candidate)?.timezone;
     for i in interviews::of(c, candidate)?
@@ -95,79 +99,8 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
         ));
     }
     for a in applications::of(c, candidate)? {
-        let name = format!("{} at {}", a.pack.title, a.pack.company);
-        if a.state == ApplicationState::Withdrawn {
-            continue;
-        }
-        if let Some(problem) = a.vacancy_problem {
-            let mut choices = vec![("withdraw", "I will not apply", true)];
-            if a.state == ApplicationState::HandedOver {
-                choices.insert(0, ("applied", "I applied", false));
-            }
-            out.push(item(
-                format!("application:{}", a.id),
-                name,
-                vec![problem.error().message],
-                None,
-                &choices,
-            ));
-            continue;
-        }
-        match a.state {
-            ApplicationState::Ready => {
-                let mut detail = vec![];
-                for d in [&a.pack.cv, &a.pack.letter].into_iter().flatten() {
-                    let d = documents::get(c, &d.document_id)?;
-                    detail.push(if d.kind == documents::DocKind::Cv {
-                        "Your CV for this role:".into()
-                    } else {
-                        "Your cover letter:".into()
-                    });
-                    detail.extend(d.lines.into_iter().map(|l| l.text));
-                }
-                detail.extend(a.pack.answers.iter().map(|x| format!("{} {}", x.question, x.answer)));
-                let mut i = item(
-                    format!("application:{}", a.id),
-                    format!("Check your application: {name}"),
-                    detail,
-                    a.pack.link.clone(),
-                    &[
-                        (
-                            "approve",
-                            if a.route == "bridge" {
-                                "Approve sending this application"
-                            } else {
-                                "Approve exactly this"
-                            },
-                            false,
-                        ),
-                        ("change", "Ask for a change", true),
-                    ],
-                );
-                i.version = if a.route == "bridge" { a.fingerprint } else { a.fingerprint[..20].into() };
-                out.push(i);
-            }
-            ApplicationState::HandedOver => {
-                let mut detail = vec!["Apply on the employer's site, then tell us here.".into()];
-                detail.extend(a.pack.checklist.clone());
-                out.push(item(
-                    format!("application:{}", a.id),
-                    format!("Apply: {name}"),
-                    detail,
-                    a.pack.link,
-                    &[("applied", "I applied", false), ("withdraw", "I will not apply", true)],
-                ));
-            }
-            ApplicationState::Reported => {
-                out.push(item(
-                    format!("application:{}", a.id),
-                    format!("You applied: {name}"),
-                    vec!["As you told us. We have not checked with the employer.".into()],
-                    None,
-                    &[("not_applied", "I have not applied", false)],
-                ));
-            }
-            _ => {}
+        if let Some(entry) = application::entry(c, &a, hi)? {
+            out.push(entry);
         }
     }
     for q in flags::open_questions(c, candidate)? {
@@ -259,12 +192,12 @@ fn open(c: &Connection, token: &str, now: Ms) -> Result<Opened> {
     }
     Ok(o)
 }
-fn view(c: &Connection, o: &Opened, now: Ms) -> Result<PageView> {
+fn view(c: &Connection, o: &Opened, now: Ms, hi: bool) -> Result<PageView> {
     let name = candidates::name(c, &o.candidate)?;
     Ok(PageView {
         first_name: name.split(' ').next().unwrap_or("").into(),
         paused: stages::paused(c, &o.candidate)?,
-        items: items(c, &o.candidate, now)?,
+        items: items_in(c, &o.candidate, now, hi)?,
         expires_at: o.expires_at,
     })
 }
@@ -565,11 +498,19 @@ fn refused(e: &Error, back: Option<&str>) -> Response {
         ),
     )
 }
-async fn show(State(k): State<Kernel>, Path(token): Path<String>) -> Response {
+fn hindi(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.split(['-', ',', ';']).next())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("hi"))
+}
+async fn show(State(k): State<Kernel>, Path(token): Path<String>, headers: HeaderMap) -> Response {
+    let hi = hindi(&headers);
     let now = k.now();
     let found = k.db().read(|c| {
         let o = open(c, &token, now)?;
-        let v = view(c, &o, now)?;
+        let v = view(c, &o, now, hi)?;
         Ok((o, v))
     });
     match found {
@@ -583,7 +524,7 @@ async fn show(State(k): State<Kernel>, Path(token): Path<String>) -> Response {
             if let Err(e) = seen {
                 tracing::warn!(error = %e.message, "could not note that a page was opened");
             }
-            private(StatusCode::OK, render(&token, &v))
+            private(StatusCode::OK, render(&token, &v, hi))
         }
         Err(e) => refused(&e, None),
     }
@@ -595,7 +536,12 @@ struct Tap {
     action: String,
     words: Option<String>,
 }
-async fn tap(State(k): State<Kernel>, Path(token): Path<String>, Form(t): Form<Tap>) -> Response {
+async fn tap(
+    State(k): State<Kernel>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    Form(t): Form<Tap>,
+) -> Response {
     let now = k.now();
     let o = match k.db().read(|c| open(c, &token, now)) {
         Ok(o) => o,
@@ -623,6 +569,18 @@ async fn tap(State(k): State<Kernel>, Path(token): Path<String>, Form(t): Form<T
     }
     match done {
         Ok(()) => Redirect::to(&format!("/c/{token}")).into_response(),
+        Err(e) if t.item.starts_with("application:") && hindi(&headers) && e.message == stale().message => {
+            private(
+                StatusCode::CONFLICT,
+                shell(
+                    "आपका आवेदन",
+                    &format!(
+                        r#"<section lang="hi"><h1>आवेदन बदल गया है। आपका जवाब दर्ज नहीं हुआ।</h1><a href="/c/{}">नया संस्करण देखें और फिर जवाब दें।</a></section>"#,
+                        esc(&token)
+                    ),
+                ),
+            )
+        }
         Err(e) => refused(&e, Some(&token)),
     }
 }
@@ -638,13 +596,13 @@ fn shell(title: &str, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><style>\
          :root{{color-scheme:light dark}}body{{font:16px/1.5 system-ui,sans-serif;max-width:38rem;margin:0 auto;padding:1.5rem 1rem 4rem}}h1{{font-size:1.4rem;margin:0 0 1rem}}h2{{font-size:1.05rem;margin:0 0 .4rem}}\
-         section{{border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;padding:1rem;margin:0 0 1rem}}ul{{margin:.2rem 0 .8rem;padding-left:1.1rem}}form{{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}}\
+         section{{border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;padding:1rem;margin:0 0 1rem}}ul{{margin:.2rem 0 .8rem;padding-left:1.1rem}}li{{white-space:pre-wrap;overflow-wrap:anywhere}}form{{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}}\
          button{{font:inherit;min-height:44px;padding:.4rem .9rem;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit;cursor:pointer}}button:focus-visible,input:focus-visible,a:focus-visible{{outline:2px solid;outline-offset:2px}}\
          input[type=text]{{font:inherit;flex:1 1 12rem;min-height:44px;padding:.3rem .6rem;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 35%,transparent);background:transparent;color:inherit}}small{{opacity:.7}}</style></head><body>{body}</body></html>",
         esc(title)
     )
 }
-fn render(token: &str, v: &PageView) -> String {
+fn render(token: &str, v: &PageView, hi: bool) -> String {
     let mut out = format!("<h1>Hello {}</h1>", esc(&v.first_name));
     if v.paused {
         out += "<p>Your search is paused. Write to us when you want to carry on.</p>";
@@ -652,7 +610,9 @@ fn render(token: &str, v: &PageView) -> String {
         out += "<p>Nothing needs you right now.</p>";
     }
     for i in &v.items {
-        out += &format!("<section aria-label=\"{0}\"><h2>{0}</h2>", esc(&i.title));
+        let hindi = hi && i.id.starts_with("application:");
+        let lang = if hindi { " lang=\"hi\"" } else { "" };
+        out += &format!("<section{lang} aria-label=\"{0}\"><h2>{0}</h2>", esc(&i.title));
         if !i.detail.is_empty() {
             out += &format!(
                 "<ul>{}</ul>",
@@ -660,8 +620,13 @@ fn render(token: &str, v: &PageView) -> String {
             );
         }
         if let Some(l) = i.link.as_deref().filter(|l| l.starts_with("https://")) {
+            let label = if hindi {
+                "नौकरी का विज्ञापन खोलें"
+            } else {
+                "Open the job advert"
+            };
             out += &format!(
-                "<p><a href=\"{}\" rel=\"noreferrer noopener\" target=\"_blank\">Open the job advert</a></p>",
+                "<p><a href=\"{}\" rel=\"noreferrer noopener\" target=\"_blank\">{label}</a></p>",
                 esc(l)
             );
         }

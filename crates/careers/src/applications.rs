@@ -155,7 +155,7 @@ pub(crate) fn pack_for_review(
     else {
         return Ok(None);
     };
-    pack_files(db, &vacancy::inspect(db, a)?, false)
+    pack_files(db, &vacancy::inspect(db, a)?)
 }
 
 /// An email handing the papers to the candidate can go only while they would still get
@@ -178,21 +178,53 @@ pub(crate) fn pack_for_handoff(
     else {
         return Ok(None);
     };
-    let a = vacancy::inspect(db, a)?;
-    if let Err(e) = vacancy::require(db, &a) {
+    pack_files(db, &vacancy::inspect(db, a)?)
+}
+
+fn pack_files(db: &Connection, a: &Application) -> Result<Option<Vec<(String, String)>>> {
+    let Some(docs) = member_documents(db, a)? else { return Ok(None) };
+    // Email needs actual files. On their private page the candidate can review text alone.
+    Ok(docs.into_iter().map(|d| d.file_id.zip(d.file_sha)).collect())
+}
+
+pub(super) fn current_employer(db: &Connection, a: &Application) -> Result<Option<guard::Block>> {
+    let o = opportunities::get(db, &a.opportunity_id)?;
+    let role = vacancy::current(db, &o)?;
+    let domain = role.as_ref().map_or("", |r| r.domain.as_str());
+    guard::is_employer(db, &a.candidate_id, domain, Some(&a.pack.company))
+}
+
+/// The private page, its reminders and handoff email must agree on which revision is usable.
+/// Read only the documents named in the pack. A newer document is never a substitute.
+pub(super) fn member_documents(db: &Connection, a: &Application) -> Result<Option<Vec<documents::Document>>> {
+    let approved = match a.state {
+        ApplicationState::Ready => false,
+        ApplicationState::HandedOver
+            if a.route == "candidate_applies" && a.approved.as_deref() == Some(a.fingerprint.as_str()) =>
+        {
+            true
+        }
+        _ => return Ok(None),
+    };
+    if let Err(e) = vacancy::require(db, a) {
         return match e.code {
             Code::Conflict | Code::NotAllowedNow => Ok(None),
             _ => Err(e),
         };
     }
-    pack_files(db, &a, true)
-}
-
-fn pack_files(db: &Connection, a: &Application, approved: bool) -> Result<Option<Vec<(String, String)>>> {
-    if a.vacancy_problem.is_some() || a.pack.cv.is_none() {
+    if a.pack.cv.is_none() || current_employer(db, a)?.is_some() {
         return Ok(None);
     }
-    let mut files = Vec::new();
+    let ws: String =
+        db.query_row("SELECT workspace_id FROM careers_candidates WHERE id=?", [&a.candidate_id], |r| {
+            r.get(0)
+        })?;
+    if print(&ws, &a.route, &a.candidate_id, &a.opportunity_id, &serde_json::to_string(&a.pack)?)
+        != a.fingerprint
+    {
+        return Ok(None);
+    }
+    let mut docs = Vec::new();
     for (attached, kind) in [(&a.pack.cv, DocKind::Cv), (&a.pack.letter, DocKind::CoverLetter)] {
         let Some(attached) = attached else { continue };
         let d = match documents::get(db, &attached.document_id) {
@@ -206,17 +238,16 @@ fn pack_files(db: &Connection, a: &Application, approved: bool) -> Result<Option
             || !(d.state == DocumentState::Approved || !approved && d.state == DocumentState::Ready)
             || d.version != attached.version
             || d.fingerprint != attached.fingerprint
+            || documents::print(&d.candidate_id, d.opportunity_id.as_deref(), kind, &d.lines)?
+                != d.fingerprint
             || d.file_id != attached.file_id
             || d.file_sha != attached.file_sha
         {
             return Ok(None);
         }
-        let (Some(file), Some(sha)) = (&attached.file_id, &attached.file_sha) else {
-            return Ok(None);
-        };
-        files.push((file.clone(), sha.clone()));
+        docs.push(d);
     }
-    Ok(Some(files))
+    Ok(Some(docs))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

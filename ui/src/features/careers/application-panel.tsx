@@ -28,6 +28,21 @@ export default function ApplicationPanel({ id }: PanelProps) {
   );
 }
 
+function sameDocument(a: Application, kind: "cv" | "cover_letter", doc?: Document) {
+  const attached = kind === "cv" ? a.pack.cv : a.pack.letter;
+  if (!attached) return true;
+  return (
+    doc?.id === attached.document_id &&
+    doc.kind === kind &&
+    doc.candidate_id === a.candidate_id &&
+    doc.opportunity_id === a.opportunity_id &&
+    doc.version === attached.version &&
+    doc.fingerprint === attached.fingerprint &&
+    doc.file_id === attached.file_id &&
+    doc.file_sha === attached.file_sha
+  );
+}
+
 function Body({ a }: { a: Application }) {
   const person = useOp("careers.candidate", { id: a.candidate_id }, { topics: TOPICS });
   const opportunity = useOp("careers.opportunity", { id: a.opportunity_id }, { topics: TOPICS });
@@ -45,7 +60,24 @@ function Body({ a }: { a: Application }) {
     { topics: TOPICS, enabled: !!a.pack.letter },
   );
   const shown = (!a.pack.cv || cv.data) && (!a.pack.letter || letter.data);
-  const lines = shown ? asLines(a, cv.data, letter.data) : null;
+  const review = a.state === "ready";
+  const handoff = a.state === "handed_over";
+  const member = useOp(
+    "careers.page",
+    { candidate_id: a.candidate_id },
+    { topics: TOPICS, enabled: review || handoff },
+  );
+  const item = member.data?.view.items.find((i) => i.id === "application:" + a.id);
+  const available =
+    !member.error &&
+    !member.data?.view.paused &&
+    item?.version === (handoff ? "apply:" + a.fingerprint : a.fingerprint);
+  const sameCV = sameDocument(a, "cv", cv.data);
+  const sameLetter = sameDocument(a, "cover_letter", letter.data);
+  const matches = sameCV && sameLetter;
+  const held = (review || handoff) && !problem && !available;
+  const showPack = !held && a.state !== "preparing" && !(handoff && problem);
+  const lines = shown && matches && showPack ? asLines(a, cv.data, letter.data) : null;
   // What the owner read before: at an earlier opening, or in this one if it changed meanwhile.
   const prior = readBefore(a.id, a.fingerprint);
   const changes = prior && lines ? diff(prior.lines, lines) : null;
@@ -56,9 +88,6 @@ function Body({ a }: { a: Application }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.id, a.fingerprint, ok]);
   useEffect(() => () => void closed(a.id), [a.id]);
-  const matches =
-    (!a.pack.cv || cv.data?.fingerprint === a.pack.cv.fingerprint) &&
-    (!a.pack.letter || letter.data?.fingerprint === a.pack.letter.fingerprint);
   const c = person.data?.candidate;
   return (
     <div className="flex flex-col gap-6">
@@ -66,8 +95,24 @@ function Body({ a }: { a: Application }) {
         <StateLabel state={a.state} words={APPLICATION} />
         {problem ? (
           <Status tone="trouble">{vacancyMessage(problem)}</Status>
+        ) : held ? (
+          <Load query={member}>
+            {() => (
+              <Status tone="needs">
+                {t(
+                  "This version is unavailable on their private page. Check the job and documents before asking them to apply.",
+                )}
+              </Status>
+            )}
+          </Load>
         ) : (
           <p className="text-fg2 text-pretty">{explain(a, c)}</p>
+        )}
+        {handoff && !problem && available && a.pack.letter && (
+          <p className="text-sm text-fg2">
+            {t("The approved cover letter is on their private page.")}
+            {!member.data?.live && " " + t("Make a link on their profile so they can open it.")}
+          </p>
         )}
         {a.approved_at && (
           <p className="text-sm text-mute">
@@ -77,17 +122,11 @@ function Body({ a }: { a: Application }) {
         )}
       </div>
       {changes && <Changes d={changes} />}
-      {a.pack.cv && (
-        <Load query={cv}>
-          {(d) => <Doc title={t("CV")} d={d} same={d.fingerprint === a.pack.cv?.fingerprint} />}
-        </Load>
+      {showPack && a.pack.cv && <Load query={cv}>{(d) => <Doc title={t("CV")} d={d} same={sameCV} />}</Load>}
+      {showPack && a.pack.letter && (
+        <Load query={letter}>{(d) => <Doc title={t("Cover letter")} d={d} same={sameLetter} />}</Load>
       )}
-      {a.pack.letter && (
-        <Load query={letter}>
-          {(d) => <Doc title={t("Cover letter")} d={d} same={d.fingerprint === a.pack.letter?.fingerprint} />}
-        </Load>
-      )}
-      {a.pack.answers.length > 0 && (
+      {showPack && a.pack.answers.length > 0 && (
         <section className="flex flex-col gap-2">
           <h3 className="font-semibold">{t("Answers on the form")}</h3>
           <dl className="flex flex-col gap-2.5">
@@ -100,7 +139,7 @@ function Body({ a }: { a: Application }) {
           </dl>
         </section>
       )}
-      {a.pack.checklist.length > 0 && (
+      {showPack && a.pack.checklist.length > 0 && (
         <section className="flex flex-col gap-2">
           <h3 className="font-semibold">{t("What the employer also asks for")}</h3>
           <ul className="flex list-disc flex-col gap-1 pl-5">
@@ -110,7 +149,7 @@ function Body({ a }: { a: Application }) {
           </ul>
         </section>
       )}
-      {a.pack.link && (
+      {showPack && a.pack.link && (
         <p className="text-sm text-mute wrap-anywhere">{t("Where it goes: {link}", { link: a.pack.link })}</p>
       )}
       {roleId && (
@@ -121,10 +160,10 @@ function Body({ a }: { a: Application }) {
       {problem === "changed" && posting.data?.state === "open" && (
         <PrepareAgain a={a} job={posting.data} ready={!!shown && matches} />
       )}
-      {!problem && a.state === "ready" && c && shown && matches && (
+      {!problem && review && available && c && shown && matches && (
         <RecordYes key={`${a.id}:${a.fingerprint}`} a={a} c={c} />
       )}
-      {c && <AfterYes a={a} c={c} ready={!problem && !!shown && matches} />}
+      {c && <AfterYes key={a.fingerprint} a={a} c={c} ready={!problem && !!shown && matches && !held} />}
     </div>
   );
 }
@@ -221,12 +260,12 @@ function Changes({ d }: { d: Diff }) {
 }
 
 function Doc({ title, d, same }: { title: string; d: Document; same: boolean }) {
+  if (!same) return <Status tone="trouble">{t("This is not the version in the application.")}</Status>;
   return (
     <section className="flex flex-col gap-2">
       <h3 className="font-semibold">
         {title} <span className="font-normal text-mute">{t("version {n}", { n: d.version })}</span>
       </h3>
-      {!same && <Status tone="trouble">{t("This is not the version in the application.")}</Status>}
       <div className="flex flex-col gap-1.5 rounded-md bg-inner px-3 py-2.5">
         {d.lines.map((l, i) =>
           l.kind === "heading" ? (

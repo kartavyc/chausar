@@ -136,7 +136,11 @@ async fn ac_029_the_candidate_gets_the_pack_and_only_their_word_is_recorded() {
         .collect();
     assert_eq!(items.len(), 1, "{page}");
     assert!(items[0]["link"].as_str().unwrap().starts_with("https://orbitlabs.example/"));
-    assert!(items[0]["detail"].to_string().contains("Two references"));
+    let details = items[0]["detail"].as_array().unwrap();
+    assert!(details.contains(&json!("Two references")));
+    assert!(details.contains(&json!("Thank you for reading my application.")));
+    assert!(details.contains(&json!("I managed the billing product at Orbit Labs for 3 years")));
+    assert!(!items[0].to_string().contains(&p.led));
     assert!(w.o.called("documents.make").len() >= 2);
     assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts"), 0, "nothing was submitted");
     w.later(DAY).await;
@@ -148,6 +152,74 @@ async fn ac_029_the_candidate_gets_the_pack_and_only_their_word_is_recorded() {
         (n["applications_confirmed"].clone(), n["applications_reported"].clone()),
         (json!(0), json!(1))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_029_an_older_tab_cannot_report_a_new_pack_with_the_same_cover_letter() {
+    let w = world().await;
+    let p = w.ready("Tara Example", "+447700900181").await;
+    let (o, a) = applied(&w, &p, "Orbit Labs").await;
+    let browser = Browser::open(&w).await;
+    let token = link(&w, &p.id).await;
+    let id = format!("application:{}", a["id"].as_str().unwrap());
+    let entry = || async {
+        let page = w.ok("careers.page", json!({"candidate_id":p.id})).await;
+        page["view"]["items"].as_array().unwrap().iter().find(|i| i["id"] == id).cloned().unwrap()
+    };
+    let before = entry().await;
+    let cv = w
+        .ok(
+            "careers.document_draft",
+            json!({
+                "candidate_id":p.id, "opportunity_id":o, "kind":"cv",
+                "lines":[{"kind":"claim", "text":"Cut refund time by 18% using SQL", "evidence_ids":[p.cut]}]
+            }),
+        )
+        .await;
+    w.ok("careers.document_file", json!({"id":cv["id"]})).await;
+    let revised = w
+        .ok(
+            "careers.application_prepare",
+            json!({
+                "opportunity_id":o, "cv_id":cv["id"], "letter_id":a["pack"]["letter"]["document_id"],
+                "checklist":a["pack"]["checklist"]
+            }),
+        )
+        .await;
+    assert_eq!(a["id"], revised["id"]);
+    assert_ne!(a["fingerprint"], revised["fingerprint"]);
+    let review = entry().await;
+    assert!(review["detail"].as_array().unwrap().contains(&json!("Two references")));
+    assert_eq!(browser.tap(&token, &review, "approve", "").await, 303);
+    let after = entry().await;
+    assert_eq!(before["detail"], after["detail"]);
+    assert_ne!(before["version"], after["version"]);
+    assert_eq!(browser.tap(&token, &before, "applied", "").await, 409);
+    assert_eq!(w.ok("careers.application", json!({"id": a["id"]})).await["state"], "handed_over");
+    assert_eq!(browser.tap(&token, &after, "applied", "").await, 303);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_029_a_new_employer_holds_the_handoff_and_explains_why() {
+    let w = world().await;
+    let p = w.ready("Jaya Example", "+447700900182").await;
+    let (_, a) = applied(&w, &p, "Orbit Labs").await;
+    let who = json!({"candidate_id":p.id});
+    let before = w.ok("careers.page", who.clone()).await;
+    let id = format!("application:{}", a["id"].as_str().unwrap());
+    let apply = before["view"]["items"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap();
+    let token = link(&w, &p.id).await;
+    w.ok("careers.employer_set", json!({"candidate_id":p.id, "domains":[{"domain":"orbitlabs.example"}]}))
+        .await;
+    let page = w.ok("careers.page", who).await;
+    let held = page["view"]["items"].as_array().unwrap().iter().find(|i| i["id"] == id).unwrap();
+    assert!(held["detail"].to_string().contains("where you work now"), "{held}");
+    assert!(!held.to_string().contains("Thank you for reading"));
+    assert!(held["link"].is_null());
+    assert_eq!(held["choices"], json!([]));
+    assert_eq!(Browser::open(&w).await.tap(&token, apply, "applied", "").await, 409);
+    assert!(w.todos("apply_yourself").await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

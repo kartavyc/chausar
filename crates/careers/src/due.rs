@@ -64,15 +64,18 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> R
             !any("SELECT 1 FROM careers_applications WHERE opportunity_id=? AND created_at>=?")?
         }
         "apply_yourself" => handoff(c, who, key)?.is_some(),
-        "application_ready" | "submit" => {
-            let expected =
-                if kind == "submit" { ApplicationState::Approved } else { ApplicationState::Ready };
-            crate::applications::find(c, about)?.is_some_and(|a| {
-                let version =
-                    if kind == "submit" { Some(a.fingerprint.as_str()) } else { a.fingerprint.get(..12) };
-                a.state == expected && a.vacancy_problem.is_none() && key.split(':').nth(2) == version
-            })
+        "application_ready" => {
+            let Some(a) = crate::applications::find(c, about)? else { return Ok(false) };
+            a.candidate_id == who
+                && a.state == ApplicationState::Ready
+                && key.split(':').nth(2) == a.fingerprint.get(..12)
+                && crate::applications::member_documents(c, &a)?.is_some()
         }
+        "submit" => crate::applications::find(c, about)?.is_some_and(|a| {
+            a.state == ApplicationState::Approved
+                && a.vacancy_problem.is_none()
+                && key.split(':').nth(2) == Some(a.fingerprint.as_str())
+        }),
         "interview_confirm" => state("careers_interviews")?.as_deref() == Some("scheduled"),
         "second_contact" => state("careers_opportunities")?.as_deref() == Some("resting"),
         k => match k.strip_prefix("nudge_") {
@@ -91,12 +94,15 @@ pub(super) fn handoff(
     let Some((id, version)) = key.strip_prefix("apply_yourself:").and_then(|key| key.split_once(':')) else {
         return Ok(None);
     };
-    Ok(crate::applications::find(c, id)?.filter(|a| {
-        a.candidate_id == who
-            && a.state == ApplicationState::HandedOver
-            && a.vacancy_problem.is_none()
-            && (a.fingerprint == version || a.fingerprint.get(..12) == Some(version))
-    }))
+    let Some(a) = crate::applications::find(c, id)? else { return Ok(None) };
+    if a.candidate_id != who
+        || a.state != ApplicationState::HandedOver
+        || !(a.fingerprint == version || a.fingerprint.get(..12) == Some(version))
+        || crate::applications::member_documents(c, &a)?.is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(a))
 }
 
 /// The record a key is about.

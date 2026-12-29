@@ -370,6 +370,10 @@ export const hi = {
   Application: "आवेदन",
   "Approved {day}": "{day} को मंज़ूर",
   "Cover letter": "कवर लेटर",
+  "This version is unavailable on their private page. Check the job and documents before asking them to apply.":
+    "यह संस्करण उनके निजी पेज पर उपलब्ध नहीं है। आवेदन करने के लिए कहने से पहले नौकरी और दस्तावेज़ जाँचें।",
+  "The approved cover letter is on their private page.": "मंज़ूर किया गया कवर लेटर उनके निजी पेज पर है।",
+  "Make a link on their profile so they can open it.": "उनकी प्रोफ़ाइल पर लिंक बनाएँ ताकि वे इसे खोल सकें।",
   "Answers on the form": "फ़ॉर्म के जवाब",
   "What the employer also asks for": "नियोक्ता और क्या माँगता है",
   "Where it goes: {link}": "कहाँ जाता है: {link}",

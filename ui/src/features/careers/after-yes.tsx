@@ -15,9 +15,10 @@ export function AfterYes({ a, c, ready }: { a: Application; c: Candidate; ready:
   return (
     <div className="flex flex-col gap-6 border-t border-line pt-5">
       {a.state === "approved" && send && ready && can("careers.application_submit") && <Send a={a} c={c} />}
-      {a.state === "handed_over" && can("careers.application_report") && can("careers.statement_add") && (
-        <Applied a={a} c={c} />
-      )}
+      {a.state === "handed_over" &&
+        (ready || a.vacancy_problem) &&
+        can("careers.application_report") &&
+        can("careers.statement_add") && <Applied a={a} c={c} />}
       {a.state === "uncertain" &&
         can("careers.application_settle") &&
         (a.route === "bridge" ? owner && <Check a={a} /> : <Settle a={a} />)}

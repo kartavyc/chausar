@@ -56,6 +56,7 @@ async fn only_the_current_candidate_page_card_can_commit_its_approval() {
         tap(
             State(k.clone()),
             Path(token.into()),
+            HeaderMap::new(),
             Form(Tap { item: item.id, version: item.version, action: "option_0".into(), words: None }),
         )
     };
