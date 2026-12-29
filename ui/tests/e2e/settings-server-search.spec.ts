@@ -14,6 +14,7 @@ test("search opens each server panel, on the control itself or the page that has
     ["Workspace name", "Workspace name"],
     ["compaction", "Automatic summaries"],
     ["reviewer", "Automatic approval review"],
+    ["steer", "Messages while an agent is working"],
     ["personality", "Instructions for every agent on this server"],
     ["members", "Paired with this Chausar"],
     ["custom roles", "Custom roles"],

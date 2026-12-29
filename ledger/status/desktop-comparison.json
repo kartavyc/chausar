@@ -233,9 +233,9 @@
       },
       {
         "id": "OB-messaging-004",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "Use an immediate correction or hold a follow-up. Teammates cannot assume another writer’s access. Coverage across every AI provider remains open."
+        "status": "tested",
+        "file": "ui/tests/e2e/server-delivery.spec.ts",
+        "note": "The owner’s choice applies across workspaces and survives restart. Local scripted turns in delivery_default.rs verify joining, waiting, explicit corrections, the agent override and conflicting edits. Live account checks are separate."
       },
       {
         "id": "OB-messaging-005",

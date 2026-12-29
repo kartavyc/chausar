@@ -23,6 +23,7 @@ pub(crate) mod browser_tab;
 pub(crate) mod channel_routing;
 pub(crate) mod channel_work;
 pub(crate) mod computer;
+mod delivery;
 mod handoff;
 pub(crate) mod openai;
 mod ops;
@@ -58,7 +59,7 @@ chausar_kernel::machine! {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SendMode {
-    /// Start if nobody is working. Otherwise do what the agent is set to: join or wait.
+    /// Start if idle. Otherwise join only when both the server and recipient allow it by default.
     #[default]
     Auto,
     /// Join the work in progress.
@@ -857,7 +858,7 @@ async fn send_inner(
         if !busy && full {
             return queue("Waiting for the work in progress.");
         }
-        if mode == SendMode::Auto && !agent::get(tx, target)?.profile.steer {
+        if mode == SendMode::Auto && (!delivery::read(tx)?.join || !agent::get(tx, target)?.profile.steer) {
             return queue("Waiting for the work in progress.");
         }
         if who.len() != 1 {

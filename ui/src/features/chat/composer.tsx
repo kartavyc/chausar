@@ -270,7 +270,17 @@ export function Composer({
     !conversation.agent_ids.includes(reply.sender.agent_id);
   const replyBlocked = teamChanged || (replying && (!reply || side || removed));
   const [chosen, setMode] = useState<"steer" | "queue">();
-  const mode = chosen ?? (steers ? "steer" : "queue");
+  const delivery = useHas("messages.delivery_default");
+  const preference = useOp(
+    "messages.delivery_default",
+    {},
+    {
+      enabled: !!working && delivery && steers && can("messages.delivery_default"),
+      topics: ["settings"],
+    },
+  );
+  const join = steers && (!delivery || (!preference.error && preference.data?.join));
+  const mode = chosen ?? (join ? "steer" : "queue");
   const area = useRef<HTMLTextAreaElement>(null);
   const pick = useRef<HTMLInputElement>(null);
   const narrow = useNarrow() && window.__CHAUSAR__?.platform !== "desktop";
@@ -584,7 +594,13 @@ export function Composer({
       sideBlocked
     )
       return;
-    const now = other ? (mode === "steer" ? "queue" : "steer") : mode;
+    // The server rechecks automatic delivery when it receives the message. A visible
+    // wait choice must never turn into an immediate correction during a settings change.
+    const now = other
+      ? mode === "steer"
+        ? "queue"
+        : "steer"
+      : (chosen ?? (mode === "queue" ? "queue" : "auto"));
     if (side) {
       aside.open(isSide(text) ? text.trim().slice(4).trim() : text.trim(), area.current);
       setText("");
@@ -676,6 +692,7 @@ export function Composer({
         );
       }
       removeSaved(draftSource, outgoing);
+      setMode(undefined);
       if (element) dropSentElement();
     } catch (e) {
       const error = asError(e);

@@ -5209,6 +5209,10 @@
       "crate": "providers"
     },
     {
+      "text": "Choose when new messages join a reply",
+      "crate": "agents"
+    },
+    {
       "text": "Choose when to review chats for learning",
       "crate": "agents"
     },
@@ -10535,6 +10539,10 @@
     {
       "text": "Message customers on WhatsApp from your business number, with delivery and read receipts.",
       "crate": "connect"
+    },
+    {
+      "text": "Message delivery changed. Reload the setting before saving.",
+      "crate": "agents"
     },
     {
       "text": "Message fields",
@@ -16458,6 +16466,10 @@
     },
     {
       "text": "See when long chats are shortened",
+      "crate": "agents"
+    },
+    {
+      "text": "See when new messages join a reply",
       "crate": "agents"
     },
     {

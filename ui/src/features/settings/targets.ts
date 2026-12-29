@@ -254,6 +254,14 @@ export const destinations = [
     needs: ["servers.list", "agents.server_limit", "agents.set_server_limit"],
   },
   {
+    id: "chat-delivery",
+    title: "Messages while an agent is working",
+    section: "servers",
+    words: "steer join queue delivery send now wait while busy corrections संदेश कतार इंतज़ार",
+    owner: true,
+    needs: ["servers.list", "messages.delivery_default", "messages.set_delivery_default"],
+  },
+  {
     id: "server-guidance",
     title: "Instructions for every agent on this server",
     section: "servers",

@@ -441,6 +441,8 @@ pub struct RestartActivity {
     pub sending: bool,
 }
 
+/// Default delivery while an agent is busy, managed by the chat queue.
+pub const CHAT_DELIVERY: &str = "messages.delivery_default";
 /// The private server default and agent exceptions are managed by the agents module.
 pub const COMMIT_ATTRIBUTION: &str = "agents.commit_attribution";
 /// Server consent and exceptions for agent-requested fresh chat context.
@@ -969,6 +971,7 @@ pub(crate) fn register(s: &mut Setup) {
             provisioning::require_operator(&c)?;
         }
         if i.key == crate::agent_limit::KEY
+            || i.key == CHAT_DELIVERY
             || i.key == COMMIT_ATTRIBUTION
             || i.key == AGENT_STARTED_CHATS
             || i.key == SERVER_GUIDANCE
@@ -997,6 +1000,7 @@ pub(crate) fn register(s: &mut Setup) {
             provisioning::parse(i.value.clone())?;
         }
         if i.key == crate::agent_limit::KEY
+            || i.key == CHAT_DELIVERY
             || i.key == COMMIT_ATTRIBUTION
             || i.key == AGENT_STARTED_CHATS
             || i.key == SERVER_GUIDANCE

@@ -5,6 +5,10 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
   Note: "ध्यान दें",
+  "Choose when new messages join a reply": "चुनें कि नए संदेश जवाब में कब जुड़ें",
+  "See when new messages join a reply": "देखें कि नए संदेश जवाब में कब जुड़ते हैं",
+  "Message delivery changed. Reload the setting before saving.":
+    "संदेश भेजने की सेटिंग बदल गई है। सहेजने से पहले इसे फिर से खोलें।",
   nonempty: "खाली नहीं है",
   "Only the owner on this computer can change who manages other agents.":
     "सिर्फ़ इस कंप्यूटर पर मालिक तय कर सकते हैं कि दूसरे एजेंट कौन सँभालेगा।",

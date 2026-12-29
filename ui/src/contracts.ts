@@ -2698,6 +2698,11 @@ export type ChatData = {
   selection?: ChatSelection | null;
 };
 
+export type ChatDelivery = {
+  join: boolean;
+  revision: string;
+};
+
 export type ChatFollowUp = {
   id: string;
   title: string;
@@ -23744,6 +23749,8 @@ export interface Ops {
   "messages.answer_teammate": { input: MessageAnswer; output: Done };
   /** Ask the owner a question (read) */
   "messages.ask": { input: MessageAsk; output: Told };
+  /** See when new messages join a reply (read) */
+  "messages.delivery_default": { input: Empty; output: ChatDelivery };
   /** Read the updates in a room digest (read) */
   "messages.digest_entries": { input: ById; output: DigestEntry[] };
   /** Edit a message (write) */
@@ -23814,6 +23821,8 @@ export interface Ops {
   "messages.send": { input: MessageSend; output: MessageSent };
   /** Send to the reviewed recipients (write) */
   "messages.send_channel_route": { input: Confirm; output: MessageSent };
+  /** Choose when new messages join a reply (admin) */
+  "messages.set_delivery_default": { input: ChatDelivery; output: ChatDelivery };
   /** Read a finished side result (read) */
   "messages.side_result": { input: ById; output: SideResult | null };
   /** What an answer rests on (read) */

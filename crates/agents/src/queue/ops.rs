@@ -138,6 +138,7 @@ fn queue_event(
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    super::delivery::register(s);
     super::voice::register(s);
     super::openai::register(s);
     super::channel_routing::register(s);

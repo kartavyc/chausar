@@ -1,3 +1,4 @@
+import { ChatDeliverySetting } from "./chat-delivery";
 import { ServerStorage } from "./server-storage";
 import { workspaceName } from "@/engine/workspace-name";
 import { Ellipsis, Plus, RefreshCw } from "lucide-react";
@@ -96,6 +97,9 @@ export function Servers() {
         <ServerGuidance />
       </SettingTarget>
       <CommitAttribution />
+      <SettingTarget name="chat-delivery">
+        <ChatDeliverySetting />
+      </SettingTarget>
       <AgentStartedChats />
       <Experiments />
       {adding && <AddServer onClose={() => setAdding(false)} />}

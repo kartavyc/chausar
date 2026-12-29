@@ -23,6 +23,10 @@ export const hi = {
   ...teamOwnerAccessHi,
   ...instanceTransferHi,
   "Workspace name": "कार्यक्षेत्र का नाम",
+  "Messages while an agent is working": "एजेंट के काम के दौरान नए संदेश",
+  "Let agents read new messages right away": "एजेंटों को नए संदेश तुरंत पढ़ने दें",
+  "Applies to all workspaces on this server. If an agent is set to wait or can’t take changes, your message waits for the next reply. You can choose when you send.":
+    "यह इस सर्वर के सभी कार्यक्षेत्रों पर लागू होता है। अगर एजेंट को इंतज़ार करने के लिए कहा गया है या वह बीच में बदलाव नहीं ले सकता, तो आपका संदेश अगले जवाब के लिए कतार में रहेगा। भेजते समय आप भी चुन सकते हैं।",
   "Server storage": "सर्वर स्टोरेज",
   "Your chat colour": "आपकी चैट का रंग",
   "People in this workspace will see this colour on your messages.":

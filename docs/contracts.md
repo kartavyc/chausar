@@ -76,6 +76,8 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## agents
 
+- `messages.delivery_default {}` returns a server’s `join` choice and revision. The owner changes it with `messages.set_delivery_default {join, revision}`. Automatic delivery joins a busy reply only when both the server and the selected agent default to joining. Explicit delivery still requires an eligible reply, the right sender and a provider that supports corrections. Changing the default leaves existing queued messages and agent profiles alone.
+
 - After a turn, an owner can opt into a suggested follow-up. Sending the suggestion to the chat and receiving a notice require separate consent. A changed client or model retires the pending suggestion. A suggestion never sends an owner message.
 - `memory.search_archive {query, agent_id?, offset?}` returns replaced notes and a continuation flag to the owner on the host. Omit the agent for shared notes. The search respects expiry and leaves ordinary recall unchanged.
 - `conversations.channel_members {agent_ids}` gives the owner eligible people and a revision. Supply `members: {revision, keys}` to `conversations.create` to save the reviewed selection with a group. A new lookup with `{id}` returns the current selection. The roster grants no access. A selected reader can see their own selection on the chat.
