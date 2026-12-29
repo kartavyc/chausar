@@ -37,8 +37,14 @@ WHEN OLD.key IS NOT NULL BEGIN
     UPDATE reply_drafts SET file=NULL,bytes=NULL,note=NULL,key=NULL,input='{}',digest=''
         WHERE run=OLD.run AND key=OLD.key;
 END;
-CREATE TEMP TRIGGER IF NOT EXISTS reply_call_lost AFTER UPDATE OF state,replay,digest ON main.run_calls
-WHEN NEW.state IN ('failed','lost') OR NEW.replay OR NEW.digest<>OLD.digest BEGIN
+-- The host writes output before moving started/asked to done. Only a
+-- completed write must already have the exact staged file as its output.
+CREATE TEMP TRIGGER IF NOT EXISTS reply_call_lost AFTER UPDATE OF state,replay,digest,output ON main.run_calls
+WHEN NEW.state IN ('failed','lost') OR NEW.replay OR NEW.digest<>OLD.digest
+    OR (OLD.state='done' AND NEW.state<>'done')
+    OR (NEW.state='done' AND EXISTS (
+        SELECT 1 FROM reply_drafts WHERE call=OLD.id AND file IS NOT NULL AND file IS NOT NEW.output
+    )) BEGIN
     DELETE FROM reply_drafts WHERE run=OLD.run_id AND turn=OLD.turn AND call=OLD.id;
 END;
 CREATE TEMP TRIGGER IF NOT EXISTS reply_approval_ended AFTER UPDATE OF state ON main.approvals

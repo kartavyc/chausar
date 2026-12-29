@@ -19,6 +19,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+// A run can resume after both the temporary rows and the host receipt are
+// gone. Bind the normalized name to this run without recording the name or
+// making the same path comparable across runs.
+fn path_digest(ws: &str, run: &str, key: &str) -> String {
+    hex::encode(Sha256::digest(format!("{ws}\0{run}\0{key}")))
+}
+
 /// Only a checked edit of a live workspace record may enter the ordinary
 /// journal. Mismatches stay private even when a later check refuses the call.
 pub fn workspace_edit(tx: &Tx, ws: &str, run: &str, input: &Value) -> Result<bool> {
@@ -44,8 +51,18 @@ pub fn workspace_edit(tx: &Tx, ws: &str, run: &str, input: &Value) -> Result<boo
         return Ok(false);
     }
     if let (None, Some(version)) = (id, version) {
-        // A competing save discards the temp row. Its first version may
-        // have the same number as the draft the agent is still revising.
+        // A competing save can have the same version as a discarded draft.
+        // Only an explicit live file ID disambiguates those edits.
+        if tx
+            .prepare_cached(
+                "SELECT 1 FROM events WHERE entity_id=? AND workspace_id=? AND topic='runs'
+                 AND kind='reply_staged' AND data->>'$.path_digest'=?",
+            )?
+            .exists(params![run, ws, path_digest(ws, run, &key)])?
+        {
+            return Err(version_changed(&rel, version));
+        }
+        // Receipts from before the marker was introduced can still be replayed.
         let mut q = tx.prepare_cached(
             "SELECT output->>'$.path' FROM run_calls WHERE run_id=? AND workspace_id=?
              AND name='files.write' AND state='done' AND json_valid(output)
@@ -268,6 +285,15 @@ impl Store {
                  key=?,file=?,bytes=?,note=?,pending_key=NULL WHERE call=?",
                 params![rel.key(), json!(f).to_string(), bytes, opts.note, call],
             )?;
+            if version == 0 {
+                tx.emit(NewEvent::new(
+                    ws,
+                    "runs",
+                    "reply_staged",
+                    run_id,
+                    json!({"path_digest":path_digest(ws, run_id, &rel.key())}),
+                ))?;
+            }
             Ok(f)
         })
     }

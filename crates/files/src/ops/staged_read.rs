@@ -93,11 +93,14 @@ impl Reader {
         };
         c.write(|tx| {
             let Some(continued) = authorized(tx, c, self.turn, &self.digest)? else { return Ok(None) };
+            // Pick the actual write first. Filtering by receipt eligibility
+            // before ordering could silently substitute an older revision.
             let mut stmt = tx.prepare_cached(&format!(
                 "SELECT d.call,d.file,d.bytes {SOURCE}
-                 AND ((?3 IS NOT NULL AND d.file->>'$.id'=?3) OR d.key=?4)
-                 AND (?5 IS NULL OR d.file->>'$.version'=?5)
-                 ORDER BY d.rowid DESC LIMIT 1"
+                 AND d.rowid=(SELECT rowid FROM temp.reply_drafts WHERE run=?1
+                    AND ((?3 IS NOT NULL AND file->>'$.id'=?3) OR key=?4)
+                    AND (?5 IS NULL OR file->>'$.version'=?5)
+                    ORDER BY rowid DESC LIMIT 1)"
             ))?;
             let mut rows = stmt.query(params![c.actor.run_id(), continued, i.id, key, i.version])?;
             let Some(row) = rows.next()? else { return Ok(None) };
