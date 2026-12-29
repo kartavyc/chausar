@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod pdf;
+pub use pdf::{available as mail_pdf_available, mail_page};
 
 const TEXT_MAX: usize = 256 * 1024;
 const ROWS_MAX: usize = 200;

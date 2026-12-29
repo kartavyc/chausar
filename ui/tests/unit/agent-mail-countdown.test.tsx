@@ -188,3 +188,23 @@ it("recognizes only tagged outgoing emails for the Inbox control", () => {
   expect(isAgentMail("mail", { direction: "in", meta: { agent_mail_run: "test-run" } })).toBe(false);
   expect(isAgentMail("teams", { direction: "out", meta: { agent_mail_run: "test-run" } })).toBe(false);
 });
+
+it("shows the original sender and file sizes, and links an uncertain send to its original thread", async () => {
+  const saved = {
+    ...letter,
+    sender: "studio@example.test",
+    attachments: [{ name: "quote.pdf", size: 42, mime: "application/pdf" }],
+  };
+  cards = [saved];
+  await reply();
+  expect(page.body.textContent).toContain(saved.sender);
+  expect(page.body.textContent).toContain("quote.pdf");
+  expect(page.body.textContent).toContain("42");
+  cards = [{ ...saved, state: "uncertain", thread_id: "proof?two" }];
+  await reply();
+  expect(stopButtons()).toHaveLength(0);
+  expect(page.body.find((e) => e.tagName === "A")[0]?.getAttribute("href")).toBe("/inbox?t=proof%3Ftwo");
+  prefs.set({ ...prefs.get(), language: "hi" });
+  await reply();
+  expect(page.body.textContent).toContain("दोबारा भेजने से पहले इनबॉक्स में जाँचें");
+});

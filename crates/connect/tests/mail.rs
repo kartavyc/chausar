@@ -5,6 +5,8 @@
 #[path = "mail/agent_send.rs"]
 mod agent_send;
 mod common;
+#[path = "mail/recovery.rs"]
+mod recovery;
 #[path = "mail/reply_watch.rs"]
 mod reply_watch;
 
@@ -23,6 +25,7 @@ struct Box_ {
     received: Mutex<Vec<String>>,
     envelope: Mutex<Vec<String>>,
     drop_after_data: Mutex<bool>,
+    refuse_login: Mutex<bool>,
     check: Mutex<&'static str>,
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
@@ -52,7 +55,11 @@ async fn smtp(b: Arc<Box_>) -> u16 {
                     } else if cmd.starts_with("AUTH PLAIN") {
                         use base64::Engine;
                         let t = base64::engine::general_purpose::STANDARD.decode(cmd[11..].trim()).unwrap();
-                        if t == b"\0shop@example.test\0app-pass" { b"235 ok\r\n" } else { b"535 no\r\n" }
+                        if !*b.refuse_login.lock().unwrap() && t == b"\0shop@example.test\0app-pass" {
+                            b"235 ok\r\n"
+                        } else {
+                            b"535 no\r\n"
+                        }
                     } else if let Some(recipient) = cmd.strip_prefix("RCPT TO:") {
                         b.envelope.lock().unwrap().push(recipient.to_string());
                         b"250 ok\r\n"

@@ -62,6 +62,13 @@ async fn an_approved_smtp_send_reports_the_confirmed_receipt_or_an_uncertain_del
             let retry = owner.call("mail.send", input.clone()).await.unwrap_err();
             assert_eq!(retry.code, Code::Uncertain);
             assert_eq!(retry.data.unwrap()["receipt_id"], result["data"]["receipt_id"]);
+            let mut changed = input.clone();
+            changed["key"] = json!("fresh-key");
+            changed["message_id"] = json!("<other@example.test>");
+            changed["to"] = json!("ORDERS@example.test");
+            let duplicate = owner.call("mail.send", changed).await.unwrap_err();
+            assert_eq!(duplicate.code, Code::Conflict);
+            assert!(duplicate.message.contains("Check Sent"));
             &result["data"]["receipt_id"]
         } else {
             assert_eq!(approval["state"], "done");

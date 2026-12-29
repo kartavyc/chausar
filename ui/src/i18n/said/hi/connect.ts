@@ -13,6 +13,16 @@ export const hi: Words = {
   "Check the employer’s public listings. Availability is unknown.":
     "नियोक्ता के सार्वजनिक विज्ञापन देखें। अभी यह पता नहीं है कि पद खाली हैं या नहीं।",
   "The board refused public access.": "बोर्ड ने सार्वजनिक पहुँच की अनुमति नहीं दी।",
+  "This IMAP login changed. Restore the original server and user name or connect a separate mailbox.":
+    "IMAP की साइन इन जानकारी बदल गई है। पहले वाला सर्वर और उपयोगकर्ता नाम फिर भरें या अलग मेल खाता जोड़ें।",
+  "Use a mail server port from 1 to 65535.": "मेल सर्वर के लिए 1 से 65535 तक का पोर्ट चुनें।",
+  "The SMTP server refused the sign-in.": "SMTP सर्वर ने साइन इन करने नहीं दिया।",
+  "The SMTP server is busy. Try again later.": "SMTP सर्वर व्यस्त है। बाद में फिर कोशिश करें।",
+  "The SMTP server refused the request. Check the outgoing mail settings.":
+    "SMTP सर्वर ने अनुरोध अस्वीकार कर दिया। भेजे जाने वाले मेल की सेटिंग जाँचें।",
+  "This SMTP server does not offer password sign-in.": "इस SMTP सर्वर पर पासवर्ड से साइन इन नहीं कर सकते।",
+  "This PDF page could not be previewed. Try downloading the attachment.":
+    "PDF का यह पेज नहीं दिख सका। संलग्न फ़ाइल डाउनलोड करके देखें।",
   "Assign direct iMessage, RCS and SMS texts on your Linq number to one agent. Review replies in Inbox.":
     "अपने Linq नंबर के निजी iMessage, RCS और SMS संदेश एक एजेंट को सौंपें। जवाब इनबॉक्स में जाँचें।",
   "Your Linq plan and carrier charges apply.": "Linq प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",

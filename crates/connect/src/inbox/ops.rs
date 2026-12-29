@@ -605,6 +605,8 @@ async fn send_facts(ctx: Ctx, v: Value) -> Facts {
 #[derive(Serialize, JsonSchema)]
 struct AgentMailCard {
     id: String,
+    sender: Option<String>,
+    attachments: Option<Vec<crate::connector::Attachment>>,
     thread_id: String,
     recipient: String,
     subject: Option<String>,
@@ -619,7 +621,8 @@ fn agent_mail(c: &Ctx, run: &str) -> Result<Vec<AgentMailCard>> {
     c.read(|db| {
         let mut query = db.prepare_cached(
             "SELECT m.id,m.thread_id,json_extract(m.meta,'$.agent_mail_to'),coalesce(m.subject,t.subject),
-                    m.text,o.state,o.scheduled_for,o.error
+                    m.text,o.state,o.scheduled_for,o.error,json_extract(m.meta,'$.agent_mail_from'),
+                    coalesce(json_extract(m.meta,'$.agent_mail_files'),'null') AS files
              FROM inbox_messages m JOIN inbox_outbox o ON o.id=m.id AND o.workspace_id=m.workspace_id
              JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
              WHERE m.workspace_id=? AND m.direction='out' AND json_extract(m.meta,'$.agent_mail_run')=?
@@ -636,6 +639,8 @@ fn agent_mail(c: &Ctx, run: &str) -> Result<Vec<AgentMailCard>> {
                     state: enum_col(r, "state")?,
                     scheduled_for: r.get(6)?,
                     error: r.get(7)?,
+                    sender: r.get(8)?,
+                    attachments: json_col(r, "files")?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)

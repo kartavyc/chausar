@@ -1,6 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { AttachmentChoices, MailAttachments, mailAttachmentBlob } from "@/features/inbox/mail-attachments";
+import {
+  AttachmentChoices,
+  MailAttachments,
+  mailAttachmentBlob,
+  mailPdfPage,
+} from "@/features/inbox/mail-attachments";
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("@/engine", () => ({
@@ -41,4 +46,22 @@ it("saves the chosen PDF as opaque bytes and rejects a reply for the other secti
   const blob = mailAttachmentBlob(second, data);
   expect(blob.type).toBe("application/octet-stream");
   expect(await blob.text()).toBe(pdf);
+});
+
+it("offers a sandboxed page only on capable engines and rejects changed bytes and page mismatches", () => {
+  const pdf = { ...second, pdf_preview: true, wire_bytes: 42 };
+  const page = { page: 1, pages: 2, png: "iVBORw0KGgoAAAA=" };
+  const result = { ...second, base64: btoa("%PDF-1.4\nsecond\n%%EOF"), pdf_preview: page };
+  const html = renderToStaticMarkup(
+    <AttachmentChoices choices={[first, pdf]} choose={() => {}} preview={() => {}} />,
+  );
+  expect(html).toContain("Preview plan.pdf, MIME part 3");
+  expect(html).not.toContain("Preview plan.pdf, MIME part 2");
+  expect(mailPdfPage(pdf, result, 1)).toEqual(page);
+  expect(() => mailPdfPage(pdf, result, 2)).toThrow();
+  expect(() => mailPdfPage(pdf, { ...result, base64: btoa("different") }, 1, result)).toThrow();
+  expect(() =>
+    mailPdfPage(pdf, { ...result, pdf_preview: { ...page, png: "data:text/html,content" } }, 1),
+  ).toThrow();
+  expect(() => mailPdfPage({ ...pdf, reference: "changed" }, result, 1)).toThrow();
 });

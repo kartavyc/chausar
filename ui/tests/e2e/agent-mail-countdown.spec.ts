@@ -66,6 +66,7 @@ test("allow one recipient, stop the first email in chat and deliver the next exa
         .last();
       await expect(card.getByRole("timer")).toBeVisible();
       await expect(card).toContainText(to);
+      await expect(card).toContainText(from);
       await expect(card).toContainText(input.subject);
       const cards = () => op("inbox.agent_mail", { id: run_id }) as Promise<AgentMailCard[]>;
       await expect.poll(cards).toMatchObject([{ state: "queued", recipient: to }]);

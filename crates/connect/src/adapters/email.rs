@@ -134,6 +134,56 @@ pub(crate) fn content(row: &crate::connection::Connection, input: &Value) -> Str
     crate::content_hash(&json!([binding(row), input]))
 }
 
+/// An uncertain delivery is still the same letter if a caller generates a
+/// different idempotency key, changes Message-ID or reconnects the mailbox.
+/// Keep this separate from the exact approval hash, which also binds headers.
+pub(crate) fn delivery_digest(row: &crate::connection::Connection, input: &Value) -> Option<String> {
+    let sender = row.account.as_ref()?.email.as_ref()?.to_lowercase();
+    let message: Send = serde_json::from_value(input.clone()).ok()?;
+    let mut r = message.recipients().ok()?;
+    for list in [&mut r.to, &mut r.cc, &mut r.bcc] {
+        for address in list.iter_mut() {
+            *address = address.to_lowercase();
+        }
+        list.sort_unstable();
+    }
+    let files: Vec<_> = message
+        .attachments
+        .into_iter()
+        .map(|file| (file.name, file.mime, crate::content_hash(&Value::String(file.base64))))
+        .collect();
+    Some(crate::content_hash(&json!([
+        sender,
+        r.to,
+        r.cc,
+        r.bcc,
+        message.subject.as_deref().unwrap_or_default().trim(),
+        message.text.trim(),
+        files
+    ])))
+}
+
+/// Called after the receipt has been reserved, before the final send guard.
+/// Two concurrent submissions can both stop, but cannot both pass this test.
+pub(crate) fn check_pending(ctx: &chausar_kernel::Ctx, key: &str, digest: &str) -> Result<()> {
+    let ws = ctx.workspace()?;
+    ctx.read(|db| {
+        if db
+            .prepare_cached(
+                "SELECT 1 FROM receipts WHERE workspace_id=? AND key<>?
+             AND tool IN ('mail.send','gmail.send','outlook.send') AND state IN ('sending','uncertain')
+             AND json_extract(request,'$.mail_delivery')=?",
+            )?
+            .exists([ws, key, digest])?
+        {
+            return Err(Error::conflict(
+                "This email may already have been sent. Check Sent or review its receipt in Activity.",
+            ));
+        }
+        Ok(())
+    })
+}
+
 /// A policy address must be exactly one mailbox, including when it came from an
 /// existing conversation. Do not let a provider reinterpret names, groups or URLs.
 pub(crate) fn mailbox(value: &str) -> Result<()> {

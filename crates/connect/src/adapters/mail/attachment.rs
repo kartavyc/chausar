@@ -30,6 +30,9 @@ struct AttachmentDownload {
     message_id: String,
     section: String,
     reference: String,
+    /// Also render this one-based PDF page in the sandbox. Never open a PDF URL.
+    #[serde(default)]
+    pdf_page: Option<u32>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -38,6 +41,9 @@ struct MailAttachment {
     reference: String,
     name: String,
     available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pdf_preview: Option<bool>,
+    wire_bytes: Option<u64>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -46,6 +52,15 @@ struct DownloadedMailAttachment {
     reference: String,
     name: String,
     base64: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pdf_preview: Option<MailPdfPage>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MailPdfPage {
+    page: u32,
+    pages: u32,
+    png: String,
 }
 
 pub(crate) fn register(s: &mut Setup) {
@@ -144,7 +159,17 @@ impl<'a> Target<'a> {
             part.size,
             name,
         ]));
-        MailAttachment { section: part.path.clone(), reference, name, available: part_limit(part).is_some() }
+        let available = part_limit(part).is_some();
+        let preview =
+            available && part.mime == "application/pdf" && chausar_files::preview::mail_pdf_available();
+        MailAttachment {
+            section: part.path.clone(),
+            reference,
+            name,
+            available,
+            wire_bytes: part.size,
+            pdf_preview: preview.then_some(true),
+        }
     }
 }
 
@@ -240,13 +265,27 @@ async fn download(ctx: &Ctx, pick: AttachmentDownload) -> Result<DownloadedMailA
     if offered.reference != pick.reference {
         return Err(stale());
     }
-    let base64 = STANDARD.encode(read_part(&mut m, target.source.uid, part).await?);
+    if pick.pdf_page.is_some_and(|page| page == 0 || offered.pdf_preview != Some(true)) {
+        return Err(stale());
+    }
+    let bytes = read_part(&mut m, target.source.uid, part).await?;
+    drop(m);
     target.recheck()?;
+    let pdf_preview = if let Some(page) = pick.pdf_page {
+        let (pages, png) = chausar_files::preview::mail_page(&bytes, page).await.ok_or_else(|| {
+            Error::unavailable("This PDF page could not be previewed. Try downloading the attachment.")
+        })?;
+        target.recheck()?;
+        Some(MailPdfPage { page, pages, png })
+    } else {
+        None
+    };
     Ok(DownloadedMailAttachment {
         section: offered.section,
         reference: offered.reference,
         name: offered.name,
-        base64,
+        base64: STANDARD.encode(bytes),
+        pdf_preview,
     })
 }
 

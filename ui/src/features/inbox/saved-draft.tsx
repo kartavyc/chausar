@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { repeatsPendingEmail } from "./check-sent";
+import { mailChannel, repeatsPendingEmail } from "./check-sent";
 import type { InboxMessage, ThreadView } from "@/contracts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -71,7 +71,22 @@ export function SavedDraft({
     copy
   );
   return (
-    <Row stack title={draft.text} sub={by} showActions actions={rowAction}>
+    <Row
+      stack
+      title={draft.text}
+      sub={
+        mailChannel(view.thread.channel) && sender ? (
+          <span className="whitespace-normal wrap-anywhere">
+            {by} · {t("From {account} to {person}", { account: sender, person: recipient })} ·{" "}
+            {draft.subject || t("No subject")}
+          </span>
+        ) : (
+          by
+        )
+      }
+      showActions
+      actions={rowAction}
+    >
       {files && review && (
         <Dialog open onOpenChange={show} title={t("Review files")}>
           <div className="flex flex-col gap-3">

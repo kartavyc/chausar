@@ -3,6 +3,7 @@ import type { Connection } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Section, Select } from "@/kit";
+import { NewEmail } from "../inbox/new-email";
 import { MailFolderManager } from "./mail-folder-management";
 
 const operations = {
@@ -23,9 +24,13 @@ type Connector = keyof typeof operations;
 export function MailFolders({ connector }: { connector: Connector }) {
   const ops = operations[connector];
   const supported = useHasAll([ops.list, ops.status, ops.choose]);
-  const accounts = useOp("connections.list", { connector }, { enabled: supported });
+  const accounts = useOp("connections.list", { connector }, { enabled: supported, topics: ["connections"] });
   const workspace = useWorkspace();
-  const rows = accounts.data?.filter((a) => a.account?.id && !a.orphaned) ?? [];
+  const rows = accounts.error
+    ? []
+    : (accounts.data?.filter(
+        (a) => a.workspace_id === workspace.id && a.connector === connector && a.account?.id && !a.orphaned,
+      ) ?? []);
   if (!supported || rows.length === 0) return null;
   return (
     <Section title={connector === "outlook" ? t("Outlook folder sync") : t("IMAP folder sync")}>
@@ -35,8 +40,21 @@ export function MailFolders({ connector }: { connector: Connector }) {
           { workspace: workspace.name },
         )}
       </p>
+      <NewEmail />
       {rows.map((account) => (
-        <Mailbox key={JSON.stringify([account.id, account.account?.id])} account={account} ops={ops} />
+        <Mailbox
+          key={JSON.stringify([
+            account.workspace_id,
+            account.id,
+            account.account,
+            account.config,
+            account.updated_at,
+            account.state,
+            account.belongs_to,
+          ])}
+          account={account}
+          ops={ops}
+        />
       ))}
     </Section>
   );

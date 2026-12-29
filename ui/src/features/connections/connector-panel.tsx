@@ -1,6 +1,7 @@
 import { LinqFields, LinqLine } from "./linq";
 import { PairPhone, WhatsAppChats } from "./whatsapp-device";
 import { GmailSync } from "./gmail-sync";
+import { MailFields } from "./mail-setup";
 import { MailFolders } from "./mail-folders";
 import { TeamsSync } from "./teams-sync";
 import { useEffect, useRef, useState } from "react";
@@ -281,6 +282,7 @@ function Account({
 }) {
   const conn = useOp("connections.get", { id }, { topics: ["connections"] });
   const [setting, setSetting] = useState(false);
+  const owner = useOwner();
   const test = useAction("connections.test");
   const repair = useAction("connections.repair");
   const remove = useAction("connections.remove");
@@ -338,6 +340,17 @@ function Account({
                 )
               }
             >
+              {owner &&
+                x.connector === "mail" &&
+                test.data?.id === x.id &&
+                test.data.updated_at === x.updated_at &&
+                test.data.state === "ready" &&
+                x.state === "ready" &&
+                !x.problem && (
+                  <p role="status" className="text-sm text-fg2">
+                    {t("IMAP and SMTP sign-in worked. No email was sent.")}
+                  </p>
+                )}
               {x.state === "ready" &&
                 x.connector !== "lark" &&
                 x.connector !== "linq" &&
@@ -353,7 +366,7 @@ function Account({
                   x.connector !== "sendblue" &&
                   (x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
                     <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
-                      {t("Check")}
+                      {owner && x.connector === "mail" ? t("Check IMAP and SMTP") : t("Check")}
                     </Button>
                   )}
                 {(((x.connector === "linq" || x.connector === "sendblue") && x.state === "ready") ||
@@ -560,6 +573,22 @@ export function SignIn({
         setProblem(said(asError(e).message));
         return;
       }
+      if (c.id === "mail") {
+        // Only show known local diagnostics. Never display raw authentication replies.
+        const reason = asError(e).message;
+        if (
+          [
+            "This IMAP login changed. Restore the original server and user name or connect a separate mailbox.",
+            "The mail server refused the user name or password.",
+            "Use a mail server port from 1 to 65535.",
+            "That server name is not valid.",
+            "The mail server does not offer encryption on that port, so the password was not sent.",
+          ].includes(reason)
+        ) {
+          setProblem(said(reason));
+          return;
+        }
+      }
       const code = typeof e === "string" ? e : asError(e).code;
       setProblem(
         code === "busy"
@@ -649,7 +678,14 @@ export function SignIn({
               </p>
             </div>
           )}
-          {c.id === "linq" ? (
+          {c.id === "mail" ? (
+            <MailFields
+              key={shown.connection_id}
+              form={shown}
+              busy={busy}
+              repair={() => void submit(() => call("connections.repair", { id: shown.connection_id }))}
+            />
+          ) : c.id === "linq" ? (
             <LinqFields key={shown.connection_id} form={shown} busy={busy} />
           ) : (
             <>

@@ -1,0 +1,182 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import type { Connection, SendInput } from "@/contracts";
+import { asError, useCall, useHasAll, useOp, useWorkspace, type EngineError } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea } from "@/kit";
+import { go } from "@/shell/router";
+import { mailChannel } from "./check-sent";
+
+export function draftSenders(rows: Connection[], ws: string) {
+  return rows.filter(
+    (c) =>
+      c.workspace_id === ws &&
+      mailChannel(c.connector) &&
+      c.state === "ready" &&
+      c.account?.id.trim() &&
+      c.account.email?.trim() &&
+      !c.orphaned &&
+      !c.belongs_to,
+  );
+}
+
+// A reconnect may keep both the address and the local id. A stale choice
+// becomes unavailable instead of silently picking another mailbox.
+export function senderRevision(c: Connection) {
+  return JSON.stringify([c.workspace_id, c.id, c.connector, c.account, c.updated_at, c.config]);
+}
+
+export function NewEmail({ close }: { close?: () => void }) {
+  const [open, show] = useState(false);
+  const can = useHasAll(["inbox.draft", "inbox.thread", "connections.list"]);
+  const workspace = useWorkspace().id;
+  const accounts = useOp("connections.list", {}, { enabled: can, topics: ["connections"] });
+  const choices = draftSenders(accounts.error ? [] : (accounts.data ?? []), workspace);
+  if (!can || (!open && !choices.length)) return null;
+  return (
+    <>
+      <Button size="sm" onClick={() => show(true)}>
+        {t("New email draft")}
+      </Button>
+      {open && (
+        <Draft
+          key={workspace}
+          choices={choices}
+          close={() => show(false)}
+          review={(thread) => {
+            show(false);
+            close?.();
+            go("/inbox?t=" + encodeURIComponent(thread));
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Draft({
+  choices,
+  close,
+  review,
+}: {
+  choices: Connection[];
+  close: () => void;
+  review: (thread: string) => void;
+}) {
+  const call = useCall();
+  const [selected, choose] = useState<string>();
+  const [error, fail] = useState<EngineError>();
+  const [busy, wait] = useState(false);
+  const [to, setTo] = useState("");
+  const [subject, setSubject] = useState("");
+  const [text, write] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  const last = useRef<SendInput | null>(null);
+  const sender = choices.find((c) => senderRevision(c) === selected);
+  useLayoutEffect(
+    () => () => {
+      pending.current?.abort();
+    },
+    [call],
+  );
+
+  async function save() {
+    if (pending.current || !sender?.account || !to.trim() || !text.trim()) return;
+    const request = new AbortController();
+    pending.current = request;
+    fail(undefined);
+    wait(true);
+    try {
+      const original = sender.account.id;
+      const input = {
+        channel: sender.connector,
+        from: { connection_id: sender.id, account_id: original },
+        to: to.trim(),
+        subject: subject.trim(),
+        text,
+        key: last.current?.key ?? crypto.randomUUID(),
+      };
+      if (last.current && JSON.stringify(input) !== JSON.stringify(last.current))
+        input.key = crypto.randomUUID();
+      last.current = input;
+      const draft = await call("inbox.draft", input, request.signal);
+      if (!request.signal.aborted) review(draft.thread_id);
+    } catch (e) {
+      if (!request.signal.aborted) fail(asError(e));
+    } finally {
+      pending.current = null;
+      if (!request.signal.aborted) wait(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !pending.current) close();
+      }}
+      title={t("New email draft")}
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Field label={t("Sending mailbox")}>
+          <Select
+            label={t("Sending mailbox")}
+            disabled={busy}
+            value={sender?.id ?? ""}
+            placeholder={t("Choose a mailbox")}
+            options={choices.map((c) => {
+              const address = c.account!.email!;
+              const duplicate = choices.some(
+                (other) => other.id !== c.id && other.account!.email!.toLowerCase() === address.toLowerCase(),
+              );
+              return {
+                value: c.id,
+                label: duplicate ? address + " · " + c.label + " · " + c.id.slice(-6) : address,
+              };
+            })}
+            onChange={(id) => {
+              const row = choices.find((c) => c.id === id);
+              choose(row && senderRevision(row));
+            }}
+          />
+        </Field>
+        {!sender && selected && (
+          <p role="alert" className="text-sm text-wait-strong">
+            {t("The mailbox changed. Choose the sender again.")}
+          </p>
+        )}
+        <Field label={t("Recipient")}>
+          <Input
+            type="email"
+            required
+            autoComplete="off"
+            disabled={busy}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </Field>
+        <Field label={t("Subject")}>
+          <Input disabled={busy} value={subject} onChange={(e) => setSubject(e.target.value)} />
+        </Field>
+        <Field label={t("Message")}>
+          <Textarea required rows={6} disabled={busy} value={text} onChange={(e) => write(e.target.value)} />
+        </Field>
+        <p className="text-sm text-fg2">{t("Save this draft in Inbox for review. Nothing will be sent.")}</p>
+        {error && <ErrorNote error={error} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button disabled={busy} onClick={close}>
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" kind="primary" busy={busy} disabled={!sender || !to.trim() || !text.trim()}>
+            {t("Save and review in Inbox")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

@@ -481,6 +481,18 @@ pub(crate) fn keyed(ctx: &Ctx, i: &SendInput) -> Result<Option<Message>> {
     if (replay || !i.attachments.is_empty()) && given_names != had_names {
         return Err(differs("attachments"));
     }
+    if EMAIL.contains(&t.channel.as_str()) && !i.attachments.is_empty() {
+        // Equal display names do not establish that this is the same file.
+        let saved = super::outgoing::Parts::from_draft(ctx, &m)?;
+        if !saved
+            .attachments
+            .iter()
+            .zip(&i.attachments)
+            .all(|(a, b)| a.mime == b.mime && a.base64 == b.base64)
+        {
+            return Err(differs("attachments"));
+        }
+    }
     if (replay || i.template.is_some()) && serde_json::to_value(&i.template)? != m.meta["template"] {
         return Err(differs("template"));
     }
@@ -547,6 +559,10 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
         if let Some(f) = i.from.as_ref().filter(|f| f.account_id.is_some()) {
             f.check(&crate::connection::get(tx, &ws, &f.connection_id)?)?;
             meta["sending_account_id"] = json!(f.account_id);
+        }
+        if current.channel == "mail" {
+            let row = crate::connection::get(tx, &ws, current.connection_id.as_deref().ok_or_else(super::sent::changed)?)?;
+            meta["mail_binding"] = json!(crate::adapters::email::binding(&row));
         }
         let reply = super::mail_output::Reply::input(tx, Some(&current), i)?;
         let subject = super::outgoing::subject(Some(&current), i.subject.as_ref(), reply.as_ref());
@@ -783,6 +799,9 @@ async fn try_dispatch(
             None
         };
         let latest = super::thread(tx, &ws, &t.id)?;
+        if EMAIL.contains(&t.channel.as_str()) {
+            super::routing::verify(tx, &latest, &m)?;
+        }
         if t.channel == crate::adapters::linq::ID {
             linq::gate(ctx, tx, &latest, &m, &to, stamp)?;
             return Ok(false);
@@ -825,9 +844,18 @@ async fn try_dispatch(
                     return Err(Error::conflict("This message already has a delivery schedule."));
                 }
                 at = at.max(tx.now + AGENT_MAIL_DELAY_MS);
+                let row = crate::connection::get(
+                    tx,
+                    &ws,
+                    latest.connection_id.as_deref().ok_or_else(super::sent::changed)?,
+                )?;
+                let sender =
+                    row.account.as_ref().and_then(|a| a.email.as_deref()).ok_or_else(super::sent::changed)?;
+                super::sent::avoid_duplicate(tx, &latest, &m, &to, &loaded)?;
                 tx.execute(
-                    "UPDATE inbox_messages SET meta=json_set(meta,'$.agent_mail_run',?,'$.agent_mail_to',?) WHERE id=?",
-                    params![run_id, to, id],
+                    "UPDATE inbox_messages SET meta=json_set(meta,'$.agent_mail_run',?,'$.agent_mail_to',?,
+                     '$.agent_mail_from',?,'$.agent_mail_files',json(?)) WHERE id=?",
+                    params![run_id, to, sender, serde_json::to_string(&loaded.listed)?, id],
                 )?;
                 countdown = true;
             }
@@ -920,6 +948,7 @@ async fn try_dispatch(
             .unwrap_or_else(|| "chausar.local".into());
         let mid = format!("<{}@{}>", id, domain);
         meta["sent_to"] = json!(super::direct_email::recipient_hash(&to));
+        meta["sent_from"] = json!(super::sent::sender_key(&row));
         meta["approval_mailbox"] = json!(super::direct_email::mailbox_hash(&row));
         if t.channel == "mail" {
             meta["sent_mailbox"] = json!(super::sent::mailbox_key(&row));
@@ -992,7 +1021,10 @@ async fn try_dispatch(
                 super::routing::verify(tx, &current, &m)?;
                 super::member_mail::delivery(ctx, tx, &current, &m, Some(picked))?;
             }
-            if email_grant.is_some() || parts.reply.is_some() || m.meta["sending_account_id"].is_string() {
+            if EMAIL.contains(&t.channel.as_str())
+                || parts.reply.is_some()
+                || m.meta["sending_account_id"].is_string()
+            {
                 let current = super::thread(tx, &ws, &t.id)?;
                 super::routing::verify(tx, &current, &m)?;
                 super::mail_output::Reply::saved(tx, &current, &m)?;

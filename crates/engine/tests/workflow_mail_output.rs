@@ -301,6 +301,8 @@ async fn check_agent_mail(quiet: bool) {
     let cards = c.call("inbox.agent_mail", json!({"id":run})).await.unwrap();
     assert_eq!(cards.as_array().unwrap().len(), 2);
     assert_eq!(cards[0]["subject"], "Feedback");
+    assert_eq!(cards[0]["sender"], "desk@shop.test");
+    assert_eq!(cards[0]["attachments"], json!([]));
     assert_eq!(cards[0]["state"], "queued");
     assert_eq!(c.call("inbox.agent_mail", json!({"id":"another-run"})).await.unwrap(), json!([]));
     assert!(sender.call("inbox.agent_mail", json!({"id":run})).await.is_err());

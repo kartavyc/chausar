@@ -105,6 +105,9 @@ fn wrapped(port: u16) -> bool {
 
 /// Connect: implicit TLS on 993/465, STARTTLS elsewhere (done by the caller), plain only locally.
 async fn open(host: &str, port: u16, what: &str, plain: bool) -> Result<Box<dyn Io>> {
+    if plain && !local(host) {
+        return Err(Error::invalid("Plain connections are only allowed to this computer."));
+    }
     let tcp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         tokio::net::TcpStream::connect((host, port)),
@@ -113,9 +116,6 @@ async fn open(host: &str, port: u16, what: &str, plain: bool) -> Result<Box<dyn 
     .map_err(|_| net(what, false, "timed out"))?
     .map_err(|e| net(what, false, e))?;
     if plain {
-        if !local(host) {
-            return Err(Error::invalid("Plain connections are only allowed to this computer."));
-        }
         return Ok(Box::new(tcp));
     }
     if wrapped(port) { tls(host, Box::new(tcp)).await } else { Ok(Box::new(tcp)) }
@@ -143,95 +143,8 @@ impl Line {
     }
 }
 
-// ---------- SMTP ----------
-
-async fn smtp_reply(l: &mut Line, sent: bool) -> Result<(u16, String)> {
-    let mut text = String::new();
-    loop {
-        let line = l.read("SMTP", sent).await?;
-        let code: u16 =
-            line.get(..3).and_then(|c| c.parse().ok()).ok_or_else(|| net("SMTP", sent, "bad reply"))?;
-        text.push_str(line.get(4..).unwrap_or_default());
-        text.push('\n');
-        if line.as_bytes().get(3) != Some(&b'-') {
-            return Ok((code, text));
-        }
-    }
-}
-
-async fn smtp_cmd(l: &mut Line, cmd: &str, want: u16, sent: bool) -> Result<String> {
-    l.write("SMTP", sent, format!("{cmd}\r\n").as_bytes()).await?;
-    let (code, text) = smtp_reply(l, sent).await?;
-    if code / 100 != want / 100 {
-        let msg = text.lines().next().unwrap_or_default().to_string();
-        return Err(match code {
-            535 | 534 | 530 => {
-                Error::new(Code::AuthRequired, "The mail server refused the user name or password.")
-                    .recovery("Check the app password, then repair the connection.")
-                    .data(json!({ "connector": "mail" }))
-            }
-            421 | 450 | 451 | 452 => Error::new(Code::Unavailable, format!("The mail server is busy: {msg}"))
-                .data(json!({ "sent": false })),
-            _ => Error::new(Code::InvalidInput, format!("The mail server refused: {msg}")),
-        });
-    }
-    Ok(text)
-}
-
-/// Send a raw message. Errors before the final "." are "not sent"; after it, "unknown".
-#[allow(clippy::too_many_arguments)]
-pub async fn smtp_send(
-    host: &str,
-    port: u16,
-    plain: bool,
-    user: &str,
-    pass: &str,
-    from: &str,
-    to: &[String],
-    raw: &[u8],
-) -> Result<()> {
-    let mut io = open(host, port, "SMTP", plain).await?;
-    let mut l = Line { s: BufReader::new(io) };
-    smtp_reply(&mut l, false).await?;
-    let mut ext = smtp_cmd(&mut l, "EHLO chausar.local", 250, false).await?;
-    if !plain && !wrapped(port) {
-        if !ext.to_uppercase().contains("STARTTLS") {
-            return Err(Error::invalid(
-                "The mail server does not offer encryption on that port. Try port 465.",
-            ));
-        }
-        smtp_cmd(&mut l, "STARTTLS", 220, false).await?;
-        io = tls(host, l.s.into_inner()).await?;
-        l = Line { s: BufReader::new(io) };
-        ext = smtp_cmd(&mut l, "EHLO chausar.local", 250, false).await?;
-    }
-    if !pass.is_empty() {
-        use base64::Engine;
-        let _ = ext;
-        let token = base64::engine::general_purpose::STANDARD.encode(format!("\0{user}\0{pass}"));
-        smtp_cmd(&mut l, &format!("AUTH PLAIN {token}"), 235, false).await?;
-    }
-    smtp_cmd(&mut l, &format!("MAIL FROM:<{from}>"), 250, false).await?;
-    for r in to {
-        smtp_cmd(&mut l, &format!("RCPT TO:<{r}>"), 250, false).await?;
-    }
-    smtp_cmd(&mut l, "DATA", 354, false).await?;
-    // Dot-stuff and normalise line endings.
-    let text = String::from_utf8_lossy(raw).replace("\r\n", "\n");
-    let mut body = String::with_capacity(text.len() + 64);
-    for line in text.split('\n') {
-        if line.starts_with('.') {
-            body.push('.');
-        }
-        body.push_str(line);
-        body.push_str("\r\n");
-    }
-    l.write("SMTP", false, body.as_bytes()).await?;
-    // From here the server may have accepted it.
-    smtp_cmd(&mut l, ".", 250, true).await?;
-    let _ = smtp_cmd(&mut l, "QUIT", 221, true).await;
-    Ok(())
-}
+mod smtp;
+pub use smtp::smtp_send;
 
 // ---------- IMAP ----------
 
@@ -339,22 +252,57 @@ struct Cfg {
 fn cfg(c: &Conn) -> Result<Cfg> {
     let need =
         |k: &str| c.config_str(k).ok_or_else(|| Error::invalid(format!("Fill in {}.", k.replace('_', " "))));
-    let port = |k: &str, d: u16| {
-        c.row
-            .config
-            .get(k)
-            .and_then(|v| v.as_u64().map(|n| n as u16).or_else(|| v.as_str()?.parse().ok()))
-            .unwrap_or(d)
+    let port = |k: &str, default: u16| -> Result<u16> {
+        let Some(value) = c.row.config.get(k) else { return Ok(default) };
+        value
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .or_else(|| value.as_str()?.parse().ok())
+            .filter(|p| *p > 0)
+            .ok_or_else(|| Error::invalid("Use a mail server port from 1 to 65535."))
     };
     let address = need("address")?;
-    Ok(Cfg {
+    email::mailbox(&address)?;
+    let plain = c.row.config.get("plain").and_then(Value::as_bool).unwrap_or(false);
+    let host = |field| -> Result<String> {
+        let host = need(field)?;
+        if plain && !local(&host) {
+            return Err(Error::invalid("Plain connections are only allowed to this computer."));
+        }
+        rustls::pki_types::ServerName::try_from(host.as_str())
+            .map_err(|_| Error::invalid("That server name is not valid."))?;
+        Ok(host)
+    };
+    let cfg = Cfg {
         user: c.config_str("username").unwrap_or(address.clone()),
         address,
         pass: c.secret("password")?.expose().to_string(),
-        imap: (need("imap_host")?, port("imap_port", 993)),
-        smtp: (need("smtp_host")?, port("smtp_port", 465)),
-        plain: c.row.config.get("plain").and_then(Value::as_bool).unwrap_or(false),
-    })
+        imap: (host("imap_host")?, port("imap_port", 993)?),
+        smtp: (host("smtp_host")?, port("smtp_port", 465)?),
+        plain,
+    };
+    // UIDs and external message references belong to one IMAP login. The
+    // password and SMTP service can rotate without changing that identity.
+    let cursor = c.ctx.read(|db| crate::connection::cursor(db, &c.row.id))?;
+    if cursor.as_ref().and_then(|v| v.get("imap_account")).is_some_and(|saved| saved != &cfg.incoming()) {
+        return Err(Error::new(
+            Code::AuthRequired,
+            "This IMAP login changed. Restore the original server and user name or connect a separate mailbox.",
+        ));
+    }
+    Ok(cfg)
+}
+
+impl Cfg {
+    fn incoming(&self) -> String {
+        crate::content_hash(&json!([
+            self.address.to_lowercase(),
+            self.user,
+            self.imap.0.to_ascii_lowercase(),
+            self.imap.1,
+            self.plain
+        ]))
+    }
 }
 
 /// A LIST response ends in an atom, an IMAP quoted string or a literal.
@@ -539,6 +487,13 @@ impl Connector for Mail {
         let k = cfg(c)?;
         let m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
         m.logout().await;
+        // First connection only checks incoming mail. An explicit check on an
+        // existing account also verifies SMTP without submitting an envelope.
+        if crate::connection::works(&c.row) && matches!(c.ctx.actor, chausar_kernel::Actor::Owner) {
+            organize::current_account(c)?;
+            smtp::check(&k).await?;
+            organize::current_account(c)?;
+        }
         Ok(Identity {
             id: k.address.to_lowercase(),
             name: k.address.clone(),
@@ -580,26 +535,21 @@ impl Connector for Mail {
     async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Option<Batch>> {
         let k = cfg(c)?;
         let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
-        let sel = m.cmd("EXAMINE INBOX").await?;
-        let num = |key: &str| {
-            sel.iter().find_map(|(l, _)| {
-                l.split_once(&format!("[{key} ")).and_then(|(_, r)| r.split(']').next()?.parse::<u64>().ok())
-            })
-        };
-        let validity = num("UIDVALIDITY").unwrap_or(0);
-        let next_uid = num("UIDNEXT").unwrap_or(1);
+        let (sel, completion) = m.command("EXAMINE INBOX").await?;
+        let validity = u64::from(folders::examined(&sel, &completion, "UIDVALIDITY")?);
+        let next_uid = u64::from(folders::examined(&sel, &completion, "UIDNEXT")?);
+        let checkpoint = |last| json!({ "validity":validity, "last":last, "imap_account":k.incoming() });
         let last = cursor
             .as_ref()
             .filter(|c| c["validity"].as_u64() == Some(validity))
             .and_then(|c| c["last"].as_u64());
         let Some(last) = last else {
             m.logout().await;
-            return Ok(Some(Batch {
-                items: vec![],
-                cursor: Some(json!({ "validity": validity, "last": next_uid.saturating_sub(1) })),
-                more: false,
-            }));
+            return Ok(Some(Batch { items: vec![], cursor: Some(checkpoint(next_uid - 1)), more: false }));
         };
+        if last >= next_uid {
+            return Err(net("IMAP", false, "UIDNEXT moved backwards"));
+        }
         let mut items = vec![];
         let mut high = last;
         if next_uid > last + 1 {
@@ -612,10 +562,6 @@ impl Connector for Mail {
             high = upto;
         }
         m.logout().await;
-        Ok(Some(Batch {
-            more: high + 1 < next_uid,
-            items,
-            cursor: Some(json!({ "validity": validity, "last": high })),
-        }))
+        Ok(Some(Batch { more: high + 1 < next_uid, items, cursor: Some(checkpoint(high)) }))
     }
 }

@@ -267,6 +267,13 @@ impl chausar_kernel::Subscriber for OwnerDecision {
     }
 }
 
+// Reconnecting the same sender, even through another adapter, does not
+// resolve an earlier delivery. This digest is only used to block repeats,
+// never to grant another connection access to the original receipt.
+pub(super) fn sender_key(row: &Connection) -> Option<String> {
+    super::direct_email::recipient_hash(row.account.as_ref()?.email.as_deref()?)
+}
+
 /// A new key must not be a back door to repeating an uncertain email.
 /// Different content or a different recipient is a distinct action.
 pub(super) fn avoid_duplicate(
@@ -279,23 +286,54 @@ pub(super) fn avoid_duplicate(
     if !super::send::EMAIL.contains(&t.channel.as_str()) {
         return Ok(());
     }
+    let account = connection::get(db, &t.workspace_id, t.connection_id.as_deref().ok_or_else(changed)?)?;
+    let from = sender_key(&account);
+    let recipient = super::direct_email::recipient_hash(to);
     let mut q = db.prepare_cached(
-        "SELECT m.thread_id,m.text,json_extract(m.meta,'$.sent_content') FROM inbox_outbox o
-        JOIN inbox_messages m ON o.id=m.id AND o.workspace_id=m.workspace_id
-        JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
-        WHERE o.workspace_id=? AND t.channel=? AND t.connection_id=? AND o.id<>?
-        AND o.state IN ('uncertain','sending') AND m.direction='out'",
+        "SELECT m.thread_id,m.text,coalesce(json_extract(m.meta,'$.sent_content'),json_extract(m.meta,'$.sealed')),
+                t.connection_id,json_extract(m.meta,'$.sent_from'),json_extract(m.meta,'$.sent_to'),
+                json_extract(m.meta,'$.agent_mail_from'),json_extract(m.meta,'$.agent_mail_to')
+         FROM inbox_outbox o JOIN inbox_messages m ON o.id=m.id AND o.workspace_id=m.workspace_id
+         JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
+         WHERE o.workspace_id=? AND t.channel IN ('mail','gmail','outlook') AND o.id<>?
+         AND (o.state IN ('uncertain','sending') OR (o.state='queued' AND json_extract(m.meta,'$.agent_mail_run') IS NOT NULL))
+         AND m.direction='out'",
     )?;
-    let mut rows = q.query(params![t.workspace_id, t.channel, t.connection_id, m.id])?;
+    let mut rows = q.query(params![t.workspace_id, m.id])?;
     while let Some(row) = rows.next()? {
         let tid: String = row.get(0)?;
         let body: String = row.get(1)?;
         let fingerprint: Option<String> = row.get(2)?;
-        if fingerprint
+        if !fingerprint
             .map_or_else(|| body.split_whitespace().eq(loaded.text.split_whitespace()), |v| v == loaded.hash)
-            && (tid == t.id
-                || routing::recipient(db, &thread(db, &t.workspace_id, &tid)?)
-                    .is_ok_and(|s| s.eq_ignore_ascii_case(to)))
+        {
+            continue;
+        }
+        let previous: Option<String> = row.get(3)?;
+        let stored = |hash: usize, address: usize| -> Result<Option<String>> {
+            Ok(row.get::<_, Option<String>>(hash)?.or(row
+                .get::<_, Option<String>>(address)?
+                .as_deref()
+                .and_then(super::direct_email::recipient_hash)))
+        };
+        let original = stored(4, 6)?.or_else(|| {
+            // Older attempts predate sent_from. Never substitute this lookup
+            // for a stamped sender when the account has changed.
+            sender_key(&connection::get(db, &t.workspace_id, previous.as_deref()?).ok()?)
+        });
+        if previous != t.connection_id && (from.is_none() || original != from) {
+            continue;
+        }
+        let dest = stored(5, 7)?;
+        if tid == t.id
+            || dest.as_ref().map_or_else(
+                || {
+                    thread(db, &t.workspace_id, &tid)
+                        .and_then(|prior| routing::recipient(db, &prior))
+                        .is_ok_and(|s| s.eq_ignore_ascii_case(to))
+                },
+                |hash| Some(hash) == recipient.as_ref(),
+            )
         {
             return Err(Error::conflict(
                 "This email may already have been sent. Check Sent or review its receipt in Activity.",

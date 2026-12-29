@@ -15,6 +15,16 @@ pub fn available() -> bool {
         && Path::new("/usr/bin/osascript").is_file()
 }
 
+/// Render an already bounded IMAP part without writing it to a workspace or
+/// handing a document URL to a webview. Share the renderer limit with files.
+pub async fn mail_page(bytes: &[u8], page: u32) -> Option<(u32, String)> {
+    if !available() || page == 0 || bytes.len() as u64 > INPUT_MAX || !bytes.starts_with(b"%PDF-") {
+        return None;
+    }
+    let _slot = tokio::time::timeout(Duration::from_secs(1), RENDERER.acquire()).await.ok()?.ok()?;
+    rasterize(bytes, page).await
+}
+
 pub async fn render(path: &Path, page: u32) -> Result<Option<(u32, String)>> {
     if !available() || page == 0 {
         return Ok(None);

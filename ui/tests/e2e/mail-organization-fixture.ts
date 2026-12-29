@@ -7,7 +7,7 @@ const parent = "Projects";
 const quote = (value: string) => JSON.stringify(value);
 const password = "loopback-test-only";
 
-type Mail = { subject: string; id: string; raw: string; flags: Set<string> };
+type Mail = { pdf?: string; subject: string; id: string; raw: string; flags: Set<string> };
 
 export async function organizationMailbox(address: string, destination = archive) {
   const inbox = new Map<number, Mail>();
@@ -126,6 +126,25 @@ export async function organizationMailbox(address: string, destination = archive
               return prefix + " RFC822.SIZE " + Buffer.byteLength(mail.raw) + ")\r\n";
             const body = (name: string, raw: string) =>
               name + " {" + Buffer.byteLength(raw) + "}\r\n" + raw + ")\r\n";
+            if (mail.pdf && cmd.includes("BODYSTRUCTURE")) {
+              const header = "Message-ID: " + mail.id + "\r\n\r\n";
+              const structure =
+                '(("text" "plain" NIL NIL NIL "7bit" 12 1)("application" "pdf" NIL NIL NIL "base64" ' +
+                mail.pdf.length +
+                ' NIL ("attachment" ("filename" "proof.pdf")) NIL) "mixed")';
+              return (
+                prefix +
+                " FLAGS () BODY[HEADER.FIELDS (MESSAGE-ID)]<0> {" +
+                header.length +
+                "}\r\n" +
+                header +
+                " BODYSTRUCTURE " +
+                structure +
+                ")\r\n"
+              );
+            }
+            if (mail.pdf && cmd.includes("BODY.PEEK[2]"))
+              return prefix + " FLAGS () " + body("BODY[2]<0>", mail.pdf);
             if (cmd.includes("HEADER.FIELDS (MESSAGE-ID)"))
               return (
                 prefix +
@@ -191,7 +210,7 @@ export async function organizationMailbox(address: string, destination = archive
     held,
     commands,
     state,
-    receive(subject: string, replyTo?: string) {
+    receive(subject: string, replyTo?: string, pdf?: string) {
       const uid = nextInbox++;
       const id = "<mail-" + uid + "@sender.example.invalid>";
       const raw = [
@@ -201,12 +220,24 @@ export async function organizationMailbox(address: string, destination = archive
         "Message-ID: " + id,
         ...(replyTo ? ["References: " + replyTo, "In-Reply-To: " + replyTo] : []),
         "Date: Mon, 28 Dec 2026 12:00:00 +0000",
+        ...(pdf ? ['Content-Type: multipart/mixed; boundary="fixture"', "", "--fixture"] : []),
         "Content-Type: text/plain; charset=utf-8",
         "",
         "Details for " + subject,
+        ...(pdf
+          ? [
+              "--fixture",
+              "Content-Type: application/pdf",
+              'Content-Disposition: attachment; filename="proof.pdf"',
+              "Content-Transfer-Encoding: base64",
+              "",
+              pdf,
+              "--fixture--",
+            ]
+          : []),
         "",
       ].join("\r\n");
-      inbox.set(uid, { id, subject, raw, flags: new Set(["\\Flagged"]) });
+      inbox.set(uid, { id, subject, raw, pdf, flags: new Set(["\\Flagged"]) });
       return { uid, id };
     },
     async connect(app: Stage, workspace: string) {

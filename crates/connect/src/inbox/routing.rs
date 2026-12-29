@@ -79,5 +79,19 @@ pub(super) fn verify(db: &rusqlite::Connection, t: &Thread, m: &Message) -> Resu
         )
     })?;
     check(db, t, Some(route))?;
+    // An IMAP username or SMTP endpoint can change independently of From.
+    // Keep the old route format for existing histories and Sent checks.
+    if t.channel == "mail"
+        && let Some(binding) = m.meta.get("mail_binding")
+    {
+        let row = crate::connection::get(
+            db,
+            &t.workspace_id,
+            t.connection_id.as_deref().ok_or_else(super::sent::changed)?,
+        )?;
+        if binding != &crate::adapters::email::binding(&row) {
+            return Err(Error::conflict("Check the original email account."));
+        }
+    }
     super::assist::guard_delivery(db, t, m)
 }

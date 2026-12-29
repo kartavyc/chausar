@@ -429,8 +429,10 @@ pub(crate) async fn run_checked(
         if direct || facts.payment.is_some() {
             request["connection_id"] = json!(row.id);
         }
+        let delivery = if direct { email::delivery_digest(&row, &input) } else { None };
         if direct {
             request["mailbox"] = json!(email::binding(&row));
+            request["mail_delivery"] = json!(delivery);
         }
         let options = ReceiptOptions { payment: facts.payment, project: Some(connector_result) };
         let receipt = ctx
@@ -439,6 +441,11 @@ pub(crate) async fn run_checked(
                     connection::works(&now) && !now.orphaned && email::binding(&now) == email::binding(&row)
                 }) {
                     return Dispatch::Rejected(Error::conflict("Check the original email account."));
+                }
+                if let Some(digest) = &delivery
+                    && let Err(e) = email::check_pending(ctx, &key, digest)
+                {
+                    return Dispatch::Rejected(e);
                 }
                 if let Err(e) = last() {
                     return Dispatch::Rejected(e);
@@ -452,6 +459,13 @@ pub(crate) async fn run_checked(
                 }
             })
             .await?;
+        // A confirmed send from an older build had no duplicate-check digest.
+        if direct
+            && receipt.request.get("mail_delivery").is_none()
+            && let Some(fields) = request.as_object_mut()
+        {
+            fields.remove("mail_delivery");
+        }
         if direct && receipt.request != request {
             return Err(Error::conflict("This key was used for a different email or account."));
         }

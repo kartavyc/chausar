@@ -1,4 +1,42 @@
 export const mailFoldersHi = {
+  "IMAP server": "IMAP सर्वर",
+  "SMTP server": "SMTP सर्वर",
+  "IMAP port": "IMAP पोर्ट",
+  "SMTP port": "SMTP पोर्ट",
+  "User name": "उपयोगकर्ता नाम",
+  "App password": "ऐप पासवर्ड",
+  "Usually your full email address.": "आमतौर पर आपका पूरा ईमेल पता।",
+  "Create an app password in your mail account’s security settings.":
+    "अपने ईमेल खाते की सुरक्षा सेटिंग में ऐप पासवर्ड बनाएँ।",
+  "Use suggested servers for {domain}": "{domain} के सुझाए गए सर्वर भरें",
+  "Check IMAP and SMTP": "IMAP और SMTP जाँचें",
+  "IMAP and SMTP settings": "IMAP और SMTP सेटिंग",
+  "Review mailbox settings": "ईमेल खाते की सेटिंग जाँचें",
+  "IMAP and SMTP sign-in worked. No email was sent.": "IMAP और SMTP पर साइन इन हो गया। कोई ईमेल नहीं भेजा गया।",
+  "Loading mailbox settings…": "ईमेल खाते की सेटिंग खुल रही हैं…",
+  "Use the Outlook connection for Microsoft sign-in.":
+    "Microsoft में साइन इन करने के लिए Outlook कनेक्शन इस्तेमाल करें।",
+  "Confirm both servers with your provider. Setup checks incoming mail. Use Check IMAP and SMTP after connecting to test both without sending email.":
+    "दोनों सर्वर अपनी ईमेल सेवा से जाँच लें। सेटअप में आने वाले मेल की जाँच होती है। जुड़ने के बाद बिना ईमेल भेजे दोनों की जाँच के लिए ‘IMAP और SMTP जाँचें’ चुनें।",
+  "New email draft": "नया ईमेल ड्राफ़्ट",
+  "Choose a mailbox": "ईमेल खाता चुनें",
+  "The mailbox changed. Choose the sender again.": "ईमेल खाता बदल गया। भेजने वाला खाता फिर चुनें।",
+  "Save this draft in Inbox for review. Nothing will be sent.":
+    "समीक्षा के लिए ड्राफ़्ट इनबॉक्स में सहेजें। कुछ नहीं भेजा जाएगा।",
+  "Save and review in Inbox": "सहेजें और इनबॉक्स में जाँचें",
+  "Email status is unavailable. Check Inbox before sending again.":
+    "ईमेल की स्थिति नहीं मिली। दोबारा भेजने से पहले इनबॉक्स जाँचें।",
+  "Review in Inbox before sending again": "दोबारा भेजने से पहले इनबॉक्स में जाँचें",
+  "Preview PDF": "PDF देखें",
+  "Preview {file}, MIME part {part}": "{file} का MIME भाग {part} देखें",
+  "Page {page} of {pages}": "{pages} में से पेज {page}",
+  "{size} encoded": "एन्कोड किया गया आकार {size}",
+  "Find your provider's IMAP and SMTP server names in its help pages.":
+    "अपनी ईमेल सेवा के सहायता पेज पर IMAP और SMTP सर्वर के नाम देखें।",
+  "Turn on IMAP access in the mailbox settings if it is off.":
+    "अगर IMAP की पहुँच बंद है तो ईमेल खाते की सेटिंग में इसे चालू करें।",
+  "Create an app password (needed when two-step sign-in is on) and paste it here.":
+    "ऐप पासवर्ड बनाकर यहाँ पेस्ट करें। दो चरणों में साइन इन चालू होने पर यह ज़रूरी है।",
   "Manage mailbox folders": "मेल खाते के फ़ोल्डर संभालें",
   "Current folder": "मौजूदा फ़ोल्डर",
   "Exact new folder": "नए फ़ोल्डर का पूरा नाम",

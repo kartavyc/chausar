@@ -1,3 +1,6 @@
+import { NewEmail } from "./new-email";
+import { t } from "@/i18n";
+import { Button } from "@/kit";
 import { useState } from "react";
 import { useHasAll, useOp, useWorkspace } from "@/engine";
 import { useOwner } from "@/shell/role";
@@ -26,6 +29,20 @@ function Entry({ close }: { close?: () => void }) {
   );
   return (
     <>
+      <div className="mb-3 flex flex-wrap gap-2">
+        <NewEmail close={close} />
+        {list.data?.connectors.some((c) => c.id === "mail") && (
+          <Button
+            size="sm"
+            onClick={() => {
+              close?.();
+              openPanel("connector", "mail");
+            }}
+          >
+            {t("IMAP and SMTP settings")}
+          </Button>
+        )}
+      </div>
       <GmailSync
         card={card}
         empty={!close && usesOtherChannel}

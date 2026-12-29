@@ -1,9 +1,10 @@
 import { type ComponentProps, createContext, use, useCallback, useState, useSyncExternalStore } from "react";
-import type { AgentMailCard } from "@/contracts";
+import type { AgentMailCard, Attachment } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Facts } from "@/kit";
+import { Button, Facts, bytes } from "@/kit";
+import { Link } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { AgentMailState, QueuedAgentMail } from "../inbox/agent-mail";
 
@@ -55,21 +56,44 @@ function PlacedMail({ run, message }: { run: string; message: string }) {
 
 function RunMail({ run }: { run: string }) {
   const query = useOp("inbox.agent_mail", { id: run }, { topics: ["inbox_outbox"] });
-  if (query.error || !query.data) return null;
+  if (query.error)
+    return (
+      <div className="my-2 flex flex-wrap items-center gap-2 text-sm text-fg2">
+        <span role="alert">{t("Email status is unavailable. Check Inbox before sending again.")}</span>
+        <Button size="sm" busy={query.isFetching} onClick={() => void query.refetch()}>
+          {t("Check again")}
+        </Button>
+      </div>
+    );
+  if (!query.data) return null;
   const refresh = () => query.refetch();
   return [...new Map(query.data.map((mail) => [mail.id, mail])).values()].map((mail) => (
     <Email key={mail.id} mail={mail} refresh={refresh} />
   ));
 }
 
-function Email({ mail, refresh }: { mail: AgentMailCard; refresh: () => Promise<unknown> }) {
+type ReviewedMail = AgentMailCard & { sender?: string | null; attachments?: Attachment[] | null };
+function Email({ mail, refresh }: { mail: ReviewedMail; refresh: () => Promise<unknown> }) {
   return (
     <section className="my-2 max-w-lg space-y-2 rounded-lg border border-line bg-surface p-3 text-sm">
       <p className="font-medium">{t("Agent email")}</p>
       <Facts
         rows={[
+          [t("From"), mail.sender && <bdi key="sender">{mail.sender}</bdi>],
           [t("Recipient"), <bdi key="recipient">{mail.recipient}</bdi>],
-          [t("Subject"), mail.subject],
+          [t("Subject"), mail.subject || t("No subject")],
+          [
+            t("Attachments"),
+            !!mail.attachments?.length && (
+              <ul key="attachments">
+                {mail.attachments.map((file, index) => (
+                  <li key={index} className="wrap-anywhere">
+                    <bdi>{file.name}</bdi> · {bytes(file.size)}
+                  </li>
+                ))}
+              </ul>
+            ),
+          ],
         ]}
       />
       <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
@@ -82,6 +106,16 @@ function Email({ mail, refresh }: { mail: AgentMailCard; refresh: () => Promise<
         <AgentMailState state={mail.state} />
       </div>
       {mail.error && <p className="text-fail wrap-anywhere">{said(mail.error)}</p>}
+      {(mail.state === "uncertain" || mail.state === "failed") && (
+        <Link
+          to={"/inbox?t=" + encodeURIComponent(mail.thread_id)}
+          className="inline-block text-link underline"
+        >
+          {mail.state === "uncertain"
+            ? t("Review in Inbox before sending again")
+            : t("Open the conversation")}
+        </Link>
+      )}
       {mail.state === "queued" && (
         <QueuedAgentMail id={mail.id} scheduledFor={mail.scheduled_for} refresh={refresh} />
       )}
