@@ -42,6 +42,10 @@ const shown = [
     label: "Temporary folders",
     text: "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
   },
+  {
+    label: "Temporary AI folders",
+    text: "After deletion, Chausar will recheck 2 folders and remove only empty ones. Files and local copies stay. If cleanup fails, retry from Home.",
+  },
 ];
 let host: Element;
 let root: ReturnType<typeof createRoot>;
@@ -92,6 +96,7 @@ it("requires a fresh owner review after a conflict, then sends the revision visi
   await settle();
   expect(host.textContent).toContain("Private notes");
   expect(host.textContent).toContain("Shared notes");
+  expect(host.textContent).toContain("recheck 2 folders and remove only empty ones");
   await click("Delete");
   await settle();
   expect(call).toHaveBeenNthCalledWith(2, "agents.remove", { id: "mira", reviewed: "before" });
@@ -99,6 +104,7 @@ it("requires a fresh owner review after a conflict, then sends the revision visi
   await click("Review again");
   await settle();
   expect(host.textContent).toContain("New private notes");
+  expect(host.textContent).not.toContain("recheck 2 folders");
   await click("Delete");
   await settle();
   expect(call).toHaveBeenNthCalledWith(4, "agents.remove", { id: "mira", reviewed: "after" });
@@ -119,6 +125,10 @@ it("keeps the submitted review on an interrupted response and shows the review i
   expect(host.textContent).toContain("यह काम रुक जाएगा");
   expect(host.textContent).toContain("npm run dev");
   expect(host.textContent).toContain("कमांड का सहेजा गया आउटपुट");
+  expect(host.textContent).toContain("AI के अस्थायी फ़ोल्डर");
+  expect(host.textContent).toContain("2 फ़ोल्डर फिर से जाँचेगा");
+  expect(host.textContent).toContain("फ़ाइलें और स्थानीय कॉपियाँ बनी रहेंगी");
+  expect(host.textContent).toContain("होम से फिर कोशिश करें");
   const actions = () => host.find((el) => el.tagName === "BUTTON");
   await act(async () => void dispatch(host, actions().at(-1)!, "click", { button: 0 }));
   await settle();

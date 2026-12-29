@@ -224,6 +224,8 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
 }
 
 pub(crate) struct AgentRemoval {
+    #[cfg(unix)]
+    pub scratch: crate::brain::Rechecks,
     pub chats: Vec<String>,
     pub runs: Vec<String>,
     pub shown: Vec<Shown>,
@@ -320,10 +322,21 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         "Temporary folders",
         "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
     ));
+    #[cfg(unix)]
+    let scratch = crate::brain::Rechecks::review(db, &a.workspace_id, id)?;
+    #[cfg(unix)]
+    scratch.show(&mut out)?;
     let mut seal = Shown::new("Review", "Chausar checks this list again before deleting the agent.");
     let revision =
         hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, &runs, &commands, tasks, &out))?));
     seal.digest = Some(revision.clone());
     out.push(seal);
-    Ok(AgentRemoval { chats, runs: runs.into_iter().map(|(id, _)| id).collect(), shown: out, revision })
+    Ok(AgentRemoval {
+        #[cfg(unix)]
+        scratch,
+        chats,
+        runs: runs.into_iter().map(|(id, _)| id).collect(),
+        shown: out,
+        revision,
+    })
 }

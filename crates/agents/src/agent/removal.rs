@@ -147,13 +147,21 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
         tx.execute("UPDATE tasks SET agent_id=NULL WHERE agent_id=? AND workspace_id=?", params![a.id, ws])?;
         tx.execute("DELETE FROM agents WHERE id=?", [&a.id])?;
         // A lease can outlive its run row when the private chat is removed. A retry still waits for it.
-        tx.emit(NewEvent::new(
+        let _deletion = tx.emit(NewEvent::new(
             ws,
             "agents",
             "deleted",
             &a.id,
             json!({"name": a.name, "removal_revision": i.reviewed, "draining_runs": draining}),
         ))?;
+        // A legacy delete by ID alone did not confirm the extra cleanup.
+        #[cfg(unix)]
+        if agreed.is_some()
+            || (i.reviewed.is_some()
+                && matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Owner, .. }))
+        {
+            plan.scratch.queue(tx, ws, _deletion)?;
+        }
         Ok(DONE)
     })
 }

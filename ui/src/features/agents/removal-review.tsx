@@ -11,6 +11,7 @@ const engineLines = new Set([
   "Stays",
   "Stops with it",
   "Temporary folders",
+  "Temporary AI folders",
 ]);
 
 function localize(line: Shown): Shown {

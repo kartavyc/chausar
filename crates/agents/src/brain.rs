@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 
 mod scratch;
 #[cfg(unix)]
-pub(crate) use scratch::register as register_scratch;
+pub(crate) use scratch::{Rechecks, register as register_scratch};
 
 pub struct NoTools;
 #[async_trait::async_trait]
@@ -136,7 +136,7 @@ async fn run(
         };
         let cancel = c.cancel.child_token();
         // A review has its own empty folder, away from the worker's workspace.
-        let scratch = scratch::Scratch::new(c)?;
+        let scratch = scratch::Scratch::new(c, t.agent_id.as_deref())?;
         let native = !bounded && r.runtime.capabilities().structured;
         let ask = match &t.schema {
             Some(s) if !native && !bounded => format!(

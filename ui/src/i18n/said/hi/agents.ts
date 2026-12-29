@@ -5,6 +5,7 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
   Note: "ध्यान दें",
+  nonempty: "खाली नहीं है",
   "Only the owner on this computer can change who manages other agents.":
     "सिर्फ़ इस कंप्यूटर पर मालिक तय कर सकते हैं कि दूसरे एजेंट कौन सँभालेगा।",
   "This agent cannot manage other agents.": "यह एजेंट दूसरे एजेंट नहीं सँभाल सकता।",
@@ -132,6 +133,11 @@ export const hi: Words = {
   "Private replies stopped": "रुकने वाले निजी जवाब",
   "Chat kept": "चैट बनी रहेगी",
   "Temporary folders": "अस्थायी फ़ोल्डर",
+  "Temporary AI folders": "AI के अस्थायी फ़ोल्डर",
+  "After deletion, Chausar will recheck one folder and remove it only if it is empty. Files and local copies stay. If cleanup fails, retry from Home.":
+    "एजेंट हटने के बाद Chausar एक फ़ोल्डर फिर से जाँचेगा और उसे खाली होने पर ही हटाएगा। फ़ाइलें और स्थानीय कॉपियाँ बनी रहेंगी। अगर सफ़ाई न हो पाए, तो होम से फिर कोशिश करें।",
+  "After deletion, Chausar will recheck {n} folders and remove only empty ones. Files and local copies stay. If cleanup fails, retry from Home.":
+    "एजेंट हटने के बाद Chausar {n} फ़ोल्डर फिर से जाँचेगा और सिर्फ़ खाली फ़ोल्डर हटाएगा। फ़ाइलें और स्थानीय कॉपियाँ बनी रहेंगी। अगर सफ़ाई न हो पाए, तो होम से फिर कोशिश करें।",
   Removed: "हटाया जाएगा",
   Review: "समीक्षा",
   "Work stopped": "यह काम रुक जाएगा",

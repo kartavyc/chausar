@@ -70,6 +70,15 @@ impl Terminals {
         Ok(())
     }
 
+    /// A stopped row can still have a live process while removal drains the command.
+    pub fn agent_is_running(&self, ws: &str, agent: &str) -> Result<bool> {
+        if self.live.0.lock().unwrap_or_else(|p| p.into_inner()).is_empty() {
+            return Ok(false);
+        }
+        let ids = self.k.db().read(|db| started(db, ws, agent))?;
+        Ok(ids.iter().any(|id| self.live(id)))
+    }
+
     /// After that transaction: end the programs. `false` when one is still running.
     pub async fn end_agent(&self, ws: &str, agent: &str) -> Result<bool> {
         let ids = self.k.db().read(|db| started(db, ws, agent))?;
