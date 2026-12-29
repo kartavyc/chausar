@@ -3731,6 +3731,8 @@ export type ConnectionFinish = {
 
 export type ConnectionReview = {
   revision: string;
+  /** Identity for viewing an account as its usage changes. Changing the connection still requires the full impact revision above. */
+  account_revision?: string | null;
   /** A caller holds this client for work. Copies of the same handle count only once. */
   in_use: boolean;
   /** Work parked specifically on this connection, including its plan limit. */
@@ -21677,6 +21679,12 @@ export type WorkflowPalette = {
   topics: string[];
 };
 
+export type WorkflowPause = {
+  id: string;
+  /** Revision shown when Pause was chosen. An older window cannot stop replacement work. */
+  revision?: number | null;
+};
+
 export type WorkflowPreview = {
   tool: string;
   title: string;
@@ -25378,7 +25386,7 @@ export interface Ops {
   /** List what workflows are made of (read) */
   "workflows.palette": { input: Empty; output: WorkflowPalette };
   /** Pause a workflow (write) */
-  "workflows.pause": { input: ById; output: Workflow };
+  "workflows.pause": { input: WorkflowPause; output: Workflow };
   /** Publish a workflow (admin) */
   "workflows.publish": { input: WorkflowPublish; output: WorkflowSaved };
   /** List open questions (read) */
