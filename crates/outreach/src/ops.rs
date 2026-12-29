@@ -489,7 +489,7 @@ pub fn register(s: &mut Setup) {
         |tx, ws, i, c| {
             let s = store::get_in(tx, &ws, &i.id)?;
             let steps = store::steps(tx, &s.id)?;
-            edit::settle(tx, &s, store::pick(&steps, &i.step)?, i.sent, "a person checked")
+            crate::sequence::reconcile::decide(tx, &s, store::pick(&steps, &i.step)?, i.sent)
         }
     );
 

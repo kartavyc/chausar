@@ -79,6 +79,20 @@ fn target(db: &Db, ws: &str, m: &Message) -> Result<Target> {
     {
         return Err(changed());
     }
+    if m.meta["purpose"] == "job_application" {
+        let to = routing::recipient(db, &t).map_err(|_| changed())?;
+        if receipt.request["to"] != to
+            || receipt.request["connection_id"] != id
+            || receipt.request["mailbox"] != crate::adapters::email::binding(&row)
+            || receipt.request["text"] != m.text
+            || receipt.request["subject"] != m.subject.as_deref().unwrap_or_default()
+            || !receipt.request["cc"].is_null()
+            || !receipt.request["bcc"].is_null()
+            || m.meta["sent_to"] != json!(super::direct_email::recipient_hash(&to))
+        {
+            return Err(changed());
+        }
+    }
     let version = crate::content_hash(&json!([
         route,
         row.created_at,
@@ -147,6 +161,26 @@ pub(super) async fn check(c: &Ctx, id: &str, version: Option<&str>, gmail_only: 
     if !matches!(c.actor, Actor::Owner) {
         return Err(Error::new(Code::Denied, "Only the owner can check Sent."));
     }
+    lookup(c, id, version, gmail_only).await
+}
+
+/// Only the durable check for the original employer email may run unattended.
+/// Keep the public inbox operation owner-only.
+pub async fn check_application(job: &chausar_kernel::JobCtx, id: &str, receipt: &str) -> Result<()> {
+    let ws = job.workspace()?;
+    let m = job.read(|db| message(db, ws, id))?;
+    if job.job.kind != "outreach.check_application"
+        || m.meta["purpose"] != "job_application"
+        || m.receipt_id.as_deref() != Some(receipt)
+    {
+        return Err(changed());
+    }
+    let saved = job.read(|db| target(db, ws, &m))?;
+    lookup(job, id, Some(&saved.version), false).await?;
+    Ok(())
+}
+
+async fn lookup(c: &Ctx, id: &str, version: Option<&str>, gmail_only: bool) -> Result<Message> {
     let ws = c.workspace()?;
     let hub = c.k.ext::<Hub>().ok_or_else(changed)?;
     let _guard = hub

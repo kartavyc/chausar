@@ -119,6 +119,12 @@ re!(
     r"(?i)\b(?:blocked|blacklist(?:ed)?|blocklist(?:ed)?|spam|policy|reputation|not authori[sz]ed|dmarc|spf|dkim|rate limit(?:ed)?)\b"
 );
 
+// Some mailboxes omit automatic headers and keep the original subject.
+// Only a complete absence notice qualifies. Extra words can be a decision.
+re!(
+    ABSENCE_ONLY,
+    r"(?i)^(?:i am |i['’]m )?out of (?:the )?office (?:until|till|through) (?:next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\.?$"
+);
 re!(
     AUTO_SUBJECT,
     r"(?i)^(?:(?:re|aw|sv): *)?(?:automatic reply|auto(?:matic|mated)?[- ]?(?:reply|response|responder|answer)|(?:i am |i'm )?out of (?:the )?office *(?:$|[:;,.!(\[–-]|re:|until|from|reply|message|notification)|ooo\b|away from (?:my )?(?:email|desk|the office)|on (?:annual |parental |maternity |paternity )?leave\b|abwesenheit|automatische antwort|réponse automatique|absence du bureau|respuesta automática|fuera de la oficina|resposta automática|risposta automatica|स्वचालित)"
@@ -285,7 +291,7 @@ pub fn classify(l: &Letter) -> Verdict {
     if STOP_WORDS.contains(&bare(&own).as_str()) {
         return Verdict::new(Stop, &format!("They wrote \"{}\".", head(own.trim(), 40)));
     }
-    if automatic || AUTO_SUBJECT.is_match(l.subject.trim()) {
+    if automatic || AUTO_SUBJECT.is_match(l.subject.trim()) || ABSENCE_ONLY.is_match(own.trim()) {
         let left = LEFT.is_match(&head(&own, 1_000));
         let why = if left {
             "An automatic answer says they are no longer there."
@@ -424,6 +430,9 @@ mod tests {
             c("asha@example.com", "Re: plans", "Yes", json!({ "auto_submitted": "no" })).kind,
             ReplyKind::Reply
         );
+        assert_eq!(kind("I am out of office until Monday"), ReplyKind::Auto);
+        assert_eq!(kind("I'm out of the office until next Tuesday."), ReplyKind::Auto);
+        assert_eq!(kind("I am out of office until Monday. Please stop emailing me."), ReplyKind::Stop);
         // No header says so, and a person may well write this. Wrong as a reply only stops the sequence.
         assert_eq!(
             c(

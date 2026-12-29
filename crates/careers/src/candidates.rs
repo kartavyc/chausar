@@ -216,6 +216,13 @@ pub struct Reason {
     /// In plain words. The candidate's own words when it was their choice.
     pub why: String,
 }
+// Accept a whole, affirmative request. A quote from a refusal, a bare yes
+// to some other question or an instruction for later must leave the pause in place.
+text::pat!(
+    RESUME_REQUEST,
+    r"^(?:(?:yes,? |please |yes,? please |i (?:am ready|want) to |i'm ready to |let's )?(?:resume|restart|continue|carry on|keep going|start looking again|start applying again)(?: (?:my |the )?job search| searching for jobs| looking for jobs)?(?: now| please)?|(?:कृपया )?(?:मेरी )?(?:नौकरी की तलाश |काम )?(?:फिर से शुरू करें|दोबारा शुरू करें|जारी रखें|आगे बढ़ें)|(?:please )?(?:phir se shuru karo|dobara shuru karo|aage badho))[.!।]?$"
+);
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Resume {
     pub id: String,
@@ -518,7 +525,26 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::conflict("That message is from before the pause.")
                         .recovery("Wait until the candidate writes that they want to carry on."));
                 }
-                stages::resume(tx, &ws, &i.id, &format!("They said \"{}\"", text::clip(&i.quote, 120)))?;
+                let candidate = get(tx, &i.id)?;
+                if !said.sure
+                    || !matches!(
+                        said.kind,
+                        evidence::StatementKind::Chat
+                            | evidence::StatementKind::Email
+                            | evidence::StatementKind::Call
+                            | evidence::StatementKind::Page
+                    )
+                    || said.at > tx.now
+                    || candidate.stage == Stage::Closed
+                    || candidate.opted_out_at.is_some()
+                    || !RESUME_REQUEST.is_match(&text::squash(&said.text))
+                {
+                    return Err(Error::new(
+                        Code::NotAllowedNow,
+                        "Wait until the candidate writes that they want to carry on.",
+                    ));
+                }
+                stages::resume(tx, &ws, &i.id, &format!("They said \"{}\"", text::clip(&said.text, 120)))?;
                 get(tx, &i.id)
             })
         },

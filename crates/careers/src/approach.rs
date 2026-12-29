@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::Mutex as AsyncMutex;
 
 /// Emails to one person about one role. A fourth is not possible.
-const MAX_STEPS: usize = 3;
+pub(crate) const MAX_STEPS: usize = 3;
 /// How long one candidate's approach keeps others away from the same person.
 const CLAIM: Ms = 14 * DAY;
 

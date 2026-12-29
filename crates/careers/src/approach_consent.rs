@@ -1,6 +1,6 @@
 //! A candidate's direct answer is attached to the exact emails shown in Outreach.
 
-use crate::approach::{ApproveStep, PURPOSE};
+use crate::approach::{ApproveStep, MAX_STEPS, PURPOSE};
 use crate::db::opt;
 use crate::evidence::{self, StatementKind};
 use crate::{approach_mailbox, guard, heard, lint, project, text};
@@ -65,6 +65,11 @@ pub(crate) fn review(value: Value, step: Option<u32>, fingerprint: &str) -> Resu
             s.steps.retain(|x| x.state == "draft")
         }
         None => return Err(changed()),
+    }
+    // A restored draft may predate the limit on edits. Check the original step
+    // numbers even when the candidate reviews only the remaining messages.
+    if s.steps.iter().any(|x| !(1..=MAX_STEPS).contains(&(x.n as usize))) {
+        return Err(Error::invalid("Write one to three emails."));
     }
     if s.steps.is_empty() || s.steps.iter().any(|x| x.revised_at <= 0) {
         return Err(changed());
@@ -374,6 +379,15 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
     }
     let missing = || Ok(Some(Withheld::NotYet(MISSING.into())));
     let (Some(candidate), Some(draft)) = (candidate, &m.prepared) else { return missing() };
+    // This hook runs inside the Outreach write, including when a step is appended,
+    // and again on the actual message at dispatch. Never trust the initial count.
+    if m.purpose == PURPOSE && !c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM outreach_steps WHERE workspace_id=? AND sequence_id=? AND id=? AND n BETWEEN 1 AND ?)",
+        params![ws, draft.sequence, draft.step, MAX_STEPS as i64],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(Some(Withheld::Never("Write one to three emails.".into())));
+    }
     if m.purpose == PURPOSE && !approach_mailbox::owns(c, ws, &candidate, draft.connection_id)? {
         return Ok(Some(Withheld::Never(approach_mailbox::required().message)));
     }

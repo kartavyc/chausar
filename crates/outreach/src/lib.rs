@@ -142,6 +142,7 @@ impl Module for Outreach {
         s.machine::<limits::BreakerMachine>();
         s.provide(std::sync::Arc::new(chausar_connect::inbox::SendGuard(dispatch::last_look)));
         s.job(sequence::plan::SEND_JOB, sequence::run::Sender);
+        s.job(sequence::reconcile::JOB, sequence::reconcile::Check);
         consent::register(s);
         suppression::register(s);
         reply::register(s);

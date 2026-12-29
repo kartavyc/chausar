@@ -9,6 +9,7 @@ pub mod authority;
 pub mod desk;
 pub mod edit;
 pub mod plan;
+pub(crate) mod reconcile;
 pub mod release;
 pub mod run;
 pub mod start;

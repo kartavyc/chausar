@@ -408,6 +408,13 @@ async fn ac_040_a_pause_freezes_everything_until_they_ask() {
             .code,
         Code::Conflict
     );
+    let no = w.says(&p.id, "Do not resume. I still want everything paused.").await;
+    assert_eq!(
+        w.no("careers.candidate_resume", json!({"id": p.id, "statement_id": no, "quote": "resume"}))
+            .await
+            .code,
+        Code::NotAllowedNow
+    );
     let now = w.says(&p.id, "I am ready to start looking again").await;
     w.ok(
         "careers.candidate_resume",

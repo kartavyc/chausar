@@ -652,7 +652,7 @@ pub fn settle(tx: &Tx, s: &Seq, st: &Step, sent: bool, why: &str) -> Result<()> 
         // A new attempt is a new message with its own approval.
         super::uncount(tx, s, st)?;
         tx.execute(
-            "UPDATE outreach_steps SET attempt=attempt+1, tries=0, sending_at=NULL, message_id=NULL, receipt_id=NULL, problem=NULL, approved_fingerprint=NULL, approved_by=NULL, approved_as=NULL, approved_at=NULL, approved_until=NULL WHERE id=?",
+            "UPDATE outreach_steps SET attempt=attempt+1, tries=0, sending_at=NULL, message_id=NULL, receipt_id=NULL, rfc_message_id=NULL, problem=NULL, approved_fingerprint=NULL, approved_by=NULL, approved_as=NULL, approved_at=NULL, approved_until=NULL WHERE id=?",
             [&st.id],
         )?;
     }

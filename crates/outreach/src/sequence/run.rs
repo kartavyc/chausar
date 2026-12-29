@@ -418,6 +418,7 @@ fn blocked(tx: &Tx, s: &Seq, st: &Step, blocks: &[Block]) -> Result<()> {
 /// We no longer know whether it left.
 fn lose(tx: &Tx, s: &Seq, st: &Step, why: &str) -> Result<()> {
     tx.advance::<StepMachine>(&st.id, StepEvent::LoseTrack, Some(why))?;
+    super::reconcile::link(tx, s, st)?;
     super::refresh(tx, &s.id, None)
 }
 /// It certainly did not leave.
@@ -532,6 +533,18 @@ pub fn recover(tx: &Tx) -> Result<u32> {
             .find(|x| &x.id == id)
             .ok_or_else(|| Error::not_found("message", id))?;
         lose(tx, &s, &st, "Chausar stopped while this was being sent.")?;
+    }
+    // Repair lost links from earlier releases without polling on every start.
+    let mut q = tx.prepare("SELECT DISTINCT x.sequence_id FROM outreach_steps x JOIN outreach_sequences s ON s.id=x.sequence_id WHERE x.state='uncertain' AND x.message_id IS NULL AND s.purpose='job_application'")?;
+    let ids =
+        q.query_map([], |r| r.get::<_, String>(0))?.collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        let s = store::get(tx, &id)?;
+        for st in store::steps(tx, &id)? {
+            if st.state == StepState::Uncertain && st.message_id.is_none() {
+                super::reconcile::link(tx, &s, &st)?;
+            }
+        }
     }
     plan::replan_all(tx, None)?;
     Ok(found.len() as u32)

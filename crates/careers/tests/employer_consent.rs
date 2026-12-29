@@ -328,6 +328,27 @@ async fn a_verified_scheduling_yes_in_the_same_thread_cannot_approve_an_employer
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_fourth_employer_email_cannot_be_added_or_reviewed() {
+    let (w, _, role) = desk().await;
+    let s = approach(&w, &role).await;
+    let add = |body: &str| json!({"id":s["id"],"working_days":5,"text":body});
+    w.ok("outreach.revise", add("Thank you for considering my application.")).await;
+    let fourth = w.no("outreach.revise", add("Can we discuss the role again?")).await;
+    assert_eq!(fourth.data.unwrap()["block"], "cannot_go");
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_steps"), 3);
+    // A restored, older draft with a valid current fingerprint must also fail.
+    w.c.write(|tx| {
+        tx.execute("UPDATE outreach_steps SET n=4 WHERE sequence_id=? AND n=3", [s["id"].as_str().unwrap()])?;
+        Ok(())
+    })
+    .unwrap();
+    let read = w.ok("outreach.get", json!({"id": s["id"]})).await;
+    let q =
+        json!({"sequence_id":s["id"],"step":4,"fingerprint":read["steps"][2]["fingerprint"],"direct":true});
+    assert_eq!(w.no("careers.approach_question", q).await.code, Code::InvalidInput);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dispatch_rechecks_the_exact_email_and_the_candidate_answer() {
     let (w, p, opportunity) = desk().await;
     let s = approach(&w, &opportunity).await;
@@ -358,6 +379,17 @@ async fn dispatch_rechecks_the_exact_email_and_the_candidate_answer() {
         w.k.db().read(|db| (guard.0)(&w.c, db, "gmail", TO, Some("job_application"), Some(email)))
     };
     last(&email).unwrap();
+    // An approval restored from an older sequence cannot release a fourth email.
+    let renumber = |n: i64| {
+        w.c.write(|tx| {
+            tx.execute("UPDATE outreach_steps SET n=? WHERE id=?", params![n, step])?;
+            Ok(())
+        })
+        .unwrap()
+    };
+    renumber(4);
+    assert_eq!(last(&email).unwrap_err().code, Code::NotAllowedNow);
+    renumber(1);
     w.c.write(|tx| {
         tx.execute("UPDATE connections SET belongs_type=NULL WHERE id='con_one'", [])?;
         Ok(())
