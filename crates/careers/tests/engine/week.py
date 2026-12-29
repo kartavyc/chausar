@@ -12,7 +12,7 @@ scripted model: every answer and every tool call it makes is written below, word
 
 Every line starts with "ok" or "FAIL". --keep leaves the folders behind for a look.
 """
-import json, os, sys, time
+import json, os, sys, time, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine import DAY, HOUR, MINUTE, START, Walk, build, free, http
 
@@ -208,8 +208,22 @@ try:
     wait_told("the papers message", "are ready for you to look at", owner=True)
     writes("Yes, send it as it is")
     s = w.ok("careers.statement_add", candidate_id=c["id"], kind="chat", text="Yes, send it as it is")
-    app = w.ok("careers.application_approve", id=app["id"], fingerprint=app["fingerprint"], statement_id=s["id"], quote="Yes, send it as it is")
-    w.check("she approves the application she saw", app.get("state") in ("approved", "handed_over", "ready_to_submit") or "approved_at" in json.dumps(app), app)
+    # An owner-entered quote cannot substitute for this candidate's own review.
+    denied = w.no("careers.application_approve", id=app["id"], fingerprint=app["fingerprint"], statement_id=s["id"], quote="Yes, send it as it is")
+    w.check("a copied yes cannot approve her papers", denied["code"] == "conflict", denied)
+    link = w.ok("careers.page_link", candidate_id=c["id"])["url"]
+    page = w.url + urllib.parse.urlsplit(link).path
+    review = next(item for item in w.ok("careers.page", candidate_id=c["id"])["view"]["items"]
+                  if item["id"] == "application:" + app["id"])
+    with urllib.request.urlopen(page, timeout=15) as response:
+        html = response.read().decode()
+    if not all(part in html for part in (review["id"], review["version"], "Cut refund time by 18% using SQL")):
+        raise SystemExit("The private review is missing the application, its version or the confirmed claim")
+    form = urllib.parse.urlencode(dict(item=review["id"], version=review["version"], action="approve")).encode()
+    with urllib.request.urlopen(page + "/answer", data=form, timeout=15) as response:
+        response.read()
+    app = w.ok("careers.application", id=app["id"])
+    w.check("she approves the application she saw", app["approved"] == app["fingerprint"], app)
     wait_told("the hand-over message", "send it yourself", owner=True)
     w.check("with no site allowed, the application is handed to her to send herself", len(told("send it yourself")) == 1, app.get("state"), cases="029")
 

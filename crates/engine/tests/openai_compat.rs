@@ -343,16 +343,44 @@ async fn scoped_models_reuse_only_the_right_reader_and_bot_and_keep_text_out_of_
     desk.k.shutdown().await;
 }
 
+// A single answer may span multiple SSE events, and HTTP chunks may split
+// an event. Only complete data lines contribute text to the answer.
+fn answer_text(stream: &str) -> String {
+    let mut output = String::new();
+    for line in stream.split_inclusive('\n').filter(|l| l.ends_with('\n')) {
+        let Some(data) = line.strip_prefix("data: ") else { continue };
+        if data.trim_end() == "[DONE]" {
+            break;
+        }
+        let event: Value = serde_json::from_str(data).unwrap();
+        assert_eq!(event["object"], "chat.completion.chunk");
+        if let Some(content) = event["choices"][0]["delta"]["content"].as_str() {
+            output.push_str(content);
+        }
+    }
+    output
+}
+
 async fn next_text(response: &mut Response, target: &str) -> String {
+    read_until(response, |s| s.contains(target)).await
+}
+
+async fn partial_answer(response: &mut Response) -> String {
+    read_until(response, |s| answer_text(s) == "Partial synthetic answer").await
+}
+
+async fn read_until(response: &mut Response, ready: impl Fn(&str) -> bool) -> String {
     let mut buf = Vec::new();
     tokio::time::timeout(Duration::from_secs(8), async {
         while let Some(data) = response.chunk().await.unwrap() {
             buf.extend_from_slice(&data);
-            if String::from_utf8_lossy(&buf).contains(target) {
+            if let Ok(text) = std::str::from_utf8(&buf)
+                && ready(text)
+            {
                 return;
             }
         }
-        panic!("Stream ended before {target}: {}", String::from_utf8_lossy(&buf));
+        panic!("Stream ended early: {}", String::from_utf8_lossy(&buf));
     })
     .await
     .unwrap();
@@ -384,7 +412,7 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
     assert_eq!(reply.status(), StatusCode::OK);
     assert_eq!(reply.headers()["cache-control"], "no-store");
     assert!(reply.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
-    let data = next_text(&mut reply, "Partial synthetic answer").await;
+    let data = partial_answer(&mut reply).await;
     assert!(data.contains("chat.completion.chunk") && !data.contains("[DONE]"));
     let first = brain.last().unwrap().run_id;
     let busy = desk.ask(&token, &bot, "Do not join pending work", false).await;
@@ -393,7 +421,7 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
     wait_for_stop(&desk, &first).await;
 
     let mut reply = desk.ask(&token, &bot, "Wait for reduced access", true).await;
-    next_text(&mut reply, "Partial synthetic answer").await;
+    partial_answer(&mut reply).await;
     let reduced = brain.last().unwrap().run_id;
     c.call("devices.set_agents", json!({"id":device,"workspace_id":ws,"agents":{(bot.clone()):"view"}}))
         .await
@@ -406,7 +434,7 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
         .unwrap();
 
     let mut reply = desk.ask(&token, &bot, "Wait for key revocation", true).await;
-    next_text(&mut reply, "Partial synthetic answer").await;
+    partial_answer(&mut reply).await;
     let revoked = brain.last().unwrap().run_id;
     assert_ne!(first, revoked);
     good(desk.op(&desk.owner, "devices.model_key_revoke", json!({"id":key_id})).await).await;
@@ -421,7 +449,7 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
     assert!(revoked_key["revoked_at"].is_number());
 
     let mut reply = desk.ask(&sibling_key, &bot, "Wait for device revocation", true).await;
-    next_text(&mut reply, "Partial synthetic answer").await;
+    partial_answer(&mut reply).await;
     let revoked = brain.last().unwrap().run_id;
     c.call("devices.revoke", json!({"id":device})).await.unwrap();
     let ended = reply.text().await.unwrap();
@@ -441,7 +469,8 @@ async fn stream_disconnect_and_revocation_stop_the_exact_run() {
         StatusCode::UNAUTHORIZED
     );
     let clean = desk.ask(&independent_key, &bot, "Complete normally", true).await.text().await.unwrap();
-    assert!(clean.contains("Final synthetic answer") && clean.contains("[DONE]"), "{clean}");
+    assert_eq!(answer_text(&clean), "Final synthetic answer", "{clean}");
+    assert!(clean.trim_end().ends_with("data: [DONE]"), "{clean}");
     assert!(!clean.contains("Partial synthetic answer"));
     desk.k.shutdown().await;
 }

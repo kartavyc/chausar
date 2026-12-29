@@ -237,10 +237,12 @@ for (const lang of ["en", "hi"] as const) {
         .filter({ has: page.getByRole("link", { name: "Receipt intake", exact: true }) });
       await receiptRow.hover();
       await receiptRow.getByRole("button", { name: copy.moreFor("Receipt intake"), exact: true }).click();
-      const [download] = await Promise.all([
-        page.waitForEvent("download"),
-        page.getByRole("menuitem", { name: copy.saveFile, exact: true }).click(),
-      ]);
+      const save = page.getByRole("menuitem", { name: copy.saveFile, exact: true });
+      // Verify that the open menu has handed pointer focus to the requested
+      // item before clicking. A click during initial placement can hit the menu.
+      await save.hover();
+      await expect(save).toBeFocused();
+      const [download] = await Promise.all([page.waitForEvent("download"), save.click()]);
 
       expect(download.suggestedFilename()).toBe("Receipt intake.json");
       await expect(page.getByText(copy.fileMadeTitle, { exact: true })).toBeVisible();

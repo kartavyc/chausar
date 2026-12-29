@@ -292,9 +292,35 @@ async fn the_job_pool_comes_over_with_its_dates_and_prints() {
     );
     assert_eq!(w.one::<i64>("SELECT do_not_use FROM careers_companies WHERE name='Kite Works'"), 1);
     assert_eq!(table(&i, "jobs.role_contacts")["left_out"], 1);
-    // A job board listing the same job again finds the one that came over.
-    let r = w.ok("careers.role_add", json!({"company": "Orbit Labs", "company_domain": "orbitlabs.example", "title": "Sr. Product Manager", "city": "Bangalore", "url": "https://elsewhere.example/9", "posted_on": "2026-01-02", "text": "Own it."})).await;
+    // The legacy service kept the link but no description. Re-reading that
+    // posting with a spelling variation must resolve the original role.
+    let imported = w.one::<String>("SELECT id FROM careers_roles WHERE title='Senior Product Manager'");
+    let listing = |url: &str| {
+        json!({
+            "company":"Orbit Labs", "company_domain":"orbitlabs.example", "title":"Sr. Product Manager",
+            "city":"Bangalore", "url":url, "posted_on":"2026-01-02", "text":"Own it."
+        })
+    };
+    // Before the original has a description, a listing elsewhere cannot
+    // be identified by its title and city alone.
+    let unverified = w.ok("careers.role_add", listing("https://elsewhere.example/9")).await;
+    assert_eq!(unverified["added"], true, "{unverified}");
+    assert_ne!(unverified["role"]["id"], imported);
+    let r = w.ok("careers.role_add", listing("https://orbitlabs.example/jobs/1")).await;
     assert_eq!(r["added"], false, "{r}");
+    assert_eq!(r["role"]["id"], imported);
+    // Only the external listing has a matching description. Seeing its
+    // official copy keeps that role, separate from the original ATS record.
+    let copy = w.ok("careers.role_add", listing("https://orbitlabs.example/jobs/9")).await;
+    assert_eq!(copy["added"], false, "{copy}");
+    assert_eq!(copy["role"]["id"], unverified["role"]["id"]);
+    assert_ne!(copy["role"]["id"], imported);
+    // Another requisition on the same site stays distinct even with
+    // identical wording.
+    let other = w.ok("careers.role_add", listing("https://orbitlabs.example/jobs/10")).await;
+    assert_eq!(other["added"], true, "{other}");
+    assert_ne!(other["role"]["id"], imported);
+    assert_ne!(other["role"]["id"], copy["role"]["id"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

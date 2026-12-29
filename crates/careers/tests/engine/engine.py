@@ -140,6 +140,9 @@ class Walk:
 
     def connect_model(self):
         p = self.ok("providers.add", name="Scripted stand-in", base_url=self.m)
+        tested = self.ok("providers.test", id=p["id"], model="scripted-1")
+        if not tested["ok"]:
+            raise RuntimeError(tested.get("message") or "The local scripted model did not answer.")
         self.ok("providers.set_default", id=p["id"], model="scripted-1")
         return p["id"]
 

@@ -87,6 +87,8 @@ async fn nothing_can_be_sent_whatever_is_switched_on() {
     say("one");
     w.calm().await;
     assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_held"), 1);
+    // Reach the side-by-side sending guard with an otherwise valid account.
+    w.bind_mailbox(&o, "con_1");
     let e = w.no("careers.approach_start", json!({"opportunity_id": o, "email": "new@orbitlabs.example", "connection_id": "con_1", "emails": [{"subject": "Hello", "text": "I would like to work with you."}]})).await;
     assert_eq!(e.code, Code::NotAllowedNow, "{e:?}");
     assert!(e.message.contains("beside the old service"), "{e:?}");
