@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { WorkflowRunView } from "@/contracts";
 import { useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, ErrorNote, IconButton, List, Load, Page, Segmented, Waiting, useStore } from "@/kit";
+import { Button, ErrorNote, IconButton, List, Page, Segmented, Waiting, useStore } from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import { go, usePlace } from "@/shell/router";
 import type { ScreenProps } from "@/shell/feature";
@@ -34,7 +34,7 @@ function RunPage({ id }: { id: string }) {
     <Run key={id} run={q.data} query={q} onRound={setIter} />
   ) : (
     <Page title={t("Workflow run")} up={{ to: "/workflows", label: t("Workflows") }}>
-      <Load query={q}>{() => null}</Load>
+      {q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Waiting rows={3} />}
     </Page>
   );
 }

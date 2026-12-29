@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import type { WorkflowRunView, WorkflowStepView } from "@/contracts";
 import { type Output, useOp } from "@/engine";
+import { useCheckingPrivateAccess } from "@/features/chat/member-memory";
 import { type Def, portOf } from "./model";
 import { needsYou } from "./words";
 
@@ -39,16 +40,40 @@ export function look(run: WorkflowRunView, def: Def): RunLook {
 }
 
 export function useRun(id: string | null | undefined, iter?: string, keep = false) {
-  return useOp(
+  const query = useOp(
     "workflows.run_get",
     { id: id ?? "", iter },
     {
       enabled: Boolean(id),
-      topics: ["workflow_runs", "workflow_steps", "receipts", "routines", "runs"],
+      topics: [
+        "workflow_runs",
+        "workflow_steps",
+        "receipts",
+        "routines",
+        "runs",
+        "conversations",
+        "devices",
+        "agents",
+      ],
       keep,
     },
   );
+  // A change of audience can itself be hidden from this device. Recheck when a
+  // run or result opens, and never render the previous response after a refusal.
+  const privateResult = !!id && hasAgentResult(query.data);
+  const checking = useCheckingPrivateAccess(privateResult && !query.isPlaceholderData, query);
+  return {
+    data: privateResult && (checking || query.error) ? undefined : query.data,
+    error: query.error,
+    isPlaceholderData: query.isPlaceholderData,
+    refetch: query.refetch,
+  };
 }
+
+export function hasAgentResult(run?: WorkflowRunView) {
+  return !!run?.steps.some((step) => step.kind === "agent" && step.output != null);
+}
+
 export function useLook(
   run: Output<"workflows.run_get"> | undefined,
   def: Def | undefined,

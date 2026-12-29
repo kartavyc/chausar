@@ -1,7 +1,6 @@
 /** The run being looked at, above the canvas: how it stands, what it needs, what to do next. */
 import { X } from "lucide-react";
-import type { Load } from "@/kit";
-import { type ComponentProps, useState } from "react";
+import { useState } from "react";
 import type { WorkflowRunView } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -15,6 +14,7 @@ import {
   IconButton,
   StateLabel,
   Time,
+  Waiting,
   cost,
   duration,
   toast,
@@ -26,11 +26,11 @@ import { AnotherTrial } from "./another-trial";
 import { CurrentRetry, passName } from "./current-retry";
 import { handsLine } from "./hands";
 import { useNames } from "./names";
-import { over } from "./overlay";
+import { hasAgentResult, over, useRun } from "./overlay";
 import { RunOrigin } from "./run-origin";
 import { needsYou, runState, runWords } from "./words";
 
-type Query = ComponentProps<typeof Load<WorkflowRunView>>["query"];
+type Query = Pick<ReturnType<typeof useRun>, "error" | "data">;
 
 export function RunStrip({
   query,
@@ -96,11 +96,19 @@ function RunOutput({ run }: { run: WorkflowRunView }) {
           onOpenChange={setOpen}
           about={run.mode === "dry" ? t("A trial can include made-up results. Nothing was sent.") : run.title}
         >
-          <Code value={run.output} tall />
+          <ResultContent run={run} />
         </Dialog>
       )}
     </>
   );
+}
+
+function ResultContent({ run }: { run: WorkflowRunView }) {
+  const check = hasAgentResult(run);
+  const access = useRun(check ? run.id : undefined);
+  if (check && access.error) return <ErrorNote error={access.error} />;
+  if (check && !access.data) return <Waiting rows={2} />;
+  return <Code value={check ? access.data?.output : run.output} tall />;
 }
 
 function Stop({ id }: { id: string }) {

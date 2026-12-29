@@ -5,14 +5,26 @@ import { useOp } from "@/engine";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Code, ErrorNote, Facts, StateLabel, Status, Time, cost, duration, full } from "@/kit";
+import {
+  Button,
+  Code,
+  ErrorNote,
+  Facts,
+  StateLabel,
+  Status,
+  Time,
+  Waiting,
+  cost,
+  duration,
+  full,
+} from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { RunSources } from "@/features/chat/sources";
 import { passName } from "./current-retry";
 import { Fold } from "./fold";
 import { QuestionCard } from "./question";
-import { type RunLook, asks } from "./overlay";
+import { type RunLook, asks, hasAgentResult, useRun } from "./overlay";
 import { plain, stepState } from "./words";
 
 export function StepResult({
@@ -24,6 +36,10 @@ export function StepResult({
   step: WorkflowStepView;
   children?: ReactNode;
 }) {
+  const check = hasAgentResult(look.run);
+  const access = useRun(check ? look.run.id : undefined, s.iter || undefined);
+  if (check && access.error) return <ErrorNote error={access.error} />;
+  if (check && !access.data) return <Waiting rows={2} />;
   const state = stepState(s);
   const paused =
     s.state === "skipped" && look.run.definition.nodes?.some((n) => n.id === s.node_id && n.paused);

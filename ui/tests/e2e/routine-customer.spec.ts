@@ -103,7 +103,7 @@ test("a customer follow-up keeps its reviewed chat and first answer across edits
   const reviewLines = page.locator("dl").filter({ hasText: "Reports in" }).first();
   await expect(reviewLines).toContainText("Meera orders");
   await expect(reviewLines).toContainText("Asha orders");
-  await expect(reviewLines).toContainText("switched off");
+  await expect(reviewLines).toContainText("Scheduled runs stop until the routine is switched on again.");
   expect((await list())[0]!.revision).toBe(saved.revision);
   await allow.click();
   await expect.poll(list).toMatchObject([{ state: "paused", do: { conversation_id: asha.id } }]);

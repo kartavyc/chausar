@@ -150,6 +150,13 @@ for (const hi of [false, true]) {
       hi ? "वेब से आए अनुरोध की पुष्टि के बाद काम शुरू हुआ" : "A verified web request started this run",
     );
     await expect(main).toContainText((hi ? "चैट · " : "Chat · ") + chat.title);
+    const steps = main.locator("button[data-row]");
+    if (!hi) {
+      await main.getByRole("button", { name: "Show as a list" }).click();
+      await expect(steps).toHaveCount(2);
+      await steps.last().click();
+      await expect(main).toContainText(answer);
+    }
     await main.getByRole("button", { name: open, exact: true }).press("Enter");
     await checkAnswer(app, page, ws, chat.id, answer);
 
@@ -164,10 +171,21 @@ for (const hi of [false, true]) {
     } finally {
       db.close();
     }
-    await reopen.click();
-    await expect(
-      page.getByText(hi ? "उस संदेश तक नहीं पहुँच सके।" : "Could not reach that message.", { exact: true }),
-    ).toBeVisible();
+    if (!hi) {
+      // Open the completed step first, without relying on a failed reply click to evict it.
+      await expect(steps).toHaveCount(2);
+      await page.evaluate((privateText) => {
+        new MutationObserver(() => {
+          if (document.body.textContent?.includes(privateText)) document.body.dataset.exposed = "yes";
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      }, answer);
+      await steps.last().click();
+      await expect(reopen).toHaveCount(0);
+      await expect(page.locator("body")).not.toHaveAttribute("data-exposed", "yes");
+    } else {
+      await reopen.click();
+      await expect(page.getByText("उस संदेश तक नहीं पहुँच सके।", { exact: true })).toBeVisible();
+    }
     await expect(page).toHaveURL(app.url + "/workflows/runs/" + run_id);
     await expect(reopen).toHaveCount(0);
     await expect(main).not.toContainText(chat.title);
