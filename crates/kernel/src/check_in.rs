@@ -72,6 +72,10 @@ pub const TASK_REVIEW_CHECK: &str = "tasks.check_in_ready";
 /// Workflows confirms that this occurrence still belongs to an opted-in task review.
 pub struct ResolveTaskReview(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result<Option<String>>);
 
+/// Agents checks an existing report chat and the requested agent (or workspace
+/// lead) in the transaction switching a routine on, without opening a new chat.
+pub struct ValidateRoutineDestination(pub fn(&crate::Tx, &str, &str, Option<&str>) -> Result<()>);
+
 /// Agents owns the dedicated chat for a routine occurrence. The workflow
 /// supplies its workspace and run ID. Settle returns true while work remains.
 pub struct RoutineThreads {

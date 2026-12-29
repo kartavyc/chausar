@@ -1,7 +1,8 @@
 //! A visit is independent of scrolling, read receipts and previews. Only
 //! automatic archives are undone by a visit. Manual archives stay put.
 use super::{ConversationEvent, ConversationMachine, read_key};
-use chausar_kernel::check_in::{PrivateChat, RoutineThreads};
+use crate::{access, agent};
+use chausar_kernel::check_in::{PrivateChat, RoutineThreads, ValidateRoutineDestination};
 use chausar_kernel::{Actor, ById, Ctx, DONE, Done, Error, Op, Result, Setup, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::Arc;
@@ -133,7 +134,27 @@ fn private(db: &Connection, ws: &str, run: &str, agent: &str) -> Result<Option<S
     }
 }
 
+fn destination(tx: &Tx, ws: &str, id: &str, requested: Option<&str>) -> Result<()> {
+    let chat = super::in_workspace(tx, ws, id)?;
+    if chat.state == super::ConversationState::Archived || crate::queue::openai::private_chat(tx, id)? {
+        return Err(chausar_kernel::people::nothing_here());
+    }
+    let people = access::caller(tx);
+    access::check_chat(tx, ws, &people, id)?;
+    // agents.ask can create a missing lead for a direct chat. A new lead
+    // cannot already belong to a group, and review must never create one.
+    let who = match requested.filter(|name| !name.is_empty()) {
+        Some(name) => Some(agent::find(tx, ws, name)?.id),
+        None => agent::lead_id(tx, ws)?,
+    };
+    if let Some(agent) = &who {
+        access::check(tx, ws, &people, agent)?;
+    }
+    super::channel::check_destination(tx, ws, id, who.as_deref().unwrap_or_default())
+}
+
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(ValidateRoutineDestination(destination)));
     s.provide(Arc::new(PrivateChat(private)));
     s.provide(Arc::new(RoutineThreads {
         find,

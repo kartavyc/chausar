@@ -237,6 +237,9 @@ impl Module for Shop {
 }
 /// Stands in for the agents crate: answers come from a script, the rest of the contract is real.
 fn agents(s: &mut Setup, world: &Arc<World>) {
+    s.provide(Arc::new(chausar_kernel::check_in::ValidateRoutineDestination(|_, _, chat, _| {
+        if chat == "conv_greenhouse" { Ok(()) } else { Err(Error::not_found("conversation", chat)) }
+    })));
     let w = world.clone();
     s.ops.add(Op::write("agents.ask", "Ask an agent"), move |c: Ctx, i: Value| {
         let w = w.clone();

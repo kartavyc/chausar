@@ -8,7 +8,7 @@ use crate::routines::{
     self, Log, LogOutcome, Routine, RoutineAction, RoutineBody, RoutineSave, ai, deadline, week,
 };
 use crate::schedule::Schedule;
-use chausar_kernel::check_in::RoutineThreads;
+use chausar_kernel::check_in::{RoutineThreads, ValidateRoutineDestination};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{ById, Ctx, DAY, Effect, Empty, Facts, Ms, Op, Result, Setup, base};
 use schemars::JsonSchema;
@@ -175,6 +175,23 @@ fn agent_work(ctx: &Ctx) -> bool {
     ctx.actor.agent_id().is_some() || ctx.actor.reach().is_some_and(|r| !r.agents.is_empty())
 }
 
+// A script approval covers its inputs, not future access to the report chat.
+// Check under the writer lock both for resume and for saves that go live.
+fn check_destination(ctx: &Ctx, tx: &chausar_kernel::Tx, ws: &str, action: &RoutineAction) -> Result<()> {
+    let RoutineAction::Agent { conversation_id: Some(chat), agent_id, .. } = action else {
+        return Ok(());
+    };
+    let unavailable = || {
+        chausar_kernel::Error::conflict("The report conversation is unavailable.")
+            .recovery("Edit the routine and choose where it should report.")
+    };
+    let check = ctx.k.ext::<ValidateRoutineDestination>().ok_or_else(unavailable)?;
+    (check.0)(tx, ws, chat, agent_id.as_deref()).map_err(|e| match e.code {
+        chausar_kernel::Code::Internal | chausar_kernel::Code::NotAllowedNow => e,
+        _ => unavailable(),
+    })
+}
+
 async fn save(ctx: Ctx, mut i: RoutineSave) -> Result<Routine> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|db| ai::authorise(&ctx, db, &i))?;
@@ -196,6 +213,9 @@ async fn save(ctx: Ctx, mut i: RoutineSave) -> Result<Routine> {
     ctx.write(|tx| {
         ai::authorise(&ctx, tx, &i)?;
         ai::validate(&ctx, tx, &i.body)?;
+        if !i.paused {
+            check_destination(&ctx, tx, &ws, &i.body.action)?;
+        }
         routines::save(tx, &ws, i, &hands)
     })
 }
@@ -297,13 +317,7 @@ fn switch(
             }
             routines::script::refuse_unread(&r, read, seen)?;
             routines::script::ready(&ctx.k, tx, &r)?;
-            // Approval of the script says nothing about whether its report chat still exists.
-            if let RoutineAction::Agent { conversation_id: Some(chat), .. } = &r.body.action
-                && ctx.k.stamp(tx, &ws, chat)?.is_none_or(|s| s.kind != "conversations")
-            {
-                return Err(chausar_kernel::Error::conflict("The report conversation is unavailable.")
-                    .recovery("Edit the routine and choose where it should report."));
-            }
+            check_destination(ctx, tx, &ws, &r.body.action)?;
             ai::validate(ctx, tx, &r.body)?;
         }
         if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {

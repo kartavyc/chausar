@@ -1,4 +1,4 @@
-import type { Conversation, RoutineAction, RoutineLog } from "@/contracts";
+import type { Agent, Conversation, RoutineAction, RoutineLog } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
 import { useCheckingPrivateAccess } from "@/features/chat/member-memory";
 import { t } from "@/i18n";
@@ -38,9 +38,30 @@ export function useReportChat(id?: string | null) {
     : undefined;
 }
 
+// Like agents.ask, prefer an exact ID over a name and default to the
+// workspace lead. A discussion projects its main chat's current roster.
+function acceptsReport(chat: Conversation, requested: string | null | undefined, agents?: Agent[]) {
+  if (chat.state === "archived" || chat.channel_state === "archived" || chat.agent_access === "view")
+    return false;
+  if (!requested && chat.kind !== "group") return true;
+  const team = agents?.filter((a) => a.workspace_id === chat.workspace_id && a.state !== "archived");
+  const who = requested?.trim().replace(/^@+/, "");
+  const agent = requested
+    ? (team?.find((a) => a.id === who) ?? team?.find((a) => a.name.toLowerCase() === who?.toLowerCase()))
+    : team?.find((a) => a.lead);
+  return !!agent && (chat.kind !== "group" || chat.agent_ids.includes(agent.id));
+}
+
 export function useReportDestination(action: RoutineAction) {
   const id = "prompt" in action ? action.conversation_id : null;
-  const chat = useReportChat(id);
+  const requested = "prompt" in action ? action.agent_id : null;
+  const current = useReportChat(id);
+  const can = useCan();
+  const enabled = !!current && (!!requested || current.kind === "group") && can("agents.list");
+  const agents = useOp("agents.list", {}, { enabled, topics: ["agents", "devices", "workspaces"] });
+  const checking = useCheckingPrivateAccess(enabled, agents);
+  const team = enabled && !checking && !agents.error ? agents.data : undefined;
+  const chat = current && acceptsReport(current, requested, team) ? current : undefined;
   const label = !("prompt" in action)
     ? undefined
     : !id
