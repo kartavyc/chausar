@@ -25,7 +25,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "More for this conversation" }).click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Delete this conversation?" });
-    await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Delete chat", exact: true })).toBeEnabled();
     const check = await new AxeBuilder({ page })
       .include("[role=dialog]")
       .withRules(["color-contrast"])

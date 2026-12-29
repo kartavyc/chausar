@@ -51,6 +51,7 @@ import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
 import { MemoryService } from "./memory-service";
 import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
+import { DeleteChat } from "./delete-chat";
 import { ClearConversation } from "./clear-conversation";
 import { isMemberChat } from "./member-memory";
 import { useConversationLink } from "./copy-chat-link";
@@ -110,9 +111,13 @@ export function ConversationMenu({
   const available = team.filter(
     (a) => a.workspace_id === c.workspace_id && !a.hidden && a.state === "active",
   );
-  const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
+  const [deleting, setDeleting] = useState<{ id: string; workspace: string }>();
+  const removalReview = useHas("conversations.remove_preview");
+  const removal = useHas("conversations.remove");
   // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
+  const mayDelete =
+    owner && removalReview && removal && can("conversations.remove_preview") && can("conversations.remove");
   const mayClearChannel =
     clearHistory &&
     channelReview &&
@@ -322,19 +327,11 @@ export function ConversationMenu({
           icon: Archive,
           onSelect: () => archive.mutate({ id }),
         },
-    can("conversations.remove") && {
+    mayDelete && {
       label: t("Delete"),
       icon: Trash2,
       danger: true,
-      onSelect: () =>
-        void confirm({
-          title: t("Delete this conversation?"),
-          about: t(
-            "Every message in it and any private side chats started from its messages go for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
-          ),
-          action: t("Delete"),
-          danger: true,
-        }).then((yes) => yes && remove.mutate({ id })),
+      onSelect: () => setDeleting({ id, workspace: ws }),
     },
     clearHistory &&
       mayShareMemory && {
@@ -391,6 +388,17 @@ export function ConversationMenu({
       )}
       {mayShareMemory && memoryFor === id && (
         <MemoryService key={id} id={id} close={() => setMemoryFor(undefined)} />
+      )}
+      {mayDelete && deleting?.id === id && deleting.workspace === ws && (
+        <DeleteChat
+          key={id}
+          chat={c}
+          cancel={() => setDeleting(undefined)}
+          done={() => {
+            setDeleting(undefined);
+            if (current === id) go("/chat", { replace: true });
+          }}
+        />
       )}
       {clearHistory && mayShareMemory && clearing === id && (
         <ClearConversation

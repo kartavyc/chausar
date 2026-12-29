@@ -14,8 +14,6 @@ export const messageSideHi = {
   "Go to the original message": "मूल संदेश पर जाएँ",
   "The message and any private side chats started from it will be deleted.":
     "यह संदेश और इससे शुरू हुई सभी निजी अलग चैट मिट जाएँगी।",
-  "Every message in it and any private side chats started from its messages go for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.":
-    "इसके सभी संदेश और उनसे शुरू हुई सभी निजी अलग चैट हमेशा के लिए मिट जाएँगी। फ़ाइलें और पूरा हुआ काम रहेगा। Chausar AI प्रदाताओं से चैट की कॉपियाँ मिटाने को कहता है। कुछ प्रदाता उन्हें संग्रह में रखते हैं या उनकी कॉपी रखते हैं।",
   "Chausar will remove the messages and any private side chats started from them, stop replies and ask the memory service to remove its copies.":
     "Chausar संदेश और उनसे शुरू हुई सभी निजी अलग चैट मिटाएगा, जवाब रोकेगा और मेमोरी सेवा से उसकी कॉपियाँ मिटाने को कहेगा।",
   "This permanently clears the main chat and any private side chats started from its messages. Replies, the work they started, and queued messages stop. The channel, its members, discussions and saved files stay.":

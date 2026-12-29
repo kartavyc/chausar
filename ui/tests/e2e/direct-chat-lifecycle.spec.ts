@@ -284,3 +284,27 @@ test("desktop agent history deletes a chat while its provider is still working",
     allowReply.resolve();
   }
 });
+
+test("ordinary chat deletion asks again when another window changes the chat", async ({ app, page }) => {
+  const ws = await app.workspace("Paper orders");
+  const { id } = (await app.call("conversations.create", { title: "First quotation" }, ws)) as { id: string };
+  await app.open(page, "/chat/" + id, ws);
+  await page.getByRole("button", { name: "More for this conversation" }).click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete this conversation?" });
+  const remove = dialog.getByRole("button", { name: "Delete chat", exact: true });
+  await expect(remove).toBeEnabled();
+  await expect(dialog).toContainText("First quotation");
+  await app.call("conversations.update", { id, title: "Confirmed order" }, ws);
+  await remove.click();
+  await expect(dialog.getByRole("button", { name: "Review again" })).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  expect(await app.call("conversations.get", { id }, ws)).toMatchObject({ title: "Confirmed order" });
+  await dialog.getByRole("button", { name: "Review again" }).click();
+  await expect(dialog).toContainText("Confirmed order");
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe("/chat/" + id);
+  await expect(app.call("conversations.get", { id }, ws)).rejects.toThrow();
+});
