@@ -153,7 +153,7 @@ export function ToolActivity({
     !earlierReply && !run.error && mayReadRun ? settledRunDuration(message, run.data) : undefined;
   return (
     <>
-      <StepList steps={tools} expanded={expanded} activity={{ live, elapsed }} />
+      <StepList steps={tools} expanded={expanded} activity={{ live, elapsed, hasRun: !!message.run_id }} />
       {message.sender.kind === "agent" &&
         message.run_id &&
         tools.some((step) => step.name === "inbox.send") && (
@@ -170,12 +170,15 @@ function StepList({
 }: {
   steps: Step[];
   expanded: boolean;
-  activity?: { live: boolean; elapsed?: number };
+  activity?: { live: boolean; elapsed?: number; hasRun: boolean };
 }) {
   const live = activity?.live ?? false;
-  const [override, setOverride] = useState<{ live: boolean; open: boolean }>();
-  if (override && override.live !== live) setOverride(undefined);
-  const open = (override?.live === live ? override.open : undefined) ?? (live || expanded);
+  // A manual toggle lasts through updates to this activity, until it settles
+  // or the reader changes the default in another window.
+  const mode = live ? "live" : expanded ? "expanded" : "collapsed";
+  const [override, setOverride] = useState<{ mode: typeof mode; open: boolean }>();
+  if (override && override.mode !== mode) setOverride(undefined);
+  const open = override?.mode === mode ? override.open : live || expanded;
   const details = useId();
   const tools = steps.filter((s) => s.type === "tool");
   const [all, setAll] = useState(false);
@@ -204,7 +207,7 @@ function StepList({
         type="button"
         aria-controls={details}
         aria-expanded={open}
-        onClick={() => setOverride({ live, open: !open })}
+        onClick={() => setOverride({ mode, open: !open })}
         className="-ml-1.5 flex max-w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-fg2 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent motion-safe:transition-colors"
       >
         <ChevronRight
@@ -216,7 +219,8 @@ function StepList({
         <span className="min-w-0">
           <span className="flex flex-wrap items-baseline gap-x-2">
             <bdi className={cx("min-w-0", waiting ? "wrap-anywhere" : "truncate")}>{title}</bdi>
-            {activity && (
+            {/* A lone transcript step without a run already names the whole action. */}
+            {activity && (live || activity.hasRun || tools.length > 1) && (
               <span className="text-xs text-mute">
                 {live && !waiting && `${t("Working")} · `}
                 {tn(tools.length, "1 tool call", "{n} tool calls")}

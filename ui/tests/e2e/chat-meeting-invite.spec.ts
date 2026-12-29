@@ -196,3 +196,46 @@ test("a sent owner link can open setup without posting another message or reques
   await expect(page.getByRole("button", { name: "Join meeting" })).toHaveCount(0);
   expect(await app.call("meetings.list", {}, ws)).toEqual([]);
 });
+
+test("a slow provider check keeps the first edit after reload in its own workspace", async ({
+  app,
+  page,
+  context,
+}) => {
+  const ws = await app.workspace("Paper boats");
+  const other = await app.workspace("Paper cranes");
+  await app.open(page, "/", ws);
+  const box = page.locator("textarea[data-message]").first();
+  const draft = "Take notes here " + room;
+  await box.fill(draft);
+  await expect(page.getByRole("button", { name: invite })).toBeVisible();
+
+  const held: (() => void)[] = [];
+  let checking = true;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const engine = socket.connectToServer();
+    socket.onMessage((raw) => {
+      if (checking && JSON.parse(String(raw)).op === "providers.list") held.push(() => engine.send(raw));
+      else engine.send(raw);
+    });
+  });
+  await page.reload();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await expect(page.getByRole("heading", { name: "What should we start with?" })).toBeVisible();
+  // An editable setup box here would disappear between selecting the text and typing.
+  await expect(page.getByRole("textbox", { name: "Draft a request" })).toHaveCount(0);
+  checking = false;
+  for (const release of held) release();
+  await expect(box).toHaveValue(draft);
+  await box.fill(room);
+
+  const second = await context.newPage();
+  await app.open(second, "/", other);
+  const otherBox = second.locator("textarea[data-message]").first();
+  await expect(otherBox).toHaveValue("");
+  await otherBox.fill("Keep this separate");
+  await page.reload();
+  await expect(box).toHaveValue(room);
+  await expect(otherBox).toHaveValue("Keep this separate");
+  expect(await app.call("meetings.list", {}, ws)).toEqual([]);
+});

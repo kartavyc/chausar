@@ -13,7 +13,7 @@ import { park, useDraftKey } from "@/features/chat/drafts";
 import { useStartChat } from "@/features/chat/send";
 import { Choices } from "@/features/start/choices";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, IconButton, Tip, useStore } from "@/kit";
+import { Button, Dialog, ErrorNote, IconButton, Tip, useStore, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
 import { Begin } from "./begin";
@@ -41,6 +41,10 @@ export function Ask({ home, fresh, box }: { home: Primary; fresh: boolean; box: 
     // After that, resume the request, including when the example launched setup.
     window.setTimeout(() => box.current?.focus(), 0);
   }, [box, choosing, draftOnly, setSetup]);
+
+  // Mount the right editor once. Swapping a temporary draft box for the
+  // composer between focus and input loses the first edit after a reload.
+  if (providers.isEnabled && providers.isPending) return <Waiting rows={2} />;
 
   return (
     <div className="mb-6 last:mb-0 [&_textarea]:min-h-16">

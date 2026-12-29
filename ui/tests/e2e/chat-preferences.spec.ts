@@ -229,6 +229,16 @@ for (const { copy, viewport } of variants.flatMap((copy) =>
       expect(
         await settings.locator("#page-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       ).toBe(true);
+
+      // A local toggle must not mask a subsequent change from another window.
+      await step.press("Enter");
+      await expect(step).toHaveAttribute("aria-expanded", "false");
+      await stepChoice.press("Space");
+      await settings.getByRole("switch", { name: copy.compact }).press("Space");
+      await expect(directCopy).toBeVisible();
+      await expect(step).toHaveAttribute("aria-expanded", "false");
+      await stepChoice.press("Space");
+      await expect(step).toHaveAttribute("aria-expanded", "true");
     });
 
     test("reviews both targets, keeps explicit gestures, and recovers when private tabs become unavailable", async ({
