@@ -261,6 +261,13 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
         ) : (
           <OpenCodeGoKey disabled={choose.isPending} onCheck={check} ready={ready} />
         )}
+        {choose.isPending && (
+          <p role="status" className="text-sm text-fg2 wrap-anywhere">
+            {proof?.model === selected
+              ? t("Saving {model} as your usual model…", { model: selected })
+              : t("Testing {model} with one short message…", { model: selected })}
+          </p>
+        )}
         {choose.error && <ErrorNote error={asError(choose.error)} />}
       </div>
     </Dialog>

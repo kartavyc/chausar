@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { type Provider, useAction, useHas, useOp } from "@/engine";
 import { useAsking, works } from "@/features/ai/ask";
 import { useCodexStatus } from "@/features/ai/codex-copies";
@@ -11,54 +11,8 @@ import { t, tn } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
 import { listedModel, offersAcpModels, offersZenFree } from "./opencode";
+import { firstOffer, offerText } from "./offer";
 import { hasRoute } from "./route";
-
-function firstOffer(list: Provider[]) {
-  const installed = list.find(
-    (p) =>
-      p.kind === "program" &&
-      !p.custom &&
-      ["codex", "claude"].includes(p.id) &&
-      (p.state === "off" || nextFor(p) === "sign_in"),
-  );
-  return (
-    installed ??
-    list.find(
-      (p) =>
-        p.kind === "api" &&
-        !p.custom &&
-        p.id === "openai" &&
-        p.state !== "not_installed" &&
-        nextFor(p) === "key",
-    )
-  );
-}
-
-// A saved choice stays above the alternatives, even when its program is
-// missing or its sign-in has expired. Never guess between multiple accounts.
-function resumeOffer(list: Provider[]) {
-  const usual = list.filter((p) => p.default);
-  const saved = usual.length ? usual : list.filter((p) => p.connected);
-  return saved.length === 1 ? saved[0] : undefined;
-}
-
-function offerText(p: Provider) {
-  if (p.kind === "api") {
-    // A saved API connection may point to a different operator. Never show a
-    // query string, credentials or private path in the welcome screen.
-    if (p.base_url && URL.canParse(p.base_url)) {
-      const url = new URL(p.base_url);
-      if (["https:", "http:"].includes(url.protocol) && url.origin !== "https://api.openai.com")
-        return t("Your key and the test go to {origin}. Check who runs this server and what they charge.", {
-          origin: url.origin,
-        });
-    }
-    return t("Use an OpenAI API key. You pay for usage separately from ChatGPT.");
-  }
-  return p.id === "codex"
-    ? t("Use a ChatGPT plan that includes Codex. You’ll sign in if needed.")
-    : t("Use a Claude plan that includes Claude Code. You’ll sign in if needed.");
-}
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({
@@ -70,7 +24,14 @@ export function Choices({
   onReady?: () => void;
   checkOnOpen?: boolean;
   firstSetup?: boolean;
-  welcome?: { resume: boolean; review: boolean; local: ReactNode; accounts: ReactNode };
+  welcome?: {
+    remote?: boolean;
+    optionsKey?: string;
+    resume: boolean;
+    review: boolean;
+    local: ReactNode;
+    accounts: ReactNode;
+  };
 }) {
   const { error, list, looking, look, query } = useProviders(checkOnOpen);
   const hasDetect = useHas("providers.detect");
@@ -79,18 +40,54 @@ export function Choices({
   const [more, setMore] = useState(false);
   const [allKeys, showKeys] = useState(false);
   const [checked, setChecked] = useState(false);
-  const busy = Object.values(useAsking()).some(Boolean);
-  const pc = useComputer();
+  const asking = useAsking();
+  const busy = Object.values(asking).some(Boolean);
+  const local = useHas("providers.choose_local");
+  const choices = useHas("providers.choices");
+  const test = useHas("providers.test");
+  const save = useHas("providers.set_default");
+  const computer = useComputer();
+  // A saved server can also have a loopback address. Only the desktop's
+  // injected host may be described as this computer during setup.
+  const pc = welcome?.remote
+    ? {
+        here: false,
+        on: t("On the computer Chausar runs on"),
+        looking: t("Looking on the computer Chausar runs on"),
+        none: t("None was found on the computer Chausar runs on. Install one there, or add a key."),
+      }
+    : computer;
   // Keep the same row mounted through a sign-in, including when a test changes
   // the order of the list. Never suggest a replacement for a saved connection.
   const [offer] = useState(() => {
     if (!welcome || welcome.review) return;
-    const p = welcome.resume ? resumeOffer(list) : firstOffer(list);
+    const p = firstOffer(list, { local: local && choices, catalogue: test && save });
     if (p) return { id: p.id, custom: p.custom, resume: welcome.resume };
   });
   const featured = list.find((p) => p.id === offer?.id && p.custom === offer.custom);
   const resuming = featured && (featured.default || featured.connected);
-  const [showOptions, expand] = useState(welcome?.resume ?? false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // Resume the list in this window only. Never store a form, key or consent,
+  // or start discovery again because the window was reloaded.
+  const [showOptions, expand] = useState(() => {
+    if (welcome?.resume) return true;
+    if (!welcome?.optionsKey) return false;
+    try {
+      return sessionStorage.getItem(welcome.optionsKey) === "open";
+    } catch {
+      return false;
+    }
+  });
+  const showOptionsList = (open: boolean) => {
+    expand(open);
+    if (!welcome?.optionsKey) return;
+    try {
+      if (open) sessionStorage.setItem(welcome.optionsKey, "open");
+      else sessionStorage.removeItem(welcome.optionsKey);
+    } catch {
+      // Storage may be unavailable. Keep the current visit usable.
+    }
+  };
   const options = featured ? list.filter((p) => p !== featured) : list;
   const codex = firstSetup && options.find((p) => p.id === "codex" && !p.custom);
   const mayConnect = useMay("providers.connect");
@@ -104,10 +101,9 @@ export function Choices({
   const here = other
     .filter((p) => p.kind !== "api" && p.state !== "not_installed")
     .sort((a, b) => Number(offersZenFree(b)) - Number(offersZenFree(a)));
+  const found = managedCodex && managedCodex.state !== "not_installed" ? [managedCodex, ...here] : here;
   const installed =
-    featured?.kind === "program" ||
-    here.length > 0 ||
-    (managedCodex && managedCodex.state !== "not_installed");
+    (featured && featured.kind !== "api" && featured.state !== "not_installed") || found.length > 0;
   // New rows begin as not_installed with no action. Offer real setup steps as
   // they arrive, even if another provider has yet to answer.
   const keys = options.filter((p) => p.kind === "api" && p.state !== "not_installed");
@@ -131,7 +127,28 @@ export function Choices({
   const downloading = !!managedCodex && !!managed.query.data?.download;
   const interrupted = !!managedCodex && !!managed.query.data?.download_recovery;
   if (welcome && downloading && !showOptions) expand(true);
-  const expanded = showOptions || downloading || interrupted || !!welcome?.review;
+  const checking = !!managedCodex && managed.query.data?.release_check?.outcome === "checking";
+  const pinned =
+    checking ||
+    downloading ||
+    interrupted ||
+    !!welcome?.review ||
+    looking ||
+    options.some((p) => asking[p.id]);
+  const expanded = showOptions || pinned;
+  const canCollapse = welcome && alternatives && !pinned;
+  const hint = found.length
+    ? t("Also found · {names}", {
+        names: found
+          .slice(0, 3)
+          .map((p) => p.name)
+          .join(", "),
+      })
+    : managedCodex
+      ? t("You can set up Codex if your ChatGPT plan includes it.")
+      : welcome?.local
+        ? t("Check Ollama and LM Studio without signing in.")
+        : null;
   const rows = (some: Provider[], { main = false, plain = false } = {}) => (
     <List>
       {some.map((p, i) => (
@@ -193,7 +210,12 @@ export function Choices({
         </Section>
       )}
       {managedCodex && (
-        <Section className="mb-0!" title={t("Codex on this Mac")}>
+        <Section className="mb-0!" title={welcome?.remote ? managedCodex.name : t("Codex on this Mac")}>
+          {welcome && !managedCodex.connected && (
+            <p className="text-sm text-fg2">
+              {t("Use a ChatGPT plan that includes Codex. You’ll sign in if needed.")}
+            </p>
+          )}
           <List>
             <ProviderRow p={managedCodex} setupCodex onReady={ready} />
           </List>
@@ -261,7 +283,7 @@ export function Choices({
             <ProviderRow
               key={featured.base_url ?? featured.id}
               p={featured}
-              plain={featured.kind === "api"}
+              plain={!resuming && !offer?.resume}
               main={(!expanded || !!resuming) && !busy}
               setupCodex={featured.id === "codex" && !featured.custom}
               onReady={ready}
@@ -272,23 +294,26 @@ export function Choices({
       {firstSetup && mayConnect && !error && !busy && !looking && !query.isFetching && (
         <FinishChoice list={list} />
       )}
-      {welcome && alternatives && !downloading && !interrupted && !welcome.review && (
+      {canCollapse && (
         <div>
           <Button
+            ref={toggle}
             kind={featured || expanded ? "ghost" : "primary"}
             size={featured || expanded ? "md" : "lg"}
             className="h-auto! min-h-10 w-full py-2 whitespace-normal!"
             icon={expanded ? ChevronUp : ChevronDown}
             aria-expanded={expanded}
-            onClick={() => expand(!expanded)}
+            onClick={() => showOptionsList(!expanded)}
+            onKeyDown={(event) => {
+              if (expanded && event.key === "Escape") {
+                event.preventDefault();
+                showOptionsList(false);
+              }
+            }}
           >
             {expanded ? t("Show fewer options") : featured ? t("Other AI options") : t("Choose an AI")}
           </Button>
-          {!expanded && (
-            <p className="mt-1 text-center text-sm text-fg2">
-              {t("Check for free options, local models and other accounts")}
-            </p>
-          )}
+          {!expanded && hint && <p className="mt-1 text-center text-sm text-fg2 wrap-anywhere">{hint}</p>}
         </div>
       )}
       {welcome && !alternatives && !error && !featured && (
@@ -297,7 +322,23 @@ export function Choices({
         </p>
       )}
       {welcome ? (
-        <div className={expanded ? "contents" : "hidden"}>
+        <div
+          role="group"
+          aria-label={t("Other AI options")}
+          className={expanded ? "contents" : "hidden"}
+          onKeyDown={(event) => {
+            if (
+              canCollapse &&
+              event.key === "Escape" &&
+              !event.defaultPrevented &&
+              event.currentTarget.contains(event.target as Node)
+            ) {
+              event.preventDefault();
+              showOptionsList(false);
+              toggle.current?.focus();
+            }
+          }}
+        >
           {welcome.local}
           {remaining}
           {welcome.accounts}

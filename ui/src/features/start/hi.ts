@@ -20,7 +20,20 @@ export const hi = {
     "आपके Claude प्लान में Claude Code शामिल होना चाहिए। ज़रूरत पड़ने पर साइन इन करें।",
   "Show fewer options": "कम विकल्प दिखाएँ",
   "Other AI options": "AI के दूसरे विकल्प",
-  "Check for free options, local models and other accounts": "मुफ़्त विकल्प, स्थानीय मॉडल और दूसरे खाते देखें",
+  "Open a saved server or ask your team for an invitation. Your work stays on the computer where you started it.":
+    "सहेजा हुआ सर्वर खोलें या अपनी टीम से निमंत्रण माँगें। आपका काम उसी कंप्यूटर पर रहेगा जहाँ आपने उसे शुरू किया था।",
+  "Set up {name} before connecting.": "जोड़ने से पहले {name} सेट अप करें।",
+  "Choose a model already listed by {name}. Check for cloud use and charges before testing.":
+    "{name} की सूची से कोई मॉडल चुनें। जाँच से पहले देख लें कि मॉडल क्लाउड पर चलता है या उसका शुल्क लगता है।",
+  "Review access first, then check which models OpenCode offers.":
+    "पहले अनुमतियाँ पढ़ लें, फिर देखें कि OpenCode में कौन से मॉडल उपलब्ध हैं।",
+  "Use the models available with your existing account.": "अपने मौजूदा खाते में उपलब्ध मॉडल इस्तेमाल करें।",
+  "You can set up Codex if your ChatGPT plan includes it.":
+    "अगर आपके ChatGPT प्लान में Codex शामिल है, तो आप उसे सेट अप कर सकते हैं।",
+  "Also found · {names}": "ये भी मिले · {names}",
+  "Check Ollama and LM Studio without signing in.": "साइन इन किए बिना Ollama और LM Studio जाँचें।",
+  "Saving {model} as your usual model…": "{model} को आपका डिफ़ॉल्ट मॉडल बना रहे हैं…",
+  "Testing {model} with one short message…": "एक छोटा संदेश भेजकर {model} की जाँच कर रहे हैं…",
   "No AI connections are available yet. Check AI settings or look around first.":
     "अभी कोई AI कनेक्शन उपलब्ध नहीं है। AI की सेटिंग जाँचें या पहले ऐप देख लें।",
   "More ways to connect": "जोड़ने के और तरीके",

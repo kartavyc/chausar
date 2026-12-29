@@ -95,12 +95,20 @@ function useSetupDecision(): boolean | undefined {
 export function First() {
   const ws = useWorkspace().id;
   const { url } = useCurrentServer();
+  const { path, query } = usePlace();
+  // Setup normally covers the requested page. Uncover it in place, including
+  // its document, draft and query. Only the standalone setup route needs an exit.
+  const ready = () => {
+    if (path === "/start") go("/", { replace: true });
+    else if (path === "/" && !query?.size) go("/");
+  };
   const choices = useRef<HTMLHeadingElement>(null);
   const language = useStore(prefs, (p) => p.language);
   const start = (to?: string) => {
     prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, url])] }));
     // Exploring dismisses setup where the owner arrived, including a link to a pending decision.
     if (to) go(to);
+    else if (path === "/start") ready();
   };
   const header = (
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3 px-1">
@@ -155,6 +163,7 @@ export function First() {
         protections={protections}
         accounts={<MoreConnections />}
         start={start}
+        ready={ready}
       />
     );
   }
@@ -211,8 +220,8 @@ export function First() {
             {protections}
             {/* A row can finish before the new default and workspace access reach the list.
                 Only useFirstStart marks the server ready after both reads agree. */}
-            <LocalModelOffer onReady={() => go("/")} onReview={() => start("/settings/ai?show=default-ai")} />
-            <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => go("/")} />
+            <LocalModelOffer onReady={ready} onReview={() => start("/settings/ai?show=default-ai")} />
+            <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={ready} />
             <MoreConnections key={JSON.stringify(["more", url, ws])} />
           </div>
           <div className="col-start-1 row-start-2 min-w-0 border-r border-line bg-inner px-7 pb-7 narrow:row-auto narrow:border-r-0 narrow:bg-surface narrow:px-5 narrow:pb-5">

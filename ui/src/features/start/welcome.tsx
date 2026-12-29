@@ -9,7 +9,6 @@ import { SpecialistPicker } from "@/features/specialists/picker";
 import { t } from "@/i18n";
 import { Button, ErrorNote, isMac, Spinner } from "@/kit";
 import { WelcomeInvites } from "@/shell/join";
-import { go } from "@/shell/router";
 import { serverLabel } from "@/shell/server-choice";
 import { useMay } from "@/shell/role";
 import { Choices } from "./choices";
@@ -24,11 +23,13 @@ export function DesktopWelcome({
   protections,
   accounts,
   start,
+  ready,
 }: {
   header: ReactNode;
   protections: ReactNode;
   accounts: ReactNode;
   start: Start;
+  ready: () => void;
 }) {
   const server = useCurrentServer();
   const { url, login } = server;
@@ -37,22 +38,51 @@ export function DesktopWelcome({
   const title = useRef<HTMLHeadingElement>(null);
   const [computers, showComputers] = useState(false);
   const Location = local ? Laptop : Server;
+  const changeView = (open: boolean) => {
+    showComputers(open);
+    title.current?.focus();
+  };
   return (
-    <main className="h-dvh overflow-y-auto bg-bg">
+    <main
+      className="h-dvh overflow-y-auto bg-bg"
+      onKeyDown={(event) => {
+        // An invitation or setup dialog in a portal owns its own Escape.
+        if (
+          computers &&
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          event.currentTarget.contains(event.target as Node)
+        ) {
+          event.preventDefault();
+          changeView(false);
+        }
+      }}
+    >
       <title>Chausar</title>
       <div className="anim-rise mx-auto flex min-h-full max-w-xl flex-col justify-center px-6 py-10 narrow:px-4 narrow:py-5">
         {header}
         <div className="min-w-0 rounded-xl border border-line bg-surface p-7 narrow:p-4">
-          <p className="mb-2 flex items-center gap-2 text-sm text-fg2 wrap-anywhere">
-            <Location size={16} className="shrink-0" aria-hidden />
-            {local
-              ? isMac
-                ? t("This Mac")
-                : t("This computer")
-              : login
-                ? serverLabel(server)
-                : t("Server · {host}", { host: new URL(url).host })}
-          </p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="flex min-w-0 items-center gap-2 text-sm text-fg2 wrap-anywhere">
+              <Location size={16} className="shrink-0" aria-hidden />
+              {local
+                ? isMac
+                  ? t("This Mac")
+                  : t("This computer")
+                : login
+                  ? serverLabel(server)
+                  : t("Server · {host}", { host: new URL(url).host })}
+            </p>
+            <Button
+              kind="ghost"
+              size="sm"
+              className="-mx-2 h-auto! min-h-8 max-w-full py-1 whitespace-normal!"
+              aria-expanded={computers}
+              onClick={() => changeView(!computers)}
+            >
+              {computers ? t("Back to AI setup") : t("Join a team or switch computers")}
+            </Button>
+          </div>
           <h1
             ref={title}
             tabIndex={-1}
@@ -63,18 +93,17 @@ export function DesktopWelcome({
           {!computers && online && protections}
           {computers ? (
             <div className="flex flex-col items-stretch gap-2 [&>button]:h-auto [&>button]:min-h-9 [&>button]:justify-start [&>button]:py-2 [&>button]:text-left [&>button]:whitespace-normal [&>button]:wrap-anywhere">
-              <WelcomeInvites
-                current={url}
-                onContinue={() => {
-                  showComputers(false);
-                  title.current?.focus();
-                }}
-              />
+              <p className="mb-2 text-sm text-fg2">
+                {t(
+                  "Open a saved server or ask your team for an invitation. Your work stays on the computer where you started it.",
+                )}
+              </p>
+              <WelcomeInvites current={url} onContinue={() => changeView(false)} />
               <ComputerPicker setupOnly />
             </div>
           ) : null}
           <div hidden={computers}>
-            <Connections start={start} accounts={accounts} />
+            <Connections start={start} accounts={accounts} ready={ready} remote={!local} />
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-4">
             {online && (
@@ -87,19 +116,6 @@ export function DesktopWelcome({
           <p className="mt-1 text-sm text-fg2">{t("No account or AI charges")}</p>
         </div>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-1">
-          <Button
-            kind="ghost"
-            size="sm"
-            className="h-auto! min-h-8 max-w-full py-1 whitespace-normal!"
-            aria-expanded={computers}
-            onClick={() => {
-              showComputers(!computers);
-              title.current?.focus();
-            }}
-          >
-            {computers ? t("Back to AI setup") : t("Join a team or switch computers")}
-          </Button>
-
           {online && (
             <details className="group min-w-0 open:w-full">
               <summary className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-3 text-sm font-medium text-fg2 hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
@@ -124,12 +140,23 @@ export function DesktopWelcome({
   );
 }
 
-function Connections({ start, accounts }: { start: Start; accounts: ReactNode }) {
+function Connections({
+  start,
+  accounts,
+  ready,
+  remote,
+}: {
+  start: Start;
+  accounts: ReactNode;
+  ready: () => void;
+  remote: boolean;
+}) {
   const online = useStatus().state === "online";
   const engine = useEngine();
   const mayConnect = useMay("providers.connect");
   const { query, list } = useProviders();
-  const { attempt } = useLocalSetup();
+  const { attempt, scope } = useLocalSetup();
+  const server = useCurrentServer();
   const local = useLocalSetupAvailable();
   const hasAdd = useHas("providers.add");
   const mayAdd = useMay("providers.add");
@@ -149,12 +176,14 @@ function Connections({ start, accounts }: { start: Start; accounts: ReactNode })
     <Choices
       firstSetup
       checkOnOpen={false}
-      onReady={() => go("/")}
+      onReady={ready}
       welcome={{
+        remote,
+        optionsKey: JSON.stringify(["chausar.start.options", scope, server.login?.number]),
         resume: list.some((p) => p.connected || p.default),
         review: !!(local && attempt),
         local: local && (
-          <LocalModelOffer onReady={() => go("/")} onReview={() => start("/settings/ai?show=default-ai")} />
+          <LocalModelOffer onReady={ready} onReview={() => start("/settings/ai?show=default-ai")} />
         ),
         accounts: hasAdd && mayAdd && accounts,
       }}
