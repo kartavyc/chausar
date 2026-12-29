@@ -92,8 +92,11 @@ test("the canvas jumps to a nested tool input and saves a prior step reference w
   await expect(turns).toHaveText("Count");
 
   const settings = page.locator('[data-workflow-input="input.budget"]');
-  await settings.getByRole("button", { name: "Edit as JSON or formula" }).click();
+  await expect(settings).not.toContainText(/Set to null|Edit as JSON or formula/);
+  await settings.getByRole("button", { name: "Advanced options for Budget", exact: true }).press("Enter");
+  await page.getByRole("menuitem", { name: "Edit as JSON or formula" }).press("Enter");
   const json = settings.getByRole("textbox", { name: /Budget/ });
+  await expect(json).toBeFocused();
   await json.fill('{"seconds":');
   await expect(settings.getByRole("button", { name: "Apply input" })).toBeDisabled();
   await page.getByRole("complementary", { name: "Details" }).getByRole("button", { name: "Close" }).click();

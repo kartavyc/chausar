@@ -275,6 +275,8 @@ function reason(r: Extract<MediaRequest, { ask?: undefined }>): string {
       return t("Speech is priced by its length, and the words are not all written here.");
     case "no_provider":
       return t("Nothing that can make this is connected yet.");
+    case "unsupported":
+      return t("Choose a service that can make this type of media.");
     case "unknown_provider":
       return t("The chosen provider is not one Chausar knows.");
     case "filled_later":

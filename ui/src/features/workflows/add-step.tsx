@@ -9,7 +9,7 @@ import { useNarrow } from "@/shell/layout";
 import { panelLook } from "@/kit/overlay";
 import { looseSteps, type Def, type Config, type NewStep } from "./model";
 import type { Names } from "./names";
-import { brief } from "./brief";
+import { toolSummary, toolTitle } from "./brief";
 import { mailSteps } from "./mail-output";
 import { icons, kindNames, nameOf } from "./words";
 
@@ -53,7 +53,11 @@ export function findTools(tools: PaletteTool[], text: string, most = 30): Palett
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const score = (x: PaletteTool) => {
-    const [title, name, more] = [x.title.toLowerCase(), x.name.toLowerCase(), x.about.toLowerCase()];
+    const [title, name, more] = [
+      toolTitle(x).toLowerCase(),
+      x.name.toLowerCase(),
+      [x.title, x.about].join(" ").toLowerCase(),
+    ];
     let sum = 0;
     for (const w of words) {
       const one = title.startsWith(w)
@@ -127,7 +131,7 @@ export function StepList({
   });
   const ofTool = (x: PaletteTool): NewStep => ({
     kind: kindOf(x),
-    title: x.title,
+    title: toolTitle(x),
     config: { tool: x.name, input: {} },
   });
   const row = (key: string, step: NewStep, sub: string) => {
@@ -218,7 +222,7 @@ export function StepList({
             heading={t("Tools")}
             className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-0.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-sm [&_[cmdk-group-heading]]:text-mute"
           >
-            {tools.map((x) => row(x.name, ofTool(x), brief(x.about)))}
+            {tools.map((x) => row(x.name, ofTool(x), toolSummary(x)))}
           </Command.Group>
         )}
         {typed ? (

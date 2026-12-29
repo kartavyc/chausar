@@ -5,12 +5,15 @@ import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Popover, Select, Waiting } from "@/kit";
 import { MediaCost } from "../workflow-media/cost";
+import { makesMedia } from "../workflow-media/fields";
+import { mediaTool } from "../workflow-media/orders";
 import { findTools } from "./add-step";
-import { brief } from "./brief";
+import { toolSummary, toolTitle } from "./brief";
 import { MailOutputSetup, mailOutput } from "./mail-output";
 import type { Config } from "./model";
 import { Part } from "./rows";
 import type { SetupProps } from "./setup";
+import { useToolFields } from "./tool-fields";
 import { closestInput, inputObject, inputProblems, toolInputFields } from "./tool-input-shape";
 import { toolProblem } from "./tool-input-words";
 import { ToolIssues, type ToolDrafts, TypedToolInput } from "./typed-tool-input";
@@ -35,6 +38,7 @@ export function ToolSetup(props: SetupProps) {
     { name },
     { enabled: Boolean(name), topics: ["connections", "mcp_servers"] },
   );
+  const whole = c.input !== undefined && !inputObject(c.input);
   const input = inputObject(c.input) ?? {};
   const email = mailOutput(name, input);
   const put = (field: string, v: unknown, path: string) => {
@@ -47,16 +51,12 @@ export function ToolSetup(props: SetupProps) {
   const drafts = toolDrafts.get(bucket) ?? (new Map() as ToolDrafts);
   if (!toolDrafts.has(bucket)) toolDrafts.set(bucket, drafts);
   const priced = name === "content.generate" || name === "content.transcribe";
-  const fields = toolInputFields(tool.data?.input_schema, tool.data?.fields ?? [], input).map((field) =>
-    priced && field.name === "confirm_cost"
-      ? {
-          ...field,
-          label: t("Confirm cost"),
-          about: t(
-            "For paid services, Yes lets a live run request an order under your spending permissions. No or blank only checks the price.",
-          ),
-        }
-      : field,
+  // Use the same fixed settings for available choices as for the price, but edit the original expressions.
+  const resolved = priced && inputObject(mediaTool(name, input, props.def.settings?.values)?.input);
+  const fields = useToolFields(
+    name,
+    toolInputFields(tool.data?.input_schema, tool.data?.fields ?? [], input),
+    resolved || input,
   );
   const paths = email
     ? email === "reply"
@@ -70,6 +70,8 @@ export function ToolSetup(props: SetupProps) {
     const path = `input.${f.name}`;
     return (
       (priced && f.name === "confirm_cost") ||
+      (makesMedia(name) && f.name === "provider") ||
+      (name === "content.transcribe" && f.name === "engine") ||
       f.required ||
       Object.hasOwn(input, f.name) ||
       byPath.has(path) ||
@@ -79,8 +81,13 @@ export function ToolSetup(props: SetupProps) {
   });
   // A tool that asks for nothing still shows what it is mostly about.
   for (const f of fields) if (first.length < 3 && !first.includes(f)) first.push(f);
-  const optional = fields.filter((f) => !first.includes(f));
-  const shown = all || optional.length <= 3 ? [...first, ...optional] : first;
+  const extra = fields.filter((f) => !first.includes(f));
+  const technical = extra.filter(
+    (f) => makesMedia(name) && ["order_key", "expected_quote", "confirm_cost"].includes(f.name),
+  );
+  const optional = extra.filter((f) => !technical.includes(f));
+  const [advanced, setAdvanced] = useState(false);
+  const shown = [...first, ...(all || optional.length <= 3 ? optional : []), ...(advanced ? technical : [])];
   const known = names.tools.get(name);
   const form = useRef<HTMLDivElement>(null);
   const waiting = Boolean(name && tool.isLoading);
@@ -106,43 +113,60 @@ export function ToolSetup(props: SetupProps) {
           <ToolPick
             tools={names.palette?.tools ?? []}
             area={areas[step.kind]}
-            value={known?.title ?? name}
+            value={known ? toolTitle(known) : name}
             onPick={(x) => {
               if (x.name !== name) set({ tool: x.name, input: {} });
             }}
           />
-          {known && <p className="text-sm text-mute">{brief(known.about)}</p>}
+          {known && <p className="text-sm text-mute">{toolSummary(known)}</p>}
           {tool.data && effects[tool.data.effect] && (
             <p className="text-sm text-fg2">{t(effects[tool.data.effect] as string)}</p>
           )}
           <ToolIssues issues={byPath.get("tool") ?? []} at="tool" />
         </Part>
       </div>
-      <div data-workflow-input="input" tabIndex={-1} className="flex min-w-0 flex-col gap-4">
-        <ToolIssues issues={rest} at="input" />
-        {tool.error && <ErrorNote error={tool.error} />}
-        {waiting && <Waiting rows={2} />}
-        {email && <MailOutputSetup {...props} mode={email} input={input} issues={byPath} />}
-        {!email &&
-          !waiting &&
-          shown.map((f) => (
-            <TypedToolInput
-              key={`${name}.${f.name}`}
-              root={tool.data?.input_schema}
-              field={f}
-              path={`input.${f.name}`}
-              value={Object.hasOwn(input, f.name) ? input[f.name] : undefined}
-              problems={byPath.get(`input.${f.name}`) ?? []}
-              drafts={drafts}
-              onChange={(v, path) => put(f.name, v, path)}
-            />
-          ))}
-        {!email && shown.length < fields.length && (
-          <Button kind="ghost" size="sm" className="-ml-2 self-start" onClick={() => setAll(true)}>
-            {t("Show {n} more settings", { n: fields.length - shown.length })}
-          </Button>
-        )}
-      </div>
+      {tool.error && <ErrorNote error={tool.error} />}
+      {whole ? (
+        <TypedToolInput
+          root={tool.data?.input_schema}
+          path="input"
+          field={{ name: "input", label: t("Step inputs"), required: false, schema: true }}
+          value={c.input}
+          problems={problems.filter((p) => p.field?.startsWith("input"))}
+          drafts={drafts}
+          onChange={(value) => set({ input: value === undefined ? {} : value }, "input")}
+        />
+      ) : (
+        <div data-workflow-input="input" tabIndex={-1} className="flex min-w-0 flex-col gap-4">
+          <ToolIssues issues={rest} at="input" />
+          {waiting && <Waiting rows={2} />}
+          {email && <MailOutputSetup {...props} mode={email} input={input} issues={byPath} />}
+          {!email &&
+            !waiting &&
+            shown.map((f) => (
+              <TypedToolInput
+                key={f.name}
+                root={tool.data?.input_schema}
+                field={f}
+                path={`input.${f.name}`}
+                value={Object.hasOwn(input, f.name) ? input[f.name] : undefined}
+                problems={byPath.get(`input.${f.name}`) ?? []}
+                drafts={drafts}
+                onChange={(v, path) => put(f.name, v, path)}
+              />
+            ))}
+          {!email && !all && optional.length > 3 && (
+            <Button kind="ghost" size="sm" className="-ml-2 self-start" onClick={() => setAll(true)}>
+              {t("Show {n} more settings", { n: optional.length })}
+            </Button>
+          )}
+          {!email && (all || optional.length <= 3) && !advanced && technical.length > 0 && (
+            <Button kind="ghost" size="sm" className="-ml-2 self-start" onClick={() => setAdvanced(true)}>
+              {t("Advanced order settings")}
+            </Button>
+          )}
+        </div>
+      )}
       <MediaCost settings={props.def.settings} tool={name} input={c.input} />
     </div>
   );
@@ -202,7 +226,7 @@ export function ToolInput({
       hint={about}
       error={error}
       long={LONG.test(f.name)}
-      placeholder={structured ? t("Choose a value, or write it out as JSON") : undefined}
+      placeholder={structured ? t("Insert a value from an earlier step") : undefined}
       value={value}
       onChange={onChange}
       onDone={(text) => {
@@ -238,7 +262,7 @@ export function ToolPick({
       open={open}
       onOpenChange={setOpen}
       label={t("Choose a tool")}
-      className="w-96 p-0!"
+      className="w-96 max-w-[calc(100vw-1rem)] p-0!"
       trigger={
         <Button className="w-full justify-start!">
           <span className="truncate">{value || t("Choose a tool")}</span>
@@ -265,8 +289,8 @@ export function ToolPick({
               }}
               className="rounded-sm px-2 py-1.5 data-[selected=true]:bg-hover"
             >
-              <span className="block truncate">{x.title}</span>
-              <span className="block truncate text-sm text-mute">{brief(x.about)}</span>
+              <span className="block truncate">{toolTitle(x)}</span>
+              <span className="block truncate text-sm text-mute">{toolSummary(x)}</span>
             </Command.Item>
           ))}
           <Command.Empty className="px-2 py-4 text-mute">{t("Nothing by that name.")}</Command.Empty>

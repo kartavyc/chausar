@@ -90,6 +90,14 @@ test("a media step is written, priced, saved and priced again after reopening", 
     await field(name).getByRole("combobox").click();
     await page.getByRole("option", { name: value, exact: true }).click();
   };
+  const service = field("provider").getByRole("combobox", { name: "Media service" });
+  const chooseService = async (name: string) => {
+    await service.press("Enter");
+    const option = page.getByRole("option", { name: new RegExp("^" + name) });
+    await expect(option).toContainText("Not connected");
+    await option.press("Enter");
+    await expect(service).toHaveText(name);
+  };
   const unpriced = async () => {
     await expect(cost).toContainText("Price not known");
     await expect(cost).not.toContainText("$");
@@ -97,14 +105,17 @@ test("a media step is written, priced, saved and priced again after reopening", 
 
   await unpriced();
   await expect(cost).toContainText("Choose what to make to see the price.");
-  await choose("kind", "image");
+  await expect(details).not.toContainText(/content\.providers|provider id|Set to null|JSON or formula/i);
+  await expect(field("confirm_cost").getByRole("combobox")).toHaveText("Check the price only");
+  await choose("kind", "Picture");
+  await expect(service).toHaveText("First connected service");
   // The fixture's connection rows hold no key, so no provider counts as connected.
   await expect(cost).toContainText("Nothing that can make this is connected yet.");
   await unpriced();
 
   await details.getByRole("button", { name: /^Show \d+ more settings$/ }).click();
   await write("prompt", "A tea packet on a wooden table");
-  await write("provider", "fal");
+  await chooseService("fal");
   await expect(cost).toContainText("About $0.01, from the published price list");
   await expect(cost).toContainText("fal · fal-ai/flux/schnell");
   await expect(cost).toContainText("1 picture at $0.0030 each");
@@ -115,11 +126,11 @@ test("a media step is written, priced, saved and priced again after reopening", 
   await expect(cost).toContainText("You are asked to approve before it is sent.");
 
   // The figure follows the choice and never stays behind from the last one.
-  await write("provider", "gemini_images");
+  await chooseService("Google Gemini images");
   await expect(cost).toContainText("About $0.07, from the published price list");
   await expect(cost).toContainText("Google Gemini images · gemini-3.1-flash-image");
   await expect(cost).not.toContainText("$0.01");
-  await write("provider", "fal");
+  await chooseService("fal");
   await expect(cost).toContainText("About $0.01");
 
   // A setting the provider cannot take gets the engine's reason and no figure.
@@ -156,7 +167,7 @@ test("a media step is written, priced, saved and priced again after reopening", 
   };
 
   await reopen();
-  await expect(field("provider").getByRole("textbox")).toHaveText("fal");
+  await expect(service).toHaveText("fal");
   await expect(field("model").getByRole("textbox")).toHaveText("fictional/unlisted-model");
   await unpriced();
   await expect(cost).toContainText("There is no figure to show beforehand.");
@@ -171,7 +182,46 @@ test("a media step is written, priced, saved and priced again after reopening", 
   await reopen();
   await expect(cost).toContainText("About $0.01, from the published price list");
   await expect(cost).toContainText("You are asked to approve before it is sent.");
+  await expect(details).not.toContainText(/content\.providers|provider id|Set to null|JSON or formula/i);
   await page.screenshot({ path: info.outputPath("priced.png") });
+
+  // No preview, approval change or save from an unfinished or discarded advanced edit.
+  const before = (await get(app, ws, saved.id)).revision;
+  const more = field("provider").getByRole("button", { name: "Advanced options for Media service" });
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "Edit as JSON or formula" }).press("Enter");
+  const raw = field("provider").getByRole("textbox");
+  await expect(raw).toBeFocused();
+  await expect(raw).toHaveValue('"fal"');
+  await raw.fill('"gemini_images"');
+  await expect(field("provider").getByRole("button", { name: "Apply input" })).toBeEnabled();
+  await expect(cost).toContainText("About $0.01");
+  await field("provider").getByRole("button", { name: "Discard JSON edits" }).press("Enter");
+  await expect(service).toBeFocused();
+  await expect(service).toHaveText("fal");
+  expect((await get(app, ws, saved.id)).revision).toBe(before);
+
+  // Explicitly empty, omitted and supplied later have different stored values.
+  const stored = async () => (await media())?.config?.input;
+  const formula = "{{ trigger.service }}";
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "Edit as JSON or formula" }).press("Enter");
+  await raw.fill(formula);
+  await field("provider").getByRole("button", { name: "Apply input" }).press("Enter");
+  await unpriced();
+  await expect.poll(stored).toEqual({ ...written, provider: formula });
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: /^Use an empty value/ }).press("Enter");
+  await expect(service).toHaveText("Empty value");
+  await unpriced();
+  await expect.poll(stored).toEqual({ ...written, provider: null });
+  await field("provider").getByRole("button", { name: "Clear Media service" }).press("Enter");
+  await expect(service).toHaveText("First connected service");
+  await expect.poll(stored).toEqual({ kind: "image", prompt: written.prompt, confirm_cost: true });
+  await chooseService("fal");
+  await expect.poll(stored).toEqual(written);
+  await expect(cost).toContainText("About $0.01");
+  await expect(cost).toContainText("You are asked to approve before it is sent.");
 
   await page.getByRole("button", { name: "Check workflow", exact: true }).click();
   await expect(page.getByText("2 steps checked")).toBeVisible();
@@ -251,6 +301,22 @@ test("hi: saved media steps reopen on a phone with known, free and unknown costs
   const openStep = (title: string) => page.locator("[data-row]").filter({ hasText: title }).click();
   for (const { title, says } of media) {
     await openStep(title);
+    await expect(panel).not.toContainText(/content\.providers|provider id|Set to null|JSON or formula|UUID/i);
+    if (title === media[0]!.title) {
+      const service = panel.getByRole("combobox", { name: "मीडिया सेवा" });
+      await expect(service).toHaveText("fal");
+      await expect(panel.getByRole("combobox", { name: "क्या बनाना है" })).toHaveText("तस्वीर");
+      await expect(panel.getByRole("combobox", { name: "खर्च की पुष्टि" })).toHaveText("हाँ");
+      await service.press("Enter");
+      await expect(page.getByRole("option", { name: "पहली जुड़ी हुई सेवा" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(service).toBeFocused();
+      expect(
+        await panel
+          .locator('[data-workflow-input="input"]')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+    }
     await expect(cost).toContainText(says);
     if (!says.includes("$")) await expect(cost).not.toContainText("$");
     await cost.scrollIntoViewIfNeeded();

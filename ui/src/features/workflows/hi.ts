@@ -31,8 +31,6 @@ export const hi = {
   "Reading what there is to work with": "उपलब्ध जानकारी पढ़ी जा रही है",
   "Writing the steps": "कदम लिखे जा रहे हैं",
   "Putting mistakes right": "गलतियाँ सुधारी जा रही हैं",
-  "For paid services, Yes lets a live run request an order under your spending permissions. No or blank only checks the price.":
-    "पैसे वाली सेवाओं के लिए हाँ चुनने पर लाइव रन खर्च की आपकी अनुमतियों के अनुसार ऑर्डर माँग सकता है। नहीं चुनने या खाली छोड़ने पर सिर्फ़ कीमत जाँची जाती है।",
   "Confirm cost": "खर्च की पुष्टि",
   Prompt: "निर्देश",
   "Trial result": "आज़माइश का नतीजा",
@@ -115,7 +113,28 @@ export const hi = {
   "Empty text": "खाली टेक्स्ट",
   "Item {n}": "आइटम {n}",
   "Edit as JSON or formula": "JSON या सूत्र के रूप में बदलें",
-  "Set to null": "null रखें",
+  "Make a picture, video, voiceover or 3D model.": "तस्वीर, वीडियो, वॉइसओवर या 3D मॉडल बनाएँ।",
+  "Turn speech in a recording into captions.": "रिकॉर्डिंग में बोले गए शब्दों के कैप्शन बनाएँ।",
+  "Leave blank": "खाली छोड़ें",
+  "This account is unavailable. Choose another or clear the field.":
+    "यह खाता उपलब्ध नहीं है। दूसरा चुनें या यह जगह खाली करें।",
+  "No matching account is available.": "इस काम के लिए कोई खाता उपलब्ध नहीं है।",
+  "Leave blank to use the email account assigned to this candidate. No other account can be used.":
+    "इस उम्मीदवार के लिए तय ईमेल खाता इस्तेमाल करने के लिए खाली छोड़ें। कोई और खाता इस्तेमाल नहीं हो सकता।",
+  "Leave blank to include all accounts.": "सभी खाते शामिल करने के लिए खाली छोड़ें।",
+  "Step inputs": "कदम के लिए जानकारी",
+  "Advanced order settings": "ऑर्डर की उन्नत सेटिंग",
+  "Insert a value from an earlier step": "पिछले कदम से कोई मान डालें",
+  "Empty value": "खाली मान",
+  "Custom value": "अपना मान",
+  "Advanced options for {field}": "{field} के उन्नत विकल्प",
+  "Use an empty value": "खाली मान रखें",
+  "Keep this field with a null value. Clearing removes the field.":
+    "यह फ़ील्ड null मान के साथ रहेगा। साफ़ करने पर फ़ील्ड हट जाएगा।",
+  "Insert a value or use the advanced options.": "कोई मान डालें या उन्नत विकल्प खोलें।",
+  "Custom value. Open the advanced options to review it.": "अपना मान रखा गया है। देखने के लिए उन्नत विकल्प खोलें।",
+  "The step still uses the previous value until you apply these edits.":
+    "बदलाव लागू करने तक यह कदम पिछले मान का ही इस्तेमाल करेगा।",
   "Back to field controls": "फ़ील्ड के विकल्पों पर वापस जाएँ",
   "Add item": "आइटम जोड़ें",
   "Use an empty group": "खाली समूह इस्तेमाल करें",
@@ -124,7 +143,6 @@ export const hi = {
   "Check the JSON or formula before applying.": "लागू करने से पहले JSON या सूत्र जाँचें।",
   "Apply input": "मान लागू करें",
   "Discard JSON edits": "JSON के बदलाव हटाएँ",
-  Null: "null",
   "This input needs {expected}, but {source} gives {actual}.":
     "इस इनपुट में {expected} चाहिए। {source} से मिला मान {actual} है।",
   "Current value ({value})": "मौजूदा मान ({value})",
@@ -814,7 +832,6 @@ export const hi = {
   // Tools and values
   "Show {n} more settings": "{n} और सेटिंग दिखाएँ",
   "A value from an earlier step": "पहले के कदम का मान",
-  "Choose a value, or write it out as JSON": "मान चुनें, या JSON में लिखें",
   "Choose a tool": "टूल चुनें",
   "What should it do?": "इसे क्या करना है?",
   "Nothing by that name.": "इस नाम का कुछ नहीं है।",

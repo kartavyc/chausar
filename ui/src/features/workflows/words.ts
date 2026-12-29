@@ -32,7 +32,10 @@ import type {
   WorkflowRunRow,
   WorkflowRunWait,
 } from "@/contracts";
+import { kindLabel } from "../workflow-media/fields";
+import { mediaKind } from "../workflow-media/request";
 import { t, tn } from "@/i18n";
+import { said as translated } from "@/i18n/said";
 import type { StateWords, Tone } from "@/kit";
 import { type Config, type Step, find } from "./model";
 import type { Def } from "./model";
@@ -325,10 +328,12 @@ function toolLine(n: Step, names: Names, p: (v: unknown) => string): string {
   const c = n.config as Config;
   if (!c.tool) return t("Choose a tool");
   const what = names.tool?.(String(c.tool)) ?? title(String(c.tool).replace(".", " "));
-  if (what !== nameOf(n)) return what;
-  const said = Object.values((c.input as Record<string, unknown>) ?? {}).find(
-    (v) => typeof v === "string" && p(v),
-  );
+  const display = String(c.tool).startsWith("content.") ? translated(what) : what;
+  if (what !== nameOf(n) && display !== nameOf(n)) return display;
+  const input = c.input as Record<string, unknown> | undefined;
+  const kind = mediaKind(input?.kind);
+  if (c.tool === "content.generate" && kind) return kindLabel(kind);
+  const said = Object.values(input ?? {}).find((v) => typeof v === "string" && p(v));
   return said ? p(said) : t("Nothing filled in yet");
 }
 /** What this step does, in one line under its title. */

@@ -11,7 +11,16 @@ export type InputShape = {
   fields?: InputField[];
   item?: unknown;
 };
-export type InputField = { name: string; label: string; required: boolean; about?: string; schema: unknown };
+export type InputField = {
+  name: string;
+  label: string;
+  required: boolean;
+  about?: string;
+  schema: unknown;
+  options?: { value: Scalar; label: string; hint?: string }[];
+  omitted?: string;
+  unlisted?: string;
+};
 
 export function inputObject(value: unknown): Schema | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Schema) : undefined;

@@ -112,6 +112,7 @@ export function ValueField({
   placeholder,
   bare,
   whole,
+  tools,
   className,
 }: {
   label: string;
@@ -130,6 +131,7 @@ export function ValueField({
   bare?: boolean;
   /** A picked value replaces an input that takes one value. */
   whole?: boolean;
+  tools?: ReactNode;
   className?: string;
 }) {
   const { name } = useValues();
@@ -207,12 +209,15 @@ export function ValueField({
   return (
     <div className={cx("flex min-w-0 flex-col gap-1.5", className)}>
       {!bare && (
-        <div className="flex items-end justify-between gap-2">
-          <span id={id} className="font-medium">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span id={id} className="min-w-0 font-medium wrap-anywhere">
             {label}
             {optional && <span className="font-normal text-mute"> {t("(optional)")}</span>}
           </span>
-          <ValuePicker onPick={insert} />
+          <span className="ml-auto flex items-center">
+            <ValuePicker onPick={insert} small={!!tools} />
+            {tools}
+          </span>
         </div>
       )}
       <div className="relative">
@@ -273,14 +278,14 @@ export function ValuePicker({ onPick, small }: { onPick: (expr: string) => void;
       onOpenChange={setOpen}
       align="end"
       label={t("Values from earlier steps")}
-      className="w-80 p-0!"
+      className="w-80 max-w-[calc(100vw-1rem)] p-0!"
       trigger={
         small ? (
           <button
             type="button"
             aria-label={t("Insert a value")}
             title={t("Insert a value")}
-            className="grid size-6 place-items-center rounded-sm text-mute hover:bg-hover hover:text-fg"
+            className="grid size-6 place-items-center rounded-sm text-mute hover:bg-hover hover:text-fg touch:size-8"
           >
             <Plus size={14} aria-hidden />
           </button>

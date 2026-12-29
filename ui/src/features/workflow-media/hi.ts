@@ -1,4 +1,59 @@
 export const hi = {
+  "This choice only applies to paid services. Work on this computer is free.":
+    "यह चुनाव सिर्फ़ पैसे वाली सेवाओं पर लागू होता है। इस कंप्यूटर पर काम मुफ़्त है।",
+  "Choose a service that can make this type of media.": "ऐसी सेवा चुनें जो इस तरह का मीडिया बना सके।",
+  "Automatic choice": "अपने आप चुनें",
+  "Choose a service": "सेवा चुनें",
+  "First connected service": "पहली जुड़ी हुई सेवा",
+  "The list of services is unavailable. Your choice is unchanged.":
+    "सेवाओं की सूची नहीं मिल रही है। आपका चुनाव नहीं बदला है।",
+  "The workflow supplies this choice.": "यह चुनाव वर्कफ़्लो से मिलता है।",
+  "This saved service is unavailable. Choose another or clear the field.":
+    "सहेजी गई सेवा उपलब्ध नहीं है। दूसरी चुनें या यह जगह खाली करें।",
+  "The workflow supplies the media type.": "मीडिया का प्रकार वर्कफ़्लो से मिलता है।",
+  "Choose what to make first.": "पहले चुनें कि क्या बनाना है।",
+  "Connect a service in Connections or choose one to check its price.":
+    "कनेक्शन में जाकर कोई सेवा जोड़ें या कीमत देखने के लिए एक सेवा चुनें।",
+  "You can check the price now. Connect this service in Connections before running the step.":
+    "आप अभी कीमत देख सकते हैं। कदम चलाने से पहले कनेक्शन में जाकर यह सेवा जोड़ें।",
+  "The built-in voice is unavailable on this computer.": "इस कंप्यूटर की अपनी आवाज़ उपलब्ध नहीं है।",
+  "Currently {service}. The first connected service may change.":
+    "अभी {service} है। पहली जुड़ी हुई सेवा बदल सकती है।",
+  "Media service": "मीडिया सेवा",
+  "Saved service unavailable": "सहेजी गई सेवा उपलब्ध नहीं है",
+  "Connected · paid service": "जुड़ी हुई है · पैसे लगेंगे",
+  "A price check never places an order.": "कीमत देखने से ऑर्डर नहीं दिया जाता।",
+  "The workflow decides whether to request a paid order when this step runs.":
+    "कदम चलने पर वर्कफ़्लो तय करता है कि पैसे वाला ऑर्डर माँगना है या नहीं।",
+  "Choose Yes to let a live run request a paid order under your spending permissions. Choose No to check the price only.":
+    "हाँ चुनने पर लाइव रन खर्च की आपकी अनुमतियों के अनुसार पैसे वाला ऑर्डर माँग सकता है। सिर्फ़ कीमत जाँचने के लिए नहीं चुनें।",
+  "Check the price only": "सिर्फ़ कीमत जाँचें",
+  "Create captions with": "कैप्शन किससे बनवाएँ",
+  "If you choose OpenAI, it receives the recording and charges by its length.":
+    "OpenAI चुनने पर उसे रिकॉर्डिंग मिलेगी और उसकी अवधि के अनुसार पैसे लगेंगे।",
+  "This computer (free)": "यह कंप्यूटर (मुफ़्त)",
+  "OpenAI (paid)": "OpenAI (पैसे लगेंगे)",
+  "Audio or video": "ऑडियो या वीडियो",
+  "Insert the file reference from an earlier step.": "पिछले कदम से फ़ाइल का संदर्भ डालें।",
+  "Video project": "वीडियो प्रोजेक्ट",
+  "Leave blank to detect the language, or enter en for English or hi for Hindi.":
+    "भाषा अपने आप पहचानने के लिए खाली छोड़ें या अंग्रेज़ी के लिए en और हिंदी के लिए hi लिखें।",
+  "Length in seconds": "अवधि सेकंड में",
+  "The recording supplies the length when available.": "अवधि उपलब्ध होने पर रिकॉर्डिंग से ली जाती है।",
+  "Describe what to make": "बताएँ क्या बनाना है",
+  "Reference files": "नमूने की फ़ाइलें",
+  "Use files from the library or an earlier step.": "लाइब्रेरी या किसी पिछले कदम की फ़ाइलें इस्तेमाल करें।",
+  "Enter a model offered by this service.": "इस सेवा के किसी मॉडल का नाम लिखें।",
+  "Picture or video shape": "तस्वीर या वीडियो का आकार",
+  "Video length in seconds": "वीडियो की अवधि सेकंड में",
+  "How many pictures": "कितनी तस्वीरें",
+  "The default is one picture.": "कुछ न चुनने पर एक तस्वीर बनेगी।",
+  "Name in the library": "लाइब्रेरी में नाम",
+  "Previously reviewed price": "पहले देखी गई कीमत",
+  "A different price needs a new decision.": "कीमत बदलने पर दोबारा फ़ैसला करना होगा।",
+  "Order reference": "ऑर्डर की पहचान",
+  "Reuse only when retrying the same paid order.":
+    "सिर्फ़ उसी पैसे वाले ऑर्डर की दोबारा कोशिश करते समय फिर से इस्तेमाल करें।",
   "With no prior spending permission": "अगर खर्च की अनुमति पहले से नहीं दी गई है",
   "1 step may need cost approval": "1 कदम के खर्च के लिए मंज़ूरी लग सकती है",
   "{n} steps may need cost approval": "{n} कदमों के खर्च के लिए मंज़ूरी लग सकती है",

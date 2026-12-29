@@ -1,8 +1,8 @@
-import { Trash2 } from "lucide-react";
+import { Ellipsis, X } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import type { WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
-import { Button, Field, IconButton, Select, Textarea } from "@/kit";
+import { Button, Field, IconButton, Menu, Select, Textarea } from "@/kit";
 import {
   type InputField,
   inputField,
@@ -14,7 +14,8 @@ import {
   readToolJson,
   valueReference,
 } from "./tool-input-shape";
-import { ValueField, ValuePicker } from "./values";
+import { sameValue } from "./drafts";
+import { ValueField, ValuePicker, useValues } from "./values";
 
 export type ToolDrafts = Map<string, { base: unknown; text: string }>;
 type Props = {
@@ -47,33 +48,51 @@ export function ToolIssues({ issues, at }: { issues: WorkflowProblem[]; at: stri
 export function TypedToolInput({ root, field, value, path, problems, drafts, depth = 0, onChange }: Props) {
   const shape = inputShape(root, field.schema);
   const [mode, setMode] = useState({ raw: false });
+  const { name } = useValues();
+  const container = useRef<HTMLDivElement>(null);
   const editedNumber = useRef(false);
   const labelId = useId();
   const issuesId = useId();
   const put = (next: unknown) => onChange(next, path);
   const object = inputObject(value);
   const list = Array.isArray(value) ? value : undefined;
-  const options = shape.choices?.map((choice) => ({
-    value: JSON.stringify(choice),
-    label:
-      choice === null
-        ? t("Null")
-        : typeof choice === "boolean"
-          ? t(choice ? "Yes" : "No")
-          : String(choice) || t("Empty text"),
-  }));
+  const source =
+    typeof value === "string" && isFormula(value)
+      ? t("From {source}", { source: name(value.trim().slice(2, -2).trim()) })
+      : undefined;
+  const options =
+    field.options?.map((o) => ({ ...o, value: JSON.stringify(o.value) })) ??
+    shape.choices
+      ?.filter((v) => v !== null)
+      .map((v) => ({
+        value: JSON.stringify(v),
+        label: typeof v === "boolean" ? t(v ? "Yes" : "No") : String(v) || t("Empty text"),
+      }));
   const encoded = JSON.stringify(value);
-  const selected = options?.find((option) => option.value === encoded)?.value;
+  // No JSON value encodes to this token, even a string literally containing it.
+  const omit = "omit";
+  if (options && !field.required) options.unshift({ value: omit, label: field.omitted ?? t("Leave blank") });
+  if (options && encoded !== undefined && !options.some((o) => o.value === encoded)) {
+    const label =
+      source ??
+      (value === null
+        ? t("Empty value")
+        : value === ""
+          ? t("Empty text")
+          : (field.unlisted ??
+            (typeof value === "string" || typeof value === "number"
+              ? t("Current value ({value})", { value: String(value) })
+              : t("Custom value"))));
+    options.unshift({ value: encoded, label });
+  }
   const scalar = shape.kind === "string" || shape.kind === "integer" || shape.kind === "number";
   const group = shape.kind === "object" && (value === undefined || object !== undefined);
   const array = shape.kind === "array" && (value === undefined || list !== undefined);
   const structured = depth < 8 && (group || array);
-  const choice = options && !(typeof value === "string" && isFormula(value));
-  const text = scalar && (value === undefined || typeof value === "string" || typeof value === "number");
-  const typed = structured || choice || text;
+  const text = scalar && (value == null || typeof value === "string" || typeof value === "number");
   const pending = drafts.get(path);
-  const hasDraft = pending !== undefined && Object.is(pending.base, value);
-  const useRaw = mode.raw || !typed || hasDraft;
+  const hasDraft = pending !== undefined && sameValue(pending.base, value);
+  const useRaw = mode.raw || hasDraft;
   const children: InputField[] = useRaw
     ? []
     : structured && group
@@ -107,119 +126,159 @@ export function TypedToolInput({ root, field, value, path, problems, drafts, dep
         : shape.kind === "array"
           ? t("List")
           : undefined;
-  const hint = [field.about, typeNote].filter(Boolean).join(" · ");
-  const pick = (expr: string) => {
-    drafts.delete(path);
-    put(valueReference(expr));
-  };
-  const clear = () => {
+  const hint = [field.about, options ? undefined : typeNote].filter(Boolean).join(" · ");
+  function replace(next: unknown) {
     for (const key of drafts.keys()) if (key === path || key.startsWith(`${path}.`)) drafts.delete(key);
-    put(undefined);
-  };
-  const buttons = (showRaw: boolean) => (
-    <div className="flex flex-wrap items-center gap-x-2">
-      <ValuePicker onPick={pick} />
-      {showRaw && (
-        <Button kind="ghost" size="sm" onClick={() => setMode({ raw: true })}>
-          {t("Edit as JSON or formula")}
-        </Button>
-      )}
-      {shape.nullable && value !== null && !options && (
-        <Button
-          kind="ghost"
+    setMode({ raw: false });
+    put(next);
+  }
+  const focusField = () =>
+    requestAnimationFrame(() => {
+      const el = container.current;
+      const input = el?.querySelector<HTMLElement>('[role="textbox"],[role="combobox"],textarea');
+      (input?.closest("[data-workflow-input]") === el ? input : el)?.focus();
+    });
+  const more = t("Advanced options for {field}", { field: field.label });
+  const actions = (
+    <>
+      {value !== undefined && (
+        <IconButton
           size="sm"
+          icon={X}
+          label={t("Clear {field}", { field: field.label })}
           onClick={() => {
-            drafts.delete(path);
-            put(null);
+            replace(undefined);
+            focusField();
           }}
-        >
-          {t("Set to null")}
-        </Button>
+        />
       )}
-    </div>
+      <Menu
+        label={more}
+        trigger={<IconButton size="sm" icon={Ellipsis} label={more} plainTip />}
+        items={[
+          {
+            label: t("Edit as JSON or formula"),
+            onSelect: () => {
+              setMode({ raw: true });
+              focusField();
+            },
+          },
+          (shape.nullable || shape.choices?.includes(null)) &&
+            value !== null && {
+              label: t("Use an empty value"),
+              hint: t("Keep this field with a null value. Clearing removes the field."),
+              onSelect: () => replace(null),
+            },
+          structured &&
+            group &&
+            value === undefined && { label: t("Use an empty group"), onSelect: () => replace({}) },
+        ]}
+      />
+    </>
   );
-
+  const tools = (
+    <span className="ml-auto flex shrink-0 items-center">
+      <ValuePicker small onPick={(expr) => replace(valueReference(expr))} />
+      {actions}
+    </span>
+  );
+  const heading = (
+    <>
+      <div className="flex items-center justify-between gap-1">
+        <span id={labelId} className="min-w-0 font-medium">
+          {field.label}
+          {!field.required && <span className="font-normal text-mute"> {t("(optional)")}</span>}
+        </span>
+        {tools}
+      </div>
+      {hint && <p className="text-sm text-mute">{hint}</p>}
+      {error}
+    </>
+  );
   let control: ReactNode;
   if (useRaw) {
     control = (
-      <>
-        <JsonInput
-          path={path}
-          value={value}
-          label={field.label}
-          optional={!field.required}
-          hint={hint}
-          error={error}
-          drafts={drafts}
-          canReturn={Boolean(typed)}
-          onApply={(next) => {
-            put(next);
-            setMode({ raw: false });
-          }}
-          onDiscard={() => setMode({ raw: false })}
-        />
-        {buttons(false)}
-      </>
+      <JsonInput
+        path={path}
+        value={value}
+        label={field.label}
+        optional={!field.required}
+        hint={hint}
+        error={error}
+        drafts={drafts}
+        canReturn
+        onApply={(next) => {
+          replace(next);
+          focusField();
+        }}
+        onDiscard={() => {
+          setMode({ raw: false });
+          focusField();
+        }}
+      />
     );
-  } else if (choice && options) {
+  } else if (options) {
     control = (
-      <>
-        <Field label={field.label} optional={!field.required} hint={hint} error={error}>
-          <Select
-            label={field.label}
-            value={selected ?? encoded}
-            placeholder={t("Not set")}
-            options={
-              !selected && encoded !== undefined
-                ? [{ value: encoded, label: t("Current value ({value})", { value: encoded }) }, ...options]
-                : options
-            }
-            onChange={(v) => put(JSON.parse(v) as unknown)}
-          />
-        </Field>
-        {buttons(true)}
-      </>
+      <Field
+        label={field.label}
+        optional={!field.required}
+        hint={hint}
+        error={error}
+        className="grid! min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center [&>p]:col-span-full"
+      >
+        {tools}
+        <Select
+          className="col-span-full"
+          label={field.label}
+          value={encoded ?? (field.required ? undefined : omit)}
+          placeholder={t("Choose")}
+          options={options}
+          onChange={(v) => replace(v === omit ? undefined : (JSON.parse(v) as unknown))}
+        />
+      </Field>
     );
   } else if (text) {
     const number = shape.kind === "integer" || shape.kind === "number" ? shape.kind : undefined;
     control = (
+      <ValueField
+        tools={actions}
+        placeholder={value === null ? t("Empty value") : value === "" ? t("Empty text") : undefined}
+        label={field.label}
+        optional={!field.required}
+        hint={hint}
+        error={error}
+        long={!number && LONG.test(field.name)}
+        whole={Boolean(number)}
+        value={value}
+        onChange={(next) => {
+          editedNumber.current = Boolean(number);
+          put(next);
+        }}
+        onDone={(typed) => {
+          if (!number || !editedNumber.current) return;
+          editedNumber.current = false;
+          const parsed = numberInput(typed, number);
+          if (typeof parsed === "number" && parsed !== value) put(parsed);
+        }}
+      />
+    );
+  } else if (!structured) {
+    control = (
       <>
-        <ValueField
-          label={field.label}
-          optional={!field.required}
-          hint={hint}
-          error={error}
-          long={!number && LONG.test(field.name)}
-          whole={Boolean(number)}
-          value={value}
-          onChange={(next) => {
-            editedNumber.current = Boolean(number);
-            put(next);
-          }}
-          onDone={(typed) => {
-            if (!number || !editedNumber.current) return;
-            editedNumber.current = false;
-            const parsed = numberInput(typed, number);
-            if (typeof parsed === "number" && parsed !== value) put(parsed);
-          }}
-        />
-        {shape.nullable && (
-          <Button kind="ghost" size="sm" className="self-start" onClick={() => put(null)}>
-            {t("Set to null")}
-          </Button>
-        )}
+        {heading}
+        <p className="text-sm text-fg2">
+          {value === undefined
+            ? t("Insert a value or use the advanced options.")
+            : value === null
+              ? t("Empty value")
+              : (source ?? t("Custom value. Open the advanced options to review it."))}
+        </p>
       </>
     );
   } else {
     control = (
       <>
-        <span id={labelId} className="font-medium">
-          {field.label}
-          {!field.required && <span className="font-normal text-mute"> {t("(optional)")}</span>}
-        </span>
-        {hint && <p className="text-sm text-mute">{hint}</p>}
-        {error}
-        {buttons(true)}
+        {heading}
         <div
           role="group"
           aria-labelledby={labelId}
@@ -260,7 +319,7 @@ export function TypedToolInput({ root, field, value, path, problems, drafts, dep
               />
             );
           })}
-          {array ? (
+          {array && (
             <Button
               kind="ghost"
               size="sm"
@@ -272,12 +331,6 @@ export function TypedToolInput({ root, field, value, path, problems, drafts, dep
             >
               {t("Add item")}
             </Button>
-          ) : (
-            value === undefined && (
-              <Button kind="ghost" size="sm" className="self-start" onClick={() => put({})}>
-                {t("Use an empty group")}
-              </Button>
-            )
           )}
         </div>
       </>
@@ -285,23 +338,14 @@ export function TypedToolInput({ root, field, value, path, problems, drafts, dep
   }
   return (
     <div
+      ref={container}
       data-workflow-input={path}
       tabIndex={-1}
       aria-label={field.label}
       aria-describedby={warnings.length ? issuesId : undefined}
       aria-invalid={errors.length > 0 || undefined}
-      className="relative flex min-w-0 flex-col gap-1.5 rounded-sm pr-8 focus-visible:outline-1 focus-visible:outline-focus"
+      className="relative flex min-w-0 flex-col gap-1.5 rounded-sm wrap-anywhere focus-visible:outline-1 focus-visible:outline-focus"
     >
-      {value !== undefined && (
-        <span className="absolute right-0 top-0">
-          <IconButton
-            size="sm"
-            icon={Trash2}
-            label={t("Clear {field}", { field: field.label })}
-            onClick={clear}
-          />
-        </span>
-      )}
       {control}
       {warnings.length > 0 && (
         <div id={issuesId}>
@@ -337,7 +381,7 @@ export function JsonInput({
 }) {
   const [, refresh] = useState(0);
   const pending = drafts.get(path);
-  const draft = pending && Object.is(pending.base, value) ? pending : undefined;
+  const draft = pending && sameValue(pending.base, value) ? pending : undefined;
   const typed =
     draft?.text ??
     (typeof value === "string" && isFormula(value) ? value : (JSON.stringify(value, null, 2) ?? ""));
@@ -361,6 +405,11 @@ export function JsonInput({
         />
       </Field>
       {draft && !parsed && error}
+      {draft && (
+        <p role="status" className="text-sm text-fg2">
+          {t("The step still uses the previous value until you apply these edits.")}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1">
         <Button
           kind="ghost"

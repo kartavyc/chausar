@@ -136,7 +136,7 @@ export function Setup(p: SetupProps): ReactNode {
     case "browser":
     case "computer":
     case "media":
-      return <ToolSetup {...p} />;
+      return <ToolSetup key={JSON.stringify([p.step.id, c.tool])} {...p} />;
     case "condition":
       return <ConditionSetup config={c} set={set} error={err("expression") ?? err("rules")} />;
     case "switch":
