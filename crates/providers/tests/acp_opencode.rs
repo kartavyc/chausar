@@ -281,9 +281,8 @@ async fn restart_keeps_discovery_separate_from_proof_and_respects_a_fresh_auth_f
     assert_eq!(row["state"], "ready");
     assert_eq!(row["works_here"], false);
     assert_eq!(owner.call("providers.choices", json!({})).await.unwrap()["default"], saved["default"]);
-    let log = methods(path);
-    assert!(log.len() > count);
-    assert!(log[count..].iter().all(|m| m == "initialize"));
+    // Passive detection may inspect the executable, but cannot start it.
+    assert_eq!(methods(path).len(), count);
 
     // A fresh review can authorise a session. A real session refusal now
     // outweighs the previous model list, even on later passive checks.

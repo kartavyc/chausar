@@ -94,7 +94,7 @@ fn slug(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_path, page_app, page_request, PageRequest};
+    use super::{PageRequest, app_path, page_app, page_request};
 
     #[test]
     fn a_second_launch_cannot_mix_a_page_link_with_another_destination() {

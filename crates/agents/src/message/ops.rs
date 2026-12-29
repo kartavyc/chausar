@@ -122,6 +122,15 @@ fn link_requests(db: &Connection, messages: &mut [Message]) -> Result<()> {
     Ok(())
 }
 
+// Return the same human-facing run link for reads and changes, including retries.
+pub(super) fn single(db: &Connection, human: bool, m: Message) -> Result<Message> {
+    let mut m = visible(db, human, m)?;
+    if human {
+        link_requests(db, std::slice::from_mut(&mut m))?;
+    }
+    Ok(m)
+}
+
 pub(crate) fn register(s: &mut Setup) {
     super::record::register(s);
     super::image::register(s);
@@ -170,14 +179,7 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("messages.get", "Read one message"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| {
-            let human = human_reader(&c.actor);
-            let mut m = visible(db, human, in_workspace(db, &ws, &i.id)?)?;
-            if human {
-                link_requests(db, std::slice::from_mut(&mut m))?;
-            }
-            Ok(m)
-        })
+        c.read(|db| single(db, human_reader(&c.actor), in_workspace(db, &ws, &i.id)?))
     });
     o.add(
         Op::write("messages.edit", "Edit a message")
@@ -251,7 +253,7 @@ pub(crate) fn register(s: &mut Setup) {
                 if i.rerun {
                     crate::queue::answer_again(tx, &ws, &c.actor, &i.id)?;
                 }
-                visible(tx, human_reader(&c.actor), get(tx, &i.id)?)
+                single(tx, human_reader(&c.actor), get(tx, &i.id)?)
             })
         },
     );
@@ -306,7 +308,7 @@ pub(crate) fn register(s: &mut Setup) {
                     &i.id,
                     json!({"conversation_id": m.conversation_id}),
                 ))?;
-                visible(tx, human_reader(&c.actor), get(tx, &i.id)?)
+                single(tx, human_reader(&c.actor), get(tx, &i.id)?)
             })
         },
     );

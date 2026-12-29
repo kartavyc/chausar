@@ -192,7 +192,9 @@ async fn nothing_is_set_going_anywhere_before_the_yes() {
         ("memory.save", json!({ "text": "The plan is approved" })),
     ];
     *d.tries.lock().expect("tries") = all.iter().map(|(op, i)| call(op, i.clone())).collect();
-    let own = [BOOKS, WORK].concat();
+    // Direct chat also saves which owner sent the instruction. Account for
+    // exactly that one record below, independently of the agent's actions.
+    let own = [BOOKS, WORK, &["channel_owner_origins"]].concat();
     let before = d.rows(&own);
     let run = d.say("Add the contact").await;
     let r = d.asked("the plan", &run).await;
@@ -205,6 +207,19 @@ async fn nothing_is_set_going_anywhere_before_the_yes() {
     let after = d.rows(&own);
     let changed: Vec<_> = after.iter().filter(|(t, v)| before.get(*t) != Some(v)).collect();
     assert!(changed.is_empty(), "changed before the yes: {changed:?}");
+    let (origins, matching): (i64, i64) =
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT count(*),count(i.ref) FROM channel_owner_origins o
+           LEFT JOIN run_inputs i ON o.message_id=i.ref AND i.kind='message' AND i.run_id=?1
+            AND o.devices='[]' AND o.queue_id IS NULL",
+                    [&run],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .unwrap();
+    assert_eq!((origins, matching), (1, 1));
     d.yes(&r).await;
     d.until("the work", &run, |r| r["state"] == "done").await;
     assert_eq!(d.contacts().await, 1, "it goes ahead after the yes");

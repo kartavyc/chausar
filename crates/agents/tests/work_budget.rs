@@ -5,7 +5,7 @@ use chausar_providers::ProviderHub;
 use chausar_providers::runtime::{Capabilities, Runtime, Usage};
 use chausar_providers::testkit::{Scripted, Step, answer, call, fail};
 use common::*;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::sync::atomic::Ordering;
 
 async fn limit(d: &Desk, cap: u32) {
