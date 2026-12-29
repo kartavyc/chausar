@@ -38,8 +38,8 @@ IFS= read -r prompt
 printf '%s\n' "$prompt" > "$turn/prompt"
 if [ -n "$resume" ] && [ -f "$place/lose-session" ]; then
     /bin/rm "$place/lose-session"
-    printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"No conversation found"}'
-    exit
+    printf 'No conversation found with session ID: %s\n' "$resume" >&2
+    exit 1
 fi
 printf '%s\n' '{"type":"system","subtype":"init","session_id":"0f3c2a5e-8a51-4c8e-9d27-5d3b7c1a9e44","model":"fixture","mcp_servers":[{"name":"chausar","status":"connected"}]}'
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"session_id":"0f3c2a5e-8a51-4c8e-9d27-5d3b7c1a9e44","result":"The sample reply."}'

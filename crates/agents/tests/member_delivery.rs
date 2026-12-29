@@ -107,7 +107,9 @@ async fn a_member_can_start_a_skill_chat_only_with_current_access_and_without_a_
     with_model["choice"] = json!({"provider_id":"scripted","model":"another-model"});
     assert_eq!(member.call(op, with_model).await.unwrap_err().code, Code::Denied);
     let lost = d.owner().with_actor(Actor::Person { device_id: "removed".into(), role: Role::Member });
-    assert_eq!(lost.call(op, request.clone()).await.unwrap_err().code, Code::Denied);
+    // The kernel conceals workspace existence after a device loses its grant.
+    assert_eq!(lost.call(op, request.clone()).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(d.ok("conversations.list", json!({})).await.as_array().unwrap().len(), 1);
     let chat = member.call(op, request).await.unwrap();
     assert_eq!(chat["active"][0]["requested_by"]["device_id"], "a");
     assert_eq!(d.ok("conversations.list", json!({})).await.as_array().unwrap().len(), 2);
