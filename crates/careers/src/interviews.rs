@@ -474,7 +474,7 @@ fn schedule(
         ws,
         &i.candidate_id,
         "interview_confirm",
-        json!({"company": i.company, "when": time::say(at.starts_at, &zone)}),
+        json!({"company": i.company, "when": time::appointment(at.starts_at, &zone, false)}),
         &format!("interview_confirm:{id}"),
         by,
     )?;
@@ -653,7 +653,7 @@ pub fn register(s: &mut Setup) {
             let can = covered(tx, &o.candidate_id, &i.slots, tx.now)?;
             if can.is_empty() {
                 let zone = crate::candidates::get(tx, &o.candidate_id)?.timezone;
-                let when = i.slots.iter().map(|s| time::say(s.starts_at, &zone)).collect::<Vec<_>>();
+                let when = i.slots.iter().map(|s| time::appointment(s.starts_at, &zone, false)).collect::<Vec<_>>();
                 let list: Vec<&str> = when.iter().map(String::as_str).collect();
                 flags::ask(tx, &ws, &o.candidate_id, ("availability", &format!("times:{}:{}", o.id, text::sha(&when.join("|")))), &format!("{} suggested a time to talk about {}. Can you do any of these?", o.company, o.title), &list, json!({"opportunity_id": o.id, "slots": i.slots}))?;
                 return Ok(Proposed { interview: None, can_do: vec![], asked: true });

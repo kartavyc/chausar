@@ -32,7 +32,7 @@ import { at } from "./interviews";
 import { ServiceConnections } from "./connections";
 import { usePaymentFollowUp } from "./payment-review";
 import { WhoIsThis, WhoseIsIt } from "./who";
-import { OWNER_WORK, STAGE, TOPICS, flagWord, isLate } from "./words";
+import { OWNER_WORK, STAGE, TOPICS, flagWord, isLate, openDecisions } from "./words";
 
 export default function TodayScreen() {
   const known = useOwner() !== undefined;
@@ -55,7 +55,7 @@ export default function TodayScreen() {
     ...(strangers.data ? ["unknown_sender"] : []),
     ...(unplaced.data ? ["reply_match"] : []),
   ]);
-  const open = (flags.data ?? []).filter((f) => f.state === "open" && !shown.has(f.kind));
+  const open = openDecisions(flags.data, todos.data).filter((f) => !shown.has(f.kind));
   const yes = (todos.data ?? []).filter((x) => OWNER_WORK.has(x.kind));
   const work = (todos.data ?? []).filter((x) => !OWNER_WORK.has(x.kind));
   const waiting = useWaitingApplications(people.data ?? []);
@@ -82,7 +82,9 @@ export default function TodayScreen() {
                 {flags.error ? (
                   <Load query={flags}>{() => null}</Load>
                 ) : nothing && flags.data && todos.data ? (
-                  <p className="py-2 text-fg2">{t("Nothing needs you right now.")}</p>
+                  <p className="py-2 text-fg2">
+                    {all.some(ownerReminder) ? t("No decisions pending.") : t("Nothing needs you right now.")}
+                  </p>
                 ) : (
                   <List>
                     {yes.map((x) => (
@@ -192,6 +194,31 @@ function Approval({ todo, who }: { todo: Todo; who?: Candidate }) {
         sub={said(todo.detail)}
         meta={<Time at={todo.created_at} />}
         onOpen={interview && person ? () => openPanel("job-interview", person + "~" + interview) : undefined}
+      />
+    );
+  }
+  if (todo.kind === "check_application") {
+    const { bridge, title, application_id } = todo.data as {
+      bridge: boolean;
+      title: string;
+      application_id: string;
+    };
+    return (
+      <Row
+        stack
+        lead={<StateIcon tone="needs" />}
+        title={t("Check whether {name}’s application arrived", { name: who?.name ?? t("Someone") })}
+        sub={
+          <span className="whitespace-normal wrap-anywhere">
+            {title} · {said(todo.detail)}
+          </span>
+        }
+        actions={
+          <Button size="sm" onClick={() => openPanel("job-application", application_id)}>
+            {bridge ? t("Check application status") : t("Did it arrive")}
+          </Button>
+        }
+        showActions
       />
     );
   }
@@ -306,6 +333,11 @@ function Decide({ flag, who, payment, error }: Decision & { payment?: ReactNode;
   );
 }
 
+function ownerReminder(c: Candidate) {
+  if (c.is_test || c.stage === "closed" || c.clock !== "running" || c.waiting_on !== "us") return;
+  return c.waiting_for?.trim();
+}
+
 /** How the people are doing, in one line, and who is late. */
 function People({ all, reviews }: { all: Candidate[]; reviews: Todo[] }) {
   const now = useNow();
@@ -323,6 +355,8 @@ function People({ all, reviews }: { all: Candidate[]; reviews: Todo[] }) {
     if (c.stage === "interview" && c.waiting_on === "third_party" && !c.waiting_for) return "interview";
     return c.waiting_on;
   };
+  const action = (c: Candidate) => !checking.has(c.id) && ownerReminder(c);
+  const upcoming = running.filter((c) => action(c) && !isLate(c, now));
   const by = (on: string) => running.filter((c) => next(c) === on).length;
   const parts = [
     [by("review"), "1 with a booking to check", "{n} with bookings to check"],
@@ -348,6 +382,19 @@ function People({ all, reviews }: { all: Candidate[]; reviews: Todo[] }) {
             ),
         )}
       </p>
+      {upcoming.length > 0 && (
+        <List>
+          {upcoming.map((c) => (
+            <Row
+              key={c.id}
+              stack
+              title={c.name}
+              sub={<span className="whitespace-normal wrap-anywhere">{action(c)}</span>}
+              to={`/careers/people/${c.id}`}
+            />
+          ))}
+        </List>
+      )}
       {late.length > 0 && (
         <List aria-label={t("Late")}>
           {late.map((c) => (
@@ -355,7 +402,7 @@ function People({ all, reviews }: { all: Candidate[]; reviews: Todo[] }) {
               stack
               key={c.id}
               title={c.name}
-              sub={t(STAGE[c.stage])}
+              sub={<span className="whitespace-normal wrap-anywhere">{action(c) || t(STAGE[c.stage])}</span>}
               meta={
                 <Status tone="needs">{t("Late since {when}", { when: when(c.deadline_at ?? now) })}</Status>
               }

@@ -246,10 +246,7 @@ fn lost(tx: &Tx, ws: &str, a: &Application, rid: Option<&str>, why: &str) -> Res
         Some(&a.candidate_id),
         "ops",
         &format!("uncertain:{id}"),
-        &format!(
-            "We cannot tell whether the application to {} arrived. Check with the employer before anything else is sent.",
-            a.pack.company
-        ),
+        &crate::flags::arrival_check(&a.pack.company),
     )
 }
 

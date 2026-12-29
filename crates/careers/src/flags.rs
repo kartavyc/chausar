@@ -90,6 +90,29 @@ pub fn clear_key(tx: &Tx, ws: &str, key: &str, why: &str) -> Result<()> {
     }
     Ok(())
 }
+/// A later reply about another round or another role still needs a decision.
+pub(super) fn clear_answered_interest(tx: &Tx, candidate: Option<&str>) -> Result<()> {
+    for id in crate::db::strings(
+        tx,
+        "SELECT f.id FROM careers_flags f WHERE f.kind='interview' AND f.state='open'
+         AND (?1 IS NULL OR f.candidate_id=?1) AND EXISTS (
+           SELECT 1 FROM careers_interviews i WHERE i.workspace_id=f.workspace_id
+             AND i.candidate_id=f.candidate_id AND i.confirmed_at>=f.created_at
+             AND f.key=i.candidate_id||':interview:'||i.opportunity_id)",
+        [candidate],
+    )? {
+        tx.advance::<FlagMachine>(&id, FlagEvent::Clear, Some("interview confirmed"))?;
+    }
+    Ok(())
+}
+
+pub(super) fn arrival_check(company: &str) -> String {
+    format!(
+        "We cannot tell whether the application to {} arrived. Check with the employer before anything else is sent.",
+        company
+    )
+}
+
 /// Tell the owner again, once, about flags past their time.
 pub fn escalate(tx: &Tx, ws: &str) -> Result<()> {
     for id in crate::db::strings(
@@ -258,14 +281,44 @@ pub fn register(s: &mut Setup) {
             // Leave preparation intact during review, so a clean recheck brings it back once.
             c.read(|db| {
                 let rows: Vec<(Todo, String)> = all(db, "SELECT * FROM careers_todos t WHERE workspace_id=? AND state='open'
-                    AND (t.kind!='interview_prep' OR NOT EXISTS (SELECT 1 FROM careers_interviews i
-                      WHERE i.candidate_id=t.candidate_id AND i.state='confirmed' AND i.calendar_review IS NOT NULL
-                      AND t.key IN ('prep:'||i.id, 'interview_prep:'||i.id)))
+                    AND (t.kind NOT IN ('interview_confirm','interview_prep','interview_review') OR EXISTS (
+                      SELECT 1 FROM careers_interviews i WHERE i.workspace_id=t.workspace_id AND i.candidate_id=t.candidate_id
+                      AND (
+                        (t.kind='interview_confirm' AND i.state='scheduled' AND t.key='interview_confirm:'||i.id)
+                        OR (t.kind='interview_prep' AND i.state='confirmed' AND i.calendar_review IS NULL
+                            AND t.key IN ('prep:'||i.id, 'interview_prep:'||i.id))
+                        OR (t.kind='interview_review' AND i.state='confirmed' AND i.calendar_review IS NOT NULL
+                            AND i.id=json_extract(t.data,'$.interview_id') AND t.key GLOB 'review:'||i.id||':*')
+                      )))
                     ORDER BY (t.kind='interview_review') DESC, created_at LIMIT 300", [&ws], |r| {
                     Ok((todo_row(r)?, r.get("key")?))
                 })?;
                 let mut todos = Vec::new();
                 for (mut t, key) in rows.into_iter().filter(|(t, _)| pin.allows(t.candidate_id.as_deref())) {
+                    // This is a view of the original task. Never trust a saved action or
+                    // panel target when the application may have changed since approval.
+                    if t.kind == "check_application" {
+                        continue;
+                    }
+                    if t.kind == "submit" {
+                        let Some(candidate) = t.candidate_id.as_deref() else { continue };
+                        let Some(a) = crate::due::submission(db, &ws, candidate, &key)? else { continue };
+                        match a.state {
+                            ApplicationState::Approved => {
+                                t.detail = format!("Send the approved application for {} at {}.", a.pack.title, a.pack.company);
+                                t.data = json!({"application_id":a.id, "fingerprint":a.fingerprint});
+                            }
+                            ApplicationState::Uncertain => {
+                                let flag: Option<String> = opt(db,
+                                    "SELECT id FROM careers_flags WHERE workspace_id=? AND candidate_id=? AND kind='ops' AND key=? AND state='open'",
+                                    params![ws, candidate, format!("{candidate}:ops:uncertain:{}", a.id)], |r| r.get(0))?;
+                                t.kind = "check_application".into();
+                                t.detail = arrival_check(&a.pack.company);
+                                t.data = json!({"application_id":a.id, "bridge":a.route == "bridge", "flag_id":flag, "title":a.pack.title});
+                            }
+                            _ => continue,
+                        }
+                    }
                     if t.kind == "apply_yourself" {
                         let Some(candidate) = t.candidate_id.as_deref() else { continue };
                         let Some(a) = crate::due::handoff(db, candidate, &key)? else { continue };

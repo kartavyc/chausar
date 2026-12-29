@@ -123,7 +123,20 @@ for (const [scenario, title] of [
           state: "uncertain",
           receipt_id: scenario === "restored" ? null : expect.any(String),
         });
-        await page.goto(app.url + path);
+        await page.goto(app.url + "/careers");
+        const today = page.locator("main").first();
+        const recover = today.getByRole("button", { name: "Check application status" });
+        await expect(recover).toBeVisible();
+        const needs = today.getByRole("region", { name: "Needs you" });
+        await expect(needs.getByRole("listitem")).toHaveCount(1);
+        await expect(needs.getByText("1", { exact: true })).toBeVisible();
+        await expect(today.getByText(/cannot tell whether the application/)).toHaveCount(1);
+        await expect(today.getByText(/Send the approved application|said yes to an application/)).toHaveCount(
+          0,
+        );
+        await expect(today.getByRole("button", { name: "Decide", exact: true })).toHaveCount(0);
+        await recover.click();
+        await expect(page).toHaveURL(new RegExp("job-application(%3A|:)" + a.id));
         await expect(check).toBeVisible();
         await expect(send).toHaveCount(0);
         expect(requests).toHaveLength(1);
@@ -143,6 +156,12 @@ for (const [scenario, title] of [
         response: { binding: first.binding, reference: "ORBIT-41" },
       });
       expect(await call("careers.numbers")).toMatchObject({ applications_confirmed: 1 });
+      await page.goto(app.url + "/careers");
+      await expect(page.getByText("1 person in the service")).toBeVisible();
+      await expect(
+        page.getByText(/Send the approved application|cannot tell whether the application/),
+      ).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Check application status" })).toHaveCount(0);
     } finally {
       for (const socket of sockets) socket.destroy();
       journal.close();

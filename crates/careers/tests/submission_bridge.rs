@@ -175,6 +175,9 @@ async fn only_the_owner_can_send_the_one_pack_this_candidate_approved() {
 async fn interrupted_delivery_recovers_only_with_the_same_applicant_job_and_version() {
     let (w, a, board) = ready().await;
     let call = exact(&a);
+    let approved = w.todos("submit").await;
+    assert_eq!(approved.len(), 1);
+    assert_eq!(approved[0]["data"]["application_id"], a["id"]);
     // Stop listening while the operator still has the request. Even the application write
     // after external() is lost. On restart only a status lookup may leave the engine.
     let (request, stream) = tokio::select! {
@@ -182,12 +185,29 @@ async fn interrupted_delivery_recovers_only_with_the_same_applicant_job_and_vers
         got=receive(&board)=>got,
     };
     assert_eq!(request["payload"]["answers"], json!([{"question":"Office?","answer":"Bengaluru"}]));
+    assert!(w.todos("submit").await.is_empty(), "already in flight");
     drop(stream);
     let w = reopen(w).await;
     let get = json!({"id":a["id"]});
     let lost = w.ok("careers.application", get.clone()).await;
     assert_eq!(lost["state"], "uncertain");
     assert!(lost["receipt_id"].is_string());
+    assert!(w.todos("submit").await.is_empty());
+    let checks = w.todos("check_application").await;
+    assert_eq!(checks.len(), 1);
+    let task = &checks[0];
+    assert_eq!(task["id"], approved[0]["id"]);
+    assert_eq!(task["candidate_id"], a["candidate_id"]);
+    assert_eq!(task["data"]["application_id"], a["id"]);
+    assert_eq!(task["data"]["bridge"], true);
+    assert_eq!(task["data"]["flag_id"], w.flags("ops").await[0]["id"]);
+    assert!(
+        task["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("We cannot tell whether the application to Cedar Plain arrived.")
+    );
+    assert!(task["data"]["fingerprint"].is_null());
     w.no(SUBMIT, call.clone()).await;
     w.no(SETTLE, json!({"id":a["id"],"arrived":true,"reference":"invented"})).await;
     w.no(SETTLE, json!({"id":a["id"],"arrived":false})).await;
@@ -208,10 +228,14 @@ async fn interrupted_delivery_recovers_only_with_the_same_applicant_job_and_vers
         assert_eq!(w.ok("careers.application", get.clone()).await, lost);
     }
     assert_eq!(w.ok("careers.numbers", json!({})).await["applications_confirmed"], 0);
+    assert_eq!(w.todos("check_application").await, checks);
     let (done, check) = exchange(&w, &board, SETTLE, status.clone(), accepted).await;
     assert_eq!(check["operation"], "status");
     assert_eq!(done.unwrap()["reference"], "CEDAR-41");
     let w = reopen(w).await;
+    assert!(w.todos("submit").await.is_empty());
+    assert!(w.todos("check_application").await.is_empty());
+    assert!(w.flags("ops").await.is_empty());
     w.no(SUBMIT, call).await;
     w.no(SETTLE, status).await;
     let receipt = w.ok("receipts.get", json!({"id":lost["receipt_id"]})).await;
@@ -435,4 +459,37 @@ async fn losing_the_link_does_not_bypass_a_conflicting_receipt() {
     assert_eq!(check, json!({"operation":"status","binding":request["binding"]}));
     assert_eq!(result.unwrap()["receipt_id"], id);
     assert_eq!(w.one::<i64>("SELECT count(*) FROM receipts WHERE tool='careers.application_submit'"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn today_rechecks_the_candidate_version_and_target_before_offering_an_application() {
+    let (w, a, _board) = ready().await;
+    let other = w.person("Asha Example", "+447700900082").await;
+    let who = a["candidate_id"].as_str().unwrap();
+    let key = w.one::<String>("SELECT key FROM careers_todos WHERE kind='submit'");
+    // A stale panel target must not redirect the action, even with a valid task key.
+    let change = |candidate: &str, key: &str| {
+        w.k.db().write(|tx| {
+            tx.execute(
+                "UPDATE careers_todos SET candidate_id=?, key=?, data='{}', detail='obsolete' WHERE kind='submit'",
+                [candidate, key],
+            )?;
+            Ok(())
+        }).unwrap();
+    };
+    change(&other, &key);
+    assert!(w.todos("submit").await.is_empty());
+    change(who, &format!("{key}:obsolete"));
+    assert!(w.todos("submit").await.is_empty());
+    change(who, &key.replace("submit:", "other:"));
+    assert!(w.todos("submit").await.is_empty());
+    change(who, &key);
+    let current = w.todos("submit").await;
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["data"]["application_id"], a["id"]);
+    assert_eq!(current[0]["data"]["fingerprint"], a["fingerprint"]);
+    assert_ne!(current[0]["detail"], "obsolete");
+    w.ok("careers.application_withdraw", json!({"id":a["id"],"why":"No longer applying"})).await;
+    assert!(w.todos("submit").await.is_empty());
+    assert!(w.todos("check_application").await.is_empty());
 }

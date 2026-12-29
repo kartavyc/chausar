@@ -129,10 +129,14 @@ const SELECT: &str = "SELECT a.* FROM careers_applications a
     JOIN careers_candidates c ON c.id=a.candidate_id AND c.workspace_id=a.workspace_id
     JOIN careers_opportunities o ON o.id=a.opportunity_id AND o.workspace_id=a.workspace_id AND o.candidate_id=a.candidate_id";
 
+pub(super) fn find_in(c: &Connection, ws: &str, id: &str) -> Result<Option<Application>> {
+    opt(c, &format!("{SELECT} WHERE a.workspace_id=? AND a.id=?"), [ws, id], row)?
+        .map(|a| vacancy::inspect(c, a))
+        .transpose()
+}
+
 fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Application> {
-    let a = opt(c, &format!("{SELECT} WHERE a.workspace_id=? AND a.id=?"), [ws, id], row)?
-        .ok_or_else(|| Error::not_found("application", id))?;
-    vacancy::inspect(c, a)
+    find_in(c, ws, id)?.ok_or_else(|| Error::not_found("application", id))
 }
 
 pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Application>> {
@@ -941,6 +945,12 @@ pub fn register(s: &mut Setup) {
                         Some("checked: it did not arrive"),
                     )?;
                 }
+                crate::flags::clear_key(
+                    tx,
+                    &ws,
+                    &format!("{}:ops:uncertain:{}", a.candidate_id, a.id),
+                    "settled",
+                )?;
                 crate::db::changed(tx, &ws, "careers_applications", &i.id, "settled")?;
                 get(tx, &i.id)
             })

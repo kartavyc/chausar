@@ -71,11 +71,11 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> R
                 && key.split(':').nth(2) == a.fingerprint.get(..12)
                 && crate::applications::member_documents(c, &a)?.is_some()
         }
-        "submit" => crate::applications::find(c, about)?.is_some_and(|a| {
-            a.state == ApplicationState::Approved
-                && a.vacancy_problem.is_none()
-                && key.split(':').nth(2) == Some(a.fingerprint.as_str())
-        }),
+        "submit" => {
+            let ws: String =
+                c.query_row("SELECT workspace_id FROM careers_candidates WHERE id=?", [who], |r| r.get(0))?;
+            submission(c, &ws, who, key)?.is_some_and(|a| a.state == ApplicationState::Approved)
+        }
         "interview_confirm" => state("careers_interviews")?.as_deref() == Some("scheduled"),
         "second_contact" => state("careers_opportunities")?.as_deref() == Some("resting"),
         k => match k.strip_prefix("nudge_") {
@@ -84,6 +84,34 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> R
         },
     })
 }
+/// Keep the original task through dispatch and recovery. Only the exact approved
+/// version can be offered to send, and a changed vacancy must not hide a lost receipt.
+pub(super) fn submission(
+    db: &Connection,
+    ws: &str,
+    who: &str,
+    key: &str,
+) -> Result<Option<crate::applications::Application>> {
+    let Some((id, version)) = key.strip_prefix("submit:").and_then(|k| k.split_once(':')) else {
+        return Ok(None);
+    };
+    let Some(a) = crate::applications::find_in(db, ws, id)? else { return Ok(None) };
+    if a.candidate_id != who
+        || a.fingerprint != version
+        || a.approved.as_deref() != Some(version)
+        || !matches!(a.route.as_str(), "bridge" | "direct")
+    {
+        return Ok(None);
+    }
+    Ok(match a.state {
+        // A negative manual settlement returns to Approved with the old receipt.
+        // The owner can revisit it, but the old task must not urge a repeat.
+        ApplicationState::Approved if a.vacancy_problem.is_none() && a.receipt_id.is_none() => Some(a),
+        ApplicationState::Submitting | ApplicationState::Uncertain => Some(a),
+        _ => None,
+    })
+}
+
 /// A handoff to-do keeps the application ID and its version in its key. Rows from older
 /// desk rounds have the first twelve characters, which can name only the current pack.
 pub(super) fn handoff(
@@ -119,12 +147,14 @@ fn coming(c: &Connection, interview: &str) -> Result<bool> {
 pub fn tidy(tx: &Tx, who: &str) -> Result<()> {
     let ws: String =
         tx.query_row("SELECT workspace_id FROM careers_candidates WHERE id=?", [who], |r| r.get(0))?;
+    crate::flags::clear_answered_interest(tx, Some(who))?;
     let open: Vec<(Todo, String)> =
         all(tx, "SELECT * FROM careers_todos WHERE candidate_id=? AND state='open'", [who], |r| {
             Ok((todo_row(r)?, r.get("key")?))
         })?;
     for (t, key) in open {
         let gone = match t.kind.as_str() {
+            "submit" => submission(tx, &ws, who, &key)?.is_none(),
             // Setting up the interview is what a reply, or a time they picked, asks for.
             "reply" | "read_answer" => {
                 let o = t.data["opportunity_id"].as_str().unwrap_or_default();

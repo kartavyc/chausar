@@ -272,12 +272,27 @@ async fn a_lost_submission_is_uncertain_until_a_person_settles_it() {
     );
     let now = w.ok("careers.application", json!({"id": a["id"]})).await;
     assert_eq!(now["state"], "uncertain");
+    assert!(w.todos("submit").await.is_empty());
+    let checks = w.todos("check_application").await;
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["data"]["application_id"], a["id"]);
+    assert_eq!(checks[0]["data"]["bridge"], false);
     w.no("careers.application_submit", json!({"id": a["id"], "fingerprint": a["fingerprint"]})).await;
     assert_eq!(b.got.lock().unwrap().len(), 1);
     let r = w
         .ok("careers.application_settle", json!({"id": a["id"], "arrived": true, "reference": "APP-9"}))
         .await;
     assert_eq!((r["state"].clone(), r["reference"].clone()), (json!("submitted"), json!("APP-9")));
+    assert!(w.todos("check_application").await.is_empty());
+    assert!(w.todos("submit").await.is_empty());
+    assert!(w.flags("ops").await.is_empty());
+    let (w, b, a) = on_board(|| Dispatch::Unknown("The line dropped.".into()), true).await;
+    w.no("careers.application_submit", json!({"id": a["id"], "fingerprint": a["fingerprint"]})).await;
+    w.ok("careers.application_settle", json!({"id": a["id"], "arrived": false})).await;
+    assert!(w.todos("submit").await.is_empty());
+    assert!(w.todos("check_application").await.is_empty());
+    assert!(w.flags("ops").await.is_empty());
+    assert_eq!(b.got.lock().unwrap().len(), 1);
     let (w, _, a) = on_board(|| Dispatch::Rejected(Error::invalid("The job is closed.")), true).await;
     w.no("careers.application_submit", json!({"id": a["id"], "fingerprint": a["fingerprint"]})).await;
     assert_ne!(w.ok("careers.application", json!({"id": a["id"]})).await["state"], "submitted");
@@ -288,6 +303,10 @@ async fn ac_041_only_times_the_candidate_gave_are_offered() {
     let w = world().await;
     let p = w.ready("Reva Ghosh", "+447700900066").await;
     let (o, _) = applied(&w, &p, "Orbit Labs").await;
+    w.ok("careers.reply_read", json!({"opportunity_id":o, "intent":"interested"})).await;
+    let other = w.ready("Sana Example", "+447700900088").await;
+    let other_role = w.chosen(&other, "Birch Works").await;
+    w.ok("careers.reply_read", json!({"opportunity_id":other_role, "intent":"interested"})).await;
     let (a, b) = (slot(&w, 3, 6), slot(&w, 4, 9));
     let none = w.ok("careers.interview_propose", json!({"opportunity_id": o, "slots": [a, b]})).await;
     assert_eq!(
@@ -318,10 +337,14 @@ async fn ac_041_only_times_the_candidate_gave_are_offered() {
     w.ok("careers.interview_schedule", at(&a, mail)).await;
     w.calm().await;
     assert!(w.o.called("calendar.book").is_empty(), "the calendar waits for the candidate");
+    assert_eq!(w.flags("interview").await.len(), 2);
     let yes = w.says(&p.id, "Yes I will be there").await;
     w.ok("careers.interview_confirm", json!({"id": id, "statement_id": yes, "quote": "I will be there"}))
         .await;
     w.calm().await;
+    let still_waiting = w.flags("interview").await;
+    assert_eq!(still_waiting.len(), 1);
+    assert_eq!(still_waiting[0]["candidate_id"], other.id);
     let booked = w.o.called("calendar.book");
     assert_eq!(booked.len(), 1);
     assert_eq!(booked[0]["start_at"], a["starts_at"]);

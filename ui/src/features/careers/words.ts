@@ -6,6 +6,8 @@ import type {
   Candidate,
   DocumentState,
   Grade,
+  Flag,
+  Todo,
   InterviewState,
   OpportunityState,
   RoleState,
@@ -215,7 +217,27 @@ const MESSAGE: Record<string, string> = {
 export const messageWord = (kind: string) => t(MESSAGE[kind] ?? "A message");
 
 /** To-dos only a person may do, with what happens when they say yes. */
-export const OWNER_WORK = new Set(["release_email", "submit", "calendar", "interview_review"]);
+export const OWNER_WORK = new Set([
+  "release_email",
+  "submit",
+  "check_application",
+  "calendar",
+  "interview_review",
+]);
+
+/** One interrupted application has both a task and an alert. Show its actionable row once. */
+export function openDecisions(flags: Flag[] = [], todos: Todo[] = []) {
+  const covered = new Map<string, string>();
+  for (const todo of todos) {
+    if (todo.state !== "open" || todo.kind !== "check_application" || !todo.candidate_id) continue;
+    const id = (todo.data as { flag_id?: string } | null)?.flag_id;
+    if (id) covered.set(id, todo.candidate_id);
+  }
+  return flags.filter(
+    (f) =>
+      f.state === "open" && !(f.kind === "ops" && f.candidate_id && covered.get(f.id) === f.candidate_id),
+  );
+}
 
 /** Where somebody's words came from. */
 export const SOURCE_OF: Record<string, string> = {

@@ -179,6 +179,7 @@ export const hi = {
   "Optional calendar · {state}": "दूसरा कैलेंडर (वैकल्पिक) · {state}",
 
   // Today
+  "No decisions pending.": "अभी कोई फ़ैसला बाकी नहीं है।",
   "Nothing needs you right now.": "अभी आपकी ज़रूरत किसी चीज़ में नहीं है।",
   "Decisions and approvals here are the owner's.": "यहाँ के फ़ैसले और मंज़ूरियाँ मालिक की हैं।",
   "Nobody is in the service yet": "अभी सेवा में कोई नहीं है",
@@ -390,6 +391,7 @@ export const hi = {
   "This checks the employer’s receipt without sending the application again.":
     "आवेदन दोबारा भेजे बिना नियोक्ता की रसीद जाँची जाएगी।",
   "Check application status": "आवेदन की स्थिति जाँचें",
+  "Check whether {name}’s application arrived": "जाँचें कि {name} का आवेदन पहुँचा या नहीं",
   "Employer reference: {reference}": "नियोक्ता का संदर्भ: {reference}",
   "Waiting for {name} to say yes. Once they do, it is handed to them to send to {company} themselves.":
     "{name} की हाँ का इंतज़ार है। हाँ के बाद यह उन्हें दिया जाएगा ताकि वे ख़ुद {company} को भेजें।",

@@ -2,7 +2,7 @@ import { Briefcase } from "lucide-react";
 import { useOp } from "@/engine";
 import { defineFeature, finder, inUse } from "@/shell/feature";
 import { useMay } from "@/shell/role";
-import { OWNER_WORK, TOPICS } from "./words";
+import { OWNER_WORK, TOPICS, openDecisions } from "./words";
 
 /** The job-search service: the people looking for work, the jobs found for them, and what needs a yes. */
 export default defineFeature({
@@ -20,7 +20,7 @@ export default defineFeature({
     const flagged = useMay("careers.flags");
     const todos = useOp("careers.todos", {}, { topics: TOPICS });
     const flags = useOp("careers.flags", {}, { topics: TOPICS, enabled: flagged });
-    const open = flags.data?.filter((f) => f.state === "open").length ?? 0;
+    const open = openDecisions(flags.data, todos.data).length;
     return open + (todos.data?.filter((x) => OWNER_WORK.has(x.kind)).length ?? 0);
   },
   routes: {
