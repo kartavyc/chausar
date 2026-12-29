@@ -60,8 +60,9 @@ for (const language of ["en", "hi"] as const) {
     expect(app.ai.asked.some((request) => JSON.stringify(request.input).includes(prompt))).toBe(false);
     if (hindi) {
       // On the narrow layout Enter is a line break. The Send button submits the draft.
+      const draft = await composer.inputValue();
       await composer.press("Enter");
-      await expect(composer).toHaveValue(/\n$/);
+      expect((await composer.inputValue()).split("\n")).toHaveLength(draft.split("\n").length + 1);
       await dialog.getByRole("button", { name: "भेजें", exact: true }).click();
     } else {
       await composer.press("Enter");
