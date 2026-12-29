@@ -124,6 +124,9 @@ pub(super) async fn turn(
         talk.push(wire.user(&[Part::Text(schema::instruct(s))]));
     }
     let start = talk.clone();
+    // A summary can omit a correction. Retain the original user messages in
+    // order, across any number of tool rounds and summary replacements.
+    let mut corrections = Vec::new();
     let _ = events.send(TurnEvent::Started { session: None, model: Some(model.to_owned()) }).await;
 
     let mut ask = Ask {
@@ -211,32 +214,47 @@ pub(super) async fn turn(
         ask.talk.extend(reply.native);
         let last_text = reply.texts.last().map(|x| x.1.clone()).unwrap_or_default();
 
+        if round >= MAX_ROUNDS && (reply.stop == Stop::Paused || !reply.calls.is_empty()) {
+            return Err(fault::protocol(api.id(), api.name(), "The model ignored the final answer request."));
+        }
         if reply.stop == Stop::Paused {
+            req.tools.check_usage(&t.usage)?;
             t.say(&reply.texts, false).await;
             continue;
         }
         if !reply.calls.is_empty() {
             t.say(&reply.texts, false).await;
+            req.tools.check_usage(&t.usage)?;
             let done = if reply.stop == Stop::Cut {
                 // The last call may be half there and still look complete.
                 let why = "Not run: your message was cut off at the output limit. Use smaller inputs.";
+                for _ in &reply.calls {
+                    req.tools.refused_call()?;
+                }
                 reply.calls.iter().map(|c| refused(c, why)).collect()
             } else {
                 tokio::select! {
-                    d = t.run(&reply.calls, &real, &req) => d,
+                    d = t.run(&reply.calls, &real, &req) => d?,
                     _ = cancel.cancelled() => return Err(fault::stopped()),
                 }
             };
             ask.talk.extend(t.wire.results(&done));
-            while let Ok(more) = req.steer.try_recv() {
-                pending.push(receipts.received());
-                ask.talk.push(t.wire.user(&read(&more).await?));
-            }
+            req.tools.check_usage(&t.usage)?;
             if t.is_full() {
                 tokio::select! {
                     r = t.condense(&mut ask, &start) => r?,
                     _ = cancel.cancelled() => return Err(fault::stopped()),
                 }
+                req.tools.check_usage(&t.usage)?;
+                ask.talk.extend_from_slice(&corrections);
+            }
+            // A correction arriving during summarization belongs to the next
+            // substantive request. The summary cannot acknowledge it.
+            while let Ok(more) = req.steer.try_recv() {
+                pending.push(receipts.received());
+                let message = t.wire.user(&read(&more).await?);
+                corrections.push(message.clone());
+                ask.talk.push(message);
             }
             continue;
         }
@@ -250,7 +268,10 @@ pub(super) async fn turn(
         );
         if !late.is_empty() {
             t.say(&reply.texts, false).await;
-            ask.talk.push(t.wire.user(&read(&late).await?));
+            req.tools.check_usage(&t.usage)?;
+            let message = t.wire.user(&read(&late).await?);
+            corrections.push(message.clone());
+            ask.talk.push(message);
             continue;
         }
         let data = req.output_schema.as_ref().map(|s| schema::answer(&last_text, s));
@@ -259,6 +280,7 @@ pub(super) async fn turn(
             && !corrected
             && round < MAX_ROUNDS
         {
+            req.tools.check_usage(&t.usage)?;
             corrected = true;
             t.say(&reply.texts, false).await;
             let s = req.output_schema.as_ref().unwrap_or(&Value::Null);
@@ -579,19 +601,21 @@ impl Turn<'_> {
     }
 
     /// Run the calls of one reply side by side and return their results in the order asked.
-    async fn run(&self, calls: &[Call], real: &Names, req: &TurnRequest) -> Vec<Done> {
+    async fn run(&self, calls: &[Call], real: &Names, req: &TurnRequest) -> Result<Vec<Done>> {
         let mut jobs = vec![];
         for c in calls {
             jobs.push(self.one(c, real, &*req.tools));
         }
-        futures::stream::iter(jobs).buffered(AT_ONCE).collect().await
+        futures::stream::iter(jobs).buffered(AT_ONCE).collect::<Vec<_>>().await.into_iter().collect()
     }
-    async fn one(&self, c: &Call, real: &Names, tools: &dyn ToolHost) -> Done {
+    async fn one(&self, c: &Call, real: &Names, tools: &dyn ToolHost) -> Result<Done> {
         let Some((name, title)) = real.get(&c.name) else {
-            return refused(c, "There is no tool with that name.");
+            tools.refused_call()?;
+            return Ok(refused(c, "There is no tool with that name."));
         };
         let Ok(input) = c.args.clone() else {
-            return refused(c, "Not run: the input was not a valid JSON object.");
+            tools.refused_call()?;
+            return Ok(refused(c, "Not run: the input was not a valid JSON object."));
         };
         let _ = self
             .events
@@ -615,7 +639,7 @@ impl Turn<'_> {
             v => v.to_string(),
         };
         let _ = self.events.send(TurnEvent::ToolEnded { call: c.id.clone(), ok, output }).await;
-        Done { id: c.id.clone(), name: c.name.clone(), text: crate::mcp::cut(&text, RESULT_LIMIT), ok }
+        Ok(Done { id: c.id.clone(), name: c.name.clone(), text: crate::mcp::cut(&text, RESULT_LIMIT), ok })
     }
 }
 /// From the name on the wire to the real one and its title.

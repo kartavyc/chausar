@@ -269,3 +269,63 @@ async fn a_capped_chat_run_does_not_start_an_extra_compaction_request() {
     assert_eq!(d.brain.seen().len(), 2);
     assert_eq!(d.brain.compactions(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tool_only_limits_allow_a_metered_summary_and_keep_the_latest_request_exact() {
+    let d = Desk::new(Scripted::new([answer("Recorded.")])).await;
+    let chat = d.chat().await;
+    d.ok("agents.update", json!({"id":d.lead().await["id"],"budget":{"tool_calls":2}})).await;
+    ask(&d, &chat, "The original label was blue.").await;
+    d.brain.then([answer("Original colour was blue.")]).then([answer("Green, as requested.")]);
+    d.brain.uses(Usage {
+        input_tokens: 200,
+        cached_tokens: 35,
+        output_tokens: 20,
+        cost_micros: Some(15),
+        ..Default::default()
+    });
+    assert_eq!(d.ok("conversations.compact", json!({"id":chat})).await["queued"], true);
+    let change = "Use green for the final label. ".repeat(1200);
+    let run = text(&d.say(&chat, &change).await, "run_id");
+    let done = d.until(&run, "done").await;
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 3);
+    assert!(seen[1].system.contains(SUMMARY) && seen[1].tools.is_empty());
+    assert!(!seen[1].text().contains("Use green"));
+    assert!(seen[2].text().contains(change.trim()));
+    assert_eq!(done["used"]["input_tokens"], 400);
+    assert_eq!(done["used"]["cached_tokens"], 70);
+    assert_eq!(done["used"]["output_tokens"], 40);
+    assert_eq!(done["used"]["cost_micros"], 30);
+    assert_eq!(done["used"]["tool_calls"], 0);
+    assert_eq!(done["used"]["turns"], 1);
+    assert_eq!(d.brain.compactions(), 0);
+    assert_eq!(
+        d.ok("conversations.context", json!({"id":chat})).await["summary"],
+        "Original colour was blue."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_budget_that_cannot_cover_an_extra_request_explains_why_without_queuing_one() {
+    let d = Desk::new(Scripted::echo()).await;
+    let chat = d.chat().await;
+    ask(&d, &chat, "First label").await;
+    ask(&d, &chat, "Second label").await;
+    for key in ["tokens", "cost_micros", "seconds", "turns"] {
+        d.ok("agents.update", json!({"id":d.lead().await["id"],"budget":{(key):1000,"tool_calls":2}})).await;
+        let view = d.ok("conversations.context", json!({"id":chat})).await;
+        assert_eq!(view["can_compact"], false);
+        assert_eq!(view["can_compact_now"], true);
+        let request = d.ok("conversations.compact", json!({"id":chat})).await;
+        assert_eq!(request["queued"], false);
+        assert_eq!(request["note"], view["agents"][0]["summary_limit"]);
+        assert!(text(&request, "note").contains("AI credits"));
+    }
+    assert_eq!(d.brain.seen().len(), 2);
+    d.ok("conversations.compact_now", json!({"id":chat})).await;
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 3);
+    assert!(seen[2].text().contains("First label"));
+    assert!(!seen[2].text().contains("Second label"));
+}

@@ -162,7 +162,12 @@ async fn answer(host: &Arc<dyn ToolHost>, msg: Value) -> Option<Value> {
             Err(e) => return Some(problem(&id, -32603, &e.message)),
         },
         "tools/call" => {
-            let Some(name) = p["name"].as_str() else { return Some(problem(&id, -32602, "Say which tool.")) };
+            let Some(name) = p["name"].as_str() else {
+                if let Err(e) = host.refused_call() {
+                    return Some(problem(&id, -32603, &e.message));
+                }
+                return Some(problem(&id, -32602, "Say which tool."));
+            };
             match host.call(name, p["arguments"].clone()).await {
                 Ok(v) => json!({ "content": [{ "type": "text", "text": text(&v) }], "isError": false }),
                 Err(e) => {

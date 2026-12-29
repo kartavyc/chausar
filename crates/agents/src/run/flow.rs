@@ -2,6 +2,7 @@
 //! so what a run decides and what follows from it are saved together or not at all.
 
 pub(crate) mod agent_removal;
+pub(crate) mod tools;
 
 use super::waits::{self, WaitKind, kind};
 use super::{OPEN, Run, RunEvent, RunKind, RunMachine, RunResume, RunState, get, in_workspace, many};
@@ -186,6 +187,11 @@ pub fn start(tx: &Tx, ws: &str, mut n: NewRun) -> Result<String> {
         effort: n.choice.effort.or(a.profile.effort),
     });
     let agent_choice = inherits_agent.then(|| choice.clone());
+    // A task or delegated ask may narrow the profile ceiling. Only owner-reviewed
+    // continuation of this specific run can extend it.
+    if let Some(cap) = a.profile.budget.tool_calls {
+        n.budget.tool_calls = Some(n.budget.tool_calls.unwrap_or(cap).min(cap));
+    }
     let selection = super::check_in::Saved { choice, backups, agent_choice, ..Default::default() };
     tx.execute(
         "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,channel_request_id,automatic_handoff,people)
@@ -561,9 +567,12 @@ pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
         params![run.id, kind::MESSAGE, text, tx.now],
     )?;
     crate::queue::owner_origin::save_instruction(tx, c, &run.id, Some(tx.last_insert_rowid()))?;
-    if over_limit(tx, &get(tx, &run.id)?)?.is_some() {
+    if let Some(limit) = over_limit(tx, &get(tx, &run.id)?)? {
+        if limit == tools::FAMILY {
+            return Err(Error::invalid(tools::FAMILY).recovery(tools::FAMILY_REVIEW));
+        }
         return Err(Error::invalid("Say how much more it may use.")
-            .recovery("Set a higher limit for turns, time, tokens or money."));
+            .recovery("Set a higher total for tool calls, turns, time, tokens or money."));
     }
     tx.execute("UPDATE runs SET error=NULL, stuck=NULL, ended_at=NULL, failures=0, checks=0, resumes=0, tried='[]' WHERE id=?", [&run.id])?;
     hand::join(tx, &run, &c.actor)?;
@@ -595,6 +604,13 @@ pub fn over_limit(c: &Connection, run: &Run) -> Result<Option<String>> {
 }
 /// The same, with what a turn in progress has used so far.
 pub fn over_limit_with(c: &Connection, run: &Run, extra: &Used) -> Result<Option<String>> {
+    if let Some(why) = tools::reached(c, &run.id)? {
+        return Ok(Some(why.into()));
+    }
+    while_working(c, run, extra)
+}
+/// The last admitted call can finish and the model can return its answer.
+pub(crate) fn while_working(c: &Connection, run: &Run, extra: &Used) -> Result<Option<String>> {
     let mut at = Some(run.id.clone());
     while let Some(id) = at {
         let r = get(c, &id)?;
@@ -611,7 +627,7 @@ pub fn over_limit_with(c: &Connection, run: &Run, extra: &Used) -> Result<Option
         if b.tokens.is_some_and(|m| u.tokens() >= m) {
             return Ok(Some(format!("It used {whose} limit of {} tokens.", b.tokens.unwrap_or(0))));
         }
-        if b.seconds.is_some_and(|m| u.ms >= m * 1000) {
+        if b.seconds.is_some_and(|m| u.ms >= m.saturating_mul(1000)) {
             return Ok(Some(format!(
                 "It used {whose} limit of {} minutes of work.",
                 b.seconds.unwrap_or(0).div_ceil(60)

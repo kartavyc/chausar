@@ -6,6 +6,7 @@ import { agentName } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
 import { Plan } from "@/features/ai/provider-row";
+import { said } from "@/i18n/said";
 import { locale, t } from "@/i18n";
 import { Button, Dialog, Load } from "@/kit";
 import { useConversationAccess, useMay, useOwner } from "@/shell/role";
@@ -23,6 +24,7 @@ export function ContextReading({ row }: { row: ContextUse }) {
         : limit
           ? t("{n} of {limit} tokens in context", { n: used, limit })
           : t("{n} tokens in context. Limit unknown.", { n: used })}
+      {row.summary_limit && <p className="mt-1 text-xs text-mute">{said(row.summary_limit)}</p>}
       {(row.input_tokens || row.output_tokens) && (
         <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-mute">
           <span>{t("Last reply")}</span>
@@ -122,7 +124,8 @@ export function ChatUsage({
                     {row.compact_next && (
                       <p className="text-fg2">{t("Waiting for chat history to be shortened.")}</p>
                     )}
-                    {!row.compact_next &&
+                    {!row.summary_limit &&
+                      !row.compact_next &&
                       row.percent != null &&
                       data.policy &&
                       row.percent >= data.policy.percent && (
@@ -203,7 +206,9 @@ export function ChatUsage({
                 <p role="status" className="text-sm text-fg2">
                   {ask.data.queued
                     ? t("Request queued. Your messages stay here.")
-                    : t("There is no more history to shorten.")}
+                    : data.agents.some((row) => row.summary_limit)
+                      ? said(ask.data.note)
+                      : t("There is no more history to shorten.")}
                 </p>
               )}
             </div>

@@ -101,11 +101,18 @@ impl ToolHost for Questions {
         Ok(vec![self.spec.clone()])
     }
 
+    fn refused_call(&self) -> Result<()> {
+        self.host.refused_call()
+    }
+    fn check_usage(&self, usage: &chausar_providers::runtime::Usage) -> Result<()> {
+        self.host.check_usage(usage)
+    }
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
         if name != ASK
             || !input.as_object().is_some_and(|fields| fields.keys().all(|key| ordinary_field(key)))
             || crate::own::private_input::sensitive(&input)
         {
+            self.host.admit()?;
             return Err(Error::not_found("tool", name));
         }
         self.host.call(ASK, input).await

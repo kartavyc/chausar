@@ -272,13 +272,17 @@ pub fn exhaust(tx: &Tx, run: &Run, why: &str) -> Result<Run> {
     let undone = flow::why(run);
     let tail =
         if undone == "no reason given" { String::new() } else { format!(" So far: {}", brief(&undone, 300)) };
-    message::note(
-        tx,
-        &run.workspace_id,
-        &run.conversation_id,
-        vec![Part::note(format!("{why} It stopped there.{tail} You can give it more and continue."))],
-    )?;
-    let e = Error::new(Code::BudgetExceeded, why).recovery("Give it a higher limit to continue.");
+    let e = Error::new(Code::BudgetExceeded, why);
+    let (parts, e) = if matches!(why, flow::tools::LIMIT | flow::tools::FAMILY) {
+        let next = flow::tools::recovery(why);
+        (vec![Part::note(why), Part::note(next)], e.recovery(next))
+    } else {
+        (
+            vec![Part::note(format!("{why} It stopped there.{tail} You can give it more and continue."))],
+            e.recovery("Give it a higher limit to continue."),
+        )
+    };
+    message::note(tx, &run.workspace_id, &run.conversation_id, parts)?;
     tx.execute("UPDATE runs SET error=? WHERE id=?", params![serde_json::to_string(&e)?, run.id])?;
     flow::end(tx, &run.id, RunEvent::Exhaust, Some(why))
 }

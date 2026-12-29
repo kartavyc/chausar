@@ -329,6 +329,9 @@ pub struct Budget {
     pub seconds: Option<u64>,
     /// Times the agent may be sent back to work.
     pub turns: Option<u32>,
+    /// Chausar tool attempts across this run and its descendants, including failed calls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<u32>,
 }
 impl Budget {
     /// Fill what is missing from `other`.
@@ -338,6 +341,7 @@ impl Budget {
             cost_micros: self.cost_micros.or(other.cost_micros),
             seconds: self.seconds.or(other.seconds),
             turns: self.turns.or(other.turns),
+            tool_calls: self.tool_calls.or(other.tool_calls),
         }
     }
 }
@@ -347,24 +351,41 @@ pub struct Used {
     pub input_tokens: u64,
     pub cached_tokens: u64,
     pub output_tokens: u64,
-    /// Zero when the provider does not report cost.
+    /// Sum of reported prices. Missing prices never establish that a turn was free.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_complete: Option<bool>,
     pub cost_micros: u64,
     pub ms: u64,
     pub turns: u32,
     pub tool_calls: u32,
 }
 impl Used {
+    pub(crate) fn model(usage: &chausar_providers::runtime::Usage, elapsed: std::time::Duration) -> Self {
+        Self {
+            input_tokens: usage.input_tokens,
+            cached_tokens: usage.cached_tokens.min(usage.input_tokens),
+            output_tokens: usage.output_tokens,
+            cost_micros: usage.cost_micros.unwrap_or(0),
+            cost_complete: Some(usage.cost_micros.is_some()),
+            ms: elapsed.as_millis().try_into().unwrap_or(u64::MAX),
+            ..Self::default()
+        }
+    }
     pub fn tokens(&self) -> u64 {
-        self.input_tokens + self.output_tokens
+        self.input_tokens.saturating_add(self.output_tokens)
     }
     pub fn add(&mut self, o: &Used) {
-        self.input_tokens += o.input_tokens;
-        self.cached_tokens += o.cached_tokens;
-        self.output_tokens += o.output_tokens;
-        self.cost_micros += o.cost_micros;
-        self.ms += o.ms;
-        self.turns += o.turns;
-        self.tool_calls += o.tool_calls;
+        if o.cost_complete.is_some() {
+            let previous = self.cost_complete.unwrap_or(self.turns == 0);
+            self.cost_complete = Some(previous && o.cost_complete == Some(true));
+        }
+        self.input_tokens = self.input_tokens.saturating_add(o.input_tokens);
+        self.cached_tokens = self.cached_tokens.saturating_add(o.cached_tokens);
+        self.output_tokens = self.output_tokens.saturating_add(o.output_tokens);
+        self.cost_micros = self.cost_micros.saturating_add(o.cost_micros);
+        self.ms = self.ms.saturating_add(o.ms);
+        self.turns = self.turns.saturating_add(o.turns);
+        self.tool_calls = self.tool_calls.saturating_add(o.tool_calls);
     }
 }
 

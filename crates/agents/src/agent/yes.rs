@@ -33,6 +33,9 @@ fn budget(b: &Budget) -> String {
     if let Some(s) = b.seconds {
         out.push(format!("{} minutes of work", s.div_ceil(60)));
     }
+    if let Some(n) = b.tool_calls {
+        out.push(format!("{n} tool calls including delegated work"));
+    }
     if let Some(n) = b.turns {
         out.push(format!("{n} turns"));
     }
@@ -166,6 +169,7 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
                 && (looser(p.budget.tokens, w.budget.tokens)
                     || looser(p.budget.cost_micros, w.budget.cost_micros)
                     || looser(p.budget.seconds, w.budget.seconds)
+                    || looser(p.budget.tool_calls.map(u64::from), w.budget.tool_calls.map(u64::from))
                     || looser(p.budget.turns.map(u64::from), w.budget.turns.map(u64::from))),
         ),
         line(

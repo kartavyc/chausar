@@ -166,6 +166,7 @@ async fn by_code(
             }
         }
         Check::Op { op, input, path, equals, at_least } => match read(tools, op, input).await {
+            Err(e) if e.code == Code::BudgetExceeded => return Err(e),
             Err(e) => found(false, format!("{op} said: {}", e.message)),
             Ok(v) => {
                 pins.reads.push((index, revision(&v)?));
@@ -262,7 +263,8 @@ async fn by_reviewer(
             "properties": { "number": { "type": "integer" }, "met": { "type": "boolean" }, "evidence": { "type": "string" } }
         } } }
     });
-    let t = brain::review_goal(
+    let stop = tools.budget_stop.clone();
+    let checking = brain::review_goal(
         c,
         Think {
             run_id: run.id.clone(),
@@ -275,8 +277,12 @@ async fn by_reviewer(
             tools: Some(tools),
         },
         run.turn,
-    )
-    .await?;
+    );
+    let t = tokio::select! {
+        biased;
+        result = checking => result?,
+        _ = stop.cancelled() => return Err(Error::new(Code::BudgetExceeded, flow::tools::LIMIT)),
+    };
     let data = t.data.unwrap_or_default();
     let said: Vec<&Value> = data["findings"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
     let findings = list
@@ -296,11 +302,6 @@ async fn by_reviewer(
             }
         })
         .collect();
-    c.write(|tx| {
-        let mut u = get(tx, &run.id)?.used;
-        u.add(&Used { input_tokens: t.tokens.0, output_tokens: t.tokens.1, ..Default::default() });
-        flow::set_json(tx, &run.id, "used", &u)
-    })?;
     Ok((findings, t.by))
 }
 
@@ -404,6 +405,11 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
             || forget::since(tx, &run.workspace_id, *mark)?
         {
             return Ok(current);
+        }
+        if (report.as_ref().is_ok_and(|(_, _, host)| host.budget_stop.is_cancelled()) || report.is_err())
+            && let Some(reason) = flow::tools::reached(tx, &run.id)?
+        {
+            return super::drive::exhaust(tx, &current, reason);
         }
         let (mut report, pins, tools) = match report {
             Ok(r) => r,

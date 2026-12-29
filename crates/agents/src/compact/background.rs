@@ -6,7 +6,6 @@ use crate::{
     conversation::{self, ConversationKind, ConversationState},
     forget,
     run::{self, Run, RunKind, RunState},
-    types::Budget,
 };
 use chausar_kernel::{
     Actor, Dispatch, JobCtx, JobHandler, MINUTE, Ms, NewEvent, NewJob, Outcome, Result, Setup, Tx, base, hold,
@@ -39,7 +38,7 @@ fn eligible(run: &Run) -> bool {
         && run.parent_run_id.is_none()
         && run.task_id.is_none()
         && run.tried.is_empty()
-        && run.budget == Budget::default()
+        && super::fits(&run.budget)
 }
 
 pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result<()> {
@@ -160,7 +159,7 @@ impl Request {
             || choice != run.choice
             || a.hidden
             || a.state != agent::AgentState::Active
-            || a.profile.budget != Budget::default()
+            || !super::fits(&a.profile.budget)
         {
             return Ok(false);
         }

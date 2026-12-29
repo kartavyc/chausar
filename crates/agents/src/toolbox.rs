@@ -193,6 +193,8 @@ pub struct Toolbox {
     /// Only looks. Used by the reviewer, who must not change what it judges.
     read_only: bool,
     review_reads: review::Reads,
+    started: std::time::Instant,
+    pub(crate) budget_stop: tokio_util::sync::CancellationToken,
     research: Option<research::Research>,
     writer: Option<Arc<Writer>>,
 }
@@ -243,6 +245,8 @@ impl Toolbox {
             side_work,
             read_only: writer.is_none(),
             review_reads: review::Reads::default(),
+            started: std::time::Instant::now(),
+            budget_stop: Default::default(),
             research: (writer.is_some()
                 && run.kind == run::RunKind::Chat
                 && run.parent_run_id.is_none()
@@ -255,6 +259,20 @@ impl Toolbox {
     pub(crate) fn with_documents(mut self, documents: Documents) -> Self {
         self.documents = documents;
         self
+    }
+    pub(crate) fn admit(&self) -> Result<()> {
+        if self.budget_stop.is_cancelled() {
+            return Err(Error::new(Code::BudgetExceeded, run::flow::tools::LIMIT));
+        }
+        self.check_reviewer()?;
+        let result = self.ctx.write(|tx| {
+            self.scope.current(tx)?;
+            run::flow::tools::charge(tx, &self.run_id)
+        });
+        if result.as_ref().is_err_and(|e| e.code == Code::BudgetExceeded) {
+            self.budget_stop.cancel();
+        }
+        result
     }
     fn check_reviewer(&self) -> Result<()> {
         if self.ctx.cancel.is_cancelled() {
@@ -320,7 +338,7 @@ impl Toolbox {
         }
     }
     pub(crate) async fn review_read(&self, name: &str, input: Value) -> Result<Value> {
-        self.check_reviewer()?;
+        self.admit()?;
         self.check_tool(name)?;
         let (spec, facts) = self.ctx.facts(name, &input).await?;
         if self.ctx.k.ops().get(name).is_none() || !reviewable(&spec) || facts.effect != Some(Effect::Read) {
@@ -639,8 +657,26 @@ impl ToolHost for Toolbox {
         out.extend(all);
         Ok(out)
     }
+    fn refused_call(&self) -> Result<()> {
+        self.admit()
+    }
+    fn check_usage(&self, usage: &chausar_providers::runtime::Usage) -> Result<()> {
+        if self.budget_stop.is_cancelled() {
+            return Err(Error::new(Code::BudgetExceeded, run::flow::tools::LIMIT));
+        }
+        if !self.read_only {
+            let extra = Used::model(usage, self.started.elapsed());
+            if let Some(why) = self.ctx.read(|db| {
+                let active = run::get(db, &self.run_id)?;
+                run::flow::while_working(db, &active, &extra)
+            })? {
+                return Err(Error::new(Code::BudgetExceeded, why));
+            }
+        }
+        Ok(())
+    }
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
-        self.check_reviewer()?;
+        self.admit()?;
         chausar_kernel::saved_signins::check_indirect(name, &input)?;
         let (mut name, mut input) = (self.real_name(name).await?, input);
         if name == "tools.call" {
@@ -747,6 +783,10 @@ impl ToolHost for Toolbox {
         self.say(&id, &spec, r)
     }
     async fn permit(&self, act: &OwnAct) -> Result<Permit> {
+        if self.ctx.read(|db| run::flow::tools::bounded(db, &self.run_id))? {
+            self.admit()?;
+            return Ok(Permit::No);
+        }
         if self.ctx.read(|db| self.scope.check_native(db)).is_err() {
             return Ok(Permit::No);
         }

@@ -36,6 +36,7 @@ import { usePanelNotes } from "@/shell/panel-tabs";
 import { usePath } from "@/shell/router";
 import { readRunTarget, recordedModel } from "./run-selection";
 import { Panel } from "@/shell/panel";
+import { callProgress, validCallLimit, workCost } from "@/features/agents/work-budget";
 import { useAgents } from "@/features/agents/use-agents";
 import { TaskCard } from "../t3-code/card";
 import { RunDelegation, RunDelivery, RunStatusHistory, RunWaits, useRunReply } from "./run-record";
@@ -74,17 +75,21 @@ function CarryOn({ run }: { run: Run }) {
   });
   const [note, setNote] = useState(prior?.note ?? "");
   const review = run.error?.code === "uncertain";
-  const over = run.state === "over_budget";
+  const [calls, setCalls] = useState(prior?.calls ?? "");
   const [turns, setTurns] = useState(prior?.turns ?? "");
   const [tokens, setTokens] = useState(prior?.tokens ?? "");
   const [minutes, setMinutes] = useState(prior?.minutes ?? "");
   const [dollars, setDollars] = useState(prior?.dollars ?? "");
   useLayoutEffect(() => {
-    if (!resume.isSuccess) save?.({ revision, note, turns, tokens, minutes, dollars });
-  }, [save, revision, note, turns, tokens, minutes, dollars, resume.isSuccess]);
+    if (!resume.isSuccess) save?.({ revision, note, calls, turns, tokens, minutes, dollars });
+  }, [save, revision, note, calls, turns, tokens, minutes, dollars, resume.isSuccess]);
   const num = (x: string) => (x.trim() && Number.isFinite(Number(x)) ? Number(x) : null);
   const [dollarPart = "", fraction = ""] = dollars.trim().split(".");
   const micros = dollars.trim() ? Number(dollarPart + fraction.padEnd(6, "0")) : null;
+  const charged = run.family_tool_calls ?? run.used.tool_calls;
+  const atCallLimit = run.budget.tool_calls != null && charged >= run.budget.tool_calls;
+  const over = run.state === "over_budget" || atCallLimit;
+  const invalidCalls = over && (atCallLimit || !!calls.trim()) && !validCallLimit(calls, charged);
   const invalid =
     over &&
     ([turns, tokens].some(
@@ -112,9 +117,10 @@ function CarryOn({ run }: { run: Run }) {
       className="mb-6 flex flex-col gap-3 rounded-md border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (invalid || (review && !note.trim())) return;
+        if (invalid || invalidCalls || (review && !note.trim())) return;
         const budget = over
           ? {
+              tool_calls: num(calls),
               turns: num(turns),
               tokens: num(tokens),
               seconds: num(minutes) === null ? null : Math.round((num(minutes) ?? 0) * 60),
@@ -134,6 +140,10 @@ function CarryOn({ run }: { run: Run }) {
             {t("It stopped at a limit. Its limits now: {limits}. Give it more where it ran out.", {
               limits:
                 [
+                  run.budget.tool_calls != null &&
+                    tn(run.budget.tool_calls, "1 tool call", "{n} tool calls", {
+                      n: count(run.budget.tool_calls),
+                    }),
                   run.budget.turns != null &&
                     tn(run.budget.turns, "{n} turn", "{n} turns", { n: count(run.budget.turns) }),
                   run.budget.tokens != null &&
@@ -143,11 +153,19 @@ function CarryOn({ run }: { run: Run }) {
                 ]
                   .filter(Boolean)
                   .join(", ") || t("none"),
-            })}
-            {used.cost_micros ? ` ${t("Used so far: {cost}.", { cost: cost(used.cost_micros) })}` : ""}
+            })}{" "}
+            {t("Used so far: {cost}.", { cost: workCost(used) })}
           </p>
           <p className="text-sm text-fg2">{t("Enter new totals. Leave a field blank to keep its limit.")}</p>
           <div className="grid grid-cols-2 gap-2">
+            <Field label={t("Tool calls")}>
+              <Input
+                inputMode="numeric"
+                aria-invalid={invalidCalls}
+                value={calls}
+                onChange={(e) => setCalls(e.target.value)}
+              />
+            </Field>
             <Field label={t("Turns")}>
               <Input inputMode="numeric" value={turns} onChange={(e) => setTurns(e.target.value)} />
             </Field>
@@ -164,13 +182,22 @@ function CarryOn({ run }: { run: Run }) {
         </>
       )}
       {resume.error && <ErrorNote error={resume.error} />}
+      {invalidCalls && (
+        <p role="alert" className="text-sm text-fail">
+          {t("Enter a whole number above {used} for the new tool call total.", { used: count(charged) })}
+        </p>
+      )}
       {invalid && (
         <p role="alert" className="text-sm text-fail">
           {t("Use positive numbers. Turns and tokens must be whole numbers.")}
         </p>
       )}
       <div>
-        <Button type="submit" disabled={Boolean(invalid) || (review && !note.trim())} busy={resume.isPending}>
+        <Button
+          type="submit"
+          disabled={Boolean(invalid) || invalidCalls || (review && !note.trim())}
+          busy={resume.isPending}
+        >
           {t("Carry on")}
         </Button>
       </div>
@@ -208,7 +235,7 @@ export default function RunPanel({ id }: PanelProps) {
     { id: target?.run ?? "" },
     {
       enabled: may && !!target,
-      topics: ["messages", "agents", "approvals", "devices", "workspaces"],
+      topics: ["messages", "agents", "approvals", "devices", "workspaces", "run_calls", "runs"],
     },
   );
   const current =
@@ -315,7 +342,18 @@ function RunDetails({ run: r, title, selected }: { run: Run; title: string; sele
           [t("Started"), r.started_at ? <Time key="s" at={r.started_at} /> : t("Not yet")],
           [t("Took"), r.started_at && r.ended_at ? spent(r.ended_at - r.started_at) : null],
           [t("Tokens"), tokens > 0 ? count(tokens) : null],
-          [t("Cost"), used.cost_micros ? cost(used.cost_micros) : null],
+          [
+            t("Uncached input"),
+            tokens > 0 ? count(Math.max(0, used.input_tokens - used.cached_tokens)) : null,
+          ],
+          [t("Cached input"), tokens > 0 ? count(used.cached_tokens) : null],
+          [t("Output tokens"), tokens > 0 ? count(used.output_tokens) : null],
+          [t("Tool calls"), count(used.tool_calls)],
+          [
+            t("Calls including delegated work"),
+            r.family_tool_calls != null ? callProgress(r.family_tool_calls, r.budget.tool_calls) : null,
+          ],
+          [t("AI cost estimate"), workCost(used)],
         ]}
       />
       <RunStatusHistory id={r.id} />

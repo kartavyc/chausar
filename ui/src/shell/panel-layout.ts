@@ -189,7 +189,11 @@ export function usePanelLayout(
 
   const save = (id: string, note: Notes) => {
     notes.delete(id);
-    if (![note.note, note.turns, note.tokens, note.minutes, note.dollars, note.selection].some(Boolean))
+    if (
+      ![note.note, note.calls, note.turns, note.tokens, note.minutes, note.dollars, note.selection].some(
+        Boolean,
+      )
+    )
       return;
     notes.set(id, note);
     if (notes.size > tabLimit + groupIds.length) {

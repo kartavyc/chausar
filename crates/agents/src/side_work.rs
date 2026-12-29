@@ -355,14 +355,13 @@ pub(crate) async fn take(k: &Kernel, run: &Run, approval_id: &str, cancel: &Canc
                     .map(Some);
             }
         };
+        let cost = receipt.response.as_ref().and_then(|v| v["cost_micros"].as_u64());
         let used = Used {
             input_tokens: reply.tokens.0,
+            cached_tokens: reply.cached_tokens,
             output_tokens: reply.tokens.1,
-            cost_micros: receipt
-                .response
-                .as_ref()
-                .and_then(|v| v["cost_micros"].as_u64())
-                .unwrap_or_default(),
+            cost_micros: cost.unwrap_or_default(),
+            cost_complete: Some(cost.is_some()),
             ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
             turns: 1,
             ..Default::default()

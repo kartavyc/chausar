@@ -26,6 +26,7 @@ import {
   toast,
 } from "@/kit";
 import { Link, useQueryValue } from "@/shell/router";
+import { validCallLimit } from "./work-budget";
 import { Management } from "./management";
 import { DefaultBrowser } from "./default-browser";
 import { Grant } from "@/features/permissions/grant";
@@ -400,7 +401,28 @@ function Spend({ a, save }: { a: Agent; save: Save }) {
             )
           }
         />
+        <Limit
+          readOnly={!save}
+          label={t("Tool calls")}
+          calls
+          value={b.tool_calls ?? null}
+          onSave={(v) =>
+            set("tool_calls", v, (n) =>
+              n ? t("Up to {n} tool calls for each piece of work", { n: count(n) }) : t("tool calls"),
+            )
+          }
+        />
       </div>
+      <p className="mt-3 text-sm text-mute">
+        {t(
+          "For new work, each search, failed attempt and delegated tool call counts. A call limit turns off the AI program’s own tools. Leave it blank for no limit.",
+        )}
+      </p>
+      <p className="mt-2 text-sm text-mute">
+        {t(
+          "AI costs depend on what the provider reports. A request can exceed the estimate. Payments and media have separate limits.",
+        )}
+      </p>
       <p className="mt-3 text-sm text-mute">
         {!mine
           ? t("Nothing used in the last 30 days.")
@@ -422,11 +444,13 @@ function Spend({ a, save }: { a: Agent; save: Save }) {
 /** A number, or empty for no limit. Saved when leaving the field. */
 function Limit({
   label,
+  calls = false,
   value,
   onSave,
   readOnly,
 }: {
   label: string;
+  calls?: boolean;
   value: number | null;
   onSave: (v: number | null) => void;
   readOnly?: boolean;
@@ -434,16 +458,25 @@ function Limit({
   // Only an active edit overrides the saved value. Cancellation, errors and changes
   // made in another window all restore the authoritative limit.
   const [text, setText] = useState<string>();
+  const invalid = calls && !!text?.trim() && !validCallLimit(text);
   return (
-    <Field label={label}>
+    <Field
+      label={label}
+      error={
+        invalid && (
+          <span role="alert">{t("Enter a whole number from 1 to 4,294,967,295 or leave it blank.")}</span>
+        )
+      }
+    >
       <Input
-        inputMode="decimal"
+        inputMode={calls ? "numeric" : "decimal"}
+        aria-invalid={invalid}
         readOnly={readOnly}
         placeholder={t("No limit")}
         value={text ?? (value === null ? "" : String(value))}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
-          if (text === undefined) return;
+          if (text === undefined || invalid) return;
           setText(undefined);
           const v = text.trim() === "" ? null : Number(text);
           if (v === null || (Number.isFinite(v) && v >= 0)) onSave(v);

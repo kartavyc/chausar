@@ -123,6 +123,14 @@ impl ToolHost for TurnTools {
         self.host.tools().await
     }
 
+    fn refused_call(&self) -> Result<()> {
+        let _call =
+            self.calls.try_acquire().map_err(|_| Error::new(Code::Cancelled, "This work was stopped."))?;
+        self.host.refused_call()
+    }
+    fn check_usage(&self, usage: &chausar_providers::runtime::Usage) -> Result<()> {
+        self.host.check_usage(usage)
+    }
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
         let _call =
             self.calls.try_acquire().map_err(|_| Error::new(Code::Cancelled, "This work was stopped."))?;
@@ -264,6 +272,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let mut free = if native_runtime
         && !answer_only
         && run.tools.is_none()
+        && !k.db().read(|db| flow::tools::bounded(db, &run.id))?
         && !(read_only_at_suggest
             && k.db().read(|db| agent::autonomy(db, &a.id, &run.id))? == chausar_kernel::Autonomy::Suggest)
     {
@@ -392,13 +401,17 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
-    let tools: Arc<dyn ToolHost> = if model_chat && mcp::asks_only(&run) {
-        let host = Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?;
-        Arc::new(mcp::Questions::new(k, host)?)
-    } else if answer_only {
-        Arc::new(crate::brain::NoTools)
+    let budget_stop = CancellationToken::new();
+    let tools: Arc<dyn ToolHost> = if !answer_only || model_chat && mcp::asks_only(&run) {
+        let mut host = Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?;
+        host.budget_stop = budget_stop.clone();
+        if model_chat {
+            Arc::new(mcp::Questions::new(k, host)?)
+        } else {
+            Arc::new(host.with_documents(documents))
+        }
     } else {
-        Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?.with_documents(documents))
+        Arc::new(crate::brain::NoTools)
     };
     let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
     let guarded_tools = (native_runtime || r.runtime.tracks_native_prompt_dispatch()).then(|| {
@@ -578,6 +591,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     removed = Some(e);
                     turn_cancel.cancel();
                 }
+                _ = budget_stop.cancelled(), if over.is_none() => {
+                    over = Some(flow::tools::LIMIT.into());
+                }
                 Some(e) = seen.recv() => {
                     heard = Instant::now();
                     let late = turn_cancel.is_cancelled() && !t.holds()?;
@@ -664,6 +680,16 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             if e.code == Code::Cancelled { "This work was stopped." } else { "The model stopped answering." };
         result = Err(Error::new(e.code, message));
     }
+    if result.as_ref().is_err_and(|e| e.code == Code::BudgetExceeded) && over.is_none() {
+        over = t.over()?;
+    }
+    // A provider may swallow a tool refusal and return success before the
+    // cancellation branch runs. Keep its usage but never accept false completion.
+    if budget_stop.is_cancelled() {
+        let why = k.db().read(|db| flow::tools::reached(db, &t.run.id))?.unwrap_or(flow::tools::LIMIT);
+        over = Some(why.into());
+        result = Err(Error::new(Code::BudgetExceeded, why));
+    }
     // A failed restore did not consume a model turn or disprove the account.
     if let Err(e) = &result
         && chausar_providers::codex::recovery::reopen_timeout(e)
@@ -677,7 +703,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     let lost_codex =
         t.run.kind == super::RunKind::Chat && hub.is_codex(&t.r.provider_id) && lost && removed.is_none();
-    if !lost_codex && removed.is_none() {
+    // A local ceiling says nothing about the provider’s remaining credit.
+    if !lost_codex && removed.is_none() && over.is_none() {
         hub.report_turn(k, &t.r, result.as_ref().err())?;
     }
     // Workflows ask with an empty tool list for Model and ["*"] for Agent.
@@ -738,8 +765,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         },
         Err(e) => {
             let stopped = k.db().read(|c| Ok(get(c, &t.run.id)?.state != RunState::Working)).unwrap_or(true);
-            let event =
-                if e.code == Code::Cancelled || stopped { MessageEvent::Stop } else { MessageEvent::Fail };
+            let event = if e.code == Code::Cancelled || over.is_some() || stopped {
+                MessageEvent::Stop
+            } else {
+                MessageEvent::Fail
+            };
             t.writer.close(event, Some(&e.message))?;
             if stopped {
                 return k.db().write(|tx| t.count(tx));
@@ -752,17 +782,19 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 }
                 deliver(tx, &t.run, &delivered)?;
                 let taken = removed.as_ref().map(|_| t.r.provider_id.as_str());
-                native::fail_if_dispatched(tx, &current, taken)
+                if let Some(failed) = native::fail_if_dispatched(tx, &current, taken)? {
+                    return Ok(Some(failed));
+                }
+                if let Some(why) = &over {
+                    // Preserve the latest input and arm the normal restart journal
+                    // before releasing the floor. An extension must not repeat effects.
+                    native::discard_session(tx, &current)?;
+                    drive::interrupted(tx, &current, why)?;
+                    return drive::exhaust(tx, &current, why).map(Some);
+                }
+                Ok(None)
             })?;
             if let Some(r) = settled {
-                live::signal(k, &r, None);
-                return Ok(());
-            }
-            if let Some(why) = over {
-                let r = k.db().write(|tx| {
-                    tx.execute("UPDATE runs SET turn_open=0 WHERE id=?", [&t.run.id])?;
-                    drive::exhaust(tx, &get(tx, &t.run.id)?, &why)
-                })?;
                 live::signal(k, &r, None);
                 return Ok(());
             }
@@ -906,21 +938,14 @@ impl Turn<'_> {
             || project_called(db, &self.run.id, self.run.turn)?)
     }
     fn used(&self) -> Used {
-        Used {
-            input_tokens: self.usage.input_tokens,
-            cached_tokens: self.usage.cached_tokens,
-            output_tokens: self.usage.output_tokens,
-            cost_micros: self.usage.cost_micros.unwrap_or(0),
-            ms: self.started.elapsed().as_millis() as u64,
-            turns: 1,
-            tool_calls: self.calls,
-        }
+        // Attempts are already committed by the host, including unfinished ones.
+        Used { turns: 1, ..Used::model(&self.usage, self.started.elapsed()) }
     }
     /// Whether a limit is reached while still working.
     fn over(&self) -> Result<Option<String>> {
         let mut now = self.used();
         now.turns = 0; // counted when it ends; a turn in progress may always finish
-        self.k.db().read(|c| flow::over_limit_with(c, &self.run, &now))
+        self.k.db().read(|c| flow::while_working(c, &self.run, &now))
     }
     /// Add what this turn used to the run.
     fn count(&self, tx: &Tx) -> Result<()> {

@@ -140,6 +140,9 @@ pub struct Run {
     pub checks: u32,
     pub budget: Budget,
     pub used: Used,
+    /// Including delegated work. Available to the owner on runs.get.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_tool_calls: Option<u32>,
     /// What it was asked to run on. `tried` lists providers that failed on the way.
     pub choice: Choice,
     #[serde(skip)]
@@ -224,6 +227,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         report: opt(r, "report")?,
         plan: json_col(r, "plan")?,
         finish_review: None,
+        family_tool_calls: None,
         plan_gate: None, // worked out in `told`
         turn: r.get("turn")?,
         checks: r.get("checks")?,
@@ -380,6 +384,9 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
                 let mut run = in_workspace(db, &ws, &i.id)?;
+                if c.actor == Actor::Owner && run.budget.tool_calls.is_some() {
+                    run.family_tool_calls = Some(flow::family_used(db, &i.id)?.tool_calls);
+                }
                 if matches!(c.actor, Actor::Owner | Actor::Person { .. }) && run.state == RunState::Done && run.kind == RunKind::Chat {
                     run.finish_review = review::check(db, &ws, &i.id)?;
                 }

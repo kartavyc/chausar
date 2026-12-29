@@ -746,11 +746,15 @@ async fn a_conversation_that_no_longer_fits_is_condensed_and_goes_on() {
         let s = server(k, &[big, says("NOTES: the safe is behind the map."), says("Behind the map.")]).await;
         let tools = Tools::default()
             .with("look", "Look.", json!({ "type": "object" }), |_| Ok(json!("a very long page")));
-        let (req, _steer) = request("Where is the safe?", dir.path(), Arc::new(tools));
+        let (req, steer) = request("Where is the safe?", dir.path(), Arc::new(tools));
+        let correction = "Use the new map, sheet B, source-912.";
+        steer.send(vec![Input::Text { text: correction.into() }]).await.unwrap();
         let (tx, seen) = collect();
         assert_eq!(s.api(k).turn(req, tx).await.unwrap().text, "Behind the map.", "{k:?}");
         let b = s.bodies();
         let last = serde_json::to_string(&talk(k, &b[2])).unwrap();
+        assert!(!serde_json::to_string(&talk(k, &b[1])).unwrap().contains(correction));
+        assert_eq!(last.matches(correction).count(), 1, "{k:?}");
         assert!(last.contains("Where is the safe?") && last.contains("NOTES"), "{k:?}");
         assert!(!last.contains("a very long page") && !last.contains("sealed=="), "{k:?}");
         tokio::task::yield_now().await;
@@ -814,4 +818,56 @@ async fn local_programs_are_asked_what_their_models_can_do() {
     let h = gone.check().await;
     assert_eq!(h.found, Found::Broken);
     assert!(h.reason.unwrap().contains("not running"));
+}
+
+#[tokio::test]
+async fn host_denial_stops_all_wire_formats_before_another_billable_round() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Meter {
+        attempts: AtomicUsize,
+        acted: AtomicUsize,
+    }
+    #[async_trait]
+    impl ToolHost for Meter {
+        async fn tools(&self) -> Result<Vec<ToolSpec>> {
+            Tools::default()
+                .with("look", "Look.", json!({"type":"object"}), |_| Ok(Value::Null))
+                .tools()
+                .await
+        }
+
+        fn refused_call(&self) -> Result<()> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
+            self.check_usage(&Usage::default())
+        }
+
+        async fn call(&self, _: &str, _: Value) -> Result<Value> {
+            self.refused_call()?;
+            self.acted.fetch_add(1, Ordering::SeqCst);
+            Ok(Value::Null)
+        }
+
+        fn check_usage(&self, _: &Usage) -> Result<()> {
+            if self.attempts.load(Ordering::SeqCst) > 1 {
+                return Err(Error::new(Code::BudgetExceeded, "Call limit reached."));
+            }
+            Ok(())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for k in ALL {
+        for first in ["look", "unknown"] {
+            let round = calls("", &[("c1", first, "{}"), ("c2", "look", "{}")]);
+            let s = server(k, &[round, says("Must not continue.")]).await;
+            let meter = Arc::new(Meter::default());
+            let (req, _steer) = request("Check the entries.", dir.path(), meter.clone());
+            let error = s.api(k).turn(req, collect().0).await.unwrap_err();
+            assert_eq!(error.code, Code::BudgetExceeded, "{k:?}");
+            assert_eq!(meter.attempts.load(Ordering::SeqCst), 2);
+            assert_eq!(meter.acted.load(Ordering::SeqCst), usize::from(first == "look"));
+            assert_eq!(s.count(), 1);
+        }
+    }
 }

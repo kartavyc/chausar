@@ -1,6 +1,11 @@
 import { expect, test } from "./fixtures";
 
-type Agent = { id: string; autonomy?: string; tools?: string[]; budget?: { cost_micros?: number | null } };
+type Agent = {
+  id: string;
+  autonomy?: string;
+  tools?: string[];
+  budget?: { cost_micros?: number | null; tool_calls?: number | null };
+};
 
 test("what an agent may do, and every change that gives it more is said before it is saved", async ({
   page,
@@ -81,6 +86,28 @@ test("what an agent may do, and every change that gives it more is said before i
   await costField.fill("2");
   await costField.blur();
   await expect.poll(async () => (await get()).budget?.cost_micros).toBe(2_000_000);
+  await expect(costField).toBeEditable();
+  await expect(costField).toHaveValue("2");
+  const calls = page.getByLabel("Tool calls", { exact: true });
+  await calls.fill("1.5");
+  await calls.blur();
+  await expect(calls).toHaveAttribute("aria-invalid", "true");
+  expect((await get()).budget?.tool_calls ?? null).toBeNull();
+  await calls.fill("8");
+  await calls.blur();
+  await expect.poll(async () => (await get()).budget?.tool_calls).toBe(8);
+  await expect(calls).toBeEditable();
+  await calls.fill("12");
+  await calls.blur();
+  await expect(ask.getByText("Up to 12 tool calls for each piece of work")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(calls).toHaveValue("8");
+  await expect(calls).toBeEditable();
+  await calls.fill("");
+  await calls.blur();
+  await expect(ask.getByText("No limit on tool calls")).toBeVisible();
+  await ask.getByRole("button", { name: "Allow it" }).click();
+  await expect.poll(async () => (await get()).budget?.tool_calls ?? null).toBeNull();
   await expect(costField).toBeEditable();
   await expect(costField).toHaveValue("2");
   await costField.fill("");

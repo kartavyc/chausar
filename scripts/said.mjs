@@ -70,6 +70,7 @@ export const CALLS = {
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
   { file: "agents/src/run/routine_report.rs", calls: {}, lets: [], constants: ["REDACTED_REASON"] },
+  { file: "agents/src/run/flow/tools.rs", calls: {}, lets: [], constants: ["LIMIT", "FAMILY", "REVIEW", "FAMILY_REVIEW"] },
   { file: "agents/src/run/native.rs", calls: {}, lets: ["message"] },
   { file: "connect/src/meetings/join.rs", calls: {}, lets: ["summary"] },
   { file: "business/src/yes.rs", calls: {}, lets: [], fields: ["detail"] },
@@ -84,7 +85,7 @@ export const SCOPED = [
   },
   { file: "providers/src/acp/turn.rs", calls: {}, lets: ["permission_notice"] },
   { file: "connect/src/poll/mail_folders.rs", calls: {}, lets: ["message"] },
-  { file: "agents/src/compact.rs", calls: {}, lets: [], constants: ["COMPACT_DESCRIPTION"] },
+  { file: "agents/src/compact.rs", calls: {}, lets: [], constants: ["COMPACT_DESCRIPTION", "BUDGET_NOTE"] },
   { file: "agents/src/conversation.rs", calls: {}, lets: [], constants: ["RESET_DESCRIPTION", "RESET_NOTICE"] },
   { file: "computer/src/machines/operations.rs", calls: {}, lets: [], constants: ["START_COST"] },
   { file: "agents/src/queue/openai/mcp.rs", calls: {}, lets: [], constants: ["TITLE", "REVOKED"] },

@@ -225,6 +225,7 @@ fn settle(k: &Kernel, run: &Run, found: Option<(String, Receipt, Reply)>) -> Res
 fn finish(tx: &Tx, run: &Run, provider: &str, reply: &Reply) -> Result<Run> {
     let mut used = run.used.clone();
     used.turns += 1;
+    used.cost_complete = Some(false);
     flow::set_json(tx, &run.id, "used", &used)?;
     tx.execute(
         "UPDATE runs SET result=?,turn_open=0,error=NULL,failures=0,ended_at=? WHERE id=?",

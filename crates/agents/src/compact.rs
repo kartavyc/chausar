@@ -40,13 +40,24 @@ pub(crate) fn reading_route(r: &Resolved) -> String {
     hex::encode(Sha256::digest(route.to_string()))
 }
 
+// The summary has no tools. A tool ceiling alone need not disable it.
+// We cannot reserve an upper bound for an ordinary summary's inference.
+fn fits(budget: &Budget) -> bool {
+    budget.cost_micros.is_none()
+        && budget.seconds.is_none()
+        && budget.tokens.is_none()
+        && budget.turns.is_none()
+}
+
+const BUDGET_NOTE: &str = "Automatic summaries are off because the AI cannot guarantee this work’s limits. A separate summary while the chat is idle can use AI credits.";
+
 fn fresh_run(c: &Ctx, tx: &Tx, prepared: &Run, client: &Resolved) -> Result<bool> {
     let current = run::get(tx, &prepared.id)?;
     Ok(!c.cancel.is_cancelled()
         && current.state == RunState::Working
         && current.turn == 0
         && current.choice == prepared.choice
-        && current.budget == Budget::default()
+        && fits(&current.budget)
         && !crate::plan::closed(tx, &current.agent_id, &current.id)?
         && !chausar_kernel::hold::is_held(tx, &current.workspace_id)?
         && crate::access::run_is_allowed(tx, &current)?
@@ -61,7 +72,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
     // request even if the owner asked us to make room mid-reply.
     if run.turn != 0
         || run.parent_run_id.is_some()
-        || run.budget != Budget::default()
+        || !fits(&run.budget)
         || c.cancel.is_cancelled()
         || c.read(|db| needs_continuity(db, &run.conversation_id))?
     {
@@ -125,6 +136,9 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
     }
     s.compact_next = false;
     if let Some(id) = s.id.as_ref().filter(|_| measured || s.reading_route.is_none())
+        // Native compaction exposes no price or usage. Prefer the metered
+        // tool-free request for bounded work.
+        && run.budget.tool_calls.is_none()
         && r.runtime.capabilities().compact
     {
         match r.runtime.compact(id).await {
@@ -372,7 +386,7 @@ async fn summarise(
         return Ok(false);
     };
     let request = plan.request(&run.choice, Some(&run.agent_id), &run.id);
-    let thought = brain::text_on(c, request, client.clone()).await?;
+    let thought = brain::run_summary(c, request, client.clone()).await?;
     let summary = summary_text(&thought.text)?;
     c.write(|tx| {
         if !fresh_run(c, tx, run, client)?
@@ -505,13 +519,24 @@ pub(crate) fn register(s: &mut Setup) {
                 if i.when_idle {
                     return deferred::request(&c, tx, &ws, &i.id);
                 }
-                conversation::in_workspace(tx, &ws, &i.id)?;
+                let chat = conversation::in_workspace(tx, &ws, &i.id)?;
                 crate::access::check_chat(tx, &ws, &crate::access::caller(tx), &i.id)?;
                 // Done by whoever works next, so it never races a turn in progress.
                 let long = prepare(tx, &i.id, None, 0, SUMMARY_INPUT)?.is_some();
-                let queued = tx.execute("UPDATE agent_sessions SET compact_next=1 WHERE conversation_id=? AND compact_next=0 AND (session IS NOT NULL OR ?)", params![i.id, long])? > 0;
+                let mut queued = false;
+                let mut limited = false;
+                for id in chat.agent_ids {
+                    let agent = agent::in_workspace(tx, &ws, &id)?;
+                    if !fits(&agent.profile.budget) {
+                        limited = true;
+                        continue;
+                    }
+                    queued |= tx.execute("UPDATE agent_sessions SET compact_next=1 WHERE conversation_id=? AND agent_id=? AND compact_next=0 AND (session IS NOT NULL OR ?)", params![i.id, id, long])? > 0;
+                }
                 if queued {
                     Ok(Compacted { queued, note: "Shortening is queued for the next fresh request on each eligible AI connection.".into() })
+                } else if limited {
+                    Ok(Compacted { queued, note: BUDGET_NOTE.into() })
                 } else {
                     Ok(Compacted { queued, note: "There is no more history to queue for shortening.".into() })
                 }

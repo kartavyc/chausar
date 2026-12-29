@@ -42,11 +42,13 @@ pub struct Thought {
     pub data: Option<Value>,
     pub by: Provenance,
     pub tokens: (u64, u64),
+    pub(crate) cached_tokens: u64,
     cost_micros: Option<u64>,
 }
 
 enum Mode {
     Ordinary,
+    RunSummary,
     GoalReview,
     OneRequest,
     Background,
@@ -68,6 +70,13 @@ pub(crate) async fn text_only(
     t.tools = None;
     t.schema = None;
     run(c, t, Some(guard), 1, Some(client), Mode::OneRequest).await
+}
+/// Count an automatic summary against the run that requested it, even if
+/// the history changes and its result has to be discarded.
+pub(crate) async fn run_summary(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
+    t.tools = None;
+    t.schema = None;
+    run(c, t, None, 1, Some(client), Mode::RunSummary).await
 }
 /// A text turn on the already selected client, including session-based programs.
 pub(crate) async fn text_on(c: &Ctx, t: Think, client: Resolved) -> Result<Thought> {
@@ -181,9 +190,10 @@ async fn run(
             cancel,
             steer,
         };
+        let started = std::time::Instant::now();
         let out = tokio::time::timeout(Duration::from_secs(600), async {
             match mode {
-                Mode::Ordinary => r.runtime.turn(req, events).await,
+                Mode::Ordinary | Mode::RunSummary => r.runtime.turn(req, events).await,
                 Mode::GoalReview => r.runtime.goal_review_turn(req, events).await,
                 Mode::OneRequest => r.runtime.turn_once(req, events).await,
                 Mode::Background => r.runtime.review_turn(req, events).await,
@@ -202,6 +212,14 @@ async fn run(
         if let Some(check) = &prompt_guard {
             check()?;
         }
+        // A local denial must neither trigger another review attempt nor
+        // mark the provider account as out of credit.
+        if matches!(mode, Mode::GoalReview)
+            && out.is_err()
+            && let Some(host) = &t.tools
+        {
+            host.check_usage(&Default::default())?;
+        }
         hub.report_turn(&c.k, &r, out.as_ref().err())?;
         let e = out?;
         let by =
@@ -218,18 +236,41 @@ async fn run(
                 usage: e.usage.clone(),
             },
         )?;
+        if matches!(mode, Mode::RunSummary | Mode::GoalReview) {
+            let charge = crate::types::Used::model(&e.usage, started.elapsed());
+            c.k.db().write(|tx| {
+                let mut used = crate::run::get(tx, &t.run_id)?.used;
+                used.add(&charge);
+                crate::run::flow::set_json(tx, &t.run_id, "used", &used)
+            })?;
+        }
+        if matches!(mode, Mode::GoalReview)
+            && let Some(host) = &t.tools
+        {
+            host.check_usage(&Default::default())?;
+        }
         let tokens = (e.usage.input_tokens, e.usage.output_tokens);
+        let cached_tokens = e.usage.cached_tokens.min(tokens.0);
         let cost_micros = e.usage.cost_micros;
         let Some(schema) = &t.schema else {
-            return Ok(Thought { text: e.text, data: None, by, tokens, cost_micros });
+            return Ok(Thought { text: e.text, data: None, by, tokens, cached_tokens, cost_micros });
         };
         match crate::json::fit(e.data, &e.text, schema) {
-            Ok(v) => return Ok(Thought { text: e.text, data: Some(v), by, tokens, cost_micros }),
+            Ok(v) => {
+                return Ok(Thought { text: e.text, data: Some(v), by, tokens, cached_tokens, cost_micros });
+            }
             // The provider completed the single request. Its receipt is definitive
             // even if the response was unusable. The caller must validate data
             // before assigning work. Never resend the prompt for correction.
             Err(_) if matches!(mode, Mode::OneRequest) => {
-                return Ok(Thought { text: String::new(), data: None, by, tokens, cost_micros });
+                return Ok(Thought {
+                    text: String::new(),
+                    data: None,
+                    by,
+                    tokens,
+                    cached_tokens,
+                    cost_micros,
+                });
             }
             Err(why) => {
                 last = why;

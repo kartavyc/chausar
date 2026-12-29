@@ -889,6 +889,14 @@ export const hi: Words = {
   "Forget something": "कुछ भुलाएँ",
   "Forget something Chausar remembers": "Chausar जो याद रखता है उसमें से कुछ भुलाएँ",
   "Get the lead agent": "मुख्य एजेंट पाएँ",
+  "This work reached its tool call limit.": "इस काम में टूल के इस्तेमाल की सीमा पूरी हो गई।",
+  "Check the parent job and its completed steps. Raise the shared total there or start a narrower request.":
+    "मुख्य काम और उसमें पूरे हुए चरण देखें। वहीं साझा सीमा बढ़ाएँ या छोटा काम शुरू करें।",
+  "The whole job reached its shared tool call limit.": "पूरे काम के लिए टूल के इस्तेमाल की साझा सीमा पूरी हो गई।",
+  "Check the completed steps before raising the total or asking for something narrower.":
+    "कुल सीमा बढ़ाने या कोई छोटा काम कहने से पहले पूरे हुए चरण जाँचें।",
+  "Automatic summaries are off because the AI cannot guarantee this work’s limits. A separate summary while the chat is idle can use AI credits.":
+    "AI इस काम की सीमा के भीतर सारांश की गारंटी नहीं दे सकता, इसलिए अपने आप सारांश बनाना बंद है। चैट खाली होने पर अलग से सारांश बनाने में AI क्रेडिट लग सकते हैं।",
   "Give it a higher limit to continue.": "जारी रखने के लिए इसकी सीमा बढ़ाएँ।",
   "Give it a higher limit.": "इसे ऊँची सीमा दें।",
   "Give the skill a name.": "स्किल को कोई नाम दें।",
@@ -976,7 +984,8 @@ export const hi: Words = {
   "Send a message": "संदेश भेजें",
   "Send a message instead.": "इसकी जगह संदेश भेजें।",
   "Send a queued message now": "कतार का संदेश अभी भेजें",
-  "Set a higher limit for turns, time, tokens or money.": "बारी, समय, टोकन या पैसे की ऊँची सीमा तय करें।",
+  "Set a higher total for tool calls, turns, time, tokens or money.":
+    "टूल के इस्तेमाल, बारी, समय, टोकन या पैसे की कुल सीमा बढ़ाएँ।",
   "Set what this work must achieve": "तय करें कि यह काम क्या हासिल करे",
   "Set your plan": "अपनी योजना तय करें",
   "Show a table, chart or form": "तालिका, चार्ट या फ़ॉर्म दिखाएँ",

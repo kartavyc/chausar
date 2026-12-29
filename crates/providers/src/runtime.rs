@@ -172,6 +172,15 @@ pub struct McpAddress {
 pub trait ToolHost: Send + Sync {
     async fn tools(&self) -> Result<Vec<ToolSpec>>;
     async fn call(&self, name: &str, input: Value) -> Result<Value>;
+    /// A model requested a tool but the adapter could not decode or route it.
+    /// Count the attempt without passing malformed or sensitive data to a tool.
+    fn refused_call(&self) -> Result<()> {
+        Ok(())
+    }
+    /// Check the latest usage before another model round or a batch of actions.
+    fn check_usage(&self, _usage: &Usage) -> Result<()> {
+        Ok(())
+    }
     /// Whether a program may do this one thing with its own tools. Asked while the program waits,
     /// so it may take as long as the owner does; the runtime gives up after a while and that is a
     /// no. Dropping the future means nobody waits any more. Not to be offered to a model.

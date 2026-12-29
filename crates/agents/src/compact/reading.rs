@@ -19,6 +19,8 @@ pub struct ContextUse {
     pub percent: Option<u32>,
     pub reported: bool,
     pub compact_next: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_limit: Option<String>,
     pub session: bool,
     pub input_tokens: Option<u64>,
     pub cached_tokens: Option<u64>,
@@ -58,7 +60,8 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
             let provider = client.as_ref().map(|r| r.provider_id.as_str()).or(choice.provider_id.as_deref());
             let route = client.as_ref().map(reading_route);
             let revision = agent::workspace_rules::applied_revision(db, a)?;
-            let mut row = ContextUse { agent_id: a.clone(), provider_id: provider.map(str::to_owned), used_tokens: guess, compact_next: deferred, ..ContextUse::default() };
+            let mut row = ContextUse { agent_id: a.clone(), provider_id: provider.map(str::to_owned), used_tokens: guess, compact_next: deferred,
+                summary_limit: (!super::fits(&agent.profile.budget)).then(|| super::BUDGET_NOTE.to_string()), ..ContextUse::default() };
             let mut found = false;
             let mut rows = q.query(params![id, a])?;
             while let Some(saved) = rows.next()? {
@@ -67,7 +70,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
                     continue;
                 }
                 found = true;
-                row.compact_next |= saved.get::<_, bool>(2)?;
+                row.compact_next |= row.summary_limit.is_none() && saved.get::<_, bool>(2)?;
                 let u: Value = chausar_kernel::json_col(saved, "usage")?;
                 // Old rows lack a route. Keep their last report until a new turn
                 // or explicit choice replaces it. New rows require the same client.
@@ -83,7 +86,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
                 }
                 break;
             }
-            bound.push((found, client.is_none_or(|r| r.runtime.capabilities().compact)));
+            bound.push((found, agent.profile.budget.tool_calls.is_none() && client.is_none_or(|r| r.runtime.capabilities().compact)));
             agents.push(row);
         }
         let direct = conv.state == conversation::ConversationState::Open
@@ -92,7 +95,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
         let window = agents.iter().find_map(|row| row.window_tokens).unwrap_or(0);
         let foldable = prepare_from(db, id, &history, None, 0, summary_budget(window))?.is_some();
         let can_compact = agents.iter().zip(bound).any(|(a, (found, native))| {
-            found && !a.compact_next && ((a.session && native) || foldable)
+            found && a.summary_limit.is_none() && !a.compact_next && ((a.session && native) || foldable)
         });
         let can_compact_now = direct && foldable && !deferred && !conversation::context_busy(db, &conv)?;
         let floor = message::context_floor(db, id)?;

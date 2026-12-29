@@ -337,7 +337,7 @@ fn left(c: &Connection, run: &Run) -> Result<Option<String>> {
     let mut out = vec![];
     let mut near = false;
     let mut say = |used: u64, max: u64, text: String| {
-        near |= used * 5 >= max * 4;
+        near |= used.saturating_mul(5) >= max.saturating_mul(4);
         out.push(text);
     };
     if let Some(m) = b.turns {
@@ -345,6 +345,16 @@ fn left(c: &Connection, run: &Run) -> Result<Option<String>> {
             run.used.turns.into(),
             m.into(),
             format!("{} of {m} turns left", m.saturating_sub(run.used.turns)),
+        );
+    }
+    if let Some(m) = b.tool_calls {
+        say(
+            u.tool_calls.into(),
+            m.into(),
+            format!(
+                "{} of {m} tool calls left, including searches, failed calls and delegated work. Finish with what you have before requesting another tool.",
+                m.saturating_sub(u.tool_calls)
+            ),
         );
     }
     if let Some(m) = b.tokens {

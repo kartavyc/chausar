@@ -15,6 +15,22 @@ import { requiredAiHi } from "./required-ai-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
 import { chatLinkHi } from "./chat-link-hi";
 export const hi = {
+  "Tool calls": "टूल के इस्तेमाल",
+  "tool calls": "टूल के इस्तेमाल",
+  "Up to {n} tool calls for each piece of work": "हर काम के लिए टूल का अधिकतम {n} बार इस्तेमाल",
+  "For new work, each search, failed attempt and delegated tool call counts. A call limit turns off the AI program’s own tools. Leave it blank for no limit.":
+    "नए काम में हर खोज, नाकाम कोशिश और साथी का टूल इस्तेमाल गिना जाता है। सीमा लगाने से AI प्रोग्राम के अपने टूल बंद हो जाते हैं। सीमा न रखने के लिए खाली छोड़ें।",
+  "AI costs depend on what the provider reports. A request can exceed the estimate. Payments and media have separate limits.":
+    "AI का खर्च प्रदाता की रिपोर्ट पर निर्भर है। एक अनुरोध का खर्च अनुमान से बढ़ सकता है। भुगतान और मीडिया की सीमाएँ अलग हैं।",
+  "Enter a whole number from 1 to 4,294,967,295 or leave it blank.":
+    "1 से 4,294,967,295 के बीच पूर्ण संख्या डालें या खाली छोड़ें।",
+  "Enter a whole number above {used} for the new tool call total.":
+    "टूल के इस्तेमाल की नई कुल सीमा के लिए {used} से बड़ी पूर्ण संख्या डालें।",
+  "Uncached input": "बिना कैश के पढ़े टोकन",
+  "Cached input": "कैश से पढ़े टोकन",
+  "Output tokens": "लिखे टोकन",
+  "Calls including delegated work": "साथियों के काम समेत टूल के इस्तेमाल",
+  "AI cost estimate": "AI खर्च का अनुमान",
   "Manage other agents": "दूसरे एजेंट सँभालें",
   "Only in your direct chats on this computer": "सिर्फ़ इस कंप्यूटर पर आपकी सीधी चैट में",
   "In your direct chats on this computer and your recurring check-ins":

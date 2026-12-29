@@ -30,7 +30,11 @@ pub(crate) fn saved_tools(db: &Connection, agent: &str, workspace: &str) -> Resu
 }
 
 pub(crate) fn native_tools(db: &Connection, run: &Run) -> Result<bool> {
-    Ok(run.tools.is_none() && unrestricted(&saved_tools(db, &run.agent_id, &run.workspace_id)?))
+    // Programs can execute their own tools without consulting the host. A bounded
+    // run uses only mediated tools, even on an unrestricted agent or a backup.
+    Ok(run.tools.is_none()
+        && !run::flow::tools::bounded(db, &run.id)?
+        && unrestricted(&saved_tools(db, &run.agent_id, &run.workspace_id)?))
 }
 
 pub(super) struct Scope {
@@ -105,6 +109,7 @@ impl Scope {
     pub(super) fn check_native(&self, db: &Connection) -> Result<()> {
         if !self.read_only
             && self.only.is_none()
+            && !run::flow::tools::bounded(db, &self.run)?
             && unrestricted(&self.initial)
             && unrestricted(&self.current(db)?)
         {
