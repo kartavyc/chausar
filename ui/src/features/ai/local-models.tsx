@@ -5,7 +5,7 @@ import { type Provider, useOp, useAction } from "@/engine";
 import type { LocalPick, ModelInfo } from "@/contracts";
 import { Button, Dialog, ErrorNote, SearchField, toast } from "@/kit";
 import { t } from "@/i18n";
-import { capabilities } from "./model-list";
+import { ArrangeModels, capabilities, useModelList } from "./model-list";
 
 export const isModelServer = (p: Provider) =>
   !p.custom && p.kind === "local" && (p.id === "ollama" || p.id === "lmstudio");
@@ -58,7 +58,8 @@ export function LocalModels({
   const busy = choose.isPending || refresh.isPending;
   const found = p.models.find((m) => m.id === chosen?.model);
   const changed = chosen && (!found || JSON.stringify(chosen) !== JSON.stringify(offer(found)));
-  const visible = p.models.filter((m) =>
+  const models = useModelList(p, chosen?.model ?? (previous?.provider_id === p.id ? previous.model : null));
+  const visible = models.filter((m) =>
     [m.id, m.name].some((x) => x.toLowerCase().includes(q.trim().toLowerCase())),
   );
   const error = choose.error ?? refresh.error ?? choices.error ?? list.error;
@@ -104,16 +105,21 @@ export function LocalModels({
             {t("Refresh list")}
           </Button>
         </div>
-        <SearchField
-          value={q}
-          onChange={(value) => {
-            search(value);
-            show(40);
-            select(undefined);
-          }}
-          aria-label={t("Find a model by name or ID")}
-          placeholder={t("Find a model by name or ID")}
-        />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchField
+              value={q}
+              onChange={(value) => {
+                search(value);
+                show(40);
+                select(undefined);
+              }}
+              aria-label={t("Find a model by name or ID")}
+              placeholder={t("Find a model by name or ID")}
+            />
+          </div>
+          {p.connected && p.models.length > 0 && <ArrangeModels p={p} inline />}
+        </div>
         <fieldset
           disabled={busy || !choices.data || !list.data}
           className="max-h-[36dvh] min-w-0 overflow-y-auto rounded-xl border border-line divide-y divide-line"
@@ -153,7 +159,13 @@ export function LocalModels({
               </label>
             );
           })}
-          {!visible.length && <p className="p-3 text-sm text-mute">{t("No models match your search.")}</p>}
+          {!visible.length && (
+            <p role="status" className="p-3 text-sm text-mute">
+              {p.models.length
+                ? t("No models match your search.")
+                : t("{name} has no models yet.", { name: p.name })}
+            </p>
+          )}
           {visible.length > limit && (
             <Button kind="ghost" onClick={() => show(limit + 40)}>
               {t("Show more models")}

@@ -1,3 +1,4 @@
+import { usageAccounts } from "./usage-accounts";
 import { SettingTarget } from "./target";
 import { AutomaticReview } from "./automatic-review";
 import { Plus, Search, UserRoundPlus } from "lucide-react";
@@ -36,6 +37,7 @@ export function Ai() {
   const workspace = useWorkspace();
   const may = useMayConnectAI();
   const usage = useHas("usage.summary");
+  const detect = useHas("providers.detect");
   const setup = useAccountSetup();
   const { query: parameters } = usePlace();
   const target = parameters.get("show");
@@ -43,13 +45,16 @@ export function Ai() {
   const [added, setAdded] = useState<string>();
   const program = added ?? parameters.get("program");
   // A jump to a preference should not start discovery of local programs.
-  const { query, list, looking, look, error } = useProviders(!!may && !target && !renew && !program);
+  const { query, list, looking, look, error } = useProviders(
+    !!may && detect && !target && !renew && !program,
+  );
   const [account, requestAccount] = useState(false);
   const pc = useComputer();
   const [more, setMore] = useState(false);
   const [adding, setAdding] = useState<true | LocalServerAddress>();
   const [finding, setFinding] = useState(false);
   const discover = useLocalServerDiscovery();
+  const accounts = may && usage ? usageAccounts(list) : [];
   const mine = list.filter((p) => p.connected);
   // Some programs become connected as soon as sign-in starts. Moving the
   // row then would discard the browser code, cancel button and progress.
@@ -92,6 +97,7 @@ export function Ai() {
               key={JSON.stringify([workspace.id, p.id])}
               p={p}
               onSetup={onSetup}
+              usageLabel={accounts.find((a) => a.provider.id === p.id)?.label}
               promptCache
               plain={plain}
               renew={!!may && p.connected && p.id === renew}
@@ -202,7 +208,10 @@ export function Ai() {
 /** What agents use when nothing else was chosen for them, and what to try when it fails. */
 function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
   const choices = useOp("providers.choices", {}, { topics: ["providers"] });
-  const choose = useAction("providers.set_default", { quiet: true });
+  const choose = useAction("providers.set_default", {
+    quiet: true,
+    onSuccess: () => choices.refetch(),
+  });
   // With only one in use there was nothing to choose, so the engine names it on the AI itself.
   const now = choices.data?.default ?? { provider_id: list.find((p) => p.default)?.id };
   const ready = list.filter((p) => works(p) || (p.connected && p.id === now.provider_id));
@@ -227,9 +236,13 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
               {t("The usual AI can’t work here. Check its connection and access, or choose another account.")}
             </p>
           )}
+          <p className="text-sm text-fg2">
+            {t("This choice applies across workspaces when no other AI is selected.")}
+          </p>
           {choose.error && <ErrorNote error={choose.error} />}
           {ready.length > 0 && (
             <ModelPick
+              disabled={choose.isPending}
               value={now}
               list={ready}
               onChange={(v) =>

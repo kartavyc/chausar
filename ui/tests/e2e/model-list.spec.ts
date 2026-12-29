@@ -16,8 +16,8 @@ test("model pins and hidden choices survive reload and stay with one workspace w
   const manager = page.getByRole("dialog", { name: "Models for OpenAI", exact: true });
   const filter = manager.getByRole("searchbox");
   await filter.fill("STUDIO");
-  const hide = manager.getByRole("button", { name: "Hide studio-short", exact: true });
-  await expect(hide).toBeEnabled();
+  const hide = manager.getByRole("switch", { name: "Show studio-short", exact: true });
+  await expect(hide).toBeChecked();
   await hide.click();
   await manager.getByRole("button", { name: "Pin studio-large", exact: true }).click();
   await expect(manager.getByText("Hidden", { exact: true })).toBeVisible();
@@ -40,11 +40,11 @@ test("model pins and hidden choices survive reload and stay with one workspace w
   await other.close();
   await page.setViewportSize({ width: 390, height: 820 });
   await edit.click();
-  await expect(manager.getByRole("button", { name: "Show studio-short", exact: true })).toBeVisible();
+  await expect(hide).not.toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("models-narrow.png"), animations: "disabled" });
   await manager.getByRole("button", { name: "Reset model list" }).click();
-  await expect(hide).toBeVisible();
+  await expect(hide).toBeChecked();
   await manager.getByRole("button", { name: "Done", exact: true }).click();
   await models.click();
   await expect(page.getByRole("option", { name: "studio-short" })).toBeVisible();

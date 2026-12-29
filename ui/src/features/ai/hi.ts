@@ -191,8 +191,12 @@ export const hi = {
   "Uses tools": "टूल इस्तेमाल करता है",
   "{n} thinking levels": "सोचने के {n} स्तर",
   "Models for {name}": "{name} के मॉडल",
-  "Pin models to the top or hide them from new choices in this workspace on this device. Existing selections and defaults stay visible.":
-    "इस डिवाइस पर इस वर्कस्पेस में मॉडल सबसे ऊपर रखें या नए चुनाव से छिपाएँ। पहले से चुने और डिफ़ॉल्ट मॉडल दिखते रहेंगे।",
+  "Pin or hide models for this account on this device in {workspace}. Reset clears these preferences only. Defaults and existing selections stay visible.":
+    "इस डिवाइस पर {workspace} में इस खाते के मॉडल ऊपर रखें या छिपाएँ। रीसेट करने पर सिर्फ़ ये पसंद हटेंगी। डिफ़ॉल्ट और पहले से चुने मॉडल दिखते रहेंगे।",
+  "This choice applies across workspaces when no other AI is selected.":
+    "जहाँ कोई और एआई नहीं चुना गया है, वहाँ सभी वर्कस्पेस में यह चुनाव लागू होगा।",
+  "Image support not listed": "तस्वीरें पढ़ने की सुविधा दर्ज नहीं है",
+  "Only models that read images": "सिर्फ़ तस्वीरें पढ़ने वाले मॉडल",
   "Reset model list": "मॉडल सूची रीसेट करें",
   "Find a model by name or ID": "नाम या आईडी से मॉडल खोजें",
   "No models match your search.": "इस खोज से कोई मॉडल नहीं मिला।",
@@ -259,6 +263,11 @@ export const hi = {
   "{limit} reset time has passed. Check again for current usage.":
     "{limit} की सीमा फिर शुरू होने का समय बीत गया है। मौजूदा इस्तेमाल के लिए दोबारा जाँचें।",
   "Checked {when}": "जाँच हुई {when}",
+  "Testing sends one short message and may cost money.":
+    "जाँच के लिए एक छोटा संदेश भेजा जाएगा। इसका शुल्क लग सकता है।",
+  "Over 99.99%": "99.99% से ज़्यादा",
+  "Less than 0.01%": "0.01% से कम",
+  "Over 99.99% left": "99.99% से ज़्यादा बाकी",
   "Refresh limits": "सीमाएँ फिर जाँचें",
   "Only {name} can use this connection at first. Teammates and agents there can use it too. One short test may cost money.":
     "शुरू में यह कनेक्शन केवल {name} में इस्तेमाल होगा। वहाँ टीम के सदस्य और एजेंट भी इसे इस्तेमाल कर सकते हैं। एक छोटे परीक्षण का शुल्क लग सकता है।",

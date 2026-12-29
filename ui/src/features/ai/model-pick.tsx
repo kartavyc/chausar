@@ -3,7 +3,8 @@ import type { Provider } from "@/engine";
 import { t } from "@/i18n";
 import { Field, Select } from "@/kit";
 
-import { ArrangeModels, useModelList } from "./model-list";
+import { choiceLabels, modelOptions, modelValue } from "./catalogue";
+import { ArrangeModels, capabilities, useModelList } from "./model-list";
 import { OpenRouterSpeed, openRouterRoute } from "./openrouter-speed";
 
 export const effortWords: Record<Effort, string> = {
@@ -25,6 +26,7 @@ export function ModelPick({
   onChange,
   usual,
   keepEffort,
+  disabled,
 }: {
   value: Choice;
   list: Provider[];
@@ -32,6 +34,7 @@ export function ModelPick({
   usual?: string;
   /** Where it is kept it can be changed but not cleared, so the way back is not offered. */
   keepEffort?: boolean;
+  disabled?: boolean;
 }) {
   const p = list.find((x) => x.id === value.provider_id);
   const model = value.model
@@ -40,53 +43,72 @@ export function ModelPick({
   const baseId = openRouterRoute(p, model?.id) ?? model?.id;
   const models = useModelList(p, baseId ?? value.model);
   const thinks = model?.efforts ?? [];
+  const providers = choiceLabels(list);
+  const options = modelOptions(p, models);
+  const detail = model && [model.id, capabilities(model)].join(" · ");
+
   return (
     <div className="flex flex-wrap gap-3">
-      <Field label={t("AI")} className="min-w-44 flex-1">
+      <Field label={t("AI")} className="min-w-44 flex-1 wrap-anywhere">
         <Select
           value={value.provider_id ?? (usual ? USUAL : null)}
+          disabled={disabled}
           onChange={(v) => onChange(v === USUAL ? {} : { provider_id: v })}
           options={[
             ...(usual ? [{ value: USUAL, label: usual }] : []),
-            ...list.map((x) => ({ value: x.id, label: x.name })),
+            ...list.map((x) => ({ value: x.id, label: providers.get(x.id)! })),
           ]}
         />
       </Field>
       {p && (models.length > 0 || !!value.model) && (
-        <Field label={t("Model")} className="min-w-44 flex-1">
+        <Field
+          hint={detail && <span role="status">{detail}</span>}
+          label={t("Model")}
+          className="min-w-44 flex-1 wrap-anywhere"
+        >
           <Select
-            value={value.model ? "id/" + (baseId ?? value.model) : USUAL}
-            onChange={(v) => onChange({ provider_id: p.id, model: v === USUAL ? null : v.slice(3) })}
+            disabled={disabled}
+            value={value.model ? modelValue(baseId ?? value.model) : USUAL}
+            onChange={(v) => {
+              if (v === USUAL) return onChange({ provider_id: p.id, model: null });
+              const chosen = options.find((o) => o.value === v);
+              if (chosen) onChange({ provider_id: p.id, model: chosen.id });
+            }}
             options={[
               { value: USUAL, label: t("Its usual one") },
               ...(value.model && !model
                 ? [
                     {
-                      value: "id/" + value.model,
+                      value: modelValue(value.model),
                       label: t("{model} (not listed)", { model: value.model }),
                       disabled: true,
                     },
                   ]
                 : []),
-              ...models.map((m) => ({ value: "id/" + m.id, label: m.name || m.id })),
+              ...options,
             ]}
           />
         </Field>
       )}
-      {p && p.models.filter((m) => !openRouterRoute(p, m.id)).length > 1 && (
-        <ArrangeModels key={p.id} p={p} />
+      {p && !models.length && (
+        <p className="self-center text-sm text-fg2 wrap-anywhere">
+          {t("{name} does not list its models.", { name: p.name })}
+        </p>
       )}
+      {p && p.models.length > 0 && <ArrangeModels key={p.id} p={p} />}
       {p && model && baseId && (
         <OpenRouterSpeed
           p={p}
           model={baseId}
           selected={model.id}
+          disabled={disabled}
           onChange={(id) => onChange({ ...value, model: id })}
         />
       )}
       {p && thinks.length > 1 && (
         <Field label={t("How much it thinks")} className="min-w-36 flex-1">
           <Select
+            disabled={disabled}
             value={value.effort ?? USUAL}
             onChange={(v) => onChange({ ...value, effort: v === USUAL ? null : (v as Effort) })}
             options={[

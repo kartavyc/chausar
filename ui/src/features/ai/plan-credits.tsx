@@ -1,6 +1,7 @@
 import type { Provider } from "@/contracts";
 import { t } from "@/i18n";
 import { useNow } from "@/kit";
+import { accountCheck, windowReading } from "./plan-window";
 
 type Plan = Pick<
   Provider,
@@ -13,16 +14,11 @@ export const isCodexAccount = (p: Pick<Plan, "kind" | "id" | "custom" | "codex_a
 /** A limit is advisory. Only Codex decides whether a reply can run and how it is billed. */
 export function planCredits(p: Plan, now: number): boolean | undefined {
   if (!isCodexAccount(p) || !p.connected || p.state !== "ready" || p.works_here === false) return;
-  if (p.checked_at == null || p.checked_at <= 0 || !(now >= p.checked_at && now - p.checked_at < 3_600_000))
-    return;
+  if (!accountCheck(p.checked_at, now).recent) return;
   let result: boolean | undefined;
   for (const l of p.limits) {
-    if (
-      typeof l.credits_available !== "boolean" ||
-      l.used_percent !== 100 ||
-      l.resets_at == null ||
-      !(l.resets_at > now && l.resets_at <= 8.64e15)
-    )
+    const { reset, elapsed } = windowReading(l, now);
+    if (typeof l.credits_available !== "boolean" || l.used_percent !== 100 || reset == null || elapsed)
       continue;
     if (result !== undefined && result !== l.credits_available) return;
     result = l.credits_available;

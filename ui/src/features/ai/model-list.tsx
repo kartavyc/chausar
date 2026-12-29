@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { Eye, EyeOff, Pin, PinOff, SlidersHorizontal } from "lucide-react";
+import { Pin, PinOff, SlidersHorizontal } from "lucide-react";
 import { useCurrentServer, useOp, useWorkspace, type Provider } from "@/engine";
 import type { ModelInfo } from "@/contracts";
 import { locale, t } from "@/i18n";
-import { Button, Dialog, IconButton, SearchField, toast } from "@/kit";
-import { openRouterRoute } from "./openrouter-speed";
+import { Button, Checkbox, Dialog, ErrorNote, IconButton, SearchField, Switch, toast } from "@/kit";
+import { catalogue, visibleModels } from "./catalogue";
 
 type Mark = "hide" | "pin";
 type Rules = Map<string, Mark>;
@@ -38,10 +38,11 @@ function parse(s: string | null): Rules {
 function useRules(provider?: string) {
   const server = useCurrentServer();
   const ws = useWorkspace();
-  const me = useOp("people.me", {}).data;
+  const person = useOp("people.me", {});
+  const me = person.data;
   const device = me?.device_id ?? (me?.role === "owner" ? "owner" : null);
   const key =
-    provider && device
+    provider && device && !person.error
       ? "chausar.model-list.v1." + JSON.stringify([server.id, ws.id, device, provider])
       : null;
   const subscribe = useCallback(
@@ -78,24 +79,12 @@ function useRules(provider?: string) {
       toast(t("Could not save the model list on this device."));
     }
   }
-  return { rules, change, ready: !!key };
-}
-
-function canHide(m: ModelInfo, models: ModelInfo[], rules: Rules) {
-  return (
-    !m.is_default &&
-    models.some((other) => other.id !== m.id && (other.is_default || rules.get(other.id) !== "hide"))
-  );
+  return { rules, change, ready: !!key, person };
 }
 
 export function useModelList(p: Provider | undefined, selected?: string | null) {
   const { rules } = useRules(p?.id);
-  const models = p?.models.filter((m) => m.id === selected || !openRouterRoute(p, m.id)) ?? [];
-  const shown = models.filter((m) => m.is_default || m.id === selected || rules.get(m.id) !== "hide");
-  // Keep a way out when the provider retires the last visible model.
-  return (shown.length ? shown : models).toSorted(
-    (a, b) => Number(rules.get(b.id) === "pin") - Number(rules.get(a.id) === "pin"),
-  );
+  return p ? visibleModels(p, rules, selected) : [];
 }
 
 export function capabilities(m: ModelInfo) {
@@ -107,7 +96,7 @@ export function capabilities(m: ModelInfo) {
   if (m.context_window)
     words.push(t("{n} tokens of context", { n: m.context_window.toLocaleString(locale()) }));
   if (m.max_output) words.push(t("Up to {n} tokens per reply", { n: m.max_output.toLocaleString(locale()) }));
-  if (m.capabilities.images) words.push(t("Reads images"));
+  words.push(m.capabilities.images ? t("Reads images") : t("Image support not listed"));
   if (m.capabilities.files) words.push(t("Reads files"));
   if (m.capabilities.tools) words.push(t("Uses tools"));
   if (m.efforts && m.efforts.length > 1) words.push(t("{n} thinking levels", { n: m.efforts.length }));
@@ -115,22 +104,25 @@ export function capabilities(m: ModelInfo) {
 }
 
 export function ModelList({ p, close }: { p: Provider; close: () => void }) {
+  const workspace = useWorkspace();
   const [q, search] = useState("");
   const [limit, show] = useState(50);
-  const { rules, change, ready } = useRules(p.id);
-  const usual = openRouterRoute(p, p.models.find((m) => m.is_default)?.id);
-  const base = p.models
-    .filter((m) => !openRouterRoute(p, m.id))
-    .map((m) => (m.id === usual ? { ...m, is_default: true } : m));
-  const models = base.filter((m) =>
-    [m.id, m.name].some((s) => s.toLowerCase().includes(q.trim().toLowerCase())),
+  const [images, onlyImages] = useState(false);
+  const { rules, change, ready, person } = useRules(p.id);
+  const base = catalogue(p);
+  const visible = base.filter((m) => m.is_default || rules.get(m.id) !== "hide").length;
+  const models = base.filter(
+    (m) =>
+      (!images || m.capabilities.images) &&
+      [m.id, m.name].some((s) => s.toLowerCase().includes(q.trim().toLowerCase())),
   );
   return (
     <Dialog
       open
       title={t("Models for {name}", { name: p.name })}
       about={t(
-        "Pin models to the top or hide them from new choices in this workspace on this device. Existing selections and defaults stay visible.",
+        "Pin or hide models for this account on this device in {workspace}. Reset clears these preferences only. Defaults and existing selections stay visible.",
+        { workspace: workspace.name },
       )}
       onOpenChange={(next) => {
         if (!next) close();
@@ -146,6 +138,10 @@ export function ModelList({ p, close }: { p: Provider; close: () => void }) {
         </>
       }
     >
+      {p.account && (
+        <p className="mb-2 text-sm wrap-anywhere">{t("Account · {account}", { account: p.account })}</p>
+      )}
+      {person.error && <ErrorNote error={person.error} onRetry={() => void person.refetch()} />}
       <SearchField
         value={q}
         onChange={(value) => {
@@ -155,7 +151,23 @@ export function ModelList({ p, close }: { p: Provider; close: () => void }) {
         aria-label={t("Find a model by name or ID")}
         placeholder={t("Find a model by name or ID")}
       />
-      {models.length === 0 && <p className="py-5 text-sm text-fg2">{t("No models match your search.")}</p>}
+      <div className="mt-3 text-sm">
+        <Checkbox
+          label={t("Only models that read images")}
+          checked={images}
+          onChange={(value) => {
+            onlyImages(value);
+            show(50);
+          }}
+        />
+      </div>
+      {!models.length && (
+        <p role="status" className="py-5 text-sm text-fg2">
+          {!base.length
+            ? t("{name} does not list its models.", { name: p.name })
+            : t("No models match your search.")}
+        </p>
+      )}
       <ul className="mt-2 divide-y divide-line">
         {models.slice(0, limit).map((m) => {
           const pinned = rules.get(m.id) === "pin";
@@ -179,12 +191,14 @@ export function ModelList({ p, close }: { p: Provider; close: () => void }) {
                 label={pinned ? t("Unpin {model}", { model: m.id }) : t("Pin {model}", { model: m.id })}
                 onClick={() => change(m.id, pinned ? undefined : "pin")}
               />
-              <IconButton
-                icon={hidden ? Eye : EyeOff}
-                disabled={!ready || (!hidden && !canHide(m, base, rules))}
-                label={hidden ? t("Show {model}", { model: m.id }) : t("Hide {model}", { model: m.id })}
-                onClick={() => change(m.id, hidden ? undefined : "hide")}
-              />
+              <div className="shrink-0 [&_label]:sr-only">
+                <Switch
+                  checked={!hidden}
+                  disabled={!ready || !!m.is_default || (!hidden && visible <= 1)}
+                  label={t("Show {model}", { model: m.id })}
+                  onChange={(on) => change(m.id, on ? undefined : "hide")}
+                />
+              </div>
             </li>
           );
         })}
@@ -194,10 +208,10 @@ export function ModelList({ p, close }: { p: Provider; close: () => void }) {
   );
 }
 
-export function ArrangeModels({ p }: { p: Provider }) {
+export function ArrangeModels({ p, inline = false }: { p: Provider; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex items-end">
+    <div className={inline ? "flex" : "flex pt-7"}>
       <IconButton
         icon={SlidersHorizontal}
         label={t("Organise models for {name}", { name: p.name })}

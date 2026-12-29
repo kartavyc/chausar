@@ -1,13 +1,11 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Limit, Provider, Workspace } from "@/contracts";
-import { useAction, useHas } from "@/engine";
-import { CreditNotice } from "@/features/ai/plan-credits";
-import { planWindow } from "@/features/ai/plan-window";
-import { useMayConnectAI } from "@/features/ai/where";
+import type { Limit, Workspace } from "@/contracts";
+import { PlanRefresh } from "@/features/ai/plan";
+import { isCodexAccount } from "@/features/ai/plan-credits";
+import { accountCheck, planWindow, windowReading } from "@/features/ai/plan-window";
 import { locale, t } from "@/i18n";
-import { Button, ErrorNote, percent, useNow } from "@/kit";
+import { percent, useNow } from "@/kit";
 import type { usageAccounts } from "./usage-accounts";
 
 type Accounts = ReturnType<typeof usageAccounts>;
@@ -58,10 +56,7 @@ export function UsagePlans({
           </p>
           <ul className="divide-y divide-line text-sm" aria-label={t("Account usage")}>
             {visible.map(({ provider: p, label }) => {
-              // A health check may retain older windows. Its time describes the account only.
-              const checked = p.checked_at;
-              const dated = checked != null && Number.isSafeInteger(checked) && checked > 0 && checked <= now;
-              const recent = dated && now - checked < 3_600_000;
+              const { checked, recent } = accountCheck(p.checked_at, now);
               return (
                 <li key={p.id} className="py-3 last:pb-0 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -77,11 +72,11 @@ export function UsagePlans({
                       </button>
                     ) : (
                       <h4 className="font-medium" dir="auto">
-                        {selected === undefined ? label : p.name}
+                        {label}
                       </h4>
                     )}
                     <span className="text-xs text-fg2">
-                      {dated
+                      {checked != null
                         ? t("Account checked {when}", { when: date.format(checked) })
                         : t("Account check time unknown")}
                     </span>
@@ -95,8 +90,8 @@ export function UsagePlans({
                   ) : (
                     <p className="text-fg2">{t("Usage not reported")}</p>
                   )}
-                  {p.id === "codex" && p.kind === "program" && !p.custom && (
-                    <CodexCheck key={p.continuity?.account_revision ?? p.account} provider={p} />
+                  {isCodexAccount(p) && (
+                    <PlanRefresh key={p.continuity?.account_revision ?? p.account} p={p} />
                   )}
                 </li>
               );
@@ -119,18 +114,16 @@ function WindowReading({
   recent: boolean;
   date: Intl.DateTimeFormat;
 }) {
-  const name = planWindow(limit) || t("Plan");
-  const { used_percent: used, resets_at: reset } = limit;
-  const timed = reset != null && Number.isSafeInteger(reset) && Math.abs(reset) <= 8.64e15;
-  if (timed && reset <= now) {
+  const name = planWindow(limit);
+  const { reset, elapsed, valid } = windowReading(limit, now);
+  if (elapsed) {
     return (
       <p className="text-fg2">
         {t("{limit} reset time has passed. Check again for current usage.", { limit: name })}
       </p>
     );
   }
-  const valid = Number.isFinite(used) && used >= 0 && used <= 100;
-  const left = valid && recent ? 100 - used : null;
+  const left = valid && recent ? 100 - limit.used_percent : null;
   const amount =
     left == null
       ? valid
@@ -138,7 +131,9 @@ function WindowReading({
         : t("Usage not reported")
       : left > 0 && left < 0.01
         ? t("Less than 0.01% left")
-        : t("{percent} left", { percent: percent(left / 100, 2) });
+        : left > 99.99 && left < 100
+          ? t("Over 99.99% left")
+          : t("{percent} left", { percent: percent(left / 100, 2) });
   return (
     <div className="flex items-center gap-2 nums">
       {left != null && (
@@ -171,32 +166,11 @@ function WindowReading({
           <bdi>{name}</bdi> · <strong className="font-medium">{amount}</strong>
         </p>
         <p className="text-xs text-fg2">
-          {timed ? t("Starts again {when}", { when: date.format(reset) }) : t("Reset time not reported")}
+          {reset != null
+            ? t("Starts again {when}", { when: date.format(reset) })
+            : t("Reset time not reported")}
         </p>
       </div>
     </div>
-  );
-}
-
-// Only the owner can ask the connected program for a new reading. Never use
-// a delayed detection response to replace a newer sign-in in the query cache.
-function CodexCheck({ provider }: { provider: Provider }) {
-  const may = useMayConnectAI();
-  const supported = useHas("providers.detect");
-  const client = useQueryClient();
-  const detect = useAction("providers.detect", {
-    quiet: true,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["providers.list"] }),
-  });
-  return (
-    <>
-      {!detect.isPending && !detect.error && <CreditNotice p={provider} />}
-      {may && supported && (
-        <Button size="sm" busy={detect.isPending} onClick={() => detect.mutate({ id: provider.id })}>
-          {t("Refresh limits")}
-        </Button>
-      )}
-      {detect.error && <ErrorNote error={detect.error} />}
-    </>
   );
 }

@@ -4,6 +4,8 @@ import { type Provider } from "@/engine";
 import { t } from "@/i18n";
 import { Button, cx, useNow } from "@/kit";
 import { Plan } from "./plan";
+import { choiceLabels } from "./catalogue";
+import { accountCheck, windowReading } from "./plan-window";
 
 /** Only connected accounts already cleared for this workspace are passed in. A provider
  * can have several independent limits. Never rank across unlike windows or assume 0%. */
@@ -20,9 +22,15 @@ export function PlanChoice({
   const [expanded, expand] = useState<boolean>();
   if (!accounts.some((p) => p.limits.length)) return null;
   const chosen = accounts.find((p) => p.id === selected);
+  const labels = choiceLabels(accounts);
   const high =
-    chosen?.limits.some((l) => l.used_percent >= 90 && (l.resets_at == null || l.resets_at > now)) ?? false;
-  const open = expanded ?? high;
+    chosen &&
+    accountCheck(chosen.checked_at, now).recent &&
+    chosen.limits.some((l) => {
+      const { valid, elapsed } = windowReading(l, now);
+      return valid && !elapsed && l.used_percent >= 90;
+    });
+  const open = expanded ?? high ?? false;
   return (
     <div className="grid min-w-0 gap-2">
       <button
@@ -53,7 +61,7 @@ export function PlanChoice({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong className="min-w-0 text-sm wrap-anywhere" dir="auto">
-                    {p.name}
+                    {labels.get(p.id)}
                   </strong>
                   {p.id === selected ? (
                     <span className="text-sm text-fg2">{t("Selected")}</span>
@@ -61,7 +69,7 @@ export function PlanChoice({
                     pick && (
                       <Button
                         size="sm"
-                        aria-label={t("Choose {name} for this chat", { name: p.name })}
+                        aria-label={t("Choose {name} for this chat", { name: labels.get(p.id)! })}
                         onClick={() => pick(p.id)}
                       >
                         {t("Choose")}

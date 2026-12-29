@@ -1,6 +1,6 @@
 import { SettingTarget } from "./target";
 import { ArrowDownToLine, ChevronRight, SlidersHorizontal, X } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import type { UsageRow, Span, Workspace } from "@/contracts";
 import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
@@ -209,6 +209,14 @@ function Report({ ws }: { ws: Workspace }) {
   );
 }
 
+// A failed refetch can leave cached totals and exportable detail in the query.
+// Keep the plan panel independent, and retry only the read that failed.
+function UsageRead(props: ComponentProps<typeof Load<UsageRow[]>>) {
+  const { query } = props;
+  if (query.error) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} />;
+  return <Load {...props} />;
+}
+
 function Totals({
   ws,
   range,
@@ -340,7 +348,7 @@ function Totals({
   };
   return (
     <>
-      <Load
+      <UsageRead
         query={total}
         empty={
           <div className="rounded-xl bg-wash p-6">
@@ -366,14 +374,14 @@ function Totals({
             </p>
           </>
         )}
-      </Load>
+      </UsageRead>
       {plans}
-      {!!total.data?.length && (
+      {!total.error && !!total.data?.length && (
         <>
           {!all && range.days > 1 && (
-            <Load query={days}>{(history) => <Trend history={history} range={range} />}</Load>
+            <UsageRead query={days}>{(history) => <Trend history={history} range={range} />}</UsageRead>
           )}
-          <Load query={detail}>{breakdown}</Load>
+          <UsageRead query={detail}>{breakdown}</UsageRead>
         </>
       )}
     </>

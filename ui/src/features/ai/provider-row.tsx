@@ -3,6 +3,7 @@ import { Ellipsis } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { type Provider, asError, useAction, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
+import { Link } from "@/shell/router";
 import {
   Avatar,
   Button,
@@ -65,6 +66,7 @@ export function ProviderRow({
   renew,
   focus,
   promptCache,
+  usageLabel,
   setupCodex,
   onSetup,
   onReady,
@@ -77,6 +79,7 @@ export function ProviderRow({
   renew?: boolean;
   focus?: boolean;
   promptCache?: boolean;
+  usageLabel?: string;
   setupCodex?: boolean;
   /** Keep this row in its original settings section while a dialog is open. */
   onSetup?: (p: Provider | null) => void;
@@ -99,6 +102,9 @@ export function ProviderRow({
     }
   }, [highlighted]);
   const local = useHas("providers.choose_local") && isModelServer(p);
+  const canRefresh = useHas("providers.detect");
+  const refreshList =
+    may && promptCache && p.connected && !p.models.length && p.state === "ready" && p.works_here !== false;
   const hasTest = useHas("providers.test");
   const hasDefault = useHas("providers.set_default");
   const openCode = hasTest && hasDefault && isOpenCode(p);
@@ -543,6 +549,35 @@ export function ProviderRow({
           </p>
         )}
         {p.connected && <Plan p={p} />}
+        {may && p.connected && (usageLabel || refreshList) && (
+          <div className="flex flex-wrap items-center gap-3 pb-3 pl-11 text-sm narrow:pl-0">
+            {refreshList && (
+              <>
+                <span className="text-fg2 wrap-anywhere">
+                  {t("{name} does not list its models.", { name: p.name })}
+                </span>
+                {canRefresh && (
+                  <Button
+                    size="sm"
+                    busy={detect.isPending}
+                    disabled={asking}
+                    onClick={() => detect.mutate({ id: p.id })}
+                  >
+                    {t("Refresh list")}
+                  </Button>
+                )}
+              </>
+            )}
+            {usageLabel && (
+              <Link
+                className="text-accent-text hover:underline wrap-anywhere"
+                to={"/settings/usage?" + new URLSearchParams({ provider: p.id })}
+              >
+                {t("View usage for {account}", { account: usageLabel })}
+              </Link>
+            )}
+          </div>
+        )}
         {promptCache && (p.connected || p.prompt_cache?.mode) && <ProviderPromptCache p={p} />}
         {p.connected && p.manual_model && (
           <p className="pb-2 pl-11 text-sm text-mute wrap-anywhere narrow:pl-0">
@@ -597,7 +632,7 @@ export function ProviderRow({
           }}
         />
       )}
-      {models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
+      {may && p.connected && models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
       {may && catalogModels && selectingAcp && (
         <AcpModels
           key={JSON.stringify([

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Provider } from "@/contracts";
 import { EngineError } from "@/engine";
 import { ProviderRow } from "@/features/ai/provider-row";
+import { usageAccounts } from "@/features/settings/usage-accounts";
+import { UsagePlans } from "@/features/settings/usage-plans";
 import { Ai } from "@/features/settings/ai";
 import { Choices } from "@/features/start/choices";
 import { TipProvider, prefs } from "@/kit";
@@ -15,6 +17,7 @@ const session = vi.hoisted(() => ({
   list: [] as Provider[],
   workspace: "Studio",
   refreshing: false,
+  detect: false,
   error: null as EngineError | null,
 }));
 vi.mock("@/engine", async (original) => ({
@@ -23,7 +26,9 @@ vi.mock("@/engine", async (original) => ({
   useWorkspace: () => ({ id: session.workspace, name: session.workspace }),
   useStatus: () => ({ state: "online" }),
   useOperations: () => ({}),
-  useHas: (op: string) => ["providers.list", "providers.test", "providers.set_default"].includes(op),
+  useHas: (op: string) =>
+    (session.detect && ["providers.detect", "usage.summary"].includes(op)) ||
+    ["providers.list", "providers.test", "providers.set_default"].includes(op),
   useHasAll: () => false,
   useOp: (op: string) =>
     op === "providers.list"
@@ -86,6 +91,7 @@ beforeEach(() => {
   root = createRoot(host as unknown as HTMLElement);
   client = new QueryClient();
   session.call.mockReset();
+  session.detect = false;
   session.list = [program];
   session.workspace = "Studio";
   session.refreshing = false;
@@ -227,4 +233,63 @@ it("blocks a key form if its destination changes before the account has a saved 
   expect(button("Close")).toBeDefined();
   expect(host.textContent).not.toContain("/private");
   expect(session.call).not.toHaveBeenCalled();
+});
+
+it("refreshes only a named Codex sign-in and recovers from a failed limit read", async () => {
+  const named: Provider = {
+    ...program,
+    id: "codex_ira",
+    name: "Second",
+    state: "ready",
+    custom: true,
+    connected: true,
+    works_here: true,
+    account: "Ira",
+    codex_account: true,
+    fix: null,
+  };
+  const renderPlans = (p: Provider) =>
+    render(
+      <UsagePlans ws={{ name: "Studio", timezone: "UTC" }} accounts={usageAccounts([p])} selected={p.id} />,
+    );
+  await renderPlans(named);
+  expect(button("Refresh limits")).toBeUndefined();
+  session.detect = true;
+  await renderPlans({ ...named, codex_account: false });
+  expect(button("Refresh limits")).toBeUndefined();
+  await renderPlans(named);
+  expect(host.textContent).toContain("Second · Ira");
+  expect(session.call).not.toHaveBeenCalled();
+  session.call
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Check failed" }))
+    .mockResolvedValueOnce([]);
+  await click("Refresh limits");
+  expect(host.textContent).toContain("Check failed");
+  await click("Try again");
+  expect(host.textContent).not.toContain("Check failed");
+  expect(session.call.mock.calls).toEqual(Array(2).fill(["providers.detect", { id: named.id }]));
+  await renderPlans({ ...named, works_here: false });
+  expect(host.textContent).not.toMatch(/Ira|Refresh limits/);
+});
+
+it("links only eligible accounts and refreshes an empty catalogue without a model test", async () => {
+  session.detect = true;
+  const connected: Provider = {
+    ...program,
+    id: "desk & ink",
+    account: "Ira",
+    connected: true,
+    answered_at: 1,
+    state: "ready",
+    fix: null,
+  };
+  session.list = [connected, { ...connected, id: "closed", account: "Private", works_here: false }];
+  await render(<Ai />);
+  const links = host.find((el) => el.getAttribute("href")?.startsWith("/settings/usage?") === true);
+  expect(links.map((a) => a.getAttribute("href"))).toEqual(["/settings/usage?provider=desk+%26+ink"]);
+  expect(links[0]?.textContent).toContain("View usage for Sample · Ira");
+  expect(host.textContent).toContain("Sample does not list its models.");
+  session.call.mockResolvedValueOnce([]);
+  await click("Refresh list");
+  expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.detect", { id: connected.id });
 });

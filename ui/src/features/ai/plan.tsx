@@ -3,7 +3,7 @@ import { type Provider, useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, percent, when, useNow } from "@/kit";
 import { CreditNotice, isCodexAccount } from "./plan-credits";
-import { planWindow, resetTime } from "./plan-window";
+import { accountCheck, planWindow, resetTime, windowReading } from "./plan-window";
 import { useMayConnectAI } from "./where";
 
 /** How much of its plan is used, as the provider tells it, and when that starts again. */
@@ -20,34 +20,44 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
 
 function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; refresh: boolean }) {
   const now = useNow(true);
-  const client = useQueryClient();
-  const detect = useAction("providers.detect", {
-    quiet: true,
-    // An unchanged allowance may only move checked_at, without an event.
-    // Re-read the current login instead of installing a possibly late scan.
-    onSuccess: () => client.invalidateQueries({ queryKey: ["providers.list"] }),
-  });
-  const checked = p.checked_at;
-  const dated = checked != null && checked > 0 && checked <= now;
-  const recent = dated && now - checked < 3_600_000;
+  const { checked, recent } = accountCheck(p.checked_at, now);
   return (
     <div className={readOnly ? "flex flex-col gap-1" : "flex flex-col gap-1 pb-3 pl-11 narrow:pl-0"}>
+      {!readOnly && p.limits.length > 0 && (
+        <p className="text-xs text-mute">
+          {t("Last reported usage. These limits belong to the account and can include work outside Chausar.")}
+        </p>
+      )}
       {p.limits.length ? (
         <ul className="nums flex flex-col gap-2 text-sm text-fg2 wrap-anywhere" aria-label={t("Plan limits")}>
           {p.limits.map((l, i) => {
-            const reset = l.resets_at != null && Math.abs(l.resets_at) <= 8.64e15 ? l.resets_at : null;
-            const elapsed = reset != null && reset <= now;
-            const valid = Number.isFinite(l.used_percent) && l.used_percent >= 0 && l.used_percent <= 100;
+            const { reset, elapsed, valid } = windowReading(l, now);
+            const name = planWindow(l);
+            const amount =
+              l.used_percent > 99.99 && l.used_percent < 100
+                ? t("Over 99.99%")
+                : l.used_percent > 0 && l.used_percent < 0.01
+                  ? t("Less than 0.01%")
+                  : percent(l.used_percent / 100, 2);
             if (!elapsed && (!valid || !recent))
               return (
                 <li key={i}>
-                  {planWindow(l)} · {valid ? t("Out of date") : t("Usage not reported")}
+                  {name} · {valid ? t("Out of date") : t("Usage not reported")}
                 </li>
               );
             return (
               <li key={i} className="flex items-center gap-2">
                 {!elapsed && (
-                  <svg viewBox="0 0 36 36" className="size-7 shrink-0" aria-hidden>
+                  <svg
+                    viewBox="0 0 36 36"
+                    className="size-7 shrink-0"
+                    role="meter"
+                    aria-label={t("{limit}: {used} used", { limit: name, used: amount })}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={l.used_percent}
+                    aria-valuetext={amount}
+                  >
                     <circle cx="18" cy="18" r="14" fill="none" strokeWidth="4" className="stroke-line" />
                     <circle
                       cx="18"
@@ -65,18 +75,18 @@ function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; ref
                 )}
                 {elapsed
                   ? t("{limit} reset time has passed. Check again for current usage.", {
-                      limit: planWindow(l),
+                      limit: name,
                     })
                   : reset
                     ? t("{limit}: {used} used, starts again {when}", {
-                        limit: planWindow(l),
-                        used: percent(l.used_percent / 100, 2),
+                        limit: name,
+                        used: amount,
                         when: resetTime(reset),
                       })
-                    : t("{limit}: {used} used", {
-                        limit: planWindow(l),
-                        used: percent(l.used_percent / 100, 2),
-                      })}
+                    : [
+                        t("{limit}: {used} used", { limit: name, used: amount }),
+                        t("Reset time not reported"),
+                      ].join(" · ")}
               </li>
             );
           })}
@@ -84,16 +94,38 @@ function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; ref
       ) : (
         <p className="text-sm text-fg2">{t("Usage not reported")}</p>
       )}
-      {(!refresh || (!detect.isPending && !detect.error)) && <CreditNotice p={p} />}
-      <div className="flex flex-wrap items-center gap-2 text-sm text-mute">
-        {dated && t("Checked {when}", { when: when(checked, now) })}
-        {refresh && (
-          <Button size="sm" kind="ghost" busy={detect.isPending} onClick={() => detect.mutate({ id: p.id })}>
-            {t("Refresh limits")}
-          </Button>
-        )}
-      </div>
-      {refresh && detect.error && <ErrorNote error={detect.error} />}
+      <p className="text-xs text-mute">
+        {checked != null
+          ? t("Account checked {when}", { when: when(checked, now) })
+          : t("Account check time unknown")}
+      </p>
+      {refresh ? <PlanRefresh p={p} /> : <CreditNotice p={p} />}
     </div>
+  );
+}
+
+export function PlanRefresh({ p }: { p: Provider }) {
+  const may = useMayConnectAI();
+  const supported = useHas("providers.detect");
+  const client = useQueryClient();
+  const detect = useAction("providers.detect", {
+    quiet: true,
+    // An unchanged allowance may only move checked_at, without an event.
+    // Re-read the current login instead of installing a possibly late scan.
+    onSuccess: () => client.invalidateQueries({ queryKey: ["providers.list"] }),
+  });
+  const refresh = may && supported && isCodexAccount(p);
+  return (
+    <>
+      {(!refresh || (!detect.isPending && !detect.error)) && <CreditNotice p={p} />}
+      {refresh && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Button size="sm" busy={detect.isPending} onClick={() => detect.mutate({ id: p.id })}>
+            {detect.error ? t("Try again") : t("Refresh limits")}
+          </Button>
+          {detect.error && <ErrorNote error={detect.error} />}
+        </div>
+      )}
+    </>
   );
 }

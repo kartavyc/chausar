@@ -66,7 +66,7 @@ function picker(p = account, choice: Choice = { provider_id: p.id }) {
     view,
     choose,
     speed: state.pickers.find((select) => select.options.some((o) => o.value === fast)),
-    model: state.pickers.find((select) => select.options.some((o) => o.value === "id/" + base)),
+    model: state.pickers.find((select) => select.options.some((o) => o.value === "id/acme%2Fmodel")),
   };
 }
 
@@ -80,16 +80,20 @@ it("keeps Standard until the user picks a paid route and clears it by choosing S
   expect(standard.speed?.options.map((o) => o.label)).toEqual(["Standard", "Fast", "Ultrafast"]);
   expect(standard.view).toContain("Faster tiers can cost more.");
   expect(standard.view).toContain("OpenRouter may use a slower tier");
-  expect(standard.model?.options.map((o) => o.value)).toEqual(["usual", "id/" + base, "id/acme/ordinary"]);
+  expect(standard.model?.options.map((o) => o.value)).toEqual([
+    "usual",
+    "id/acme%2Fmodel",
+    "id/acme%2Fordinary",
+  ]);
   standard.speed?.onChange(ultra);
   expect(standard.choose).toHaveBeenCalledWith({ provider_id: account.id, model: ultra });
 
   const saved = picker(account, { provider_id: account.id, model: ultra, effort: "medium" });
-  expect(saved.model?.value).toBe("id/" + base);
+  expect(saved.model?.value).toBe("id/acme%2Fmodel");
   expect(saved.speed?.value).toBe(ultra);
   saved.speed?.onChange(base);
   expect(saved.choose).toHaveBeenCalledWith({ provider_id: account.id, model: base, effort: "medium" });
-  saved.model?.onChange("id/acme/ordinary");
+  saved.model?.onChange("id/acme%2Fordinary");
   expect(saved.choose).toHaveBeenCalledWith({ provider_id: account.id, model: "acme/ordinary" });
 });
 

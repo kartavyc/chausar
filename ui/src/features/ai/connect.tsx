@@ -18,7 +18,8 @@ import { isModelServer } from "./local-models";
 import { ManualModel, useAccountSetup } from "./accounts";
 import { useAsk, useAsking } from "./ask";
 import { type Next, nextFor } from "./next";
-import { openRouterRoute } from "./openrouter-speed";
+import { modelOptions, modelValue } from "./catalogue";
+import { ArrangeModels, capabilities, useModelList } from "./model-list";
 import { said as engine } from "@/i18n/said";
 import { said } from "./said";
 import { defaultProtocol, keyFormat, protocolLine } from "./server-protocol";
@@ -63,7 +64,15 @@ export function ConnectDialog({ p: given, step, opener, onSettled, onFound, onCo
         onClose={onClose}
       />
     );
-  if (step === "model") return <ModelDialog p={p} onSettled={onSettled} onClose={onClose} />;
+  if (step === "model")
+    return (
+      <ModelDialog
+        key={p.continuity?.account_revision ?? p.account}
+        p={p}
+        onSettled={onSettled}
+        onClose={onClose}
+      />
+    );
   if (step === "hosts") return <HostsDialog p={p} onSettled={onSettled} onClose={onClose} />;
   return <SetUpDialog p={p} onFound={onFound} onClose={onClose} />;
 }
@@ -279,6 +288,9 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
 /** Its own choice of model is not there for this account, so another one is asked and then kept. */
 function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
   const [model, setModel] = useState<string>();
+  const models = useModelList(p, model);
+  const options = modelOptions(p, models);
+  const selected = models.find((m) => m.id === model);
   const talk = useAsk();
   const choose = useAction("providers.set_default");
   const ask = useMutation<Output<"providers.test">, EngineError, string>({
@@ -304,23 +316,39 @@ function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" |
           <Button
             kind="primary"
             busy={ask.isPending}
-            why={!model && t("Choose a model first")}
-            onClick={() => model && ask.mutate(model)}
+            why={!selected && t("Choose a model first")}
+            onClick={() => selected && ask.mutate(selected.id)}
           >
             {ask.isPending ? t("Asking it one short question") : t("Use it")}
           </Button>
         </>
       }
     >
-      <Field label={t("Model")} error={wrong || undefined}>
-        <Select
-          value={model}
-          onChange={setModel}
-          options={p.models
-            .filter((m) => !openRouterRoute(p, m.id))
-            .map((m) => ({ value: m.id, label: m.name || m.id }))}
-        />
-      </Field>
+      <div className="flex gap-2">
+        <Field
+          className="min-w-0 flex-1 wrap-anywhere"
+          label={t("Model")}
+          error={wrong || undefined}
+          hint={selected && capabilities(selected)}
+        >
+          <Select
+            value={selected && modelValue(selected.id)}
+            disabled={ask.isPending || !options.length}
+            onChange={(value) => {
+              setModel(options.find((o) => o.value === value)?.id);
+              ask.reset();
+            }}
+            options={options}
+          />
+        </Field>
+        {!!options.length && <ArrangeModels p={p} />}
+      </div>
+      {!options.length && (
+        <p role="status" className="text-sm text-fg2">
+          {t("{name} does not list its models.", { name: p.name })}
+        </p>
+      )}
+      <p className="mt-2 text-sm text-fg2">{t("Testing sends one short message and may cost money.")}</p>
     </Dialog>
   );
 }
