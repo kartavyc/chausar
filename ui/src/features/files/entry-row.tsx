@@ -9,11 +9,13 @@ export function FileRow({
   selected,
   go,
   actions,
+  showActions,
 }: {
   e: Entry;
   selected?: boolean;
   go?: () => void;
   actions?: ReactNode;
+  showActions?: boolean;
 }) {
   const Icon = e.kind === "folder" ? (e.repository ? FolderGit2 : e.linked ? Link2 : Folder) : FileIcon;
   return (
@@ -26,6 +28,8 @@ export function FileRow({
       }
       sub={e.linked ? t("Linked folder") : e.repository ? t("Git repository") : undefined}
       selected={selected}
+      stack
+      showActions={showActions}
       onOpen={go}
       meta={
         <>

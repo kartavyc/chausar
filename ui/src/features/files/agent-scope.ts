@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { Agent, Conversation, Entry, File, LinkedFolder, Me, Terminal } from "@/contracts";
 import { EngineError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
+import { libraryReads } from "./library";
 
 // Files resolves paths ignoring case and Unicode form. An ambiguous link must
 // never let a second disk folder stand in for the one the owner chose.
@@ -17,6 +18,16 @@ export function mayBrowse(me: Me | undefined, ws: string, op = "files.list") {
     !me.agents &&
     (!me.workspaces || me.workspaces.includes(ws)) &&
     (!me.may || (me.may.includes("files.list") && me.may.includes(op)))
+  );
+}
+
+export function mayReadFavourites(me: Me | undefined, reader: Me, ws: string) {
+  return (
+    !!me &&
+    me.role === reader.role &&
+    me.device_id === reader.device_id &&
+    !!me.host_owner === !!reader.host_owner &&
+    [...libraryReads, "workspaces.list"].every((op) => mayBrowse(me, ws, op))
   );
 }
 

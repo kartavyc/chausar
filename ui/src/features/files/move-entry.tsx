@@ -1,3 +1,5 @@
+import { useFavourites } from "./favourite-controls";
+import { movedFolder, preferences } from "./favourites";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowUp, Folder } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -6,10 +8,11 @@ import { asError, EngineError, useCall, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, List, Row, Waiting, toast } from "@/kit";
 import { childOf, mayBrowse } from "./agent-scope";
-import { movable, moveReview, moveTarget, parentOf, sameEntry } from "./library";
+import { movable, moveReview, moveTarget, parentOf, sameEntry, visitedFolder } from "./library";
 
 export function MoveEntry({ entry, close }: { entry: Entry; close: () => void }) {
   const ws = useWorkspace();
+  const saved = useFavourites();
   const call = useCall();
   const [trail, setTrail] = useState<Entry[]>([]);
   const current = trail.at(-1);
@@ -77,6 +80,10 @@ export function MoveEntry({ entry, close }: { entry: Entry; close: () => void })
             onClick={() =>
               move.mutate(undefined, {
                 onSuccess: () => {
+                  const from = visitedFolder(entry);
+                  const parent = current ? visitedFolder(current) : "";
+                  if (from && parent !== undefined)
+                    saved?.set((value) => movedFolder(preferences(value), ws.id, from, parent));
                   close();
                   toast(t("Moved to {folder}", { folder: path || t("Files") }));
                 },

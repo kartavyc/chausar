@@ -1,3 +1,4 @@
+import { FavouriteButton, LibraryPreferences } from "./favourite-controls";
 import { useQueryClient } from "@tanstack/react-query";
 import { mayBrowse } from "./agent-scope";
 import { NewFolder } from "./new-folder";
@@ -73,7 +74,11 @@ export default function FilesScreen() {
         <Empty title={t("Files are unavailable here.")} />
       </Page>
     );
-  return <Library reader={me.data} key={JSON.stringify([ws.id, me.data.role, me.data.device_id])} />;
+  return (
+    <LibraryPreferences reader={me.data} key={JSON.stringify([ws.id, me.data.role, me.data.device_id])}>
+      <Library reader={me.data} />
+    </LibraryPreferences>
+  );
 }
 
 function Library({ reader }: { reader: Me }) {
@@ -687,21 +692,20 @@ function EntryRow({
       selected={selected}
       go={go}
       actions={
-        (relocate || trash) && (
-          <>
-            {relocate && (
-              <IconButton
-                icon={FolderInput}
-                label={t("Move {name} to folder", { name: e.name })}
-                size="sm"
-                onClick={relocate}
-              />
-            )}
-            {trash && (
-              <IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />
-            )}
-          </>
-        )
+        <>
+          <FavouriteButton entry={e} />
+          {relocate && (
+            <IconButton
+              icon={FolderInput}
+              label={t("Move {name} to folder", { name: e.name })}
+              size="sm"
+              onClick={relocate}
+            />
+          )}
+          {trash && (
+            <IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />
+          )}
+        </>
       }
     />
   );
@@ -728,6 +732,7 @@ function Found({ query, folder, open }: { query: string; folder: string; open: (
                 title={h.file.name}
                 sub={<Snippet text={h.snippet || h.file.path} />}
                 onOpen={() => open(h.file)}
+                actions={<FavouriteButton file={h.file} />}
                 meta={<Time at={h.file.updated_at} />}
               />
             ))}

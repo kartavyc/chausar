@@ -3,8 +3,18 @@ export const hi = {
     "अभी कोई फ़ोल्डर नहीं है। इसे बनाने के लिए एजेंट का फ़ाइलें टैब खोलें।",
   "Create a folder in Files first, then move this item.": "पहले फ़ाइलें में एक फ़ोल्डर बनाएँ, फिर इसे वहाँ ले जाएँ।",
   "Server library": "सर्वर लाइब्रेरी",
-  "Browse one workspace at a time on {server}. Nothing is copied or shared.":
-    "{server} पर एक बार में एक ही कार्यक्षेत्र देखें। कुछ भी कॉपी या साझा नहीं होता।",
+  "Find files across workspaces on {server}. Nothing is copied or shared.":
+    "{server} के अलग-अलग कार्यक्षेत्रों में फ़ाइलें खोजें। कुछ भी कॉपी या साझा नहीं होता।",
+  "Star a file or folder to find it here on this device.":
+    "फ़ाइल या फ़ोल्डर के पास बने तारे को दबाएँ। वह इस डिवाइस पर यहाँ दिखेगा।",
+  "Favourites on this device": "इस डिवाइस पर पसंदीदा",
+  "Add {name} to favourites": "{name} को पसंदीदा में जोड़ें",
+  "Remove {name} from favourites": "{name} को पसंदीदा से हटाएँ",
+  "Remove a favourite before adding another.": "जगह बनाने के लिए पहले कोई फ़ाइल या फ़ोल्डर पसंदीदा से हटाएँ।",
+  "Refresh favourites": "पसंदीदा फिर लोड करें",
+  "File or folder unavailable": "फ़ाइल या फ़ोल्डर उपलब्ध नहीं है",
+  "Remove unavailable favourite": "जो उपलब्ध नहीं है उसे पसंदीदा से हटाएँ",
+  "Back to library": "लाइब्रेरी में वापस जाएँ",
   "Choose another workspace to browse its files.": "फ़ाइलें देखने के लिए कोई और कार्यक्षेत्र चुनें।",
   "Other agents with access include {names}.": "{names} को भी इस फ़ोल्डर की अनुमति है।",
   "Filter this folder": "इस फ़ोल्डर में छाँटें",

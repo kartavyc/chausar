@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Library } from "lucide-react";
+import { ArrowLeft, Library } from "lucide-react";
 import { useState } from "react";
 import type { Me } from "@/contracts";
 import { WorkspaceScope, useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
@@ -7,6 +7,8 @@ import { workspaceName } from "@/engine/workspace-name";
 import { agentName } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { Button, Dialog, Empty, ErrorNote, Select, Waiting } from "@/kit";
+import { Favourites, type Destination } from "./favourite-list";
+import { useFavourites } from "./favourite-controls";
 import { AgentFiles, Browse } from "./agent-files";
 import { agentRoot, mayBrowse } from "./agent-scope";
 
@@ -29,7 +31,7 @@ export function ServerLibrary({ reader }: { reader: Me }) {
           width="lg"
           title={t("Server library")}
           onOpenChange={show}
-          about={t("Browse one workspace at a time on {server}. Nothing is copied or shared.", {
+          about={t("Find files across workspaces on {server}. Nothing is copied or shared.", {
             server: server.name || new URL(server.url).host,
           })}
         >
@@ -42,6 +44,8 @@ export function ServerLibrary({ reader }: { reader: Me }) {
 
 function Workspaces({ reader }: { reader: Me }) {
   const here = useWorkspace();
+  const saved = useFavourites();
+  const [target, open] = useState<Destination>();
   const [selected, select] = useState(here.id);
   const spaces = useOp("workspaces.list", {}, { topics: ["devices"] });
   if (spaces.error) return <ErrorNote error={spaces.error} onRetry={() => void spaces.refetch()} />;
@@ -51,8 +55,29 @@ function Workspaces({ reader }: { reader: Me }) {
   );
   const ws = active.find((w) => w.id === selected);
   if (!active.length) return <Empty title={t("Files are unavailable here.")} />;
+  if (target) {
+    const space = active.find((w) => w.id === target.workspace);
+    return (
+      <div className="space-y-3">
+        <Button autoFocus size="sm" icon={ArrowLeft} onClick={() => open(undefined)}>
+          {t("Back to library")}
+        </Button>
+        {space && saved ? (
+          <WorkspaceScope workspace={space}>
+            <h3 className="wrap-anywhere font-medium">
+              <bdi>{workspaceName(space, active)}</bdi>
+            </h3>
+            <Browse readOnly id={target.agent} dir={target.dir} start={target.item} reader={reader} />
+          </WorkspaceScope>
+        ) : (
+          <Empty title={t("Files are unavailable here.")} />
+        )}
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
+      {saved && <Favourites spaces={active} saved={saved} reader={reader} open={open} />}
       <Select
         label={t("Workspace")}
         value={ws?.id}
@@ -92,6 +117,7 @@ function Scope({ reader }: { reader: Me }) {
     access.error ||
     me.role !== reader.role ||
     me.device_id !== reader.device_id ||
+    !!me.host_owner !== !!reader.host_owner ||
     !mayBrowse(me, ws)
   )
     return (
@@ -116,7 +142,7 @@ function Scope({ reader }: { reader: Me }) {
           </Button>
         </div>
       )}
-      {agentMode && agents ? <Agents /> : <Browse dir="" />}
+      {agentMode && agents ? <Agents /> : <Browse dir="" readOnly />}
     </>
   );
 }

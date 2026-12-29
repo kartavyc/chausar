@@ -85,7 +85,7 @@ test("a paired member sees only their workspace and loses the open preview after
   await expect(page.getByRole("option")).toHaveCount(1);
   await page.getByRole("option", { name: "Saffron desk" }).click();
   await expect(dialog).not.toContainText("elsewhere.txt");
-  await dialog.getByRole("button", { name: "spice.txt" }).click();
+  await dialog.getByRole("button", { name: "spice.txt", exact: true }).click();
   await expect(dialog).toContainText("Sample batch");
   await app.call("devices.set_agents", {
     id: me.device_id,

@@ -19,16 +19,12 @@ export function recentKey(server: Server, workspace: string, me?: Me) {
 // path, request body or arbitrarily large set of lookups.
 const fileId = /^file_[a-f0-9]{32}$/;
 const folderTrail = /^[a-f0-9]{32}(?:\.[a-f0-9]{32}){0,7}$/;
+export const isLibraryId = (v: unknown): v is string =>
+  typeof v === "string" && (fileId.test(v) || folderTrail.test(v));
 const limit = 10;
 export function recentIds(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value
-        .slice(0, limit)
-        .filter((v): v is string => typeof v === "string" && (fileId.test(v) || folderTrail.test(v))),
-    ),
-  ];
+  return [...new Set(value.slice(0, limit).filter(isLibraryId))];
 }
 
 export function remember(ids: string[], id: string) {
@@ -52,12 +48,18 @@ export function visitedFile(file: File, id: string, workspace: string) {
 export function visitedFolder(entry?: Entry & { folder_ids?: string[] | null }) {
   if (!entry || entry.kind !== "folder" || entry.linked || !managed(entry.path)) return;
   const ids = entry.folder_ids;
-  if (!Array.isArray(ids) || ids.length !== entry.path.split("/").length) return;
+  if (
+    !Array.isArray(ids) ||
+    ids.length > 8 ||
+    ids.length !== entry.path.split("/").length ||
+    !ids.every((id) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id))
+  )
+    return;
   const trail = ids.join(".");
   return folderTrail.test(trail) ? trail : undefined;
 }
 
-export type Location = { id: string; path: string; file?: File };
+export type Location = { id: string; path: string; file?: File; trail?: Entry[] };
 
 export function resolver(
   workspace: string,
@@ -81,6 +83,7 @@ export function resolver(
       return { id, path: live.path, file: live };
     }
     if (!folderTrail.test(id)) return;
+    const ancestors: Entry[] = [];
     let path = "";
     let trail = "";
     for (const part of id.split(".")) {
@@ -89,9 +92,10 @@ export function resolver(
         (e) => parentOf(e.path) === path && visitedFolder(e) === trail,
       );
       if (matches.length !== 1) return;
+      ancestors.push(matches[0]!);
       path = matches[0]!.path;
     }
-    return { id, path };
+    return { id, path, trail: ancestors };
   };
 }
 

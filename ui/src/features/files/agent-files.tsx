@@ -1,7 +1,8 @@
+import { FavouriteButton } from "./favourite-controls";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Folder, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import type { Agent, Entry, File, LinkedFolder } from "@/contracts";
+import type { Agent, Entry, File, LinkedFolder, Me } from "@/contracts";
 import { EngineError, useCall, useHas, useOp, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { FilePreview } from "@/features/chat/file-preview";
@@ -13,11 +14,12 @@ import {
   childOf,
   inFolder,
   mayBrowse,
+  mayReadFavourites,
   sharedFolders,
   sharedWith,
   useFolderAction,
 } from "./agent-scope";
-import { parentOf, visitedFolder } from "./library";
+import { parentOf, visitedFolder, type Location } from "./library";
 import { FileRow } from "./entry-row";
 
 function sameLink(a: LinkedFolder, b: LinkedFolder) {
@@ -104,17 +106,23 @@ export function Browse({
   dir,
   link,
   readOnly,
+  start,
+  reader,
 }: {
   id?: string;
   dir: string;
   link?: LinkedFolder;
+  start?: Location;
+  reader?: Me;
   readOnly?: boolean;
 }) {
   const root = link?.path ?? dir;
-  const [trail, enter] = useState<Entry[]>([]);
+  const [trail, enter] = useState<Entry[]>(
+    () => start?.trail?.filter((e) => !dir || e.path.startsWith(dir + "/")) ?? [],
+  );
   const folder = trail.at(-1)?.path ?? root;
   const identity = visitedFolder(trail.at(-1));
-  const [file, open] = useState<File>();
+  const [file, open] = useState<File | undefined>(start?.file);
   const ws = useWorkspace().id;
   const call = useCall();
   const mayPreview = useMay("files.preview");
@@ -133,6 +141,7 @@ export function Browse({
   const read = useQuery({
     queryKey: [
       "library-browser",
+      start?.id,
       ws,
       id,
       dir,
@@ -157,12 +166,14 @@ export function Browse({
         });
       async function verify() {
         const me = await call("people.me", {}, signal);
+        if (reader && !mayReadFavourites(me, reader, ws)) throw changed();
         if (!mayBrowse(me, ws, file ? "files.preview" : query ? "files.search" : "files.list"))
           throw changed();
         if (id) {
           if (
             me.role !== "owner" ||
             !mayBrowse(me, ws, "agents.get") ||
+            (reader && !mayBrowse(me, ws, "agents.list")) ||
             (link && !mayBrowse(me, ws, "files.linked"))
           )
             throw changed();
@@ -180,7 +191,8 @@ export function Browse({
       }
       await verify();
       if (file) {
-        const p = await call("files.preview", { path: file.path }, signal);
+        if (start && !inFolder(file, root, ws)) throw changed();
+        const p = await call("files.preview", start ? { id: file.id } : { path: file.path }, signal);
         if (
           p.file.workspace_id !== ws ||
           p.file.id !== file.id ||
@@ -243,7 +255,7 @@ export function Browse({
         </form>
       )}
       <div className="flex items-center gap-2 border-b border-line py-2">
-        {(file || folder !== root) && (
+        {(!start?.file || file !== start.file) && (file || folder !== root) && (
           <IconButton
             icon={ArrowUp}
             label={t("Back to folder")}
@@ -263,6 +275,7 @@ export function Browse({
       {read.isFetching ? (
         <Waiting />
       ) : readOnly &&
+        !start &&
         id &&
         !file &&
         !link &&
@@ -273,7 +286,11 @@ export function Browse({
         <Empty title={t("No folder yet. Open the agent’s Files tab to create it.")} />
       ) : read.error ? (
         <div className="py-3">
-          <ErrorNote error={read.error} onRetry={() => void read.refetch()} />
+          {start ? (
+            <p role="alert">{t("The file or its access changed. Return to the folder and check again.")}</p>
+          ) : (
+            <ErrorNote error={read.error} onRetry={() => void read.refetch()} />
+          )}
           {id &&
             !readOnly &&
             !query &&
@@ -304,7 +321,13 @@ export function Browse({
           {read.data.hits.length ? (
             <List>
               {read.data.hits.map((f) => (
-                <Row key={f.id} title={<bdi>{f.path}</bdi>} onOpen={preview ? () => open(f) : undefined} />
+                <Row
+                  key={f.id}
+                  title={<bdi>{f.path}</bdi>}
+                  showActions
+                  actions={readOnly && <FavouriteButton file={f} agent={id} />}
+                  onOpen={preview ? () => open(f) : undefined}
+                />
               ))}
             </List>
           ) : (
@@ -317,6 +340,8 @@ export function Browse({
             <FileRow
               key={e.path}
               e={e}
+              showActions={readOnly}
+              actions={readOnly && !link && <FavouriteButton entry={e} agent={id} />}
               go={
                 e.kind === "folder"
                   ? () => navigate([...trail, e])
