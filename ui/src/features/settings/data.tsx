@@ -2,7 +2,7 @@ import { Diagnostics } from "@/features/privacy/controls";
 import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Inspected } from "@/contracts";
-import { asError, useAction, useChosenWorkspace, useHas, useOp, useWorkspace } from "@/engine";
+import { asError, useAction, useChosenWorkspace, useHas, useHasAll, useOp, useWorkspace } from "@/engine";
 import type { EngineError } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -12,18 +12,22 @@ import { Arrival, PutBack } from "./arrival";
 import { Backups } from "./backups";
 import { InstanceTransfer } from "./instance-transfer";
 import { useDownload, useSendFile } from "./upload";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { SettingTarget } from "./target";
+import { exportWorkspaceOps, importWorkspaceOps } from "./targets";
 
 export function Data() {
   const ws = useWorkspace();
   // Taking a workspace along or bringing one in is the owner's (Admin); a viewer backs up nothing.
   const can = useCan();
-  const moves = useHas("transfer.export") && can("transfer.export");
+  const owner = useOwner();
+  const canExport = useHasAll(exportWorkspaceOps) && owner;
+  const canImport = useHasAll(importWorkspaceOps) && owner;
+  const canWake = useHas("transfer.waking") && owner === true;
   const backup = useAction("system.backup");
   // Backups the owner can see and bring back, where the engine has them.
   const listed = useHas("backups.list");
-  const asleep = useOp("transfer.waking", { workspace_id: ws.id }, { enabled: moves });
+  const asleep = useOp("transfer.waking", { workspace_id: ws.id }, { enabled: canWake });
   return (
     <>
       {asleep.data?.hold?.why === "put_back" && <PutBack />}
@@ -55,13 +59,13 @@ export function Data() {
           )}
         </Section>
       )}
-      {moves && (
+      {canExport && (
         <SettingTarget name="export-workspace" className="mb-10">
           <TakeAlong />
         </SettingTarget>
       )}
       <Diagnostics />
-      {moves && (
+      {canImport && (
         <SettingTarget name="import-workspace" className="mb-10">
           <BringIn />
         </SettingTarget>

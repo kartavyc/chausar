@@ -2,6 +2,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsNavigation, type SettingsPage } from "@/features/settings/settings-navigation";
+import { useBrowserVaultAccess } from "@/features/settings/browser-vault-access";
+import { settingsPages } from "@/features/settings/sections";
 import { FindSetting } from "@/features/settings/find-setting";
 import { SettingTarget, useSettingsAccess } from "@/features/settings/target";
 import { t } from "@/i18n";
@@ -15,7 +17,11 @@ const state = vi.hoisted(() => ({
   workspaceState: "active" as "active" | "archived",
   serverUrl: "http://127.0.0.1:4690",
   serverToken: "host-token",
-  me: { role: "owner", device_id: null as string | null } as { role: string; device_id?: string | null },
+  me: { role: "owner", device_id: null as string | null } as {
+    role: string;
+    device_id?: string | null;
+    host_owner?: boolean;
+  },
   teamPolicy: null as { team_id: string; allow_personal_integrations: boolean } | null,
   teamNaming: null as {
     can_manage: boolean;
@@ -67,56 +73,6 @@ vi.mock("@/kit", () => ({
   },
 }));
 
-// The pages that hold these, as the settings screen lists them.
-const baseParts = [
-  { id: "ai", title: "AI", words: "providers model API key local server llm मॉडल" },
-  { id: "usage", title: "AI usage", words: "costs spend tokens csv खर्च टोकन" },
-  {
-    id: "billing",
-    title: "Plans and credits",
-    words: "billing subscription credits plan payment wallet बिलिंग क्रेडिट योजना",
-    owner: true,
-  },
-  { id: "routines", title: "Routines", words: "schedule recurring automation cron दिनचर्या", owner: true },
-  {
-    id: "calendar-reminders",
-    title: "Private meeting reminders",
-    words: "calendar google outlook meetings schedule alerts कैलेंडर बैठक याद",
-    owner: true,
-  },
-  { id: "workspace", title: "Workspace", words: "general सामान्य" },
-  {
-    id: "integration-inventory",
-    title: "Integration inventory",
-    words: "integrations connections apps mcp tool servers count team providers एकीकरण गिनती प्रदाता",
-    owner: true,
-  },
-  {
-    id: "team-integration-policy",
-    title: "Team integration settings",
-    words: "personal integrations tool servers mcp plugins policy team निजी एकीकरण नीति",
-    owner: true,
-  },
-  {
-    id: "this-device",
-    title: "This device",
-    words: "appearance theme look writing chat local device डिवाइस",
-  },
-  { id: "privacy", title: "Privacy", words: "previews trusted sites erasure diagnostics data गोपनीयता" },
-  { id: "browser", title: "Browser profiles", words: "cookies sign-ins logins कुकी साइन इन", owner: true },
-  { id: "devices", title: "Phones and computers", owner: true },
-  {
-    id: "client-keys",
-    title: "MCP and model API keys",
-    words: "mcp model api keys openai bearer token local scripts rate limit एमसीपी मॉडल एपीआई कुंजी",
-    owner: true,
-    desktopHost: true,
-  },
-  { id: "data", title: "Backup and data" },
-  { id: "servers", title: "Servers", owner: true },
-  { id: "shortcuts", title: "Shortcuts", words: "keyboard hotkeys keybindings keys कीबोर्ड शॉर्टकट" },
-];
-
 const seen = vi.fn<(access: ReturnType<typeof useSettingsAccess>) => void>();
 let root: Root;
 let host: Element;
@@ -130,9 +86,17 @@ function Screen() {
     (window.__CHAUSAR__ as { url?: string; token?: string } | undefined)?.url === state.serverUrl &&
     (window.__CHAUSAR__ as { url?: string; token?: string } | undefined)?.token === state.serverToken,
   );
-  const parts = baseParts.filter(
-    (p) => (!p.owner || state.owner === true) && (!p.desktopHost || desktopHost),
-  );
+  const parts = settingsPages({
+    has: (op) => !state.missing.has(op),
+    can: (op) => !state.denied.has(op),
+    owner: state.owner,
+    desktopHost,
+    desktopApp: !!win.__CHAUSAR__,
+    accountPasskeys: false,
+    mayProvision: false,
+    mayUseVault: useBrowserVaultAccess(),
+    keepSetup: false,
+  });
   return (
     <FindSetting parts={parts} rows={access.rows} places={access.places}>
       {null}
@@ -274,6 +238,40 @@ describe.each(["en", "hi"] as const)("server settings search in %s", (language) 
     }
   });
 
+  it("opens the matching server control first, including when a different page mentions it", async () => {
+    for (const [query, hindi, to] of [
+      ["general", "सामान्य", "/settings/workspace"],
+      ["providers", "एआई प्रदाता", "/settings/ai"],
+      ["default personality", "डिफ़ॉल्ट व्यक्तित्व", "/settings/servers?show=server-guidance"],
+      ["agents", "एजेंट", "/agents"],
+      ["agent limit", "एजेंट सीमा", "/settings/servers?show=agent-limit"],
+      ["memory", "मेमोरी", "/agents/known"],
+      ["vault", "तिजोरी", "/connections"],
+      ["browser profiles", "ब्राउज़र प्रोफ़ाइल", "/settings/browser"],
+      ["browsing memory", "खोली गई साइटें याद रखें", "/settings/browser"],
+      ["routines", "नियमित काम", "/settings/routines"],
+      ["reminders", "रिमाइंडर", "/settings/calendar-reminders"],
+      ["sites", "साइटें", "/websites"],
+      ["users", "उपयोगकर्ता", "/settings/devices?show=paired-devices"],
+      ["roles", "भूमिकाएँ", "/settings/devices?show=custom-roles"],
+      ["audit", "ऑडिट", "/settings/devices?show=access-history"],
+      ["storage", "स्टोरेज", "/settings/servers?show=server-storage"],
+      ["Google apps", "गूगल ऐप्स", "/settings/google-apps"],
+      ["desktop", "डेस्कटॉप", "/settings/this-device"],
+      ["import", "आयात", "/settings/data?show=import-workspace"],
+      ["OpenBot", "एजेंट आयात", "/agents"],
+      ["transfer", "ट्रांसफर", "/settings/data?show=instance-transfer"],
+      ["experimental", "प्रयोगात्मक", "/settings/servers?show=experiments"],
+    ] as const) {
+      for (const words of [query, hindi]) {
+        const found = await search(words);
+        expect(found.length, words).toBeGreaterThan(0);
+        await open();
+        expect(state.go.mock.lastCall?.[0], words).toBe(to);
+      }
+    }
+  });
+
   it("finds panels by the words people use for them", async () => {
     for (const [words, title] of panels) {
       const found = await search(words);
@@ -345,6 +343,62 @@ it("offers nothing the engine cannot do", async () => {
   expect(offered).toContain("Custom roles");
 });
 
+it("offers only working routes without making a reader need write access to browse", async () => {
+  state.denied.add("agents.create");
+  state.denied.add("sites.build");
+  state.denied.add("providers.list");
+  await render();
+  expect(await search("providers")).not.toContain("AI");
+  expect(await search("memory facts")).toHaveLength(1);
+  expect(await search("publish")).toHaveLength(1);
+  for (const op of [
+    "agents.create",
+    "browser.history",
+    "sites.handover",
+    "calendar.refresh_private_reminders",
+    "connections.finish",
+    "agents.background_reviews",
+    "devices.save_custom_role",
+    "transfer.inspect",
+  ])
+    state.missing.add(op);
+  await render();
+  for (const query of [
+    "OpenBot",
+    "browsing memory",
+    "memory facts",
+    "publish",
+    "reminders",
+    "Google apps",
+    "labs",
+    "roles",
+    "transfer import",
+  ]) {
+    expect(await search(query), query).toEqual([]);
+  }
+  expect(await search("browser profiles")).toContain("Browser profiles");
+});
+
+it("links to related screens once per topic and drops unavailable shortcuts", async () => {
+  const nav = async () => {
+    await render();
+    const { places } = seen.mock.lastCall![0];
+    const current = { id: "ai", title: "AI", group: "ai" } as const;
+    await act(async () =>
+      root.render(<SettingsNavigation parts={[current]} current={current} places={places} />),
+    );
+    return host.find((e) => e.tagName === "A").map((e) => e.getAttribute("href"));
+  };
+  expect(await nav()).toEqual(["/settings/ai", "/agents", "/agents/known"]);
+  const apps = results().find((e) => e.textContent === "Work and apps")!;
+  await act(async () => void dispatch(host, apps, "click", { button: 0 }));
+  const links = host.find((e) => e.tagName === "A").map((e) => e.getAttribute("href"));
+  expect(links.slice(-2)).toEqual(["/connections", "/websites"]);
+  state.owner = false;
+  state.missing.add("sites.get");
+  expect(await nav()).toEqual(["/settings/ai", "/agents/known"]);
+});
+
 it("gates team-only and live-state settings on actual availability", async () => {
   // Standalone workspace: hidden controls are never offered.
   expect(await search("Allow personal integrations")).toEqual([]);
@@ -386,6 +440,59 @@ it("gates team-only and live-state settings on actual availability", async () =>
   expect(await search("Your chat colour")).toEqual([]);
   expect(await search("Server storage")).toEqual([]);
   expect(await search("Managed server")).toEqual([]);
+});
+
+it("routes the vault to the managed profile controls only in the local owner's main window", async () => {
+  const invoke = fullNativeInvoke();
+  const vault = "Saved sign-ins and contacts";
+  const desktop = { url: state.serverUrl, token: state.serverToken, platform: "desktop" };
+  Object.assign(win, {
+    location: { protocol: "http:", host: "tauri.localhost", pathname: "/settings", search: "" },
+    __CHAUSAR__: desktop,
+    __TAURI__: {
+      core: { invoke },
+      event: { listen: vi.fn() },
+      webview: { getCurrentWebview: () => ({ label: "main" }) },
+      window: { getCurrentWindow: () => ({ label: "main" }) },
+    },
+  });
+  state.me = { ...state.me, host_owner: true };
+  await render();
+  for (const query of ["vault", "तिजोरी", "Saved sign-ins", "Contact profiles"]) {
+    expect((await search(query))[0], query).toBe(vault);
+    await open();
+    expect(state.go).toHaveBeenLastCalledWith("/settings/vault");
+  }
+  expect(invoke.mock.calls.some(([op]) => op === "saved_signins")).toBe(false);
+  for (const change of [
+    () => {
+      state.workspaceState = "archived";
+    },
+    () => {
+      state.workspaceState = "active";
+      state.online = false;
+    },
+    () => {
+      state.online = true;
+      state.me.device_id = "paired";
+    },
+    () => {
+      state.me.device_id = null;
+      state.serverToken = "other-login";
+    },
+    () => {
+      state.serverToken = desktop.token;
+      state.serverUrl = "https://remote.example.test";
+    },
+    () => {
+      state.serverUrl = desktop.url;
+      win.location = { protocol: "https:", host: "example.test" };
+    },
+  ]) {
+    change();
+    await render();
+    expect(await search("vault")).not.toContain(vault);
+  }
 });
 
 it("respects platform, desktop host, and native bridge availability", async () => {
@@ -595,6 +702,11 @@ it("shows the active group, direct links for single pages and only the permitted
   expect(host.find((e) => e.getAttribute("aria-current") === "page").map((e) => e.textContent)).toEqual([
     "Servers",
   ]);
+  await act(async () => void dispatch(host, advanced, "click", { button: 0 }));
+  expect(advanced.getAttribute("aria-expanded")).toBe("false");
+  await show(pages, pages[4]!);
+  expect(advanced.getAttribute("aria-expanded")).toBe("true");
+  expect(links()).toContain("/settings/browser");
   prefs.set((v) => ({ ...v, language: "hi" }));
   await show(pages.slice(0, 3), general);
   expect(results().map((e) => e.textContent)).toEqual(["सामान्य"]);

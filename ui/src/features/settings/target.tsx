@@ -212,7 +212,9 @@ export function useSettingsAccess() {
       (!checkTeamNaming || !teamNaming.isPending) &&
       (!checkClientKeys || !clientKeys.isPending),
     rows: destinations.filter(allowed),
-    places: places.filter(allowed),
+    places: places.filter(
+      (p) => allowed(p) && (!p.routeNeeds || p.routeNeeds.every((op) => ops.data?.has(op))),
+    ),
   };
 }
 

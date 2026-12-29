@@ -5,10 +5,23 @@ import { SearchField } from "@/kit";
 import { go } from "@/shell/router";
 import type { Place } from "./places";
 import { goToSetting } from "./target";
-import type { SettingName } from "./targets";
+import type { Destination, SettingName } from "./targets";
 
-type Item = { title: string; id: SettingName; words: string; section: string };
-type Result = { id?: string; label: string; section?: string; open: () => void };
+type Searchable = Pick<Destination, "title" | "aliases"> & { words?: string };
+type Item = Searchable & { id: SettingName; section: string };
+type Result = { label: string; section?: string; open: () => void; rank: number };
+const normalize = (value: string) => value.normalize().toLowerCase();
+
+export function focusSection(section: HTMLElement | null) {
+  section?.focus({ preventScroll: true });
+  section?.closest("#page-scroll")?.scrollTo(0, 0);
+}
+
+function openPage(id: string) {
+  const to = "/settings/" + id;
+  if (window.location.pathname + window.location.search !== to) return go(to);
+  focusSection(document.getElementById("settings-section"));
+}
 
 export function FindSetting({
   children,
@@ -18,47 +31,42 @@ export function FindSetting({
 }: {
   children: ReactNode;
   rows: readonly Item[];
-  parts: { id: string; title: string; words?: string }[];
+  parts: (Searchable & { id: string })[];
   places: readonly Place[];
 }) {
   const [text, set] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const query = text.trim().normalize().toLowerCase();
-  const terms = query.split(/\s+/);
-  const matches = (label: string) => {
-    const normalized = label.normalize().toLowerCase();
-    return terms.every((term) => normalized.includes(term));
-  };
+  const query = normalize(text.trim()).replace(/\s+/g, " ");
+  const terms = query.split(" ");
   const found: Result[] = [];
   if (query) {
+    function add(item: Searchable, open: () => void, id?: string, parent?: string) {
+      const label = t(item.title);
+      const section = parent && parent !== item.title ? t(parent) : undefined;
+      const titles = [label, item.title].map(normalize);
+      const aliases = item.aliases?.map(normalize) ?? [];
+      const words = normalize([...titles, ...aliases, item.words, id, parent, section].join(" "));
+      if (!terms.every((term) => words.includes(term))) return;
+      // Match the intended panel before a control which only mentions it.
+      // English names keep their rank when the display language is Hindi.
+      const rank =
+        titles.includes(query) || id === query || aliases.includes(query)
+          ? 0
+          : titles.some((title) => title.startsWith(query))
+            ? 1
+            : titles.some((title) => title.includes(query))
+              ? 2
+              : 3;
+      found.push({ label, section, open, rank });
+    }
     for (const row of rows) {
       const part = parts.find((p) => p.id === row.section);
-      if (!part) continue;
-      const label = t(row.title);
-      if (matches([label, row.title, row.words, row.id, part.title, t(part.title)].join(" ")))
-        found.push({ id: row.id, label, section: t(part.title), open: () => goToSetting(row.id) });
+      if (part) add(row, () => goToSetting(row.id), row.id, part.title);
     }
-    for (const place of places) {
-      const label = t(place.title);
-      if (matches([label, place.title, place.words, place.on, t(place.on)].join(" ")))
-        found.push({ label, section: t(place.on), open: () => go(place.to) });
-    }
-    for (const part of parts) {
-      if (matches([part.title, t(part.title), part.words].join(" ")))
-        found.push({ id: part.id, label: t(part.title), open: () => go("/settings/" + part.id) });
-    }
-    const priority = (v: Result) => {
-      const lower = v.label.normalize().toLowerCase();
-      return lower === query || v.id === query
-        ? 0
-        : lower.startsWith(query)
-          ? 1
-          : lower.includes(query)
-            ? 2
-            : 3;
-    };
-    found.sort((a, b) => priority(a) - priority(b));
+    for (const place of places) add(place, () => go(place.to), undefined, place.on);
+    for (const part of parts) add(part, () => openPage(part.id), part.id);
+    found.sort((a, b) => a.rank - b.rank);
   }
   const choose = (r: Result) => {
     set("");

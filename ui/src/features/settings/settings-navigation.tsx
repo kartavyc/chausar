@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ArrowUpRight,
   BriefcaseBusiness,
   ChevronDown,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
 import { t } from "@/i18n";
 import { cx } from "@/kit";
 import { Link } from "@/shell/router";
+import type { Place } from "./places";
 
 const groups = [
   { id: "general", title: "General", icon: Monitor },
@@ -23,13 +25,25 @@ const groups = [
 ] as const;
 
 type Group = (typeof groups)[number];
-export type SettingsPage = { id: string; title: string; group: Group["id"] };
+export type SettingsPage = { id: string; title: string; group: Group["id"]; to?: string };
 
-export function SettingsNavigation({ parts, current }: { parts: SettingsPage[]; current?: SettingsPage }) {
+export function SettingsNavigation({
+  parts,
+  current,
+  places = [],
+}: {
+  parts: SettingsPage[];
+  current?: SettingsPage;
+  places?: readonly Place[];
+}) {
   return (
     <ul className="flex flex-col gap-1">
       {groups.map((group) => {
         const pages = parts.filter((p) => p.group === group.id);
+        for (const place of places) {
+          if (place.group === group.id)
+            pages.push({ id: place.to, title: place.title, group: place.group, to: place.to });
+        }
         if (!pages.length) return null;
         const active = group.id === (current?.group ?? "general");
         return (
@@ -58,8 +72,9 @@ function PageGroup({
   active: boolean;
 }) {
   // Follow deep links and history without replacing the focused link or button.
-  const [choice, setChoice] = useState({ active, expanded: active });
-  if (choice.active !== active) setChoice({ active, expanded: active });
+  const selected = active ? (current?.id ?? group.id) : undefined;
+  const [choice, setChoice] = useState({ selected, expanded: active });
+  if (choice.selected !== selected) setChoice({ selected, expanded: active });
   const expanded = choice.expanded;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
@@ -67,7 +82,7 @@ function PageGroup({
       <button
         type="button"
         aria-expanded={expanded}
-        onClick={() => setChoice({ active, expanded: !expanded })}
+        onClick={() => setChoice({ selected, expanded: !expanded })}
         className={cx(
           "flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-2 text-left font-medium hover:bg-hover narrow:min-h-11",
           active && !expanded && "bg-accent-soft text-accent-text font-semibold",
@@ -102,7 +117,7 @@ function PageLink({
   const selected = page.id === current?.id;
   return (
     <Link
-      to={`/settings/${page.id}`}
+      to={page.to ?? `/settings/${page.id}`}
       aria-current={selected ? "page" : undefined}
       className={cx(
         "flex items-center gap-2 rounded-lg px-2 py-1.5 wrap-anywhere hover:bg-hover narrow:min-h-11",
@@ -112,6 +127,7 @@ function PageLink({
     >
       {Icon && <Icon size={16} className="shrink-0" aria-hidden />}
       {t(page.title)}
+      {page.to && <ArrowUpRight className="ml-auto shrink-0 text-mute" aria-hidden size={14} />}
     </Link>
   );
 }

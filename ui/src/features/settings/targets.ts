@@ -31,6 +31,8 @@ export type Destination = {
     | "shortcuts"
     | "team-integration-policy";
   words: string;
+  /** Prefer these common names over a mention on another page. */
+  aliases?: readonly string[];
   owner?: boolean;
   needs?: readonly OpName[];
   /** Only the desktop app has this control. */
@@ -47,6 +49,8 @@ export type Destination = {
   available?: Availability;
 };
 
+export const exportWorkspaceOps = ["system.backup", "transfer.export", "transfer.plan"] as const;
+export const importWorkspaceOps = ["system.backup", "transfer.inspect", "transfer.import"] as const;
 export const instanceTransferOps = [
   "system.backup",
   "transfer.instance_export",
@@ -296,7 +300,8 @@ export const destinations = [
     id: "server-guidance",
     title: "Instructions for every agent on this server",
     section: "servers",
-    words: "server shared instructions personality style tone all agents सर्वर निर्देश शैली व्यक्तित्व",
+    words:
+      "server shared instructions default personality reply style tone all agents सर्वर निर्देश शैली व्यक्तित्व डिफ़ॉल्ट डिफॉल्ट जवाब देने की",
     owner: true,
     needs: ["servers.list", "agents.server_guidance", "agents.set_server_guidance"],
   },
@@ -305,7 +310,7 @@ export const destinations = [
     title: "Background reviews",
     section: "servers",
     words:
-      "background reviews labs experiments proactive chat summaries daily spending cap reserve plan capacity learning notice primary agent समीक्षा प्रयोग चैट सारांश खर्च",
+      "background reviews labs experiments experimental प्रायोगिक प्रयोगात्मक proactive chat summaries daily spending cap reserve plan capacity learning notice primary agent समीक्षा प्रयोग चैट सारांश खर्च",
     owner: true,
     needs: ["servers.list", "agents.background_reviews", "agents.set_background_reviews"],
   },
@@ -321,7 +326,7 @@ export const destinations = [
     id: "app-updates",
     title: "App updates",
     section: "this-device",
-    words: "update upgrade version install download अपडेट संस्करण",
+    words: "desktop update upgrade version install download डेस्कटॉप अपडेट संस्करण",
     desktop: true,
     available: "app-updates",
   },
@@ -445,7 +450,8 @@ export const destinations = [
     id: "paired-devices",
     title: "Paired with this Chausar",
     section: "devices",
-    words: "members people invite access add pair phone computer role सदस्य लोग फ़ोन",
+    words:
+      "members users people staff invite access add pair phone computer role सदस्य लोग फ़ोन उपयोगकर्ता यूज़र कर्मचारी",
     owner: true,
     needs: ["devices.list"],
   },
@@ -454,6 +460,7 @@ export const destinations = [
     title: "Access history",
     section: "devices",
     words: "audit log changes joined removed ऑडिट बदलाव",
+    aliases: ["audit", "ऑडिट"],
     owner: true,
     needs: ["devices.list", "devices.history"],
   },
@@ -461,7 +468,7 @@ export const destinations = [
     id: "custom-roles",
     title: "Custom roles",
     section: "devices",
-    words: "roles permissions agent access members भूमिका अनुमति",
+    words: "roles permissions agent access members भूमिका भूमिकाएँ भूमिकाएं अनुमति",
     owner: true,
     needs: ["devices.list", "devices.custom_roles", "devices.save_custom_role", "devices.apply_custom_role"],
   },
@@ -511,6 +518,7 @@ export const destinations = [
     title: "Server storage",
     section: "servers",
     words: "disk space files terminals processes डिस्क जगह",
+    aliases: ["storage", "स्टोरेज", "भंडारण"],
     owner: true,
     needs: ["servers.list", "system.resources"],
     available: "online",
@@ -556,20 +564,24 @@ export const destinations = [
     title: "Take one workspace with you",
     section: "data",
     words: "transfer export move download file निर्यात",
-    needs: ["system.backup", "transfer.export", "transfer.plan"],
+    owner: true,
+    needs: exportWorkspaceOps,
   },
   {
     id: "import-workspace",
     title: "Bring in a workspace",
     section: "data",
-    words: "transfer import move upload file आयात",
-    needs: ["system.backup", "transfer.export", "transfer.inspect", "transfer.import"],
+    words: "transfer move upload file workspace कार्यक्षेत्र",
+    aliases: ["import", "आयात"],
+    owner: true,
+    needs: importWorkspaceOps,
   },
   {
     id: "instance-transfer",
     title: "Transfer agents between servers",
     section: "data",
     words: "zip copy agents server migration एजेंट सर्वर आयात निर्यात",
+    aliases: ["transfer", "transfers", "ट्रांसफ़र", "ट्रांसफर", "स्थानांतरण"],
     owner: true,
     needs: instanceTransferOps,
   },

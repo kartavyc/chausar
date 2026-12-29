@@ -24,6 +24,8 @@ export const hi = {
   ...teamOwnerAccessHi,
   ...teamAgentLimitsHi,
   ...instanceTransferHi,
+  "Saved sign-ins and contacts": "सहेजे गए साइन-इन और संपर्क",
+  "Current server": "मौजूदा सर्वर",
   "Workspace name": "कार्यक्षेत्र का नाम",
   "Messages while an agent is working": "एजेंट के काम के दौरान नए संदेश",
   "Let agents read new messages right away": "एजेंटों को नए संदेश तुरंत पढ़ने दें",
