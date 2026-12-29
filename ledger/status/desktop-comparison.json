@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "ui/tests/e2e/personal-program.spec.ts",
-        "note": "Raising autonomy leaves the existing request pending. Lowering it withdraws the request without authorizing the command. A dispatched action requires review. Permission levels differ from the reference and live program enforcement remains unverified."
+        "file": "ui/tests/e2e/profile-parity-proof.spec.ts",
+        "note": "A second owner window must review again after the level or tool list changes. Existing approvals stay pending when access increases. Reducing access withdraws a request without running the command. The reference levels differ and live program enforcement remains unverified."
       },
       {
         "id": "OB-agents-010",
@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "ui/tests/unit/approval-review.test.tsx",
-        "note": "Chat and the approval queue share a review of the target, changes, cost and consequence. A changed recipient requires another review. Engine cases also cover independent question, approval and takeover waits, matching host receipts and Mac notification recovery. Live phone pushes and cross-device expiry remain unverified."
+        "file": "ui/tests/e2e/decision-parity-proof.spec.ts",
+        "note": "Chat and the approval queue show the target, change, cost and consequence. A stale file decision is refused after reload, and answering a Hindi multiple-choice question leaves the other request open. Mac notification recovery is covered. Phone delivery and cross-device expiry remain unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -738,8 +738,8 @@
       {
         "id": "OB-browser-005",
         "status": "partial",
-        "file": "ui/tests/unit/browser-live.test.tsx",
-        "note": "A temporary input pause stays separate from takeover. Requested private entry uses direct host replies, hides the picture after disconnection and drops pending input on hand-back. Engine checks protect pending actions and receipts. Live phone alerts, passkeys and third-party challenges remain unverified."
+        "file": "ui/tests/e2e/decision-parity-proof.spec.ts",
+        "note": "Private takeover survives reopening and blocks inspection until hand-back, which clears the tab and drops pending input. A temporary pause alone does not start takeover. Phone alerts, passkeys and third-party challenges remain unverified."
       },
       {
         "id": "OB-browser-006",
@@ -3361,8 +3361,8 @@
         "area": "Approvals",
         "name": "Use a review model with ordered backups for automatic decisions",
         "status": "partial",
-        "file": "ui/tests/e2e/automatic-review.spec.ts",
-        "note": "The owner can choose a primary reviewer and ordered alternatives for permitted file operations. Exhausted reviewers leave the decision with the owner. Other actions and live review services remain unverified.",
+        "file": "ui/tests/e2e/profile-parity-proof.spec.ts",
+        "note": "An owner can choose a primary reviewer and ordered backups for permitted file operations. A late answer from the second backup cannot act after the owner turns off review. Exhausted reviewers defer to the owner. Other actions and live review services remain unverified.",
         "upstream": [
           "packages/adapters/src/approvals/auto-review.ts",
           "packages/adapters/src/approvals/auto-review-backups.ts"
@@ -3600,8 +3600,8 @@
         "area": "Pages & media",
         "name": "Grant named reviewers access from a particular revision onward",
         "status": "partial",
-        "file": "crates/dashboards/tests/reviewers.rs",
-        "note": "The owner can narrow the earliest visible revision for one paired reviewer, reject a stale confirmation and revoke that device without changing another reader’s history. Desktop tests also cover locking and republishing. Verified external email invitations and access after the page owner leaves the space remain unverified.",
+        "file": "ui/tests/e2e/share-parity-proof.spec.ts",
+        "note": "Each paired reviewer has a starting revision. Narrowing it clears the affected reviewer’s open older copy and pending edit while other readers keep their access. Revocation closes affected views. Verified external invitations and access after the page owner leaves remain unverified.",
         "upstream": [
           "apps/api/src/content/page-collaboration.ts",
           "apps/web/src/components/pages/PagePeople.tsx"
@@ -3612,8 +3612,8 @@
         "area": "Pages & media",
         "name": "Give a page recipient edit rights on the owner’s lists",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-page-reviewers.spec.ts",
-        "note": "A paired reviewer with record access can change a selected field to a permitted value. Restart, stale grants, reversal and read-only downgrade are covered. A recipient still needs independent record permissions. Narrow delegation through the owner’s page grant remains open.",
+        "file": "ui/tests/e2e/share-parity-proof.spec.ts",
+        "note": "A reader with record access can edit an allowed field. A stale edit fails even after an identical grant is restored, while a fresh edit works. Independent record permission is still required. Field-only delegation through the page remains open.",
         "upstream": [
           "apps/api/src/content/page-collection-sharing.ts",
           "apps/web/src/components/pages/SharePopover.tsx"
@@ -3696,8 +3696,8 @@
         "area": "Agent work",
         "name": "Delegate management of other bots",
         "status": "partial",
-        "file": "crates/agents/tests/agent_management.rs",
-        "note": "Agent management defaults to owner chats and can be disabled or extended to owner check-ins. Existing tool limits and approvals still apply. A closed conversation cannot propose another edit. Webhook and helper permissions differ.",
+        "file": "ui/tests/e2e/profile-parity-proof.spec.ts",
+        "note": "Agent management defaults to owner chats and may extend to check-ins. Turning it off invalidates an open proposal and blocks an earlier grant. Existing tool limits still apply. Webhook and helper permissions differ from the reference.",
         "upstream": [
           "packages/adapters/src/bots/child-bot-settings.ts",
           "packages/adapters/src/bots/child-bots.ts",
