@@ -223,12 +223,13 @@ function Directory() {
                 const guide = byName.get(s.name);
                 const localProgram = serviceProgram(s);
                 return guide && !guide.web && !serviceMcp(s) ? (
-                  <Link className={row} to={"/market?view=apps&app=" + guide.id}>
+                  <Link className={row} to={serviceLink(guide, filter)}>
                     {guideDetails(guide)}
                   </Link>
                 ) : (
                   <ServiceLink
                     service={s}
+                    filter={filter}
                     added={
                       (!!guide &&
                         accounts.some((account) => sameAddress(account.transport.url, guide.url))) ||
@@ -254,7 +255,7 @@ function Directory() {
                 {matches
                   .filter((g) => g.task === task)
                   .map((g) => (
-                    <Link key={g.id} className={row} to={"/market?view=apps&app=" + g.id}>
+                    <Link key={g.id} className={row} to={serviceLink(g, filter)}>
                       {guideDetails(g)}
                     </Link>
                   ))}
@@ -385,10 +386,18 @@ function setupLabel(service: Service) {
   return plan.login ? t("Browser sign-in") : t("Check first");
 }
 
-export function ServiceLink({ service, added }: { service: Service; added?: boolean }) {
+export function ServiceLink({
+  service,
+  added,
+  filter,
+}: {
+  service: Service;
+  added?: boolean;
+  filter?: Filter;
+}) {
   const task = taskFor(service.name);
   return (
-    <Link className={row} to={serviceLink(service)}>
+    <Link className={row} to={serviceLink(service, filter)}>
       <span className="min-w-0 flex-1">
         <bdi className="font-medium wrap-anywhere">{service.name}</bdi>
         <span className="block text-xs text-fg2">

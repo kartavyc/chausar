@@ -32,7 +32,11 @@ export const services: Service[] = categories
 export const serviceById = new Map(services.map((s) => [s.id, s]));
 export const serviceByName = new Map(services.map((s) => [s.name, s]));
 
-export const serviceLink = (item: Service) => "/market?view=apps&app=" + item.id;
+export function serviceLink(item: Pick<Service, "id">, setup = "all") {
+  const query = new URLSearchParams({ view: "apps", app: item.id });
+  if (setup !== "all") query.set("setup", setup);
+  return "/market?" + query;
+}
 
 export function searchServices(
   query: string,

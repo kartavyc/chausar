@@ -517,6 +517,9 @@ test("local program review validates paths and saves manifest settings without r
   expect(calls).toEqual([]);
   await page.keyboard.press("Escape");
 
+  await expect(paper).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Local program" })).toBeChecked();
+  await expect(results.getByRole("heading")).toHaveText("Services 1–8 of 8");
   await results.getByRole("link", { name: /Obsidian/ }).click();
   const obsidian = page.getByRole("dialog", { name: "Obsidian" });
   await expect(obsidian).toContainText("Local server package · obsidian-mcp-server");
