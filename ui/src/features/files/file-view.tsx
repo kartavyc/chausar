@@ -1,7 +1,7 @@
 import { Download, History, Maximize2, Minimize2, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import type { Preview } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useOp, useWorkspace } from "@/engine";
 import { useFiles, useFileUrl } from "@/engine/files";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -32,9 +32,25 @@ export function FileView({ id, ...props }: FileViewProps) {
 }
 function View({ id, panel, close, resume, wide, toggleWidth }: FileViewProps & { resume: boolean }) {
   const can = useCan();
+  const workspace = useWorkspace().id;
   const preview = useOp("files.preview", { id });
   const [tab, setTab] = useState<"view" | "edit" | "versions">(resume ? "edit" : "view");
   const files = useFiles();
+  const file = preview.data?.file;
+  if (
+    !can("files.preview") ||
+    preview.error ||
+    (file && (file.workspace_id !== workspace || file.id !== id || file.state !== "live"))
+  )
+    return (
+      <div className="flex items-start gap-2 p-4">
+        <p role="alert" className="flex-1 text-sm text-fg2">
+          {t("The file or its access changed. Return to the folder and check again.")}
+        </p>
+        {close && <IconButton icon={X} label={t("Close")} onClick={close} />}
+        {panel && preview.data && <ClosePanelButton />}
+      </div>
+    );
   return (
     <Load query={preview}>
       {(p) => (

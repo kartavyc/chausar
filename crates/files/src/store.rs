@@ -920,6 +920,7 @@ impl Store {
                     size: 0,
                     modified: mtime_of(disk),
                     file: None,
+                    folder_ids: None,
                     linked: true,
                     repository: disk.join(".git").exists(),
                 });
@@ -936,6 +937,7 @@ impl Store {
             }
             return Err(Error::new(Code::NotFound, format!("There is no folder at {}.", rel)));
         }
+        let parents = folder_ids(ws, &loc);
         for e in std::fs::read_dir(&loc.disk)?.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             let Ok(ft) = e.file_type() else { continue };
@@ -952,6 +954,11 @@ impl Store {
                     name,
                     size: 0,
                     file: None,
+                    folder_ids: parents.as_ref().and_then(|ids| {
+                        let mut trail = ids.clone();
+                        trail.push(directory_id(ws, &e.path())?);
+                        Some(trail)
+                    }),
                     linked: false,
                 });
             } else if ft.is_file() {
@@ -963,6 +970,7 @@ impl Store {
                     modified: mtime_of(&e.path()),
                     path: child.to_string(),
                     name,
+                    folder_ids: None,
                     file: f,
                     linked: false,
                     repository: false,
@@ -977,6 +985,7 @@ impl Store {
                 size: 0,
                 modified: 0,
                 file: None,
+                folder_ids: None,
                 linked: true,
                 repository: false,
             });
@@ -989,7 +998,7 @@ impl Store {
         Ok(out)
     }
 
-    pub fn mkdir(&self, ws: &str, path: &str) -> Result<Entry> {
+    pub fn mkdir(&self, actor: &str, ws: &str, path: &str) -> Result<Entry> {
         let loc = self.locate(ws, path)?;
         if loc.rel.is_root() {
             return Err(Error::invalid("Name the new folder."));
@@ -997,8 +1006,15 @@ impl Store {
         if loc.disk.is_file() {
             return Err(Error::conflict(format!("A file called {} is already there.", loc.rel)));
         }
-        make_dirs(&loc.base, &loc.disk)?;
+        if !loc.disk.is_dir() {
+            self.k.db().write_as(actor, |tx| {
+                make_dirs(&loc.base, &loc.disk)?;
+                tx.emit(NewEvent::new(ws, "files", "folder_created", ws, json!({})))?;
+                Ok(())
+            })?;
+        }
         Ok(Entry {
+            folder_ids: folder_ids(ws, &loc),
             kind: EntryKind::Folder,
             name: loc.rel.name().into(),
             path: loc.rel.to_string(),
@@ -1193,6 +1209,37 @@ pub(crate) fn make_dirs(base: &Path, dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// No path hashes (guessable names), inode numbers or machine paths on the client.
+// Birth time distinguishes a new directory even if its inode has been recycled.
+#[cfg(unix)]
+fn directory_id(ws: &str, disk: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(disk).ok()?;
+    if !meta.is_dir() || meta.ino() == 0 {
+        return None;
+    }
+    let born = meta.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let digest = Sha256::digest(format!("folder/{ws}/{}/{}/{born}", meta.dev(), meta.ino()));
+    Some(hex::encode(&digest[..16]))
+}
+#[cfg(not(unix))]
+fn directory_id(_: &str, _: &Path) -> Option<String> {
+    None
+}
+
+fn folder_ids(ws: &str, loc: &Located) -> Option<Vec<String>> {
+    if loc.rel.components().next().is_some_and(|name| key_of(name) == key_of(LINKED)) {
+        return None;
+    }
+    let mut disk = loc.base.clone();
+    let mut ids = Vec::new();
+    for part in loc.disk.strip_prefix(&loc.base).ok()?.components() {
+        disk.push(part);
+        ids.push(directory_id(ws, &disk)?);
+    }
+    Some(ids)
 }
 
 pub fn hash_file(p: &Path) -> Result<(String, u64)> {

@@ -99,6 +99,11 @@ pub struct Entry {
     pub name: String,
     pub size: u64,
     pub modified: Ms,
+    /// Opaque directory identities from the workspace root down. A client can
+    /// match these against a fresh listing without keeping names on the device.
+    /// Absent for linked folders and disks without reliable directory identities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_ids: Option<Vec<String>>,
     /// Present for files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<File>,

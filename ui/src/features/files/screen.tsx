@@ -1,17 +1,21 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { NewFolder } from "./new-folder";
+import { RecentFiles } from "./recent";
+import { parentOf, visitedFolder } from "./library";
 import { FileRow } from "./entry-row";
 import {
   AppWindow,
   File as FileIcon,
   Folder,
-  FolderPlus,
   MoreHorizontal,
+  RefreshCw,
   SquareTerminal,
   Trash2,
   Upload,
 } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import type { Entry, File } from "@/contracts";
-import { useAction, useCurrentServer, useHas, useOp } from "@/engine";
+import { useAction, useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { useFiles } from "@/engine/files";
 import { t, tn } from "@/i18n";
 import {
@@ -19,6 +23,8 @@ import {
   ContextMenu,
   Dialog,
   Empty,
+  ErrorNote,
+  Waiting,
   IconButton,
   Input,
   List,
@@ -49,10 +55,26 @@ import { Unpack, useSaveAsZip } from "./zip";
 
 const Terminal = lazy(() => import("./terminal"));
 
-const parentOf = (p: string) => p.split("/").slice(0, -1).join("/");
 const join = (a: string, b: string) => (a ? `${a}/${b}` : b);
 
 export default function FilesScreen() {
+  const ws = useWorkspace();
+  const online = useStatus().state === "online";
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const mayList = useMay("files.list");
+  if (!online || me.isPending) return <Waiting />;
+  if (!mayList || me.error || me.data.agents || (me.data.workspaces && !me.data.workspaces.includes(ws.id)))
+    return (
+      <Page title={t("Files")}>
+        <Empty title={t("Files are unavailable here.")} />
+      </Page>
+    );
+  return <Library key={JSON.stringify([ws.id, me.data.role, me.data.device_id])} />;
+}
+
+function Library() {
+  const client = useQueryClient();
+  const workspace = useWorkspace().id;
   const [path, setPath] = useQueryValue("path");
   const [open, setOpen] = useQueryValue("file");
   const [view, setView] = useQueryValue("view");
@@ -86,8 +108,26 @@ export default function FilesScreen() {
   const isRepo = parent.data?.some((e) => e.path === folder && e.repository) ?? false;
   const history = view === "history";
   const changes = view === "changes" && isRepo;
-  const asideOpen = history ? state : changes ? change : open;
-  const wide = !!open && open === wideId && !history && !changes;
+  const browsing = !history && !changes && !trash && search.trim().length < 2;
+  const list = useOp("files.list", { path: folder || null }, { enabled: browsing });
+  const current =
+    !parent.error && folder ? visitedFolder(parent.data?.find((e) => e.path === folder)) : undefined;
+  // A different directory may arrive at an open path after a move or deletion.
+  // Require a new visit before showing its rows or targeting uploads there.
+  const [opened, setOpened] = useState({ folder, id: current });
+  if (opened.folder !== folder || (!opened.id && current)) setOpened({ folder, id: current });
+  const replaced = opened.folder === folder && !!opened.id && !!current && opened.id !== current;
+  const mayPreview = useMay("files.preview");
+  const mayWrite = useMay("files.write");
+  const mayCreate = useMay("files.mkdir");
+  const available = !replaced && !list.error && (!browsing || list.isSuccess);
+  function enter(next: string) {
+    setPath(next || null, true);
+    setOpen(null);
+    setWide(null);
+  }
+  const asideOpen = history ? state : changes ? change : mayPreview ? open : null;
+  const wide = mayPreview && !!open && open === wideId && !history && !changes;
 
   return (
     <Page
@@ -109,8 +149,8 @@ export default function FilesScreen() {
               onClick={() => (visible ? hide() : setTerm(last))}
             />
           )}
-          <NewFile folder={folder} />
-          <NewFolder folder={folder} />
+          {available && <NewFile folder={folder} />}
+          {available && mayCreate && <NewFolder key={folder} folder={folder} enter={enter} />}
           <Menu
             label={t("More for this folder")}
             trigger={<IconButton icon={MoreHorizontal} label={t("More for this folder")} />}
@@ -121,7 +161,7 @@ export default function FilesScreen() {
               { label: t("Linked folders"), onSelect: () => setDialog("linked") },
             ]}
           />
-          <UploadButton folder={folder} />
+          {available && mayWrite && <UploadButton folder={folder} />}
         </>
       }
       tools={
@@ -137,12 +177,39 @@ export default function FilesScreen() {
               { value: "trash", label: t("Trash") },
             ].filter((o) => o !== false)}
           />
+          <RecentFiles
+            folderId={!replaced && browsing && list.isSuccess ? current : undefined}
+            fileId={mayPreview && !history && !changes ? open : null}
+            open={(item) => {
+              setSearch("");
+              setWide(null);
+              expand(false);
+              const params = new URLSearchParams(window.location.search);
+              for (const name of ["path", "file", "view", "change", "state"]) params.delete(name);
+              const target = item.file ? parentOf(item.path) : item.path;
+              if (target) params.set("path", target);
+              if (item.file) params.set("file", item.id);
+              go("/files?" + params);
+            }}
+          />
+          <IconButton
+            icon={RefreshCw}
+            size="sm"
+            kind="ghost"
+            label={t("Refresh files")}
+            onClick={() => {
+              void client.invalidateQueries({
+                predicate: ({ queryKey: [op, ws] }) =>
+                  ws === workspace && typeof op === "string" && op.startsWith("files."),
+              });
+            }}
+          />
           {hasResults && mayReadResults && (
             <Button asChild size="sm" kind="ghost">
               <Link to="/files/agent/results">{t("Agent results")}</Link>
             </Button>
           )}
-          {!trash && !history && folder && <Crumbs path={folder} go={(p) => setPath(p || null, true)} />}
+          {!trash && !history && folder && <Crumbs path={folder} go={enter} />}
           <SearchField
             className="ml-auto w-64 narrow:ml-0 narrow:w-full"
             value={search}
@@ -178,7 +245,22 @@ export default function FilesScreen() {
               wide && "hidden",
             )}
           >
-            {search.trim().length >= 2 ? (
+            {replaced && !trash ? (
+              <Empty
+                title={t("Another folder has this name now. Open it again from Files.")}
+                action={
+                  <Button
+                    onClick={() => {
+                      setSearch("");
+                      setView(null);
+                      enter("");
+                    }}
+                  >
+                    {t("Files")}
+                  </Button>
+                }
+              />
+            ) : search.trim().length >= 2 ? (
               <Found
                 query={search.trim()}
                 folder={folder}
@@ -195,10 +277,11 @@ export default function FilesScreen() {
               <Changes folder={folder} openFile={change} open={setChange} />
             ) : (
               <Folder_
+                list={list}
                 zone={dropped.zone}
                 folder={folder}
                 openId={open}
-                enter={(p) => setPath(p, true)}
+                enter={enter}
                 open={(id) => setOpen(id)}
               />
             )}
@@ -366,19 +449,20 @@ function Crumbs({ path, go }: { path: string; go: (p: string) => void }) {
 }
 
 function Folder_({
+  list,
   zone,
   folder,
   openId,
   enter,
   open,
 }: {
+  list: ReturnType<typeof useOp<"files.list">>;
   zone: string;
   folder: string;
   openId: string | null;
   enter: (p: string) => void;
   open: (id: string) => void;
 }) {
-  const list = useOp("files.list", { path: folder || null });
   const files = useFiles();
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(0);
@@ -388,7 +472,25 @@ function Folder_({
   const trashIt = useTrash();
   const saveZip = useSaveAsZip();
   const [unpacking, setUnpacking] = useState<{ id: string; name: string } | null>(null);
-  const go = (e: Entry) => (e.kind === "folder" ? enter(e.path) : e.file && open(e.file.id));
+  const canMove = useMay("files.move");
+  const canRemove = useMay("files.remove");
+  const canPreview = useMay("files.preview");
+  const go = (e: Entry) => (e.kind === "folder" ? enter(e.path) : canPreview && e.file && open(e.file.id));
+  if (list.error)
+    return (
+      <ErrorNote
+        className="my-4"
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        action={
+          folder && (
+            <Button size="sm" onClick={() => enter("")}>
+              {t("Files")}
+            </Button>
+          )
+        }
+      />
+    );
 
   async function drop(items: FileList, into: string) {
     setBusy((n) => n + items.length);
@@ -438,7 +540,7 @@ function Folder_({
               menuFor
                 ? [
                     { label: menuFor.kind === "folder" ? t("Open") : t("Show"), onSelect: () => go(menuFor) },
-                    { label: t("Rename"), onSelect: () => setRenaming(menuFor.path) },
+                    canMove && { label: t("Rename"), onSelect: () => setRenaming(menuFor.path) },
                     menuFor.file && {
                       label: t("Download"),
                       onSelect: () => void files.save(menuFor.file!.id, menuFor.name),
@@ -453,7 +555,11 @@ function Folder_({
                         onSelect: () => setUnpacking({ id: menuFor.file!.id, name: menuFor.name }),
                       },
                     "separator",
-                    { label: t("Move to trash"), danger: true, onSelect: () => void trashIt(menuFor) },
+                    canRemove && {
+                      label: t("Move to trash"),
+                      danger: true,
+                      onSelect: () => void trashIt(menuFor),
+                    },
                   ]
                 : [{ heading: t("Files") }]
             }
@@ -482,7 +588,7 @@ function Folder_({
                   go={() => go(e)}
                   renaming={renaming === e.path}
                   doneRenaming={() => setRenaming(null)}
-                  trash={() => void trashIt(e)}
+                  trash={canRemove ? () => void trashIt(e) : undefined}
                 />
               ))}
             </List>
@@ -521,7 +627,7 @@ function EntryRow({
   go: () => void;
   renaming: boolean;
   doneRenaming: () => void;
-  trash: () => void;
+  trash?: () => void;
 }) {
   const move = useAction("files.move");
   if (renaming)
@@ -548,7 +654,11 @@ function EntryRow({
       e={e}
       selected={selected}
       go={go}
-      actions={<IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />}
+      actions={
+        trash && (
+          <IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />
+        )
+      }
     />
   );
 }
@@ -652,30 +762,6 @@ function TrashList() {
       )}
     </Load>
   );
-}
-
-function NewFolder({ folder }: { folder: string }) {
-  const mkdir = useAction("files.mkdir");
-  const [naming, setNaming] = useState(false);
-  if (naming)
-    return (
-      <Input
-        autoFocus
-        className="w-48"
-        placeholder={t("Folder name")}
-        aria-label={t("Folder name")}
-        onBlur={() => setNaming(false)}
-        onKeyDown={(k) => {
-          if (k.key === "Escape") setNaming(false);
-          if (k.key === "Enter") {
-            const name = k.currentTarget.value.trim();
-            setNaming(false);
-            if (name) mkdir.mutate({ path: join(folder, name) });
-          }
-        }}
-      />
-    );
-  return <IconButton icon={FolderPlus} label={t("New folder")} onClick={() => setNaming(true)} />;
 }
 
 function UploadButton({ folder }: { folder: string }) {

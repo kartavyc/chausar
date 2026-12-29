@@ -1,4 +1,12 @@
 export const hi = {
+  Recent: "हाल के",
+  "Recent on this device": "इस डिवाइस पर हाल में खोले गए",
+  "Clear recent list": "हाल की सूची साफ़ करें",
+  "Remove {name} from recent": "हाल की सूची से {name} हटाएँ",
+  "Some items are no longer available here.": "कुछ फ़ाइलें या फ़ोल्डर अब यहाँ उपलब्ध नहीं हैं।",
+  "Files and folders you open here will appear in this list.": "यहाँ खोली गई फ़ाइलें और फ़ोल्डर इस सूची में दिखेंगे।",
+  "Files are unavailable here.": "फ़ाइलें यहाँ उपलब्ध नहीं हैं।",
+  "Refresh files": "फ़ाइलें फिर लोड करें",
   "Agent results": "एजेंट के नतीजे",
   "Agent results are unavailable here.": "एजेंट के नतीजे यहाँ उपलब्ध नहीं हैं।",
   "Filter agent results": "एजेंट के नतीजे फ़िल्टर करें",
@@ -160,6 +168,13 @@ export const hi = {
   Show: "दिखाएँ",
   Folder: "फ़ोल्डर",
   Terminal: "टर्मिनल",
+  "Create and open": "बनाकर खोलें",
+  "People and agents with access to Files in {workspace} can use this folder.":
+    "{workspace} में फ़ाइलों की अनुमति वाले लोग और एजेंट इस फ़ोल्डर का इस्तेमाल कर सकते हैं।",
+  "This creates a folder inside the linked folder on disk.": "यह डिस्क पर जुड़े हुए फ़ोल्डर के अंदर एक फ़ोल्डर बनाएगा।",
+  "Choose a different folder name.": "फ़ोल्डर का कोई और नाम चुनें।",
+  "Another folder has this name now. Open it again from Files.":
+    "अब इस नाम का दूसरा फ़ोल्डर है। इसे फ़ाइलों से फिर खोलें।",
   "New folder": "नया फ़ोल्डर",
   "Folder name": "फ़ोल्डर का नाम",
   Upload: "अपलोड करें",

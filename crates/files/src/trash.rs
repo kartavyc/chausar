@@ -42,6 +42,7 @@ impl Store {
                     trash_row(tx, ws, &f.id, "removed")?;
                 }
                 std::fs::remove_dir_all(&loc.disk)?;
+                tx.emit(NewEvent::new(ws, "files", "folder_removed", ws, json!({})))?;
                 Ok(rows)
             })?;
             return Ok(rows.len() as u32);
@@ -236,6 +237,9 @@ impl Store {
                     .recovery("Choose another name."));
             }
             move_disk(&src, &dst)?;
+            if was_dir {
+                tx.emit(NewEvent::new(ws, "files", "folder_moved", ws, json!({})))?;
+            }
             for f in &rows {
                 let p = RelPath::parse(&f.path)?.rebase(&src.rel, &dst.rel)?;
                 tx.execute(

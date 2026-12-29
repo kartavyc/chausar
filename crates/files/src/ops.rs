@@ -588,8 +588,8 @@ pub fn register(s: &mut Setup) {
             .model_review(chausar_kernel::review::Work::FolderCreate)
             .facts(path_summary("Make folder")),
         |c: Ctx, i: PathIn| async move {
-            let (s, ws) = (store(&c), c.workspace()?.to_string());
-            blocking(move || s.mkdir(&ws, &i.path)).await
+            let (s, ws, by) = (store(&c), c.workspace()?.to_string(), who(&c));
+            blocking(move || s.mkdir(&by, &ws, &i.path)).await
         },
     );
     o.add(
