@@ -219,7 +219,7 @@ where
         Ok(service(&records, port))
     }
 
-    pub(super) async fn from_dns(&self, domain: &str) -> Result<Option<MailSuggestion>> {
+    pub(super) async fn lookup_dns(&self, domain: &str) -> Result<Option<MailSuggestion>> {
         let (imaps, imap, submissions, submission) = tokio::try_join!(
             self.srv(domain, "imaps", 993),
             self.srv(domain, "imap", 143),

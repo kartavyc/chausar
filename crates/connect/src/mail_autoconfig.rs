@@ -178,7 +178,7 @@ async fn lookup<F: Future<Output = Result<Answer>>>(
     if let Some(settings) = discovery.directory(&domain).await? {
         return Ok(Some(settings));
     }
-    discovery.from_dns(&domain).await
+    discovery.lookup_dns(&domain).await
 }
 
 pub(crate) fn register(s: &mut Setup) {
