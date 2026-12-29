@@ -1,0 +1,73 @@
+[
+  {
+    "only": [{"path":"pull_request","equals":42}],
+    "example": {
+      "repository":{"full_name":"sample/shop"},"sender":{"login":"jay"},
+      "action":"opened","pull_request":{"number":42,"head":{"ref":"main"}}
+    },
+    "status":"different"
+  },
+  {
+    "only": [{"path":"/pull_request/number","equals":42}],
+    "example": {
+      "repository":{"full_name":"sample/shop"},"sender":{"login":"jay"},
+      "action":"opened","pull_request":{"number":42,"head":{"ref":"main"}}
+    },
+    "status":"match"
+  },
+  {
+    "only": [
+      {"path":"event","equals":"pull_request"},{"path":"repository","equals":"sample/shop"},
+      {"path":"from","equals":"jay"},{"path":"pull_request","equals":"42"},
+      {"path":"branch","equals":"fix/shipping"},{"path":"sender.type","equals":"User"}
+    ],
+    "example": {
+      "repository":{"full_name":"sample/shop"},"sender":{"login":"jay","type":"User"},
+      "action":"opened","pull_request":{"number":42,"head":{"ref":"fix/shipping"}}
+    },
+    "status":"match"
+  },
+  {
+    "only": [
+      {"path":"event","equals":"issues"},{"path":"repository","equals":"demo/store"},
+      {"path":"from","equals":"asha"},{"path":"action","equals":"closed"},{"path":"/issue/number","equals":17}
+    ],
+    "example": {
+      "repository":{"full_name":"demo/store"},"sender":{"login":"asha"},
+      "action":"closed","issue":{"number":17}
+    },
+    "status":"match"
+  },
+  {
+    "only": [{"path":"event","equals":"issue_comment"},{"path":"pull_request","equals":"42"}],
+    "example": {
+      "repository":{"full_name":"sample/shop"},"sender":{"login":"jay"},
+      "action":"created","issue":{"number":42,"pull_request":{}},"comment":{"id":101}
+    },
+    "status":"match"
+  },
+  {
+    "only": [
+      {"path":"event","equals":"workflow_run"},{"path":"repository","equals":"demo/store"},
+      {"path":"branch","equals":"release"},{"path":"pull_request","equals":"42"},
+      {"path":"workflow","equals":".github/workflows/ci.yml"},{"path":"trigger","equals":"pull_request"},
+      {"path":"result","equals":"failure"}
+    ],
+    "example": {
+      "repository":{"full_name":"demo/store"},"sender":{"login":"jay"},"action":"completed",
+      "workflow_run":{
+        "path":".github/workflows/ci.yml","head_branch":"release","head_repository":{"full_name":"demo/store"},
+        "event":"pull_request","conclusion":"failure","pull_requests":[{"number":42}]
+      }
+    },
+    "status":"match"
+  },
+  {
+    "only": [{"path":"event","equals":"push"},{"path":"branch","equals":"release"}],
+    "example": {
+      "repository":{"full_name":"sample/shop"},"sender":{"login":"jay"},
+      "ref":"refs/heads/release","before":"abc123","after":"def456"
+    },
+    "status":"match"
+  }
+]

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { WebRoutineDraft } from "@/contracts";
 import { type Output, useCall, useHas } from "@/engine";
+import { hookExample } from "@/features/workflows/hook-example";
 import { t } from "@/i18n";
 import { Button, Field, Textarea } from "@/kit";
 
@@ -22,9 +23,14 @@ export function previewMessage(result: Result, draft: WebRoutineDraft) {
 }
 
 /** The parent mounts a new preview on each version. Never cache the body or send it to the hook. */
-export function WebhookPreview({ draft, example }: { draft: WebRoutineDraft; example: string }) {
+export function WebhookPreview({ draft, example: supplied }: { draft: WebRoutineDraft; example: string }) {
   const supported = useHas("routines.webhook_preview");
   const call = useCall();
+  const [{ example, plain }] = useState(() => {
+    if (draft.check !== "body_signature") return { example: supplied, plain: supplied };
+    const rules = draft.only ?? [];
+    return { example: hookExample(rules, draft.check), plain: hookExample(rules) };
+  });
   const [body, setBody] = useState(example);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,6 +65,13 @@ export function WebhookPreview({ draft, example }: { draft: WebRoutineDraft; exa
             "Use made-up details only. Chausar checks the filters without checking a signature or starting the routine.",
           )}
         </p>
+        {draft.check === "body_signature" && draft.only?.some((r) => r.path === "pull_request") && (
+          <p className="break-words text-mute">
+            {t(
+              "For GitHub, choose Text for pull_request. To match the number directly, use /pull_request/number and choose Number.",
+            )}
+          </p>
+        )}
         <Field label={t("Example event (JSON)")}>
           <Textarea
             className="min-h-36 font-mono"
@@ -75,6 +88,11 @@ export function WebhookPreview({ draft, example }: { draft: WebRoutineDraft; exa
           <Button busy={busy} disabled={!body.trim()} onClick={test}>
             {t("Check example")}
           </Button>
+          {plain !== example && body === example && (
+            <Button disabled={busy} onClick={() => edit(plain)}>
+              {t("Use a non-GitHub example")}
+            </Button>
+          )}
           {body !== example && (
             <Button disabled={busy} onClick={() => edit(example)}>
               {t("Restore example")}

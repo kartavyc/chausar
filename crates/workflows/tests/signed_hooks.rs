@@ -469,3 +469,48 @@ async fn typed_filters_check_signed_json_before_spending_a_delivery_id() {
     assert_eq!(hook.post(&hook.standard("evt_1", at + 1, raw, false), raw).await.1["duplicate"], true);
     assert_eq!(b.sql("SELECT input FROM workflow_runs").len(), 1);
 }
+
+// The desktop unit test checks the generator against these same examples.
+#[tokio::test]
+async fn github_examples_predict_signed_deliveries_without_treating_aliases_as_raw_fields() {
+    let cases: Vec<Value> = serde_json::from_str(include_str!("fixtures/github_examples.json")).unwrap();
+    let b = Bench::new().await;
+    for case in cases {
+        let only = &case["only"];
+        let preview = |body: &Value| json!({"check":"body_signature","only":only,"example":body.to_string()});
+        let op = "routines.webhook_preview";
+        let example = &case["example"];
+        let result = b.op(op, preview(example)).await;
+        assert_eq!(result["status"], case["status"], "{only}");
+        let hook = Hook::live(&b, json!({"on":"webhook","check":"body_signature","only":only})).await;
+
+        // Include the extra fields of an actual delivery, including the duplicate PR number.
+        let mut payload = example.clone();
+        payload["repository"]["id"] = json!(5);
+        payload["sender"]["id"] = json!(77);
+        payload["sender"]["type"] = json!("User");
+        if payload["pull_request"].is_object() {
+            payload["number"] = json!(42);
+            payload["pull_request"]["base"] = json!({"ref":"stable"});
+            payload["pull_request"]["title"] = json!("Check delivery address");
+        }
+        if payload["issue"].is_object() {
+            payload["issue"]["title"] = json!("Check delivery address");
+        }
+        if payload["workflow_run"].is_object() {
+            payload["workflow_run"]["id"] = json!(10);
+            payload["workflow_run"]["run_attempt"] = json!(1);
+        }
+        assert_eq!(b.op(op, preview(&payload)).await, result, "{only}");
+        let (code, response) = hook.github(&payload, "delivery", false).await;
+        if case["status"] == "match" {
+            assert_eq!(code, 202, "{only}: {response}");
+        } else {
+            assert_eq!(response["filtered"], true, "{only}");
+            // Body signatures also cover non-GitHub JSON, where this is a literal field.
+            let plain = json!({"pull_request":42});
+            assert_eq!(b.op(op, preview(&plain)).await["status"], "match");
+            assert_eq!(hook.github(&plain, "plain", false).await.0, 202);
+        }
+    }
+}

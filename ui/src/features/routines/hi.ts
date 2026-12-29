@@ -278,6 +278,9 @@ export const hi = {
   "Try the filters": "फ़िल्टर आज़माएँ",
   "Use made-up details only. Chausar checks the filters without checking a signature or starting the routine.":
     "सिर्फ़ काल्पनिक जानकारी लिखें। Chausar केवल फ़िल्टर जाँचेगा। हस्ताक्षर की जाँच नहीं होगी और नियमित काम शुरू नहीं होगा।",
+  "For GitHub, choose Text for pull_request. To match the number directly, use /pull_request/number and choose Number.":
+    "GitHub में pull_request के लिए टेक्स्ट चुनें। सीधे संख्या का मिलान करने के लिए /pull_request/number लिखें और संख्या चुनें।",
+  "Use a non-GitHub example": "किसी दूसरे ऐप का उदाहरण लें",
   "Example event (JSON)": "घटना का उदाहरण (JSON)",
   "Check example": "उदाहरण जाँचें",
   "Restore example": "मूल उदाहरण वापस लाएँ",
