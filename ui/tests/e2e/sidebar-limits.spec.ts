@@ -107,7 +107,7 @@ for (const width of [1280, 390]) {
     await deskRow.getByRole("link").press("Enter");
     await expect(page).toHaveURL("http://tauri.localhost/settings/usage?provider=" + desk.id);
     const main = page.getByRole("main");
-    await expect(main.getByText("Studio desk · Ira", { exact: true })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Studio desk · Ira", exact: true })).toBeVisible();
     await expect(main.getByText("$1.20", { exact: true }).first()).toBeVisible();
     await expect(main).not.toContainText("Invoices");
     await expect(main).not.toContainText("Private work");
@@ -115,6 +115,7 @@ for (const width of [1280, 390]) {
     if (!narrow) {
       await trigger.click();
       await otherRow.getByRole("link").click();
+      await expect(main.getByRole("heading", { name: "Studio orders · Meera", exact: true })).toBeVisible();
       await expect(main.getByText("$3.50", { exact: true }).first()).toBeVisible();
       await expect(main).not.toContainText("Proofs");
       await app.call("providers.allow_work", { id: second.id, allowed: false }, ws);
