@@ -444,7 +444,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Personal programs | Sign in again during a grant and verify that business access still requires a fresh decision. | personal-program | 3 | |
 | Chat → Compare files | Compare two revisions in a narrow window, return to the original message and keep the draft. | deliverables-owner-proof | 1 | comparison-narrow.png |
 | Content → Review a cut | Compare price corrections before export and check the real subtitle file against the saved words. | content-owner-proof | 1 | compare.png handoff.png comparison-hi.png |
-| Chat → Separate window | Close the writer, check where its draft returns and repeat when storage is unavailable. | agent-window-lifecycle | 2 | |
+| Chat → Separate window | Try both the system close request and the app button during a storage failure. Recover the draft, close the window and resume on the desk. | agent-window-lifecycle | 2 | |
 | Workflows → Review edits | Locate the saved changes and check media prices without running the workflow. | workflow-owner-proof | 1 | agent-save.png media-prices.png |
 | Routines → Restart | Leave two schedules offline, restart after missed slots and ensure each follows its own catch-up rule. | routine-downtime-proof | 3 | |
 | Chat → Lost reply | Interrupt an answer and check the recovery notice and the next action. | chat | 1 | |

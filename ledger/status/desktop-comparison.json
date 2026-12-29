@@ -437,9 +437,9 @@
       },
       {
         "id": "OB-workspace-006",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-window-lifecycle.spec.ts",
-        "note": "A dedicated chat stays in sync and returns control of drafts after either close path. Checks cover a late window opening and failed writes. Native window events were simulated. An installed multiwindow session still needs verification."
+        "note": "Open two dedicated chats from the Mac menu, keep drafts separate, refocus the same window and follow a live rename. Both AppKit and Tauri close requests retained the unsaved revision during a simulated storage failure. An isolated instrumented Mac app covered both close paths and stale handoffs. Minimize restoration is unverified."
       },
       {
         "id": "OB-workspace-007",
