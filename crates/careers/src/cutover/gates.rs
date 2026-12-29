@@ -153,7 +153,7 @@ pub async fn look(c: &Ctx, x: &Cutover, i: &Decide) -> Result<Gate> {
 
 fn side_by_side(c: &Ctx, x: &Cutover, ws: &str, g: &mut Gate) -> Result<()> {
     let (s, zone) = c.read(|db| {
-        Ok((shadow::get(db, x.shadow_id.as_deref().unwrap_or_default())?, crate::flags::zone(db, ws)?))
+        Ok((shadow::get(db, ws, x.shadow_id.as_deref().unwrap_or_default())?, crate::flags::zone(db, ws)?))
     })?;
     let now = c.k.now();
     let last = s.days.first().map(|d| d.day.clone()).unwrap_or_default();

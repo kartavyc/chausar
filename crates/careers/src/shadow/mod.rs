@@ -72,8 +72,13 @@ fn day_row(r: &Row) -> rusqlite::Result<(Day, Ms)> {
     };
     Ok((d, k.taken_at))
 }
-fn days(c: &Connection, id: &str) -> Result<Vec<(Day, Ms)>> {
-    all(c, "SELECT * FROM careers_shadow_days WHERE shadow_id=? ORDER BY day DESC", [id], day_row)
+fn days(c: &Connection, ws: &str, id: &str) -> Result<Vec<(Day, Ms)>> {
+    all(
+        c,
+        "SELECT * FROM careers_shadow_days WHERE workspace_id=? AND shadow_id=? ORDER BY day DESC",
+        [ws, id],
+        day_row,
+    )
 }
 /// Clean days that follow each other without a gap, counted back from the newest.
 fn in_a_row(days: &[Day]) -> u32 {
@@ -88,9 +93,9 @@ fn in_a_row(days: &[Day]) -> u32 {
     }
     n
 }
-pub fn get(c: &Connection, id: &str) -> Result<Shadow> {
-    let days: Vec<Day> = days(c, id)?.into_iter().map(|d| d.0).collect();
-    opt(c, "SELECT * FROM careers_shadows WHERE id=?", [id], |r| {
+pub fn get(c: &Connection, ws: &str, id: &str) -> Result<Shadow> {
+    let days: Vec<Day> = days(c, ws, id)?.into_iter().map(|d| d.0).collect();
+    opt(c, "SELECT * FROM careers_shadows WHERE workspace_id=? AND id=?", [ws, id], |r| {
         let state: ShadowState = enum_col(r, "state")?;
         Ok(Shadow {
             id: r.get("id")?,
@@ -111,7 +116,7 @@ pub fn newest(c: &Connection, ws: &str) -> Result<Option<Shadow>> {
         [ws],
         |r| r.get(0),
     )?;
-    id.map(|id| get(c, &id)).transpose()
+    id.map(|id| get(c, ws, &id)).transpose()
 }
 
 async fn start(c: &Ctx) -> Result<Shadow> {
@@ -145,7 +150,7 @@ async fn start(c: &Ctx) -> Result<Shadow> {
             params![id, ws, tx.now, tx.now],
         )?;
         tx.emit(NewEvent::new(&ws, "careers_shadows", "created", &id, json!({})))?;
-        get(tx, &id)
+        get(tx, &ws, &id)
     })?;
     // The door is shut from that moment. Now whatever was already on its way.
     out::settle_down(c, "Sending is off while Chausar runs beside the old service.").await?;
@@ -163,8 +168,18 @@ pub struct Compare {
 async fn compare(c: &Ctx, i: Compare) -> Result<Day> {
     let ws = c.workspace()?.to_string();
     let (s, imp, before, zone) = c.read(|db| {
-        let s = get(db, &i.id)?;
-        Ok((s, import::get(db, &i.import_id)?, days(db, &i.id)?, flags::zone(db, &ws)?))
+        let s = get(db, &ws, &i.id)?;
+        if opt(
+            db,
+            "SELECT 1 FROM careers_imports WHERE workspace_id=? AND id=?",
+            [&ws, &i.import_id],
+            |_| Ok(()),
+        )?
+        .is_none()
+        {
+            return Err(Error::not_found("import", &i.import_id));
+        }
+        Ok((s, import::get(db, &i.import_id)?, days(db, &ws, &i.id)?, flags::zone(db, &ws)?))
     })?;
     if s.state != ShadowState::Running {
         return Err(Error::conflict("This comparison is over."));
@@ -214,7 +229,7 @@ async fn compare(c: &Ctx, i: Compare) -> Result<Day> {
     let clean = !lines.iter().any(|l| l.must && l.verdict == Verdict::Different);
     let kept = serde_json::to_string(&Kept { lines, import_id: imp.id.clone(), taken_at: taken })?;
     c.write(|tx| {
-        if opt(tx, "SELECT 1 FROM careers_shadows WHERE id=? AND state='running'", [&s.id], |_| Ok(()))?.is_none() {
+        if opt(tx, "SELECT 1 FROM careers_shadows WHERE workspace_id=? AND id=? AND state='running'", [&ws, &s.id], |_| Ok(()))?.is_none() {
             return Err(Error::conflict("This comparison is over."));
         }
         // A day that went wrong stays a day that went wrong, however often it is looked at.
@@ -226,7 +241,7 @@ async fn compare(c: &Ctx, i: Compare) -> Result<Day> {
         Ok(())
     })?;
     c.read(|db| {
-        days(db, &s.id)?
+        days(db, &ws, &s.id)?
             .into_iter()
             .map(|d| d.0)
             .find(|d| d.day == today)
@@ -265,15 +280,20 @@ pub fn register(s: &mut Setup) {
             .ui_only(),
         |c: Ctx, i: Stop| async move {
             heard::owner_only(&c, "stop running side by side")?;
+            let ws = c.workspace()?;
             c.write(|tx| {
+                get(tx, ws, &i.id)?;
                 tx.advance::<ShadowMachine>(&i.id, ShadowEvent::Stop, Some(&i.why))?;
-                tx.execute("UPDATE careers_shadows SET stopped_why=? WHERE id=?", params![i.why, i.id])?;
-                get(tx, &i.id)
+                tx.execute(
+                    "UPDATE careers_shadows SET stopped_why=? WHERE workspace_id=? AND id=?",
+                    params![i.why, ws, i.id],
+                )?;
+                get(tx, ws, &i.id)
             })
         },
     );
     s.ops.add(Op::read("careers.shadow", "See how the two compare"), |c: Ctx, i: ById| async move {
-        c.read(|db| get(db, &i.id))
+        c.read(|db| get(db, c.workspace()?, &i.id))
     });
 }
 

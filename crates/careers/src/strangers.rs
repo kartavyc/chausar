@@ -140,6 +140,7 @@ async fn is(c: &Ctx, i: Is) -> Result<candidates::Candidate> {
             opt(db, "SELECT * FROM careers_strangers WHERE id=? AND workspace_id=?", [&i.id, &ws], row)
         })?
         .ok_or_else(|| Error::not_found("unknown sender", &i.id))?;
+    c.read(|db| candidates::editable(db, &ws, &i.candidate_id))?;
     let t = conversation(c, &k.thread_id).await?;
     let last = t["messages"]
         .as_array()
@@ -158,7 +159,11 @@ async fn is(c: &Ctx, i: Is) -> Result<candidates::Candidate> {
         .ok_or_else(|| Error::missing("number", "The inbox no longer has the number they wrote from."))?;
     let by = c.actor.to_string();
     c.write(|tx| {
-        let who = candidates::get(tx, &i.candidate_id)?;
+        let who = candidates::editable(tx, &ws, &i.candidate_id)?;
+        let source = opt(tx, "SELECT thread_id FROM careers_strangers WHERE workspace_id=? AND id=?", [&ws, &k.id], |r| r.get::<_,String>(0))?;
+        if source.as_deref() != Some(&k.thread_id) {
+            return Err(Error::not_found("unknown sender", &k.id));
+        }
         if who.stage == Stage::Closed {
             return Err(Error::conflict("That case is closed.")
                 .recovery("Open it again first, if they want to go on."));
@@ -178,25 +183,25 @@ async fn is(c: &Ctx, i: Is) -> Result<candidates::Candidate> {
         }
         tx.advance::<StrangerMachine>(&k.id, StrangerEvent::Match, Some("the owner said who it is"))?;
         tx.execute(
-            "UPDATE careers_strangers SET candidate_id=?, settled_by=? WHERE id=?",
-            [&who.id, &by, &k.id],
+            "UPDATE careers_strangers SET candidate_id=?, settled_by=? WHERE id=? AND workspace_id=?",
+            [&who.id, &by, &k.id, &ws],
         )?;
         tx.execute(
-            "UPDATE careers_candidates SET phone=?1, last_wrote_at=?2, last_activity_at=?3 WHERE id=?4",
-            params![phone, last["sent_at"].as_i64().unwrap_or(k.last_at).min(tx.now), tx.now, who.id],
+            "UPDATE careers_candidates SET phone=?1, last_wrote_at=?2, last_activity_at=?3 WHERE id=?4 AND workspace_id=?5",
+            params![phone, last["sent_at"].as_i64().unwrap_or(k.last_at).min(tx.now), tx.now, who.id, ws],
         )?;
         if who.stage == Stage::Picked {
             // They are only now reached, so the time to answer starts now.
             tx.execute(
-                "UPDATE careers_candidates SET deadline_at=?, nudges=0, waiting_on='candidate' WHERE id=?",
-                params![tx.now + 48 * HOUR, who.id],
+                "UPDATE careers_candidates SET deadline_at=?, nudges=0, waiting_on='candidate' WHERE id=? AND workspace_id=?",
+                params![tx.now + 48 * HOUR, who.id, ws],
             )?;
         }
         flags::clear(tx, &ws, &who.id, "number", "the owner said which number is theirs")?;
         settled(tx, &ws, &k.id, "the owner said who it is")?;
         crate::db::changed(tx, &ws, "careers_candidates", &who.id, "number")?;
         crate::notices::plan(tx, &ws, &who.id)?;
-        candidates::get(tx, &who.id)
+        candidates::get_in(tx, &ws, &who.id)
     })
 }
 fn settled(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {

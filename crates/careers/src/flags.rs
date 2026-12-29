@@ -220,6 +220,11 @@ pub struct FinishTodo {
     pub note: Option<String>,
 }
 
+fn todo_in(db: &Connection, ws: &str, id: &str) -> Result<Todo> {
+    opt(db, "SELECT * FROM careers_todos WHERE workspace_id=? AND id=?", [ws, id], todo_row)?
+        .ok_or_else(|| chausar_kernel::Error::not_found("to-do", id))
+}
+
 pub fn register(s: &mut Setup) {
     s.ops.add(Op::read("careers.flags", "List things that need a decision").ui_only(), |c: Ctx, _: Empty| async move {
         let ws = c.workspace()?;
@@ -276,20 +281,27 @@ pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.todo_finish", "Mark a piece of job-search work as done"),
         |c: Ctx, i: FinishTodo| async move {
-            let t = c.read(|db| {
-                opt(db, "SELECT * FROM careers_todos WHERE id=?", [&i.id], todo_row)?
-                    .ok_or_else(|| chausar_kernel::Error::not_found("to-do", &i.id))
-            })?;
-            if let Some(id) = &t.candidate_id {
+            let ws = c.workspace()?;
+            let reviewed = c.read(|db| todo_in(db, ws, &i.id))?;
+            if let Some(id) = &reviewed.candidate_id {
                 crate::access::check(&c, id, "careers.todo_finish")?;
+            } else {
+                crate::policy::check(&c, "careers.todo_finish")?;
             }
             c.write(|tx| {
+                let t = todo_in(tx, ws, &i.id)?;
+                if t.candidate_id != reviewed.candidate_id {
+                    return Err(chausar_kernel::Error::not_found("to-do", &i.id));
+                }
                 if t.kind == "interview_review" {
                     return Err(chausar_kernel::Error::conflict(crate::booking_review::CHECK));
                 }
                 tx.advance::<TodoMachine>(&i.id, TodoEvent::Finish, i.note.as_deref())?;
-                tx.execute("UPDATE careers_todos SET note=? WHERE id=?", params![i.note, i.id])?;
-                Ok(tx.query_row("SELECT * FROM careers_todos WHERE id=?", [&i.id], todo_row)?)
+                tx.execute(
+                    "UPDATE careers_todos SET note=? WHERE workspace_id=? AND id=?",
+                    params![i.note, ws, i.id],
+                )?;
+                todo_in(tx, ws, &i.id)
             })
         },
     );

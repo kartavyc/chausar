@@ -465,7 +465,13 @@ pub fn register(s: &mut Setup) {
     });
     s.ops.add(Op::read("careers.role", "Open a role"), |c: Ctx, i: chausar_kernel::ById| async move {
         c.read(|db| {
-            let role = get(db, &i.id)?;
+            let role = opt(
+                db,
+                &format!("{SELECT} WHERE r.workspace_id=?1 AND c.workspace_id=?1 AND r.id=?2"),
+                [c.workspace()?, &i.id],
+                row,
+            )?
+            .ok_or_else(|| Error::not_found("role", &i.id))?;
             let sightings = sightings::of(db, &role)?;
             Ok(RoleDetail { role, sightings })
         })
@@ -520,8 +526,10 @@ pub fn register(s: &mut Setup) {
         })
     });
     s.ops.add(Op::write("careers.company_allow", "Allow an employer despite recent bad news").ui_only(), |c: Ctx, i: CompanyAllow| async move {
+        crate::heard::owner_only(&c, "allow an employer despite recent bad news")?;
+        let ws = c.workspace()?;
         c.write(|tx| {
-            let n = tx.execute("UPDATE careers_companies SET avoid_override_at=?, avoid_override_why=?, updated_at=? WHERE id=?", params![tx.now, i.why, tx.now, i.company_id])?;
+            let n = tx.execute("UPDATE careers_companies SET avoid_override_at=?, avoid_override_why=?, updated_at=? WHERE id=? AND workspace_id=?", params![tx.now, i.why, tx.now, i.company_id, ws])?;
             if n == 0 { Err(Error::not_found("company", &i.company_id)) } else { Ok(chausar_kernel::DONE) }
         })
     });

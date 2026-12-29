@@ -91,7 +91,7 @@ pub(crate) fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Candidate> {
     x.employers = guard::employers(c, id)?;
     Ok(x)
 }
-fn editable(c: &Connection, ws: &str, id: &str) -> Result<Candidate> {
+pub(crate) fn editable(c: &Connection, ws: &str, id: &str) -> Result<Candidate> {
     let x = get_in(c, ws, id)?;
     if x.name == "Erased" {
         return Err(Error::not_found("candidate", id));

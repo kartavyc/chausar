@@ -264,7 +264,7 @@ pub fn register(s: &mut Setup) {
             let (shadow, cut) = c.read(|db| {
                 let s = strings(db, &newest("careers_shadows"), [&ws])?.pop();
                 let x = strings(db, &newest("careers_cutovers"), [&ws])?.pop();
-                Ok((s.map(|id| shadow::get(db, &id)).transpose()?, x.map(|id| get(db, &ws, &id)).transpose()?))
+                Ok((s.map(|id| shadow::get(db, &ws, &id)).transpose()?, x.map(|id| get(db, &ws, &id)).transpose()?))
             })?;
             let cutover = match cut {
                 Some(mut x) => {
