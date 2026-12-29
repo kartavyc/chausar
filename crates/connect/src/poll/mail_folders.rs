@@ -195,17 +195,17 @@ fn announce(tx: &Tx, c: &Connection) -> Result<()> {
 }
 
 fn enqueue(tx: &Tx, c: &Connection, selection_id: &str) -> Result<()> {
-    let (kind, key, lane) = if c.connector == "outlook" {
-        let key = format!("outlook-folder:{selection_id}");
-        // An older recurring job in the same lane blocks newer jobs even during backoff.
-        (OUTLOOK_JOB, key.clone(), key)
+    // A recurring Inbox poll or an older folder in backoff never finishes. Sharing
+    // its lane would keep a later selection from ever getting a first check.
+    let (kind, key) = if c.connector == "outlook" {
+        (OUTLOOK_JOB, format!("outlook-folder:{selection_id}"))
     } else {
-        (IMAP_JOB, format!("imap-folder:{selection_id}"), format!("poll:{}", c.id))
+        (IMAP_JOB, format!("imap-folder:{selection_id}"))
     };
     tx.enqueue(
         NewJob::new(&c.workspace_id, kind, json!({"id":selection_id,"connection_id":c.id}))
-            .dedupe(key)
-            .lane(lane)
+            .dedupe(key.clone())
+            .lane(key)
             .attempts(8),
     )?;
     Ok(())
@@ -213,14 +213,13 @@ fn enqueue(tx: &Tx, c: &Connection, selection_id: &str) -> Result<()> {
 
 pub(super) fn resume(tx: &Tx, c: &Connection) -> Result<()> {
     if usable(c) {
-        if c.connector == "outlook" {
-            // Dedupe keeps existing jobs, including those waiting to stop after deselection.
-            tx.execute(
-                "UPDATE jobs SET lane=dedupe WHERE workspace_id=? AND kind=? AND lane=?
-                 AND dedupe IS NOT NULL AND state IN ('queued','running','waiting')",
-                params![c.workspace_id, OUTLOOK_JOB, format!("poll:{}", c.id)],
-            )?;
-        }
+        // Dedupe keeps existing jobs, including any created in the old Inbox lane.
+        let kind = if c.connector == "outlook" { OUTLOOK_JOB } else { IMAP_JOB };
+        tx.execute(
+            "UPDATE jobs SET lane=dedupe WHERE workspace_id=? AND kind=? AND lane=?
+             AND dedupe IS NOT NULL AND state IN ('queued','running','waiting')",
+            params![c.workspace_id, kind, format!("poll:{}", c.id)],
+        )?;
         let mut q = tx.prepare("SELECT id FROM mail_folder_sync WHERE connection_id=?")?;
         for id in q.query_map([&c.id], |r| r.get::<_, String>(0))? {
             enqueue(tx, c, &id?)?;
@@ -344,7 +343,7 @@ impl JobHandler for Poll {
                 return Ok(Outcome::Again { at: tx.now + 5 * SECOND });
             }
 
-            let page = match result {
+            let mut page = match result {
                 Ok(page) => page,
                 Err(e) => {
                     // Graph uses 410 for an expired delta. Retry from a fresh delta,
@@ -361,6 +360,13 @@ impl JobHandler for Poll {
                     return Ok(Outcome::Again { at: tx.now + retry.unwrap_or(300).clamp(5, 86400) * SECOND });
                 }
             };
+            // Deselecting and later selecting a folder with the same name must
+            // not revive a draft or bot event from the earlier enrollment.
+            if provider == Provider::Imap {
+                for message in &mut page.messages {
+                    message.meta["imap_selection"] = json!(p.id);
+                }
+            }
             ingest::file_poll(tx, &current, &page.messages)?;
             tx.execute(
                 "UPDATE mail_folder_sync SET cursor=?,checked_at=CASE WHEN ? THEN checked_at ELSE ? END,

@@ -20,6 +20,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 #[derive(Default)]
 struct Box_ {
     inbox: Mutex<Vec<String>>,
+    validity: Mutex<Option<u32>>,
     inbox_dates: Mutex<BTreeMap<usize, String>>,
     sent: Mutex<Vec<String>>,
     received: Mutex<Vec<String>>,
@@ -160,8 +161,9 @@ async fn imap(b: Arc<Box_>) -> u16 {
                     } else if let Some(f) = cmd.strip_prefix("EXAMINE ") {
                         folder = f.trim_matches('"').to_string();
                         let n = b.inbox.lock().unwrap().len();
+                        let validity = b.validity.lock().unwrap().unwrap_or(7);
                         out.push_str(&format!(
-                            "* {n} EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT {}] ok\r\n",
+                            "* {n} EXISTS\r\n* OK [UIDVALIDITY {validity}] ok\r\n* OK [UIDNEXT {}] ok\r\n",
                             n + 1
                         ));
                     } else if cmd.starts_with("UID SEARCH HEADER Message-ID") {

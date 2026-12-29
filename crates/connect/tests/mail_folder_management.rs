@@ -2,6 +2,8 @@
 #[path = "mail_folder_management/agent.rs"]
 mod agent;
 mod common;
+#[path = "mail_folder_management/sync.rs"]
+mod sync;
 
 use chausar_connect::connection;
 use chausar_kernel::{Actor, Code, Kernel, Role, Secret, testkit};
@@ -18,6 +20,8 @@ const CHANGE: &str = "connections.mail_folder_change";
 
 struct State {
     folders: BTreeMap<String, u32>,
+    rev2: bool,
+    extra_list: String,
     messages: BTreeMap<String, u32>,
     uid_next: u32,
     exists: Exists,
@@ -49,6 +53,8 @@ async fn imap() -> (u16, Arc<Mutex<State>>) {
         .collect();
     let state = Arc::new(Mutex::new(State {
         folders,
+        rev2: false,
+        extra_list: String::new(),
         messages: BTreeMap::new(),
         uid_next: 5,
         exists: Exists::Count,
@@ -91,11 +97,17 @@ fn reply(cmd: &str, state: &mut State) -> (String, &'static str, bool) {
     let ok = "OK done";
     let (response, status) = match cmd {
         _ if cmd.starts_with("LOGIN ") => (String::new(), ok),
+        "CAPABILITY" if state.rev2 => ("* CAPABILITY IMAP4rev2 ACL SPECIAL-USE\r\n".into(), ok),
         "CAPABILITY" => ("* CAPABILITY IMAP4rev1 ACL SPECIAL-USE\r\n".into(), ok),
         "LIST \"\" \"\"" => ("* LIST (\\Noselect) \"/\" \"\"\r\n".into(), ok),
         "LIST (SPECIAL-USE) \"\" \"*\"" => ("* LIST (\\Sent) \"/\" \"Envoy&AOk-s\"\r\n".into(), ok),
         "LIST \"\" \"*\"" => {
-            (state.folders.keys().map(|name| format!("* LIST () \"/\" \"{name}\"\r\n")).collect(), ok)
+            let entries = state
+                .folders
+                .keys()
+                .map(|name| format!("* LIST () \"/\" \"{name}\"\r\n"))
+                .collect::<String>();
+            (entries + &state.extra_list, ok)
         }
         _ if cmd.starts_with("MYRIGHTS ") => {
             let rights = if state.deny_rename { "lkr" } else { "lkxr" };
@@ -121,6 +133,7 @@ fn reply(cmd: &str, state: &mut State) -> (String, &'static str, bool) {
                 None => (String::new(), "NO missing"),
             }
         }
+        _ if cmd.starts_with("UID FETCH ") => (sync::fetch(cmd), ok),
         _ if cmd.starts_with("CREATE ") => {
             let folder = cmd[7..].trim_matches('"');
             assert!(!state.folders.contains_key(folder));

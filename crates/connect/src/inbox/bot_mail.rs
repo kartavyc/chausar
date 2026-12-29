@@ -114,6 +114,8 @@ fn accepts(k: &Kernel, db: &Db, e: &Event, address: &str, expected: &str) -> Res
         || message.direction != super::Direction::In
         || message.thread_id != thread.id
         || message.meta["approval_mailbox"] != mailbox
+        || (row.connector == "mail" && !crate::adapters::mail::folders::current_arrival(db, &row, &message)?)
+        || !super::routing::recipient(db, &thread).is_ok_and(|to| to.eq_ignore_ascii_case(from))
         || message.meta["automatic"] != false
         || message.meta["visible_recipients"].as_array().is_none()
         || external.is_empty()

@@ -80,8 +80,7 @@ fn conventional(name: &str) -> bool {
 }
 
 fn restricted_char(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '*' | '%' | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    folders::unsafe_char(c) || matches!(c, '*' | '%')
 }
 
 fn encode_name(name: &str, delimiter: Option<char>, utf8: bool) -> Result<String> {
@@ -94,11 +93,9 @@ fn encode_name(name: &str, delimiter: Option<char>, utf8: bool) -> Result<String
     {
         return Err(invalid());
     }
-    // Chausar's wire IDs use printable ASCII. For rev1 encode a single modified UTF-7 component.
+    // Rev2-only servers use UTF-8 directly. Rev1 still requires modified UTF-7.
     if utf8 {
-        return folders::valid_id(name)
-            .then(|| name.to_owned())
-            .ok_or_else(|| Error::invalid("Use an ASCII folder name for this mail server."));
+        return Ok(name.to_owned());
     }
     let mut wire = String::new();
     let mut units = Vec::new();

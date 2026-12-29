@@ -126,7 +126,19 @@ pub(super) fn reference(row: &Connection, source: &Source) -> String {
 pub(super) fn locate(c: &Conn, input: Location) -> Result<Value> {
     let row = organize::current_account(c)?;
     let ws = c.ctx.workspace()?;
-    let source = c.ctx.read(|db| resolve(db, ws, &row, &input.message_id))?;
+    let source = c.ctx.read(|db| {
+        let source = resolve(db, ws, &row, &input.message_id)?;
+        let filed = crate::inbox::message(db, ws, &input.message_id)?;
+        // A confirmed MOVE or RENAME has separate evidence. Otherwise never
+        // offer coordinates that a more recent poll has already invalidated.
+        if filed.meta["approval_mailbox"].is_string()
+            && filed.meta["folder_ids"][0] == source.folder.as_deref().unwrap_or("INBOX")
+            && !folders::current_arrival(db, &row, &filed)?
+        {
+            return Err(changed());
+        }
+        Ok(source)
+    })?;
     Ok(json!({
         "connection_id": row.id, "message_id": source.item.id, "folder": source.folder,
         "external_id": format!("{}:{}", source.validity, source.uid), "reference": reference(&row, &source)

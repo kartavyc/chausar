@@ -1,8 +1,9 @@
 //! Read-only checks of additional IMAP folders. Each folder has its own UID namespace.
 
 use super::*;
-use crate::connector::MailFolder;
+use crate::{connection, connector::MailFolder, inbox::Message};
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+use chausar_kernel::rusqlite::{Connection as Db, OptionalExtension, params};
 
 pub(super) fn display_name(wire: &str) -> Option<String> {
     let mut parts = wire.split('&');
@@ -17,7 +18,7 @@ pub(super) fn display_name(wire: &str) -> Option<String> {
             let decoded =
                 String::from_utf16(&units.iter().copied().map(u16::from_be_bytes).collect::<Vec<_>>())
                     .ok()?;
-            if !rest.is_empty() || decoded.chars().any(char::is_control) {
+            if !rest.is_empty() || decoded.chars().any(unsafe_char) {
                 return None;
             }
             display.push_str(&decoded);
@@ -51,7 +52,14 @@ impl Listed {
             .delimiter
             .map_or_else(|| vec![self.id.as_str()], |d| self.id.split(d).collect())
             .into_iter()
-            .map(|part| display_name(part).unwrap_or_else(|| part.into()))
+            .map(|part| {
+                // A native UTF-8 path may contain literal ampersands as well as non-ASCII text.
+                if self.id.is_ascii() {
+                    display_name(part).unwrap_or_else(|| part.into())
+                } else {
+                    part.into()
+                }
+            })
             .collect();
         let name = path.last().cloned().unwrap_or_default();
         MailFolder { id: self.id, name, path }
@@ -59,7 +67,12 @@ impl Listed {
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.trim() == id && id.len() <= 512 && id.is_ascii() && !id.chars().any(char::is_control)
+    !id.is_empty() && id.trim() == id && id.len() <= 512 && !id.chars().any(unsafe_char)
+}
+
+pub(super) fn unsafe_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 pub(super) fn source_key(binding: &str, id: &str) -> String {
@@ -92,10 +105,6 @@ fn eligible_for_poll(folder: &Listed, configured_sent: Option<&str>) -> bool {
         && !["\\SENT", "\\DRAFTS", "\\TRASH", "\\JUNK", "\\ALL", "\\INBOX"]
             .iter()
             .any(|flag| folder.has(flag))
-        && id.trim() == id
-        && !id.is_empty()
-        && id.len() <= 512
-        && !id.chars().any(char::is_control)
         && configured_sent != Some(id.as_str())
         && !matches!(
             id.to_ascii_lowercase().as_str(),
@@ -129,20 +138,27 @@ pub(super) async fn destination(m: &mut Imap, id: &str) -> Result<bool> {
     Ok(["\\ALL", "\\FLAGGED", "\\IMPORTANT"].iter().any(|flag| found.has(flag)))
 }
 
-pub(super) async fn destinations(c: &Conn, k: Cfg) -> Result<Value> {
-    super::organize::current_account(c)?;
-    let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
+// Check for conflicting roles before filtering. A second LIST line marking this
+// name as Drafts or non-selectable must not leave the first one eligible.
+async fn choices(m: &mut Imap, eligible: impl Fn(&Listed) -> bool) -> Result<Vec<MailFolder>> {
     let mut by_id = std::collections::BTreeMap::new();
-    for folder in listed(&mut m, "*").await? {
+    for folder in listed(m, "*").await? {
         if valid_id(&folder.id) {
             let id = folder.id.clone();
-            let available = folder.move_destination().then(|| folder.folder());
+            let available = eligible(&folder).then(|| folder.folder());
             by_id.entry(id).and_modify(|f| *f = None).or_insert(available);
         }
     }
+    Ok(by_id.into_values().flatten().collect())
+}
+
+pub(super) async fn destinations(c: &Conn, k: Cfg) -> Result<Value> {
+    super::organize::current_account(c)?;
+    let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
+    let folders = choices(&mut m, Listed::move_destination).await?;
     m.logout().await;
     super::organize::current_account(c)?;
-    Ok(json!({"connection_id":c.row.id, "folders":by_id.into_values().flatten().collect::<Vec<_>>()}))
+    Ok(json!({"connection_id":c.row.id, "folders":folders}))
 }
 
 async fn connect(c: &Conn) -> Result<(Cfg, Imap)> {
@@ -154,14 +170,8 @@ async fn connect(c: &Conn) -> Result<(Cfg, Imap)> {
 
 async fn eligible(c: &Conn, m: &mut Imap) -> Result<Vec<MailFolder>> {
     let sent = c.config_str("sent_folder");
-    let mut found: Vec<_> = listed(m, "*")
-        .await?
-        .into_iter()
-        .filter(|folder| eligible_for_poll(folder, sent.as_deref()))
-        .map(Listed::folder)
-        .collect();
+    let mut found = choices(m, |folder| eligible_for_poll(folder, sent.as_deref())).await?;
     found.sort_by(|a, b| a.path.cmp(&b.path).then(a.id.cmp(&b.id)));
-    found.dedup_by(|a, b| a.id == b.id);
     Ok(found)
 }
 
@@ -176,6 +186,39 @@ pub(crate) async fn list(c: &Conn) -> Result<Vec<MailFolder>> {
 pub(crate) struct Cursor {
     validity: u32,
     last: u32,
+}
+
+/// A poll can discover a replacement folder while a draft or workflow event is waiting.
+/// A UID is evidence only within the exact folder and UIDVALIDITY that delivered it.
+pub(crate) fn current_arrival(db: &Db, row: &connection::Connection, msg: &Message) -> Result<bool> {
+    let Some(external) = msg.external_id.as_deref() else { return Ok(false) };
+    let Some([id]) = msg.meta["folder_ids"].as_array().map(Vec::as_slice) else { return Ok(false) };
+    let Some(id) = id.as_str().filter(|id| valid_id(id)) else { return Ok(false) };
+    let (coordinates, checkpoint) = if id == "INBOX" {
+        (external, connection::cursor(db, &row.id)?)
+    } else {
+        let binding = email::binding(row);
+        let prefix = format!("folder:{}:", source_key(&binding, id));
+        let Some(coordinates) = external.strip_prefix(&prefix) else { return Ok(false) };
+        // Older mail did not record the selection ID. It can only belong to
+        // an enrollment that already existed when the engine filed it.
+        let selection = msg.meta["imap_selection"].as_str();
+        let saved: Option<String> = db
+            .query_row(
+                "SELECT cursor FROM mail_folder_sync WHERE workspace_id=? AND connection_id=?
+                 AND binding=? AND folder_id=? AND cursor IS NOT NULL
+                 AND (id=?5 OR (?5 IS NULL AND enrolled_at<?6))",
+                params![row.workspace_id, row.id, binding, id, selection, msg.received_at],
+                |r| r.get(0),
+            )
+            .optional()?;
+        (coordinates, saved.and_then(|s| serde_json::from_str(&s).ok()))
+    };
+    let Some((v, u)) = coordinates.split_once(':') else { return Ok(false) };
+    let Some((validity, uid)) = organize::number(v).zip(organize::number(u)) else { return Ok(false) };
+    Ok(checkpoint
+        .and_then(|v| serde_json::from_value::<Cursor>(v).ok())
+        .is_some_and(|cursor| cursor.validity == validity && cursor.last >= uid))
 }
 
 pub(super) fn examined(rows: &Lines, completion: &str, key: &str) -> Result<u32> {
@@ -211,11 +254,14 @@ pub(crate) async fn poll(
     if !eligible(c, &mut m).await?.iter().any(|folder| folder.id == id) {
         return Err(Error::not_found("mail folder", id));
     }
-    let (lines, completion) = m.command(&format!("EXAMINE {}", quote(id))).await?;
+    let (lines, completion) = inbound::control(&mut m, &format!("EXAMINE {}", quote(id))).await?;
     let validity = examined(&lines, &completion, "UIDVALIDITY")?;
     let latest = examined(&lines, &completion, "UIDNEXT")? - 1;
     // A new or recreated folder starts at the current UID, including an empty folder.
     let mut last = cursor.filter(|p| p.validity == validity).map_or(latest, |p| p.last);
+    if last > latest {
+        return Err(net("IMAP", false, "UIDNEXT moved backwards"));
+    }
     let mut messages = vec![];
     if last < latest {
         let end = last.saturating_add(50).min(latest);

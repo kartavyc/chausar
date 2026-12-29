@@ -192,7 +192,6 @@ export const hi: Words = {
   "This server did not identify the mail folder safely.": "इस सर्वर पर मेल फ़ोल्डर की पुष्टि नहीं हो सकी।",
   "Use a folder name without wildcards, control characters or the folder separator.":
     "फ़ोल्डर के नाम में वाइल्डकार्ड, कंट्रोल कैरेक्टर या फ़ोल्डर अलग करने वाला चिह्न न लगाएँ।",
-  "Use an ASCII folder name for this mail server.": "इस मेल सर्वर के फ़ोल्डर नाम में ASCII अक्षर इस्तेमाल करें।",
   "The mail server did not grant permission to change this folder.":
     "मेल सर्वर ने इस फ़ोल्डर को बदलने की अनुमति नहीं दी।",
   "Choose a regular mail folder with no subfolders to rename.":
@@ -217,6 +216,9 @@ export const hi: Words = {
   "This key was used for a different mail change.": "इस कुंजी का इस्तेमाल मेल में किसी दूसरे बदलाव के लिए हुआ था।",
   "The original email, recipient or account is unavailable. Review the conversation again.":
     "पहले वाला ईमेल, पाने वाला या खाता उपलब्ध नहीं है। बातचीत दोबारा जाँचें।",
+  "Another email arrived after this draft was saved.": "यह ड्राफ़्ट सहेजने के बाद एक और ईमेल आया है।",
+  "Read the latest email and check the recipient before writing a new reply.":
+    "नया जवाब लिखने से पहले सबसे हाल का ईमेल पढ़ें और जाँचें कि जवाब किसे जाएगा।",
   "Choose the conversation with the original email.": "वह बातचीत चुनें जिसमें पहला ईमेल है।",
   "That mail folder no longer exists.": "वह मेल फ़ोल्डर अब मौजूद नहीं है।",
   "Only the owner can settle an imported reply.": "सिर्फ़ मालिक आयात किए गए जवाब का नतीजा दर्ज कर सकते हैं।",

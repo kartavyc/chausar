@@ -405,6 +405,13 @@ pub(super) fn read_message(
         }),
         ..Default::default()
     };
+    // Keep the message readable even if the parser recovered a first address
+    // from multiple authors. That address cannot establish a safe reply.
+    if hs.iter().filter(|h| h.raw_name().eq_ignore_ascii_case("From")).count() != 1
+        || m.from().is_none_or(|a| a.has_groups() || a.mailboxes().count() != 1)
+    {
+        item.meta["ambiguous_sender"] = json!(true);
+    }
     let matches_reminder = match reminder {
         ReminderSource::GmailInbox if super::email_reply::gmail_reminder(&m, &from_addr, ours) => {
             item.meta["gmail_direct"] = json!(true);

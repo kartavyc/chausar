@@ -239,3 +239,6 @@ async fn plain_imap_reply_links_to_the_watched_send_without_references() {
     }));
     k.shutdown().await;
 }
+
+#[path = "refresh.rs"]
+mod refresh;

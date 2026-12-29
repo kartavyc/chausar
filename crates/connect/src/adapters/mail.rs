@@ -535,7 +535,7 @@ impl Connector for Mail {
     async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Option<Batch>> {
         let k = cfg(c)?;
         let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
-        let (sel, completion) = m.command("EXAMINE INBOX").await?;
+        let (sel, completion) = inbound::control(&mut m, "EXAMINE INBOX").await?;
         let validity = u64::from(folders::examined(&sel, &completion, "UIDVALIDITY")?);
         let next_uid = u64::from(folders::examined(&sel, &completion, "UIDNEXT")?);
         let checkpoint = |last| json!({ "validity":validity, "last":last, "imap_account":k.incoming() });

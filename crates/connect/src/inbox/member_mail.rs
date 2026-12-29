@@ -58,9 +58,12 @@ fn account(db: &Db, req: &Approval) -> Result<Connection> {
         }
         let t = super::thread(db, ws, &m.thread_id)?;
         routing::verify(db, &t, &m)?;
+        super::mail_output::Reply::saved(db, &t, &m)?;
         t.connection_id
     } else if let Some(id) = &input.thread_id {
-        super::thread(db, ws, id)?.connection_id
+        let t = super::thread(db, ws, id)?;
+        super::mail_output::Reply::input(db, Some(&t), &input)?;
+        t.connection_id
     } else {
         // For a new conversation the request must name the account, even when only one is connected.
         input.from.map(|f| f.connection_id)

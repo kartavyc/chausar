@@ -265,6 +265,12 @@ async fn fetch_with_limit(
             }
             return Ok(out);
         }
+        // The selected mailbox must remain the same across the size, header and
+        // body reads. Re-examine on the next poll before trusting any more UIDs.
+        const VALIDITY: &[u8] = b"* OK [UIDVALIDITY ";
+        if data.get(..VALIDITY.len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case(VALIDITY)) {
+            return Err(net("IMAP", false, "mailbox validity announced during FETCH"));
+        }
         let mut words = data.split(u8::is_ascii_whitespace);
         if words.next() == Some(b"*") && words.next().is_some_and(|word| word.eq_ignore_ascii_case(b"BYE")) {
             return Err(net("IMAP", false, "closed"));

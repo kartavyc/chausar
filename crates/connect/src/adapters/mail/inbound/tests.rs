@@ -356,3 +356,16 @@ async fn a_server_that_sends_far_too_much_is_cut_off() {
         drop(server.await);
     }
 }
+
+#[tokio::test]
+async fn a_validity_reset_during_fetch_cannot_file_a_body_under_the_old_uid() {
+    let (near, mut far) = tokio::io::duplex(8192);
+    far.write_all(
+        b"* 1 FETCH (UID 1 RFC822.SIZE 3)\r\na1 OK sizes\r\n\
+        * OK [UidValidity 8] replaced\r\n* 1 FETCH (UID 1 BODY[]<0> {3}\r\nnew)\r\na2 OK done\r\n",
+    )
+    .await
+    .unwrap();
+    let error = read(&mut client(near), 7, 1, 1, "shop@example.test").await.unwrap_err();
+    assert_eq!(error.code, Code::Unavailable);
+}
