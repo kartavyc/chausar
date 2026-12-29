@@ -70,6 +70,7 @@ pub(super) struct Kept {
     pub item: Made,
     hash: String,
     origin: String,
+    draft: bool,
     pub package: String,
 }
 
@@ -78,9 +79,16 @@ impl Kept {
         let row = store::get(db, ws, &self.installation)?;
         let valid: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM skills s JOIN skill_versions v ON v.skill_id=s.id
-             WHERE s.workspace_id=? AND s.id=? AND s.state='active' AND s.origin=?
-               AND v.state='current' AND v.version=?)",
-            params![ws, self.item.id, self.origin, self.item.version],
+             WHERE s.workspace_id=? AND s.id=? AND s.origin=? AND v.version=?
+               AND s.state=? AND v.state=?)",
+            params![
+                ws,
+                self.item.id,
+                self.origin,
+                self.item.version,
+                if self.draft { "draft" } else { "active" },
+                if self.draft { "proposed" } else { "current" }
+            ],
             |r| r.get(0),
         )?;
         if !valid
@@ -110,8 +118,10 @@ async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row, paired: bool) -> Resul
     }
     let origin = format!("market:skill/{}", e.id);
     let scoped = format!("playbook:{origin}:{}", row.id);
+    let companion = paired && skill["origin"] == scoped;
     let kept = Kept {
-        origin: if paired && skill["origin"] == scoped { scoped } else { origin },
+        draft: companion && skill["state"] == "draft",
+        origin: if companion { scoped } else { origin },
         installation: row.id.clone(),
         item: item.clone(),
         hash: row.hash.clone(),

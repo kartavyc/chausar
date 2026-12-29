@@ -98,7 +98,7 @@ struct Part {
 fn parts(db: &Connection, ws: &str, main: &str) -> Result<Vec<Part>> {
     let mut q = db.prepare(
         "SELECT id, title, kind, package_id FROM market_packages
-         WHERE workspace_id=? AND app_install=? AND state='installing' ORDER BY rowid DESC",
+         WHERE workspace_id=? AND app_install=? AND state='installing' ORDER BY (id=app_install) DESC, rowid DESC",
     )?;
     let mut out = vec![];
     let rows = q.query_map(params![ws, main], |r| {
@@ -217,17 +217,28 @@ pub(super) async fn abort(c: &Ctx, main: &str, error: Error) -> Error {
 }
 
 pub(in crate::catalog) fn register(s: &mut Setup) {
-    s.ops.add(Op::read("market.app_installs","Check unfinished app installations").ui_only().owner_only(),
-        |c:Ctx,_:Empty| async move {
+    s.ops.add(
+        Op::read("market.app_installs", "Check unfinished app installations").ui_only().owner_only(),
+        |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?;
             c.read(|db| {
-                let mut q = db.prepare("SELECT id FROM market_packages WHERE workspace_id=? AND id=app_install AND state='installing' ORDER BY rowid")?;
-                let ids = q.query_map([ws], |r| r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                if ids.is_empty() { return Ok(vec![]); }
+                let snapshot = db.unchecked_transaction()?;
+                let mut q = snapshot.prepare(
+                    "SELECT id FROM market_packages WHERE workspace_id=?
+                     AND id=app_install AND state='installing' ORDER BY rowid",
+                )?;
+                let ids =
+                    q.query_map([ws], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                if ids.is_empty() {
+                    return Ok(vec![]);
+                }
                 let lock = lease::packages(&c);
-                ids.into_iter().map(|id| Ok(progress(ws, &parts(db,ws,&id)?,lock.is_err()))).collect::<Result<Vec<_>>>()
+                ids.into_iter()
+                    .map(|id| Ok(progress(ws, &parts(&snapshot, ws, &id)?, lock.is_err())))
+                    .collect::<Result<Vec<_>>>()
             })
-        });
+        },
+    );
     s.ops.add(
         Op::new(Effect::Delete, "market.undo_app_install", "Undo an unfinished app installation")
             .ui_only()

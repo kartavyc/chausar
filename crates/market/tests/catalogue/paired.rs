@@ -27,9 +27,12 @@ fn catalog(extra: &str) -> String {
 #[tokio::test]
 async fn refresh_revalidates_the_saved_apps_after_restart_and_keeps_the_last_good_copy() {
     let d = Desk::new().await;
+    let mut incomplete: serde_json::Value = serde_json::from_str(&catalog("")).unwrap();
+    incomplete["packages"].as_array_mut().unwrap().pop();
     let replies = Arc::new(Mutex::new(vec![
         (200, None, "\"one\"", catalog("")),
         (304, Some("\"one\""), "\"one\"", String::new()),
+        (200, Some("\"one\""), "\"bad\"", incomplete.to_string()),
         (503, Some("\"one\""), "\"bad\"", String::new()),
         (200, Some("\"one\""), "\"bad\"", r#"{"format":"chausar.catalog/1"}"#.into()),
         (200, Some("\"one\""), "\"bad\"", r#"{"format":"chausar.catalog/1","packages":[{}]}"#.into()),
@@ -56,7 +59,7 @@ async fn refresh_revalidates_the_saved_apps_after_restart_and_keeps_the_last_goo
     let c = restart(&d).await;
     let read = c.call("market.source_refresh", id.clone()).await.unwrap();
     assert_ne!(read["read_at"], src["read_at"]);
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert!(c.call("market.source_refresh", id.clone()).await.is_err());
         let sources = c.call("market.sources", json!({})).await.unwrap();
         assert!(sources[0]["problem"].is_string());
@@ -131,6 +134,10 @@ async fn failed_server_insert_undoes_only_fresh_skills_and_a_retry_starts_closed
     assert!(d.c.call("market.remove", json!({"installation":skill_id})).await.is_err());
     let removed=d.ok("market.remove",json!({"installation":receipt["installation"],"expected_revision":receipt["removal"]["revision"]})).await;
     assert_eq!(removed["kept"], json!(["Evidence brief"]));
+    let again = d.install("mcp", "notion", Some("chausar"), json!({})).await;
+    assert_eq!(again["steps"][0]["target"], skill["id"]);
+    assert_eq!(d.ok("skills.get", json!({"id":skill["id"]})).await["state"], "draft");
+    d.ok("market.remove", json!({"installation":again["installation"]})).await;
     d.ok("market.remove", json!({"installation":skill_id})).await;
     assert_eq!(d.ok("mcp.list", json!({})).await[0]["id"], existing["id"]);
 }
@@ -167,6 +174,12 @@ async fn lost_receipt_and_failed_cleanup_are_reviewable_after_restart_even_if_so
     );
     assert_eq!(c.call("mcp.list", json!({})).await.unwrap()[0]["selection"]["tools"], json!([]));
     let undo = json!({"installation":p["installation"],"revision":p["revision"]});
+    let member = c.clone().with_actor(chausar_kernel::Actor::Person {
+        device_id: "guest".into(),
+        role: chausar_kernel::Role::Member,
+    });
+    assert!(member.call("market.app_installs", json!({})).await.is_err());
+    assert!(member.call("market.undo_app_install", undo.clone()).await.is_err());
     c.call("market.undo_app_install", undo.clone()).await.unwrap();
     assert!(c.call("market.undo_app_install", undo).await.is_err());
     assert_eq!(c.call("mcp.list", json!({})).await.unwrap(), json!([]));

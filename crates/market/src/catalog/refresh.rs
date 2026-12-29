@@ -50,6 +50,25 @@ fn decode(bytes: &[u8]) -> Result<Vec<package::Package>> {
         }
         out.push(p);
     }
+    // A truncated feed can still be valid JSON. Check that every app can
+    // resolve its reviewed skill dependencies without leaving this source.
+    let mut latest = BTreeMap::<&str, &package::Package>::new();
+    for p in out.iter().filter(|p| p.manifest.kind == package::PackageKind::Skill) {
+        if latest
+            .get(p.manifest.id.as_str())
+            .is_none_or(|old| package::newer(&p.manifest.version, &old.manifest.version))
+        {
+            latest.insert(&p.manifest.id, p);
+        }
+    }
+    for app in out.iter().filter(|p| p.manifest.kind == package::PackageKind::Mcp) {
+        for dep in &app.manifest.needs.packages {
+            let skill = dep.strip_prefix("skill/").and_then(|id| latest.get(id)).ok_or_else(invalid)?;
+            if !skill.manifest.needs.packages.is_empty() {
+                return Err(invalid());
+            }
+        }
+    }
     Ok(out)
 }
 
