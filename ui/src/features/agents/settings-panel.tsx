@@ -1,17 +1,18 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { type Agent, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Segmented, Waiting } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
-import { useRole } from "@/shell/role";
-import { Link, go } from "@/shell/router";
+import { agentAccess, useRole } from "@/shell/role";
+import { Link, go, usePlace, useQueryValue } from "@/shell/router";
 import { useAgentActions } from "./actions";
 import { AgentAbout } from "./agent";
 import { memberNoticeAgent, useMemberNoticeAccess } from "./member-notice-access";
 import { MemberNotificationLevel } from "./member-notification-level";
 import { agentName } from "./names";
 import { AgentNotifications } from "./notification-level";
+import { type AgentTab, profilePath, requestedTab } from "./settings-route";
 import { AgentPreferences } from "./preferences";
 
 export default function AgentSettingsPanel({ id }: PanelProps) {
@@ -20,27 +21,43 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
   const personal = useMemberNoticeAccess()(id);
   const server = useCurrentServer();
   const workspace = useWorkspace().id;
-  const [tab, setTab] = useState<"about" | "preferences" | "notifications" | "manage">("about");
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] }).data;
+  const permitted =
+    !!me &&
+    (!me.workspaces || me.workspaces.includes(workspace)) &&
+    (owner ? agentAccess(me, [id], "view") : personal);
+  const manage = owner && permitted && agentAccess(me, [id], "manage");
+  const { query } = usePlace();
+  const [, clearRequest] = useQueryValue("agentTab");
+  const request = requestedTab(query, id);
+  const [tab, setTab] = useState<AgentTab>(request ?? "about");
+  if (request && tab !== request) setTab(request);
+  const tabs = useRef<HTMLDivElement>(null);
   const agent = useOp(
     "agents.get",
     { id },
-    { enabled: owner || personal, topics: ["devices", "workspaces"] },
+    { enabled: permitted, topics: ["devices", "workspaces", "runs"] },
   );
-  const a = (owner || personal) && !agent.error ? agent.data : undefined;
+  const a = permitted && !agent.error ? agent.data : undefined;
   const unavailable =
     (a && (a.id !== id || a.workspace_id !== workspace)) ||
-    (role && !owner && (!personal || (a && !memberNoticeAgent(a))));
-  const key = JSON.stringify([server.id, server.url, workspace, id]);
-  const profile = "/agents/" + encodeURIComponent(id);
+    (role && (!permitted || (!owner && a && !memberNoticeAgent(a))));
+  const key = JSON.stringify([server.id, server.url, workspace, me?.device_id, id]);
+  const profile = profilePath(id);
+  // Consume the request once. A retained panel must not steal the next agent's
+  // selection, or switch back when an unrelated part of the URL changes.
+  useLayoutEffect(() => {
+    if (!request || !role || (!a && !unavailable && !agent.error)) return;
+    if (owner && a && !unavailable) {
+      tabs.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+    }
+    clearRequest(null);
+  }, [request, role, a, unavailable, agent.error, owner, clearRequest]);
   return (
     <Panel
       title={t("Agent settings")}
       tabTitle={a && !unavailable ? agentName(a) + " · " + t("Agent settings") : null}
-      openAs={
-        owner && a && !unavailable && tab !== "manage"
-          ? profile + (tab === "about" ? "" : "?tab=preferences")
-          : undefined
-      }
+      openAs={manage && a && !unavailable && tab !== "manage" ? profilePath(id, tab) : undefined}
     >
       {unavailable ? (
         <p className="text-sm text-fg2">{t("Agent settings are unavailable here.")}</p>
@@ -54,7 +71,10 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
         <MemberNotificationLevel key={key} id={id} workspace={workspace} />
       ) : (
         <>
-          <div className="mb-4">
+          <div ref={tabs} className="mb-4 space-y-2">
+            <p className="font-medium wrap-anywhere">
+              <bdi>{agentName(a)}</bdi>
+            </p>
             <Segmented
               label={t("Show")}
               value={tab}
@@ -69,25 +89,47 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
           </div>
           {tab === "notifications" ? (
             <AgentNotifications key={key} agent={a} />
+          ) : !manage ? (
+            <p className="text-sm text-fg2">{t("Agent settings are unavailable here.")}</p>
           ) : tab === "preferences" ? (
             <AgentPreferences key={key} agent={a} showNotifications={false} />
-          ) : tab === "manage" ? (
-            <Manage key={key} agent={a} profile={profile} />
-          ) : (
+          ) : tab === "manage" ? null : (
             <AgentAbout key={key} a={a} />
           )}
         </>
       )}
+      {manage && !unavailable && tab === "manage" && <Manage key={key} agent={a} profile={profile} />}
     </Panel>
   );
 }
 
-function Manage({ agent, profile }: { agent: Agent; profile: string }) {
+function Manage({ agent, profile }: { agent?: Agent; profile: string }) {
   const controls = useAgentActions(true);
+  // The deletion event can reach the panel before the operation finishes.
+  return (
+    <>
+      {agent && <ManageButtons agent={agent} profile={profile} controls={controls} />}
+      {controls.panels}
+    </>
+  );
+}
+
+function ManageButtons({
+  agent,
+  profile,
+  controls,
+}: {
+  agent: Agent;
+  profile: string;
+  controls: ReturnType<typeof useAgentActions>;
+}) {
+  const archiveTrigger = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const historyTrigger = useRef<HTMLButtonElement>(null);
+  const visibility = controls.visibilityAction(agent);
+  const archive = controls.archiveAction(agent, () => archiveTrigger, true);
   const history = controls.historyAction(agent, () => historyTrigger);
-  const remove = controls.removalAction(agent, () => trigger);
+  const remove = controls.removalAction(agent, () => trigger, true);
   const link = "underline decoration-line-strong underline-offset-2 hover:text-fg";
   return (
     <>
@@ -120,6 +162,25 @@ function Manage({ agent, profile }: { agent: Agent; profile: string }) {
           </Button>
         )}
       </div>
+      {(visibility || archive) && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {visibility && (
+            <Button icon={visibility.icon} disabled={visibility.disabled} onClick={visibility.onSelect}>
+              {visibility.label}
+            </Button>
+          )}
+          {archive && (
+            <Button
+              ref={archiveTrigger}
+              icon={archive.icon}
+              disabled={archive.disabled}
+              onClick={archive.onSelect}
+            >
+              {archive.label}
+            </Button>
+          )}
+        </div>
+      )}
       {remove && (
         <section className="mt-5 space-y-2 border-t border-line pt-4">
           <h3 className="font-medium">{t("Delete agent")}</h3>
@@ -131,7 +192,6 @@ function Manage({ agent, profile }: { agent: Agent; profile: string }) {
           </Button>
         </section>
       )}
-      {controls.panels}
     </>
   );
 }

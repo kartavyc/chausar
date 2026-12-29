@@ -1,14 +1,10 @@
 import {
-  Archive,
-  ArchiveRestore,
   ArrowDown,
   ArrowUp,
   Bell,
   CirclePause,
   CirclePlay,
   Copy,
-  Eye,
-  EyeOff,
   FolderInput,
   History,
   MessageSquarePlus,
@@ -19,12 +15,24 @@ import {
   SquareCode,
   Trash2,
 } from "lucide-react";
-import { useId, useState, type RefObject } from "react";
-import { type Agent, useAction, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  type Agent,
+  asError,
+  useAction,
+  useCall,
+  useCurrentServer,
+  useHasAll,
+  useOp,
+  useOperations,
+  useWorkspace,
+} from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, Input, confirm, toast, type MenuItem } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, Input, toast, type MenuItem } from "@/kit";
 import { useAgentAccess, useCan, useOwner } from "@/shell/role";
-import { go } from "@/shell/router";
+import { go, match, usePlace, type Place } from "@/shell/router";
+import { useAgentListActions } from "./list-actions";
+import { openAgentSettings, profilePath } from "./settings-route";
 import { useAgentWindow } from "@/features/chat/dock-target";
 import { useCopyChatLink } from "@/features/chat/copy-chat-link";
 import { canCopyAgentId, copyAgentId } from "./agent-id";
@@ -38,14 +46,17 @@ type Move = { up?: () => void; down?: () => void };
 type Panel = {
   agent: Agent;
   returnTo: RefObject<HTMLElement | null>;
-} & ({ view: "history" | "group" | "copy" } | { view: "remove"; serverId: string; sidebar: boolean });
+} & (
+  { view: "history" | "group" | "copy" } | { view: "remove"; serverId: string; beside: boolean; place: Place }
+);
 
-export function useAgentActions(detail = false) {
+export function useAgentActions(detail = false, onListChange?: (id: string) => void) {
   const can = useCan();
   const access = useAgentAccess();
-  const role = useOwner();
-  const owner = role === true;
   const workspace = useWorkspace().id;
+  const reader = useOp("people.me", {}, { topics: ["devices", "workspaces"] }).data;
+  const owner =
+    useOwner() === true && !!reader && (!reader.workspaces || reader.workspaces.includes(workspace));
   const [panel, show] = useState<Panel>();
   const id = panel?.agent.workspace_id === workspace ? panel.agent.id : undefined;
   const close = () => show(undefined);
@@ -55,12 +66,32 @@ export function useAgentActions(detail = false) {
   const update = useAction("agents.update");
   const pause = useAction("agents.pause");
   const resume = useAction("agents.resume");
-  const archive = useAction("agents.archive");
-  const restore = useAction("agents.restore");
+  const list = useAgentListActions(onListChange);
+  const call = useCall();
+  const place = usePlace();
+  const here = useRef<Place | null>(null);
+  useLayoutEffect(() => {
+    here.current = owner ? place : null;
+    return () => {
+      here.current = null;
+    };
+  }, [place, call, owner]);
   const server = useCurrentServer();
   const status = useHasAll(["agents.removal_status"]);
+  const operations = useOperations();
+  const available = (op: string) => !operations.error && !!operations.data?.has(op) && can(op);
+  const canRemove = (id: string) =>
+    owner &&
+    available("agents.get") &&
+    available("agents.remove") &&
+    available("agents.remove_preview") &&
+    access([id], "manage");
   // Once the device loses access, restoring it must not reopen the previous review.
-  if (panel && (!id || (panel.view === "remove" && (!owner || panel.serverId !== server.id))))
+  if (
+    panel &&
+    (!id ||
+      (panel.view === "remove" && (!canRemove(id) || panel.serverId !== server.id || panel.place !== place)))
+  )
     show(undefined);
   const mayCopy = owner && can("agents.duplicate") && can("agents.get");
   const history =
@@ -69,26 +100,46 @@ export function useAgentActions(detail = false) {
     can("conversations.get") &&
     can("messages.list");
   const properties = (
-    useOperations().data?.get("agents.update")?.input_schema as
+    operations.data?.get("agents.update")?.input_schema as
       { properties?: Record<string, unknown> } | undefined
   )?.properties;
-  const mayUpdate = (id: string) => can("agents.update") && access([id], "manage");
+  const mayUpdate = (id: string) => available("agents.update") && access([id], "manage");
   const allowChat = (id: string) =>
     can("messages.send") && can("conversations.create") && access([id], "chat");
-  function removalAction(agent: Agent, returnTo: () => RefObject<HTMLElement | null>, sidebar = false) {
-    if (
-      agent.lead ||
-      !owner ||
-      agent.workspace_id !== workspace ||
-      !access([agent.id], "manage") ||
-      !can("agents.remove")
-    )
-      return false;
+  async function removed(id: string, beside: boolean) {
+    if (here.current !== place) return;
+    close();
+    onListChange?.(id);
+    if (status) toast(t("Agent deleted. Check deletion details in Agents."));
+    const leave = () => go("/agents", { replace: true });
+    if (!beside || place.path === profilePath(id)) return leave();
+    const chat = match("/chat/:id", place.path)?.id;
+    // A private chat may have gone with the agent. Shared and linked chats can survive.
+    if (chat && chat !== "new" && chat !== "people" && available("conversations.get")) {
+      try {
+        await call("conversations.get", { id: chat });
+      } catch (error) {
+        if (here.current === place && asError(error).code === "not_found") leave();
+        return;
+      }
+    }
+    if (here.current !== place) return;
+    const query = new URLSearchParams(place.query);
+    if (query.get("panel") === "agent-settings:" + id || query.get("panel") === "agent:" + id)
+      query.delete("panel");
+    if (place.path === "/chat" && query.get("agent") === id) query.delete("agent");
+    // Leave the draft's original recipients intact so NewChat can ask the owner to review them.
+    if (query.toString() === place.query.toString()) return;
+    go(place.path + (query.size ? "?" + query : ""), { replace: true });
+  }
+  function removalAction(agent: Agent, returnTo: () => RefObject<HTMLElement | null>, beside = false) {
+    if (agent.lead || agent.workspace_id !== workspace || !canRemove(agent.id)) return false;
     return {
       label: t("Delete"),
       icon: Trash2,
       danger: true,
-      onSelect: () => show({ agent, view: "remove", serverId: server.id, sidebar, returnTo: returnTo() }),
+      onSelect: () =>
+        show({ agent, view: "remove", serverId: server.id, beside, place, returnTo: returnTo() }),
     };
   }
   function historyAction(agent: Agent, returnTo: () => RefObject<HTMLElement | null>) {
@@ -107,6 +158,7 @@ export function useAgentActions(detail = false) {
     returnTo: () => RefObject<HTMLElement | null>,
     from?: Move | "sidebar",
   ): MenuItem[] {
+    if (a.workspace_id !== workspace || !access([a.id], "view")) return [];
     const sidebar = from === "sidebar";
     const move = sidebar ? undefined : from;
     const id = a.id;
@@ -132,12 +184,7 @@ export function useAgentActions(detail = false) {
         },
       move?.up && { label: t("Move up"), icon: ArrowUp, onSelect: move.up },
       move?.down && { label: t("Move down"), icon: ArrowDown, onSelect: move.down },
-      admin &&
-        !a.lead && {
-          label: a.hidden ? t("Show in the list") : t("Keep out of the list"),
-          icon: a.hidden ? Eye : EyeOff,
-          onSelect: () => update.mutate({ id, hidden: !a.hidden }),
-        },
+      list.visibilityAction(a),
     ];
     const management: MenuItem[] = [
       !sidebar &&
@@ -153,29 +200,7 @@ export function useAgentActions(detail = false) {
           icon: SquareCode,
           onSelect: () => void copyAgentId(id),
         },
-      !a.lead &&
-        (present
-          ? manages &&
-            can("agents.archive") && {
-              label: a.run_id ? t("Archive and stop work") : t("Archive"),
-              icon: Archive,
-              onSelect: () => {
-                if (!a.run_id) archive.mutate({ id });
-                else
-                  void confirm({
-                    title: t("Archive {name}?", { name: agentName(a) }),
-                    about: t("This stops current work. Chats and completed results stay."),
-                    action: t("Archive and stop work"),
-                    danger: true,
-                  }).then((yes) => yes && archive.mutate({ id }));
-              },
-            }
-          : owner &&
-            can("agents.restore") && {
-              label: t("Bring back"),
-              icon: ArchiveRestore,
-              onSelect: () => restore.mutate({ id }),
-            }),
+      list.archiveAction(a, returnTo, sidebar),
       (detail || sidebar) && removalAction(a, returnTo, sidebar),
     ];
     return [
@@ -199,31 +224,43 @@ export function useAgentActions(detail = false) {
         },
       !detail &&
         change &&
-        can("agents.get") && {
+        available("agents.get") && {
           label: t("Edit details"),
           icon: Settings2,
-          onSelect: () => go("/agents/" + id + "?tab=details"),
+          onSelect: () =>
+            sidebar && owner ? openAgentSettings(id, "about") : go(profilePath(id) + "?tab=details"),
         },
       "separator",
       a.state === "paused"
         ? owner &&
-          can("agents.resume") && {
+          manages &&
+          available("agents.resume") && {
             label: t("Resume"),
             icon: CirclePlay,
             onSelect: () => resume.mutate({ id }),
           }
         : present &&
           manages &&
-          can("agents.pause") && {
+          available("agents.pause") && {
             label: t("Pause"),
             icon: CirclePause,
             onSelect: () => pause.mutate({ id }),
           },
-      admin && {
-        label: t("Notifications"),
-        icon: Bell,
-        onSelect: () => go("/agents/" + encodeURIComponent(id) + "?tab=preferences"),
-      },
+      admin &&
+        available("agents.get") && {
+          label: t("Notifications"),
+          icon: Bell,
+          onSelect: () =>
+            sidebar ? openAgentSettings(id, "notifications") : go(profilePath(id, "notifications")),
+        },
+      sidebar &&
+        owner &&
+        manages &&
+        available("agents.get") && {
+          label: t("Manage agent"),
+          icon: Settings2,
+          onSelect: () => openAgentSettings(id, "manage"),
+        },
       ...(!detail ? organisation : []),
       "separator",
       ...(detail || sidebar
@@ -235,36 +272,34 @@ export function useAgentActions(detail = false) {
   }
   return {
     actions,
+    visibilityAction: list.visibilityAction,
+    archiveAction: list.archiveAction,
     removalAction,
     historyAction,
     openAgent,
     allowChat,
     panels:
-      panel &&
-      id &&
-      (panel.view === "history" && history && access([id], "view") ? (
-        <AgentHistory key={id} {...panel} close={close} />
-      ) : panel.view === "copy" && mayCopy ? (
-        <CopyAgent key={JSON.stringify([server.id, workspace, id])} {...panel} close={close} />
-      ) : panel.view === "group" && mayUpdate(id) ? (
-        <Group key={id} {...panel} close={close} />
-      ) : panel.view === "remove" &&
-        owner &&
-        can("agents.remove") &&
-        access([id], "manage") &&
-        panel.serverId === server.id ? (
-        <RemoveAgent
-          key={JSON.stringify([server.id, workspace, id])}
-          agent={panel.agent}
-          returnTo={panel.returnTo}
-          close={close}
-          onRemoved={() => {
-            close();
-            if (status) toast(t("Agent deleted. Check deletion details in Agents."));
-            if (!panel.sidebar || location.pathname === "/agents/" + id) go("/agents", { replace: true });
-          }}
-        />
-      ) : null),
+      list.dialog ??
+      (panel &&
+        id &&
+        (panel.view === "history" && history && access([id], "view") ? (
+          <AgentHistory key={id} {...panel} close={close} />
+        ) : panel.view === "copy" && mayCopy ? (
+          <CopyAgent key={JSON.stringify([server.id, workspace, id])} {...panel} close={close} />
+        ) : panel.view === "group" && mayUpdate(id) ? (
+          <Group key={id} {...panel} close={close} />
+        ) : panel.view === "remove" &&
+          canRemove(id) &&
+          panel.place === place &&
+          panel.serverId === server.id ? (
+          <RemoveAgent
+            key={JSON.stringify([server.id, workspace, id])}
+            agent={panel.agent}
+            returnTo={panel.returnTo}
+            close={close}
+            onRemoved={() => void removed(id, panel.beside)}
+          />
+        ) : null)),
   };
 }
 

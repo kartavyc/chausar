@@ -1,4 +1,12 @@
 export const actionHi = {
+  "This agent changed. Open its menu again before continuing.":
+    "इस एजेंट की जानकारी बदल गई है। आगे बढ़ने से पहले इसका मेन्यू फिर से खोलें।",
+  "Chats and completed results stay. You can bring this agent back later.":
+    "चैट और पूरे हो चुके नतीजे बने रहेंगे। आप इस एजेंट को बाद में वापस ला सकते हैं।",
+  "Hidden and archived agents": "छिपे और संग्रह में रखे एजेंट",
+  "Hidden agents": "छिपे एजेंट",
+  "Archived agents": "संग्रह में रखे एजेंट",
+
   "Private side chats started from these messages will also be deleted.":
     "इन संदेशों से शुरू की गई निजी अलग चैट भी हट जाएँगी।",
   "Messages {messages} · Queued {queued} · Provider sessions {copies}":

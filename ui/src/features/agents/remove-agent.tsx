@@ -36,9 +36,13 @@ export function RemoveAgent({
   const stale = remove.error?.code === "conflict" || remove.error?.code === "not_found";
   const deleted = (remove.error?.data as { deleted?: boolean } | undefined)?.deleted === true;
   const name = review.data?.shown.find((line) => line.label === "Agent" && !line.written)?.text;
-  const confirmed = review.data && { id, reviewed: review.data.revision };
+  const confirmed = review.data?.revision?.trim() ? { id, reviewed: review.data.revision } : undefined;
+  const incomplete = review.data && !confirmed;
+  const cancel = useRef<HTMLButtonElement>(null);
   const busy = review.isPending || remove.isPending;
   function reload() {
+    // Never leave keyboard focus on a button about to become Delete.
+    cancel.current?.focus();
     check(false);
     remove.reset();
     load({ id });
@@ -65,10 +69,10 @@ export function RemoveAgent({
       onOpenChange={(open) => !open && !remove.isPending && (deleted ? onRemoved() : close())}
       actions={
         <>
-          <Button autoFocus onClick={deleted ? onRemoved : close} disabled={remove.isPending}>
+          <Button ref={cancel} autoFocus onClick={deleted ? onRemoved : close} disabled={remove.isPending}>
             {deleted || checking ? t("Done") : t("Cancel")}
           </Button>
-          {deleted || checking ? null : review.error || stale ? (
+          {deleted || checking ? null : review.error || stale || incomplete ? (
             <Button kind="primary" disabled={!supported || busy} onClick={reload}>
               {t("Review again")}
             </Button>
@@ -76,7 +80,7 @@ export function RemoveAgent({
             <Button
               kind="danger"
               busy={remove.isPending}
-              disabled={!supported || busy || !review.data}
+              disabled={!supported || busy || !confirmed}
               onClick={confirm}
             >
               {remove.error ? t("Try again") : t("Delete")}
@@ -85,7 +89,7 @@ export function RemoveAgent({
         </>
       }
     >
-      {!supported && <p>{t("Update this engine to review agent removal.")}</p>}
+      {(!supported || incomplete) && <p>{t("Update this engine to review agent removal.")}</p>}
       {review.isPending && <Waiting />}
       {review.data && !stale && !deleted && !checking && (
         <AgentRemovalReview key={review.data.revision} shown={review.data.shown} />

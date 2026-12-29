@@ -1,7 +1,15 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Notify } from "@/contracts";
-import { type Agent, type EngineError, useAction, useCurrentServer, useOp, useOperations } from "@/engine";
+import {
+  type Agent,
+  type EngineError,
+  useAction,
+  useCurrentServer,
+  useOp,
+  useOperations,
+  useWorkspace,
+} from "@/engine";
 import { settingPath } from "@/features/settings/targets";
 import { t } from "@/i18n";
 import { Button, Choices, ErrorNote, Section, toast } from "@/kit";
@@ -29,10 +37,26 @@ export function AgentNotifications({ agent }: { agent: Agent }) {
   const may = useMay("agents.update");
   const access = useAgentAccess();
   const allowed = may && access([agent.id], "manage");
-  if (!owner) return null;
+  const workspace = useWorkspace().id;
+  const reader = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  if (
+    !owner ||
+    !access([agent.id], "view") ||
+    agent.workspace_id !== workspace ||
+    reader.error ||
+    (reader.data?.workspaces && !reader.data.workspaces.includes(workspace))
+  )
+    return null;
   return (
     <NotificationEditor
-      key={JSON.stringify([server.id, agent.workspace_id, agent.id, allowed])}
+      key={JSON.stringify([
+        server.id,
+        server.url,
+        reader.data?.device_id,
+        agent.workspace_id,
+        agent.id,
+        allowed,
+      ])}
       agent={agent}
       allowed={allowed}
     />
@@ -52,7 +76,9 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
   const [draft, edit] = useState<{ before: Notify; level: Notify }>();
   const [loadingSaved, setLoadingSaved] = useState(false);
   const query = useOp("agents.get", { id: agent.id });
-  const current = query.data ?? agent;
+  const mismatched =
+    query.data && (query.data.id !== agent.id || query.data.workspace_id !== agent.workspace_id);
+  const current = !mismatched && query.data ? query.data : agent;
   const saved = current.notify ?? "needs_you";
   const update = useAction("agents.update", {
     quiet: true,
@@ -70,7 +96,7 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
   const busy = update.isPending || loadingSaved;
   const stale = !update.isPending && !!draft && (draft.before !== saved || update.error?.code === "conflict");
   const canEdit = allowed && supported && !operations.error && !archived;
-  const readOnly = !canEdit || !query.data || !!query.error;
+  const readOnly = mismatched || !canEdit || !query.data || !!query.error;
   const recover = stale || (!!query.error && canEdit);
   const saveDisabled = readOnly || busy || query.isFetching || recover || !draft || draft.level === saved;
   const level = draft?.level ?? saved;
@@ -87,6 +113,7 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
     }
   };
 
+  if (mismatched) return <p role="alert">{t("Agent settings are unavailable here.")}</p>;
   return (
     <Section title={t("When it may tell you")}>
       <form

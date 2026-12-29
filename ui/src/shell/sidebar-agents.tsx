@@ -49,6 +49,7 @@ import { RailAgentRow, SidebarRows } from "./sidebar-agent-rows";
 import { useSidebarAgentChatActions } from "./sidebar-agent-chat-actions";
 import { useSidebarAgentIdentity } from "./sidebar-agent-identity";
 import { useSidebarAgentNotifications } from "./sidebar-agent-notifications";
+import { focusAfterAgentChange, SidebarAgentRecovery } from "./sidebar-agent-recovery";
 import { useSidebarFolders } from "./sidebar-folders";
 import type { AgentEntry, Entry, SidebarTree } from "./sidebar-tree";
 
@@ -78,7 +79,7 @@ export function SidebarAgents({ rail }: { rail: boolean }) {
   const scope = JSON.stringify([server.url, workspace.id, reader.role, reader.device_id]);
   return (
     <WorkspaceAgents
-      key={scope}
+      key={JSON.stringify([scope, server.id, reader.agents, reader.may])}
       rail={rail}
       scope={scope}
       serverId={server.id}
@@ -123,11 +124,13 @@ function CollapsedAgentsMenu({
   trigger: ReactNode;
 }) {
   const items: MenuItem[] = [];
+  const ids: string[] = [];
   function add(rows: Entry[], heading: string) {
     if (!rows.length) return;
     if (items.length) items.push("separator");
     items.push({ heading });
-    for (const row of rows)
+    for (const row of rows) {
+      ids.push(row.id);
       items.push({
         label: row.label,
         hint:
@@ -146,6 +149,7 @@ function CollapsedAgentsMenu({
             }
           : { onSelect: () => onPick(row) }),
       });
+    }
   }
   add(tree.rows("top"), t("Pinned"));
   for (const section of tree.sections) add(section.rows, section.label);
@@ -159,6 +163,7 @@ function CollapsedAgentsMenu({
     );
   return (
     <Menu
+      key={JSON.stringify(ids)}
       align="start"
       side="right"
       label={tree.entries.some((e) => e.kind !== "agents") ? t("Your team") : t("Your agents")}
@@ -195,7 +200,7 @@ function WorkspaceAgents({
   const hasChat = useHasAll(["conversations.create", "messages.send"]);
   const canOpenProfile = useHas("agents.get") && can("agents.get");
 
-  const controls = useAgentActions();
+  const controls = useAgentActions(false, focusAfterAgentChange);
   const canStartChat = (agent: Agent) => hasChat && controls.allowChat(agent.id);
   const [publishing, publish] = useState<string>();
   const shareOps = ["market.share_preview", "market.submit", "market.submissions"] as const;
@@ -241,8 +246,13 @@ function WorkspaceAgents({
         })),
   });
   const agents = useMemo(
-    () => (query.error ? [] : (query.data ?? []).filter((a) => agentAccess(reader, [a.id], "view"))),
-    [query.data, query.error, reader],
+    () =>
+      query.error
+        ? []
+        : (query.data ?? []).filter(
+            (a) => a.workspace_id === workspaceId && agentAccess(reader, [a.id], "view"),
+          ),
+    [query.data, query.error, reader, workspaceId],
   );
   const org = useSidebarFolders(
     scope,
@@ -269,7 +279,9 @@ function WorkspaceAgents({
   const chatActions = useSidebarAgentChatActions({ agents: visible, canStartChat, asleep });
   const identity = useSidebarAgentIdentity(workspaceId, reader, agents);
   const notificationItem = useSidebarAgentNotifications(workspaceId, reader);
-  if (!tree.entries.length && !tree.folders.length) return null;
+  const recoverable = owner && canOpenProfile && agents.some((a) => a.hidden || a.state === "archived");
+  if (!tree.entries.length && !tree.folders.length && !recoverable) return null;
+  const recovery = recoverable && <SidebarAgentRecovery agents={agents} controls={controls} rail={rail} />;
 
   const navigate = (to: string) => {
     ui.set((v) => ({ ...v, nav: false }));
@@ -440,6 +452,7 @@ function WorkspaceAgents({
             </li>
           )}
         </ul>
+        {recovery}
         {panels}
       </section>
     );
@@ -481,6 +494,7 @@ function WorkspaceAgents({
             }
           />
         )}
+        {recovery}
         <Tip text={t("New sidebar folder")} side="right">
           <button
             type="button"

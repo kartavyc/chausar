@@ -42,23 +42,27 @@ import { SharedGuidance } from "./guidance";
 import { Knows } from "./memory";
 import { Powers } from "./powers";
 import { SharedAi } from "./required-ai";
+import { AgentNotifications } from "./notification-level";
 import { AgentPreferences } from "./preferences";
 import { Face } from "./use-agents";
 import { FirstTaskLink } from "./first-task";
 import { agentName } from "./names";
 import { useCan } from "@/shell/role";
 
-type Tab = "about" | "preferences" | "may" | "work" | "knows" | "details" | "files";
+type Tab = "about" | "preferences" | "notifications" | "may" | "work" | "knows" | "details" | "files";
 export default function AgentScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
-  const q = useOp("agents.get", { id }, { topics: ["runs"] });
+  const workspace = useWorkspace().id;
+  const q = useOp("agents.get", { id }, { topics: ["runs", "devices", "workspaces"] });
   const [tab, setTab] = useQueryValue("tab");
   const owner = useOwner();
   const personalNotices = useMemberNoticeAccess()(id);
-  const now = (tab === "preferences" && owner !== true ? "about" : (tab ?? "about")) as Tab;
+  const now = (
+    (tab === "preferences" || tab === "notifications") && owner !== true ? "about" : (tab ?? "about")
+  ) as Tab;
   const up = { to: "/agents", label: t("Agents") };
-  const a = q.error ? undefined : q.data;
-  const dir = agentRoot(a, id, useWorkspace().id);
+  const a = !q.error && q.data?.id === id && q.data.workspace_id === workspace ? q.data : undefined;
+  const dir = agentRoot(a, id, workspace);
   const hasFiles = useHas("files.list");
   const browse = useAgentOwner() && hasFiles && !q.error && dir;
   const controls = useAgentActions(true);
@@ -67,7 +71,13 @@ export default function AgentScreen({ params }: ScreenProps) {
     return (
       <Page title={t("Agent")} up={up}>
         {controls.panels}
-        {q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Waiting />}
+        {q.error ? (
+          <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+        ) : q.data ? (
+          <Empty title={t("Agent settings are unavailable here.")} />
+        ) : (
+          <Waiting />
+        )}
       </Page>
     );
   const items = controls.actions(a, () => ref);
@@ -107,7 +117,12 @@ export default function AgentScreen({ params }: ScreenProps) {
           onChange={(v) => setTab(v === "about" ? null : v)}
           options={[
             { value: "about", label: t("About") },
-            ...(owner ? [{ value: "preferences" as const, label: t("Preferences") }] : []),
+            ...(owner
+              ? [
+                  { value: "preferences" as const, label: t("Preferences") },
+                  { value: "notifications" as const, label: t("Notifications") },
+                ]
+              : []),
             { value: "may", label: t("What it may do") },
             { value: "work", label: t("Work") },
             { value: "knows", label: t("What it knows") },
@@ -122,6 +137,8 @@ export default function AgentScreen({ params }: ScreenProps) {
         <AgentAbout key={a.workspace_id + "/" + a.id} a={a} />
       ) : now === "preferences" ? (
         <AgentPreferences key={a.workspace_id + "/" + a.id} agent={a} />
+      ) : now === "notifications" ? (
+        <AgentNotifications key={a.workspace_id + "/" + a.id} agent={a} />
       ) : now === "may" ? (
         <Powers a={a} />
       ) : now === "work" ? (
