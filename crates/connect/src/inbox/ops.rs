@@ -190,6 +190,7 @@ fn visible_threads(
              AND CASE WHEN substr(?15,1,1)='@' THEN lower(substr(i.address,instr(i.address,'@')))=lower(?15)
                       ELSE instr(lower(i.address), lower(?15))>0 END))
            AND (NOT ?16 OR delivery IN ('uncertain','failed'))
+           AND (?18 OR last.id IS NULL OR last.id NOT GLOB 'msg_cc_*')
            AND (?17 OR t.channel!='telegram' OR t.group_chat=0) AND (?18 OR t.channel!='linq')
          ORDER BY CASE WHEN ?7 THEN t.remind_at END ASC,
            CASE WHEN ?8 THEN t.last_message_at END ASC,t.last_message_at DESC,t.id LIMIT ?6 OFFSET ?9",
@@ -411,6 +412,12 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? ORDER BY m.sent_at, m.received_at"
         ))?;
         let mut msgs = q.query_map(params![id, ws], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        if !ctx.is_host_owner() {
+            if msgs.last().is_some_and(send::cc::marked) {
+                return Err(Error::not_found("conversation", id));
+            }
+            msgs.retain(|m| !send::cc::marked(m));
+        }
         for m in &mut msgs {
             super::imported::show_review(c, &ws, m)?;
             // A workflow attachment is resolved for one verified message only.
@@ -575,6 +582,9 @@ async fn send_facts(ctx: Ctx, v: Value) -> Facts {
     if thread.as_ref().is_some_and(|t| t.group_chat) {
         f.summary = f.summary.map(|s| format!("{s} (a group chat)"));
     }
+    if let Some(cc) = existing.as_ref().and_then(|m| m.meta["owner_cc"]["addresses"].as_str()) {
+        f.recipients = crate::tools::split_addresses(cc);
+    }
     // Exactly what would leave, bytes included, the same for inbox.send and inbox.follow_up and
     // before and after the draft exists. What cannot be read never matches anything.
     let mut said: Option<String> = None;
@@ -583,7 +593,10 @@ async fn send_facts(ctx: Ctx, v: Value) -> Facts {
             Ok(p) => match p.load(&ctx).await {
                 Ok(l) => {
                     said = Some(l.text);
-                    l.hash
+                    match existing.as_ref().and_then(|m| m.meta["cc_review"].as_str()) {
+                        Some(review) => crate::content_hash(&json!([l.hash, review])),
+                        None => l.hash,
+                    }
                 }
                 Err(_) => format!("unreadable:{}", new_id("x")),
             },
@@ -712,6 +725,9 @@ pub fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         c.write(|tx| {
             let message = super::message(tx, &ws, &i.id)?;
+            if send::cc::marked(&message) && !c.is_host_owner() {
+                return Err(member_mail::denied());
+            }
             if super::thread(tx, &ws, &message.thread_id)?.channel == crate::adapters::linq::ID {
                 crate::adapters::linq::owner(&c)?;
             }
@@ -819,6 +835,7 @@ pub fn register(s: &mut Setup) {
                 }
                 let thread_id = v.get("thread_id").and_then(Value::as_str).map(str::to_string);
                 let i = SendInput {
+                    owner_cc: None,
                     reply_revision: None,
                     route: None,
                     from: None,

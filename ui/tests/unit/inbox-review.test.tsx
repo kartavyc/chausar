@@ -246,3 +246,35 @@ it("keeps an uncertain Slack reply blocked after reopening and allows different 
   expect(button("Send new reply")?.getAttribute("disabled")).toBeNull();
   expect(send).not.toHaveBeenCalled();
 });
+
+it("reviews Cc in Hindi, cancels, and withdraws a stale decision before a send", async () => {
+  prefs.set({ ...original, language: "hi" });
+  const letter = (address: string) => ({
+    ...draft,
+    id: "msg_cc_1",
+    meta: {
+      ...(draft.meta as object),
+      owner_cc: { addresses: address, mailbox_updated_at: 42 },
+      cc_review: "saved",
+      sending_account_id: "office@example.test",
+    },
+  });
+  const inbox = { ...view, thread: { ...view.thread, channel: "mail" } };
+  const showLetter = (cc: string) => show({ view: inbox, saved: [letter(cc)] });
+  await showLetter("copy@example.test");
+  await click("मसौदा देखें");
+  expect(page.body.textContent).toContain("copy@example.test");
+  await click("रद्द करें");
+  expect(send).not.toHaveBeenCalled();
+  await click("मसौदा देखें");
+  await showLetter("changed@example.test");
+  expect(button("प्रतिलिपि (Cc) के साथ ईमेल भेजें")).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+  await showLetter("copy@example.test");
+  await click("प्रतिलिपि (Cc) के साथ ईमेल भेजें");
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0]![0]).toMatchObject({
+    draft_id: "msg_cc_1",
+    owner_cc: { addresses: "copy@example.test", mailbox_updated_at: 42, review: "saved" },
+  });
+});

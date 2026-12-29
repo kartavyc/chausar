@@ -1,8 +1,10 @@
 //! Sending: one message per key, checked by outreach at the moment it leaves, held during quiet
 //! hours, inside WhatsApp's service window, and recorded with a receipt.
 
+pub(crate) mod cc;
 pub(super) mod linq;
 mod sendblue;
+pub use cc::OwnerCc;
 
 use super::outgoing::pinned;
 use super::rules::{self, Quiet};
@@ -78,6 +80,9 @@ impl From {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SendInput {
+    /// Host owner only. Save visible copies on a new IMAP draft, then echo its review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_cc: Option<OwnerCc>,
     /// The account to send from. A reply always leaves from the account the conversation came in
     /// on. A new message needs it when more than one account could send it.
     #[serde(default)]
@@ -227,6 +232,7 @@ fn place(ctx: &Ctx, i: &SendInput) -> Result<Thread> {
 /// Could this send go out now? The same account rules as sending, without writing anything:
 /// checked before anyone is asked to approve it.
 pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
+    cc::sending(ctx, i)?;
     let ws = ctx.workspace()?.to_string();
     let hub = hub(ctx)?;
     // A key that already stands for another message is refused before anyone is asked.
@@ -288,6 +294,7 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
 /// A new message from an account that is a client's has to be about that client. Replies inside a
 /// conversation stay as they are.
 pub async fn check_new(ctx: &Ctx, i: &SendInput) -> Result<()> {
+    cc::check_new(ctx, i)?;
     if i.thread_id.is_some() || i.draft_id.is_some() {
         return Ok(());
     }
@@ -402,6 +409,7 @@ pub(crate) fn keyed(ctx: &Ctx, i: &SendInput) -> Result<Option<Message>> {
     if m.direction != super::Direction::Out {
         return Err(Error::invalid("That is a received message, not a draft."));
     }
+    cc::keyed(ctx, i, &m)?;
     let t = ctx.read(|c| super::thread(c, &ws, &m.thread_id))?;
     if t.channel == crate::adapters::linq::ID {
         crate::adapters::linq::owner(ctx)?;
@@ -461,12 +469,12 @@ pub(crate) fn keyed(ctx: &Ctx, i: &SendInput) -> Result<Option<Message>> {
         {
             return Err(pinned::changed());
         }
-        if (replay || i.reply_revision.is_some())
+        if ((replay && i.owner_cc.is_none()) || i.reply_revision.is_some())
             && i.reply_revision.as_deref() != m.meta["reply_revision"].as_str()
         {
             return Err(differs("conversation"));
         }
-        if replay && i.route.as_deref() != m.meta["reply_route"].as_str() {
+        if replay && i.owner_cc.is_none() && i.route.as_deref() != m.meta["reply_route"].as_str() {
             return Err(differs("recipient"));
         }
         if matches!(m.delivery, Some(OutboxState::Draft | OutboxState::Queued | OutboxState::Failed)) {
@@ -541,7 +549,8 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
         )
         .recovery("Send it by email, or leave the file out. Nothing was sent."));
     }
-    let id = new_id("msg");
+    // The id also marks these drafts if a damaged record loses its copy metadata.
+    let id = new_id(if i.owner_cc.is_some() { "msg_cc" } else { "msg" });
     let mut meta = json!({ "template": i.template, "attachments": i.attachments.iter().map(|a| json!({"name": a.name, "mime": a.mime})).collect::<Vec<_>>(), "files": i.files, "expect": i.expect, "purpose": i.purpose, "about": i.about });
     if t.channel == crate::adapters::linq::ID {
         meta["purpose"] = json!("reply");
@@ -578,6 +587,7 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
             meta["file_review"]=json!(pinned::review(&i.files,&i.expect));
         }
         meta["reply_route"]=json!(route);
+        cc::stamp(tx,&current,&id,i,&mut meta)?;
         tx.execute(
             "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,subject,attachments,sent_at,received_at,meta) VALUES(?,?,?,'out',?,?,?,'[]',?,?,?)",
             params![id, ws, t.id, author(ctx), text, subject, tx.now, tx.now, meta.to_string()],
@@ -612,7 +622,9 @@ pub async fn settled(ctx: &Ctx, mut i: SendInput) -> Result<SendInput> {
         .recovery("Send it by email, or leave the file out. Nothing was sent."));
     }
     if pinned || i.template.is_some() {
-        pinned::new_reply(ctx, &i, thread.as_ref())?;
+        if i.owner_cc.is_none() {
+            pinned::new_reply(ctx, &i, thread.as_ref())?;
+        }
         let loaded = super::outgoing::Parts::from_input(ctx, &i, thread.as_ref())?.load(ctx).await?;
         if i.template.is_some() {
             i.text = Some(loaded.text);
@@ -622,6 +634,7 @@ pub async fn settled(ctx: &Ctx, mut i: SendInput) -> Result<SendInput> {
 }
 
 pub async fn send(ctx: &Ctx, i: SendInput) -> Result<SendResult> {
+    cc::sending(ctx, &i)?;
     let i = settled(ctx, i).await?;
     let m = draft(ctx, &i)?;
     if matches!(ctx.actor, Actor::Person { role: chausar_kernel::Role::Member, .. })
@@ -630,7 +643,14 @@ pub async fn send(ctx: &Ctx, i: SendInput) -> Result<SendResult> {
     {
         return Err(super::member_mail::denied());
     }
-    dispatch(ctx, &m.id).await
+    dispatch_as(
+        ctx,
+        &m.id,
+        None,
+        ctx.agent_email_grant(),
+        i.owner_cc.as_ref().and_then(|cc| cc.review.as_deref()),
+    )
+    .await
 }
 
 /// Who a message in this conversation really reaches. Chat channels deliver to the thread's
@@ -641,7 +661,7 @@ pub(crate) fn recipient(ctx: &Ctx, t: &Thread) -> Result<String> {
 
 /// Send a drafted or queued message now, if every rule allows it.
 pub async fn dispatch(ctx: &Ctx, id: &str) -> Result<SendResult> {
-    dispatch_as(ctx, id, None, ctx.agent_email_grant()).await
+    dispatch_as(ctx, id, None, ctx.agent_email_grant(), None).await
 }
 
 async fn dispatch_as(
@@ -649,8 +669,9 @@ async fn dispatch_as(
     id: &str,
     scheduled: Option<&Actor>,
     email_grant: Option<&chausar_kernel::policy::AgentEmailGrant>,
+    cc_review: Option<&str>,
 ) -> Result<SendResult> {
-    let result = try_dispatch(ctx, id, scheduled, email_grant).await;
+    let result = try_dispatch(ctx, id, scheduled, email_grant, cc_review).await;
     if let Err(e) = &result
         && e.data.as_ref().is_some_and(|d| d["sendblue_hold"] == true)
     {
@@ -686,6 +707,7 @@ async fn try_dispatch(
     id: &str,
     scheduled: Option<&Actor>,
     email_grant: Option<&chausar_kernel::policy::AgentEmailGrant>,
+    cc_review: Option<&str>,
 ) -> Result<SendResult> {
     let ws = ctx.workspace()?.to_string();
     let hub = hub(ctx)?;
@@ -731,6 +753,11 @@ async fn try_dispatch(
     {
         return done(m);
     }
+    let copies = if cc_review.is_some() || cc::marked(&m) {
+        ctx.read(|db| cc::verify(db, &t, &m, cc_review))?
+    } else {
+        vec![]
+    };
     let to = recipient(ctx, &t)?;
     check_recipient(&t.channel, Some(&to))?;
     let template: Option<Template> =
@@ -799,6 +826,9 @@ async fn try_dispatch(
             None
         };
         let latest = super::thread(tx, &ws, &t.id)?;
+        if cc_review.is_some() {
+            cc::verify(tx, &latest, &super::message(tx, &ws, id)?, cc_review)?;
+        }
         if EMAIL.contains(&t.channel.as_str()) {
             super::routing::verify(tx, &latest, &m)?;
         }
@@ -893,7 +923,7 @@ async fn try_dispatch(
                 NewJob::new(
                     &ws,
                     DISPATCH_JOB,
-                    json!({"message_id":id,"file_reader":pinned.then_some(&reader.actor),"email_grant":email_grant}),
+                    json!({"message_id":id,"file_reader":pinned.then_some(&reader.actor),"email_grant":email_grant,"cc_review":cc_review}),
                 )
                 .at(at)
                 .dedupe(format!("dispatch:{id}:{at}")),
@@ -919,7 +949,16 @@ async fn try_dispatch(
     } else {
         None
     };
-    preflight(ctx, &t, &m.text, m.subject.as_ref(), &m.meta, &to, (&row.id, email_key.as_deref()))
+    for destination in std::iter::once(&to).chain(&copies) {
+        preflight(
+            ctx,
+            &t,
+            &m.text,
+            m.subject.as_ref(),
+            &m.meta,
+            destination,
+            (&row.id, email_key.as_deref()),
+        )
         .await
         .inspect_err(|e| {
             let _ = ctx.write(|tx| {
@@ -934,6 +973,7 @@ async fn try_dispatch(
                 Ok(())
             });
         })?;
+    }
     // Our own Message-ID, so an unclear result can be looked up in Sent instead of sent twice.
     let mut meta = m.meta.clone();
     meta["send_last_inbound_at"] = json!(t.last_inbound_at);
@@ -949,7 +989,12 @@ async fn try_dispatch(
         let mid = format!("<{}@{}>", id, domain);
         meta["sent_to"] = json!(super::direct_email::recipient_hash(&to));
         meta["sent_from"] = json!(super::sent::sender_key(&row));
-        meta["approval_mailbox"] = json!(super::direct_email::mailbox_hash(&row));
+        // Multi-recipient mail cannot prove a private, direct reply.
+        if copies.is_empty() {
+            meta["approval_mailbox"] = json!(super::direct_email::mailbox_hash(&row));
+        } else {
+            input["cc"] = m.meta["owner_cc"]["addresses"].clone();
+        }
         if t.channel == "mail" {
             meta["sent_mailbox"] = json!(super::sent::mailbox_key(&row));
         }
@@ -1032,7 +1077,21 @@ async fn try_dispatch(
             if let Some(grant) = email_grant {
                 grant.check(ctx, tx, &t.channel, &to)?;
             }
-            super::guard::last_look(ctx, tx, &t.channel, &to, m.meta["purpose"].as_str(), email.as_ref())?;
+            if cc_review.is_some() {
+                let current = super::thread(tx, &ws, &t.id)?;
+                cc::verify(tx, &current, &super::message(tx, &ws, id)?, cc_review)?;
+                pinned::metadata(tx, &ws, &parts.expect)?;
+            }
+            for destination in std::iter::once(&to).chain(&copies) {
+                super::guard::last_look(
+                    ctx,
+                    tx,
+                    &t.channel,
+                    destination,
+                    m.meta["purpose"].as_str(),
+                    email.as_ref(),
+                )?;
+            }
             super::completion::link_send(tx, &t, id, &row_id)
         })?;
         let _ = linked_receipt.set(receipt);
@@ -1177,10 +1236,19 @@ impl JobHandler for Dispatcher {
         struct P {
             message_id: String,
             file_reader: Option<Actor>,
+            cc_review: Option<String>,
             email_grant: Option<chausar_kernel::policy::AgentEmailGrant>,
         }
         let p: P = job.payload()?;
-        match dispatch_as(&job, &p.message_id, p.file_reader.as_ref(), p.email_grant.as_ref()).await {
+        match dispatch_as(
+            &job,
+            &p.message_id,
+            p.file_reader.as_ref(),
+            p.email_grant.as_ref(),
+            p.cc_review.as_deref(),
+        )
+        .await
+        {
             Ok(_) => Outcome::done(),
             // Refusals are recorded on the message; nothing to retry.
             Err(e)

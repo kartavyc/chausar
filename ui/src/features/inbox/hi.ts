@@ -14,6 +14,13 @@ export const hi = {
   ...senderPairingHi,
   ...telegramGroupsHi,
   ...voiceNoteHi,
+  "Add Cc": "प्रतिलिपि (Cc) जोड़ें",
+  "Separate addresses with commas. Everyone will see all addresses.": "पते कॉमा से अलग करें। सभी को सारे पते दिखेंगे।",
+  "Check each Cc address.": "प्रतिलिपि (Cc) के सभी पते जाँचें।",
+  "Enter each email address only once.": "हर ईमेल पता सिर्फ़ एक बार डालें।",
+  "Choose an IMAP mailbox and add Cc, or remove the copies and files.":
+    "IMAP खाता चुनकर प्रतिलिपि (Cc) का पता डालें या प्रतिलिपि के पते और फ़ाइलें हटाएँ।",
+  "Send email with Cc": "प्रतिलिपि (Cc) के साथ ईमेल भेजें",
   "Dictation is unavailable here. You can still type your email.":
     "यहाँ बोलकर लिखने की सुविधा उपलब्ध नहीं है। आप अपना ईमेल टाइप कर सकते हैं।",
   "Agent email": "एजेंट का ईमेल",

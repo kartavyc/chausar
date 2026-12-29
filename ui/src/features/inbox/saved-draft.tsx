@@ -3,6 +3,7 @@ import type { InboxMessage, ThreadView } from "@/contracts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, Facts } from "@/kit";
+import { savedCopies } from "./copies";
 import { mailChannel } from "./check-sent";
 import { channelName } from "./channel";
 import { FileList, savedFiles, useSelection, type Picked } from "./files";
@@ -30,7 +31,7 @@ export function SavedDraft({
   occupied: boolean;
   primary?: boolean;
   blocked?: string;
-  send: (files: Picked[]) => void;
+  send: (files: Picked[], copies?: ReturnType<typeof savedCopies>) => void;
   reuse: (revision: string, files: Picked[] | undefined, keepSubject: boolean, parent?: string) => void;
   focusEditor?: () => void;
 }) {
@@ -40,9 +41,18 @@ export function SavedDraft({
   const mailReply = m.mail_reply as { message_id?: unknown } | undefined;
   const parent = typeof mailReply?.message_id === "string" ? mailReply.message_id : undefined;
   const files = savedFiles(draft);
+  const copies = savedCopies(draft);
+  const hasCopies = !!copies || draft.id.startsWith("msg_cc_") || m.owner_cc != null || m.cc_review != null;
   const revision = typeof m.reply_revision === "string" ? m.reply_revision : undefined;
   const current =
-    m.reply_route === route && (m.reply_revision === undefined || revision === view.reply_revision);
+    (!hasCopies ||
+      (!!copies &&
+        !!sender &&
+        sender === m.sending_account_id &&
+        !!revision &&
+        view.thread.channel === "mail")) &&
+    m.reply_route === route &&
+    (m.reply_revision === undefined || revision === view.reply_revision);
   const by = draft.author === "owner" ? t("Your draft") : t("Draft by {who}", { who: draft.author });
   // A live refresh must never replace the decision under the owner's pointer.
   const snapshot = () =>
@@ -58,6 +68,8 @@ export function SavedDraft({
       draft.subject,
       draft.author,
       draft.error,
+      copies,
+      m.sending_account_id,
       m.reply_route,
       m.reply_revision,
       parent,
@@ -65,21 +77,29 @@ export function SavedDraft({
     ]);
   const changed = review !== undefined && review !== snapshot();
   const label = files ? t("Review files") : t("Review draft");
-  const copy = (withFiles?: Picked[]) => (
-    <Button
-      size="sm"
-      disabled={busy}
-      why={occupied ? t("Finish your reply first") : undefined}
-      onClick={() => {
-        reuse(revision ?? view.reply_revision, withFiles, current && (!files || !!withFiles), parent);
-        editing.current = true;
-        show(undefined);
-        if (review === undefined) focusEditor?.();
-      }}
-    >
-      {files && !withFiles ? t("Copy text only") : current ? t("Edit a copy") : t("Use text in new reply")}
-    </Button>
-  );
+  const copy = (withFiles?: Picked[]) => {
+    if (hasCopies)
+      return withFiles ? null : (
+        <Button size="sm" onClick={() => show(undefined)}>
+          {t("Cancel")}
+        </Button>
+      );
+    return (
+      <Button
+        size="sm"
+        disabled={busy}
+        why={occupied ? t("Finish your reply first") : undefined}
+        onClick={() => {
+          reuse(revision ?? view.reply_revision, withFiles, current && (!files || !!withFiles), parent);
+          editing.current = true;
+          show(undefined);
+          if (review === undefined) focusEditor?.();
+        }}
+      >
+        {files && !withFiles ? t("Copy text only") : current ? t("Edit a copy") : t("Use text in new reply")}
+      </Button>
+    );
+  };
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-2">
       <div className="min-w-0 flex-1 basis-40">
@@ -92,7 +112,7 @@ export function SavedDraft({
           <p className="text-sm text-fg2">{t("Check the recipient and account before replying.")}</p>
         )}
       </div>
-      {!current && !files ? (
+      {!current && !files && !hasCopies ? (
         copy()
       ) : (
         <Button
@@ -119,7 +139,7 @@ export function SavedDraft({
             }
           }}
         >
-          {changed ? (
+          {changed || (hasCopies && !current) ? (
             <p role="status">{t("The conversation changed. Check it and review the reply again.")}</p>
           ) : (
             <div className="flex min-w-0 flex-col gap-3">
@@ -129,6 +149,7 @@ export function SavedDraft({
                   [t("Channel"), channelName(view.thread.channel)],
                   [t("From"), sender ?? view.thread.connection_id ?? t("Account unavailable")],
                   [t("To"), <bdi key="recipient">{recipient}</bdi>],
+                  [t("Cc"), copies ? <bdi key="copies">{copies.addresses}</bdi> : null],
                   [t("Subject"), mailChannel(view.thread.channel) ? draft.subject || t("No subject") : null],
                 ]}
               />
@@ -182,11 +203,11 @@ export function SavedDraft({
         why={warning}
         disabled={!current || (!sender && !view.thread.connection_id)}
         onClick={() => {
-          send(picked);
+          send(picked, copies);
           show(undefined);
         }}
       >
-        {picked.length ? t("Send with files") : t("Send this reply")}
+        {copies ? t("Send email with Cc") : picked.length ? t("Send with files") : t("Send this reply")}
       </Button>
     );
   }

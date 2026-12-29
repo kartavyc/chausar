@@ -3,6 +3,7 @@ import type { Connection, InboxMessage, ThreadView } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, StateLabel, Time } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
+import { savedCopies } from "./copies";
 import { channelName } from "./channel";
 import { said } from "@/i18n/said";
 import { canOpen, openPanel } from "@/shell/panel";
@@ -129,6 +130,7 @@ function Bubble({
   const meta = m.meta as { reply_to_message_id?: string; reply_basis?: string } | null;
   const previous = meta?.reply_to_message_id && linked?.get(meta.reply_to_message_id);
   const out = m.direction === "out";
+  const copies = savedCopies(m);
   const queuedAgentMail = refreshAgentMail && m.delivery === "queued";
   return (
     <li
@@ -137,6 +139,11 @@ function Bubble({
       className={out ? "self-end max-w-[90%] shrink-0" : "self-start max-w-[90%] shrink-0"}
     >
       <div className={out ? "rounded-lg bg-accent-soft px-3 py-2" : "rounded-lg bg-inner px-3 py-2"}>
+        {copies && (
+          <p className="mb-1 text-sm text-fg2 wrap-anywhere">
+            {t("Cc")} · <bdi>{copies.addresses}</bdi>
+          </p>
+        )}
         {previous && (
           <blockquote className="mb-2 border-l-2 border-field pl-2 text-sm text-fg2">
             <span className="font-medium">

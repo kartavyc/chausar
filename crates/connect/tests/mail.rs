@@ -5,6 +5,8 @@
 #[path = "mail/agent_send.rs"]
 mod agent_send;
 mod common;
+#[path = "mail/owner_cc.rs"]
+mod owner_cc;
 #[path = "mail/recovery.rs"]
 mod recovery;
 #[path = "mail/reply_watch.rs"]

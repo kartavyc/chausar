@@ -147,11 +147,12 @@ export function Composer({
               busy={busy || listening}
               occupied={occupied}
               blocked={matches(d.text) ? (missing ? noConfirmation : checkBeforeRepeating(email)) : undefined}
-              send={(picked) =>
+              send={(picked, copies) =>
                 send.mutate(
                   {
                     route,
                     draft_id: d.id,
+                    ...(copies && { owner_cc: copies }),
                     thread_id: thread,
                     key: `draft:${d.id}`,
                     text: d.text,

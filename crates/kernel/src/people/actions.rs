@@ -46,7 +46,12 @@ pub(crate) fn request(c: &Ctx, mut a: Approval) -> Approval {
 impl Receipt {
     /// The same view in Activity and when embedded in other records.
     pub fn for_reader(mut self, c: &Ctx) -> Self {
-        if private(c, &self.tool) {
+        // An owner-composed Inbox copy list is not shared via Activity either.
+        let owner_copies = self.tool == "mail.send"
+            && self.key.starts_with("mail.send:inbox:")
+            && self.request["cc"].is_string()
+            && !c.is_host_owner();
+        if owner_copies || private(c, &self.tool) {
             self.key.clear();
             self.summary =
                 c.k.ops().get(&self.tool).map_or_else(|| self.tool.clone(), |o| o.spec.title.clone());

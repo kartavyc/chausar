@@ -51,6 +51,7 @@ let page: Document;
 let allowed: boolean;
 let supported: boolean;
 let workspace: string;
+let changeCc: (value: string) => void;
 let changeTo: (value: string) => void;
 let changeBody: (value: string) => void;
 let changeSubject: (value: string) => void;
@@ -62,12 +63,14 @@ vi.mock("@/engine", () => ({
   useOp: (op: string) => {
     if (op === "voice.status")
       return { data: { ready: true, listen: "this_computer", keep: false, hindi: true } };
+    if (op === "people.me") return { data: { host_owner: true } };
     if (op === "connections.list")
       return {
         data: ["desk", "sales"].map((id) => ({
           id,
           workspace_id: workspace,
           connector: "mail",
+          updated_at: 42,
           state: "ready",
           account: { id, email: id + "@example.test" },
         })),
@@ -134,10 +137,11 @@ vi.mock("@/kit", async () => ({
       changeBody = (next) => onChange!({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
     return <output>{value}</output>;
   },
-  Input: ({ value, type, onChange }: ComponentProps<"input">) => {
+  Input: ({ value, type, inputMode, onChange }: ComponentProps<"input">) => {
     const change = (next: string) =>
       onChange!({ target: { value: next } } as React.ChangeEvent<HTMLInputElement>);
     if (type === "email") changeTo = change;
+    else if (inputMode === "email") changeCc = change;
     else changeSubject = change;
     return <output>{value}</output>;
   },
@@ -425,4 +429,35 @@ it("explains missing capture in Hindi without offering a dead mic or blocking ty
   await act(() => changeBody("शुक्रवार ठीक है।"));
   expect(button("Save as draft")?.getAttribute("disabled")).toBeNull();
   expect(call).not.toHaveBeenCalled();
+});
+
+it("adds Cc deliberately and drops a pending dictation when the copy list changes", async () => {
+  await show(<NewEmail />);
+  await click("New email draft");
+  expect(button("Add Cc")).toBeUndefined();
+  await click(sender);
+  await click("Add Cc");
+  await act(() => {
+    changeTo(recipient);
+    changeCc(recipient.toUpperCase());
+    changeSubject("Quote");
+    changeBody("Check the quote.");
+  });
+  expect(button("Save and review in Inbox")?.getAttribute("disabled")).toBe("");
+  await act(() => changeCc("copy@example.test"));
+  const finish = await dictate();
+  await act(() => changeCc("buyer@example.test"));
+  await finish("Only for the previous readers");
+  call.mockResolvedValueOnce({ thread_id: "letter" });
+  await act(() => void dispatch(page.body, page.body.find((el) => el.tagName === "FORM")[0]!, "submit"));
+  expect(call).toHaveBeenLastCalledWith(
+    "inbox.draft",
+    expect.objectContaining({
+      to: recipient,
+      text: "Check the quote.",
+      subject: "Quote",
+      owner_cc: { addresses: "buyer@example.test", mailbox_updated_at: 42 },
+    }),
+    expect.any(AbortSignal),
+  );
 });

@@ -154,6 +154,9 @@ pub(super) async fn check(c: &Ctx, id: &str, version: Option<&str>, gmail_only: 
         .try_lock_owned()
         .map_err(|_| Error::conflict("This email is already being checked."))?;
     let m = c.read(|db| message(db, ws, id))?;
+    if super::send::cc::marked(&m) && !c.is_host_owner() {
+        return Err(super::member_mail::denied());
+    }
     if m.delivery != Some(OutboxState::Uncertain) {
         return Ok(m);
     }

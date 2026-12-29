@@ -6,6 +6,8 @@ import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea } from "@/kit
 import { go } from "@/shell/router";
 import { VoiceLine } from "@/features/chat/talk";
 import { appendWords, MailDictation, useDraftVoice } from "./dictation";
+import { Attach, FileList, selections, useSelection, type Picked } from "./files";
+import { copyWarning } from "./copies";
 import { mailChannel } from "./check-sent";
 
 export function draftSenders(rows: Connection[], ws: string) {
@@ -69,12 +71,25 @@ function Draft({
   const [error, fail] = useState<EngineError>();
   const [busy, wait] = useState(false);
   const [to, setTo] = useState("");
+  const [cc, setCc] = useState<string>();
+  const [files, setFiles] = useState<Picked[]>([]);
+  const host = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const [subject, setSubject] = useState("");
   const [text, write] = useState("");
   const pending = useRef<AbortController | null>(null);
   const last = useRef<SendInput | null>(null);
   const sender = choices.find((c) => senderRevision(c) === selected);
-  const { voice, listening, allowed } = useDraftVoice(JSON.stringify([sender?.id, to]), (words) =>
+  const canCopy = sender?.connector === "mail" && !host.error && host.data?.host_owner === true;
+  const addresses = cc?.trim() ?? "";
+  const copying = !!addresses;
+  const selection = useSelection(files, canCopy && copying);
+  const warning =
+    copyWarning(to, addresses) ??
+    ((copying && !canCopy) || (files.length > 0 && !copying)
+      ? t("Choose an IMAP mailbox and add Cc, or remove the copies and files.")
+      : undefined);
+  const blocked = !!warning || !!selection.blocked;
+  const { voice, listening, allowed } = useDraftVoice(JSON.stringify([selected, to, cc]), (words) =>
     write((body) => appendWords(body, words)),
   );
   useLayoutEffect(
@@ -85,7 +100,7 @@ function Draft({
   );
 
   async function save() {
-    if (pending.current || listening || !sender?.account || !to.trim() || !text.trim()) return;
+    if (pending.current || blocked || listening || !sender?.account || !to.trim() || !text.trim()) return;
     const request = new AbortController();
     pending.current = request;
     fail(undefined);
@@ -96,6 +111,8 @@ function Draft({
         channel: sender.connector,
         from: { connection_id: sender.id, account_id: original },
         to: to.trim(),
+        ...(copying && { owner_cc: { addresses, mailbox_updated_at: sender.updated_at } }),
+        ...selections(files),
         subject: subject.trim(),
         text,
         key: last.current?.key ?? crypto.randomUUID(),
@@ -155,16 +172,41 @@ function Draft({
             {t("The mailbox changed. Choose the sender again.")}
           </p>
         )}
-        <Field label={t("Recipient")}>
-          <Input
-            type="email"
-            required
-            autoComplete="off"
-            disabled={busy}
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </Field>
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <Field label={t("Recipient")}>
+              <Input
+                type="email"
+                required
+                autoComplete="off"
+                disabled={busy}
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </Field>
+          </div>
+          {canCopy && cc === undefined && (
+            <Button kind="ghost" disabled={busy} onClick={() => setCc("")}>
+              {t("Add Cc")}
+            </Button>
+          )}
+        </div>
+        {cc !== undefined && (canCopy || copying || files.length > 0) && (
+          <Field
+            label={t("Cc")}
+            error={warning}
+            hint={t("Separate addresses with commas. Everyone will see all addresses.")}
+          >
+            <Input
+              inputMode="email"
+              autoComplete="off"
+              autoFocus
+              disabled={busy}
+              value={cc}
+              onChange={(e) => setCc(e.target.value)}
+            />
+          </Field>
+        )}
         <Field label={t("Subject")}>
           <Input disabled={busy} value={subject} onChange={(e) => setSubject(e.target.value)} />
         </Field>
@@ -172,11 +214,24 @@ function Draft({
           <Textarea required rows={6} disabled={busy} value={text} onChange={(e) => write(e.target.value)} />
         </Field>
         <div className="flex flex-wrap items-center gap-2">
+          {copying && canCopy && (
+            <Attach
+              selection={selection}
+              recipient={[to.trim(), cc].join(", ")}
+              disabled={busy || !!warning || !to.trim()}
+              add={(file) => setFiles((all) => [...all, file])}
+            />
+          )}
           {allowed && <MailDictation voice={voice} disabled={busy} />}
           <p className="min-w-0 flex-1 text-sm text-fg2">
             {t("Save this draft in Inbox for review. Nothing will be sent.")}
           </p>
         </div>
+        <FileList
+          selection={selection}
+          disabled={busy}
+          remove={(pin) => setFiles((all) => all.filter((file) => file.id !== pin.id))}
+        />
         {allowed && <VoiceLine v={voice} />}
         {error && <ErrorNote error={error} />}
         <div className="flex flex-wrap justify-end gap-2">
@@ -187,7 +242,7 @@ function Draft({
             type="submit"
             kind="primary"
             busy={busy}
-            disabled={listening || !sender || !to.trim() || !text.trim()}
+            disabled={blocked || listening || !sender || !to.trim() || !text.trim()}
           >
             {t("Save and review in Inbox")}
           </Button>

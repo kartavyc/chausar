@@ -48,6 +48,9 @@ pub async fn send(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
         from.digest = Some(crate::adapters::email::binding(row));
     }
     out.push(from);
+    if let Some(cc) = existing.as_ref().and_then(|m| m.meta["owner_cc"]["addresses"].as_str()) {
+        out.push(Shown::new("Cc", cc));
+    }
     if let Some(s) = parts.subject.as_ref().filter(|s| !s.trim().is_empty()) {
         out.push(Shown::new("Subject", s.clone()));
     }
