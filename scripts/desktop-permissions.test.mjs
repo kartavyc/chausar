@@ -54,6 +54,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "finish_voice_model",
     "keep_awake",
     "local_engines",
+    "notice_open_allowed",
     "notice_preferences",
     "open_privacy",
     "pick_element",
@@ -70,6 +71,10 @@ test("each bundled native command remains registered behind the same guard", () 
     "tray_recent_scope",
     "update_joined_notices",
   ];
+  assert.match(
+    read("src/notify.rs"),
+    /fn notice_open_allowed\(window: WebviewWindow\) -> bool \{\s*window\.label\(\) == "main" && local\(&window\) && allowed\(window\.app_handle\(\)\)/,
+  );
   // Passkeys capture the window lifetime synchronously before handing async work to Tauri.
   const passkey = read("src/account_passkey.rs");
   assert.match(
