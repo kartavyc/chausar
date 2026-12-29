@@ -532,3 +532,48 @@ async fn losing_the_smtp_acknowledgement_keeps_the_reviewed_reply_uncertain_on_r
     assert_eq!(desk.server.lock().unwrap().submissions.len(), 1);
     desk.owner.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_reviewed_copy_takes_every_place_or_none() {
+    let k = testkit::kernel(vec![Box::new(Connect::default()), Box::new(chausar_outreach::Outreach)]).await;
+    let c = testkit::owner(&k);
+    let server = Server::default();
+    let id = connect(&c, server.clone(), DESK).await;
+    let row = c.call("connections.get", json!({"id":id})).await.unwrap();
+    let letter = json!({"channel":"mail","to":CUSTOMER,"from":{"connection_id":id,"account_id":DESK},
+        "subject":SUBJECT,"text":"Please check the order.","key":"letter",
+        "owner_cc":{"addresses":"buyer@shop.test","mailbox_updated_at":row["updated_at"]}});
+    let draft = c.call("inbox.draft", letter).await.unwrap();
+    let mut send = json!({"key":"reviewed","draft_id":draft["id"],"thread_id":draft["thread_id"],
+        "route":draft["meta"]["reply_route"],"reply_revision":draft["meta"]["reply_revision"],
+        "text":draft["text"],"subject":draft["subject"],"owner_cc":draft["meta"]["owner_cc"],
+        "expect":draft["meta"]["expect"],"files":draft["meta"]["files"]});
+    send["owner_cc"]["review"] = draft["meta"]["cc_review"].clone();
+    let counted = || {
+        c.read(|db| Ok(db.query_row("SELECT count(*) FROM outreach_sends", [], |r| r.get::<_, i64>(0))?))
+            .unwrap()
+    };
+    c.call("outreach.limits_save", json!({"daily":1})).await.unwrap();
+    let error = c.call("inbox.send", send.clone()).await.unwrap_err();
+    assert_eq!(error.code, Code::Denied, "{error:?}");
+    assert_eq!(error.data.unwrap()["blocks"][0]["code"], "limit_day");
+    assert!(server.lock().unwrap().envelope.is_empty());
+    assert_eq!(counted(), 0);
+    let single = json!({"channel":"mail","to":"different@shop.test","from":{"connection_id":id},
+        "subject":SUBJECT,"text":"Ready for pickup.","key":"only"});
+    assert_eq!(c.call("inbox.send", single).await.unwrap()["state"], "sent");
+    assert_eq!(counted(), 1);
+    c.call("outreach.limits_save", json!({"daily":3})).await.unwrap();
+    c.call("suppression.add", json!({"value":"buyer@shop.test","reason":"stop"})).await.unwrap();
+    let error = c.call("inbox.send", send.clone()).await.unwrap_err();
+    assert_eq!(error.data.unwrap()["blocks"][0]["code"], "suppressed");
+    assert_eq!(counted(), 1);
+    c.call("suppression.remove", json!({"value":"buyer@shop.test","reason":"requested again"}))
+        .await
+        .unwrap();
+    assert_eq!(c.call("inbox.send", send.clone()).await.unwrap()["state"], "sent");
+    assert_eq!(c.call("inbox.send", send).await.unwrap()["state"], "sent");
+    assert_eq!(server.lock().unwrap().submissions.len(), 2);
+    assert_eq!(counted(), 3);
+    k.shutdown().await;
+}

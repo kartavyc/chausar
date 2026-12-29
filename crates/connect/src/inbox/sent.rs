@@ -277,6 +277,14 @@ pub(super) fn sender_key(row: &Connection) -> Option<String> {
     super::direct_email::recipient_hash(row.account.as_ref()?.email.as_deref()?)
 }
 
+// Keep the primary stamp for direct-reply evidence. For duplicate checks,
+// compare it together with the reviewed copies, including on older drafts.
+fn envelope(primary: Option<String>, copies: &[String]) -> Option<std::collections::BTreeSet<String>> {
+    std::iter::once(primary)
+        .chain(copies.iter().map(|address| super::direct_email::recipient_hash(address)))
+        .collect()
+}
+
 /// A new key must not be a back door to repeating an uncertain email.
 /// Different content or a different recipient is a distinct action.
 pub(super) fn avoid_duplicate(
@@ -284,6 +292,7 @@ pub(super) fn avoid_duplicate(
     t: &Thread,
     m: &Message,
     to: &str,
+    copies: &[String],
     loaded: &super::outgoing::Loaded,
 ) -> Result<()> {
     if !super::send::EMAIL.contains(&t.channel.as_str()) {
@@ -291,11 +300,12 @@ pub(super) fn avoid_duplicate(
     }
     let account = connection::get(db, &t.workspace_id, t.connection_id.as_deref().ok_or_else(changed)?)?;
     let from = sender_key(&account);
-    let recipient = super::direct_email::recipient_hash(to);
+    let recipients = envelope(super::direct_email::recipient_hash(to), copies);
     let mut q = db.prepare_cached(
         "SELECT m.thread_id,m.text,coalesce(json_extract(m.meta,'$.sent_content'),json_extract(m.meta,'$.sealed')),
                 t.connection_id,json_extract(m.meta,'$.sent_from'),json_extract(m.meta,'$.sent_to'),
-                json_extract(m.meta,'$.agent_mail_from'),json_extract(m.meta,'$.agent_mail_to')
+                json_extract(m.meta,'$.agent_mail_from'),json_extract(m.meta,'$.agent_mail_to'),
+                json_extract(m.meta,'$.owner_cc.addresses')
          FROM inbox_outbox o JOIN inbox_messages m ON o.id=m.id AND o.workspace_id=m.workspace_id
          JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
          WHERE o.workspace_id=? AND t.channel IN ('mail','gmail','outlook') AND o.id<>?
@@ -327,17 +337,13 @@ pub(super) fn avoid_duplicate(
         if previous != t.connection_id && (from.is_none() || original != from) {
             continue;
         }
-        let dest = stored(5, 7)?;
-        if tid == t.id
-            || dest.as_ref().map_or_else(
-                || {
-                    thread(db, &t.workspace_id, &tid)
-                        .and_then(|prior| routing::recipient(db, &prior))
-                        .is_ok_and(|s| s.eq_ignore_ascii_case(to))
-                },
-                |hash| Some(hash) == recipient.as_ref(),
-            )
-        {
+        let dest = stored(5, 7)?.or_else(|| {
+            let prior = thread(db, &t.workspace_id, &tid).ok()?;
+            super::direct_email::recipient_hash(&routing::recipient(db, &prior).ok()?)
+        });
+        let previous_copies =
+            crate::tools::split_addresses(&row.get::<_, Option<String>>(8)?.unwrap_or_default());
+        if tid == t.id || (recipients.is_some() && envelope(dest, &previous_copies) == recipients) {
             return Err(Error::conflict(
                 "This email may already have been sent. Check Sent or review its receipt in Activity.",
             ));

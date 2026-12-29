@@ -67,20 +67,28 @@ fn refused(c: &Connection, ws: &str, since: Ms) -> Result<Vec<String>> {
     let code = settings::code(c, ws)?;
     let mut tries: std::collections::HashMap<String, Vec<(Ms, bool)>> = Default::default();
     let mut q = c.prepare_cached(
-        "SELECT request, state, created_at FROM receipts WHERE workspace_id=?1 AND created_at>=?2 AND json_extract(request,'$.key') LIKE 'inbox:%'",
+        "SELECT request, state, created_at, tool FROM receipts WHERE workspace_id=?1 AND created_at>=?2 AND json_extract(request,'$.key') LIKE 'inbox:%'",
     )?;
     let found = q.query_map(params![ws, since - HOUR], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Ms>(2)?))
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Ms>(2)?, r.get::<_, String>(3)?))
     })?;
     for r in found {
-        let (request, state, at) = r?;
+        let (request, state, at, tool) = r?;
         let request: serde_json::Value = serde_json::from_str(&request).unwrap_or_default();
         let (Some(to), Some(text)) = (request["to"].as_str(), request["text"].as_str()) else { continue };
-        let Ok(key) = crate::address::key_in(to, code.as_deref()) else { continue };
-        tries
-            .entry(text_key(&key, text))
-            .or_default()
-            .push((at, matches!(state.as_str(), "failed" | "not_done")));
+        // One SMTP receipt settles every address in the envelope.
+        let copies = if tool == "mail.send" {
+            chausar_connect::tools::split_addresses(request["cc"].as_str().unwrap_or_default())
+        } else {
+            vec![]
+        };
+        for address in std::iter::once(to).chain(copies.iter().map(String::as_str)) {
+            let Ok(key) = crate::address::key_in(address, code.as_deref()) else { continue };
+            tries
+                .entry(text_key(&key, text))
+                .or_default()
+                .push((at, matches!(state.as_str(), "failed" | "not_done")));
+        }
     }
     Ok(rows
         .into_iter()

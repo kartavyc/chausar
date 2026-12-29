@@ -61,6 +61,16 @@ pub async fn show(c: &Ctx, id: &str) -> Result<Sequence> {
 
 async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
     let ws = c.workspace()?.to_string();
+    let sending = matches!(&c.actor, Actor::System { name } if name == "inbox");
+    let copies = std::mem::take(&mut i.copies);
+    if !copies.is_empty() {
+        if !sending || i.channel != "mail" {
+            return Err(Error::invalid("Use a single email address without a display name."));
+        }
+        // Copies only belong to new letters. A client's existing conversation
+        // cannot authorize use of their mailbox for anyone else.
+        i.reply_to_thread = None;
+    }
     let accounts = outside::accounts(c).await?;
     // Whose account it is, in code, before anything is judged. A message already on its way as a
     // sequence was checked with the sequence, so this only speaks for messages written directly.
@@ -89,66 +99,89 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
     };
     // The inbox asks just before it sends. Then the answer also counts the message, in the same
     // transaction, so two at once cannot both take the last place under a limit.
-    let sending = matches!(&c.actor, Actor::System { name } if name == "inbox");
     c.write(|tx| {
-        let who = preflight::recipient(tx, &ws, &i);
         let flying = if sending { store::in_flight(tx, &ws, &i.text)? } else { vec![] };
-        let exact = who.as_ref().ok().map(crate::address::Address::text);
-        let same_recipient = |f: &&store::InFlight| Some(&f.exact) == exact.as_ref();
-        let mine = flying
-            .iter()
-            .filter(same_recipient)
-            .find(|f| {
-                i.send_key.as_deref() == Some(f.send_key.as_str())
-                    && i.from.as_ref().and_then(|a| a.connection_id.as_deref())
-                        == Some(f.connection_id.as_str())
-            })
-            .or_else(|| flying.iter().filter(same_recipient).find(|f| !f.must_match));
-        let mut m = i.clone();
-        if let Some(f) = mine {
-            (m.purpose, m.about, m.evidence, m.timezone) =
-                (Some(f.purpose.clone()), f.about.clone(), f.evidence.clone(), f.timezone.clone());
-        }
-        let mut w = preflight::load(
-            tx,
-            &ws,
-            tx.now,
-            &Asked { message: &m, who: &who, accounts: &accounts, step: mine, basis_found: basis },
-        )?;
-        w.other_recipient = mine.is_none() && !flying.is_empty();
-        if mine.is_none() && client_problem.is_some() {
-            w.sender_problem = client_problem.clone();
-        }
-        let mut v = preflight::check(&m, &who, &w);
-        if let Ok(a) = &who
-            && let Some(why) = preflight::leave_alone(&c.k, tx, &ws, a, m.about.as_ref())?
-        {
-            v.stop("not_now", preflight::BlockKind::Setup, why);
-        }
-        if let Ok(a) = &who
-            && let Some(why) = match mine.filter(|f| f.must_match) {
-                Some(f) => release::flying(&c.k, tx, f, &accounts)?,
-                None => release::direct(
-                    &c.k,
-                    tx,
-                    &ws,
-                    a,
-                    i.about.as_ref().map(release::about),
-                    &crate::consent::purpose_name(i.purpose.as_deref().unwrap_or("direct"))?,
-                    false,
-                )?,
+        let check = |i: &PreflightInput| -> Result<Verdict> {
+            let who = preflight::recipient(tx, &ws, i);
+            let exact = who.as_ref().ok().map(crate::address::Address::text);
+            let same_recipient = |f: &&store::InFlight| Some(&f.exact) == exact.as_ref();
+            let mine = flying
+                .iter()
+                .filter(same_recipient)
+                .find(|f| {
+                    i.send_key.as_deref() == Some(f.send_key.as_str())
+                        && i.from.as_ref().and_then(|a| a.connection_id.as_deref())
+                            == Some(f.connection_id.as_str())
+                })
+                .or_else(|| flying.iter().filter(same_recipient).find(|f| !f.must_match))
+                // A single-person sequence can never approve a copied letter.
+                .filter(|_| copies.is_empty());
+            let mut m = i.clone();
+            if let Some(f) = mine {
+                (m.purpose, m.about, m.evidence, m.timezone) =
+                    (Some(f.purpose.clone()), f.about.clone(), f.evidence.clone(), f.timezone.clone());
             }
-        {
-            release::show(&mut v, &why);
+            let mut w = preflight::load(
+                tx,
+                &ws,
+                tx.now,
+                &Asked { message: &m, who: &who, accounts: &accounts, step: mine, basis_found: basis },
+            )?;
+            w.other_recipient = mine.is_none() && !flying.is_empty();
+            if mine.is_none() && client_problem.is_some() {
+                w.sender_problem = client_problem.clone();
+            }
+            let mut v = preflight::check(&m, &who, &w);
+            if let Ok(a) = &who
+                && let Some(why) = preflight::leave_alone(&c.k, tx, &ws, a, m.about.as_ref())?
+            {
+                v.stop("not_now", preflight::BlockKind::Setup, why);
+            }
+            if let Ok(a) = &who
+                && let Some(why) = match mine.filter(|f| f.must_match) {
+                    Some(f) => release::flying(&c.k, tx, f, &accounts)?,
+                    None => release::direct(
+                        &c.k,
+                        tx,
+                        &ws,
+                        a,
+                        i.about.as_ref().map(release::about),
+                        &crate::consent::purpose_name(i.purpose.as_deref().unwrap_or("direct"))?,
+                        false,
+                    )?,
+                }
+            {
+                release::show(&mut v, &why);
+            }
+            if sending
+                && v.ok
+                && mine.is_none()
+                && let Ok(a) = &who
+            {
+                limits::reserve(tx, &ws, a, &m.channel, &m.text, None)?;
+            }
+            Ok(v)
+        };
+        if copies.is_empty() {
+            return check(&i);
         }
-        if sending
-            && v.ok
-            && mine.is_none()
-            && let Ok(a) = &who
-        {
-            limits::reserve(tx, &ws, a, &m.channel, &m.text, None)?;
+        // A later recipient must see earlier reservations for the daily and
+        // domain limits. A block is a normal verdict, so roll those writes back
+        // explicitly. Errors already roll back the enclosing transaction.
+        tx.execute_batch("SAVEPOINT copied_letter")?;
+        let mut verdict = check(&i)?;
+        for to in &copies {
+            if !verdict.ok {
+                break;
+            }
+            i.to.clone_from(to);
+            verdict = check(&i)?;
         }
-        Ok(v)
+        if !verdict.ok {
+            tx.execute_batch("ROLLBACK TO copied_letter")?;
+        }
+        tx.execute_batch("RELEASE copied_letter")?;
+        Ok(verdict)
     })
 }
 

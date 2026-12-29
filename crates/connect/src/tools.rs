@@ -430,10 +430,10 @@ pub(crate) async fn run_checked(
         if direct || facts.payment.is_some() {
             request["connection_id"] = json!(row.id);
         }
-        let delivery = if direct { email::delivery_digest(&row, &input) } else { None };
+        let delivery = if direct { email::Delivery::new(&row, &input) } else { None };
         if direct {
             request["mailbox"] = json!(email::binding(&row));
-            request["mail_delivery"] = json!(delivery);
+            request["mail_delivery"] = json!(delivery.as_ref().map(email::Delivery::digest));
         }
         let options = ReceiptOptions { payment: facts.payment, project: Some(connector_result) };
         let receipt = ctx
@@ -443,8 +443,8 @@ pub(crate) async fn run_checked(
                 }) {
                     return Dispatch::Rejected(Error::conflict("Check the original email account."));
                 }
-                if let Some(digest) = &delivery
-                    && let Err(e) = email::check_pending(ctx, &key, digest)
+                if let Some(letter) = &delivery
+                    && let Err(e) = letter.check_pending(ctx, &key)
                 {
                     return Dispatch::Rejected(e);
                 }

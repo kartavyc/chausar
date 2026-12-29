@@ -23,6 +23,9 @@ pub struct PreflightInput {
     /// `email`, `whatsapp`, `sms`... or the connected service, such as `gmail`.
     pub channel: String,
     pub to: String,
+    /// Inbox only. The visible copies on one reviewed IMAP letter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<String>,
     /// The account it goes out from, by `connection_id` or `whose`. Required when it is about someone.
     #[serde(default)]
     pub from: Option<Sender>,

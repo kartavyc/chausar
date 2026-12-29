@@ -881,7 +881,7 @@ async fn try_dispatch(
                 )?;
                 let sender =
                     row.account.as_ref().and_then(|a| a.email.as_deref()).ok_or_else(super::sent::changed)?;
-                super::sent::avoid_duplicate(tx, &latest, &m, &to, &loaded)?;
+                super::sent::avoid_duplicate(tx, &latest, &m, &to, &copies, &loaded)?;
                 tx.execute(
                     "UPDATE inbox_messages SET meta=json_set(meta,'$.agent_mail_run',?,'$.agent_mail_to',?,
                      '$.agent_mail_from',?,'$.agent_mail_files',json(?)) WHERE id=?",
@@ -891,6 +891,11 @@ async fn try_dispatch(
             }
         }
         if at <= tx.now {
+            // A known repeat should not take places under the outreach limits.
+            // Check again with the claim in case another send races preflight.
+            if stamp.is_none() && !copies.is_empty() {
+                super::sent::avoid_duplicate(tx, &latest, &m, &to, &copies, &loaded)?;
+            }
             if let (Some(meta), Some(id)) = (stamp, confirmation) {
                 meta["member_mail_approval"] = json!(id);
             }
@@ -949,16 +954,7 @@ async fn try_dispatch(
     } else {
         None
     };
-    for destination in std::iter::once(&to).chain(&copies) {
-        preflight(
-            ctx,
-            &t,
-            &m.text,
-            m.subject.as_ref(),
-            &m.meta,
-            destination,
-            (&row.id, email_key.as_deref()),
-        )
+    preflight(ctx, &t, &m.text, m.subject.as_ref(), &m.meta, &to, (&row.id, email_key.as_deref()))
         .await
         .inspect_err(|e| {
             let _ = ctx.write(|tx| {
@@ -973,7 +969,6 @@ async fn try_dispatch(
                 Ok(())
             });
         })?;
-    }
     // Our own Message-ID, so an unclear result can be looked up in Sent instead of sent twice.
     let mut meta = m.meta.clone();
     meta["send_last_inbound_at"] = json!(t.last_inbound_at);
@@ -1033,7 +1028,7 @@ async fn try_dispatch(
     let queued=ctx.write(|tx| {
         if hold(tx, Some(&mut meta))? {return Ok(true);}
         super::reminders::guard(tx,&t,&m)?;
-        super::sent::avoid_duplicate(tx,&t,&m,&to,&loaded)?;
+        super::sent::avoid_duplicate(tx,&t,&m,&to,&copies,&loaded)?;
         if rules::has_service_window(&t.channel) && template.is_none() && !rules::in_service_window(t.last_inbound_at,tx.now){
             return Err(Error::new(Code::NotAllowedNow,"WhatsApp only allows a free message within 24 hours of their last message."));
         }
@@ -1194,6 +1189,9 @@ pub(super) async fn preflight(
     }
     if let Some(key) = send_key {
         input["send_key"] = json!(key);
+        if let Some(copies) = meta["owner_cc"]["addresses"].as_str() {
+            input["copies"] = json!(crate::tools::split_addresses(copies));
+        }
     }
     if input["purpose"].is_null() {
         input.as_object_mut().map(|o| o.remove("purpose"));

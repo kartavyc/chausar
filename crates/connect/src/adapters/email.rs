@@ -134,54 +134,97 @@ pub(crate) fn content(row: &crate::connection::Connection, input: &Value) -> Str
     crate::content_hash(&json!([binding(row), input]))
 }
 
-/// An uncertain delivery is still the same letter if a caller generates a
-/// different idempotency key, changes Message-ID or reconnects the mailbox.
-/// Keep this separate from the exact approval hash, which also binds headers.
-pub(crate) fn delivery_digest(row: &crate::connection::Connection, input: &Value) -> Option<String> {
-    let sender = row.account.as_ref()?.email.as_ref()?.to_lowercase();
-    let message: Send = serde_json::from_value(input.clone()).ok()?;
-    let mut r = message.recipients().ok()?;
-    for list in [&mut r.to, &mut r.cc, &mut r.bcc] {
-        for address in list.iter_mut() {
-            *address = address.to_lowercase();
-        }
-        list.sort_unstable();
-    }
-    let files: Vec<_> = message
-        .attachments
-        .into_iter()
-        .map(|file| (file.name, file.mime, crate::content_hash(&Value::String(file.base64))))
-        .collect();
-    Some(crate::content_hash(&json!([
-        sender,
-        r.to,
-        r.cc,
-        r.bcc,
-        message.subject.as_deref().unwrap_or_default().trim(),
-        message.text.trim(),
-        files
-    ])))
+/// Preserve the receipt format, including the original roles of the recipients.
+/// Only the check for an unresolved delivery may disregard those roles.
+pub(crate) struct Delivery {
+    sender: String,
+    recipients: Recipients,
+    subject: String,
+    text: String,
+    files: Vec<(String, String, String)>,
 }
 
-/// Called after the receipt has been reserved, before the final send guard.
-/// Two concurrent submissions can both stop, but cannot both pass this test.
-pub(crate) fn check_pending(ctx: &chausar_kernel::Ctx, key: &str, digest: &str) -> Result<()> {
-    let ws = ctx.workspace()?;
-    ctx.read(|db| {
-        if db
-            .prepare_cached(
-                "SELECT 1 FROM receipts WHERE workspace_id=? AND key<>?
-             AND tool IN ('mail.send','gmail.send','outlook.send') AND state IN ('sending','uncertain')
-             AND json_extract(request,'$.mail_delivery')=?",
-            )?
-            .exists([ws, key, digest])?
-        {
-            return Err(Error::conflict(
-                "This email may already have been sent. Check Sent or review its receipt in Activity.",
-            ));
+impl Recipients {
+    fn normalized(mut self) -> Self {
+        for list in [&mut self.to, &mut self.cc, &mut self.bcc] {
+            for address in list.iter_mut() {
+                *address = address.to_lowercase();
+            }
+            list.sort_unstable();
         }
-        Ok(())
-    })
+        self
+    }
+
+    fn envelope(&self) -> Vec<&str> {
+        let mut all: Vec<_> = self.to.iter().chain(&self.cc).chain(&self.bcc).map(String::as_str).collect();
+        all.sort_unstable();
+        all
+    }
+}
+
+impl Delivery {
+    pub(crate) fn new(row: &crate::connection::Connection, input: &Value) -> Option<Self> {
+        let message: Send = serde_json::from_value(input.clone()).ok()?;
+        Some(Self {
+            sender: row.account.as_ref()?.email.as_ref()?.to_lowercase(),
+            recipients: message.recipients().ok()?.normalized(),
+            subject: message.subject.unwrap_or_default(),
+            text: message.text,
+            files: message
+                .attachments
+                .into_iter()
+                .map(|file| (file.name, file.mime, crate::content_hash(&Value::String(file.base64))))
+                .collect(),
+        })
+    }
+
+    fn digest_for(&self, r: &Recipients) -> String {
+        crate::content_hash(&json!([
+            self.sender,
+            r.to,
+            r.cc,
+            r.bcc,
+            self.subject.trim(),
+            self.text.trim(),
+            self.files
+        ]))
+    }
+
+    pub(crate) fn digest(&self) -> String {
+        self.digest_for(&self.recipients)
+    }
+
+    /// The sender may have reconnected. Rebuild the old digest with this sender
+    /// and letter, using only the old header placement for an equal envelope.
+    /// This works for pre-upgrade receipts without loading their attachments.
+    pub(crate) fn check_pending(&self, ctx: &chausar_kernel::Ctx, key: &str) -> Result<()> {
+        let ws = ctx.workspace()?;
+        let envelope = self.recipients.envelope();
+        let digest = self.digest();
+        ctx.read(|db| {
+            let mut query = db.prepare_cached(
+                "SELECT json_extract(request,'$.mail_delivery'),json_extract(request,'$.to'),
+                        json_extract(request,'$.cc'),json_extract(request,'$.bcc')
+                 FROM receipts WHERE workspace_id=? AND key<>?
+                 AND tool IN ('mail.send','gmail.send','outlook.send') AND state IN ('sending','uncertain')
+                 AND json_type(request,'$.mail_delivery')='text'",
+            )?;
+            let mut rows = query.query([ws, key])?;
+            while let Some(row) = rows.next()? {
+                let original: String = row.get(0)?;
+                let addresses = |i: usize| -> Result<_> {
+                    Ok(crate::tools::split_addresses(&row.get::<_, Option<String>>(i)?.unwrap_or_default()))
+                };
+                let prior = Recipients { to: addresses(1)?, cc: addresses(2)?, bcc: addresses(3)? }.normalized();
+                if original == digest || (prior.envelope() == envelope && self.digest_for(&prior) == original) {
+                    return Err(Error::conflict(
+                        "This email may already have been sent. Check Sent or review its receipt in Activity.",
+                    ));
+                }
+            }
+            Ok(())
+        })
+    }
 }
 
 /// A policy address must be exactly one mailbox, including when it came from an

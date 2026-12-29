@@ -316,6 +316,7 @@ pub fn as_message(s: &Seq, st: &Step) -> PreflightInput {
     PreflightInput {
         channel: s.channel.clone(),
         to: s.address.clone(),
+        copies: vec![],
         from: Some(crate::Sender::account(&s.connection_id)),
         basis: s.basis.as_ref().map(|b| b.record.clone()),
         subject: st.subject.clone(),

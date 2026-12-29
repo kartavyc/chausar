@@ -96,9 +96,10 @@ async fn only_the_owner_can_review_the_saved_letter_and_every_recipient_is_check
             c.call("inbox.send", send.clone()).await.unwrap()["message"]["receipt_id"],
             delivered["message"]["receipt_id"]
         );
-        let recipients =
-            checks.named("outreach.preflight").iter().map(|v| v["to"].clone()).collect::<Vec<_>>();
-        assert_eq!(recipients, ["reader@example.test", "buyer@example.test", "clerk@example.test"]);
+        let checks = checks.named("outreach.preflight");
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0]["to"], "reader@example.test");
+        assert_eq!(checks[0]["copies"], json!(["buyer@example.test", "clerk@example.test"]));
         assert_eq!(
             *b.envelope.lock().unwrap(),
             ["<reader@example.test>", "<buyer@example.test>", "<clerk@example.test>"]
@@ -185,5 +186,58 @@ async fn an_uncertain_attachment_stays_private_and_is_not_resent() {
     assert_eq!(raw.len(), 1);
     assert!(raw[0].contains("quote.txt"));
     assert!(raw[0].contains("Please check the order."));
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn swapping_to_and_cc_after_lost_ack_stops_before_a_second_receipt() {
+    let (k, b, _, mut input) = fixture(Autonomy::Prepare).await;
+    let c = testkit::owner(&k);
+    input["owner_cc"]["addresses"] = json!("buyer@example.test");
+    *b.drop_after_data.lock().unwrap() = true;
+    let original = save(&c, &input).await;
+    assert_eq!(c.call("inbox.send", original).await.unwrap_err().code, Code::Uncertain);
+    input["key"] = json!("another");
+    input["to"] = json!("buyer@example.test");
+    input["owner_cc"]["addresses"] = json!("READER@example.test");
+    let mut swapped = save(&c, &input).await;
+    swapped["key"] = json!("another-review");
+    assert_eq!(c.call("inbox.send", swapped).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(b.received.lock().unwrap().len(), 1);
+    assert_eq!(
+        c.read(|db| Ok(db
+            .query_row("SELECT count(*) FROM receipts WHERE tool='mail.send'", [], |r| r
+                .get::<_, i64>(0))?))
+            .unwrap(),
+        1
+    );
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn connector_checks_the_envelope_but_review_and_confirmed_replay_bind_headers() {
+    let (k, b, _, input) = fixture(Autonomy::Prepare).await;
+    let c = testkit::owner(&k);
+    let letter = json!({"connection_id":input["from"]["connection_id"],"to":"reader@example.test",
+        "cc":"buyer@example.test","bcc":"desk@example.test","text":"An update","key":"initial"});
+    let mut swapped = json!({"connection_id":input["from"]["connection_id"],"to":"DESK@example.test",
+        "cc":"reader@example.test; buyer@example.test","text":"An update","key":"initial"});
+    assert_ne!(
+        c.facts("mail.send", &letter).await.unwrap().1.content,
+        c.facts("mail.send", &swapped).await.unwrap().1.content
+    );
+    *b.drop_after_data.lock().unwrap() = true;
+    assert_eq!(c.call("mail.send", letter).await.unwrap_err().code, Code::Uncertain);
+    swapped["key"] = json!("second");
+    *b.drop_after_data.lock().unwrap() = false;
+    assert_eq!(c.call("mail.send", swapped.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(b.received.lock().unwrap().len(), 1);
+    swapped["cc"] = json!("else@example.test");
+    let receipt = c.call("mail.send", swapped.clone()).await.unwrap();
+    assert_eq!(c.call("mail.send", swapped.clone()).await.unwrap(), receipt);
+    swapped["to"] = json!("else@example.test");
+    swapped["cc"] = json!("DESK@example.test");
+    assert_eq!(c.call("mail.send", swapped).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(b.received.lock().unwrap().len(), 2);
     k.shutdown().await;
 }
