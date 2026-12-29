@@ -773,7 +773,8 @@ export function Composer({
       if (!stopping && !e.repeat) onStop?.();
       return;
     }
-    if (voice.mode && e.key === "Escape") {
+    const escape = e.key === "Escape" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (voice.mode && escape) {
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) voice.dictate();
@@ -794,15 +795,10 @@ export function Composer({
     if (action) {
       e.preventDefault();
       void send(!privateSide && action === "alternate");
-    } else if (e.key === "Escape" && replying) {
+    } else if (escape && replying) {
       e.stopPropagation();
       clearReply();
-    } else if (
-      e.key === "Escape" &&
-      !e.defaultPrevented &&
-      area.current?.closest("[data-chat-main]") &&
-      focusList()
-    ) {
+    } else if (escape && !e.defaultPrevented && area.current?.closest("[data-chat-main]") && focusList()) {
       e.preventDefault();
     }
   };
