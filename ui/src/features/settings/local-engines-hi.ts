@@ -10,7 +10,6 @@ export const localEnginesHi = {
   "Each server has its own data and accepts connections only on this computer. Extra servers stop when you quit Chausar.":
     "हर सर्वर का डेटा अलग है और उससे सिर्फ़ इसी कंप्यूटर पर जुड़ सकते हैं। Chausar से बाहर निकलने पर अतिरिक्त सर्वर रुक जाते हैं।",
   "Create and start a server": "सर्वर बनाकर शुरू करें",
-  "Refresh list": "सूची फिर से लोड करें",
   "{count} of {limit} local servers created": "{limit} में से {count} लोकल सर्वर बनाए गए हैं",
   "Local server {n}": "लोकल सर्वर {n}",
   "Open as member": "सदस्य के तौर पर खोलें",

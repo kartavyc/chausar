@@ -18,6 +18,7 @@ export const hi: Words = {
   "One result": "एक नतीजा",
   "{n} results": "{n} नतीजे",
   "Enter a valid number for {field}.": "{field} के लिए सही संख्या भरें।",
+  "Refresh list": "सूची अपडेट करें",
   // Doing things
   Copy: "कॉपी करें",
   Copied: "कॉपी हो गया",

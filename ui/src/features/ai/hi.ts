@@ -328,7 +328,6 @@ export const hi = {
   "Server lists a price": "सर्वर पर शुल्क दर्ज है",
   "Choose a model from {name}": "{name} से मॉडल चुनें",
   Loaded: "लोड है",
-  "Refresh list": "सूची फिर देखें",
   "Test and use by default": "जाँचें और डिफ़ॉल्ट बनाएँ",
   "Connect and list models": "जोड़ें और मॉडल देखें",
   "Refresh to check this model": "मॉडल जाँचने के लिए सूची फिर देखें",

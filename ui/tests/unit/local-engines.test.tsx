@@ -108,7 +108,7 @@ it("keeps native errors private and lets the owner recover in Hindi", async () =
   expect(container.textContent).not.toContain("sensitive");
   expect(container.textContent).toContain("लोकल सर्वर की पुष्टि नहीं हुई");
   native.mockResolvedValueOnce({ ...stopped, limit: 1 });
-  await click("सूची फिर से लोड करें");
+  await click("सूची अपडेट करें");
   expect(container.textContent).toContain("1 में से 1 लोकल सर्वर");
   expect(container.textContent).not.toContain("सर्वर बनाकर शुरू करें");
 });

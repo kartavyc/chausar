@@ -157,7 +157,6 @@ export const hi = {
   "High priority": "ज़रूरी",
   "Follow-ups": "आगे की कार्रवाई",
   "List refreshed at {time}": "सूची {time} पर अपडेट हुई",
-  "Refresh list": "सूची अपडेट करें",
   "Search open findings": "बाकी मामलों में खोजें",
   "Showing the first 500 open findings. Search and counts cover those only.":
     "पहले 500 बाकी मामले दिखाए गए हैं। खोज और गिनती सिर्फ़ इन्हीं की है।",
