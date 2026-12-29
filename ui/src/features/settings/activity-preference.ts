@@ -11,8 +11,9 @@ export type Totals = {
   waiting: number;
   approvals: number;
 };
-type Preference = { enabled: boolean; size?: Size; filter?: Filter; revision?: number };
+type Preference = { enabled: boolean; size?: Size; filter?: Filter; revision?: number; haptics?: boolean };
 export type Change =
+  | { kind: "set_haptics"; haptics: boolean; expected: boolean }
   | { kind: "set_filter"; filter: Filter; expected: Filter }
   | { kind: "set_enabled"; enabled: boolean; expected: boolean }
   | { kind: "set_size"; size: Size; expected: Size };
@@ -31,7 +32,8 @@ export function readPreference(value: unknown): Preference | undefined {
   // Older desktop shells return the switch value alone.
   if (typeof value === "boolean") return { enabled: value };
   if (value == null || typeof value !== "object") return;
-  const { enabled, size, filter, revision } = value as Partial<Preference>;
+  const { enabled, size, filter, revision, haptics } = value as Partial<Preference>;
+  if (haptics !== undefined && typeof haptics !== "boolean") return;
   if (typeof enabled === "boolean" && (size === "compact" || size === "standard" || size === "large")) {
     if (filter === undefined && revision === undefined) return { enabled, size };
     if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return;
@@ -42,7 +44,7 @@ export function readPreference(value: unknown): Preference | undefined {
         filter.computer.length === 32 &&
         filter.computer.every((n) => Number.isInteger(n) && n >= 0 && n <= 255))
     ) {
-      return { enabled, size, filter, revision };
+      return { enabled, size, filter, revision, haptics };
     }
   }
 }

@@ -95,6 +95,9 @@ fn save(path: &Path, current: &mut Preference, request: Request) -> Result<(), &
         Request::SetEnabled { enabled, expected } if expected == current.enabled => {
             Preference { enabled, ..*current }
         }
+        Request::SetHaptics { haptics, expected } if expected == current.haptics => {
+            Preference { haptics, ..*current }
+        }
         Request::SetSize { size, expected } if expected == current.size => Preference { size, ..*current },
         Request::SetFilter { filter, expected } if expected == current.filter => {
             Preference { filter, ..*current }
@@ -351,6 +354,14 @@ mod tests {
             Err("save")
         );
         assert_eq!(current, Preference { enabled: false, size: Size::Compact, ..default });
+        save(&path, &mut current, Request::SetHaptics { haptics: true, expected: false }).unwrap();
+        assert_eq!(preference(&path), Preference { haptics: true, ..current });
+        assert!(!current.enabled);
+        assert_eq!(
+            save(&path, &mut current, Request::SetHaptics { haptics: false, expected: false }),
+            Err("changed")
+        );
+        assert!(preference(&path).haptics);
         let filter = Filter::Computer([5; 32]);
         save(&path, &mut current, Request::SetFilter { filter, expected: Filter::Local }).unwrap();
         assert_eq!(preference(&path), Preference { filter, ..current });

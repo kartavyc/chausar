@@ -396,6 +396,9 @@ export const hi = {
     "सिर्फ़ उन कंप्यूटरों के आँकड़े दिखेंगे जिनके आप मालिक हैं। इस Mac की चेतावनियाँ पट्टी पर हमेशा दिखेंगी।",
   "That computer is unavailable. Choose this Mac or all computers.":
     "वह कंप्यूटर उपलब्ध नहीं है। यह Mac या सभी कंप्यूटर चुनें।",
+  "Feel a tap on the trackpad": "ट्रैकपैड पर हल्की थाप महसूस करें",
+  "On supported Macs, feel a light tap when you press a button on the activity strip.":
+    "अगर आपके Mac में यह सुविधा है, तो गतिविधि पट्टी का बटन दबाने पर ट्रैकपैड पर हल्की थाप महसूस होगी।",
   "Activity strip size": "गतिविधि पट्टी का आकार",
   Compact: "सघन",
   "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.":

@@ -21,6 +21,8 @@ pub struct Preference {
     size: Size,
     #[serde(default)]
     filter: Filter,
+    #[serde(default)]
+    haptics: bool,
 }
 
 /// An opaque key binds one choice to a saved login, never to its list position.
@@ -51,6 +53,7 @@ pub struct Totals {
 pub enum Request {
     Read,
     SetEnabled { enabled: bool, expected: bool },
+    SetHaptics { haptics: bool, expected: bool },
     SetSize { size: Size, expected: Size },
     SetFilter { filter: Filter, expected: Filter },
     Report { revision: u64, started: u64, totals: Option<Totals> },

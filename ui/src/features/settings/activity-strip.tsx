@@ -18,7 +18,7 @@ export function ActivityStrip() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   if (!local || !isMac || !server || !invoke || !preference) return null;
-  const { enabled, size, filter } = preference;
+  const { enabled, size, filter, haptics } = preference;
   const change = async (request: Change) => {
     if (saving) return;
     setSaving(true);
@@ -77,6 +77,15 @@ export function ActivityStrip() {
             ]}
           />
         </div>
+      )}
+      {haptics !== undefined && enabled && (
+        <Switch
+          label={t("Feel a tap on the trackpad")}
+          hint={t("On supported Macs, feel a light tap when you press a button on the activity strip.")}
+          checked={haptics}
+          disabled={saving}
+          onChange={(next) => change({ kind: "set_haptics", haptics: next, expected: haptics })}
+        />
       )}
       {filter && (
         <ComputerFilter

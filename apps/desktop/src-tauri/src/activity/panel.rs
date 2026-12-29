@@ -11,7 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 struct Actions {
     app: AppHandle,
@@ -22,6 +22,21 @@ struct Actions {
 }
 
 impl Actions {
+    // Only deliberate strip interactions request a tap. A changing counter,
+    // an alert or a background refresh must never trigger feedback.
+    fn tap(&self) {
+        use objc2_app_kit::{
+            NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime,
+            NSHapticFeedbackPerformer,
+        };
+        if self.app.state::<super::Control>().preference().haptics {
+            NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(
+                NSHapticFeedbackPattern::Generic,
+                NSHapticFeedbackPerformanceTime::Default,
+            );
+        }
+    }
+
     fn stop_sharing(&self, report: bool) {
         if let Some(share) = self.sharing.borrow().as_ref() {
             share.stop(&self.app, self.hindi.get(), report);
@@ -40,6 +55,7 @@ define_class!(
     impl Target {
         #[unsafe(method(openActivity:))]
         fn open(&self, _sender: &NSButton) {
+            self.ivars().tap();
             let app = &self.ivars().app;
             crate::show_main(app);
             // No URL, workspace or counts travel through the event. The main
@@ -48,10 +64,12 @@ define_class!(
         }
         #[unsafe(method(hideActivity:))]
         fn dismiss(&self, _sender: &NSButton) {
+            self.ivars().tap();
             set_from_mac(&self.ivars().app, false);
         }
         #[unsafe(method(stopSharing:))]
         fn stop(&self, _sender: &NSButton) {
+            self.ivars().tap();
             self.ivars().stop_sharing(true);
         }
         #[unsafe(method(willSleep:))]

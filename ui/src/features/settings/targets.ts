@@ -102,7 +102,8 @@ export const destinations = [
     id: "activity-strip",
     title: "Show activity above other windows",
     section: "this-device",
-    words: "activity strip floating overlay notch menu bar approvals status गतिविधि पट्टी ऊपर",
+    words:
+      "activity strip floating overlay notch menu bar approvals status trackpad haptic feedback tap गतिविधि पट्टी ऊपर ट्रैकपैड थाप",
     owner: true,
     desktop: true,
     desktopHost: true,

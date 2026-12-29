@@ -50,7 +50,7 @@ ring = "0.17"
 # Existing Tauri dependencies. Native password entry keeps input out of the webview.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSGeometry", "NSData"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSApplication", "NSButton", "NSColor", "NSControl", "NSFont", "NSGraphics", "NSCell", "NSImage", "NSImageView", "NSPanel", "NSResponder", "NSScreen", "NSWorkspace", "NSSecureTextField", "NSTextField", "NSView", "NSWindow", "NSWindowRestoration"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSApplication", "NSButton", "NSColor", "NSControl", "NSFont", "NSGraphics", "NSHapticFeedback", "NSCell", "NSImage", "NSImageView", "NSPanel", "NSResponder", "NSScreen", "NSWorkspace", "NSSecureTextField", "NSTextField", "NSView", "NSWindow", "NSWindowRestoration"] }
 
 [dev-dependencies]
 ring = "0.17"

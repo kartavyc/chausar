@@ -14,12 +14,14 @@ async function mac(page: Page, app: Stage, host: boolean) {
         | { kind: "set_filter"; filter: Filter; expected: Filter }
         | { kind: "report"; revision: number; totals: unknown; started: number }
         | { kind: "read" }
+        | { kind: "set_haptics"; haptics: boolean; expected: boolean }
         | { kind: "set_enabled"; enabled: boolean; expected: boolean }
         | { kind: "set_size"; size: Size; expected: Size };
       const saved = sessionStorage.getItem("synthetic-strip-preference");
-      let preference: { enabled: boolean; size: Size; filter: Filter; revision: number } = saved
-        ? JSON.parse(saved)
-        : { enabled: false, size: "standard", filter: "local", revision: 0 };
+      let preference: { enabled: boolean; size: Size; filter: Filter; revision: number; haptics: boolean } =
+        saved
+          ? JSON.parse(saved)
+          : { enabled: false, size: "standard", filter: "local", revision: 0, haptics: false };
       const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
       const fire = (key: string, payload: unknown) => listeners.get(key)?.forEach((f) => f({ payload }));
       const persist = (change: Partial<typeof preference>) => {
@@ -58,6 +60,9 @@ async function mac(page: Page, app: Stage, host: boolean) {
                 )
                   throw "changed";
                 sessionStorage.setItem("strip-report", JSON.stringify(request));
+              } else if (request.kind === "set_haptics") {
+                if (request.expected !== preference.haptics) throw "changed";
+                persist({ haptics: request.haptics });
               } else if (request.kind === "set_filter") {
                 if (JSON.stringify(request.expected) !== JSON.stringify(preference.filter)) throw "changed";
                 persist({ filter: request.filter });
@@ -106,6 +111,32 @@ test("a local owner can show activity, follow a native hide and choose when to n
   await expect(page).toHaveURL(/\/settings\/this-device$/);
   await page.getByRole("button", { name: "Go to Home", exact: true }).click();
   await expect(page).toHaveURL(app.url + "/");
+});
+
+test("trackpad feedback is opt-in and survives hiding the strip and reopening the app", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Trackpad");
+  await mac(page, app, true);
+  await app.open(page, "/settings/this-device", ws);
+  const show = page.getByRole("switch", { name: "Show activity above other windows" });
+  const feedback = page.getByRole("switch", { name: "Feel a tap on the trackpad" });
+  await expect(show).not.toBeChecked();
+  await expect(feedback).toHaveCount(0);
+  await show.click();
+  await expect(feedback).not.toBeChecked();
+  await feedback.press("Space");
+  await expect(feedback).toBeChecked();
+  await page.evaluate(() => window.dispatchEvent(new Event("hide-strip")));
+  await expect(feedback).toHaveCount(0);
+  await page.reload();
+  await expect(show).not.toBeChecked();
+  await show.click();
+  await expect(feedback).toBeChecked();
+  await feedback.click();
+  await expect(feedback).not.toBeChecked();
+  await expect(show).toBeChecked();
 });
 
 test("size choices persist across reload and a resize keeps the strip off", async ({ app, page }) => {
