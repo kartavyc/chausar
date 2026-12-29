@@ -278,3 +278,153 @@ async fn a_trial_uses_a_private_tool_free_thread_then_the_scheduled_report_can_f
     assert_eq!(model.seen().len(), 2);
     c.k.shutdown().await;
 }
+
+async fn pending_question(c: &Ctx, occurrence: &str) -> (String, String, String) {
+    let pending = || {
+        c.read(|db| {
+            use chausar_kernel::rusqlite::OptionalExtension;
+            Ok(db
+                .query_row(
+                    "SELECT r.id,r.conversation_id,w.key FROM runs r JOIN run_waits w ON w.run_id=r.id
+             JOIN workflow_steps s ON s.wait_key='agent_run:'||r.id AND s.state='waiting'
+             WHERE s.run_id=? AND r.state='waiting' AND r.turn_open=0 AND w.kind='owner' AND w.state='open'",
+                    [occurrence],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+                )
+                .optional()?)
+        })
+        .unwrap()
+    };
+    testkit::eventually("question on the original workflow step", || pending().is_some()).await;
+    let (run, chat, key) = pending().unwrap();
+    (run, chat, key.strip_prefix("question:").unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn provider_exit_or_power_loss_after_asking_waits_for_one_explicit_answer() {
+    use chausar_providers::testkit::{Step, fail};
+    for crash in [false, true] {
+        let model = Scripted::new([
+            tool("messages.ask", json!({"question":"Count the greenhouse too?", "person_only":true})),
+            if crash { Step::Hang } else { fail(chausar_kernel::Code::Unavailable, "Fixture disconnected.") },
+        ]);
+        model.then([answer("Six seedlings.")]);
+        let clock = Clock::manual(testkit::START);
+        let c = open(testkit::temp_home(), clock.clone(), &model).await;
+        let (routine, occurrence) = start(&c, None).await;
+        if crash {
+            testkit::eventually("completed question before the power cut",|| c.read(|db| Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM run_calls c JOIN workflow_steps s ON s.wait_key='agent_run:'||c.run_id
+                 WHERE s.run_id=? AND c.name='messages.ask' AND c.state='done')",
+                [&occurrence],|r| r.get(0))?)).unwrap()).await;
+        } else {
+            pending_question(&c, &occurrence).await;
+        }
+        let c = open(testkit::power_cut(&c.k).home(&c.k).await, clock.clone(), &model).await;
+        let (run, chat, id) = pending_question(&c, &occurrence).await;
+        assert_eq!(chat, thread(&c, &routine, &occurrence).await);
+        assert_eq!(model.seen().len(), 1);
+        let messages = call(&c, "messages.list", json!({"conversation_id":chat})).await;
+        let mut parts = messages.as_array().unwrap().iter().flat_map(|m| m["parts"].as_array().unwrap());
+        let question = parts.find(|p| p["id"] == id).unwrap();
+        assert_eq!(question["type"], "question");
+        assert!(question["answer"].is_null() && question["gone"].is_null());
+        let ws = call(&c, "workspaces.create", json!({"kind":"business","name":"Other nursery"})).await;
+        let other = c.k.ctx(Actor::Owner, ws["id"].as_str());
+        assert!(other.call("messages.answer", json!({"id":id,"answer":"Wrong garden"})).await.is_err());
+        let viewer =
+            c.clone().with_actor(Actor::Person { device_id: "dev_reader".into(), role: Role::Viewer });
+        assert!(viewer.call("messages.answer", json!({"id":id,"answer":"Wrong reader"})).await.is_err());
+        assert_eq!(model.seen().len(), 1);
+        let (first, second) = tokio::join!(
+            c.call("messages.answer", json!({"id":id,"answer":"Include peppers"})),
+            c.call("messages.answer", json!({"id":id,"answer":"Include basil"})),
+        );
+        assert_ne!(first.is_ok(), second.is_ok());
+        finished(&c, &occurrence).await;
+        let seen = model.seen();
+        assert_eq!(seen.len(), 2);
+        assert!(seen.iter().all(|s| s.run_id == run));
+        let heard = seen[1].text();
+        assert_eq!(heard.contains("Include peppers"), first.is_ok());
+        assert_eq!(heard.contains("Include basil"), second.is_ok());
+        assert!(!heard.contains("Wrong garden") && !heard.contains("Wrong reader"));
+        assert_eq!(call(&c, "runs.get", json!({"id":run})).await["waiting"], json!([]));
+        c.read(|db| {
+            let sent: Vec<u32> = db
+                .prepare("SELECT turn FROM run_inputs WHERE run_id=? AND ref GLOB 'ask-v1:*'")?
+                .query_map([&run], |r| r.get(0))?
+                .collect::<chausar_kernel::rusqlite::Result<_>>()?;
+            assert_eq!(sent, [1], "the original prompt was never requeued");
+            Ok(())
+        })
+        .unwrap();
+        c.k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn the_next_occurrence_cannot_inherit_a_cancelled_question_in_the_same_report_chat() {
+    use chausar_providers::testkit::fail;
+    let ask = || tool("messages.ask", json!({"question":"Which tray?"}));
+    let model = Scripted::new([ask(), fail(chausar_kernel::Code::Timeout, "Fixture ended.")]);
+    model.then([ask(), answer("Waiting.")]).then([answer("Counted the new tray.")]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    let chat = call(&c, "conversations.create", json!({"title":"Tray reports"})).await;
+    let (routine, first) = start(&c, chat["id"].as_str()).await;
+    let (old_run, _, old) = pending_question(&c, &first).await;
+    call(&c, "workflows.run_cancel", json!({"id":first})).await;
+    let second = call(&c, "routines.run_now", json!({"id":routine})).await;
+    let occurrence = second["id"].as_str().unwrap();
+    let (run, actual, current) = pending_question(&c, occurrence).await;
+    assert_ne!(old_run, run);
+    assert_eq!(chat["id"], actual);
+    assert_ne!(old, current);
+    let c = open(testkit::power_cut(&c.k).home(&c.k).await, clock, &model).await;
+    assert!(c.call("messages.answer", json!({"id":old,"answer":"Stale tray"})).await.is_err());
+    assert_eq!(pending_question(&c, occurrence).await.2, current);
+    assert_eq!(model.seen().len(), 2);
+    call(&c, "messages.answer", json!({"id":current,"answer":"Fresh tray"})).await;
+    finished(&c, occurrence).await;
+    let heard = model.last().unwrap();
+    assert_eq!(heard.run_id, run);
+    assert!(heard.text().contains("Fresh tray") && !heard.text().contains("Stale tray"));
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_question_does_not_make_mixed_or_private_work_safe_to_resume() {
+    use chausar_providers::testkit::fail;
+    for extra in
+        [tool("agents.list", json!({})), tool("messages.ask", json!({"question":"","sensitive":true}))]
+    {
+        let model = Scripted::new([
+            tool("messages.ask", json!({"question":"Where should I count?"})),
+            extra,
+            fail(chausar_kernel::Code::Unavailable, "Fixture disconnected."),
+        ]);
+        let clock = Clock::manual(testkit::START);
+        let c = open(testkit::temp_home(), clock.clone(), &model).await;
+        let (_, occurrence) = start(&c, None).await;
+        testkit::eventually("mixed turn failed closed", || {
+            c.read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM runs WHERE actor->>'$.run_id'=? AND state='failed')",
+                    [&occurrence],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+        })
+        .await;
+        let c = open(testkit::power_cut(&c.k).home(&c.k).await, clock, &model).await;
+        let question:String=c.read(|db|Ok(db.query_row(
+            "SELECT p.item FROM message_parts p JOIN messages m ON p.message_id=m.id JOIN runs r ON r.id=m.run_id
+             WHERE r.actor->>'$.run_id'=? AND p.body->>'$.type'='question' AND p.body->>'$.gone' IS NOT NULL",
+            [&occurrence],|r|r.get(0))?)).unwrap();
+        assert!(c.call("messages.answer", json!({"id":question,"answer":"Do not replay"})).await.is_err());
+        assert_eq!(model.seen().len(), 1);
+        c.k.shutdown().await;
+    }
+}

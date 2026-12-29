@@ -193,14 +193,21 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                     }
                     // A crash left no proof that a routine prompt was never accepted.
                     if super::reopen::routine(&run) {
-                        k.db().write(|tx| {
-                            if super::holds(tx, id, run.turn)? {
-                                write::close_broken(tx, id, write::CRASHED)?;
-                                toolbox::lose_turn(tx, id, run.turn)?;
-                                fail(tx, &run, &super::reopen::uncertain())?;
+                        let settled = k.db().write(|tx| {
+                            if !super::holds(tx, id, run.turn)? {
+                                return Ok(None);
                             }
-                            Ok(())
+                            write::close_broken(tx, id, write::CRASHED)?;
+                            let current = get(tx, id)?;
+                            if crate::own::question::routine::park(k, tx, &current, None)? {
+                                return get(tx, id).map(Some);
+                            }
+                            toolbox::lose_turn(tx, id, run.turn)?;
+                            fail(tx, &current, &super::reopen::uncertain()).map(Some)
                         })?;
+                        if let Some(r) = settled {
+                            live::signal(k, &r, None);
+                        }
                         return Ok(());
                     }
                     k.db().write(|tx| {

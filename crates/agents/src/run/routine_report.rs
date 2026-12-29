@@ -24,7 +24,7 @@ struct RoutineOutcomeReport {
     reason: Option<String>,
 }
 
-pub(super) fn applies(run: &Run) -> bool {
+pub(crate) fn applies(run: &Run) -> bool {
     run.kind == RunKind::Ask && crate::ask::routine_run(&run.actor).is_some()
 }
 

@@ -792,6 +792,18 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     drive::interrupted(tx, &current, why)?;
                     return drive::exhaust(tx, &current, why).map(Some);
                 }
+                if super::routine_report::applies(&current)
+                    && matches!(e.code, Code::Unavailable | Code::Timeout | Code::Internal)
+                    && removed.is_none()
+                    && !t.accepted
+                    && !t.changed
+                    && !t.tool_activity
+                    && !t.private_project(tx)?
+                    && !turn_cancel.is_cancelled()
+                    && crate::own::question::routine::park(k, tx, &current, Some(t.calls))?
+                {
+                    return get(tx, &current.id).map(Some);
+                }
                 Ok(None)
             })?;
             if let Some(r) = settled {
@@ -852,6 +864,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         Session { id: now.id.filter(|_| s.id.is_some()), ..Session::default() }
     };
     let mut inputs = context::undelivered(tx, &run.id)?;
+    if inputs.iter().any(|i| i.reference.as_deref().is_some_and(|key| key.starts_with("question:qst_"))) {
+        crate::own::question::routine::check(&ctx.k, tx, run)?;
+    }
     if inputs.iter().any(|i| i.kind == kind::QUESTION) {
         crate::own::question::deliver(tx, run, &mut inputs)?;
         // A person can answer or withdraw a question between the wake and this turn.
@@ -922,7 +937,7 @@ fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     Ok(())
 }
 
-fn short(v: &Value) -> Value {
+pub(super) fn short(v: &Value) -> Value {
     let text = v.to_string();
     if text.len() <= 6000 { v.clone() } else { json!(text.chars().take(4000).collect::<String>() + "…") }
 }

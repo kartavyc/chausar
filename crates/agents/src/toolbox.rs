@@ -533,7 +533,7 @@ impl Toolbox {
         }
     }
     /// What the model reads back.
-    fn say(&self, id: &str, spec: &ToolSpec, r: Result<Value>) -> Result<Value> {
+    fn say(&self, id: &str, spec: &ToolSpec, r: Result<Value>, key: Option<&str>) -> Result<Value> {
         self.ctx.read(|db| self.scope.check_profile(db, &spec.name))?;
         let outside = from_outside(&spec.name);
         match r {
@@ -567,13 +567,17 @@ impl Toolbox {
                     let sequence = matches!(spec.name.as_str(), "browser.run_steps" | "browser.replay");
                     let completed = e.data.as_ref().and_then(|d| d["completed"].as_u64());
                     let what = e.message.trim_start_matches("Waiting for the owner: ").to_string();
-                    self.ctx.write(|tx| {
+                    let wait: Option<String> = self.ctx.write(|tx| {
                         self.scope.check_profile(tx, &spec.name)?;
                         let request = approval::get(tx, &a)?;
                         if request.state == approval::ApprovalState::Withdrawn {
                             return Err(Error::new(Code::Denied, REVOKED));
                         }
-                        waits::on_approval(tx, &request)
+                        waits::on_approval(tx, &request)?;
+                        Ok(tx.query_row(
+                            "SELECT id FROM run_waits WHERE run_id=? AND key=? AND kind='approval' ORDER BY rowid DESC LIMIT 1",
+                            params![self.run_id,format!("approval:{a}")], |r| r.get(0),
+                        ).optional()?)
                     })?;
                     self.show(CardKind::Approval, &a)?;
                     let next = if spec.name == crate::side_work::OP {
@@ -592,6 +596,9 @@ impl Toolbox {
                     if sequence && let Some(count) = completed {
                         result["completed"] = json!(count);
                     }
+                    if let (Some(writer), Some(key), Some(wait)) = (&self.writer, key, wait) {
+                        writer.wait_for(key, wait, &result);
+                    }
                     Ok(result)
                 }
                 Code::AuthRequired | Code::Missing => {
@@ -603,20 +610,24 @@ impl Toolbox {
                     // another account on this service. Never include the address or sign-in data.
                     let account = e.data.as_ref().and_then(|d| d["connection_id"].as_str());
                     let target = account.map_or_else(|| c.clone(), |id| format!("{c}:{id}"));
-                    self.ctx.write(|tx| {
+                    let wait = self.ctx.write(|tx| {
                         let run = run::get(tx, &self.run_id)?;
-                        if run.state == RunState::Working {
-                            let what = format!("{c} to be connected");
-                            waits::on_connection(tx, &run, &format!("connection:{target}"), &what, id)?;
+                        if run.state != RunState::Working {
+                            return Ok(None);
                         }
-                        Ok(())
+                        let what = format!("{c} to be connected");
+                        waits::on_connection(tx, &run, &format!("connection:{target}"), &what, id).map(Some)
                     })?;
                     self.show(CardKind::Connection, &target)?;
-                    Ok(json!({
+                    let result = json!({
                         "status": "waiting_for_connection",
                         "connector": c,
                         "what_happens_next": format!("{} The owner has been shown a button to connect it, and you will be told when it is ready. Carry on with anything else, then end your turn.", e.message),
-                    }))
+                    });
+                    if let (Some(writer), Some(key), Some(wait)) = (&self.writer, key, wait) {
+                        writer.wait_for(key, wait, &result);
+                    }
+                    Ok(result)
                 }
                 // A service outside may have written why it failed. What to do next is ours.
                 _ if self.ctx.k.ops().get(&spec.name).is_none() || spec.effect == Effect::Fetch => {
@@ -720,6 +731,8 @@ impl ToolHost for Toolbox {
         }
         // Do not run even a tool's preflight after its permission has been removed.
         self.check_tool(&name)?;
+        // Match the adapter's arguments before browser aliases are repaired.
+        let step = self.writer.as_ref().map(|_| call_key(&name, &input));
         if self.ctx.k.ops().get(&name).is_some() {
             input = browser_input::repair(&name, input)?;
         }
@@ -754,8 +767,10 @@ impl ToolHost for Toolbox {
                 ));
             }
         }
-        if let Some((w, what)) = self.writer.as_ref().zip(in_words(&spec.title, facts.summary.as_deref())) {
-            w.called(&call_key(&name, &input), what)?;
+        if let (Some(w), Some(key), Some(what)) =
+            (&self.writer, &step, in_words(&spec.title, facts.summary.as_deref()))
+        {
+            w.called(key, what)?;
         }
         let ctx = self.scope.guarded(&self.ctx, &name);
         if self.read_only {
@@ -763,7 +778,7 @@ impl ToolHost for Toolbox {
         }
         let id = match self.begin(&spec, effect, &input)? {
             Ready::Go(id) => id,
-            Ready::Known(id, v) => return self.say(&id, &spec, Ok(v)),
+            Ready::Known(id, v) => return self.say(&id, &spec, Ok(v), None),
             Ready::Refused(e) => return Err(e),
         };
         let mut ctx = ctx.with_tool_call(&id);
@@ -780,7 +795,7 @@ impl ToolHost for Toolbox {
         if let Some(check) = research {
             check.record(&r);
         }
-        self.say(&id, &spec, r)
+        self.say(&id, &spec, r, step.as_deref())
     }
     async fn permit(&self, act: &OwnAct) -> Result<Permit> {
         if self.ctx.read(|db| run::flow::tools::bounded(db, &self.run_id))? {

@@ -167,6 +167,7 @@ fn meet_approval(tx: &Tx, a: &Approval, text: &str) -> Result<()> {
         .optional()?;
     if let Some(id) = wait {
         tx.advance::<WaitMachine>(&id, WaitEvent::Meet, None)?;
+        crate::run::write::settled_wait(tx, run, &id)?;
         // These two endings carry no answer, edited call, or result. Earlier answered
         // approvals without provenance still get news but cannot authorize a team read.
         let kind = match a.state {

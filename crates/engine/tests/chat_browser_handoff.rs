@@ -93,3 +93,79 @@ async fn a_request_belongs_to_one_chat_and_one_tab_hold() {
     assert!(owner.call("browser.take", from_one).await.is_err());
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_offline_takeover_stays_separate_from_an_answerable_question_after_restart() {
+    use chausar_agents::Agents;
+    use chausar_browser::BrowserModule;
+    use chausar_kernel::{Clock, Module};
+    use chausar_providers::testkit::{Scripted, answer, call, module};
+
+    let model = Scripted::new([
+        call("browser.ask_person", json!({"tab":"tab_fixture","reason":"Check this page"})),
+        call("messages.ask", json!({"question":"Which tray?"})),
+        answer("I need the tray label."),
+    ]);
+    model.then([answer("Tray noted.")]);
+    let modules = || -> Vec<Box<dyn Module>> {
+        vec![Box::new(module(model.clone())), Box::new(Agents), Box::new(BrowserModule)]
+    };
+    let k = testkit::kernel(modules()).await;
+    let owner = testkit::owner(&k);
+    let chat = owner.call("conversations.create", json!({"title":"Tray reports"})).await.unwrap();
+    let agent = chat["agent_ids"][0].as_str().unwrap();
+    owner.call("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await.unwrap();
+    let profile = owner.call("browser.profile_create", json!({"name":"Sample browser"})).await.unwrap();
+    owner.call("browser.profile_agents", json!({"id":profile["id"],"agents":[agent]})).await.unwrap();
+    k.db().write(|tx| {
+        tx.execute(
+            "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at)
+             VALUES('tab_fixture',?,?,?,'https://sample.invalid/','waiting_for_owner','agent',?,?)",
+            params![owner.workspace()?,profile["id"].as_str().unwrap(),agent,tx.now,tx.now],
+        )?;
+        Ok(())
+    }).unwrap();
+    let sent = owner
+        .call("messages.send", json!({"conversation_id":chat["id"],"text":"Check the tray"}))
+        .await
+        .unwrap();
+    let run = sent["run_id"].as_str().unwrap();
+    testkit::eventually("question after provider exit", || {
+        owner
+            .read(|db| Ok(db.query_row("SELECT state='waiting' FROM runs WHERE id=?", [run], |r| r.get(0))?))
+            .unwrap()
+    })
+    .await;
+    let list = json!({"conversation_id":chat["id"]});
+    let handoffs = owner.call("browser.chat_handoffs", list.clone()).await.unwrap();
+    assert_eq!(handoffs[0]["state"], "asked");
+    assert_eq!(handoffs[0]["live"], false);
+    let k = testkit::open(testkit::power_cut(&k).home(&k).await, Clock::manual(testkit::START), modules());
+    k.start().await.unwrap();
+    let owner = testkit::owner(&k);
+    assert_eq!(owner.call("browser.chat_handoffs", list.clone()).await.unwrap(), handoffs);
+    let parts = owner.call("messages.list", list.clone()).await.unwrap();
+    let parts: Vec<_> =
+        parts.as_array().unwrap().iter().flat_map(|m| m["parts"].as_array().unwrap()).collect();
+    let step = parts.iter().find(|p| p["name"] == "browser.ask_person").unwrap();
+    assert_eq!(step["state"], "done", "the request was made, the card owns handoff state");
+    let question = parts.iter().find(|p| p["type"] == "question").unwrap();
+    let take = json!({
+        "tab":"tab_fixture",
+        "handoff":{"conversation_id":chat["id"], "request":handoffs[0]["request"]}
+    });
+    assert_eq!(owner.call("browser.take", take).await.unwrap_err().code, Code::Conflict);
+    owner.call("browser.close", json!({"tab":"tab_fixture"})).await.unwrap();
+    assert_eq!(owner.call("browser.chat_handoffs", list).await.unwrap(), json!([]));
+    assert_eq!(model.seen().len(), 1);
+    owner.call("messages.answer", json!({"id":question["id"],"answer":"Blue"})).await.unwrap();
+    testkit::eventually("one answer", || {
+        owner
+            .read(|db| Ok(db.query_row("SELECT state='done' FROM runs WHERE id=?", [run], |r| r.get(0))?))
+            .unwrap()
+    })
+    .await;
+    assert_eq!(model.seen().len(), 2);
+    assert_eq!(model.last().unwrap().run_id, run);
+    k.shutdown().await;
+}

@@ -89,14 +89,13 @@ pub fn on(tx: &Tx, run: &Run, kind: WaitKind, key: &str, title: &str, until: Opt
     schedule(tx, run, kind, key, title, until, None)
 }
 
-pub(crate) fn on_connection(tx: &Tx, run: &Run, key: &str, title: &str, call: &str) -> Result<()> {
+pub(crate) fn on_connection(tx: &Tx, run: &Run, key: &str, title: &str, call: &str) -> Result<String> {
     // Sign-in can finish while the failed call is returning, before this wait exists.
     let call_started_at: Ms =
         tx.query_row("SELECT created_at FROM run_calls WHERE id=? AND run_id=?", [call, &run.id], |row| {
             row.get(0)
         })?;
-    schedule(tx, run, WaitKind::Connection, key, title, None, Some(call_started_at))?;
-    Ok(())
+    schedule(tx, run, WaitKind::Connection, key, title, None, Some(call_started_at))
 }
 
 fn schedule(
@@ -238,6 +237,9 @@ pub(crate) fn met_from(
         q.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (id, run) in &rows {
         tx.advance::<WaitMachine>(id, WaitEvent::Meet, None)?;
+        if key.starts_with("approval:") || key.starts_with("connection:") {
+            super::write::settled_wait(tx, run, id)?;
+        }
         tell_from(tx, run, input_kind, Some(key), text, from)?;
     }
     Ok(rows.len())
@@ -265,6 +267,9 @@ pub fn drop_all(tx: &Tx, run: &str, kinds: &[WaitKind]) -> Result<()> {
     let stays = |w: &Wait| crate::plan::asked_by(&w.key).is_some() || super::outside::asked_by(&w.key);
     for w in open(tx, run)?.iter().filter(|w| kinds.is_empty() || kinds.contains(&w.kind) && !stays(w)) {
         tx.advance::<WaitMachine>(&w.id, WaitEvent::Drop, None)?;
+        if matches!(w.kind, WaitKind::Approval | WaitKind::Connection) {
+            super::write::settled_wait(tx, run, &w.id)?;
+        }
         crate::plan::dropped(tx, run, &w.key)?;
         if w.kind == WaitKind::Owner {
             crate::own::question::withdraw(tx, run, &w.key)?;
@@ -520,6 +525,9 @@ impl JobHandler for Watch {
                 .optional()?;
             if let Some(run) = run {
                 tx.advance::<WaitMachine>(&w.id, WaitEvent::Meet, None)?;
+                if w.key.starts_with("connection:") {
+                    super::write::settled_wait(tx, &run, &w.id)?;
+                }
                 tell(tx, &run, kind::STATUS, Some(&w.key), &text)?;
             }
             Ok(())

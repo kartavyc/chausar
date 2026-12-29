@@ -140,6 +140,11 @@ fn load(c: &Connection, r: &Row) -> Result<Message> {
     let mut parts = parts(c, &id)?;
     let mut state: MessageState = enum_col(r, "state")?;
     let run_id: Option<String> = r.get("run_id")?;
+    for part in &mut parts {
+        if matches!(part, Part::Tool { state: ToolState::Waiting, .. }) {
+            crate::run::write::refresh_wait(c, run_id.as_deref().unwrap_or_default(), part)?;
+        }
+    }
     // Older builds could leave an open tool in a completed segment, even after Stop. A
     // correction alone does not end a tool: its exact turn can still deliver a result.
     if state == MessageState::Writing

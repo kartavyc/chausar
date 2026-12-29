@@ -94,4 +94,47 @@ fn occurrence(db: &Connection, ws: &str, routine: &str, id: &str) -> Result<Opti
     Ok(Some(Occurrence { state, said }))
 }
 
-pub(super) const WATCH: RoutineWatch = RoutineWatch { routine, follow, occurrence };
+fn question(
+    db: &Connection,
+    ws: &str,
+    actor: &chausar_kernel::Actor,
+    agent: &str,
+    key: &str,
+) -> Result<bool> {
+    let chausar_kernel::Actor::Workflow { workflow_id, run_id, step: Some(tag), .. } = actor else {
+        return Ok(false);
+    };
+    let Some(turn) = key
+        .strip_prefix(&format!("wf:{run_id}:{tag}:"))
+        .and_then(|k| k.strip_suffix(":0"))
+        .and_then(|k| k.parse::<u32>().ok())
+    else {
+        return Ok(false);
+    };
+    if tag != "work" || super::active(db, ws, workflow_id, true)?.is_none_or(|active| active.id != *run_id) {
+        return Ok(false);
+    }
+    let Some(step) = db
+        .query_row(
+            "SELECT * FROM workflow_steps WHERE workspace_id=? AND run_id=? AND kind='agent'
+         AND node_id='work' AND iter='' AND state IN ('running','waiting','ready')",
+            params![ws, run_id],
+            store::load_step,
+        )
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    // The agent may have started while dispatch is still committing. Once a
+    // link exists it must match exactly, including after an approval or retry.
+    Ok(match step.wait {
+        Some(wait) if wait.kind == store::WaitKind::Agent => wait.key == format!("agent_run:{agent}"),
+        Some(wait) => wait.kind == store::WaitKind::Approval && turn.checked_add(1) == Some(step.turn),
+        None => match step.resume.as_ref().and_then(|r| r["agent_run"].as_str()) {
+            Some(link) => link == agent,
+            None => turn == step.turn && step.state == crate::machines::StepState::Running,
+        },
+    })
+}
+
+pub(super) const WATCH: RoutineWatch = RoutineWatch { routine, follow, occurrence, question };

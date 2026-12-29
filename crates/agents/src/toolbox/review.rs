@@ -25,7 +25,7 @@ impl Toolbox {
         let result = ctx.without_optional_fetches().call(name, input).await;
         self.check_reviewer()?;
         let read = result.is_ok();
-        let shown = self.say("", spec, result)?;
+        let shown = self.say("", spec, result, None)?;
         if read {
             self.ctx.read(|db| {
                 if self.review_grant_survives(db, name, mark)? {

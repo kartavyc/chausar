@@ -18,6 +18,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+pub(crate) mod routine;
+
 pub(crate) const ANSWER: &str = "messages.answer_teammate";
 
 fn ask(c: &Ctx, i: MessageAsk) -> Result<Told> {
@@ -332,6 +334,7 @@ fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
             }
             let q = open(tx, ws, &i.id)?;
             check_reader(c, tx, ws, &i.id, &q.message)?;
+            routine::check(&c.k, tx, &q.child)?;
             q
         };
         let answer = if teammate {

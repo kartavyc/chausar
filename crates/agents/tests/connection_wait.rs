@@ -216,12 +216,26 @@ async fn a_persisted_wait_finishes_the_original_task_and_attempt_after_restart()
     let d = open(Some(d), &accounts, brain).await;
     assert_eq!(d.run(&run).await["waiting"], before["waiting"]);
     assert_eq!(d.brain.seen().len(), 1);
+    let states = || {
+        d.k.db()
+            .read(|db| {
+                let mut q = db.prepare(
+                    "SELECT p.body->>'$.state' FROM messages m JOIN message_parts p ON p.message_id=m.id
+            WHERE m.run_id=? AND p.body->>'$.type'='tool' AND p.body->>'$.name'=? ORDER BY m.seq,p.idx",
+                )?;
+                Ok(q.query_map([run.as_str(), CHECK], |r| r.get::<_, String>(0))?
+                    .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?)
+            })
+            .unwrap()
+    };
+    assert_eq!(states(), ["waiting"]);
     d.clock.advance(SECOND);
     *accounts.rows.lock().unwrap() = vec![row(&d)];
     // The persisted timer must catch up even if the readiness event is never delivered.
     d.clock.advance(SECOND);
 
     assert_eq!(d.until(&run, "done").await["task_id"], task_id);
+    assert_eq!(states(), ["failed", "done"], "only the fresh read succeeded");
     let after = d.ok("tasks.get", json!({"id":task_id})).await;
     assert_eq!(after["state"], "done");
     assert_eq!(after["run_id"], task["run_id"]);

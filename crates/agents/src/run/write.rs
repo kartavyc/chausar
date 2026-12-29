@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 /// Half-written text is saved this often, so a reload in the middle shows most of it.
 const SAVE_EVERY: Duration = Duration::from_millis(1500);
 
+mod tool_wait;
+pub(crate) use tool_wait::{refresh_wait, settled_wait};
+
 struct Slot {
     message: String,
     index: u32,
@@ -28,6 +31,7 @@ struct Inner {
     prefixes: HashMap<String, String>,
     slots: HashMap<String, Slot>,
     provenance: Provenance,
+    tool_waits: tool_wait::Bindings,
     /// What calls said about themselves before the runtime showed their step, by call key.
     said: HashMap<String, VecDeque<String>>,
     /// Steps shown before their call arrived, by call key.
@@ -180,6 +184,7 @@ impl Writer {
                 }
                 *text = rest.to_owned();
             }
+            refresh_wait(tx, &self.run, &mut part)?;
             self.save(tx, i, item, part)
         })?;
         self.announce(i, item)
@@ -209,7 +214,15 @@ impl Writer {
 
     fn signal_part(&self, message: &str, index: u32, part: &Part) -> Result<()> {
         // The part was committed first. Serialize its live signal with a concurrent turn fence.
-        self.write(|_| {
+        self.write(|tx| {
+            let mut checked;
+            let part = if matches!(part, Part::Tool { state: ToolState::Waiting, .. }) {
+                checked = part.clone();
+                refresh_wait(tx, &self.run, &mut checked)?;
+                &checked
+            } else {
+                part
+            };
             signal_part(&self.k, &self.workspace, &self.conversation, message, index, part);
             Ok(())
         })
@@ -257,6 +270,7 @@ impl Writer {
             Some(Part::Tool { summary, .. }) => Some(summary.clone()),
             _ => None,
         };
+        i.tool_waits.started(item, key);
         let known = shown.unwrap_or_else(|| {
             let said = i.said.get_mut(key).and_then(VecDeque::pop_front);
             if said.is_none() {

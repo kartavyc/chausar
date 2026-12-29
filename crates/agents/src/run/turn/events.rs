@@ -240,30 +240,7 @@ impl Turn<'_> {
                 }
             }
             ToolStep::Ended { call, ok, output } => {
-                if let Some(Part::Tool { name, title, summary, input, state: ToolState::Running, .. }) =
-                    self.writer.part(&call)
-                {
-                    let text = output.to_string();
-                    let waiting =
-                        text.contains("waiting_for_owner") || text.contains("waiting_for_connection");
-                    let state = match (ok, waiting) {
-                        (true, true) => ToolState::Waiting,
-                        (true, false) => ToolState::Done,
-                        (false, _) => ToolState::Failed,
-                    };
-                    self.writer.item(
-                        &call,
-                        Part::Tool {
-                            call: call.clone(),
-                            name,
-                            title,
-                            summary,
-                            state,
-                            input,
-                            output: Some(short(&redact::value(&output))),
-                        },
-                    )?;
-                }
+                self.writer.finish_step(&call, ok, &output)?;
             }
             ToolStep::Changed { paths } => {
                 let root = agent::files_root(self.k.home(), &self.run.workspace_id)?;

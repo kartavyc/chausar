@@ -117,6 +117,8 @@ pub struct RoutineWatch {
     #[allow(clippy::type_complexity)]
     pub follow: fn(&Connection, &str, &str, &str, Option<i64>, &[String]) -> Result<Option<String>>,
     pub occurrence: fn(&Connection, &str, &str, &str) -> Result<Option<Occurrence>>,
+    /// May this occurrence still receive a question answer on this keyed agent run?
+    pub question: fn(&Connection, &str, &Actor, &str, &str) -> Result<bool>,
 }
 
 /// Agents names the owner's own open chat with this one agent that a run worked in. None when the
