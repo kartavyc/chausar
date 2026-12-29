@@ -31,12 +31,14 @@ export function SavedDraft({
   primary?: boolean;
   blocked?: string;
   send: (files: Picked[]) => void;
-  reuse: (revision: string, files: Picked[] | undefined, keepSubject: boolean) => void;
+  reuse: (revision: string, files: Picked[] | undefined, keepSubject: boolean, parent?: string) => void;
   focusEditor?: () => void;
 }) {
   const [review, show] = useState<string>();
   const editing = useRef(false);
   const m = (draft.meta ?? {}) as Record<string, unknown>;
+  const mailReply = m.mail_reply as { message_id?: unknown } | undefined;
+  const parent = typeof mailReply?.message_id === "string" ? mailReply.message_id : undefined;
   const files = savedFiles(draft);
   const revision = typeof m.reply_revision === "string" ? m.reply_revision : undefined;
   const current =
@@ -58,6 +60,7 @@ export function SavedDraft({
       draft.error,
       m.reply_route,
       m.reply_revision,
+      parent,
       files,
     ]);
   const changed = review !== undefined && review !== snapshot();
@@ -68,7 +71,7 @@ export function SavedDraft({
       disabled={busy}
       why={occupied ? t("Finish your reply first") : undefined}
       onClick={() => {
-        reuse(revision ?? view.reply_revision, withFiles, current && (!files || !!withFiles));
+        reuse(revision ?? view.reply_revision, withFiles, current && (!files || !!withFiles), parent);
         editing.current = true;
         show(undefined);
         if (review === undefined) focusEditor?.();

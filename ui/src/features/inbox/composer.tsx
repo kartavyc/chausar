@@ -4,7 +4,9 @@ import { useAction } from "@/engine";
 import { t } from "@/i18n";
 import { useMay } from "@/shell/role";
 import { Button, List, Textarea, ErrorNote } from "@/kit";
-import { useVoice, VoiceButtons, VoiceLine } from "@/features/chat/talk";
+import { VoiceButtons, VoiceLine } from "@/features/chat/talk";
+import { MailDictation, useDraftVoice } from "./dictation";
+import type { EditorProps } from "./drafts";
 import { Suggest } from "./suggest";
 import { SavedDraft } from "./saved-draft";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
@@ -13,23 +15,14 @@ import { mailChannel } from "./check-sent";
 import { canOpen, openPanel } from "@/shell/panel";
 import { deliveryReview, checkBeforeRepeating } from "./delivery";
 
-export type Draft = {
-  files?: Picked[];
-  subject?: string;
-  text: string;
-  key: string;
-  revision?: string;
-  before?: { text: string; revision?: string; saved?: boolean };
-};
-export type Drafts = Record<string, Draft>;
-export type EditorProps = {
-  drafts: Drafts;
-  append: (scope: string, words: string, revision: string) => void;
-  put: (id: string, d: Draft) => void;
-  clear: (id: string, key: string) => void;
-};
+// The engine derives this subject when no explicit one was supplied.
+function replySubject({ subject, last_inbound_at }: ThreadView["thread"]) {
+  return subject != null && last_inbound_at != null && !/^re:/i.test(subject) ? `Re: ${subject}` : subject;
+}
+
 export function Composer({
   append,
+  voicePaused,
   view,
   route,
   recipient,
@@ -42,6 +35,7 @@ export function Composer({
   put,
   clear,
 }: EditorProps & {
+  voicePaused?: boolean;
   view: ThreadView;
   route: string;
   recipient: string;
@@ -51,20 +45,23 @@ export function Composer({
   saved: InboxMessage[];
   refresh: () => void;
 }) {
-  const { text, key, revision, before, subject, files = [] } = drafts[scope] ?? { text: "", key: "" };
+  const { text, key, revision, before, subject, parent, files = [] } = drafts[scope] ?? { text: "", key: "" };
   const editor = useRef<HTMLTextAreaElement>(null);
   const selection = useSelection(files, view.can_attach_files);
+  const revisionFor = (body: string, attachments: Picked[]) =>
+    body || attachments.length || subject != null || parent ? (revision ?? view.reply_revision) : undefined;
   const pick = (next: Picked[]) =>
     put(scope, {
       text,
       key: crypto.randomUUID(),
       files: next,
-      revision: next.length || text ? (revision ?? view.reply_revision) : undefined,
+      revision: revisionFor(text, next),
     });
   const linq = view.thread.channel === "linq";
   const reply = {
     route,
     thread_id: thread,
+    reply_to_message_id: parent,
     subject,
     text,
     key,
@@ -72,6 +69,7 @@ export function Composer({
     ...selections(files),
   };
   const email = mailChannel(view.thread.channel);
+  const shownSubject = subject ?? replySubject(view.thread);
   const account = sender ?? view.thread.connection_id;
   const why =
     selection.blocked ??
@@ -95,11 +93,14 @@ export function Composer({
   const occupied = !!text || !!files.length;
   const noConfirmation = t("No confirmation yet. Check the original account before sending again.");
   const draft = useAction("inbox.draft", { onSuccess: (_out, input) => clear(scope, input.key) });
-  const voice = useVoice({ draftKey: scope, add: (words) => append(scope, words, view.reply_revision) });
+  const destination = voicePaused ? null : JSON.stringify([scope, sender, recipient, view.reply_revision]);
+  const {
+    voice,
+    listening,
+    allowed: maySpeak,
+  } = useDraftVoice(destination, (words) => append(scope, words, view.reply_revision));
   const busy = send.isPending || draft.isPending;
-  const listening = !!voice.mode || voice.stage === "writing";
   const stale = !!revision && revision !== view.reply_revision;
-  const maySpeak = useMay("voice.hear");
   const mayDraft = useMay("inbox.draft");
   return (
     <div className="flex min-w-0 flex-col gap-2 border-t border-line pt-3">
@@ -161,12 +162,13 @@ export function Composer({
                   { onSettled: refresh },
                 )
               }
-              reuse={(rev, picked, keepSubject) =>
+              reuse={(rev, picked, keepSubject, messageId) =>
                 put(scope, {
                   key: crypto.randomUUID(),
                   text: d.text,
                   revision: rev,
                   files: picked,
+                  parent: keepSubject && email ? messageId : undefined,
                   subject: keepSubject && email ? (d.subject ?? undefined) : undefined,
                 })
               }
@@ -180,9 +182,9 @@ export function Composer({
           ? t("From {account} to {person}", { account, person: recipient })
           : t("Reply to {recipient}", { recipient })}
       </p>
-      {subject != null && (
+      {email && (
         <p className="text-sm text-fg2 wrap-anywhere">
-          {t("Subject")} · <bdi>{subject || t("No subject")}</bdi>
+          {t("Subject")} · <bdi>{shownSubject || t("No subject")}</bdi>
         </p>
       )}
       {!account && (
@@ -200,6 +202,7 @@ export function Composer({
         )
       ) : (
         <Suggest
+          key={JSON.stringify([scope, sender, recipient])}
           view={view}
           currentKey={key}
           hasText={!!text}
@@ -241,7 +244,7 @@ export function Composer({
           put(scope, {
             key: crypto.randomUUID(),
             text: e.target.value,
-            revision: e.target.value || files.length ? (revision ?? view.reply_revision) : undefined,
+            revision: revisionFor(e.target.value, files),
           })
         }
       />
@@ -293,7 +296,12 @@ export function Composer({
             }
           />
         )}
-        {maySpeak && (!busy || voice.mode) && <VoiceButtons v={voice} />}
+        {maySpeak &&
+          (email ? (
+            <MailDictation voice={voice} disabled={busy || stale} />
+          ) : (
+            (!busy || voice.mode) && <VoiceButtons v={voice} />
+          ))}
         {before && (
           <Button
             size="sm"

@@ -4,6 +4,8 @@ import { asError, useCall, useHasAll, useOp, useWorkspace, type EngineError } fr
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea } from "@/kit";
 import { go } from "@/shell/router";
+import { VoiceLine } from "@/features/chat/talk";
+import { appendWords, MailDictation, useDraftVoice } from "./dictation";
 import { mailChannel } from "./check-sent";
 
 export function draftSenders(rows: Connection[], ws: string) {
@@ -72,6 +74,9 @@ function Draft({
   const pending = useRef<AbortController | null>(null);
   const last = useRef<SendInput | null>(null);
   const sender = choices.find((c) => senderRevision(c) === selected);
+  const { voice, listening, allowed } = useDraftVoice(JSON.stringify([sender?.id, to]), (words) =>
+    write((body) => appendWords(body, words)),
+  );
   useLayoutEffect(
     () => () => {
       pending.current?.abort();
@@ -80,7 +85,7 @@ function Draft({
   );
 
   async function save() {
-    if (pending.current || !sender?.account || !to.trim() || !text.trim()) return;
+    if (pending.current || listening || !sender?.account || !to.trim() || !text.trim()) return;
     const request = new AbortController();
     pending.current = request;
     fail(undefined);
@@ -166,13 +171,24 @@ function Draft({
         <Field label={t("Message")}>
           <Textarea required rows={6} disabled={busy} value={text} onChange={(e) => write(e.target.value)} />
         </Field>
-        <p className="text-sm text-fg2">{t("Save this draft in Inbox for review. Nothing will be sent.")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {allowed && <MailDictation voice={voice} disabled={busy} />}
+          <p className="min-w-0 flex-1 text-sm text-fg2">
+            {t("Save this draft in Inbox for review. Nothing will be sent.")}
+          </p>
+        </div>
+        {allowed && <VoiceLine v={voice} />}
         {error && <ErrorNote error={error} />}
         <div className="flex flex-wrap justify-end gap-2">
           <Button disabled={busy} onClick={close}>
             {t("Cancel")}
           </Button>
-          <Button type="submit" kind="primary" busy={busy} disabled={!sender || !to.trim() || !text.trim()}>
+          <Button
+            type="submit"
+            kind="primary"
+            busy={busy}
+            disabled={listening || !sender || !to.trim() || !text.trim()}
+          >
             {t("Save and review in Inbox")}
           </Button>
         </div>

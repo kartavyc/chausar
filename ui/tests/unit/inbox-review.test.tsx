@@ -45,6 +45,7 @@ vi.mock("@/engine", () => ({
 }));
 vi.mock("@/shell/role", () => ({ useMay: () => false }));
 vi.mock("@/shell/panel", () => ({ canOpen: () => true, openPanel: vi.fn() }));
+vi.mock("@/features/chat/voice", () => ({ canRecord: false }));
 vi.mock("@/features/chat/talk", () => ({ useVoice: () => ({}) }));
 vi.mock("@/features/inbox/suggest", () => ({ Suggest: () => null }));
 vi.mock("@/features/inbox/library", () => ({}));

@@ -14,6 +14,8 @@ export const hi = {
   ...senderPairingHi,
   ...telegramGroupsHi,
   ...voiceNoteHi,
+  "Dictation is unavailable here. You can still type your email.":
+    "यहाँ बोलकर लिखने की सुविधा उपलब्ध नहीं है। आप अपना ईमेल टाइप कर सकते हैं।",
   "Agent email": "एजेंट का ईमेल",
   Recipient: "प्राप्तकर्ता",
   "Email queued": "ईमेल कतार में है",

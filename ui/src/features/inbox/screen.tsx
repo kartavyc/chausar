@@ -42,7 +42,8 @@ import { PhoneEntry } from "./phone";
 import { PhoneMediaEntry } from "./phone-media";
 import { InboxSettings } from "./settings";
 import { History } from "./history";
-import { Composer, type Draft, type Drafts, type EditorProps } from "./composer";
+import { Composer } from "./composer";
+import { useReplyDrafts, type EditorProps } from "./drafts";
 import { channelName } from "./channel";
 
 export const TOPICS = [
@@ -69,36 +70,7 @@ export default function InboxScreen() {
   const account = (id?: string | null) => accountName(accounts.find((c) => c.id === id));
   const [oldest, setOldest] = useState(false);
   const [start, setStart] = useState(0);
-  const [drafts, setDrafts] = useState<Drafts>({});
-  const put = (id: string, draft: Draft) =>
-    setDrafts((was) => {
-      const files = was[id]?.files;
-      const subject = draft.text || (draft.files ?? files)?.length ? was[id]?.subject : undefined;
-      return { ...was, [id]: { files, subject, ...draft } };
-    });
-  const append = (id: string, words: string, revision: string) => {
-    const key = crypto.randomUUID();
-    setDrafts((was) => {
-      const text = was[id]?.text ?? "";
-      return {
-        ...was,
-        [id]: {
-          key,
-          text: text + (text && !/\s$/.test(text) ? " " : "") + words,
-          revision: was[id]?.revision ?? revision,
-          files: was[id]?.files,
-          subject: was[id]?.subject,
-        },
-      };
-    });
-  };
-  const clear = (id: string, key: string) =>
-    setDrafts((was) => {
-      if (was[id]?.key !== key) return was;
-      const next = { ...was };
-      delete next[id];
-      return next;
-    });
+  const editor = useReplyDrafts();
   const filter: Filter = state === "closed" || state === "waiting" || state === "reminders" ? state : "open";
   const reminders = filter === "reminders";
   const query = useDeferredValue(search.trim());
@@ -260,14 +232,12 @@ export default function InboxScreen() {
                 {t("All conversations")}
               </Button>
               <Conversation
-                key={ws + open}
+                key={JSON.stringify([ws, open])}
                 id={open}
                 account={account}
                 accounts={accounts}
-                append={append}
-                drafts={drafts}
-                put={put}
-                clear={clear}
+                voicePaused={settings}
+                {...editor}
               />
             </>
           ) : offerSetup ? (
@@ -352,6 +322,8 @@ function Conversation({
   id: string;
   account: (id?: string | null) => string | undefined;
   accounts: Connection[];
+  // A new letter can open over this reply from Channels & settings.
+  voicePaused: boolean;
 } & EditorProps) {
   const view = useOp("inbox.thread", { id }, { topics: TOPICS });
   const [details, showDetails] = useState(false);
