@@ -19,9 +19,17 @@ that lack a stored list of visible recipients support entering addresses manuall
 A reply cannot reconstruct those recipients from message text. New messages and
 replies allow at most 50 recipients including the primary address.
 
-The lookup uses the domain’s HTTPS configuration and the Mozilla directory.
-It does not look up MX or SRV records. The signed-in user still decides whether
-to accept the suggested servers. The local checks use fixture responses.
+Lookup starts with the domain’s own HTTPS settings and then the Mozilla
+directory. If those sources do not give a usable pair, Chausar asks Google
+Public DNS about the domain’s incoming and outgoing mail services (SRV).
+A mail exchanger (MX) can identify a provider to look up in the directory.
+Chausar never assumes that the exchanger is a login server. Only the domain
+is needed. Review both suggested servers before accepting them.
+
+The [resolver checks](../../crates/connect/src/mail_autoconfig/dns/tests.rs)
+use fictional DNS answers. The [desktop checks](../../ui/tests/e2e/mail-lookup.spec.ts)
+cover disclosure, late results and preservation of manual settings. Repeat
+with an independent test domain and mailbox before relying on delivery.
 
 Formatted mail is a reading view. It supports basic layout, emphasis and
 embedded PNG, JPEG and WebP pictures. External images, active links, scripts
