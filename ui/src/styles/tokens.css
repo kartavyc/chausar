@@ -10,21 +10,21 @@
   color-scheme: light;
   --bg: #fbfbfa;
   --surface: #ffffff;
-  --inner: #f6f7f8;
-  --wash: #f3f4f5;
-  --hover: #eceef0;
-  --press: #e3e5e8;
-  --line: #e3e5e8;
-  --line-soft: #eceef0;
-  --line-strong: #d5d8dc;
+  --inner: #f4f3ef;
+  --wash: #eeede8;
+  --hover: #ecece7;
+  --press: #e3e5e3;
+  --line: #e5e4df;
+  --line-soft: #efeee9;
+  --line-strong: #d3d2cc;
   /* Outline of a field or checkbox. 3:1 on every ground, so the control can be found. */
-  --field: #8b9198;
+  --field: #7b827e;
   --fg: #16181b;
   --fg2: #3d4146;
   --mute: #5c6168;
-  --dim: #6e737a;
-  --link: #2f5bd3;
-  --link-hover: #1f45b0;
+  --dim: #60656b;
+  --link: #0b7a45;
+  --link-hover: #085d34;
 
   --brand-jade: #2fb67c;
   --accent: var(--brand-jade);
@@ -62,17 +62,18 @@
   --ops-tint: #eef0f3;
   --ops-line: #dde1e7;
 
-  /* One series is ink. Several use these in order, checked for colour blindness on --surface. */
+  /* A single series is ink on paper and jade on dark backgrounds. Several use these in order, checked for colour blindness on --surface. */
   --chart-ink: #16181b;
-  --chart-rest: #868c93;
+  --chart-rest: #737b78;
   --c1: #2f5bd3;
   --c2: #b8621c;
   --c3: #7c3aed;
   --c4: #6b7f1a;
   --c5: #b03d78;
 
-  --focus: #2f5bd3;
+  --focus: #0b7a45;
   --scrim: rgb(17 18 20 / 0.36);
+  --control-edge: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(22 24 27 / 0.06);
   --lift: 0 1px 2px rgb(16 24 40 / 0.08), 0 10px 28px -8px rgb(16 24 40 / 0.22);
   --select: #cdeedd;
 
@@ -88,22 +89,22 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111214;
-  --surface: #17181a;
-  --inner: #1d1f21;
-  --wash: #232528;
-  --hover: #1f2123;
+  --bg: #16181b;
+  --surface: #1d2024;
+  --inner: #111315;
+  --wash: #25292e;
+  --hover: #262a2d;
   --press: #2a2d31;
-  --line: #2a2d31;
-  --line-soft: #222427;
-  --line-strong: #3a3e43;
-  --field: #6b7178;
+  --line: #2a2e34;
+  --line-soft: #22262b;
+  --line-strong: #3a3f47;
+  --field: #777e87;
   --fg: #eceef0;
   --fg2: #c4c8cc;
   --mute: #9aa0a6;
-  --dim: #858b92;
-  --link: #8fb4ff;
-  --link-hover: #b5ccff;
+  --dim: #93989f;
+  --link: #5fcf94;
+  --link-hover: #82dfb0;
 
   --accent-strong: #45c78e;
   --accent-soft: #1b312a;
@@ -136,16 +137,17 @@
   --ops-tint: #1f2329;
   --ops-line: #30363f;
 
-  --chart-ink: #eceef0;
-  --chart-rest: #6b7178;
+  --chart-ink: #2fb67c;
+  --chart-rest: #79808a;
   --c1: #6488e0;
   --c2: #c77d3f;
   --c3: #9a7bea;
   --c4: #8b9b33;
   --c5: #cf6390;
 
-  --focus: #8fb4ff;
+  --focus: #45c78e;
   --scrim: rgb(0 0 0 / 0.6);
+  --control-edge: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.14);
   --lift: 0 0 0 1px var(--line-strong), 0 12px 32px rgb(0 0 0 / 0.5);
   --select: #1f4f3c;
 }
@@ -233,6 +235,7 @@
   --radius-full: 999px;
 
   --shadow-*: initial;
+  --shadow-control: var(--control-edge);
   --shadow-lift: var(--lift);
 
   --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);

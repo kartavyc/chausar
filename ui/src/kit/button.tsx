@@ -18,8 +18,9 @@ const sizes: Record<Size, string> = {
 };
 const kinds: Record<ButtonKind, string> = {
   primary:
-    "border-transparent bg-accent text-accent-ink hover:not-disabled:bg-accent-strong active:not-disabled:bg-accent-strong",
-  plain: "border-line-strong bg-surface text-fg hover:not-disabled:bg-hover active:not-disabled:bg-press",
+    "border-transparent bg-accent text-accent-ink shadow-control active:shadow-none hover:not-disabled:bg-accent-strong active:not-disabled:bg-accent-strong",
+  plain:
+    "border-line-strong bg-surface text-fg shadow-control hover:not-disabled:bg-hover active:not-disabled:bg-press active:shadow-none",
   ghost:
     "border-transparent text-fg2 hover:not-disabled:bg-hover hover:not-disabled:text-fg active:not-disabled:bg-press",
   danger:

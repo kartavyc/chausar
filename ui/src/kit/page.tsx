@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ReadingPane } from "./reading-pane";
 import { PageBar } from "@/shell/page-bar";
 import { cx } from "./cx";
 
@@ -46,9 +47,9 @@ export function Page({
       {flush ? (
         <div className="min-h-0 flex-1">{children}</div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto" id="page-scroll">
-          <div className={cx(inner, "pb-16 pt-5")}>{children}</div>
-        </div>
+        <ReadingPane title={title} id="page-scroll" className={cx(inner, "pb-16 pt-5")}>
+          {children}
+        </ReadingPane>
       )}
     </div>
   );

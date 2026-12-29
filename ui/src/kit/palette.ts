@@ -98,8 +98,8 @@ type Theme = Partial<Record<(typeof paletteKeys)[number], string>>;
 function ground(value: string, dark: boolean) {
   if (!validColor(value)) throw new Error("Invalid colour");
   const fixed = dark
-    ? ["#e5a54b", "#f97066", "#8fb4ff", "#9aa0a6"]
-    : ["#b45309", "#b42318", "#2f5bd3", "#5c6168"];
+    ? ["#e5a54b", "#f97066", "#5fcf94", "#9aa0a6"]
+    : ["#b45309", "#b42318", "#0b7a45", "#5c6168"];
   // Reflect lightness for the opposite mode, preserving the channel differences
   // so pale tints keep their hue instead of all converging on the same grey.
   const channels = rgb(value);
@@ -107,7 +107,7 @@ function ground(value: string, dark: boolean) {
   if (dark ? offset < 0 : offset > 0) {
     value = "#" + channels.map((c) => (c + offset).toString(16).padStart(2, "0")).join("");
   }
-  return readable(value, fixed, dark ? "#111214" : white, 4.5);
+  return readable(value, fixed, dark ? "#16181b" : white, 4.5);
 }
 
 export function tones(input: string | Colors, dark: boolean) {
@@ -115,8 +115,8 @@ export function tones(input: string | Colors, dark: boolean) {
   const color = colors.accent;
   if (!validColor(color) || (colors.text !== undefined && !validColor(colors.text)))
     throw new Error("Invalid colour");
-  const page = colors.surface ? ground(colors.surface, dark) : dark ? "#17181a" : white;
-  const background = colors.background ? ground(colors.background, dark) : dark ? "#111214" : "#fbfbfa";
+  const page = colors.surface ? ground(colors.surface, dark) : dark ? "#1d2024" : white;
+  const background = colors.background ? ground(colors.background, dark) : dark ? "#16181b" : "#fbfbfa";
   const soft = mix(page, color, dark ? 0.095 : 0.08);
   const accent = readable(color, [ink], white, 5.4);
   const hover = readable(mix(accent, dark ? white : ink, 0.09), [ink], white);
@@ -140,7 +140,7 @@ export function tones(input: string | Colors, dark: boolean) {
     "--fg": fg,
     "--fg2": readable(colors.text ? mix(fg, page, 0.18) : dark ? "#c4c8cc" : "#3d4146", over, toward),
     "--mute": readable(dark ? "#9aa0a6" : "#5c6168", over, toward),
-    "--dim": readable(dark ? "#858b92" : "#6e737a", over, toward, 4.5),
+    "--dim": readable(dark ? "#93989f" : "#60656b", over, toward, 4.5),
     "--chat": chat,
     "--chat-background": chatBackground,
   };

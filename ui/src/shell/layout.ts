@@ -15,8 +15,14 @@ function media(query: string) {
 /** A phone, or a window squeezed beside another. */
 export const useNarrow = media("(width < 48rem)");
 export const useCompactDesktop = media("(width < 64rem)");
-/** Room for a side panel next to the content. */
-export const useRoomy = media("(width >= 75rem)");
+/** A compact desktop can fit the conversation and a result by folding the sidebar. */
+export const usePanelRail = media("(67.5rem <= width < 75rem)");
+const useWide = media("(width >= 75rem)");
+export function useRoomy() {
+  const wide = useWide();
+  const rail = usePanelRail();
+  return wide || (rail && typeof window !== "undefined" && window.__CHAUSAR__?.platform === "desktop");
+}
 
 /** What is open around the screen. Not remembered between visits. */
 export const ui = store<{ activity: boolean; nav: boolean; search: false | string; keys: boolean }>(null, {

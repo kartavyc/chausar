@@ -26,6 +26,7 @@ import { cx } from "@/kit/cx";
 import { useShortcut } from "@/kit/keys";
 import { Sheet } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
+import { ReadingPane } from "@/kit/reading-pane";
 import { Resizer } from "@/kit/split";
 import { Empty, ErrorNote, Waiting } from "@/kit/states";
 import { useStore } from "@/kit/store";
@@ -337,7 +338,7 @@ export function WindowPanels({
         data-panel
         data-panel-maximized={maximized || undefined}
         aria-label={t("Details")}
-        className="flex min-h-0 shrink-0 flex-col bg-bg"
+        className="flex min-h-0 shrink-0 flex-col bg-surface"
         style={{ width: maximized ? "100%" : actual }}
       >
         {body}
@@ -445,7 +446,9 @@ export function Panel({
       {flush ? (
         <div className="min-h-0 flex-1">{children}</div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <ReadingPane title={title} className="px-5 py-4">
+          {children}
+        </ReadingPane>
       )}
     </div>
   );
