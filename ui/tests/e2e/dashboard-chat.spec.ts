@@ -264,7 +264,7 @@ test("create a live dashboard in chat, revise its total and reconcile new leads"
   const comparison = history
     .locator("section")
     .filter({ has: reopened.getByRole("heading", { name: "Referral leads" }) });
-  await expect(comparison).toContainText(/Earlier\s*1\s*Later\s*3\s*Change\s*\+2/);
+  await expect(comparison).toContainText(/Earlier\s*1\s*Later\s*3\s*Change in value\s*\+2/);
   await reopened.screenshot({ path: info.outputPath("daily.png") });
   await reopened.keyboard.press("Escape");
   const leads = (await app.call("objects.query", { type: "lead" }, ws)) as QueryResult;

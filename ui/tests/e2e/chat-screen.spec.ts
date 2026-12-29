@@ -110,10 +110,18 @@ test("a global selection stays private to a fresh draft, and discard never start
     Object.assign(window, {
       __TAURI__: {
         core: {
-          invoke: async (name: string) => {
-            // Theme discovery is independent of screen selection. Keep the capture
-            // log strict for every other native command, including unexpected ones.
+          invoke: async (name: string, args?: { action?: string }) => {
+            // Theme discovery and the local update snapshot are separate from capture.
+            // Keep every other command, including checks or downloads, in the strict log.
             if (name === "device_palettes") return { palettes: [], skipped: 0, limited: false };
+            if (name === "desktop_update" && args?.action === "status" && Object.keys(args).length === 1)
+              return {
+                enabled: false,
+                current: "1.0.0",
+                available: null,
+                prepared: null,
+                restart_later: false,
+              };
             const calls = JSON.parse(sessionStorage.getItem("calls") ?? "[]");
             sessionStorage.setItem("calls", JSON.stringify([...calls, name]));
             if (name !== "take_screen_selection") throw new Error(name);

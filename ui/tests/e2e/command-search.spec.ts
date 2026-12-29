@@ -1,5 +1,6 @@
 import type { Conversation, Dashboard, Pairing, RoutineRow, File } from "../../src/contracts";
 import { expect, test } from "./fixtures";
+import { desktopComputers } from "./computers";
 
 test("desktop command search opens agents, channels, files, routines, pages and actions", async ({
   app,
@@ -116,31 +117,29 @@ test("desktop command search opens agents, channels, files, routines, pages and 
 
 test("a live desktop account switch closes the palette and drops the previous workspace and actions", async ({
   app,
+  second,
   page,
 }) => {
   const privateWs = await app.workspace("Private desk");
-  const sharedWs = await app.workspace("Shared desk");
+  // A saved login cannot replace the native host token. Switch to a separately paired server.
+  const sharedWs = await second.workspace("Shared desk");
   await app.call("agents.create", { name: "Private layout reviewer" }, privateWs);
-  await app.call("agents.create", { name: "Shared layout reviewer" }, sharedWs);
-  const { code } = (await app.call("devices.pair_start", {
+  await second.call("agents.create", { name: "Shared layout reviewer" }, sharedWs);
+  const { code } = (await second.call("devices.pair_start", {
     role: "viewer",
     workspaces: [sharedWs],
   })) as Pairing;
-  const result = await fetch(app.url + "/api/pair", {
+  const result = await fetch(second.url + "/api/pair", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ code, name: "Review station" }),
   });
   const { ok } = (await result.json()) as { ok: { token: string } };
 
-  await page.addInitScript(
-    ({ url, token }) => {
-      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
-      window.__CHAUSAR__ = { url, token, platform: "desktop" };
-    },
-    { url: app.url, token: app.token },
-  );
-  await app.open(page, "/chat/new", privateWs);
+  expect(result.ok).toBe(true);
+  await desktopComputers(page, app, privateWs, []);
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  await page.goto("http://tauri.localhost/chat/new");
   const dialog = page.getByRole("dialog", { name: "Search", exact: true });
   const field = dialog.getByRole("combobox");
   await page.locator("#main").press("Meta+k");
@@ -158,7 +157,7 @@ test("a live desktop account switch closes the palette and drops the previous wo
       );
       window.dispatchEvent(new StorageEvent("storage", { key }));
     },
-    { token: ok.token, url: app.url },
+    { token: ok.token, url: second.url },
   );
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "Workspace: Shared desk" })).toBeVisible();

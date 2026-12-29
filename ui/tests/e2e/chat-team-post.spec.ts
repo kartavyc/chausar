@@ -141,6 +141,8 @@ test("two members can talk without starting an agent and keep separate drafts wh
     await post(page).click();
     await page.reload();
     await expect(teamText(page)).toHaveValue(first);
+    // The local draft can be restored before the engine has verified the audience.
+    await expect(page.getByRole("button", { name: "Post to team" })).toBeEnabled();
     await teamText(page).press("Enter");
     await expect(teamText(page)).toHaveValue("");
     await expect(post(page)).toBeChecked();
