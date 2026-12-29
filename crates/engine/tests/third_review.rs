@@ -177,7 +177,9 @@ async fn a_member_cannot_expand_the_terminal_delete_others_work_or_lift_limits()
         assert!(may(op), "{op}");
     }
     for op in gone.iter().map(String::as_str).chain(["settings.set", "files.adopt", "skills.accept"]) {
-        assert!(!may(op), "{op}");
+        // Members can remove their own messages and forget their private chat
+        // memories. The engine still refuses a different author's note above.
+        assert_eq!(may(op), matches!(op, "messages.remove" | "conversations.forget_member_memory"), "{op}");
     }
     let me = owner.call("people.me", json!({})).await.unwrap();
     assert!(me["role"] == "owner" && me.get("may").is_none(), "{me}");
