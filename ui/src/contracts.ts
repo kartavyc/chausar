@@ -6771,7 +6771,9 @@ export type GetOpeningPlans = {
 
 export type GetPortrait = {
   id: string;
+  /** The saved revision, or the exact review bound for a pending proposal. */
   revision: string;
+  proposal_id?: string | null;
 };
 
 export type GitChange = {
@@ -14095,6 +14097,10 @@ export type ProfileChanges = {
   personality?: string | null;
   /** A colour for the default icon, as #rrggbb. Empty restores its default colour. */
   avatar_color?: string | null;
+  /** Only the exact file_id and version attached by the owner to this request. */
+  portrait?: ProfilePictureSelection | null;
+  /** Restore the original icon or initials. */
+  remove_portrait?: boolean;
   /** Replace the complete AI choice. An empty object follows the workspace default. Omit effort to follow the default thinking level. Do not combine with the individual AI fields. */
   ai?: ProfileAi | null;
   /** The connected AI account ID. Empty uses the workspace default. */
@@ -14170,6 +14176,11 @@ export type ProfileOrigin = {
 } | {
   kind: "guess";
   why: ProfileDoubt;
+};
+
+export type ProfilePictureSelection = {
+  file_id: string;
+  version: number;
 };
 
 export type ProfileProposal = {
