@@ -270,12 +270,9 @@ pub async fn change(
                 *m = fresh.into_iter().next().ok_or_else(|| Error::internal("no workflow made"))?;
                 notes.push("The new version is a draft. Look it over and publish it to switch it on.".into());
             }
-            "mcp" => {
-                if !values.is_empty() || !content::same_setup(old, new)? {
-                    return Err(Error::conflict(content::SETUP_CHANGED));
-                }
-                // The existing ID carries the owner’s login, account family,
-                // classifications, on/off switch and exact tool definitions.
+            // Keep the ID, login, account, classifications, switch and tool definitions together.
+            "mcp" if !values.is_empty() || !content::same_setup(old, new)? => {
+                return Err(Error::conflict(content::SETUP_CHANGED));
             }
             _ => {}
         }
