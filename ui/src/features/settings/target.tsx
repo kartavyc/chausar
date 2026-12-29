@@ -238,6 +238,66 @@ export function goToSetting(name: SettingName) {
   else go(to);
 }
 
+/** Retain the selected setting through late layout changes, until the owner interacts. */
+export function followSetting(el: HTMLElement) {
+  // Leave sections that were already open as the owner had them.
+  const details = el.closest?.("details");
+  const restoreClosed = details && !details.open;
+  // The access list, async desktop probes and other rows above this one can arrive after mount.
+  // Wait until the control renders, keep it visible, and cancel as soon as the person navigates.
+  const content = el.closest?.("#page-scroll")?.firstElementChild;
+  const resize =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(() => {
+          if (document.activeElement === el) el.scrollIntoView?.({ block: "center" });
+        });
+  let mutations: MutationObserver | null = null;
+  let interrupted = false;
+  const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+  const onFocusIn = (event: Event) => {
+    const target = event.target as Node | null;
+    if (target && target !== el && !el.contains(target)) {
+      interrupted = true;
+      stop();
+    }
+  };
+  const onInteract = () => {
+    interrupted = true;
+    stop();
+  };
+  const stop = () => {
+    resize?.disconnect();
+    mutations?.disconnect();
+    mutations = null;
+    for (const event of events) window.removeEventListener(event, onInteract);
+    document.removeEventListener("focusin", onFocusIn);
+    el.removeEventListener("blur", onInteract);
+  };
+  const attempt = () => {
+    if (interrupted) return false;
+    if (!focus(el)) return false;
+    mutations?.disconnect();
+    mutations = null;
+    if (content && resize) resize.observe(content);
+    el.addEventListener("blur", onInteract);
+    return true;
+  };
+
+  for (const event of events) window.addEventListener(event, onInteract, { passive: true });
+  document.addEventListener("focusin", onFocusIn);
+  if (!attempt() && !interrupted && typeof MutationObserver !== "undefined") {
+    mutations = new MutationObserver(() => {
+      attempt();
+    });
+    mutations.observe(el, { childList: true, subtree: true });
+  }
+  return () => {
+    stop();
+    if (restoreClosed) details.open = false;
+  };
+}
+
 /** Focus a labelled wrapper so the next Tab reaches the control without changing its value. */
 export function SettingTarget({
   name,
@@ -255,64 +315,14 @@ export function SettingTarget({
   useEffect(() => {
     const el = ref.current;
     if (!active || !el) return;
-    // Leave sections that were already open as the owner had them.
-    const details = el.closest?.("details");
-    const restoreClosed = details && !details.open;
-    // The access list, async desktop probes and other rows above this one can arrive after mount.
-    // Wait until the control renders, keep it visible, and cancel as soon as the person navigates.
-    const content = el.closest?.("#page-scroll")?.firstElementChild;
-    const resize =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(() => {
-            if (document.activeElement === el) el.scrollIntoView?.({ block: "center" });
-          });
-    let mutations: MutationObserver | null = null;
-    let interrupted = false;
-    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
-    const onFocusIn = (event: Event) => {
-      const target = event.target as Node | null;
-      if (target && target !== el && !el.contains(target)) {
-        interrupted = true;
-        stop();
-      }
-    };
-    const onInteract = () => {
-      interrupted = true;
-      stop();
-    };
-    const stop = () => {
-      resize?.disconnect();
-      mutations?.disconnect();
-      mutations = null;
-      for (const event of events) window.removeEventListener(event, onInteract);
-      document.removeEventListener("focusin", onFocusIn);
-      el.removeEventListener("blur", onInteract);
-    };
-    const attempt = () => {
-      if (interrupted) return false;
-      if (!focus(el)) return false;
-      mutations?.disconnect();
-      mutations = null;
-      if (content && resize) resize.observe(content);
-      el.addEventListener("blur", onInteract);
-      return true;
-    };
+    // Wait for the opening key or click to finish bubbling.
+    let stop: (() => void) | undefined;
     const frame = requestAnimationFrame(() => {
-      // The key or click that opened this destination can still be bubbling
-      // during the React commit. Only later interaction should cancel focus.
-      for (const event of events) window.addEventListener(event, onInteract, { passive: true });
-      document.addEventListener("focusin", onFocusIn);
-      if (attempt() || interrupted || typeof MutationObserver === "undefined") return;
-      mutations = new MutationObserver(() => {
-        attempt();
-      });
-      mutations.observe(el, { childList: true, subtree: true });
+      stop = followSetting(el);
     });
     return () => {
       cancelAnimationFrame(frame);
-      stop();
-      if (restoreClosed) details.open = false;
+      stop?.();
     };
   }, [active]);
   return (

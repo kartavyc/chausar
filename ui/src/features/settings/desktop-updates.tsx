@@ -6,7 +6,7 @@ import { Button, Section, Switch, confirm } from "@/kit";
 import { hasVolatileDraft } from "@/features/chat/drafts";
 import { audioActive } from "@/features/chat/voice";
 import { updateBridge, watchUpdates, type Status, type Request } from "@/shell/desktop-update";
-import { SettingTarget } from "./target";
+import { followSetting, SettingTarget } from "./target";
 
 type Phase = Exclude<Request["action"], "status"> | "idle" | "current" | "restart" | "waiting";
 
@@ -69,6 +69,8 @@ export function DesktopUpdates() {
   const client = useQueryClient();
   const section = useRef<HTMLDivElement>(null);
   const fromMenu = useUpdateMenuRequest();
+  const stopFollowing = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => stopFollowing.current?.(), []);
   useEffect(() => {
     if (!invoke) return;
     const mounted = { invoke, open: true };
@@ -153,8 +155,8 @@ export function DesktopUpdates() {
     if (!fromMenu || !status) return;
     const frame = requestAnimationFrame(() => {
       if (!section.current || !takeUpdateMenuRequest()) return;
-      section.current.focus({ preventScroll: true });
-      section.current.scrollIntoView({ block: "center" });
+      stopFollowing.current?.();
+      stopFollowing.current = followSetting(section.current);
       // A menu check never advances an existing offer or pending installation.
       if (
         status.enabled &&

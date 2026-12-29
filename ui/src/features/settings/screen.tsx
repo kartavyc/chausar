@@ -132,7 +132,14 @@ function CurrentSettings({ params }: ScreenProps) {
   useLayoutEffect(() => {
     // The scroll pane survives changes between sections. Start at the new
     // controls, leaving row links to focus their more specific target.
-    if (wholePage && !new URLSearchParams(window.location.search).has("panel")) focusSection(section.current);
+    if (!wholePage || new URLSearchParams(window.location.search).has("panel")) return;
+    // Sidebar links are a keyboard sequence. Keep Tab on that sequence,
+    // even when the new section was loaded asynchronously.
+    if (document.activeElement?.closest('nav[data-window-chrome] a[aria-current="page"]')) {
+      section.current?.closest("#page-scroll")?.scrollTo(0, 0);
+      return;
+    }
+    focusSection(section.current);
   }, [wholePage]);
   if (requested.length && !ready)
     return (
