@@ -258,6 +258,9 @@ async fn an_answer_in_a_clients_conversation_goes_from_it_and_nothing_new_does()
             thread = x["id"].clone();
             break;
         }
+        // A poll started before Asha wrote can finish after the first clock advance.
+        // Let the next scheduled five-second poll run on the fixture clock.
+        d.k.clock().advance(5_000);
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     let thread = thread.as_str().expect("the conversation arrived").to_string();
