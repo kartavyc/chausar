@@ -370,17 +370,38 @@ async fn agent_files_and_replies_to_the_selected_order() {
     let view = desk.read().await;
     desk.file(&view).await;
 
-    // Saved replies are currently UI-only. The owner explicitly supplies the chosen copy in chat.
-    let query = json!({"thread_id":view["thread"]["id"],"route":view["route"]});
-    let library = desk.owner.call("inbox.reply_library", query.clone()).await.unwrap();
+    // Each change to shared wording needs a separate owner decision.
+    // Reading the library and choosing the saved copy remain owner actions.
+    let thread_id = &view["thread"]["id"];
+    let view = desk.tool("Check the order.", "inbox.thread", json!({"id":thread_id})).await.unwrap();
+    let query = json!({"thread_id":thread_id,"route":view["route"]});
+    let mut library = desk.owner.call("inbox.reply_library", query.clone()).await.unwrap();
     assert_eq!(library["account"], DESK);
-    let mut save = json!({
-        "conversation":query,"expected":library["revision"],
-        "replies":[{"title":"Collection","body":"Your order is ready for collection."}],
-        "signature":"धन्यवाद\nStudio team"});
-    let saved = desk.owner.call("inbox.save_reply_library", save.clone()).await.unwrap();
-    let copy = desk.owner.call("inbox.reply_library", query.clone()).await.unwrap();
-    assert_eq!(copy, saved);
+    let reply = json!({"title":"Collection","body":"Your order is ready for collection."});
+    let signature = "धन्यवाद\nStudio team";
+    for (field, change, prompt) in [
+        ("reply", reply.clone(), "Save the collection reply for this mailbox."),
+        ("signature", json!(signature), "Set the signature for this mailbox."),
+    ] {
+        let input = json!({
+            "conversation":query, "connection_id":desk.account,
+            "reply_revision":view["reply_revision"], (field):change
+        });
+        let proposal = desk.tool(prompt, "inbox.propose_reply_change", input).await.unwrap();
+        assert_eq!(proposal["tool"], "inbox.propose_reply_change");
+        assert_eq!(proposal["facts"]["content"], library["revision"]);
+        assert_eq!(desk.owner.call("inbox.reply_library", query.clone()).await.unwrap(), library);
+        desk.decide(&proposal, true).await;
+        desk.no_delivery();
+        let after = desk.owner.call("inbox.reply_library", query.clone()).await.unwrap();
+        assert_ne!(after["revision"], library["revision"]);
+        assert_eq!(after["account"], DESK);
+        library = after;
+    }
+    let copy = library;
+    assert_eq!(copy["replies"], json!([reply]));
+    assert_eq!(copy["signature"], signature);
+    let mut save = json!({"conversation":query,"replies":copy["replies"]});
     let snippet = copy["replies"][0]["body"].as_str().unwrap();
     let text = format!("{snippet}\n\n{}", copy["signature"].as_str().unwrap());
     assert_eq!(text, COPY);
