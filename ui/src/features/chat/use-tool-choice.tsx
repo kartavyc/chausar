@@ -25,7 +25,7 @@ export function useToolChoice(
   mark: string | undefined,
   typed: string,
   start: number,
-  focus: () => void,
+  area: React.RefObject<HTMLTextAreaElement | null>,
   recipient?: ConnectionRecipient,
 ) {
   const workspace = useWorkspace().id;
@@ -50,7 +50,6 @@ export function useToolChoice(
   const blocked = !!chosen && !picked;
   function close() {
     setOpen(undefined);
-    requestAnimationFrame(focus);
   }
   const icon = <Wrench size={17} className="shrink-0 text-accent-text" aria-hidden />;
   const items: Item[] = [];
@@ -121,7 +120,7 @@ export function useToolChoice(
       picker &&
       target &&
       (picker.setup ? (
-        <ConnectionPicker initial="" recipient={recipient} onClose={close} />
+        <ConnectionPicker initial="" recipient={recipient} onClose={close} returnTo={area} />
       ) : (
         <ToolPicker
           agent={target}
@@ -131,6 +130,7 @@ export function useToolChoice(
           failed={failed}
           retry={retry}
           close={close}
+          returnTo={area}
           setup={() => setOpen({ ...picker, setup: true })}
           choose={(request) => {
             if (select(request)) close();
@@ -177,7 +177,7 @@ export function useToolChoice(
           label={t("Remove requested tool")}
           onClick={() => {
             draft.set((d) => ({ ...d, tool: undefined }));
-            focus();
+            area.current?.focus();
           }}
         />
       </div>
@@ -240,6 +240,7 @@ export function ToolPicker({
   failed,
   retry,
   close,
+  returnTo,
   setup,
   choose,
   children,
@@ -252,6 +253,7 @@ export function ToolPicker({
   failed: boolean;
   retry: () => void;
   close: () => void;
+  returnTo?: React.RefObject<HTMLElement | null>;
   setup: () => void;
   children?: React.ReactNode;
   busy?: boolean;
@@ -264,6 +266,7 @@ export function ToolPicker({
     <Dialog
       open
       title={t("Choose a connected tool")}
+      returnTo={returnTo}
       onOpenChange={(o) => {
         if (!o) close();
       }}

@@ -149,6 +149,8 @@ test("changed access blocks a saved choice, and a queued message cannot use a re
     await expect(picker.getByText(/Personal/)).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("tool-picker.png") });
     await picker.getByRole("button", { name: /Notes · Team/ }).click();
+    await expect(picker).toBeHidden();
+    await expect(box).toBeFocused();
     await box.fill("Compare these notes");
     await expect(button("Send")).toBeEnabled();
     await app.call("mcp.set_enabled", { id: team.id, enabled: false }, ws);

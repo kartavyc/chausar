@@ -123,7 +123,7 @@ export function useSuggest(
     dismissed ? undefined : mark,
     typed,
     start,
-    () => area.current?.focus(),
+    area,
     actions.connectRecipient,
   );
   const search = unfinishedSearch(text);
