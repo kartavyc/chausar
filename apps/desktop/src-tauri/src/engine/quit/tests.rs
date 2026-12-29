@@ -283,3 +283,6 @@ fn retry_never_follows_a_replacement_and_quit_anyway_only_disconnects() {
     assert!(e.connection().is_none());
     assert_eq!(batch(&mut job), 1);
 }
+
+#[path = "workflow.rs"]
+mod workflow;
