@@ -19,6 +19,17 @@ export function engineBinary(): string {
   return built[0];
 }
 
+// A restarting engine removes the previous announcement before writing its own.
+// Checking existence and opening separately would race with that removal.
+function announcement(home: string): { pid: number; addr: string } | undefined {
+  try {
+    return JSON.parse(readFileSync(join(home, "engine.json"), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 export type World = {
   url: string;
   token: string;
@@ -62,10 +73,9 @@ export async function startEngine(
         throw new Error(`Test engine exited before startup (${proc.signalCode ?? proc.exitCode})`);
       // Trust only this child's announcement. A failed launch must not
       // connect to a different process already listening on the same port.
-      const path = join(home, "engine.json");
-      if (!url && existsSync(path)) {
-        const info = JSON.parse(readFileSync(path, "utf8"));
-        if (info.pid === proc.pid) {
+      if (!url) {
+        const info = announcement(home);
+        if (info && info.pid === proc.pid) {
           const selected = Number(/^127\.0\.0\.1:(\d+)$/.exec(info.addr)?.[1]);
           if (!selected || selected > 65535 || (port && port !== selected))
             throw new Error("Unexpected test engine address");
