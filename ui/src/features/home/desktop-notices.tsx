@@ -1,6 +1,7 @@
 /** Tells the computer that something waits for the person, while they are in another window. */
 import { useEffect, useRef } from "react";
 import { useHas, useOp } from "@/engine";
+import { replyHeading } from "@/features/approvals/who";
 import { useAgents } from "@/features/agents/use-agents";
 import { t, language } from "@/i18n";
 import { prefs, useStore } from "@/kit";
@@ -9,7 +10,11 @@ import { go } from "@/shell/router";
 import { type Need, useNeedsYou } from "./use-needs-you";
 
 const words = (n: Need): string =>
-  n.kind === "approval" ? n.approval.summary : n.kind === "wait" ? n.run.title : n.task.title;
+  n.kind === "approval"
+    ? (replyHeading(n.approval) ?? n.approval.summary)
+    : n.kind === "wait"
+      ? n.run.title
+      : n.task.title;
 
 /** The agents whose work it is, so each one's own choice (Details, "When it may tell you") counts. */
 const whose = (n: Need): string[] =>

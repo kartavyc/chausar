@@ -11,6 +11,15 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "Prepare a file for one chat reply": "चैट के एक जवाब के लिए फ़ाइल तैयार करें",
+  "This new file stays private until the reply succeeds. Then it’s attached to the chat and saved in the workspace, where people with file access can open it.":
+    "जवाब पूरा होने तक नई फ़ाइल निजी रहेगी। फिर यह चैट में जवाब के साथ जुड़ेगी और कार्यक्षेत्र में सहेजी जाएगी। जिन्हें फ़ाइल देखने की अनुमति है, वे इसे खोल सकेंगे।",
+  "Only this version is allowed, once. To change it, decline and ask the agent again.":
+    "सिर्फ़ इसी संस्करण की एक बार अनुमति मिलेगी। बदलाव के लिए मना करें और एजेंट से फिर कहें।",
+  "This file request is incomplete. Decline it and ask the agent again.":
+    "फ़ाइल का अनुरोध अधूरा है। मना करें और एजेंट से फिर अनुरोध करने को कहें।",
+  "A note will be saved with this version.": "इस संस्करण के साथ एक नोट भी सहेजा जाएगा।",
+  "{n} bytes": "{n} बाइट",
   "The request changed. Go back and check the limits again.": "अनुरोध बदल गया है। वापस जाकर सीमाएँ फिर से जाँचें।",
   "Expected version": "अपेक्षित संस्करण",
   "Expected revision": "अपेक्षित संस्करण",

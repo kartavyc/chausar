@@ -10,7 +10,7 @@ import { changedAfterYes } from "./again";
 import { ownPermissionStanding } from "./own-permission";
 import { asRecord, isPaidGeneration } from "./payload";
 import { hasRemainingProfileChanges } from "./profile-review";
-import { aboutProfile, aboutSideWork } from "./who";
+import { aboutProfile, aboutSideWork, privateReply } from "./who";
 
 const ended: Record<Exclude<Approval["state"], "pending">, Standing> = {
   approved: ["quiet", "Approved, awaiting result"],
@@ -69,7 +69,7 @@ export function standing(a: Approval, receipt: Receipt | undefined): Standing {
 }
 // A routine may need a decision before anyone has opened its chat. Looking
 // up the requesting run does not visit the conversation.
-function RequestChat({ runId, agent, sideWork }: { runId: string; agent: string; sideWork: boolean }) {
+function RequestChat({ runId, agent, directChat }: { runId: string; agent: string; directChat: boolean }) {
   const can = useCan();
   const workspace = useWorkspace().id;
   const enabled = can("runs.get") && can("conversations.get") && can("messages.list");
@@ -81,7 +81,7 @@ function RequestChat({ runId, agent, sideWork }: { runId: string; agent: string;
     run.id !== runId ||
     run.workspace_id !== workspace ||
     run.agent_id !== agent ||
-    (sideWork
+    (directChat
       ? run.kind !== "chat"
       : run.kind !== "ask" ||
         run.actor.kind !== "workflow" ||
@@ -152,7 +152,7 @@ export function Summary({
                   <RequestChat
                     runId={a.actor.run_id}
                     agent={a.actor.agent_id}
-                    sideWork={aboutSideWork(a.tool)}
+                    directChat={aboutSideWork(a.tool) || privateReply(a)}
                   />
                 )}
               </>

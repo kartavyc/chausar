@@ -15,7 +15,8 @@ import { kindWord } from "./review-words";
 import { Readable } from "./readable";
 import { EmailReview } from "./email";
 import { mcpBatch } from "./mcp-batch";
-import { aboutPermission, aboutPermissionChange, aboutProfile } from "./who";
+import { aboutPermission, aboutPermissionChange, aboutProfile, privateReply } from "./who";
+import { ReplyFile } from "./reply-file";
 import { ProfileReview } from "./profile-review";
 import { PermissionReview } from "./permission-review";
 
@@ -49,13 +50,14 @@ export function partsOf(input: unknown): {
 }
 
 export function Payload({ approval: a, all }: { approval: Approval; all?: boolean }) {
+  const who = useWho();
+  if (privateReply(a)) return <ReplyFile approval={a} />;
   // What the operation says is read, when it says so: all of it, on the card.
   const shown = a.facts.shown ?? [];
   const parts = partsOf(a.input);
   const { subject, words } = shown.length ? { subject: undefined, words: [] } : parts;
   const rest = shown.length ? Object.entries(asRecord(a.input)) : parts.rest;
   const price = a.facts.amount && money(a.facts.amount, { exact: true });
-  const who = useWho();
   const review = all || a.state === "pending";
   const grants = aboutPermission(a.tool);
   const permissionChange = aboutPermissionChange(a);

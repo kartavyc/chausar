@@ -55,6 +55,8 @@ import {
   covers,
   heading,
   isOrdinaryFileWrite,
+  privateReply,
+  unavailableFile,
 } from "./who";
 
 /** The receipt to check when nobody can tell whether an approved action happened. */
@@ -71,7 +73,10 @@ const toPerson: Partial<Record<Effect, string>> = {
 };
 
 /** The verb on the button says what pressing it does. */
-export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
+export function yesLabel(
+  a: Pick<Approval, "effect" | "facts" | "tool"> & Partial<Pick<Approval, "actor" | "input">>,
+): string {
+  if (privateReply(a)) return t("Allow once");
   const paths = executorPaths(a);
   if (paths) return paths.length > 1 ? t("Approve all {n} once", { n: paths.length }) : t("Allow once");
   const batch = mcpBatch(a);
@@ -99,6 +104,8 @@ export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string
     return a.facts.amount ? t("Pay {amount}", { amount: money(a.facts.amount, { exact: true }) }) : t("Pay");
   return t(verbs[a.effect] ?? "Yes, do it");
 }
+
+const noEdit: Record<string, unknown> = {};
 
 type Mode = "ask" | "no" | "edit" | "always";
 
@@ -143,7 +150,7 @@ export function ApprovalCard({
   );
   const clock = useNow();
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
-  const since = sinceSeen(answerError, given);
+  const since = privateReply(given) ? undefined : sinceSeen(answerError, given);
   const newest = [
     given,
     answer.data,
@@ -170,7 +177,10 @@ export function ApprovalCard({
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const profile = aboutProfile(a.tool);
   const savingPermission = a.tool === "permissions.save";
-  const fixed = savingPermission || fixedApprovalTools.has(a.tool);
+  const privateFile = privateReply(a);
+  const unavailable = unavailableFile(a) || (privateFile && !a.facts.bound);
+  const restrictedFile = privateFile || unavailable;
+  const fixed = restrictedFile || savingPermission || fixedApprovalTools.has(a.tool);
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const can = useCan();
@@ -193,7 +203,8 @@ export function ApprovalCard({
     a.workspace_id === workspace &&
     !!a.facts.bound &&
     mail.facts.bound === a.facts.bound;
-  const [mode, setMode] = useState<Mode>("ask");
+  const [selectedMode, setMode] = useState<Mode>("ask");
+  const mode = restrictedFile && selectedMode !== "no" ? "ask" : selectedMode;
   const [note, setNote] = useState("");
   const [draft, setInput] = useState<Record<string, unknown>>();
   const [editingBound, setEditingBound] = useState<string>();
@@ -203,8 +214,9 @@ export function ApprovalCard({
   const [limit, setEach] = useState<Money | null>();
   const [day, setDay] = useState<Money | null>(null);
   const [month, setMonth] = useState<Money | null>(null);
-  // What will be sent is what is on the card, whichever step the answer is at.
-  const was = asRecord(a.input);
+  // Even a disabled preview puts its input in the query key. Keep private
+  // bytes out of the editor, previews and the answer itself.
+  const was = restrictedFile ? noEdit : asRecord(a.input);
   const batch = mcpBatch(a);
   const executor = executorPaths(a);
   const connected = connectedSend(a) || Boolean(batch || executor);
@@ -215,12 +227,16 @@ export function ApprovalCard({
   const input =
     choices && editingBound && a.state === "pending"
       ? trimmed
-      : savingPermission || a.state !== "pending" || (connected && (!editingBound || !message))
+      : restrictedFile ||
+          savingPermission ||
+          a.state !== "pending" ||
+          (connected && (!editingBound || !message))
         ? was
         : (draft ?? was);
   const edited = isEdited(was, input);
   const { facts, looking, fresh, error: previewError, retry } = useEdited(a, input, edited);
   const mismatch =
+    !restrictedFile &&
     editingBound &&
     (editingBound !== a.facts.bound ||
       (connected &&
@@ -231,7 +247,9 @@ export function ApprovalCard({
   const unread = !readYet(read) && t("Read the new version first.");
   const now = edited ? { ...a, facts, input } : a;
   const missing = useNotConnected(now);
-  const incomplete = (!edited || fresh) && incompleteMail(now);
+  const incomplete = unavailable
+    ? t("This file request is incomplete. Decline it and ask the agent again.")
+    : (!edited || fresh) && incompleteMail(now);
   const each = limit === undefined ? (facts.amount ?? null) : limit;
   const back = () => setMode(edited || editingBound ? "edit" : "ask");
   const reply = (approve: boolean, as: Remember = "no") =>
@@ -254,7 +272,13 @@ export function ApprovalCard({
         edited ? facts.bound : read.read,
       ),
       // It stays where it was, saying so, instead of vanishing from the list.
-      { onError: (e) => !native && e.code === "not_allowed_now" && keepAnswered({ ...a, state: "expired" }) },
+      {
+        onError: (e) =>
+          !native &&
+          !restrictedFile &&
+          e.code === "not_allowed_now" &&
+          keepAnswered({ ...a, state: "expired" }),
+      },
     );
   const always = (as: Remember) => {
     // Money from now on always has a limit, so ask for it before remembering.
@@ -293,12 +317,14 @@ export function ApprovalCard({
     setMode("ask");
   };
   const edit = useRef<HTMLButtonElement>(null);
+  const decline = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLDivElement>(null);
   const previousMode = useRef(mode);
   useEffect(() => {
     if (mode === "edit" && previousMode.current !== mode)
       editor.current?.querySelector?.<HTMLElement>('input, textarea, [role="checkbox"]')?.focus();
     if (mode === "ask" && previousMode.current === "edit") edit.current?.focus();
+    if (mode === "ask" && previousMode.current === "no") decline.current?.focus();
     previousMode.current = mode;
   }, [mode]);
   const menu: MenuItem[] = [
@@ -348,10 +374,13 @@ export function ApprovalCard({
   const history =
     said &&
     !all &&
+    !restrictedFile &&
     profileVisible &&
     a.state !== "pending" &&
     (Object.keys(was).length > 0 || !!a.facts.shown?.length || !!a.facts.amount);
-  const open = profileVisible && (a.state === "pending" || all || (history && inspect));
+  const open = restrictedFile
+    ? canAnswer && !unavailable && a.state === "pending"
+    : profileVisible && (a.state === "pending" || all || (history && inspect));
 
   return (
     <article
@@ -385,7 +414,7 @@ export function ApprovalCard({
       {(!edited || fresh) && <Destination approval={now} changed={changedAddress(a.facts, was, input)} />}
       <div className="min-w-0 empty:hidden">
         <div ref={editor} id={details} className="mt-3 min-w-0 border-t border-line pt-3 empty:hidden">
-          {open && !history && (!edited || fresh) && <Place approval={now} />}
+          {open && !restrictedFile && !history && (!edited || fresh) && <Place approval={now} />}
           {open && canAnswer && executor && a.state === "pending" && <ExecutorReview approval={a} />}
           {!open ? null : history ? (
             <Payload approval={a} />
@@ -450,6 +479,7 @@ export function ApprovalCard({
         {/* The engine's reason it asks: what the owner weighs the answer against. */}
         {a.state === "pending" &&
           a.because &&
+          !(restrictedFile && a.because === "No standing permission covers this yet.") &&
           (!(batch || executor) || a.because !== "Changing what Chausar may do always needs you.") && (
             <p className="mt-3 text-sm wrap-anywhere text-mute">{engine(a.because)}</p>
           )}
@@ -465,12 +495,12 @@ export function ApprovalCard({
             <p className="font-medium">
               {t("This has changed since you opened it. Read it again before you answer.")}
             </p>
-            <ChangedList changes={since.changes} />
+            {!restrictedFile && <ChangedList changes={since.changes} />}
           </div>
         ) : (
           answerError && a.state === "pending" && <ErrorNote error={answerError} className="mt-3" />
         )}
-        {a.state === "pending" && incomplete && !missing && (
+        {a.state === "pending" && incomplete && !missing && (!restrictedFile || canAnswer) && (
           <p role="status" className="mt-3 text-sm font-medium text-wait-strong">
             {incomplete}
           </p>
@@ -609,6 +639,7 @@ export function ApprovalCard({
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
             <Button
               className="min-h-9"
+              aria-describedby={privateFile && open ? details : undefined}
               kind={actionKind}
               busy={answer.isPending}
               why={blocked}
@@ -645,18 +676,24 @@ export function ApprovalCard({
               {profile ? t("Reject") : native ? t("Decline permission") : t("No")}
             </Button>
 
-            {!answer.isPending && (
-              <Menu
-                align="start"
-                label={t("More answers")}
-                items={menu}
-                trigger={
-                  <Button kind="ghost">
-                    {t("More")}
-                    <ChevronDown size={15} aria-hidden />
-                  </Button>
-                }
-              />
+            {restrictedFile ? (
+              <Button ref={decline} kind="ghost" disabled={answer.isPending} onClick={() => setMode("no")}>
+                {t("Decline with a reason")}
+              </Button>
+            ) : (
+              !answer.isPending && (
+                <Menu
+                  align="start"
+                  label={t("More answers")}
+                  items={menu}
+                  trigger={
+                    <Button kind="ghost">
+                      {t("More")}
+                      <ChevronDown size={15} aria-hidden />
+                    </Button>
+                  }
+                />
+              )
             )}
           </div>
         )}

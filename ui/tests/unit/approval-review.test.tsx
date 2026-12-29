@@ -297,3 +297,102 @@ it("shows native file access, the entire change and one-time consequence using t
     expect(review).toContain(text);
   expect(review).not.toMatch(/line-clamp|unreviewed field/);
 });
+
+const path = "Captions/first.z93q";
+const input = { path, text: "Hidden captions", note: "Hidden note", attach_to_reply: true };
+function replyFile(changes: Partial<Approval> = {}): Approval {
+  return {
+    ...email("unused@example.test", 1),
+    tool: "files.write",
+    title: "Write a file",
+    summary: "Write " + path,
+    effect: "write",
+    input,
+    facts: {
+      bound: "b".repeat(64),
+      effect: "write",
+      shown: [
+        { label: "Where", text: path },
+        { label: "In the reply", text: "Show the finished file in the workspace chat." },
+        { label: "It is", text: "A new file. Any folders it needs are made." },
+        { label: "Written", text: path + ", 15 bytes", digest: "d".repeat(64) },
+        { label: "Text", text: input.text },
+        { label: "Note kept with it", text: input.note },
+        { label: "After your yes", text: "The file is made with exactly this." },
+      ],
+    },
+    ...changes,
+  };
+}
+
+it("keeps the private text and note out of details, history and mixed queues", () => {
+  const a = replyFile();
+  const ordinary = replyFile({
+    id: "other",
+    input: { path: "other.txt", text: "Editable draft" },
+    summary: "Write other.txt",
+    facts: { bound: "other" },
+  });
+  list.mockReturnValue([a, ordinary]);
+  const queue = renderToStaticMarkup(
+    <TipProvider>
+      <Approvals />
+    </TipProvider>,
+  );
+  const detail = renderToStaticMarkup(
+    <TipProvider>
+      <ApprovalCard approval={a} all />
+    </TipProvider>,
+  );
+  for (const review of [html(a), detail, queue]) {
+    expect(review).toContain(path);
+    expect(review).toContain("15 bytes");
+    expect(review).toContain("Allow once");
+    expect(review).toContain("A note will be saved");
+    expect(review).not.toMatch(/Hidden captions|Hidden note|The file is made with exactly this/);
+  }
+  const binary = html(
+    replyFile({
+      input: { path, attach_to_reply: true, base64: "QUJDRA==", expect_version: 0 },
+      facts: { bound: "file" },
+    }),
+  );
+  expect(binary).toContain("Allow once");
+  expect(binary).not.toMatch(/QUJDRA|Edit first|Technical details/);
+  expect(detail).not.toMatch(/Edit first|>More<|Technical details|No standing permission/);
+  expect(queue).toContain("Editable draft");
+  expect(queue.match(/Edit first/g)).toHaveLength(1);
+  expect(queue.match(/>More</g)).toHaveLength(1);
+  for (const state of ["done", "declined", "withdrawn", "expired"] as const)
+    expect(html({ ...a, state })).not.toMatch(/Hidden|first.z93q|Allow once|Request details/);
+});
+
+it("blocks an unseen or changed file while keeping refusal available", () => {
+  for (const a of [
+    replyFile({ facts: {} }),
+    replyFile({ input: { attach_to_reply: true } }),
+    replyFile({ input: {}, facts: {}, because: "", summary: "Write a file" }),
+  ]) {
+    const review = html(a);
+    expect(review).toContain("This file request is incomplete.");
+    expect(review).toContain('aria-disabled="true"');
+    expect(review).toContain(">No<");
+    expect(review).not.toMatch(/Hidden|Edit first|>More</);
+  }
+  issue.mockReturnValue({
+    code: "conflict",
+    message: "This request changed. Ask the agent to make a new request.",
+  });
+  const stale = html(replyFile());
+  expect(stale).toContain('aria-disabled="true"');
+  expect(stale).toContain("Decline with a reason");
+});
+
+it("hides private metadata and controls outside the owner's workspace", () => {
+  const wrong = html(replyFile({ workspace_id: "other" }));
+  member.mockReturnValue({});
+  const readOnly = html(replyFile());
+  for (const review of [wrong, readOnly])
+    expect(review).not.toMatch(/Hidden|first.z93q|Allow once|>No<|Edit first|>More</);
+  expect(readOnly).toContain("Only the owner can answer this.");
+});

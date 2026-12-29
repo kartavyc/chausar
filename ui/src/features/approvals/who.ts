@@ -1,4 +1,4 @@
-import { fixedApprovalTools, type Approval, type Facts } from "@/contracts";
+import { fixedApprovalTools, type Approval, type Facts, type WriteIn } from "@/contracts";
 import { language, t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 
@@ -10,11 +10,36 @@ export const aboutPermissionChange = (a: Pick<Approval, "tool" | "facts">) =>
 export const aboutSideWork = (tool: string) => tool === "messages.request_side_work";
 export const aboutProfile = (tool: string) => tool === "agents.propose_profile";
 
+type FileRequest = Pick<Approval, "tool"> & Partial<Pick<Approval, "actor" | "input" | "state">>;
+
+// Matches kernel::approval::private_reply. An attachment to an existing
+// file still writes immediately and keeps the normal permission choices.
+export function privateReply(a: FileRequest) {
+  if (a.tool !== "files.write" || a.actor?.kind !== "agent") return false;
+  const input = a.input as Partial<WriteIn> | null;
+  return input?.attach_to_reply === true && input.expect_id == null && (input.expect_version ?? 0) === 0;
+}
+
+export const replyHeading = (a: FileRequest) =>
+  privateReply(a) ? t("Prepare a file for one chat reply") : undefined;
+
+// A revoked review can arrive as an empty input, without even the marker.
+export function unavailableFile(a: FileRequest) {
+  if (a.tool !== "files.write" || a.actor?.kind !== "agent" || a.state !== "pending") return false;
+  const path = (a.input as Partial<WriteIn> | null)?.path;
+  return typeof path !== "string" || !path.trim();
+}
+
 /**
  * The line a request is known by. For a permission the engine makes it from the rule itself, in
  * English; in another language the rule stands in full just below, so the name of the step is enough.
  */
-export const heading = (a: Pick<Approval, "tool" | "title" | "summary">, newer?: string | null): string => {
+export const heading = (
+  a: FileRequest & Pick<Approval, "title" | "summary">,
+  newer?: string | null,
+): string => {
+  const reply = replyHeading(a);
+  if (reply) return reply;
   if (aboutPermission(a.tool) && language() !== "en") return t(a.title);
   const summary = newer || a.summary;
   const prefix = "Create a separate workspace called ";
@@ -89,7 +114,12 @@ export type Always = {
  * to nobody in particular, a press anywhere at all, a payment whose amount cannot be seen, or anything
  * that deletes or changes permissions and connections.
  */
-export function alwaysFor(a: Pick<Approval, "tool" | "effect">, f: Facts, person: string | null): Always {
+export function alwaysFor(
+  a: FileRequest & Pick<Approval, "effect">,
+  f: Facts,
+  person: string | null,
+): Always {
+  if (privateReply(a) || unavailableFile(a)) return { tool: false };
   // Each of these is looked at on its own, every time. "Always" would hand over the whole list.
   if (a.effect === "admin" || a.effect === "delete" || fixedApprovalTools.has(a.tool)) return { tool: false };
   // These operations require the owner's answer on every call, even with a standing rule.
@@ -113,9 +143,13 @@ export function alwaysFor(a: Pick<Approval, "tool" | "effect">, f: Facts, person
 }
 
 // This temporary choice only covers one agent's ordinary, versioned workspace files.
-export function isOrdinaryFileWrite(a: Pick<Approval, "tool" | "effect" | "actor" | "agents" | "because">) {
+export function isOrdinaryFileWrite(
+  a: FileRequest & Pick<Approval, "effect" | "actor" | "agents" | "because">,
+) {
   return (
     a.tool === "files.write" &&
+    !privateReply(a) &&
+    !unavailableFile(a) &&
     a.effect === "write" &&
     a.actor.kind === "agent" &&
     (a.agents.length === 0 || (a.agents.length === 1 && a.agents[0] === a.actor.agent_id)) &&

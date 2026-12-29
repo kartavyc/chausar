@@ -15,6 +15,7 @@ import type { Agent, Run } from "@/contracts";
 import { useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
+import { replyHeading } from "@/features/approvals/who";
 import { showRecent } from "@/features/chat/shortcuts";
 import { useDraftKey, useHasDraft } from "@/features/chat/drafts";
 import { busy, progress, progressLabel } from "@/features/chat/progress";
@@ -299,7 +300,9 @@ function ActivityLink({ entry, byId, asleep }: { entry: Entry; byId: Map<string,
   const run = entry.kind === "approval" ? undefined : entry.run;
   const task = entry.kind === "task" ? entry.task : undefined;
   const agent = byId.get(task?.agent_id ?? run?.agent_id ?? "");
-  const title = cleanText(approval?.title ?? task?.title ?? run?.title ?? "");
+  const title = approval
+    ? (replyHeading(approval) ?? cleanText(approval.title))
+    : cleanText(task?.title ?? run?.title ?? "");
   const to =
     entry.kind === "approval"
       ? "/approvals?panel=approval:" + encodeURIComponent(entry.approval.id)

@@ -5,6 +5,7 @@ import {
   addresses,
   alwaysFor,
   isOrdinaryFileWrite,
+  privateReply,
   changedAddress,
   covers,
   everyone,
@@ -140,6 +141,24 @@ describe("limited permission for ordinary workspace drafts", () => {
     actor: { kind: "agent" as const, agent_id: "agent", run_id: "run" },
     because: "No standing permission covers this yet.",
   };
+  it("reserves one-time review for new agent reply files only", () => {
+    const input = { path: "sample.weird", base64: "QUJD", attach_to_reply: true };
+    const file = { ...action, input, state: "pending" as const };
+    for (const fields of [{}, { expect_version: 0 }, { expect_id: null, expect_version: null }]) {
+      const a = { ...file, input: { ...input, ...fields } };
+      expect(privateReply(a)).toBe(true);
+      expect(alwaysFor(a, {}, "Someone")).toEqual({ tool: false });
+      expect(isOrdinaryFileWrite(a)).toBe(false);
+    }
+    for (const fields of [{ expect_id: "existing" }, { expect_version: 1 }, { attach_to_reply: false }]) {
+      const a = { ...file, input: { ...input, ...fields } };
+      expect(privateReply(a)).toBe(false);
+      expect(alwaysFor(a, {}, null)).toEqual({ tool: true });
+      expect(isOrdinaryFileWrite(a)).toBe(true);
+    }
+    expect(privateReply({ ...file, tool: "files.copy" })).toBe(false);
+    expect(privateReply({ ...file, actor: { kind: "owner" } })).toBe(false);
+  });
   it("excludes a different tool, team, higher effect and explicit rule", () => {
     expect(isOrdinaryFileWrite(action)).toBe(true);
     expect(isOrdinaryFileWrite({ ...action, tool: "files.remove" })).toBe(false);
