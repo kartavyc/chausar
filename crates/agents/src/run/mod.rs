@@ -403,6 +403,7 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(
         Op::write("runs.stop", "Stop work").describe("Stop a run and everything it started, everything in a conversation, everything an agent is doing, or all of it."),
         |c: Ctx, i: RunsStop| async move {
+            write::before_stop(&c, &i)?;
             let ws = c.workspace()?.to_string();
             let stopped = c.write(|tx| {
                 let open = |f: &str, v: &str| many(tx, &format!("workspace_id=?1 AND {f}=?2 AND state IN {OPEN}"), params![ws, v]);

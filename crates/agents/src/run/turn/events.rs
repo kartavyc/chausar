@@ -5,7 +5,7 @@ use crate::agent;
 use crate::context::{Assembled, Session};
 use crate::conversation::folder_access;
 use crate::redact;
-use crate::run::{flow, holds, live, routine_report};
+use crate::run::{holds, live, routine_report};
 use crate::toolbox;
 use crate::types::*;
 use chausar_kernel::{Code, Error, Result};
@@ -98,7 +98,7 @@ impl Turn<'_> {
                     self.observe_private_tool(call)?;
                     return Ok(());
                 }
-                if !late {
+                if !late && !matches!(self.writer.part(&call), Some(Part::Tool { .. })) {
                     self.calls += 1;
                 }
                 let flat = flat_name(&name);
@@ -165,15 +165,7 @@ impl Turn<'_> {
                     self.tool_step(ToolStep::Ended { call, ok, output })?;
                 }
             }
-            TurnEvent::Plan { steps } => {
-                self.k.db().write(|tx| {
-                    if !holds(tx, &self.run.id, self.run.turn)? {
-                        return Err(Error::new(Code::Cancelled, "This work was stopped."));
-                    }
-                    flow::set_json(tx, &self.run.id, "plan", &steps)
-                })?;
-                self.writer.item("plan", Part::Plan { steps })?;
-            }
+            TurnEvent::Plan { steps } => self.writer.plan(&self.ctx, steps, |_| Ok(()))?,
             TurnEvent::Changed { paths } => {
                 self.changed = true;
                 self.tool_step(ToolStep::Changed { paths })?;
@@ -222,6 +214,10 @@ impl Turn<'_> {
     fn write_tool_step(&self, step: ToolStep) -> Result<()> {
         match step {
             ToolStep::Started { call, name, title, input } => {
+                if matches!(self.writer.part(&call), Some(Part::Tool { state, .. }) if state != ToolState::Running)
+                {
+                    return Ok(());
+                }
                 self.k.db().write(|tx| {
                     if !holds(tx, &self.run.id, self.run.turn)? {
                         return Err(Error::new(Code::Cancelled, "This work was stopped."));
@@ -244,7 +240,9 @@ impl Turn<'_> {
                 }
             }
             ToolStep::Ended { call, ok, output } => {
-                if let Some(Part::Tool { name, title, summary, input, .. }) = self.writer.part(&call) {
+                if let Some(Part::Tool { name, title, summary, input, state: ToolState::Running, .. }) =
+                    self.writer.part(&call)
+                {
                     let text = output.to_string();
                     let waiting =
                         text.contains("waiting_for_owner") || text.contains("waiting_for_connection");

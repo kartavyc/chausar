@@ -13,10 +13,10 @@
 pub mod free;
 
 use crate::message;
-use crate::own::{MessageAnswer, Told, show, told};
+use crate::own::{MessageAnswer, Told, told};
 use crate::run::live::{self, Live};
 use crate::run::waits::{self, WaitEvent, WaitKind, WaitMachine, kind};
-use crate::run::{self, OPEN, Run, RunState};
+use crate::run::{self, OPEN, Run};
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, NewEvent, Result, Tx, new_id};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -244,12 +244,11 @@ pub fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
     }
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let text = text(&steps);
-    let next = c.write(|tx| {
+    let writer =
+        live.writer_for(&run).ok_or_else(|| Error::new(Code::Cancelled, "This work was stopped."))?;
+    let step = steps.iter().find(|s| s.state == "active").map(|s| s.text.clone());
+    let next = writer.plan(c, steps, |tx| {
         let now = run::get(tx, &run.id)?;
-        if now.state != RunState::Working {
-            return Err(Error::new(Code::Cancelled, "This work was stopped."));
-        }
-        run::flow::set_json(tx, &run.id, "plan", &steps)?;
         let mine = print(&text);
         // A yes is to one plan. Going back to it later is asking again.
         let other = format!("{ASK}_{mine}_%");
@@ -273,8 +272,6 @@ pub fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
         waits::on(tx, &run, WaitKind::Owner, &format!("question:{id}"), "Your yes to its plan", None)?;
         Ok(Next::Ask(id))
     })?;
-    let step = steps.iter().find(|s| s.state == "active").map(|s| s.text.clone());
-    show(c, &run, Some("plan"), Part::Plan { steps })?;
     live::signal(&c.k, &run, step);
     let id = match next {
         Next::Nothing => return Ok(told("Noted.")),
@@ -300,7 +297,7 @@ pub fn set(c: &Ctx, steps: Vec<PlanStep>) -> Result<Told> {
         answered_by: None,
         gone: None,
     };
-    show(c, &run, Some(&id), part)?;
+    writer.add(Some(&id), part)?;
     c.write(|tx| tx.emit(NewEvent::new(&run.workspace_id, "messages", "question", &id, json!({ "conversation_id": run.conversation_id, "run_id": run.id, "agent_id": run.agent_id, "text": brief(&text, 200) }))))?;
     Ok(told(
         "Your plan is with the owner. Nothing that changes anything works until they say yes: you may still look things up. End your turn now; you will be told what they say.",

@@ -182,6 +182,10 @@ fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
 /// An interrupt is for one live reply, not whatever happens to be running when
 /// the click arrives. Validate, reorder and stop in one writer transaction.
 fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
+    run::write::before_stop(
+        &c,
+        &run::RunsStop { id: Some(i.expected_run_id.clone()), ..Default::default() },
+    )?;
     c.write(|tx| {
         let (mut m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
         if conv.active.len() != 1 {

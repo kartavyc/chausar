@@ -9,7 +9,7 @@ use chausar_kernel::Kernel;
 use chausar_providers::runtime::{Input, Steering};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -74,9 +74,7 @@ struct Turn {
     writer: Arc<Writer>,
     /// Inputs pushed into the turn: id, words, and how many items had been seen when it went in.
     pushed: Vec<(i64, String, usize)>,
-    items: HashSet<String>,
-    /// Ask the writer to start a new message, so what follows sits below what was just said.
-    split: bool,
+    items: usize,
 }
 struct Driven {
     cancel: CancellationToken,
@@ -146,12 +144,10 @@ impl Live {
         steer: Option<mpsc::Sender<Vec<Input>>>,
         writer: Arc<Writer>,
     ) {
-        let (number, pushed, items) = (run.turn, vec![], HashSet::new());
+        let (number, pushed, items) = (run.turn, vec![], 0);
         let provider = writer.provider();
-        lock(&self.turns).insert(
-            run.id.clone(),
-            Turn { number, provider, cancel, steer, writer, pushed, items, split: false },
-        );
+        lock(&self.turns)
+            .insert(run.id.clone(), Turn { number, provider, cancel, steer, writer, pushed, items });
     }
     pub(super) fn provider(&self, run: &Run) -> Option<String> {
         lock(&self.turns).get(&run.id).filter(|t| t.number == run.turn)?.provider.clone()
@@ -183,6 +179,9 @@ impl Live {
     pub fn writer(&self, run: &str) -> Option<Arc<Writer>> {
         lock(&self.turns).get(run).map(|t| t.writer.clone())
     }
+    pub(crate) fn writer_for(&self, run: &Run) -> Option<Arc<Writer>> {
+        lock(&self.turns).get(&run.id).filter(|t| t.number == run.turn).map(|t| t.writer.clone())
+    }
     /// Put words into the running turn. False when there is no turn to put them in.
     pub fn push(&self, run: &str, turn: u32, input_id: i64, text: String) -> bool {
         let mut turns = lock(&self.turns);
@@ -193,22 +192,31 @@ impl Live {
         {
             return false;
         }
-        let seen = t.items.len();
+        let seen = t.items;
         t.pushed.push((input_id, text, seen));
-        t.split = true;
         true
     }
-    /// Note an item from the runtime. True when the writer should start a new message first.
-    pub fn saw(&self, run: &str, item: &str) -> bool {
-        let mut turns = lock(&self.turns);
-        let Some(t) = turns.get_mut(run) else { return false };
-        let fresh = t.items.insert(item.to_string());
-        fresh && std::mem::take(&mut t.split)
+    /// Only new output in the matching turn counts toward delivery.
+    pub(super) fn saw(&self, run: &str, turn: u32) {
+        if let Some(t) = lock(&self.turns).get_mut(run).filter(|t| t.number == turn) {
+            t.items += 1;
+        }
     }
     /// A failed turn still needs new output after a push to count it as delivered.
-    pub fn close(&self, run: &str, leftover: Option<&[Input]>, receipts: Option<&Steering>) -> Vec<i64> {
-        let Some(t) = lock(&self.turns).remove(run) else { return vec![] };
-        delivered(t.pushed, t.items.len(), leftover, receipts)
+    pub fn close(
+        &self,
+        run: &str,
+        turn: u32,
+        leftover: Option<&[Input]>,
+        receipts: Option<&Steering>,
+    ) -> Vec<i64> {
+        let mut turns = lock(&self.turns);
+        if turns.get(run).is_none_or(|t| t.number != turn) {
+            return vec![];
+        }
+        let Some(t) = turns.remove(run) else { return vec![] };
+        drop(turns);
+        delivered(t.pushed, t.items, leftover, receipts)
     }
 }
 

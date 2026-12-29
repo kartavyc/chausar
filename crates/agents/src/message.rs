@@ -137,14 +137,41 @@ fn load(c: &Connection, r: &Row) -> Result<Message> {
         }
     }
     let sender = sender(&r.get::<_, String>("sender")?, r.get("agent_id")?, r.get("device_id")?);
+    let mut parts = parts(c, &id)?;
+    let mut state: MessageState = enum_col(r, "state")?;
+    let run_id: Option<String> = r.get("run_id")?;
+    // Older builds could leave an open tool in a completed segment, even after Stop. A
+    // correction alone does not end a tool: its exact turn can still deliver a result.
+    if state == MessageState::Writing
+        || parts.iter().any(|p| matches!(p, Part::Tool { state: ToolState::Running, .. }))
+    {
+        let active = match (&run_id, r.get::<_, Option<u32>>("turn")?) {
+            (Some(run), Some(turn)) if matches!(state, MessageState::Writing | MessageState::Complete) => {
+                crate::run::holds(c, run, turn)?
+            }
+            _ => false,
+        };
+        if !active {
+            if state == MessageState::Writing {
+                state = MessageState::Stopped;
+            }
+            for p in &mut parts {
+                if let Part::Tool { state: tool, .. } = p
+                    && *tool == ToolState::Running
+                {
+                    *tool = ToolState::Interrupted;
+                }
+            }
+        }
+    }
     Ok(Message {
-        parts: parts(c, &id)?,
+        parts,
         seq: r.get("seq")?,
         workspace_id: r.get("workspace_id")?,
         conversation_id: r.get("conversation_id")?,
-        state: enum_col(r, "state")?,
+        state,
         reply_to: r.get("reply_to")?,
-        run_id: r.get("run_id")?,
+        run_id,
         provenance: matches!(sender, Sender::Agent { .. })
             .then(|| {
                 Ok::<_, rusqlite::Error>(Provenance { provider: r.get("provider")?, model: r.get("model")? })

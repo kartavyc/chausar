@@ -37,7 +37,7 @@ impl Busy {
 #[async_trait::async_trait]
 impl Runtime for Busy {
     fn capabilities(&self) -> Capabilities {
-        Scripted::echo().capabilities()
+        Capabilities { executes: true, ..Scripted::echo().capabilities() }
     }
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         Scripted::echo().models().await
@@ -183,7 +183,14 @@ async fn a_request_from_before_the_switch_is_taken_back() {
 /// The owner sees why the work broke off.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owner_sees_why_it_was_stopped() {
-    let d = Desk::new(Scripted::new([say("I write the file now."), Step::Hang])).await;
+    let writing = Step::Emit(TurnEvent::ToolStarted {
+        call: "before_switch".into(),
+        name: "write".into(),
+        title: "Write file".into(),
+        input: json!({}),
+    });
+    let d = Desk::new(Scripted::new([writing, say("I write the file now."), Step::Hang])).await;
+    d.brain.can(Capabilities { executes: true, ..d.brain.capabilities() });
     d.brain.then([answer("I can only look for now.")]);
     let lead = text(&d.lead().await, "id");
     let conv = d.chat().await;
@@ -194,7 +201,16 @@ async fn the_owner_sees_why_it_was_stopped() {
     }
     d.plan_first(&lead, true).await;
     d.until(&run, "done").await;
-    let page = d.ok("messages.list", json!({ "conversation_id": conv })).await.to_string();
+    let page = d.ok("messages.list", json!({ "conversation_id": conv })).await;
+    let step = page
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["parts"].as_array().unwrap())
+        .find(|p| p["call"] == "before_switch")
+        .expect("interrupted tool");
+    assert_eq!(step["state"], "interrupted");
+    let page = page.to_string();
     assert!(page.contains("The plan comes first now, so this was stopped where it was."), "{page}");
     assert!(d.heard().contains("The plan comes first now"), "{}", d.heard());
 }

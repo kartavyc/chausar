@@ -632,8 +632,12 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         }
     }
     drop((lease, free)); // the program is gone
-    let delivered =
-        live.close(&t.run.id, result.as_ref().ok().map(|e| e.leftover.as_slice()), receipts.as_ref());
+    let delivered = live.close(
+        &t.run.id,
+        t.run.turn,
+        result.as_ref().ok().map(|e| e.leftover.as_slice()),
+        receipts.as_ref(),
+    );
     if let Ok(e) = &result {
         t.usage = e.usage.clone();
     }

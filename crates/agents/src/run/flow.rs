@@ -292,6 +292,10 @@ pub fn set_json(tx: &Tx, run: &str, column: &str, v: &impl serde::Serialize) -> 
 /// Close a run with `event` and do everything that follows: tell whoever asked for it, settle its
 /// task, free the conversation, and leave learning to the background.
 pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<Run> {
+    if event == RunEvent::Stop {
+        // Stop is durable even if the provider never acknowledges cancellation.
+        super::write::close_broken(tx, id, reason.unwrap_or("This work was stopped."))?;
+    }
     tx.advance::<RunMachine>(id, event, reason)?;
     tx.execute("UPDATE runs SET ended_at=?, turn_open=0 WHERE id=?", params![tx.now, id])?;
     let run = get(tx, id)?;

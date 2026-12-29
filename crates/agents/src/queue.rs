@@ -777,6 +777,14 @@ async fn send_inner(
         for id in &who {
             crate::access::check(tx, &ws, &people, id)?;
         }
+        // runs.steer read the target before this transaction. A replacement may have
+        // taken the floor in the meantime, even for the very same agent.
+        if let Some(id) = named_run
+            && (who.len() != 1 || open_run(tx, &conv.id, &who[0])?.is_none_or(|r| r.id != id))
+        {
+            return Err(Error::new(Code::NotAllowedNow, "That work has already ended.")
+                .recovery("Send a message instead."));
+        }
         if (attachments || !m.skills.is_empty() || m.requested_tool.is_some())
             && crate::access::limited(tx, &ws, &people)?
         {

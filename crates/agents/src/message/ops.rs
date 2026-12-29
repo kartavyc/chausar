@@ -84,6 +84,44 @@ fn visible(db: &Connection, human: bool, m: Message) -> Result<Message> {
     m.for_model(db)
 }
 
+// On disk messages.run_id identifies the writer. Recovery, prompt assembly and report
+// checks must never mistake an instruction for the agent's output. On human screens, use
+// the durable input links, including corrections saved before a provider acknowledged them.
+// A request with several responders has no single run to inspect.
+fn link_requests(db: &Connection, messages: &mut [Message]) -> Result<()> {
+    let Some(first) = messages.first() else { return Ok(()) };
+    let (ws, chat) = (&first.workspace_id, &first.conversation_id);
+    let ids: Vec<_> = messages
+        .iter()
+        .filter(|m| {
+            m.run_id.is_none()
+                && matches!(m.sender, Sender::Owner | Sender::Person { .. })
+                && !m.is_team_post()
+        })
+        .map(|m| &m.id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut q = db.prepare_cached(
+        "SELECT i.ref, min(r.id) FROM runs r JOIN run_inputs i ON i.run_id=r.id
+         WHERE r.workspace_id=?1 AND r.conversation_id=?2 AND i.kind='message'
+           AND i.ref IN (SELECT value FROM json_each(?3))
+         GROUP BY i.ref HAVING min(r.id)=max(r.id)",
+    )?;
+    let mut links = q
+        .query_map(params![ws, chat, serde_json::to_string(&ids)?], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
+    for m in messages {
+        if let Some(run) = links.remove(&m.id) {
+            m.run_id = Some(run);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn register(s: &mut Setup) {
     super::record::register(s);
     super::image::register(s);
@@ -123,13 +161,23 @@ pub(crate) fn register(s: &mut Setup) {
                 while let Some(r) = rows.next()? {
                     out.push(visible(db, human, load(db, r)?)?);
                 }
+                if human {
+                    link_requests(db, &mut out)?;
+                }
                 Ok(out)
             })
         },
     );
     o.add(Op::read("messages.get", "Read one message"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| visible(db, human_reader(&c.actor), in_workspace(db, &ws, &i.id)?))
+        c.read(|db| {
+            let human = human_reader(&c.actor);
+            let mut m = visible(db, human, in_workspace(db, &ws, &i.id)?)?;
+            if human {
+                link_requests(db, std::slice::from_mut(&mut m))?;
+            }
+            Ok(m)
+        })
     });
     o.add(
         Op::write("messages.edit", "Edit a message")

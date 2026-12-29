@@ -43,17 +43,27 @@ fn same_notebook(db: &Connection, source: &Run, reader: &Run) -> Result<bool> {
 }
 
 pub(super) fn for_reader(db: &Connection, source: &Run, actor: &Actor) -> Result<Vec<RunCall>> {
-    if *actor == Actor::Owner {
-        return list(db, &source.id, Payload::Owner);
-    }
-    if let Actor::Agent { agent_id, run_id } = actor
+    let mut calls = if *actor == Actor::Owner {
+        list(db, &source.id, Payload::Owner)?
+    } else if let Actor::Agent { agent_id, run_id } = actor
         && *agent_id == source.agent_id
         && let Some(reader) = stored_run(db, run_id)?
         && same_notebook(db, source, &reader)?
     {
-        return list(db, &source.id, Payload::Notebook(reader.tools.as_deref()));
+        list(db, &source.id, Payload::Notebook(reader.tools.as_deref()))?
+    } else {
+        list(db, &source.id, Payload::Diagnostics)?
+    };
+    // An abandoned host call can still return a real receipt. Do not retire the stored call
+    // here or change what replay sees. Only its originating turn can show live activity.
+    for call in &mut calls {
+        if call.state == crate::toolbox::CallState::Started
+            && !(source.turn_open && source.state == super::RunState::Working && source.turn == call.turn)
+        {
+            call.state = crate::toolbox::CallState::Lost;
+        }
     }
-    list(db, &source.id, Payload::Diagnostics)
+    Ok(calls)
 }
 
 pub(crate) fn may_page(db: &Connection, source: &str, reader: &str, name: &str) -> Result<bool> {
