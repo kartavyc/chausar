@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub(super) fn register(s: &mut Setup) {
-    s.provide(Arc::new(ReplyReview { bind, load }));
+    s.provide(Arc::new(ReplyReview { private_call: reply::private_call, bind, load }));
 }
 
 fn denied() -> Error {

@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 mod expiry;
 pub(crate) mod reply;
-pub use reply::{ReplyReview, check_reply_approval, private_reply, private_write};
+pub use reply::{ReplyReview, check_reply_approval, private_receipt, private_reply, reply_write};
 pub mod native;
 pub(crate) use expiry::{ApprovalExpiry, WatchApproval, expired_call, watch};
 
@@ -166,7 +166,7 @@ pub(crate) struct Ask<'a> {
 }
 /// Ask once: the same actor repeating the same call gets the same pending request.
 pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
-    let private = matches!(a.actor, Actor::Agent { .. }) && private_write(a.tool, a.input);
+    let private = reply::private_request(k, tx, &a)?;
     let actor = serde_json::to_string(a.actor)?;
     let digest = request_digest(a.ws, &actor, a.tool, a.input);
     let old: Option<String> = tx
@@ -250,7 +250,7 @@ pub(crate) fn already_reviewed(
             if row.get::<_, String>("state")? == "pending" {
                 return Ok(Some(
                     Error::new(
-                        if private_write(tool, input) { Code::Denied } else { Code::ApprovalRequired },
+                        if private_reply(&get(tx, &id)?) { Code::Denied } else { Code::ApprovalRequired },
                         "This request is already waiting for the owner.",
                     )
                     .data(json!({"approval_id": id})),
@@ -415,7 +415,11 @@ async fn answer_inner(ctx: &Ctx, a: Answer, delegated: Option<OneTimeReview<'_>>
     // Editing either into or out of private staging breaks the host receipt.
     if matches!(asked.actor, Actor::Agent { .. })
         && a.approve
-        && a.input.as_ref().is_some_and(|i| private_write(&asked.tool, i))
+        && a.input.as_ref().is_some_and(|i| {
+            reply_write(&asked.tool, i)
+                && (!reply_write(&asked.tool, &asked.input)
+                    || ["path", "expect_id", "expect_version"].iter().any(|&key| i[key] != asked.input[key]))
+        })
     {
         return Err(Error::invalid("Approve this request just once, as written."));
     }

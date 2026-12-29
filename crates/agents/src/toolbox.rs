@@ -414,7 +414,8 @@ impl Toolbox {
         let digest = call_digest(&spec.name, input);
         self.ctx.write(|tx| {
             self.scope.check(tx, &spec.name)?;
-            let private = chausar_files::store::reply::private_write(&spec.name, input);
+            let private = approval::reply_write(&spec.name, input)
+                && !chausar_files::store::reply::workspace_edit(tx, self.ctx.workspace()?, &self.run_id, input)?;
             let mut old = tx
                 .query_row(
                     "SELECT * FROM run_calls WHERE run_id=? AND digest=? AND replay=1 ORDER BY created_at DESC LIMIT 1",

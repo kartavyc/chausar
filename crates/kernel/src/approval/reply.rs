@@ -6,19 +6,36 @@ use crate::kernel::OwnerDevices;
 /// The agent host owns the original call and the temporary draft. Binding
 /// the two and opening the wait must commit together with the approval.
 pub struct ReplyReview {
+    pub private_call: fn(&Connection, &str, &str, &str) -> Result<bool>,
     pub bind: fn(&Tx, &Approval, &str, &Value, &Facts) -> Result<()>,
     pub load: fn(&Tx, &Approval, &str) -> Result<(Value, Facts)>,
 }
 
-pub fn private_write(name: &str, input: &Value) -> bool {
-    name == "files.write"
-        && input["attach_to_reply"] == true
+/// A provider can report a step before the host has classified it. Expectations
+/// alone say nothing about whether its bytes belong to the workspace.
+pub fn reply_write(name: &str, input: &Value) -> bool {
+    name == "files.write" && input["attach_to_reply"] == true
+}
+
+/// Only for stored receipts. The host strips all expectations from private
+/// calls, including checked revisions, and keeps them on ordinary edits.
+pub fn private_receipt(name: &str, input: &Value) -> bool {
+    reply_write(name, input)
         && input["expect_id"].is_null()
         && input["expect_version"].as_u64().unwrap_or(0) == 0
 }
 
 pub fn private_reply(a: &Approval) -> bool {
-    matches!(a.actor, Actor::Agent { .. }) && private_write(&a.tool, &a.input)
+    matches!(a.actor, Actor::Agent { .. }) && private_receipt(&a.tool, &a.input)
+}
+
+pub(super) fn private_request(k: &Kernel, tx: &Tx, a: &Ask) -> Result<bool> {
+    let Actor::Agent { run_id, .. } = a.actor else { return Ok(false) };
+    if !reply_write(a.tool, a.input) {
+        return Ok(false);
+    }
+    let host = k.ext::<ReplyReview>().ok_or_else(revoked)?;
+    (host.private_call)(tx, a.ws, run_id, a.tool_call.ok_or_else(revoked)?)
 }
 
 pub(super) fn receipt(facts: &Facts) -> (Value, Facts) {
@@ -64,7 +81,7 @@ pub(super) fn restore(k: &Kernel, tx: &Tx, mut a: Approval) -> Result<Approval> 
     let call = original_call(tx, &a)?.ok_or_else(revoked)?;
     let host = k.ext::<ReplyReview>().ok_or_else(revoked)?;
     let (input, facts) = (host.load)(tx, &a, &call)?;
-    if !private_write(&a.tool, &input) || a.facts.bound.is_none() || facts.bound != a.facts.bound {
+    if !reply_write(&a.tool, &input) || a.facts.bound.is_none() || facts.bound != a.facts.bound {
         return Err(revoked());
     }
     a.input = input;

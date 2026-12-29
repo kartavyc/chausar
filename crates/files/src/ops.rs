@@ -50,7 +50,7 @@ async fn write_shown(c: Ctx, v: Value) -> Result<Vec<chausar_kernel::shown::Show
     };
     let (s, ws) = (store(&c), c.workspace()?.to_string());
     let path = i.path.clone();
-    let (rel, was, old) = blocking(move || {
+    let (rel, mut was, old) = blocking(move || {
         let loc = s.locate(&ws, &path)?;
         let was = s.by_path(&ws, &loc.rel)?;
         let old = match &was {
@@ -65,6 +65,13 @@ async fn write_shown(c: Ctx, v: Value) -> Result<Vec<chausar_kernel::shown::Show
         Ok::<_, Error>((loc.rel.to_string(), was, old))
     })
     .await?;
+    if was.is_none()
+        && i.attach_to_reply
+        && let Actor::Agent { run_id, .. } = &c.actor
+    {
+        let path = RelPath::parse(&rel)?;
+        was = c.k.db().write(|tx| crate::store::reply::previous(tx, c.workspace()?, run_id, &path))?;
+    }
     if let Some(id) = i.expect_id.as_deref()
         && was.as_ref().is_none_or(|f| f.id != id)
     {
@@ -596,10 +603,14 @@ pub fn register(s: &mut Setup) {
         };
         blocking(move || {
             let opts = WriteOpts { expect_version: i.expect_version, note: i.note };
-            if i.attach_to_reply && matches!(c.actor, Actor::Agent { .. })
-                && opts.expect_version.unwrap_or(0) == 0 && i.expect_id.is_none()
-            {
-                return s.stage_reply(&c, &i.path, &bytes, opts);
+            if i.attach_to_reply && let Actor::Agent { run_id, .. } = &c.actor {
+                let private = match c.tool_call() {
+                    Some(call) => c.read(|db| crate::store::reply::private_call(db, c.workspace()?, run_id, call))?,
+                    None => opts.expect_version.unwrap_or(0) == 0 && i.expect_id.is_none(),
+                };
+                if private {
+                    return s.stage_reply(&c, &i.path, &bytes, opts, i.expect_id.as_deref());
+                }
             }
             s.write_authorized(&c, &i.path, &bytes, opts, i.expect_id.as_deref())
         }).await

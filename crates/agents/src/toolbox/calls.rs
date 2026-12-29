@@ -183,7 +183,7 @@ pub fn lose_turn(tx: &Tx, run: &str, turn: u32) -> Result<Vec<RunCall>> {
         q.query_map(params![run, turn], load_call)?.collect::<rusqlite::Result<_>>()?;
     // A restarted model neither has the private result nor may assume the grant is still valid.
     all.retain(|call| {
-        !is_tool(&call.name) && !chausar_files::store::reply::private_write(&call.name, &call.input)
+        !is_tool(&call.name) && !chausar_kernel::approval::private_receipt(&call.name, &call.input)
     });
     let run = crate::run::get(tx, run)?;
     for c in &all {

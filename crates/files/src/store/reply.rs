@@ -11,11 +11,72 @@ use chausar_kernel::{
     approval::{self, Approval},
     new_id, policy,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub use chausar_kernel::approval::private_write;
+/// Only a checked edit of a live workspace record may enter the ordinary
+/// journal. Mismatches stay private even when a later check refuses the call.
+pub fn workspace_edit(tx: &Tx, ws: &str, run: &str, input: &Value) -> Result<bool> {
+    let id = input["expect_id"].as_str();
+    let version = input["expect_version"].as_u64().and_then(|v| u32::try_from(v).ok());
+    // The schema's shape check does not validate scalar types. A malformed
+    // constraint must not be interpreted as an omitted one.
+    if (id.is_none() && !input["expect_id"].is_null())
+        || (version.is_none() && !input["expect_version"].is_null())
+        || (id.is_none() && version.unwrap_or(0) == 0)
+    {
+        return Ok(false);
+    }
+    let rel = RelPath::parse(input["path"].as_str().ok_or_else(stopped)?)?;
+    let key = rel.key();
+    if !tx
+        .prepare_cached(
+            "SELECT 1 FROM files WHERE workspace_id=?1 AND key=?2 AND state='live'
+             AND (?3 IS NULL OR id=?3) AND (?4 IS NULL OR version=?4)",
+        )?
+        .exists(params![ws, key, id, version])?
+    {
+        return Ok(false);
+    }
+    if let (None, Some(version)) = (id, version) {
+        // A competing save discards the temp row. Its first version may
+        // have the same number as the draft the agent is still revising.
+        let mut q = tx.prepare_cached(
+            "SELECT output->>'$.path' FROM run_calls WHERE run_id=? AND workspace_id=?
+             AND name='files.write' AND state='done' AND json_valid(output)
+             AND json_type(input,'$.attach_to_reply')='true'
+             AND input->>'$.expect_id' IS NULL AND input->>'$.expect_version' IS NULL",
+        )?;
+        let mut rows = q.query(params![run, ws])?;
+        while let Some(row) = rows.next()? {
+            if let Some(path) = row.get::<_, Option<String>>(0)?
+                && crate::paths::key_of(&path) == key
+            {
+                return Err(version_changed(&rel, version));
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Use the durable admission decision for both approval and execution.
+/// A discarded draft must never fall through to an immediate workspace save.
+pub fn private_call(db: &Connection, ws: &str, run: &str, call: &str) -> Result<bool> {
+    let input: Value = db
+        .query_row(
+            "SELECT input FROM run_calls WHERE id=? AND workspace_id=? AND run_id=?
+             AND name='files.write' AND NOT replay AND state IN ('started','asked')",
+            params![call, ws, run],
+            |row| chausar_kernel::json_col(row, "input"),
+        )
+        .optional()?
+        .ok_or_else(stopped)?;
+    if !approval::reply_write("files.write", &input) {
+        return Err(stopped());
+    }
+    Ok(approval::private_receipt("files.write", &input))
+}
 
 pub fn summary(input: &Value) -> Value {
     json!({"path":input["path"],"attach_to_reply":true})
@@ -132,8 +193,31 @@ pub fn continued(tx: &Tx, run: &str, turn: u32) -> Result<Vec<String>> {
     Ok(q.query_map(params![run, turn], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Metadata only. The approval preview can bind the previous revision
+/// without giving a general file lookup access to unpublished bytes.
+pub(crate) fn previous(tx: &Tx, ws: &str, run: &str, rel: &RelPath) -> Result<Option<File>> {
+    if !active(tx)? {
+        return Ok(None);
+    }
+    Ok(tx
+        .query_row(
+            "SELECT file FROM reply_drafts WHERE workspace=? AND run=? AND key=? AND file IS NOT NULL
+             ORDER BY rowid DESC LIMIT 1",
+            params![ws, run, rel.key()],
+            |row| chausar_kernel::json_col(row, "file"),
+        )
+        .optional()?)
+}
+
 impl Store {
-    pub(crate) fn stage_reply(&self, c: &Ctx, path: &str, bytes: &[u8], opts: WriteOpts) -> Result<File> {
+    pub(crate) fn stage_reply(
+        &self,
+        c: &Ctx,
+        path: &str,
+        bytes: &[u8],
+        opts: WriteOpts,
+        expected_id: Option<&str>,
+    ) -> Result<File> {
         let Actor::Agent { agent_id, run_id } = &c.actor else { return Err(stopped()) };
         let ws = c.workspace()?;
         let call = c.tool_call().ok_or_else(stopped)?;
@@ -176,20 +260,12 @@ impl Store {
             }
             check_size(tx, run_id, bytes.len())?;
             Store::check_quota(tx, ws, &sha, size)?;
-            let old = tx
-                .query_row(
-                    "SELECT file FROM reply_drafts WHERE run=? AND key=? AND file IS NOT NULL
-                 ORDER BY rowid DESC LIMIT 1",
-                    params![run_id, rel.key()],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()?
-                .map(|s| serde_json::from_str::<File>(&s))
-                .transpose()?;
-            if let Some(prev) = &old
-                && opts.expect_version == Some(0)
+            let old = previous(tx, ws, run_id, rel)?;
+            let version = old.as_ref().map_or(0, |f| f.version);
+            if expected_id.is_some_and(|id| old.as_ref().is_none_or(|f| f.id != id))
+                || opts.expect_version.is_some_and(|want| want != version)
             {
-                return Err(version_changed(rel, prev.version));
+                return Err(version_changed(rel, version));
             }
             let f = File {
                 id: old.as_ref().map_or_else(|| new_id("file"), |v| v.id.clone()),
