@@ -156,8 +156,6 @@ export const hi: Words = {
   "The agent’s profile and settings, including its instructions.": "एजेंट की प्रोफ़ाइल, सेटिंग और निर्देश।",
   "Its folder of files, linked folders, shared memories, tasks, receipts and activity records.":
     "इसका फ़ाइल फ़ोल्डर, जुड़े फ़ोल्डर, साझा यादें, काम, रसीदें और गतिविधि रिकॉर्ड।",
-  "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.":
-    "Chausar इस एजेंट के कमांड के निजी फ़ोल्डर हटाता है और न हटने पर फिर से कोशिश करता है। कमांड का सहेजा गया आउटपुट और फ़ाइलों वाले दूसरे अस्थायी फ़ोल्डर बने रहते हैं।",
   "Chausar checks this list again before deleting the agent.":
     "एजेंट हटाने से पहले Chausar इस सूची को फिर जाँचता है।",
   "Private chats kept": "बनी रहने वाली निजी चैट",

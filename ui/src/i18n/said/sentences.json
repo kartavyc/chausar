@@ -2365,6 +2365,10 @@
       "crate": "agents"
     },
     {
+      "text": "Automatic summaries are off because the AI cannot guarantee this work’s limits. A separate summary while the chat is idle can use AI credits.",
+      "crate": "agents"
+    },
+    {
       "text": "Back on the old system.",
       "crate": "careers"
     },
@@ -3377,10 +3381,6 @@
       "crate": "business"
     },
     {
-      "text": "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
-      "crate": "agents"
-    },
-    {
       "text": "Chausar runs the service. The old system is read-only.",
       "crate": "careers"
     },
@@ -3543,6 +3543,14 @@
     {
       "text": "Check copies of the old service's records",
       "crate": "careers"
+    },
+    {
+      "text": "Check deletion details",
+      "crate": "agents"
+    },
+    {
+      "text": "Check deletion details in Agents.",
+      "crate": "agents"
     },
     {
       "text": "Check delivery in Inbox before trying again.",
@@ -3809,6 +3817,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the completed steps before raising the total or asking for something narrower.",
+      "crate": "agents"
+    },
+    {
       "text": "Check the connection and refresh billing.",
       "crate": "billing"
     },
@@ -4011,6 +4023,10 @@
     {
       "text": "Check the page again and continue only with unfinished steps.",
       "crate": "browser"
+    },
+    {
+      "text": "Check the parent job and its completed steps. Raise the shared total there or start a narrower request.",
+      "crate": "agents"
     },
     {
       "text": "Check the participant again before replying.",
@@ -7613,6 +7629,10 @@
       "crate": "files"
     },
     {
+      "text": "Folder kept",
+      "crate": "agents"
+    },
+    {
       "text": "Folders on this computer",
       "crate": "agents"
     },
@@ -9655,6 +9675,10 @@
     {
       "text": "Link two records",
       "crate": "business"
+    },
+    {
+      "text": "Linked folders kept",
+      "crate": "agents"
     },
     {
       "text": "Links to folders on this computer never go to another one.",
@@ -12565,6 +12589,10 @@
       "crate": "files"
     },
     {
+      "text": "Only verified empty command folders can be removed. Files, links and saved output stay. Detached programs may keep running.",
+      "crate": "agents"
+    },
+    {
       "text": "Only videos and walkthroughs have a timeline.",
       "crate": "content"
     },
@@ -13678,6 +13706,10 @@
     },
     {
       "text": "Provider history may still be available.",
+      "crate": "agents"
+    },
+    {
+      "text": "Provider sessions",
       "crate": "agents"
     },
     {
@@ -15307,6 +15339,10 @@
     {
       "text": "Review customers who need attention",
       "crate": "business"
+    },
+    {
+      "text": "Review deleting a conversation",
+      "crate": "agents"
     },
     {
       "text": "Review deletion again while signed in to this email account.",
@@ -17065,7 +17101,7 @@
       "crate": "cli"
     },
     {
-      "text": "Set a higher limit for turns, time, tokens or money.",
+      "text": "Set a higher total for tool calls, turns, time, tokens or money.",
       "crate": "agents"
     },
     {
@@ -20561,6 +20597,10 @@
       "crate": "agents"
     },
     {
+      "text": "The chat changed. Review it again before deleting.",
+      "crate": "agents"
+    },
+    {
       "text": "The chat or its memories changed. Review them and try again.",
       "crate": "agents"
     },
@@ -22611,6 +22651,10 @@
     {
       "text": "The website or its link changed. Review the version again.",
       "crate": "content"
+    },
+    {
+      "text": "The whole job reached its shared tool call limit.",
+      "crate": "agents"
     },
     {
       "text": "The window changed or its temporary access ended.",
@@ -25078,6 +25122,10 @@
     },
     {
       "text": "This work may not read what routines report.",
+      "crate": "agents"
+    },
+    {
+      "text": "This work reached its tool call limit.",
       "crate": "agents"
     },
     {
@@ -29570,6 +29618,11 @@
     {
       "text": "{name} {rate}: {sum}",
       "crate": "business",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{name} · {total} · {shared} shared",
+      "crate": "agents",
       "why": "too little fixed text"
     },
     {

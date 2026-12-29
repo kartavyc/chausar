@@ -1067,9 +1067,8 @@ export const hi: Words = {
   "The event must end after it starts.": "कार्यक्रम शुरू होने के बाद खत्म होना चाहिए।",
   "The mail server does not offer encryption on that port. Try port 465.":
     "मेल सर्वर उस पोर्ट पर एन्क्रिप्शन नहीं देता। पोर्ट 465 आज़माएँ।",
-  "The mail server is busy: {msg}": "मेल सर्वर व्यस्त है: {msg}",
   "The mail server refused the user name or password.": "मेल सर्वर ने यूज़र नाम या पासवर्ड नहीं माना।",
-  "The mail server refused: {msg}": "मेल सर्वर ने मना किया: {msg}",
+  "The mail server refused: {rest}": "मेल सर्वर ने मना किया: {rest}",
   "The message changed after it was agreed, so nothing was sent.":
     "सहमति के बाद संदेश बदल गया, इसलिए कुछ नहीं भेजा गया।",
   "The outreach checks did not answer, so nothing was sent.":

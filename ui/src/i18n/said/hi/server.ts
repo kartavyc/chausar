@@ -581,8 +581,6 @@ export const hi: Words = {
   "It runs version {version}, and this computer runs {version2}.":
     "उस पर संस्करण {version} चलता है, और इस कंप्यूटर पर {version2}।",
   "It took too long to answer.": "उसने जवाब देने में बहुत देर लगाई।",
-  "Make a new pairing code there (chausar pair on that computer), remove it here and add it again.":
-    "वहाँ नया जोड़ने का कोड बनाएँ (उस कंप्यूटर पर chausar pair), इसे यहाँ से हटाएँ और फिर से जोड़ें।",
   "Nothing answers at its address.": "उसके पते पर कोई जवाब नहीं देता।",
   "Update the older one: chausar deploy for a server, or update this app.":
     "जो पुराना है उसे अपडेट करें: सर्वर के लिए chausar deploy, या यह ऐप अपडेट करें।",
