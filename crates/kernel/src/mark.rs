@@ -447,6 +447,12 @@ fn put_back(
         if has(tx, "inbox_slack_reviews")? {
             tx.execute("DELETE FROM inbox_slack_reviews", [])?;
         }
+        // An invitation pending in this copy may have been used or withdrawn
+        // since. Requiring a new code preserves departures and revocations,
+        // including if the clock moves back. Keep redemption history intact.
+        if has(tx, "pairings")? {
+            tx.execute("UPDATE pairings SET expires_at=0 WHERE used_at IS NULL AND expires_at>0", [])?;
+        }
         let data_from: Option<Ms> = tx.query_row("SELECT max(at) FROM events", [], |r| r.get(0))?;
         let mut carried = BTreeMap::new();
         let mut not_put_back = vec![];

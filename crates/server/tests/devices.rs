@@ -67,6 +67,10 @@ async fn paired_owner_remains_distinct_from_host_across_both_transports() {
 
 async fn engine() -> (Kernel, String, String) {
     let k = testkit::kernel(vec![Box::new(ServerModule::default()), Box::new(Origin)]).await;
+    serve_kernel(k).await
+}
+
+async fn serve_kernel(k: Kernel) -> (Kernel, String, String) {
     let owner = owner_token(&k).unwrap();
     let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: owner.clone() }) };
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -710,6 +714,9 @@ async fn sponsored_codes_do_not_revive_and_cancellation_reports_a_racing_join() 
     assert!(!rooms.to_string().contains("Hari"));
     k.shutdown().await;
 }
+
+#[path = "devices/restore.rs"]
+mod restore;
 
 #[path = "devices/leave_server.rs"]
 mod leave_server;
