@@ -244,3 +244,67 @@ test("background downloads require separate consent and await explicit installat
     ],
   );
 });
+
+for (const hindi of [false, true]) {
+  test(`the ${hindi ? "Hindi rail" : "sidebar"} opens a pending update for review without a new check`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace("Owner update");
+    await page.addInitScript((hindi) => {
+      if (hindi) localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", sidebar: "rail" }));
+      let state = {
+        current: "1.0.0",
+        enabled: true,
+        available: "1.0.1" as string | null,
+        prepared: null as number | null,
+        restart_later: false,
+      };
+      const listeners = new Set<() => void>();
+      Object.assign(window, {
+        __TAURI__: {
+          event: {
+            listen: async (event: string, listener: () => void) => {
+              if (event === "desktop-updates-changed") listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+          },
+          core: {
+            invoke: async (name: string, args: { action: string }) => {
+              if (name !== "desktop_update") throw new Error("unsupported");
+              if (args.action !== "status") sessionStorage.setItem("unexpected-action", args.action);
+              return state;
+            },
+          },
+        },
+        changeOffer: (ready: boolean) => {
+          state = { ...state, available: ready ? "1.0.1" : null, prepared: ready ? 7 : null };
+          for (const notify of listeners) notify();
+        },
+      });
+    }, hindi);
+    await app.open(page, "/", ws);
+    const review = page.getByRole("button", {
+      name: hindi ? "ऐप का अपडेट देखें" : "Review app update",
+      exact: true,
+    });
+    await expect(review).toBeVisible();
+    const change = (ready: boolean) =>
+      page.evaluate(
+        (value) => (window as unknown as { changeOffer: (ready: boolean) => void }).changeOffer(value),
+        ready,
+      );
+    await change(true);
+    await expect(review).toHaveCount(0);
+    const ready = page.getByRole("button", { name: hindi ? "अपडेट तैयार है" : "Update ready", exact: true });
+    await ready.click();
+    await expect(page.locator("#setting-app-updates")).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: hindi ? "अपडेट इंस्टॉल करें" : "Install update" }),
+    ).toBeVisible();
+    await change(false);
+    await expect(ready).toHaveCount(0);
+    await expect(review).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("unexpected-action"))).toBeNull();
+  });
+}

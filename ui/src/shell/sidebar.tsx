@@ -1,4 +1,13 @@
-import { ChevronRight, Ellipsis, ExternalLink, Pin, PinOff, Search, ToolCase } from "lucide-react";
+import {
+  CircleArrowDown,
+  ChevronRight,
+  Ellipsis,
+  ExternalLink,
+  Pin,
+  PinOff,
+  Search,
+  ToolCase,
+} from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { useCurrentServer, useOp, useStatus } from "@/engine";
 import { ComputerSwitcher } from "@/features/agents/computers";
@@ -16,6 +25,8 @@ import { openSearch, ui } from "./layout";
 import { Link, go } from "./router";
 import { macWindow } from "./sidebar-mode";
 import { itemLook, SettingsLinks, useSettingsLinks, type SettingsState } from "./sidebar-settings";
+import { useDesktopUpdateNotice } from "./desktop-update";
+import { goToSetting } from "@/features/settings/target";
 import { WindowNavigation } from "./window-navigation";
 import { ActivityButton } from "./activity-switcher";
 import { WorkspaceSwitcher } from "./workspace-switcher";
@@ -63,6 +74,7 @@ export function NavContent({
     pane.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   }, [current]);
   const settings = useSettingsLinks(desktop);
+  const update = useDesktopUpdateNotice();
   const shortcut = (id: string) => commands.find((c) => c.id === id)?.shortcut;
   const group = (g: Group) => areas.filter((a) => a.group === g);
   // A heading over nothing says nothing: areas without one wait together under "More".
@@ -113,6 +125,17 @@ export function NavContent({
       <div className="shrink-0 border-t border-line px-2 py-2 [@media(max-height:780px)]:py-1.5">
         <Connection rail={rail} />
         {desktop && !sheet && <ComputerSwitcher rail={rail} />}
+        {update && (
+          <NavButton
+            rail={rail}
+            label={update}
+            icon={<CircleArrowDown size={17} className="text-accent-text" aria-hidden />}
+            onClick={() => {
+              ui.set((v) => ({ ...v, nav: false }));
+              goToSetting("app-updates");
+            }}
+          />
+        )}
         <SettingsLinks rail={rail} settings={settings} main />
       </div>
     </>

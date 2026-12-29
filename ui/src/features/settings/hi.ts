@@ -441,6 +441,9 @@ export const hi = {
   "Missing starter chats will be created. Only people who have not joined get a new five-minute code.":
     "अगर शुरुआती चैट नहीं है तो बना दी जाएगी। केवल नहीं जुड़े लोगों को पाँच मिनट का नया कोड मिलेगा।",
   ...paletteHi,
+  "Review app update": "ऐप का अपडेट देखें",
+  "Update ready": "अपडेट तैयार है",
+  "Update installed": "अपडेट इंस्टॉल हो गया है",
   "App updates": "ऐप के अपडेट",
   "Chausar {version}": "Chausar {version}",
   "This build uses manual updates.": "इस संस्करण को आपको ख़ुद अपडेट करना होगा।",

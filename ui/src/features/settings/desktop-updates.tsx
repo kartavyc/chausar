@@ -5,24 +5,9 @@ import { takeUpdateMenuRequest, useUpdateMenuRequest } from "@/shell/desktop-men
 import { Button, Section, Switch, confirm } from "@/kit";
 import { hasVolatileDraft } from "@/features/chat/drafts";
 import { audioActive } from "@/features/chat/voice";
+import { updateBridge, watchUpdates, type Status, type Request } from "@/shell/desktop-update";
 import { SettingTarget } from "./target";
 
-type Status = {
-  current: string;
-  enabled: boolean;
-  available: string | null;
-  offer?: number | null;
-  prepared: number | null;
-  restart_later: boolean;
-  automatic_checks?: { on: boolean; revision: number; download?: boolean } | null;
-  downloading?: boolean;
-};
-type Request =
-  | { action: "status" | "check" }
-  | { action: "automatic_checks"; consent: { on: boolean; revision: number; download?: boolean } }
-  | { action: "download"; version: string; offer?: number }
-  | { action: "install" | "discard"; version: string; prepared: number };
-type Shell = { core?: { invoke: (command: "desktop_update", args: Request) => Promise<Status> } };
 type Phase = Exclude<Request["action"], "status"> | "idle" | "current" | "restart" | "waiting";
 
 function message(error: unknown) {
@@ -66,7 +51,7 @@ function message(error: unknown) {
 /** A verified download belongs to the native process. Waiting belongs to this
  * visible screen only. Leaving it cancels waiting without losing the download. */
 export function DesktopUpdates() {
-  const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
+  const invoke = updateBridge();
   const [status, setStatus] = useState<Status>();
   const [step, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState<unknown>();
@@ -106,13 +91,10 @@ export function DesktopUpdates() {
         });
     };
     refresh.current = read;
-    read();
-    const listener = window.__TAURI__?.event?.listen?.("desktop-updates-changed", read);
-    // Catch a check that completed between reading the first snapshot and subscribing.
-    void listener?.then(read).catch(() => undefined);
+    const stop = watchUpdates(read);
     return () => {
       mounted.open = false;
-      void listener?.then((stop) => stop()).catch(() => undefined);
+      stop();
     };
   }, [invoke]);
 
