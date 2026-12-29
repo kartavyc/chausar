@@ -47,6 +47,20 @@ export const hi = {
   "What they wrote or tapped": "उन्होंने क्या लिखा या चुना",
   "WhatsApp · {phone}": "WhatsApp · {phone}",
   "Where they agreed": "उन्होंने कहाँ सहमति दी",
+  "The last check was interrupted. Check again before counting this payment.":
+    "पिछली जाँच अधूरी रह गई थी। इस भुगतान को गिनने से पहले फिर जाँचें।",
+  "This copy may be missing a refund or dispute. Check with the provider again.":
+    "इस कॉपी में पैसे वापस होने या विवाद की जानकारी छूट सकती है। भुगतान सेवा से फिर जाँचें।",
+  "Access to the original payment account changed. Check the connection and refresh the status.":
+    "मूल भुगतान खाते की पहुँच बदल गई है। कनेक्शन जाँचें और भुगतान की स्थिति फिर देखें।",
+  "The provider already reported this payment for another link. Compare both entries in Money.":
+    "भुगतान सेवा ने यही भुगतान पहले दूसरे लिंक के लिए बताया था। पैसों में दोनों प्रविष्टियाँ मिलाएँ।",
+  "The earlier check lacks account details. Check with the provider again.":
+    "पिछली जाँच में खाते का पूरा विवरण नहीं है। भुगतान सेवा से फिर जाँचें।",
+  "Check started {time}": "जाँच शुरू हुई {time}",
+  "Saving a note closes this reminder. Only the payment provider can confirm payment.":
+    "नोट सहेजने से यह रिमाइंडर बंद हो जाएगा। भुगतान की पुष्टि सिर्फ़ भुगतान सेवा कर सकती है।",
+  "Save note and close reminder": "नोट सहेजें और रिमाइंडर बंद करें",
   "Payment pending": "भुगतान लंबित है",
   "Payment reversed": "भुगतान वापस हुआ",
   "Partly refunded": "कुछ राशि वापस हुई",

@@ -20,6 +20,8 @@ pub(super) struct PaymentReview {
     last_confirmed_at: Option<Ms>,
     reversed_at: Option<Ms>,
     pub status: PaymentFinding,
+    concern: Option<PaymentConcern>,
+    flag_id: Option<String>,
     checked_at: Option<Ms>,
     last_result: Option<PaymentFinding>,
     last_result_at: Option<Ms>,
@@ -59,6 +61,7 @@ pub(super) fn rows(
         }
     }
     let mut rows = vec![];
+    let line = recovery::history(db)?;
     for ((id, payment), e) in entries {
         let Some(name) = opt(
             db,
@@ -86,24 +89,28 @@ pub(super) fn rows(
         };
         let first = e.proof.as_ref().map(|p| p.at);
         let check = e.check.as_ref();
-        let status = match behind(db, ws, &id, &payment)? {
-            Some(m)
-                if check.is_none_or(|c| c.receipt_id == m.receipt)
-                    && e.proof.as_ref().is_none_or(|p| p.matches(&id, &payment, &m)) =>
-            {
-                match check.map(|c| c.status) {
-                    Some(PaymentFinding::Confirmed) if first.is_none() => PaymentFinding::Unknown,
-                    Some(PaymentFinding::Confirmed) if account(db, ws, &m)?.is_none() => {
-                        PaymentFinding::Disconnected
-                    }
-                    Some(s) => s,
-                    // Old proofs predate explicit refresh. Never promote them to a new check.
-                    None => PaymentFinding::Unknown,
+        let (status, concern) = match check {
+            Some(c) if c.status == PaymentFinding::Confirmed => recovery::current(db, ws, c, &line)?,
+            _ => match behind(db, ws, &id, &payment)? {
+                Some(m)
+                    if check.is_none_or(|c| c.receipt_id == m.receipt)
+                        && e.proof.as_ref().is_none_or(|p| p.matches(&id, &payment, &m)) =>
+                {
+                    // A historical proof on its own never represents a new check.
+                    check.map_or((PaymentFinding::Unknown, None), |c| (c.status, c.concern))
                 }
-            }
-            _ => PaymentFinding::Mismatch,
+                _ => (PaymentFinding::Mismatch, None),
+            },
         };
+        let flag_id = opt(
+            db,
+            "SELECT id FROM careers_flags WHERE workspace_id=? AND candidate_id=? AND key=? AND state='open'",
+            params![ws, id, format!("{id}:money:payment_claim:{payment}")],
+            |r| r.get(0),
+        )?;
         rows.push(PaymentReview {
+            flag_id,
+            concern,
             candidate_id: id,
             name,
             payment_id: payment,

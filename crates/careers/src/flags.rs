@@ -230,7 +230,12 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.flag_decide", "Record a decision on a flag").ui_only(),
         |c: Ctx, i: Decide| async move {
             let who = c.actor.to_string();
+            let ws = c.workspace()?;
             c.write(|tx| {
+                let sql = "SELECT 1 FROM careers_flags WHERE workspace_id=? AND id=?";
+                if opt(tx, sql, [ws, &i.id], |_| Ok(()))?.is_none() {
+                    return Err(chausar_kernel::Error::not_found("flag", &i.id));
+                }
                 tx.advance::<FlagMachine>(&i.id, FlagEvent::Decide, Some(&i.decision))?;
                 tx.execute(
                     "UPDATE careers_flags SET decision=?, decided_by=? WHERE id=?",

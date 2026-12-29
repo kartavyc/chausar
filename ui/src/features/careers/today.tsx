@@ -3,7 +3,7 @@
  * that needs a yes says what the yes does, and is answered from here.
  */
 import { useQueries } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Application, Candidate, Flag, Todo } from "@/contracts";
 import { opQuery, useAction, useEngine, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
@@ -30,6 +30,7 @@ import { useCan, useOwner } from "@/shell/role";
 import { Frame } from "./frame";
 import { at } from "./interviews";
 import { ServiceConnections } from "./connections";
+import { usePaymentFollowUp } from "./payment-review";
 import { WhoIsThis, WhoseIsIt } from "./who";
 import { OWNER_WORK, STAGE, TOPICS, flagWord, isLate } from "./words";
 
@@ -98,9 +99,18 @@ export default function TodayScreen() {
                     {whose.map((r) => (
                       <WhoseIsIt key={r.message_id} r={r} may={can("careers.reply_is")} />
                     ))}
-                    {open.map((f) => (
-                      <Decide key={f.id} flag={f} who={names.get(f.candidate_id ?? "")} />
-                    ))}
+                    {open.map((f) =>
+                      f.kind === "money" && f.candidate_id ? (
+                        <MoneyDecision
+                          key={f.id}
+                          flag={f}
+                          candidate={f.candidate_id}
+                          who={names.get(f.candidate_id)}
+                        />
+                      ) : (
+                        <Decide key={f.id} flag={f} who={names.get(f.candidate_id ?? "")} />
+                      ),
+                    )}
                   </List>
                 )}
               </Section>
@@ -212,8 +222,15 @@ function Approval({ todo, who }: { todo: Todo; who?: Candidate }) {
   );
 }
 
+type Decision = { flag: Flag; who?: Candidate };
+
+function MoneyDecision({ candidate, ...props }: Decision & { candidate: string }) {
+  const { payment, error } = usePaymentFollowUp(candidate, props.flag.id);
+  return <Decide {...props} payment={payment} error={error} />;
+}
+
 /** Something only a person should decide. The decision is kept in the owner's own words. */
-function Decide({ flag, who }: { flag: Flag; who?: Candidate }) {
+function Decide({ flag, who, payment, error }: Decision & { payment?: ReactNode; error?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [words, setWords] = useState("");
   const decide = useAction("careers.flag_decide", {
@@ -244,12 +261,13 @@ function Decide({ flag, who }: { flag: Flag; who?: Candidate }) {
         may &&
         !open && (
           <Button size="sm" onClick={() => setOpen(true)}>
-            {t("Decide")}
+            {payment ? t("Add a note") : t("Decide")}
           </Button>
         )
       }
       showActions
     >
+      {error ?? payment}
       {open && (
         <form
           className="flex flex-col gap-3 pb-4 pl-10 narrow:pl-0"
@@ -260,7 +278,11 @@ function Decide({ flag, who }: { flag: Flag; who?: Candidate }) {
         >
           <Field
             label={t("What you decided")}
-            hint={t("It is kept with this, in your words, and this leaves the list.")}
+            hint={
+              payment
+                ? t("Saving a note closes this reminder. Only the payment provider can confirm payment.")
+                : t("It is kept with this, in your words, and this leaves the list.")
+            }
             error={decide.error?.message}
           >
             <Textarea autoFocus value={words} onChange={(e) => setWords(e.target.value)} />
@@ -272,7 +294,7 @@ function Decide({ flag, who }: { flag: Flag; who?: Candidate }) {
               busy={decide.isPending}
               why={!words.trim() && t("Write what you decided first.")}
             >
-              {t("Keep this decision")}
+              {payment ? t("Save note and close reminder") : t("Keep this decision")}
             </Button>
             <Button kind="ghost" onClick={() => setOpen(false)}>
               {t("Cancel")}

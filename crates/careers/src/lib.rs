@@ -296,6 +296,7 @@ impl Module for Careers {
     async fn start(&self, k: &Kernel) -> Result<()> {
         booking_review::recover(k)?;
         applications::recover(k)?;
+        payments::recover(k)?;
         if self.timers {
             wind(k, None)?;
         }

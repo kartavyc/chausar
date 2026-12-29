@@ -60,6 +60,7 @@ async function desk(app: Stage, page: Page, provider: Provider, recorded = amoun
   const books = async () => (await call<Summary>("money.summary")).received;
   return {
     row,
+    ws,
     call,
     account,
     connect,
@@ -208,4 +209,35 @@ test("a provider confirmation made before manual linking appears on the candidat
   await expect(d.row).toContainText("pay_cedar");
   await expect(d.row).toContainText("Payment reversed");
   expect(provider.requests).toEqual([identify, create, read, detail, read, detail]);
+});
+
+test("Today keeps a note separate from provider evidence and opens the exact payment for a fresh check", async ({
+  fresh: app,
+  page,
+  provider,
+}) => {
+  const d = await desk(app, page, provider);
+  const ask = { candidate_id: d.person.id, payment_id: d.entry.id };
+  await d.call("careers.payment_check", ask);
+  await app.open(page, "/careers", d.ws);
+  const row = page.getByRole("group", { name: link, exact: true });
+  await expect(row).toContainText("Payment pending");
+  await page.getByRole("button", { name: "Add a note", exact: true }).click();
+  await expect(page.getByText(/Only the payment provider can confirm payment/)).toBeVisible();
+  await page.getByLabel("What you decided").fill("Customer says they paid.");
+  await page.getByRole("button", { name: "Save note and close reminder" }).click();
+  await expect(row).toHaveCount(0);
+  expect(await d.call("careers.payment_reviews", ask)).toMatchObject([{ status: "pending", flag_id: null }]);
+  expect(provider.requests).toEqual([identify, create, read]);
+
+  await d.call("careers.payment_check", ask);
+  await expect(row).toContainText("Payment pending");
+  provider.answer = "paid";
+  await row.getByRole("button", { name: "Check with provider" }).click();
+  await expect(row).toHaveCount(0);
+  expect(await d.flags()).toHaveLength(0);
+  expect(await d.call("careers.payment_reviews", ask)).toMatchObject([
+    { status: "confirmed", provider_payment_id: "pay_cedar" },
+  ]);
+  expect(provider.requests).toEqual([identify, create, read, read, read, detail]);
 });

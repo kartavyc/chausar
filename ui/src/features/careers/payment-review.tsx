@@ -56,13 +56,43 @@ export function usePaymentReviews(candidate?: string, payment?: string) {
   const query = useOp(
     "careers.payment_reviews",
     { candidate_id: candidate, payment_id: payment },
-    { enabled, topics: ["careers_candidates", "objects", "money", "privacy", "connections"] },
+    {
+      enabled,
+      topics: [
+        "careers_candidates",
+        "careers_flags",
+        "objects",
+        "money",
+        "privacy",
+        "connections",
+        "receipts",
+      ],
+    },
   );
   return {
     rows: enabled && !query.error ? query.data : undefined,
     error: enabled ? query.error : null,
     reload: () => enabled && void query.refetch(),
   };
+}
+
+function recovery(r: PaymentReview) {
+  switch ("concern" in r && r.concern) {
+    case "interrupted":
+      return t("The last check was interrupted. Check again before counting this payment.");
+    case "restored":
+      return t("This copy may be missing a refund or dispute. Check with the provider again.");
+    case "account_changed":
+      return t(
+        "Access to the original payment account changed. Check the connection and refresh the status.",
+      );
+    case "duplicate":
+      return t("The provider already reported this payment for another link. Compare both entries in Money.");
+    case "earlier_check":
+      return t("The earlier check lacks account details. Check with the provider again.");
+    default:
+      return next(r.status);
+  }
 }
 
 function History({ review: r }: { review: PaymentReview }) {
@@ -72,7 +102,10 @@ function History({ review: r }: { review: PaymentReview }) {
         <Status tone={r.status === "confirmed" ? "done" : "needs"} className="whitespace-normal">
           {finding(r.status)}
         </Status>
-        {r.checked_at != null && t("Checked {time}", { time: stamp(r.checked_at) })}
+        {r.checked_at != null &&
+          ("concern" in r && r.concern === "interrupted"
+            ? t("Check started {time}", { time: stamp(r.checked_at) })
+            : t("Checked {time}", { time: stamp(r.checked_at) }))}
       </div>
       {r.first_confirmed_at != null && (
         <p className="nums">
@@ -97,9 +130,33 @@ function History({ review: r }: { review: PaymentReview }) {
             })}
           </p>
         )}
-      {r.status !== "confirmed" && <p>{next(r.status)}</p>}
+      {r.status !== "confirmed" && <p>{recovery(r)}</p>}
     </div>
   );
+}
+
+/** A candidate can have multiple outstanding payments. Never guess from the name or amount. */
+export function usePaymentFollowUp(candidate: string, flag: string) {
+  const { rows, error, reload } = usePaymentReviews(candidate);
+  if (error) return { error: <ErrorNote error={error} onRetry={reload} /> };
+  const review = rows?.find((r) => r.candidate_id === candidate && "flag_id" in r && r.flag_id === flag);
+  if (!review || review.status === "confirmed") return {};
+  return {
+    payment: (
+      <div className="pb-2 pl-10 narrow:pl-0">
+        <Payment
+          key={review.payment_id}
+          candidate={candidate}
+          id={review.payment_id}
+          title={review.reference}
+          review={review}
+          reload={reload}
+          showPerson
+        />
+        <p className="text-sm text-fg2">{t("Checking never charges the customer.")}</p>
+      </div>
+    ),
+  };
 }
 
 /** A payment belongs on a customer record only via the payment's own customer field. */
