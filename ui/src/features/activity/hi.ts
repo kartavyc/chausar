@@ -52,6 +52,7 @@ export const hi = {
   Tries: "कोशिशें",
   Problem: "समस्या",
   "What was sent": "क्या भेजा गया",
+  "What was attempted": "क्या भेजने की कोशिश की गई",
   "What came back": "क्या जवाब आया",
   "Sent or done outside": "बाहर भेजा या किया गया",
   "Nothing has happened here yet": "यहाँ अभी कुछ नहीं हुआ",
