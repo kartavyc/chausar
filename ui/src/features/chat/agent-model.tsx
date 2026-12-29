@@ -1,5 +1,5 @@
 import { Clock3, Cpu } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { Agent, Choice, Conversation, Provider } from "@/contracts";
 import { useAction, useOp, useOperations, usePatch } from "@/engine";
 import { InstalledPrograms, mightFindProgram } from "@/features/ai/installed-programs";
@@ -7,6 +7,7 @@ import { effortWords, ModelPick } from "@/features/ai/model-pick";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Spinner } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
+import { NamedChatTools } from "./tool-button";
 import { go } from "@/shell/router";
 
 // The engine advertises the complete choice on agents.update.
@@ -71,6 +72,7 @@ export function AgentModel({ chat }: { chat: Conversation }) {
 /** The owner's one AI for every agent. It is changed for all of them at once, under Agents. */
 function Shared({ choice }: { choice: Choice }) {
   const providers = useOp("providers.list", {});
+  const named = useContext(NamedChatTools);
   const label = t("Same AI for every agent");
   const shown = name(choice, providers.data ?? []);
   return (
@@ -79,9 +81,11 @@ function Shared({ choice }: { choice: Choice }) {
       icon={Cpu}
       aria-label={[label, shown, t("Change it under Agents")].join(" · ")}
       title={[label, shown].join(" · ")}
-      className="w-8 px-0! touch:w-10"
+      className={named ? undefined : "w-8 px-0! touch:w-10"}
       onClick={() => go("/agents")}
-    />
+    >
+      {named && label}
+    </Button>
   );
 }
 
@@ -120,6 +124,7 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
   const valid =
     provider && (!value?.model || model) && (!value?.effort || model?.efforts?.includes(value.effort));
   const stale = draft && !same(saved, draft.previous);
+  const named = useContext(NamedChatTools);
   const label = t("Agent model");
   const effective = agent.fallback_ai ?? (current.provider_id ? current : usual);
   const shown = name(effective, list);
@@ -153,13 +158,14 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
         icon={Cpu}
         aria-label={[description, backup, after].filter(Boolean).join(" · ")}
         title={[backup ?? description, after].filter(Boolean).join(" · ")}
-        className={after ? "px-1!" : "w-8 px-0! touch:w-10"}
+        className={named ? undefined : after ? "px-1!" : "w-8 px-0! touch:w-10"}
         onClick={() => {
           save.reset();
           edit({ previous: saved, value: selected });
           if (all.some(mightFindProgram)) void providers.refetch({ cancelRefetch: false });
         }}
       >
+        {named && label}
         {after && <Clock3 aria-hidden size={14} className="shrink-0" />}
       </Button>
       {draft && (

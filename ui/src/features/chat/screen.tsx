@@ -7,7 +7,19 @@ import { Gauge, History, PanelRightOpen, SquarePen, SlidersHorizontal, X } from 
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Conversation, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Empty, ErrorNote, IconButton, Page, Resizer, Sheet, Waiting, cx, prefs, useStore } from "@/kit";
+import {
+  Button,
+  Empty,
+  ErrorNote,
+  IconButton,
+  Page,
+  Resizer,
+  Sheet,
+  Waiting,
+  cx,
+  prefs,
+  useStore,
+} from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { go, usePlace } from "@/shell/router";
@@ -27,6 +39,7 @@ import { TeamButton } from "./team";
 import { useMay } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { Beside } from "@/features/plans/beside";
+import { NamedChatTools } from "./tool-button";
 import { AgentModel } from "./agent-model";
 
 export default function ChatScreen(props: ScreenProps) {
@@ -130,6 +143,7 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
 }
 
 function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind; revisitPin: () => void }) {
+  const desktop = window.__CHAUSAR__?.platform === "desktop";
   const [usage, show] = useState<string>();
   const canRead = useMay("conversations.context");
   const context = useOp(
@@ -147,9 +161,26 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
     <>
       <LastReply chat={c} />
       <FindHereButton find={find} />
-      <ExtraTools chat={c.id}>
+      {desktop && pressure && (
+        <Button
+          kind="ghost"
+          icon={Gauge}
+          className="nums text-warn! text-sm!"
+          title={t("Chat history and AI usage")}
+          onClick={() => show(c.id)}
+        >
+          {t("{n}% full", { n: full })}
+        </Button>
+      )}
+      <ExtraTools key={c.id} chat={c.id} desktop={desktop}>
         <AgentModel chat={c} />
-        {canRead && full == null && (
+        {canRead && desktop && (
+          <Button kind="ghost" icon={Gauge} onClick={() => show(c.id)}>
+            {t("Chat history and AI usage")}
+            {full != null && <span className="nums text-sm text-mute">{t("{n}% full", { n: full })}</span>}
+          </Button>
+        )}
+        {canRead && !desktop && full == null && (
           <IconButton
             className="narrow:hidden"
             icon={Gauge}
@@ -157,7 +188,7 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
             onClick={() => show(c.id)}
           />
         )}
-        {canRead && full != null && (
+        {canRead && !desktop && full != null && (
           <button
             type="button"
             className={cx(
@@ -174,19 +205,21 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
         <TeamButton conversation={c} />
         <PinnedHere conversation={c} revisit={revisitPin} />
       </ExtraTools>
-      <IconButton
-        className="@max-[36rem]/chat:hidden"
-        icon={PanelRightOpen}
-        label={t("Add a side tab")}
-        onClick={() => openPanel("chat-panes", c.id)}
-      />
+      {!desktop && (
+        <IconButton
+          className="@max-[36rem]/chat:hidden"
+          icon={PanelRightOpen}
+          label={t("Add a side tab")}
+          onClick={() => openPanel("chat-panes", c.id)}
+        />
+      )}
       <ConversationMenu conversation={c} showUsage={() => show(c.id)} />
     </>
   );
 }
 
 /** Keep the tools mounted while dialogs they launch own focus. */
-function ExtraTools({ children, chat }: { children: ReactNode; chat: string }) {
+function ExtraTools({ children, chat, desktop }: { children: ReactNode; chat: string; desktop: boolean }) {
   const [open, set] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -210,7 +243,11 @@ function ExtraTools({ children, chat }: { children: ReactNode; chat: string }) {
       role="group"
       aria-label={t("Chat tools")}
       ref={group}
-      className="relative flex items-center @min-[46rem]/chat:mx-1 @min-[46rem]/chat:border-x @min-[46rem]/chat:border-line @min-[46rem]/chat:px-2"
+      className={cx(
+        "relative flex items-center",
+        !desktop &&
+          "@min-[46rem]/chat:mx-1 @min-[46rem]/chat:border-x @min-[46rem]/chat:border-line @min-[46rem]/chat:px-2",
+      )}
       onBlur={(e) => {
         if (!e.relatedTarget || e.relatedTarget.closest('[role="dialog"], [role="menu"]')) return;
         if (!e.currentTarget.contains(e.relatedTarget)) set(false);
@@ -224,34 +261,66 @@ function ExtraTools({ children, chat }: { children: ReactNode; chat: string }) {
         }
       }}
     >
-      <IconButton
-        ref={button}
-        className="aria-expanded:bg-accent-soft aria-expanded:text-accent-text @min-[46rem]/chat:hidden"
-        label={t("Chat tools")}
-        icon={SlidersHorizontal}
-        aria-controls={id}
-        aria-expanded={open}
-        onClick={() => set(!open)}
-      />
+      {desktop ? (
+        <Button
+          ref={button}
+          kind="ghost"
+          className="text-sm! aria-expanded:bg-accent-soft aria-expanded:text-accent-text @max-[48rem]/chat:w-8 @max-[48rem]/chat:px-0!"
+          icon={SlidersHorizontal}
+          aria-label={t("Chat tools")}
+          aria-controls={id}
+          aria-expanded={open}
+          onClick={() => set(!open)}
+        >
+          <span className="@max-[48rem]/chat:hidden">{t("Chat tools")}</span>
+        </Button>
+      ) : (
+        <IconButton
+          ref={button}
+          className="aria-expanded:bg-accent-soft aria-expanded:text-accent-text @min-[46rem]/chat:hidden"
+          label={t("Chat tools")}
+          icon={SlidersHorizontal}
+          aria-controls={id}
+          aria-expanded={open}
+          onClick={() => set(!open)}
+        />
+      )}
       <div
         id={id}
         className={cx(
-          "items-center gap-1 @min-[46rem]/chat:flex",
-          "@max-[46rem]/chat:absolute @max-[46rem]/chat:end-0 @max-[46rem]/chat:top-full @max-[46rem]/chat:z-30 @max-[46rem]/chat:w-max @max-[46rem]/chat:max-w-[min(65vw,18rem)] @max-[46rem]/chat:flex-wrap @max-[46rem]/chat:rounded-lg @max-[46rem]/chat:border @max-[46rem]/chat:border-line @max-[46rem]/chat:bg-surface @max-[46rem]/chat:p-2 @max-[46rem]/chat:shadow-lift",
+          desktop
+            ? "absolute end-0 top-full z-30 mt-1 max-h-[70vh] w-max max-w-[min(75vw,22rem)] flex-col gap-0.5 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-lift [&>button]:h-auto [&>button]:min-h-9 [&>button]:justify-start [&>button]:gap-2.5 [&>button]:py-1.5 [&>button]:text-start [&>button]:whitespace-normal [&>button>svg]:shrink-0"
+            : "items-center gap-1 @min-[46rem]/chat:flex",
+          !desktop &&
+            "@max-[46rem]/chat:absolute @max-[46rem]/chat:end-0 @max-[46rem]/chat:top-full @max-[46rem]/chat:z-30 @max-[46rem]/chat:w-max @max-[46rem]/chat:max-w-[min(65vw,18rem)] @max-[46rem]/chat:flex-wrap @max-[46rem]/chat:rounded-lg @max-[46rem]/chat:border @max-[46rem]/chat:border-line @max-[46rem]/chat:bg-surface @max-[46rem]/chat:p-2 @max-[46rem]/chat:shadow-lift",
           open ? "flex" : "hidden",
         )}
       >
-        {children}
-        <IconButton
-          className="@min-[36rem]/chat:hidden"
-          icon={PanelRightOpen}
-          label={t("Add a side tab")}
-          onClick={() => {
-            set(false);
-            button.current?.focus();
-            openPanel("chat-panes", chat);
-          }}
-        />
+        <NamedChatTools value={desktop}>{children}</NamedChatTools>
+        {desktop ? (
+          <Button
+            kind="ghost"
+            icon={PanelRightOpen}
+            onClick={() => {
+              set(false);
+              button.current?.focus();
+              openPanel("chat-panes", chat);
+            }}
+          >
+            {t("Add a side tab")}
+          </Button>
+        ) : (
+          <IconButton
+            className="@min-[36rem]/chat:hidden"
+            icon={PanelRightOpen}
+            label={t("Add a side tab")}
+            onClick={() => {
+              set(false);
+              button.current?.focus();
+              openPanel("chat-panes", chat);
+            }}
+          />
+        )}
       </div>
     </div>
   );

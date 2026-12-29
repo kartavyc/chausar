@@ -4,10 +4,11 @@ import { Pin } from "lucide-react";
 import { useRef, useState } from "react";
 import { type Conversation, asError, opQuery, useEngine, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, IconButton, Time, Waiting } from "@/kit";
+import { Button, Dialog, ErrorNote, Time, Waiting } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
 import { Link, usePlace } from "@/shell/router";
 import { useMay } from "@/shell/role";
+import { ChatToolButton } from "./tool-button";
 import { textOf } from "./parts";
 
 const to = (c: Conversation, message: string) => `/chat/${c.id}?message=${encodeURIComponent(message)}`;
@@ -25,7 +26,7 @@ export function PinnedHere({
   if (!canRead) return null;
   return (
     <>
-      <IconButton ref={opener} icon={Pin} label={t("Pinned messages")} onClick={() => setOpen(true)} />
+      <ChatToolButton ref={opener} icon={Pin} label={t("Pinned messages")} onClick={() => setOpen(true)} />
       <Dialog open={open} onOpenChange={setOpen} title={t("Pinned messages")} returnTo={opener}>
         {open && <Pins conversation={c} close={() => setOpen(false)} revisit={revisit} />}
       </Dialog>

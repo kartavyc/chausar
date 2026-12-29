@@ -18,6 +18,7 @@ import { openPanel } from "@/shell/panel";
 import { useAgentAccess, useCan, useConversationAccess, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { ChannelPictureField, ChannelPurposeField, useChannelPicture } from "./channel-metadata-fields";
+import { ChatToolButton } from "./tool-button";
 import { progress, progressLabel } from "./progress";
 
 /** The first agent answers unless the message names a teammate. Each linked task has its own owner. */
@@ -32,7 +33,7 @@ export function TeamButton({ conversation: c }: { conversation?: Conversation })
   return (
     <>
       {c ? (
-        <IconButton
+        <ChatToolButton
           icon={c.selected_member ? UserCheck : Users}
           label={t("Team and tasks")}
           aria-description={c.selected_member ? t("The owner selected you for this chat.") : undefined}
