@@ -341,7 +341,12 @@ async fn an_order_made_with_the_owners_yes_is_named_when_its_run_is_stopped() {
     d.ok("approvals.answer", json!({ "id": a, "seen": testkit::seen(a), "approve": true })).await;
     let run = sent["run_id"].as_str().unwrap();
     d.agent(run).await;
+    // The run can resume before the approved tool has made its order.
+    let provider = d.provider.clone();
+    testkit::eventually("the approved order arrives", move || !provider.orders().is_empty()).await;
+    assert_eq!(d.provider.orders(), ["A red door"]);
     let all = d.ok("content.generations", json!({})).await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
     d.order(all[0]["id"].as_str().unwrap(), &["submitted"]).await;
     d.ok("runs.stop", json!({ "id": run })).await;
     let said = d.notices(&chat).await;
