@@ -329,8 +329,20 @@ pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
         params![run.id, run.turn, kind::RESUME],
     )?;
     let unseen = crate::plan::unseen(tx, run)?;
-    if !calls.is_empty() || !said.is_empty() {
+    // A program can report a tool before writing any text. These observations
+    // have no run_calls row. Keep the reason for stopping without replaying
+    // the program's inputs or treating an observation as a receipt.
+    let interrupted_tool: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
+         WHERE m.run_id=? AND m.turn=? AND p.body->>'$.type'='tool' AND p.body->>'$.state'='interrupted')",
+        params![run.id, run.turn],
+        |r| r.get(0),
+    )?;
+    if !calls.is_empty() || !said.is_empty() || interrupted_tool {
         let mut t = format!("{why} Continue where you left off; what you were asked is repeated here.");
+        if interrupted_tool {
+            t += "\nA tool was interrupted. Check what happened before repeating any work.";
+        }
         let endings =
             calls.iter().map(|c| Ok((c, outside::ending(tx, run, c)?))).collect::<Result<Vec<_>>>()?;
         let list = |wanted: &dyn Fn(CallState, Ending) -> bool| -> Vec<String> {

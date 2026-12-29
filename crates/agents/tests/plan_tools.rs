@@ -183,13 +183,27 @@ async fn a_request_from_before_the_switch_is_taken_back() {
 /// The owner sees why the work broke off.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_owner_sees_why_it_was_stopped() {
+    switch_while_writing(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_interrupted_before_any_text_still_explains_the_change_on_resume() {
+    switch_while_writing(false).await;
+}
+
+async fn switch_while_writing(with_text: bool) {
     let writing = Step::Emit(TurnEvent::ToolStarted {
         call: "before_switch".into(),
         name: "write".into(),
         title: "Write file".into(),
         input: json!({}),
     });
-    let d = Desk::new(Scripted::new([writing, say("I write the file now."), Step::Hang])).await;
+    let mut steps = vec![writing];
+    if with_text {
+        steps.push(say("I write the file now."));
+    }
+    steps.push(Step::Hang);
+    let d = Desk::new(Scripted::new(steps)).await;
     d.brain.can(Capabilities { executes: true, ..d.brain.capabilities() });
     d.brain.then([answer("I can only look for now.")]);
     let lead = text(&d.lead().await, "id");
