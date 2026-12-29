@@ -12,7 +12,6 @@ export const hi: Words = {
     "कॉन्टेंट में बनाए गए कामों में लंबित ऑर्डर और सीमा देखें।",
   "Paid pictures and videos per run": "हर रन में शुल्क वाली तस्वीरें और वीडियो",
   "Open paid pictures and videos across this workspace": "इस कार्यक्षेत्र में शुल्क वाली लंबित तस्वीरें और वीडियो",
-  "No limit set": "कोई सीमा तय नहीं है",
   "Check each caption’s start, end and text. Leave a blank line between captions.":
     "हर कैप्शन की शुरुआत, अंत और शब्द जाँचें। कैप्शन के बीच एक खाली लाइन छोड़ें।",
   "The exported file does not match the video size, sound or timing.":

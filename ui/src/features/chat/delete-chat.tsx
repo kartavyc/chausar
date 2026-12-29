@@ -16,6 +16,7 @@ export function DeleteChat({
 }) {
   const remove = useAction("conversations.remove", { quiet: true, onSuccess: done });
   const review = useAction("conversations.remove_preview", { quiet: true });
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const requested = useRef<string | null>(null);
   const load = review.mutate;
   useEffect(() => {
@@ -38,11 +39,15 @@ export function DeleteChat({
           {cleanText(current?.title ?? chat.title) || t("New conversation")}
         </bdi>
       }
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        cancelButton.current?.focus();
+      }}
       onOpenChange={(open) => !open && dismiss()}
       width="sm"
       actions={
         <>
-          <Button autoFocus disabled={remove.isPending} onClick={dismiss}>
+          <Button ref={cancelButton} disabled={remove.isPending} onClick={dismiss}>
             {t("Cancel")}
           </Button>
           {review.error || stale ? (

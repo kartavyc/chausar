@@ -67,7 +67,7 @@ export const actionHi = {
   "Open in agent window": "एजेंट विंडो में खोलें",
   "Edit details": "विवरण बदलें",
   Notifications: "सूचनाएँ",
-  "Manage agent": "एजेंट सँभालें",
+  "Manage agent": "एजेंट संभालें",
   "Choose an existing group or type a new name. Leave blank to remove the group.":
     "कोई समूह चुनें या नया नाम लिखें। समूह से निकालने के लिए खाली छोड़ें।",
   "This agent changed. Reopen its menu to review the group.":

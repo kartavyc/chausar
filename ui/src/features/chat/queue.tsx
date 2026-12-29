@@ -275,6 +275,7 @@ function Waiting({
   const cancel = useAction("messages.queue_cancel");
   const now = useAction("messages.queue_now");
   const edit = useAction("messages.queue_edit");
+  const patch = usePatch();
   // A viewer sees what waits, and nothing to change it with.
   const can = useCan();
   const draft = drafts.open.get(m.id);
@@ -367,7 +368,25 @@ function Waiting({
               disabled={pending}
               why={!draft.text.trim() && t("Write something, or remove it.")}
               onClick={() =>
-                edit.mutate({ id: m.id, text: draft.text.trim(), seen: draft.seen }, { onSuccess: finish })
+                edit.mutate(
+                  { id: m.id, text: draft.text.trim(), seen: draft.seen },
+                  {
+                    onSuccess: (queue) => {
+                      // Make Send again use the saved text even before the queue refresh arrives.
+                      const saved = queue.find((row) => row.id === m.id);
+                      if (stopped && saved) {
+                        patch("messages.queue", { conversation_id: m.conversation_id }, (rows) =>
+                          rows.map((row) =>
+                            row.id === m.id && row.text === draft.seen.text && row.state === draft.seen.state
+                              ? saved
+                              : row,
+                          ),
+                        );
+                      }
+                      finish();
+                    },
+                  },
+                )
               }
             >
               {t("Save")}
