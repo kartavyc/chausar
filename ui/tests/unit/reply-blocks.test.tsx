@@ -4,8 +4,10 @@ import { prefs } from "@/kit/prefs";
 import { AddQuote } from "@/features/chat/quote-context";
 import {
   changedFormCount,
+  formHasSecretValues,
   formatReplyFormQuote,
   formatReplyTableQuote,
+  hasSecretValue,
   initialFormValues,
   isCalendarDate,
   parseReplyForm,
@@ -232,6 +234,43 @@ describe("reply form blocks", () => {
       ),
     ).toBeUndefined();
   });
+
+  it("rejects user-entered secret values and omits them from quotes without false positives", () => {
+    const spec = parseReplyForm(JSON.stringify(sampleForm))!;
+    const initial = initialFormValues(spec);
+
+    for (const secret of [
+      "Bearer eyJhbGciOiJIUzI1NiJ9.payload",
+      "Basic dXNlcjpzZWNyZXRwYXNzd29yZA==",
+      "-----BEGIN PRIVATE KEY-----\nabc",
+      "sk-proj-1234567890abcdef",
+      "ghp_1234567890abcdef1234",
+      "api_key: demo1234567890",
+      "password=hunter2",
+      "पासवर्ड: 987654",
+      "https://alice:s3cr3t@example.invalid/repo",
+    ]) {
+      expect(hasSecretValue(secret)).toBe(true);
+      const dirty = { ...initial, notes: secret };
+      expect(formHasSecretValues(spec, dirty)).toBe(true);
+      expect(validateReplyForm(spec, dirty)).toEqual({
+        notes: "Remove private keys, tokens or passwords from Notes.",
+      });
+      expect(formatReplyFormQuote(spec, dirty)).not.toContain(secret);
+    }
+
+    for (const benign of [
+      "Basic plan",
+      "Remind attendees to reset their password before class",
+      "Contact meera@sample.example",
+    ]) {
+      expect(hasSecretValue(benign)).toBe(false);
+      const safe = { ...initial, notes: benign };
+      expect(formHasSecretValues(spec, safe)).toBe(false);
+      expect(validateReplyForm(spec, safe)).toEqual({});
+      expect(formatReplyFormQuote(spec, safe)).toContain(benign);
+    }
+  });
 });
 
 describe("reply table blocks", () => {
@@ -253,6 +292,17 @@ describe("reply table blocks", () => {
     expect(quote).toBe(
       "Print vendors\nVendor | City | Price | Days | Express\nPine Press | Bengaluru | ₹2,450 | 2 | Yes\nNote: Ask for paper samples by Friday",
     );
+    const strippedNote = formatReplyTableQuote(
+      spec!,
+      [
+        {
+          cells: ["Pine Press", "Bengaluru", { minor: 245000, currency: "INR" }, 2, true],
+          text: ["Pine Press", "Bengaluru", "₹2,450", "2", "Yes"],
+        },
+      ],
+      "Bearer secret-token",
+    );
+    expect(strippedNote).not.toContain("Bearer");
   });
 
   it("rejects hidden row fields, unknown keys, sensitive names and unsafe values", () => {
@@ -308,12 +358,22 @@ describe("inert rendering and Hindi support", () => {
 
     const formHtml = renderToStaticMarkup(
       <AddQuote value={() => {}}>
-        <ReplyForm spec={formSpec} source={formSource} />
+        <ReplyForm spec={formSpec} source={formSource} messageId="msg_1" />
       </AddQuote>,
     );
     expect(formHtml).toContain("Quote answers in draft");
+    expect(formHtml).toContain("Reply to this in draft");
     expect(formHtml).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(formHtml).not.toMatch(/<script\b|<img\b/i);
+
+    const readOnlyHtml = renderToStaticMarkup(
+      <AddQuote value={null}>
+        <ReplyForm spec={formSpec} source={formSource} messageId="msg_1" />
+      </AddQuote>,
+    );
+    expect(readOnlyHtml).toContain("This form is read-only until you can write in this chat.");
+    expect(readOnlyHtml).not.toContain("Quote answers in draft");
+    expect(readOnlyHtml).not.toContain("Reply to this in draft");
 
     const tableHtml = renderToStaticMarkup(
       <AddQuote value={() => {}}>
@@ -328,11 +388,18 @@ describe("inert rendering and Hindi support", () => {
       prefs.set({ ...prev, language: "hi" });
       const hiForm = renderToStaticMarkup(
         <AddQuote value={() => {}}>
-          <ReplyForm spec={formSpec} source={formSource} />
+          <ReplyForm spec={formSpec} source={formSource} messageId="msg_1" />
         </AddQuote>,
       );
       expect(hiForm).toContain("जवाब ड्राफ़्ट में जोड़ें");
+      expect(hiForm).toContain("ड्राफ़्ट में इसका जवाब दें");
       expect(hiForm).toContain("जवाब की झलक देखें");
+      const hiReadOnly = renderToStaticMarkup(
+        <AddQuote value={null}>
+          <ReplyForm spec={formSpec} source={formSource} messageId="msg_1" />
+        </AddQuote>,
+      );
+      expect(hiReadOnly).toContain("इस चैट में लिखने की अनुमति मिलने तक यह फ़ॉर्म केवल पढ़ने के लिए है।");
     } finally {
       prefs.set(prev);
     }

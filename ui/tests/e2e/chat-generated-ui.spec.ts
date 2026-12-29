@@ -118,7 +118,13 @@ test("interactive multi-field form validates, preserves edits across views and q
   await page.getByRole("button", { name: "Keep beside chat" }).click();
   const drawer = page.getByRole("region", { name: "Reply beside chat" });
   await expect(drawer.getByLabel("Topic", { exact: true })).toHaveValue("Design systems workshop");
+  // Secret values entered by the user disable quoting/replying and never leak into preview or draft.
+  await drawer.getByLabel(/Notes/).fill("sk-proj-1234567890abcdef");
+  await expect(drawer.getByText("Remove private keys, tokens or passwords from Notes.")).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Quote answers in draft" })).toBeDisabled();
+  await expect(drawer.getByRole("button", { name: "Reply to this in draft" })).toBeDisabled();
   await drawer.getByLabel(/Notes/).fill("Need projector");
+  await expect(drawer.getByRole("button", { name: "Reply to this in draft" })).toBeEnabled();
   await page.screenshot({ path: info.outputPath("form-beside.png") });
 
   await drawer.getByRole("button", { name: "Expand interactive reply" }).click();
@@ -141,6 +147,25 @@ test("interactive multi-field form validates, preserves edits across views and q
     ].join("\n") + "\n\n",
   );
   await expect(drawer.getByText("Added to your draft. Review and send when ready.")).toBeVisible();
+
+  // Answering the original turn binds reply_to in the composer without automatically sending.
+  await composer.fill("");
+  await drawer.getByRole("button", { name: "Reply to this in draft" }).click();
+  await expect(page.getByText("Replying to")).toBeVisible();
+  await expect(composer).toHaveValue(
+    [
+      "> Workshop brief",
+      "> Topic: Design systems workshop",
+      "> Format: In person",
+      "> Seats: 20 people",
+      "> Contact email: meera@sample.example",
+      "> Materials: Slides, Recording",
+      "> Notes: Need projector",
+      "> Send reminder: Yes",
+    ].join("\n") + "\n\n",
+  );
+  await expect(drawer.getByText("Reply prepared in your draft. Review and send when ready.")).toBeVisible();
+  await page.getByRole("button", { name: "Do not reply to this" }).click();
 
   // Editing after quoting marks the block as edited since last quote, and never auto-sends.
   await drawer.getByLabel("Topic", { exact: true }).fill("Updated workshop");
@@ -336,18 +361,24 @@ test("multiple blocks keep independent state and stale in-place edits require ex
   );
   await expect(speaker).toHaveValue("Kavita Rao");
   const firstQuote = page.getByRole("button", { name: "Quote answers in draft" }).first();
+  const firstReply = page.getByRole("button", { name: "Reply to this in draft" }).first();
+  const firstReset = page.getByRole("button", { name: "Reset answers" }).first();
   const tableQuote = page.getByRole("button", { name: "Quote rows in draft" });
   await expect(firstQuote).toBeDisabled();
+  await expect(firstReply).toBeDisabled();
+  await expect(firstReset).toBeDisabled();
   await expect(tableQuote).toBeDisabled();
   await speaker.press("Control+Enter");
   await expect(composer).toHaveValue("");
 
-  // Loading the updated blocks clears both stale guards and allows quoting the fresh values.
+  // Loading the updated blocks clears both stale guards and allows quoting or replying with fresh values.
   const reloadButtons = page.getByRole("button", { name: "Load updated block" });
   await reloadButtons.first().click();
   await expect(speaker).toHaveValue("Rohan Mehta");
   await expect(firstQuote).toBeEnabled();
-  await firstQuote.click();
+  await expect(firstReply).toBeEnabled();
+  await firstReply.click();
+  await expect(page.getByText("Replying to")).toBeVisible();
   await expect(composer).toHaveValue("> Speaker details\n> Speaker: Rohan Mehta\n\n");
 
   await reloadButtons.first().click();
@@ -479,7 +510,10 @@ test("Hindi narrow viewport renders forms and tables without horizontal overflow
   await page.screenshot({ path: info.outputPath("hindi-narrow-form.png") });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-  await sheet.getByRole("button", { name: "जवाब ड्राफ़्ट में जोड़ें" }).click();
+  await sheet.getByRole("button", { name: "ड्राफ़्ट में इसका जवाब दें" }).click();
   await expect(sheet).toHaveCount(0);
+  await expect(page.getByText("इसका जवाब", { exact: true })).toBeVisible();
   await expect(composer).toHaveValue("> कार्यशाला विवरण\n> विषय: डिज़ाइन समीक्षा\n> माध्यम: ऑनलाइन\n\n");
+  await expect(page.getByRole("article", { name: "आपने कहा" })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

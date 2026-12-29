@@ -24,7 +24,7 @@ const PosterBoard = lazy(() => import("./poster-board"));
 const ReplyForm = lazy(() => import("./reply-form"));
 const ReplyTable = lazy(() => import("./reply-table"));
 export const PosterOrigin = createContext<
-  { message: Message; review?: (link: PosterLink) => void } | undefined
+  { message: Message; review?: (link: PosterLink) => void; replyTo?: string } | undefined
 >(undefined);
 export const ChartOrigin = createContext<Source | undefined>(undefined);
 
@@ -108,7 +108,7 @@ export function VisualReply({ language, source, line }: { language: string; sour
       {formBlock ? (
         <ChatApp title={formBlock.title}>
           <Suspense fallback={<Waiting />}>
-            <ReplyForm key={blockKey} spec={formBlock} source={source} />
+            <ReplyForm key={blockKey} spec={formBlock} source={source} messageId={owner?.replyTo} />
           </Suspense>
         </ChatApp>
       ) : tableBlock ? (

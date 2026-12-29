@@ -112,6 +112,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const teamPost = parts.some((p) => p.type === "team_post");
   const readerUpdate = parts.some((p) => p.type === "automated_update");
   const mayAsk = useMay("messages.send");
+  const mayRead = useMay("messages.get");
   const replies =
     !!p.onReply &&
     !parts.some(isSideResult) &&
@@ -163,7 +164,11 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       <PosterOrigin
         value={
           m.sender.kind === "agent" && m.state === "complete" && !imported
-            ? { message: m, review: owner && designs ? makePost : undefined }
+            ? {
+                message: m,
+                review: owner && designs ? makePost : undefined,
+                replyTo: replies && !p.teamReply && mayRead ? m.id : undefined,
+              }
             : undefined
         }
       >

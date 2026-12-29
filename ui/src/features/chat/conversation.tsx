@@ -189,7 +189,7 @@ export function ConversationView({
             <AddQuote
               value={
                 ask && !privateSide && c.state !== "archived"
-                  ? (words) => composer.current?.quote(words)
+                  ? (words, target) => composer.current?.quote(words, target)
                   : null
               }
             >

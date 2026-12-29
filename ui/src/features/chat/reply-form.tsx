@@ -1,4 +1,4 @@
-import { Quote, RefreshCw, RotateCcw } from "lucide-react";
+import { MessageSquareReply, Quote, RefreshCw, RotateCcw } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, use, useId, useMemo, useRef, useState } from "react";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Choices, Field, Input, Segmented, Select, Textarea, cx } from "@/kit";
@@ -10,6 +10,7 @@ import {
   type ReplyFormSpec,
   type ReplyFormValues,
   changedFormCount,
+  formHasSecretValues,
   formatReplyFormQuote,
   initialFormValues,
   validateReplyForm,
@@ -29,17 +30,26 @@ const WIDE_KINDS = new Set<ReplyFormField["kind"]>([
   "checkbox",
 ]);
 
-export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; source: string }) {
+export default function ReplyForm({
+  spec,
+  source,
+  messageId,
+}: {
+  spec: ReplyFormSpec;
+  source: string;
+  messageId?: string;
+}) {
   const add = use(AddQuote);
+  const readOnly = !add;
   const formRef = useRef<HTMLFormElement>(null);
   const [active, setActive] = useState({ source, spec });
   const [values, setValues] = useState<ReplyFormValues>(() => initialFormValues(spec));
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
-  const [quotedAt, setQuotedAt] = useState<string | null>(null);
+  const [drafted, setDrafted] = useState<{ snapshot: string; mode: "quote" | "reply" } | null>(null);
 
   const changes = useMemo(() => changedFormCount(active.spec, values), [active.spec, values]);
-  const dirty = changes > 0 || quotedAt !== null;
+  const dirty = changes > 0 || drafted !== null;
 
   // Adopt an updated block automatically when untouched; protect local edits when dirty.
   if (source !== active.source && !dirty) {
@@ -47,33 +57,38 @@ export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; sourc
     setValues(initialFormValues(spec));
     setTouched(new Set());
     setSubmitted(false);
-    setQuotedAt(null);
+    setDrafted(null);
   }
   const stale = source !== active.source;
 
   const current = active.spec;
   const errors = useMemo(() => validateReplyForm(current, values), [current, values]);
   const errorEntries = Object.entries(errors);
+  const hasSecrets = useMemo(() => formHasSecretValues(current, values), [current, values]);
   const quoteText = useMemo(() => formatReplyFormQuote(current, values), [current, values]);
   const tooLong = quoteText.length > MAX_QUOTE_CHARS;
   const snapshot = useMemo(() => JSON.stringify(values), [values]);
-  const justQuoted = quotedAt !== null && quotedAt === snapshot;
-  const editedAfterQuote = quotedAt !== null && quotedAt !== snapshot;
+  const justQuoted = drafted !== null && drafted.snapshot === snapshot && drafted.mode === "quote";
+  const justReplied = drafted !== null && drafted.snapshot === snapshot && drafted.mode === "reply";
+  const editedAfterQuote = drafted !== null && drafted.snapshot !== snapshot;
 
   const update = (id: string, next: ReplyFieldValue) => {
+    if (stale || readOnly) return;
     setValues((prev) => ({ ...prev, [id]: next }));
     setTouched((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
   };
 
   const touch = (id: string) => {
+    if (stale || readOnly) return;
     setTouched((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
   };
 
   const reset = () => {
+    if (stale || readOnly) return;
     setValues(initialFormValues(current));
     setTouched(new Set());
     setSubmitted(false);
-    setQuotedAt(null);
+    setDrafted(null);
   };
 
   const loadUpdated = () => {
@@ -81,11 +96,12 @@ export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; sourc
     setValues(initialFormValues(spec));
     setTouched(new Set());
     setSubmitted(false);
-    setQuotedAt(null);
+    setDrafted(null);
   };
 
-  const submit = () => {
+  const submit = (mode: "quote" | "reply" = "quote") => {
     if (stale || !add) return;
+    if (mode === "reply" && !messageId) return;
     if (errorEntries.length > 0) {
       setSubmitted(true);
       requestAnimationFrame(() => {
@@ -97,32 +113,35 @@ export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; sourc
       });
       return;
     }
-    if (tooLong) {
+    if (hasSecrets || tooLong) {
       setSubmitted(true);
       return;
     }
+    const added = add(quoteText, mode === "reply" ? { replyTo: messageId } : undefined);
+    if (added === false) return;
     setSubmitted(false);
-    setQuotedAt(snapshot);
-    add(quoteText);
+    setDrafted({ snapshot, mode });
   };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    submit();
+    submit("quote");
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submit();
+      submit("quote");
     }
   };
 
   const quoteReason = stale
     ? t("Load the updated block before quoting.")
-    : tooLong
-      ? t("Select up to 4,000 characters")
-      : undefined;
+    : hasSecrets
+      ? t("Remove secret values before adding to your draft.")
+      : tooLong
+        ? t("Select up to 4,000 characters")
+        : undefined;
 
   return (
     <form ref={formRef} noValidate onSubmit={onSubmit} onKeyDown={onKeyDown} className="@container space-y-3">
@@ -147,7 +166,13 @@ export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; sourc
           {changes > 0 && (
             <span className="nums text-xs text-accent-text">{tn(changes, "1 change", "{n} changes")}</span>
           )}
-          <Button kind="ghost" size="sm" icon={RotateCcw} disabled={changes === 0} onClick={reset}>
+          <Button
+            kind="ghost"
+            size="sm"
+            icon={RotateCcw}
+            disabled={changes === 0 || stale || readOnly}
+            onClick={reset}
+          >
             {t("Reset answers")}
           </Button>
         </div>
@@ -167,6 +192,8 @@ export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; sourc
                 field={field}
                 value={values[field.id]}
                 error={showError ? errors[field.id] : undefined}
+                disabled={readOnly}
+                stale={stale}
                 onChange={(next) => update(field.id, next)}
                 onBlur={() => touch(field.id)}
               />
@@ -187,26 +214,43 @@ export default function ReplyForm({ spec, source }: { spec: ReplyFormSpec; sourc
 
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-fg2 hover:text-fg">{t("Preview reply")}</summary>
-        <pre
-          dir="auto"
-          className="mt-2 max-h-48 overflow-auto rounded-md border border-line bg-inner p-2.5 font-sans text-sm whitespace-pre-wrap wrap-anywhere text-fg"
-        >
-          {quoteText}
-        </pre>
+        {hasSecrets ? (
+          <p role="alert" className="mt-2 text-sm text-fail">
+            {t("Remove secret values before adding to your draft.")}
+          </p>
+        ) : (
+          <pre
+            dir="auto"
+            className="mt-2 max-h-48 overflow-auto rounded-md border border-line bg-inner p-2.5 font-sans text-sm whitespace-pre-wrap wrap-anywhere text-fg"
+          >
+            {quoteText}
+          </pre>
+        )}
       </details>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         <p role="status" className="min-w-[10rem] flex-1 text-sm text-fg2">
-          {justQuoted
-            ? t("Added to your draft. Review and send when ready.")
-            : editedAfterQuote
-              ? t("Edited since adding to draft.")
-              : t("Changes stay here until you add them to your draft.")}
+          {readOnly
+            ? t("This form is read-only until you can write in this chat.")
+            : justReplied
+              ? t("Reply prepared in your draft. Review and send when ready.")
+              : justQuoted
+                ? t("Added to your draft. Review and send when ready.")
+                : editedAfterQuote
+                  ? t("Edited since adding to draft.")
+                  : t("Changes stay here until you add them to your draft.")}
         </p>
         {add && (
-          <Button kind="primary" size="sm" type="submit" icon={Quote} why={quoteReason}>
-            {t("Quote answers in draft")}
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {messageId && (
+              <Button size="sm" icon={MessageSquareReply} why={quoteReason} onClick={() => submit("reply")}>
+                {t("Reply to this in draft")}
+              </Button>
+            )}
+            <Button kind="primary" size="sm" type="submit" icon={Quote} why={quoteReason}>
+              {t("Quote answers in draft")}
+            </Button>
+          </div>
         )}
       </div>
     </form>
@@ -217,22 +261,32 @@ function FormFieldControl({
   field,
   value,
   error,
+  disabled,
+  stale,
   onChange,
   onBlur,
 }: {
   field: ReplyFormField;
   value: ReplyFieldValue | undefined;
   error?: string;
+  disabled?: boolean;
+  stale?: boolean;
   onChange: (next: ReplyFieldValue) => void;
   onBlur: () => void;
 }) {
   const noteId = useId();
   const hasNote = Boolean(error || field.hint);
+  const locked = Boolean(disabled || stale);
 
   if (field.kind === "checkbox") {
     return (
       <div className="flex flex-col gap-1" data-invalid={error ? "true" : undefined}>
-        <Checkbox label={field.label} checked={value === true} onChange={(on) => onChange(on)} />
+        <Checkbox
+          label={field.label}
+          checked={value === true}
+          disabled={locked}
+          onChange={(on) => onChange(on)}
+        />
         {hasNote && (
           <p
             id={noteId}
@@ -264,6 +318,7 @@ function FormFieldControl({
               key={option.value}
               label={option.label}
               checked={picked.includes(option.value)}
+              disabled={locked}
               onChange={(checked) =>
                 onChange(checked ? [...picked, option.value] : picked.filter((item) => item !== option.value))
               }
@@ -297,7 +352,7 @@ function FormFieldControl({
             {!field.required && <span className="font-normal text-mute"> {t("(optional)")}</span>}
           </legend>
           {!field.required && text && (
-            <Button kind="ghost" size="sm" onClick={() => onChange("")}>
+            <Button kind="ghost" size="sm" disabled={locked} onClick={() => onChange("")}>
               {t("Clear")}
             </Button>
           )}
@@ -307,14 +362,19 @@ function FormFieldControl({
             label={field.label}
             value={text}
             onChange={(next) => onChange(next)}
-            options={field.options.map((o) => ({ value: o.value, label: o.label }))}
+            options={field.options.map((o) => ({ value: o.value, label: o.label, disabled: locked }))}
           />
         ) : (
           <Choices
             label={field.label}
             value={text}
             onChange={(next) => onChange(next)}
-            options={field.options.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
+            options={field.options.map((o) => ({
+              value: o.value,
+              label: o.label,
+              hint: o.hint,
+              disabled: locked,
+            }))}
           />
         )}
         {hasNote && (
@@ -338,6 +398,7 @@ function FormFieldControl({
       {field.kind === "select" ? (
         <Select
           value={text || (field.required ? "" : CLEAR_SELECT)}
+          disabled={locked}
           onChange={(next) => onChange(next === CLEAR_SELECT ? "" : next)}
           options={[
             ...(!field.required ? [{ value: CLEAR_SELECT, label: t("Not set") }] : []),
@@ -349,6 +410,8 @@ function FormFieldControl({
           value={text}
           placeholder={field.placeholder}
           maxLength={1500}
+          disabled={disabled}
+          readOnly={stale}
           onBlur={onBlur}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -360,6 +423,8 @@ function FormFieldControl({
           value={text}
           placeholder={field.placeholder}
           maxLength={field.kind === "number" ? 20 : field.kind === "phone" ? 24 : 400}
+          disabled={disabled}
+          readOnly={stale}
           onBlur={onBlur}
           onChange={(e) => onChange(e.target.value)}
         />

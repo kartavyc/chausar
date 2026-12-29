@@ -64,6 +64,7 @@ import { requestedSelections } from "./composer-tokens";
 import { channelRecoveryError, type DraftAttempt } from "./channel-send-receipt";
 import { DraftQuoteList, useCheckedQuotes } from "./message-quotes";
 import { type CheckedQuote, maxQuotes, quoteKey, quoteTextFits, withoutPassage } from "./message-quote-range";
+import type { QuoteTarget } from "./quote-context";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
   computer?: Selection;
@@ -88,7 +89,7 @@ export type Draft = {
 };
 export type ComposerHandle = {
   continuation: () => void;
-  quote: (words: string | CheckedQuote) => void | boolean;
+  quote: (words: string | CheckedQuote, target?: QuoteTarget) => void | boolean;
   replyTo: (id: string) => void;
   focus: () => void;
   add: (files: Iterable<File>) => void;
@@ -362,10 +363,29 @@ export function Composer({
     }
     return true;
   };
-  const quote = (words: string | CheckedQuote) => {
+  const quote = (words: string | CheckedQuote, target?: QuoteTarget) => {
     // The passage picker owns its closing focus. A later focus on the message box can interrupt a comment.
     if (typeof words !== "string") return editQuote(words);
-    draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
+    const replyId = target?.replyTo;
+    if (replyId !== undefined) {
+      if (
+        privateSide ||
+        !conversationId ||
+        !mayRead ||
+        sending ||
+        recovering ||
+        side ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(replyId)
+      )
+        return false;
+      if (draftSource.get().quotes?.length) {
+        toastError({ message: t("Remove the quoted passages before choosing another reply.") });
+        return false;
+      }
+      draftSource.set((d) => ({ ...d, replyTo: replyId, text: quotedDraft(d.text, words) }));
+    } else {
+      draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
+    }
     requestAnimationFrame(() => area.current?.focus());
     return true;
   };

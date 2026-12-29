@@ -202,9 +202,9 @@ function Offer({
   return (
     <div
       className={
-        display || enabled || posted || showLocal
+        display || enabled || posted
           ? "flex basis-full flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1 text-sm text-mute"
-          : "ml-auto"
+          : "contents text-sm text-mute"
       }
     >
       {busy ? (
@@ -227,7 +227,7 @@ function Offer({
         !posted &&
         !local &&
         (!enabled || reviewBlocked) && (
-          <Button kind="ghost" size="sm" className="px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
+          <Button kind="ghost" size="sm" className="ml-auto px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
             <Lightbulb size={14} aria-hidden className="hidden @min-[34rem]:inline" />
             {t("Suggest a follow-up")}
           </Button>

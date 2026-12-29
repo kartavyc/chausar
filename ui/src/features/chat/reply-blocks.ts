@@ -12,7 +12,21 @@ const RESERVED_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 const BLOCKED_KEY_RE = /token|cookie|authorization|credentials?|signature/i;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
 const UNSAFE_INLINE_RE = /[\p{Cc}\p{Cs}\u200b\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u;
-const SECRET_VALUE_RE = /\bBearer\s+|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i;
+const SECRET_VALUE_RE =
+  /\bBearer\s+\S+|\bBasic\s+[A-Za-z0-9+/=]{16,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key|पासवर्ड|ओटीपी|गुप्त\s*कुंजी)["']?\s*(?:[:=]|\sis\s)\s*["']?[^\s"',}&]+)|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[A-Za-z0-9_-]{10,}|:\/\/[^/\s:]+:[^/\s@]+@/i;
+
+export function hasSecretValue(value: string): boolean {
+  return SECRET_VALUE_RE.test(value);
+}
+
+export function formHasSecretValues(spec: ReplyFormSpec, values: ReplyFormValues): boolean {
+  return spec.fields.some((field) => {
+    const val = values[field.id];
+    if (typeof val === "string") return hasSecretValue(val);
+    if (Array.isArray(val)) return val.some(hasSecretValue);
+    return false;
+  });
+}
 const CURRENCIES = new Set(Intl.supportedValuesOf?.("currency") ?? ["INR", "USD", "EUR", "JPY", "GBP"]);
 
 export type ReplyFieldKind =
@@ -452,6 +466,10 @@ export function validateReplyForm(spec: ReplyFormSpec, values: ReplyFormValues):
         const text = typeof val === "string" ? val.trim() : "";
         if (!text) {
           if (field.required) errors[field.id] = t("{field} is needed.", { field: field.label });
+        } else if (hasSecretValue(text)) {
+          errors[field.id] = t("Remove private keys, tokens or passwords from {field}.", {
+            field: field.label,
+          });
         } else if (!isValidEmail(text)) {
           errors[field.id] = t("Enter a valid email address for {field}.", { field: field.label });
         }
@@ -461,6 +479,10 @@ export function validateReplyForm(spec: ReplyFormSpec, values: ReplyFormValues):
         const text = typeof val === "string" ? val.trim() : "";
         if (!text) {
           if (field.required) errors[field.id] = t("{field} is needed.", { field: field.label });
+        } else if (hasSecretValue(text)) {
+          errors[field.id] = t("Remove private keys, tokens or passwords from {field}.", {
+            field: field.label,
+          });
         } else if (!isValidPhone(text)) {
           errors[field.id] = t("Enter a valid phone number for {field}.", { field: field.label });
         }
@@ -469,7 +491,13 @@ export function validateReplyForm(spec: ReplyFormSpec, values: ReplyFormValues):
       case "long_text":
       case "text": {
         const text = typeof val === "string" ? val.trim() : "";
-        if (!text && field.required) errors[field.id] = t("{field} is needed.", { field: field.label });
+        if (!text) {
+          if (field.required) errors[field.id] = t("{field} is needed.", { field: field.label });
+        } else if (hasSecretValue(text)) {
+          errors[field.id] = t("Remove private keys, tokens or passwords from {field}.", {
+            field: field.label,
+          });
+        }
         break;
       }
     }
@@ -488,12 +516,17 @@ export function formatReplyFormQuote(spec: ReplyFormSpec, values: ReplyFormValue
       continue;
     }
     if (field.kind === "multi_select") {
-      const list = Array.isArray(val) ? val.map(cleanLine).filter(Boolean) : [];
+      const list = Array.isArray(val)
+        ? val
+            .filter((item) => !hasSecretValue(item))
+            .map(cleanLine)
+            .filter(Boolean)
+        : [];
       if (list.length) lines.push(`${field.label}: ${list.join(", ")}`);
       continue;
     }
     const text = typeof val === "string" ? val.trim() : "";
-    if (!text) continue;
+    if (!text || hasSecretValue(text)) continue;
     if (field.kind === "number" && field.unit) {
       lines.push(`${field.label}: ${cleanLine(text)} ${field.unit}`);
     } else if (field.kind === "long_text") {
@@ -633,6 +666,6 @@ export function formatReplyTableQuote(
     ...rows.map((r) => r.text.map((cell, i) => cleanLine(cell || show(r.cells[i]))).join(" | ")),
   ];
   const cleanedNote = note ? cleanLine(note) : "";
-  if (cleanedNote) lines.push(`${t("Note")}: ${cleanedNote}`);
+  if (cleanedNote && !hasSecretValue(cleanedNote)) lines.push(`${t("Note")}: ${cleanedNote}`);
   return lines.join("\n");
 }

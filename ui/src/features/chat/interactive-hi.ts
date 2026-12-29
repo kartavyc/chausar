@@ -123,6 +123,13 @@ export const interactiveHi = {
   "Edited since adding to draft.": "ड्राफ़्ट में जोड़ने के बाद बदलाव किया गया।",
   "Changes stay here until you add them to your draft.": "ड्राफ़्ट में जोड़ने तक बदलाव यहीं रहेंगे।",
   "Quote answers in draft": "जवाब ड्राफ़्ट में जोड़ें",
+  "Reply to this in draft": "ड्राफ़्ट में इसका जवाब दें",
+  "Reply prepared in your draft. Review and send when ready.":
+    "आपके ड्राफ़्ट में जवाब तैयार है। तैयार होने पर जाँचकर भेजें।",
+  "This form is read-only until you can write in this chat.":
+    "इस चैट में लिखने की अनुमति मिलने तक यह फ़ॉर्म केवल पढ़ने के लिए है।",
+  "Remove private keys, tokens or passwords from {field}.": "{field} से निजी कुंजी, टोकन या पासवर्ड हटाएँ।",
+  "Remove secret values before adding to your draft.": "ड्राफ़्ट में जोड़ने से पहले गुप्त मान हटाएँ।",
   "Not set": "चयन नहीं",
   "Filter by {name}": "{name} से छाँटें",
   "All {name}": "सभी {name}",

@@ -23,7 +23,7 @@ import { ViewBody, readView } from "@/kit/view";
 import { useMay } from "@/shell/role";
 
 import { usePictureEdit } from "../content/chat-picture";
-import { AddQuote } from "./quote-context";
+import { AddQuote, type QuoteTarget } from "./quote-context";
 export { AddQuote };
 
 function present(spec: unknown) {
@@ -80,9 +80,10 @@ export function ChatApp({
     if (side.compact) side.close();
   };
   const quote = add
-    ? (text: string) => {
-        add(text);
+    ? (text: string, target?: QuoteTarget) => {
+        if (add(text, target) === false) return false;
         leaveDialog();
+        return true;
       }
     : undefined;
   const expand = () => {
@@ -148,7 +149,7 @@ export function ChatApp({
       </div>
       <div ref={inline} style={{ minHeight: dialog && !side.here ? height : undefined }} />
       {createPortal(
-        <AddQuote value={quote ? (words) => typeof words === "string" && quote(words) : null}>
+        <AddQuote value={quote ? (words, target) => typeof words === "string" && quote(words, target) : null}>
           {children ?? (
             <ViewBody
               view={view}
