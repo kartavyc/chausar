@@ -359,9 +359,9 @@
       },
       {
         "id": "OB-messaging-025",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-plan-recovery.spec.ts",
-        "note": "Quota recovery opens the affected account and plan without another AI request. The unsent message stays in place in English and narrow Hindi chat. Finishing the interrupted reply with a different AI still needs proof."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-finish-reply.spec.ts",
+        "note": "Offline, silent, expired login and update warnings have focused tests. After a usage limit, the owner can review that account or finish once with another AI without repeating tools or changing the chat default. English and Hindi checks cover changed history, wrong login and newer messages."
       },
       {
         "id": "OB-messaging-026",
@@ -438,8 +438,8 @@
       {
         "id": "OB-workspace-006",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-window.spec.ts",
-        "note": "Ten desktop checks cover the compact chat, separate agent windows, single-writer drafts and scope changes with a simulated native bridge. The installed app’s window lifecycle remains unverified."
+        "file": "ui/tests/e2e/agent-window-lifecycle.spec.ts",
+        "note": "A dedicated chat stays in sync and returns control of drafts after either close path. Checks cover a late window opening and failed writes. Native window events were simulated. An installed multiwindow session still needs verification."
       },
       {
         "id": "OB-workspace-007",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-mail-composition.spec.ts",
-        "note": "A signed draft reopens with the selected mailbox. Replacing a stale file requires a fresh review. The owner confirmed one loopback delivery with the reviewed attachment. PDF preview, inline content and folder sync have separate local checks. Outgoing Cc and live interoperability remain open."
+        "file": "ui/tests/e2e/mail-cc.spec.ts",
+        "note": "Local mail tests cover setup, folder sync, threads, signed drafts, file previews, new-letter Cc, reviewed attachments, lost replies and recipient limits. Reply all, formatted mail, custom domain discovery and filing by sender need separate evidence."
       },
       {
         "id": "OB-communications-009",
@@ -1463,9 +1463,9 @@
       },
       {
         "id": "OB-automation-010",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/workflow_run_origin.rs",
-        "note": "History distinguishes script, schedule, trial and webhook starts. Starting-server evidence survives a workspace move between two fictional homes. Local tests also reopen the first reply and a separate routine conversation. Destination selection and later edits need a combined check."
+        "note": "Run history distinguishes schedule, trial, script and webhook and retains the original server after a workspace moves. English and Hindi checks follow changed report destinations, restart and signed requests to the right reply. Reopening a saved step rechecks private access."
       },
       {
         "id": "OB-automation-011",
@@ -1789,7 +1789,7 @@
         "id": "OB-desktop_shell-007",
         "status": "partial",
         "file": "ui/tests/e2e/desktop-updates.spec.ts",
-        "note": "Settings supports separate download consent, explicit install and waiting for idle. A signed feed and real restart still need validation. The account update indicator and Nix package-manager flow are missing."
+        "note": "The sidebar opens a pending desktop update at its review controls in English and Hindi without checking or installing. A local bridge covers automatic download consent, changed releases, a busy engine and install confirmation. Signed live releases, actual restart and Nix remain open."
       },
       {
         "id": "OB-desktop_shell-008",
@@ -2714,7 +2714,7 @@
         "name": "Route application menu shortcuts to the focused window",
         "status": "partial",
         "file": "ui/tests/e2e/mac-menu.spec.ts",
-        "note": "Mac menu actions target the focused desk. Simulated commands respect shortcut changes and view-only access. The tests do not switch focus between two native windows and send the same shortcut to each.",
+        "note": "Two independently signed-in desks switch focus and handle menu actions under their own shortcuts and permissions. The native selector refuses ambiguous and hidden desks. Physical AppKit focus changes and menu clicks remain unverified.",
         "upstream": [
           "apps/desktop/src/main/windows/app-menu.ts",
           "apps/web/src/pages/shell/shell-shortcuts.ts"
@@ -3018,9 +3018,9 @@
         "id": "RZ-084",
         "area": "Connections",
         "name": "Discover and poll MCP event types for routines",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/mcp_event_routines.rs",
-        "note": "A local event server exercised review, activation, restart, multiple pages, duplicate entries and lost grants. Polls bound work and surface incomplete history. A changed definition or stale cursor cannot silently begin new work. External interoperability still needs verification.",
+        "note": "A local event server exercised discovery, approval, bounded polling, restart, late or incomplete pages, changed definitions, loss of access and reapproval. Reordered fields and a refreshed token cannot repeat an event. A new sign-in has separate history. Live services remain unverified.",
         "upstream": [
           "packages/adapters/src/mcp/events/event-client.ts",
           "packages/adapters/src/mcp/events/event-protocol.ts"
@@ -3137,9 +3137,9 @@
         "id": "RZ-094",
         "area": "Autonomy",
         "name": "Review a routine proposed in chat before activation",
-        "status": "partial",
-        "file": "ui/tests/e2e/event-routine.spec.ts",
-        "note": "A direct chat can prepare an event routine for explicit review without revealing a secret. Which edits to an existing schedule can proceed without review differs by policy.",
+        "status": "tested",
+        "file": "ui/tests/e2e/routine-customer.spec.ts",
+        "note": "An owner can review or reject a proposed schedule, destination and change of state. A later edit requires fresh approval. Engine checks also block stale webhooks, missing agents, changed group or discussion membership, archived chats and a replacement with a matching name. Restoring access permits the reviewed report.",
         "upstream": [
           "packages/adapters/src/routines/routine-triggers.ts",
           "apps/web/src/components/messages/RoutineApprovalDetail.tsx"
@@ -3576,9 +3576,9 @@
         "id": "RZ-131",
         "area": "Pages & media",
         "name": "Sync personal checkmarks and notes on a shared page",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/dashboard-reader-state.spec.ts",
-        "note": "Local tests cover private notes and checks on a shared page with separate readers. Sync between physical devices remains unverified.",
+        "note": "Two paired clients for one viewer synchronize checks and notes in both directions. Another reader cannot see or change them. Revocation clears the private controls. These were independent browser clients on a local server. Physical devices remain unverified.",
         "upstream": [
           "apps/api/src/content/page-collaboration.ts",
           "apps/desktop/src/main/page-apps/app/page-app-controller.ts"
@@ -3742,9 +3742,9 @@
         "id": "RZ-145",
         "area": "Conversation",
         "name": "Reopen a private side conversation from its parent message",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-message-sides.spec.ts",
-        "note": "Private replies reopen from their source after restart. Tests cover two readers, revocation, deletion of the source, dependent data and scoped usage. Physical paired-device behavior has not been exercised.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-paired-message-side.spec.ts",
+        "note": "Two paired clients reopen a private conversation from the same source message. The author of the source and another member cannot read it. Revoked access stays revoked after restoring the role. Tested with isolated local clients, not physical phones.",
         "upstream": [
           "apps/web/src/pages/shell/side-chat/use-side-chats.tsx",
           "apps/web/src/pages/shell/side-chat/side-chat-panel.tsx",
