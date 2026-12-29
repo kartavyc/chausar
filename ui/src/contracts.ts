@@ -23872,9 +23872,9 @@ export interface Ops {
   "dashboards.templates": { input: Empty; output: Template[] };
   /** Close every published link (write) */
   "dashboards.unpublish": { input: Id3; output: unknown };
-  /** Publish a snapshot (publish) */
+  /** Update the published snapshot (publish) */
   "dashboards.update_link": { input: UpdateDashboardLink; output: number };
-  /** See what publishing would share (read) */
+  /** Preview changes to the published snapshot (read) */
   "dashboards.update_link_preview": { input: Id3; output: LinkUpdatePreview };
   /** Earlier versions (read) */
   "dashboards.versions": { input: Id3; output: Version[] };
