@@ -45,6 +45,12 @@ static NSString *settings_title(void) { return t(@"Voice and speed", @"आवा
     NSString *selected = nil;
     for (AVSpeechSynthesisVoice *voice in voices) {
         NSString *name = [NSString stringWithFormat:@"%@ (%@)", voice.name, voice.language];
+        if (voice.quality == AVSpeechSynthesisVoiceQualityEnhanced)
+            name = [name stringByAppendingString:t(@" · Enhanced", @" · उन्नत")];
+        if (@available(macOS 13, *)) {
+            if (voice.quality == AVSpeechSynthesisVoiceQualityPremium)
+                name = [name stringByAppendingString:t(@" · Premium", @" · प्रीमियम")];
+        }
         BOOL checked = [preferred isEqual:voice.identifier];
         if (checked) selected = name;
         [self option:name in:choices choice:@[language, voice.identifier] checked:checked];
@@ -73,7 +79,7 @@ static NSString *settings_title(void) { return t(@"Voice and speed", @"आवा
     [self addLanguage:@"hi" title:t(@"Hindi", @"हिंदी") to:menu voices:chausar_reader_voices(@"hi")];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:t(@"Speed", @"गति") action:nil keyEquivalent:@""];
-    for (NSNumber *speed in @[@60, @80, @100, @120, @140]) {
+    for (NSNumber *speed in reader_speeds()) {
         NSString *name = [NSString stringWithFormat:@"%@%%", speed];
         if (speed.integerValue == 100) name = t(@"100% · Normal", @"100% · सामान्य");
         [self option:name in:menu choice:@[@"speed", speed] checked:chausar_reader_preferences().speed == speed.integerValue];
@@ -98,6 +104,14 @@ void chausar_selection_reader_settings(void) {
 }
 @end
 
+@interface ChausarReaderButton : NSButton
+@end
+
+@implementation ChausarReaderButton
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (BOOL)needsPanelToBecomeKey { return NO; }
+@end
+
 @interface ChausarReaderPanel : NSPanel
 @property(nonatomic) NSButton *primary;
 @property(nonatomic) NSButton *pauseButton;
@@ -120,7 +134,7 @@ static void label_button(NSButton *button, NSString *symbol, NSString *label) {
 - (BOOL)canBecomeMainWindow { return NO; }
 
 - (NSButton *)buttonAt:(CGFloat)x action:(SEL)action {
-    NSButton *button = [NSButton buttonWithTitle:@"" target:self action:action];
+    NSButton *button = [ChausarReaderButton buttonWithTitle:@"" target:self action:action];
     button.frame = NSMakeRect(x, 10, 34, 34);
     button.autoresizingMask = NSViewMinYMargin;
     button.bordered = NO;

@@ -230,7 +230,7 @@ NSArray<AVSpeechSynthesisVoice *> *chausar_reader_voices(NSString *language) {
     for (NSString *key in @[@"en", @"hi"]) {
         if (apple_voice(stored[key])) _values[key] = stored[key];
     }
-    if ([@[@60, @80, @100, @120, @140] containsObject:stored[@"speed"]]) _values[@"speed"] = stored[@"speed"];
+    if ([reader_speeds() containsObject:stored[@"speed"]]) _values[@"speed"] = stored[@"speed"];
     return self;
 }
 
@@ -239,7 +239,7 @@ NSArray<AVSpeechSynthesisVoice *> *chausar_reader_voices(NSString *language) {
 
 - (BOOL)choose:(NSString *)key value:(id)value {
     if ([key isEqual:@"speed"]) {
-        if (![@[@60, @80, @100, @120, @140] containsObject:value]) return NO;
+        if (![reader_speeds() containsObject:value]) return NO;
     } else if (!([key isEqual:@"en"] || [key isEqual:@"hi"]) || (value && !apple_voice(value))) {
         return NO;
     }
@@ -295,6 +295,21 @@ static void complete(AVSpeechSynthesizer *source, AVSpeechUtterance *utterance) 
 
 bool chausar_selection_reader_allowed(void) { return AXIsProcessTrusted(); }
 
+// Once accepted, playback owns only the utterance and speaker. It never
+// consults the frontmost app again, even when resuming after an app switch.
+static void begin_reading(AVSpeechSynthesizer *prepared, AVSpeechUtterance *utterance,
+                          AVSpeechSynthesisVoice *voice) {
+    static ChausarSelectionSpeechDelegate *delegate;
+    if (!delegate) delegate = [ChausarSelectionSpeechDelegate new];
+    speaker = prepared;
+    speaker.delegate = delegate;
+    reading = utterance;
+    reading.voice = voice;
+    reading.rate = reading_rate();
+    playback = ReaderPlaying;
+    [speaker speakUtterance:reading];
+}
+
 static ReaderResult start_reading(void) {
     @autoreleasepool {
         if (playback != ReaderIdle) return ReaderStarted;
@@ -321,15 +336,7 @@ static ReaderResult start_reading(void) {
             },
             ^bool(const Selection *selection) { return [attempt isStillSelected:selection]; },
             ^(NSString *text) {
-                static ChausarSelectionSpeechDelegate *delegate;
-                if (!delegate) delegate = [ChausarSelectionSpeechDelegate new];
-                speaker = prepared;
-                speaker.delegate = delegate;
-                reading = [AVSpeechUtterance speechUtteranceWithString:text];
-                reading.voice = voice;
-                reading.rate = reading_rate();
-                playback = ReaderPlaying;
-                [speaker speakUtterance:reading];
+                begin_reading(prepared, [AVSpeechUtterance speechUtteranceWithString:text], voice);
             });
     }
 }

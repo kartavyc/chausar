@@ -1,5 +1,6 @@
 // Compile the native implementation with a synthetic selection source and speaker.
 #import "../src/selection_reader.m"
+#import "../src/selection_panel.m"
 #include <assert.h>
 
 typedef struct {
@@ -75,7 +76,16 @@ static void check_selection(void) {
     assert([speech_language(@"Test 🌼") isEqualToString:@"en"]);
 }
 
+@interface FakeUtterance : NSObject
+@property(nonatomic) id voice;
+@property(nonatomic) float rate;
+@end
+@implementation FakeUtterance
+@end
+
 @interface FakeSpeaker : NSObject
+@property(nonatomic, weak) id delegate;
+@property(nonatomic, weak) id spoken;
 @property(nonatomic) NSUInteger pauses;
 @property(nonatomic) NSUInteger resumes;
 @property(nonatomic) NSUInteger stops;
@@ -83,6 +93,7 @@ static void check_selection(void) {
 @end
 
 @implementation FakeSpeaker
+- (void)speakUtterance:(id)utterance { self.spoken = utterance; }
 - (BOOL)pauseSpeakingAtBoundary:(AVSpeechBoundary)boundary {
     assert(boundary == AVSpeechBoundaryImmediate);
     self.pauses++;
@@ -149,11 +160,161 @@ static void check_controls(void) {
     assert(chausar_selection_reader_playback() == ReaderIdle && completions == 1 && !speaker && !reading);
 }
 
+@interface FakeVoice : NSObject
+@property(nonatomic) NSString *identifier;
+@property(nonatomic) NSString *language;
+@end
+@implementation FakeVoice
+@end
+
+static AVSpeechSynthesisVoice *voice(NSString *identifier, NSString *language) {
+    FakeVoice *item = [FakeVoice new];
+    item.identifier = identifier;
+    item.language = language;
+    return (id)item;
+}
+
+static void check_voices(void) {
+    AVSpeechSynthesisVoice *en = voice(@"com.apple.voice.a", @"en-IN");
+    AVSpeechSynthesisVoice *en2 = voice(@"com.apple.ttsbundle.b", @"en-US");
+    AVSpeechSynthesisVoice *hi = voice(@"com.apple.voice.c", @"hi-IN");
+    AVSpeechSynthesisVoice *external = voice(@"third.party.voice.d", @"en");
+    NSArray *all = @[external, hi, en, en2];
+    AVSpeechSynthesisVoice *(^resolve)(NSString *) = ^AVSpeechSynthesisVoice *(NSString *identifier) {
+        assert(![identifier isEqual:external.identifier]);
+        for (AVSpeechSynthesisVoice *candidate in all) {
+            if ([candidate.identifier isEqual:identifier]) return candidate;
+        }
+        assert(false);
+        return nil;
+    };
+    assert(choose_voice(@"en", nil, all, resolve) == en);
+    assert(choose_voice(@"en", en2.identifier, all, resolve) == en2);
+    assert(choose_voice(@"hi", en.identifier, all, resolve) == hi);
+    assert(choose_voice(@"en", @"com.apple.voice.removed", all, resolve) == en);
+    assert(!choose_voice(@"hi", hi.identifier, @[en], resolve));
+    assert(!choose_voice(@"en", external.identifier, @[external], resolve));
+    assert(!choose_voice(@"en", en.identifier, @[], resolve));
+    // A voice can disappear between listing and resolution. Recheck its identity and language.
+    assert(choose_voice(@"en", en.identifier, all, ^AVSpeechSynthesisVoice *(NSString *identifier) {
+        return [identifier isEqual:en.identifier] ? nil : en2;
+    }) == en2);
+    assert(!choose_voice(@"en", en.identifier, @[en], ^AVSpeechSynthesisVoice *(NSString *identifier) {
+        return voice(identifier, @"hi-IN");
+    }));
+    assert(!choose_voice(@"en", nil, @[en], ^AVSpeechSynthesisVoice *(__unused NSString *identifier) {
+        return en2;
+    }));
+}
+
+@interface FakeChoice : NSObject
+@property(nonatomic) NSArray *representedObject;
+@end
+@implementation FakeChoice
+@end
+
+static void pick(NSArray *values) {
+    FakeChoice *item = [FakeChoice new];
+    item.representedObject = values;
+    [[ChausarReaderMenu new] choose:(id)item];
+}
+
+static void check_preferences(void) {
+    NSString *home = NSProcessInfo.processInfo.environment[@"CHAUSAR_HOME"];
+    NSString *file = [home stringByAppendingPathComponent:@"selection-reader-v1.plist"];
+    NSString *other = [home stringByAppendingPathComponent:@"other.plist"];
+    NSString *en = @"com.apple.ttsbundle.b";
+    NSString *hi = @"com.apple.voice.c";
+    pick(@[@"en", en]);
+    pick(@[@"hi", hi]);
+    pick(@[@"speed", @120]);
+    assert(![preferences choose:@"speed" value:@180]);
+    assert(![preferences choose:@"en" value:@"third.party.d"]);
+    assert(![preferences choose:@"text" value:@"Fictional selection"]);
+    NSDictionary *expected = @{@"en": en, @"hi": hi, @"speed": @120};
+    assert([[NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:file] error:nil] isEqual:expected]);
+
+    chausar_selection_reader_shutdown();
+    chausar_selection_reader_install(other.fileSystemRepresentation, mark_finished);
+    assert(![preferences voiceFor:@"en"] && ![preferences voiceFor:@"hi"] && preferences.speed == 100);
+    assert(!chausar_selection_reader_visible());
+    chausar_selection_reader_shutdown();
+    chausar_selection_reader_install(file.fileSystemRepresentation, mark_finished);
+    assert([[preferences voiceFor:@"en"] isEqual:en] && [[preferences voiceFor:@"hi"] isEqual:hi]);
+    assert(preferences.speed == 120 && !chausar_selection_reader_is_slow());
+
+    pick(@[@"en"]);
+    assert(![preferences voiceFor:@"en"] && [[preferences voiceFor:@"hi"] isEqual:hi]);
+    for (NSNumber *speed in reader_speeds()) {
+        pick(@[@"speed", speed]);
+        assert(chausar_selection_reader_is_slow() == (speed.integerValue < 100));
+        assert(reading_rate() == AVSpeechUtteranceDefaultSpeechRate * speed.integerValue / 100.0f);
+    }
+    NSDictionary *bad = @{@"en": @42, @"hi": @"third.party.voice.d", @"speed": @"140"};
+    assert([bad writeToURL:[NSURL fileURLWithPath:other] error:nil]);
+    ChausarReaderPreferences *invalid = [[ChausarReaderPreferences alloc] initWithPath:other];
+    assert(![invalid voiceFor:@"en"] && ![invalid voiceFor:@"hi"] && invalid.speed == 100);
+    NSString *missing = [home stringByAppendingPathComponent:@"missing/reader.plist"];
+    ChausarReaderPreferences *temporary = [[ChausarReaderPreferences alloc] initWithPath:missing];
+    assert(![temporary choose:@"speed" value:@80] && temporary.speed == 80);
+}
+
+static void check_panel_and_shutdown(void) {
+    chausar_selection_reader_sync(false);
+    assert([primary_title(ReaderIdle) isEqual:@"Read selection"]);
+    assert([primary_title(ReaderPlaying) isEqual:@"Stop"]);
+    assert([pause_title(ReaderPaused) isEqual:@"Resume reading"]);
+    assert([settings_title() isEqual:@"Voice and speed"]);
+    chausar_selection_reader_sync(true);
+    assert([primary_title(ReaderIdle) isEqual:@"चुना पाठ सुनें"]);
+    assert([primary_title(ReaderPaused) isEqual:@"बंद करें"]);
+    assert([pause_title(ReaderPlaying) isEqual:@"थोड़ी देर रोकें"]);
+    assert([settings_title() isEqual:@"आवाज़ और गति"]);
+
+    FakeSpeaker *fake = [FakeSpeaker new];
+    fake.responds = YES;
+    FakeUtterance *first = [FakeUtterance new];
+    AVSpeechSynthesisVoice *hi = voice([preferences voiceFor:@"hi"], @"hi-IN");
+    pick(@[@"speed", @80]);
+    begin_reading((id)fake, (id)first, hi);
+    assert(fake.spoken == first && first.voice == hi && first.rate == reading_rate());
+    // Changing focus, locale or settings must never restart speech or reread the source.
+    chausar_selection_reader_sync(false);
+    chausar_selection_reader_panel(false);
+    pick(@[@"speed", @120]);
+    pick(@[@"hi"]);
+    assert(playback == ReaderPlaying && reading == (id)first && first.rate < reading_rate() && first.voice == hi);
+    chausar_selection_reader_pause_or_resume();
+    assert(playback == ReaderPaused);
+    chausar_selection_reader_toggle();
+    assert(fake.stops == 1 && !speaker && !reading && playback == ReaderIdle);
+
+    FakeUtterance *second = [FakeUtterance new];
+    begin_reading((id)fake, (id)second, hi);
+    complete((id)fake, (id)first);
+    assert(reading == (id)second && second.rate == reading_rate() && playback == ReaderPlaying);
+    unsigned before = completions;
+    [fake.delegate speechSynthesizer:(id)fake didCancelSpeechUtterance:(id)second];
+    // Run the delegate's queued callback on the main thread, without a real speech service.
+    dispatch_async(dispatch_get_main_queue(), ^{ CFRunLoopStop(CFRunLoopGetMain()); });
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, false);
+    assert(playback == ReaderIdle && !speaker && !reading && completions == before + 1);
+    FakeUtterance *third = [FakeUtterance new];
+    begin_reading((id)fake, (id)third, hi);
+    before = completions;
+    chausar_selection_reader_shutdown();
+    complete((id)fake, (id)third);
+    assert(fake.stops == 2 && !speaker && !reading && playback == ReaderIdle);
+    assert(!preferences && !changed && completions == before);
+}
+
 int main(void) {
     @autoreleasepool {
         check_selection();
         check_controls();
-        chausar_selection_reader_shutdown();
+        check_voices();
+        check_preferences();
+        check_panel_and_shutdown();
     }
-    puts("Synthetic selection and playback checks passed.");
+    puts("Synthetic selection, voice, preference, panel state and playback checks passed.");
 }

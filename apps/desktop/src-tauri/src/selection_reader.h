@@ -9,6 +9,8 @@ typedef NS_ENUM(int, ReaderResult) {
 };
 typedef NS_ENUM(int, ReaderPlayback) { ReaderIdle, ReaderPlaying, ReaderPaused };
 
+static inline NSArray<NSNumber *> *reader_speeds(void) { return @[@60, @80, @100, @120, @140]; }
+
 @interface ChausarReaderPreferences : NSObject
 - (instancetype)initWithPath:(NSString *)path;
 - (NSString *)voiceFor:(NSString *)language;
