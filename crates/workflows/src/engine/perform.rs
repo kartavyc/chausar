@@ -348,6 +348,13 @@ async fn call(k: &Kernel, w: &Work, name: &str, mut input: Value, light: &Cancel
             Err(e) => return Verdict::Fail(e).into(),
         }
     }
+    if name == "workflows.http" && (!w.fresh || w.step.turn > 0) {
+        match k.db().read(|db| confirmed_without_reply(db, &w.run, &w.step, None)) {
+            Ok(true) => return Verdict::out(Value::Null).into(),
+            Ok(false) => {}
+            Err(e) => return Verdict::Fail(e).into(),
+        }
+    }
     let ctx = w.context(k);
     let probe = ctx.clone().with_cancel(light.clone());
     if let Ok(spec) = probe.tool(name).await {
@@ -431,6 +438,46 @@ fn recover(k: &Kernel, w: &Work, c: &Call, summary: Option<&str>) -> Result<Opti
         Ok((!c.keyed).then(|| check(summary.unwrap_or(&c.spec.title))))
     })
 }
+
+/// A confirmed HTTP write with no response was checked by the owner. The receipt
+/// can predate the current turn (an older worker may even have failed to decode
+/// the absent response). A shared action key alone never identifies a pass.
+pub(super) fn confirmed_without_reply(
+    db: &Connection,
+    run: &Run,
+    step: &Step,
+    receipt: Option<&str>,
+) -> Result<bool> {
+    let Some(input) = &step.input else { return Ok(false) };
+    let call = if step.kind == Kind::Http {
+        input
+    } else if step.kind.is_tool() && input["tool"] == "workflows.http" {
+        &input["input"]
+    } else {
+        return Ok(false);
+    };
+    let Ok(call) = serde_json::from_value::<crate::http::WebCall>(call.clone()) else {
+        return Ok(false);
+    };
+    let tag = step.tag();
+    let key = call
+        .key
+        .as_deref()
+        .filter(|k| !k.trim().is_empty())
+        .map_or_else(|| format!("http:wf:{}:{tag}", run.id), |k| format!("http:{k}"));
+    let request: Option<Value> = db
+        .prepare_cached(
+            "SELECT request FROM receipts WHERE workspace_id=?1 AND run_id=?2 AND step=?3
+         AND tool='workflows.http' AND key=?4 AND state='confirmed' AND response IS NULL
+         AND (?5 IS NULL OR id=?5)",
+        )?
+        .query_row(chausar_kernel::rusqlite::params![run.workspace_id, run.id, tag, key, receipt], |row| {
+            chausar_kernel::json_col(row, "request")
+        })
+        .optional()?;
+    Ok(request.is_some_and(|v| v == call.receipt_request()))
+}
+
 fn unclear(receipt: &str, summary: &str) -> Verdict {
     Verdict::Wait(Wait::new(
         WaitKind::Receipt,

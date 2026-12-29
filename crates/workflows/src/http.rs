@@ -36,6 +36,12 @@ pub struct WebCall {
     #[serde(default)]
     pub key: Option<String>,
 }
+impl WebCall {
+    pub(crate) fn receipt_request(&self) -> Value {
+        json!({"method": self.method, "url": self.url, "query": self.query, "headers": self.headers, "body": self.body})
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WebAnswer {
     pub status: u16,
@@ -278,15 +284,13 @@ async fn run(ctx: &Ctx, i: &WebCall, p: &Prepared) -> Result<WebAnswer> {
         hex::encode(&Sha256::digest(text.as_bytes())[..16])
     });
     let f = crate::address::facts(ctx.clone(), serde_json::to_value(i)?).await;
-    let request =
-        json!({"method": i.method, "url": i.url, "query": i.query, "headers": i.headers, "body": i.body});
     let method = i.method;
     let r = ctx
         .external(
             "workflows.http",
             &format!("http:{key}"),
             &f.summary.unwrap_or_default(),
-            request,
+            i.receipt_request(),
             || async {
                 match send(p, method, Some(&key)).await {
                     Ok(a) => match serde_json::to_value(a) {

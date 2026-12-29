@@ -151,6 +151,12 @@ impl Flow<'_, '_> {
                             .unwrap_or_else(|| Error::internal("approved call failed without a reason"));
                         if e.code == Code::Uncertain && a.effect.leaves_chausar() {
                             perform::uncertain_call(self.tx, &self.run, &s, &e, &a.title)
+                        } else if e.code == Code::Internal
+                            && perform::confirmed_without_reply(self.tx, &self.run, &s, None)?
+                        {
+                            // The owner settled from Activity before the interrupted
+                            // approval worker returned to decode the HTTP response.
+                            Verdict::out(Value::Null)
                         } else {
                             Verdict::Fail(e)
                         }
@@ -187,6 +193,16 @@ impl Flow<'_, '_> {
                 let id = w.key.split_once(':').map_or("", |k| k.1);
                 match external::get(self.tx, id)?.state {
                     ReceiptState::Uncertain | ReceiptState::Sending => Ok(()),
+                    // The owner can confirm the write, but cannot restore a lost HTTP
+                    // reply. Keep that result null instead of requesting another send.
+                    ReceiptState::Confirmed
+                        if perform::confirmed_without_reply(self.tx, &self.run, &s, Some(id))? =>
+                    {
+                        self.settle(s, Verdict::out(Value::Null))
+                    }
+                    // Reviewing a receipt after a sibling failed is not a request
+                    // to restart the run. Leave any new dispatch for an explicit retry.
+                    _ if !self.active() => self.drop_step(s, StepEvent::Stop),
                     _ => self.put_back(s, json!({"again": true})),
                 }
             }
