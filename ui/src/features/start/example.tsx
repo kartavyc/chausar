@@ -1,4 +1,4 @@
-import { CalendarDays, Check, Clock3, RotateCcw } from "lucide-react";
+import { CalendarDays, Check, Clock3, Inbox, Mail, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useHas, useWorkspace } from "@/engine";
 import { works } from "@/features/ai/ask";
@@ -34,6 +34,7 @@ export function Example({ onChoose }: { onChoose?: () => void }) {
 }
 
 function Schedule({ choose, close }: { choose: () => void; close: () => void }) {
+  const [view, show] = useState<"inbox" | "schedule" | "replies">("schedule");
   const [slot, setSlot] = useState<Slot>("morning");
   const [priority, setPriority] = useState<Invitation>(requests[0]);
   const [from, until] = times[slot];
@@ -67,6 +68,7 @@ function Schedule({ choose, close }: { choose: () => void; close: () => void }) 
             kind="ghost"
             icon={RotateCcw}
             onClick={() => {
+              show("schedule");
               setSlot("morning");
               setPriority(requests[0]);
             }}
@@ -103,25 +105,40 @@ function Schedule({ choose, close }: { choose: () => void; close: () => void }) 
       }
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-medium">{t("When are you free?")}</span>
-          <Segmented<Slot>
-            label={t("When are you free?")}
-            value={slot}
-            onChange={setSlot}
-            options={[
-              { value: "morning", label: t("Morning") },
-              { value: "afternoon", label: t("Afternoon") },
-              { value: "evening", label: t("Evening") },
-            ]}
-          />
-        </div>
+        <Segmented
+          label={t("Example workspace")}
+          className="w-full"
+          value={view}
+          onChange={show}
+          options={[
+            { value: "inbox", label: t("Invites"), icon: <Inbox size={15} aria-hidden /> },
+            { value: "schedule", label: t("Schedule"), icon: <CalendarDays size={15} aria-hidden /> },
+            { value: "replies", label: t("Replies"), icon: <Mail size={15} aria-hidden /> },
+          ]}
+        />
+        {view === "schedule" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">{t("When are you free?")}</span>
+            <Segmented<Slot>
+              label={t("When are you free?")}
+              value={slot}
+              onChange={setSlot}
+              options={[
+                { value: "morning", label: t("Morning") },
+                { value: "afternoon", label: t("Afternoon") },
+                { value: "evening", label: t("Evening") },
+              ]}
+            />
+          </div>
+        )}
         <div className="overflow-hidden rounded-xl border border-line">
           <p role="status" className="bg-inner px-3 py-2 font-medium">
-            {t("Can confirm {fit} · Reschedule {move}", {
-              fit: accepted.length,
-              move: requests.length - accepted.length,
-            })}
+            {view === "inbox"
+              ? t("Tuesday’s invitations")
+              : t("Can confirm {fit} · Reschedule {move}", {
+                  fit: accepted.length,
+                  move: requests.length - accepted.length,
+                })}
           </p>
           <ul className="divide-y divide-line">
             {requests.map((r) => {
@@ -129,22 +146,42 @@ function Schedule({ choose, close }: { choose: () => void; close: () => void }) 
               const clash = !keep && inside(r);
               return (
                 <li key={r.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
-                  <span className="font-medium tabular-nums">{r.at}</span>
-                  <div className="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3">
-                    <p className="w-16 font-medium">{r.name}</p>
-                    <p className="flex items-center gap-1 text-sm text-fg2 [&>svg]:shrink-0">
-                      {keep ? <Check size={14} aria-hidden /> : <Clock3 size={14} aria-hidden />}
-                      {keep
-                        ? t("Fits your schedule")
-                        : clash
-                          ? t("Overlaps with {name}", { name: priority.name })
-                          : t("Outside your hours")}
-                    </p>
-                  </div>
-                  {clash && (
-                    <Button size="sm" onClick={() => setPriority(r)}>
-                      {t("Keep {name} instead", { name: r.name })}
-                    </Button>
+                  {view === "inbox" ? (
+                    <>
+                      <span className="font-medium">{r.name}</span>
+                      <p className="text-sm text-fg2">
+                        {t("Can you meet on Tuesday at {time} for 45 minutes?", { time: r.at })}
+                      </p>
+                    </>
+                  ) : view === "replies" ? (
+                    <div>
+                      <p className="font-medium">{t("Draft for {name}", { name: r.name })}</p>
+                      <p className="text-sm text-fg2">
+                        {keep
+                          ? t("Thank you. Tuesday at {time} works for me.", { time: r.at })
+                          : t("I can’t make Tuesday at {time}. Could we find another time?", { time: r.at })}
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="font-medium tabular-nums">{r.at}</span>
+                      <div className="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3">
+                        <p className="w-16 font-medium">{r.name}</p>
+                        <p className="flex items-center gap-1 text-sm text-fg2 [&>svg]:shrink-0">
+                          {keep ? <Check size={14} aria-hidden /> : <Clock3 size={14} aria-hidden />}
+                          {keep
+                            ? t("Fits your schedule")
+                            : clash
+                              ? t("Overlaps with {name}", { name: priority.name })
+                              : t("Outside your hours")}
+                        </p>
+                      </div>
+                      {clash && (
+                        <Button size="sm" onClick={() => setPriority(r)}>
+                          {t("Keep {name} instead", { name: r.name })}
+                        </Button>
+                      )}
+                    </>
                   )}
                 </li>
               );
@@ -152,11 +189,15 @@ function Schedule({ choose, close }: { choose: () => void; close: () => void }) 
           </ul>
         </div>
         <p className="text-fg2">
-          {accepted.length
-            ? t(
-                "Draft confirmations for the times that fit. Ask everyone else for another time. Review all replies before sending.",
-              )
-            : t("No times fit. Try another part of the day or ask all four for new times.")}
+          {view === "inbox"
+            ? t("Open Schedule to check these times against your hours.")
+            : view === "replies"
+              ? t("These sample replies stay here. Nothing is sent or booked.")
+              : accepted.length
+                ? t(
+                    "Draft confirmations for the times that fit. Ask everyone else for another time. Review all replies before sending.",
+                  )
+                : t("No times fit. Try another part of the day or ask all four for new times.")}
         </p>
         {draft ? (
           <div className="rounded-xl bg-accent-soft p-3">

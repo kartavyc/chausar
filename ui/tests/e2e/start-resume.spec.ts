@@ -14,6 +14,12 @@ test("desktop resumes the list, exits nested setup one step at a time and return
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto(address);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("No AI plan").press("Enter");
+  await expect(page.getByRole("heading", { name: "Without an AI plan" })).toBeFocused();
+  await button("Try an example").press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Choose an AI" }).click();
+  await expect(page).toHaveURL(address);
+  await expect(page.getByRole("heading", { name: "Without an AI plan" })).toBeVisible();
   await button("Other AI options").press("Enter");
   await button("Join a team or switch computers").press("Enter");
   await button("Join by invitation").press("Enter");
@@ -148,4 +154,139 @@ test("an installed OpenCode offers a reviewed check before a key and reports tes
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: "Connect AI" })).toBeVisible();
   expect(calls).toEqual(["providers.connect", "providers.test", "providers.set_default"]);
+});
+
+test("the selected plan stays with this Mac across reload, Back and a saved host visit", async ({
+  page,
+  fresh,
+  second,
+}, info) => {
+  const ws = await fresh.workspace("Cedar Studio");
+  await second.workspace("Paper Studio");
+  const host = new URL(second.url).host;
+  await desktopComputers(page, fresh, ws, [
+    { id: host, name: "Studio", url: second.url, token: second.token },
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const calls: string[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => socket.send(message));
+    socket.onMessage((message) => {
+      const { op, id } = JSON.parse(String(message));
+      if (
+        op?.startsWith("providers.") &&
+        !["providers.list", "providers.choices", "providers.codex_status"].includes(op)
+      ) {
+        calls.push(op);
+        if (op === "providers.find_local_servers") {
+          const ok = [
+            { name: "Ollama", base_url: "http://127.0.0.1:11434/v1", status: "available", models: [] },
+            {
+              name: "LM Studio",
+              base_url: "http://127.0.0.1:1234/v1",
+              status: "available",
+              models: [{ id: "paper-model", name: "Paper" }],
+            },
+          ];
+          return socket.send(JSON.stringify({ id, ok }));
+        }
+        return socket.send(
+          JSON.stringify({ id, error: { code: "denied", message: "Unexpected provider action" } }),
+        );
+      }
+      server.send(message);
+    });
+  });
+  const main = page.getByRole("main");
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const heading = (name: string) => main.getByRole("heading", { name, exact: true });
+  const switchHost = button("Join a team or switch computers");
+  const chatGPT = "ChatGPT with Codex";
+  const claude = "Claude with Claude Code";
+  await page.goto("http://tauri.localhost/");
+  await expect(heading("Do you have an AI plan?")).toBeVisible();
+  await expect(button("Add key OpenAI")).toBeHidden();
+  await page.screenshot({ path: info.outputPath("plans.png"), animations: "disabled" });
+  await button(chatGPT).press("Enter");
+  await expect(heading(chatGPT)).toBeFocused();
+  await expect(main).toContainText("without your chats or files");
+  await page.reload();
+  await expect(heading(chatGPT)).toBeVisible();
+  await expect(button(claude)).toBeHidden();
+  await heading(chatGPT).press("Escape");
+  await expect(heading("Do you have an AI plan?")).toBeFocused();
+  await button(claude).click();
+  await main.getByRole("radio", { name: "हिन्दी" }).click();
+  await expect(heading("Claude Code वाला Claude प्लान")).toBeVisible();
+  expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await main.getByRole("radio", { name: "English" }).click();
+  await switchHost.click();
+  await expect(main).toContainText("Chausar won’t rent a server for you.");
+  await button("Open " + host).click();
+  await expect(main).toContainText("Your work and AI sign-ins are saved on this server.");
+  await expect(heading("Do you have an AI plan?")).toBeVisible();
+  await button("No AI plan").click();
+  await expect(heading("Without an AI plan")).toBeVisible();
+  await expect(button("Check local addresses")).toBeHidden();
+  await switchHost.click();
+  await button("This computer").click();
+  await expect(heading(claude)).toBeVisible();
+  await button("Back").click();
+  await button("No AI plan").click();
+  await expect(button("Check local addresses")).toBeVisible();
+  expect(calls).toEqual([]);
+  await button("Check local addresses").click();
+  await expect(main).toContainText("Download a model in Ollama");
+  await main.getByLabel("Model to test").selectOption({ label: "Paper (paper-model)" });
+  await expect(main).toContainText("Test paper-model at http://127.0.0.1:1234/v1");
+  await expect(button("Test and connect")).toBeVisible();
+  await page.reload();
+  await expect(heading("Without an AI plan")).toBeVisible();
+  await expect(button("Test and connect")).toBeHidden();
+  expect(calls).toEqual(["providers.find_local_servers"]);
+});
+
+test("Mac setup shows an existing Codex transfer after reload without starting another one", async ({
+  page,
+  fresh,
+}) => {
+  const ws = await fresh.workspace("Rose Letterpress");
+  await desktopComputers(page, fresh, ws, []);
+  let active = false;
+  const actions: string[] = [];
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => socket.send(message));
+    socket.onMessage((message) => {
+      const { op, id } = JSON.parse(String(message));
+      if (op === "providers.codex_status") {
+        const download = active
+          ? { id: "fixture-transfer", version: "1.0.0", received: 25_000_000, total: 100_000_000 }
+          : null;
+        return socket.send(
+          JSON.stringify({ id, ok: { revision: "one", system_found: false, copies: [], download } }),
+        );
+      }
+      if (op === "providers.codex_program") {
+        actions.push(op);
+        return socket.send(JSON.stringify({ id, error: { code: "denied", message: "Unexpected download" } }));
+      }
+      server.send(message);
+    });
+  });
+  await page.goto("http://tauri.localhost/");
+  await page.getByRole("button", { name: "ChatGPT with Codex" }).click();
+  await expect(page.getByRole("button", { name: "Get Codex" })).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  active = true;
+  await page.reload();
+  const row = page.getByRole("listitem").filter({ hasText: "Codex" });
+  await expect(row.getByRole("progressbar", { name: "Downloading Codex" })).toHaveAttribute(
+    "aria-valuenow",
+    "25",
+  );
+  await expect(row).toContainText("25.0 of 100.0 MB");
+  await expect(row.getByRole("button", { name: "Cancel download" })).toBeVisible();
+  expect(actions).toEqual([]);
 });

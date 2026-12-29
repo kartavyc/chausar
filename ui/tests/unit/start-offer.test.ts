@@ -52,3 +52,13 @@ it("resumes a missing usual program and never guesses between saved accounts", (
   const usual = { ...missing, default: true };
   expect(firstOffer([local, other, usual], supported)).toBe(usual);
 });
+
+it("does not lead with an ambiguous local model or incomplete pricing information", () => {
+  for (const models of [
+    [model, model],
+    [{ ...model, id: " " }],
+    [{ ...model, hosted: { ...model.hosted!, priced: undefined } } as unknown as ModelInfo],
+  ]) {
+    expect(firstOffer([{ ...local, models }, plan], supported)).toBe(plan);
+  }
+});

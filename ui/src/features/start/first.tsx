@@ -5,9 +5,8 @@ import { AddOwn } from "@/features/ai/add-own";
 import { AccountGuide } from "@/features/ai/account-guide";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
-import { DesktopWelcome } from "./welcome";
+import { DesktopWelcome, ServerInstructions } from "./welcome";
 import { Example } from "./example";
-import { ComputerPicker } from "@/features/agents/computer-picker";
 import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
@@ -94,7 +93,7 @@ function useSetupDecision(): boolean | undefined {
 
 export function First() {
   const ws = useWorkspace().id;
-  const { url } = useCurrentServer();
+  const { url, login } = useCurrentServer();
   const { path, query } = usePlace();
   // Setup normally covers the requested page. Uncover it in place, including
   // its document, draft and query. Only the standalone setup route needs an exit.
@@ -116,20 +115,23 @@ export function First() {
         <Logo size={26} />
         {t("Chausar")}
       </div>
-      <Segmented
-        label={t("Language")}
-        value={language}
-        onChange={(v) => prefs.set((p) => ({ ...p, language: v }))}
-        options={[
-          { value: "en", label: "English" },
-          { value: "hi", label: "हिन्दी" },
-        ]}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-fg2">{t("Language")}</span>
+        <Segmented
+          label={t("Language")}
+          value={language}
+          onChange={(v) => prefs.set((p) => ({ ...p, language: v }))}
+          options={[
+            { value: "en", label: "English" },
+            { value: "hi", label: "हिन्दी" },
+          ]}
+        />
+      </div>
     </header>
   );
   const protections = (
     <section aria-labelledby="start-protections" className="mb-5 text-sm text-fg2">
-      <p>{t("Choose a connection for your first chat. A short test may use your plan or cost money.")}</p>
+      <p>{t("A short test may use your plan or cost money.")}</p>
       <details className="group mt-2">
         <summary className="-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-1 font-medium text-fg2 transition-colors hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
           <ShieldCheck size={15} strokeWidth={1.75} aria-hidden className="shrink-0" />
@@ -158,7 +160,7 @@ export function First() {
   if (globalThis.window?.__CHAUSAR__?.platform === "desktop") {
     return (
       <DesktopWelcome
-        key={JSON.stringify([url, ws])}
+        key={JSON.stringify([url, ws, login?.number])}
         header={header}
         protections={protections}
         accounts={<MoreConnections />}
@@ -184,7 +186,7 @@ export function First() {
                   choices.current?.scrollIntoView({ block: "start" });
                 }}
               />
-              <ComputerPicker setupOnly />
+              <ServerInstructions />
             </div>
             <div className="mt-7 flex flex-wrap items-center gap-2 border-t border-line pt-6 narrow:mt-4 narrow:pt-4">
               <h2 className="mb-1 w-full text-sm font-medium text-fg2">{t("No account or AI charges")}</h2>
@@ -192,7 +194,11 @@ export function First() {
                 {t("Look around first")}
                 <ArrowRight size={15} aria-hidden />
               </Button>
-              <Example onChoose={() => start("/?setup=ai")} />
+              <Example
+                onChoose={() =>
+                  path === "/" && !query?.size ? start("/?setup=ai") : choices.current?.focus()
+                }
+              />
             </div>
             <div className="-mx-2 mt-7 flex flex-col items-start gap-1 narrow:mt-3 narrow:flex-row narrow:flex-wrap">
               <Button
@@ -217,6 +223,11 @@ export function First() {
             >
               {t("Which AI should do the work?")}
             </h2>
+            <p className="mb-2 text-sm text-fg2">
+              {t(
+                "Use an existing AI plan, or try a model on the computer running Chausar. A key has its own bill.",
+              )}
+            </p>
             {protections}
             {/* A row can finish before the new default and workspace access reach the list.
                 Only useFirstStart marks the server ready after both reads agree. */}
@@ -239,12 +250,17 @@ function MoreConnections() {
   const named = useAccountSetup();
   if (!may || !supported) return null;
   return (
-    <div className="mt-4">
+    <div className="mt-4 first:mt-0">
       <details className="group">
         <summary className="-mx-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-fg2 transition-colors hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
           <ChevronDown size={15} aria-hidden className="transition-transform group-open:rotate-180" />
           {t("More ways to connect")}
         </summary>
+        {named && (
+          <p className="mt-2 text-sm text-fg2">
+            {t("Add another sign-in or key for this workspace. Your existing accounts stay as they are.")}
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {named && (
             <Button icon={UserRoundPlus} onClick={() => add("account")}>

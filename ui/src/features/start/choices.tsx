@@ -12,6 +12,7 @@ import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
 import { listedModel, offersAcpModels, offersZenFree } from "./opencode";
 import { firstOffer, offerText } from "./offer";
+import { PlanPicker, planName, usePlanPicker } from "./plan-picker";
 import { hasRoute } from "./route";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
@@ -59,12 +60,31 @@ export function Choices({
     : computer;
   // Keep the same row mounted through a sign-in, including when a test changes
   // the order of the list. Never suggest a replacement for a saved connection.
+  const mayConnect = useMay("providers.connect");
+  const codex = firstSetup && list.find((p) => p.id === "codex" && !p.custom);
+  const managed = useCodexStatus(!!codex && mayConnect);
+  const picker = usePlanPicker(
+    welcome?.optionsKey,
+    list,
+    !!(welcome?.resume || welcome?.review),
+    !!managed.query.data,
+  );
   const [offer] = useState(() => {
     if (!welcome || welcome.review) return;
-    const p = firstOffer(list, { local: local && choices, catalogue: test && save });
-    if (p) return { id: p.id, custom: p.custom, resume: welcome.resume };
+    const support = { local: local && choices, catalogue: test && save };
+    const p = firstOffer(list, support);
+    const without = firstOffer(
+      list.filter((item) => !planName(item) && item.id !== "hermes"),
+      support,
+    );
+    return { id: p?.id, custom: p?.custom, resume: welcome.resume, without: without?.id };
   });
-  const featured = list.find((p) => p.id === offer?.id && p.custom === offer.custom);
+  const usual = list.find((p) => p.id === offer?.id && p.custom === offer.custom);
+  const alternative = list.find((p) => !p.custom && p.id === offer?.without);
+  const guided = picker.enabled;
+  const featured = !guided
+    ? usual
+    : (picker.selected ?? (picker.without || alternative?.kind === "local" ? alternative : undefined));
   const resuming = featured && (featured.default || featured.connected);
   const toggle = useRef<HTMLButtonElement>(null);
   // Resume the list in this window only. Never store a form, key or consent,
@@ -89,13 +109,10 @@ export function Choices({
     }
   };
   const options = featured ? list.filter((p) => p !== featured) : list;
-  const codex = firstSetup && options.find((p) => p.id === "codex" && !p.custom);
-  const mayConnect = useMay("providers.connect");
   const ready = (p: Provider) => {
     if (works(p) && (!firstSetup || p.default)) onReady?.();
   };
-  const managed = useCodexStatus(!!codex && mayConnect);
-  const managedCodex = managed.available && managed.query.data && codex;
+  const managedCodex = managed.available && managed.query.data && codex !== featured && codex;
   // Keep the managed row in place while a release is checked, downloaded and selected.
   const other = managedCodex ? options.filter((p) => p.id !== managedCodex.id) : options;
   const here = other
@@ -137,6 +154,11 @@ export function Choices({
     options.some((p) => asking[p.id]);
   const expanded = showOptions || pinned;
   const canCollapse = welcome && alternatives && !pinned;
+  const showPicker = guided && (!expanded || !!picker.selected || picker.without);
+  const localFirst = featured?.kind === "local";
+  const showLocal = showPicker && picker.without && !!welcome?.local && !localFirst;
+  const pickerBusy =
+    busy || !!welcome?.review || !!(picker.selected?.id === "codex" && managed.query.data?.download);
   const hint = found.length
     ? t("Also found · {names}", {
         names: found
@@ -267,7 +289,28 @@ export function Choices({
     </>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div
+      role="group"
+      aria-label={t("Choose an AI")}
+      className="flex min-w-0 flex-col gap-4"
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !expanded &&
+          showPicker &&
+          !pickerBusy &&
+          (picker.without || picker.selected) &&
+          !event.defaultPrevented &&
+          event.currentTarget.contains(event.target as Node) &&
+          !(event.target as HTMLElement).closest("input,select,textarea")
+        ) {
+          event.preventDefault();
+          picker.choose();
+        }
+      }}
+    >
+      {showPicker && (!localFirst || picker.without) && <PlanPicker picker={picker} busy={pickerBusy} />}
+      {showLocal && welcome.local}
       {welcome && featured && (
         <div>
           <p className="text-sm text-fg2 wrap-anywhere">
@@ -281,16 +324,17 @@ export function Choices({
           </p>
           <List>
             <ProviderRow
-              key={featured.base_url ?? featured.id}
+              key={JSON.stringify([featured.id, featured.base_url])}
               p={featured}
               plain={!resuming && !offer?.resume}
-              main={(!expanded || !!resuming) && !busy}
+              main={!showLocal && (!expanded || !!resuming) && !busy}
               setupCodex={featured.id === "codex" && !featured.custom}
               onReady={ready}
             />
           </List>
         </div>
       )}
+      {showPicker && localFirst && !picker.without && <PlanPicker picker={picker} busy={pickerBusy} />}
       {firstSetup && mayConnect && !error && !busy && !looking && !query.isFetching && (
         <FinishChoice list={list} />
       )}
@@ -298,7 +342,7 @@ export function Choices({
         <div>
           <Button
             ref={toggle}
-            kind={featured || expanded ? "ghost" : "primary"}
+            kind={featured || guided || expanded ? "ghost" : "primary"}
             size={featured || expanded ? "md" : "lg"}
             className="h-auto! min-h-10 w-full py-2 whitespace-normal!"
             icon={expanded ? ChevronUp : ChevronDown}
@@ -311,12 +355,18 @@ export function Choices({
               }
             }}
           >
-            {expanded ? t("Show fewer options") : featured ? t("Other AI options") : t("Choose an AI")}
+            {expanded
+              ? t("Show fewer options")
+              : featured || guided
+                ? t("Other AI options")
+                : t("Choose an AI")}
           </Button>
-          {!expanded && hint && <p className="mt-1 text-center text-sm text-fg2 wrap-anywhere">{hint}</p>}
+          {!expanded && !guided && hint && (
+            <p className="mt-1 text-center text-sm text-fg2 wrap-anywhere">{hint}</p>
+          )}
         </div>
       )}
-      {welcome && !alternatives && !error && !featured && (
+      {welcome && !alternatives && !error && !featured && !guided && (
         <p role="status" className="text-sm text-fg2">
           {t("No AI connections are available yet. Check AI settings or look around first.")}
         </p>
@@ -339,9 +389,9 @@ export function Choices({
             }
           }}
         >
-          {welcome.local}
-          {remaining}
           {welcome.accounts}
+          {!showLocal && welcome.local}
+          {remaining}
         </div>
       ) : (
         remaining

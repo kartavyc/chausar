@@ -16,6 +16,19 @@ import { Example } from "./example";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
 
+export function ServerInstructions() {
+  return (
+    <div className="mt-2 w-full border-t border-line pt-3 text-sm text-fg2">
+      <p>
+        {t(
+          "Have your own Linux server? Open the instructions to set it up yourself. Chausar won’t rent a server for you.",
+        )}
+      </p>
+      <ComputerPicker setupOnly />
+    </div>
+  );
+}
+
 type Start = (to?: string) => void;
 
 export function DesktopWelcome({
@@ -88,9 +101,20 @@ export function DesktopWelcome({
             tabIndex={-1}
             className="mb-2 scroll-mt-6 rounded-xs text-2xl font-semibold tracking-tight focus-visible:outline-2! focus-visible:outline-offset-4 focus-visible:outline-focus"
           >
-            {computers ? t("Join a team or switch computers") : t("Connect AI")}
+            {computers ? t("Where should Chausar run?") : t("Connect AI")}
           </h1>
-          {!computers && online && protections}
+          {!computers && online && (
+            <>
+              <p className="mb-1 text-sm text-fg2">
+                {local
+                  ? t("Your work is saved here. You can start without an AI.")
+                  : t(
+                      "Your work and AI sign-ins are saved on this server. Only connect an account you trust it with.",
+                    )}
+              </p>
+              {protections}
+            </>
+          )}
           {computers ? (
             <div className="flex flex-col items-stretch gap-2 [&>button]:h-auto [&>button]:min-h-9 [&>button]:justify-start [&>button]:py-2 [&>button]:text-left [&>button]:whitespace-normal [&>button]:wrap-anywhere">
               <p className="mb-2 text-sm text-fg2">
@@ -99,7 +123,7 @@ export function DesktopWelcome({
                 )}
               </p>
               <WelcomeInvites current={url} onContinue={() => changeView(false)} />
-              <ComputerPicker setupOnly />
+              <ServerInstructions />
             </div>
           ) : null}
           <div hidden={computers}>
@@ -111,7 +135,7 @@ export function DesktopWelcome({
                 {t("Look around first")}
               </Button>
             )}
-            <Example onChoose={() => start("/?setup=ai")} />
+            <Example onChoose={() => changeView(false)} />
           </div>
           <p className="mt-1 text-sm text-fg2">{t("No account or AI charges")}</p>
         </div>

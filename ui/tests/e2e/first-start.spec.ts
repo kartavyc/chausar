@@ -330,7 +330,7 @@ test("first chat survives a restart without another test or an automatic send", 
   expect(await fresh.call("conversations.list", {}, ws)).toHaveLength(1);
 });
 
-test("desktop offers a single key path without starting a test on open, language change or cancel", async ({
+test("desktop offers a no-plan path without starting a test on open, language change or cancel", async ({
   page,
   fresh,
 }, info) => {
@@ -341,6 +341,14 @@ test("desktop offers a single key path without starting a test on open, language
   await page.goto("http://tauri.localhost/");
   const main = page.getByRole("main");
   const add = main.getByRole("button", { name: "Add key OpenAI" });
+  await expect(main.getByRole("heading", { name: "Do you have an AI plan?" })).toBeVisible();
+  await expect(add).toBeHidden();
+  const audit = await new AxeBuilder({ page })
+    .include("main")
+    .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+    .analyze();
+  expect(audit.violations.map((v) => v.id)).toEqual([]);
+  await main.getByRole("button", { name: "No AI plan" }).press("Enter");
   await expect(add).toBeVisible();
   await expect(main.getByRole("button", { name: "Choose a specialist" })).toBeHidden();
   await expect(main.getByRole("button", { name: "Join by invitation" })).toBeHidden();

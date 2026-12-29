@@ -5,6 +5,7 @@ test("try the interview schedule before choosing an AI without starting work", a
   fresh,
 }, info) => {
   const ws = await fresh.workspace("First look");
+  fresh.ai.asked = [];
   await fresh.open(page, "/", ws);
   const trigger = page.getByRole("button", { name: "Try an example" });
   await trigger.click();
@@ -15,12 +16,27 @@ test("try the interview schedule before choosing an AI without starting work", a
   await panel.getByRole("button", { name: "Keep Oriole instead" }).click();
   await expect(panel.getByText("Overlaps with Oriole")).toBeVisible();
   await page.screenshot({ path: info.outputPath("schedule.png"), animations: "disabled" });
+  const tab = (name: string) => panel.getByRole("radio", { name, exact: true });
+  await tab("Invites").click();
+  await expect(summary).toHaveText("Tuesday’s invitations");
+  await expect(panel.getByText(/Can you meet on Tuesday/)).toHaveCount(4);
+  await tab("Replies").click();
+  const reply = (name: string) => panel.getByRole("listitem").filter({ hasText: "Draft for " + name });
+  await expect(reply("Aster")).toContainText("I can’t make Tuesday at 09:00");
+  await expect(reply("Oriole")).toContainText("Tuesday at 09:30 works for me.");
+  await expect(panel).toContainText("Nothing is sent or booked.");
+  await tab("Schedule").click();
+  await expect(panel.getByText("Overlaps with Oriole")).toBeVisible();
   await panel.getByRole("radio", { name: "Afternoon" }).click();
   await expect(summary).toHaveText("Can confirm 1 · Reschedule 3");
   await page.setViewportSize({ width: 390, height: 800 });
   await panel.getByRole("radio", { name: "Evening" }).click();
   await expect(summary).toHaveText("Can confirm 0 · Reschedule 4");
   await expect(panel.getByText(/No times fit/)).toBeVisible();
+  await tab("Replies").click();
+  await expect(panel.getByText(/Could we find another time/)).toHaveCount(4);
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(fresh.ai.asked).toEqual([]);
   await panel.getByRole("button", { name: "Reset example" }).click();
   await expect(panel.getByText("Overlaps with Aster")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Open as draft" })).toHaveCount(0);

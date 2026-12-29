@@ -2,7 +2,7 @@ import type { Provider } from "@/engine";
 import { isModelServer } from "@/features/ai/local-models";
 import { nextFor } from "@/features/ai/next";
 import { t } from "@/i18n";
-import { isAntigravity, isHermes, isOpenCode } from "./opencode";
+import { isAntigravity, isHermes, isOpenCode, listedModel } from "./opencode";
 
 type Support = { local: boolean; catalogue: boolean };
 
@@ -20,7 +20,10 @@ export function firstOffer(list: Provider[], support: Support) {
       (p) =>
         isModelServer(p) &&
         ["use", "test", "model"].includes(nextFor(p) ?? "") &&
-        p.models.some(({ hosted }) => hosted?.revision && !hosted.cloud && !hosted.priced),
+        p.models.some(
+          ({ id, hosted }) =>
+            hosted?.revision && hosted.cloud === false && hosted.priced === false && listedModel(p, id),
+        ),
     );
     if (local) return local;
   }

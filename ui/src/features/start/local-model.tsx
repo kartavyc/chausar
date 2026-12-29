@@ -110,12 +110,17 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
   };
 
   return (
-    <section aria-labelledby={`${id}-title`} className="mb-5 space-y-2">
+    <section aria-labelledby={`${id}-title`} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={`${id}-title`} className="font-semibold">
           {t("Use a model you already have")}
         </h2>
-        <Button busy={scan.isPending} disabled={locked} onClick={search}>
+        <Button
+          kind={scan.isSuccess ? "plain" : "primary"}
+          busy={scan.isPending}
+          disabled={locked}
+          onClick={search}
+        >
           {scan.data || scan.error ? t("Check again") : t("Check local addresses")}
         </Button>
       </div>
@@ -186,6 +191,9 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
           </select>
           {chosen && (
             <>
+              <p className="text-sm text-fg2 wrap-anywhere">
+                {t("Test {model} at {address}", { model: chosen.model.id, address: chosen.server.base_url })}
+              </p>
               <Field
                 label={t("Connection name")}
                 error={duplicate && <span role="alert">{said(duplicate.message)}</span>}
@@ -246,7 +254,9 @@ function serverStatus(server: LocalServer) {
     case "available":
       return server.models.length
         ? t("Models available")
-        : t("Download a model in the server app, then check again.");
+        : t("Download a model in {name}, then check again. Chausar won’t download one for you.", {
+            name: server.name,
+          });
     case "key_required":
       return t("This address requires a key. Use AI settings to connect with a key.");
     case "unavailable":

@@ -598,11 +598,18 @@ function Startup() {
   return needed === undefined ? null : needed ? <First /> : <h1>Home</h1>;
 }
 
-it("offers the installed plan first on this Mac and cancels an unfinished browser login before retry", async () => {
+it("lets the owner choose an installed plan on this Mac and cancels an unfinished browser login before retry", async () => {
   desktop();
   providers.mockReturnValue([api, codex]);
   await render(<Startup />);
   expect(host.textContent).toContain("This Mac");
+  expect(host.textContent).toContain("Do you have an AI plan?");
+  await click("No AI plan");
+  expect(host.textContent).toContain("API keys are billed separately");
+  expect(button("Add keyOpenAI")).toBeDefined();
+  await click("Back");
+  await click("ChatGPT with Codex");
+  expect(call).not.toHaveBeenCalled();
   expect(host.textContent).toContain("Use a ChatGPT plan that includes Codex. You’ll sign in if needed.");
   expect(host.textContent).toContain("may use your plan or cost money");
   expect(host.textContent).not.toContain("Where should Chausar run?");
@@ -713,6 +720,7 @@ it("keeps a program’s access review ahead of sign-in on desktop and refuses a 
   };
   providers.mockReturnValue([guarded]);
   await render(<Startup />);
+  await click("ChatGPT with Codex");
   await click("Sign inCodex");
   expect(dialog()?.textContent).toContain(guarded.before_connect);
   expect(call).not.toHaveBeenCalled();
@@ -724,4 +732,36 @@ it("keeps a program’s access review ahead of sign-in on desktop and refuses a 
   expect(call.mock.calls.map(([op]) => op)).toEqual(["providers.list"]);
   expect(host.textContent).toContain("Review its access again.");
   expect(prefs.get().lookedAround).toEqual([]);
+});
+
+it("keeps the plan decision usable with blocked storage and limits it to supported first-party rows", async () => {
+  desktop();
+  vi.stubGlobal("sessionStorage", {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+    removeItem: () => {
+      throw new Error("blocked");
+    },
+  });
+  providers.mockReturnValue([
+    { ...codex, custom: true },
+    { ...codex, id: "claude", name: "Claude Code" },
+    { ...codex, id: "antigravity", name: "Older program", before_connect: null },
+    api,
+  ]);
+  await render(<Startup />);
+  expect(button("Google AI with Antigravity")).toBeUndefined();
+  expect(button("ChatGPT with Codex")).toBeUndefined();
+  await click("Claude with Claude Code");
+  expect(host.textContent).toContain("without your chats or files");
+  expect(host.textContent).toContain("usual AI across workspaces");
+  await click("Back");
+  await click("No AI plan");
+  await click("Look around first");
+  expect(prefs.get().lookedAround).toEqual([connection.url]);
+  expect(call).not.toHaveBeenCalled();
 });

@@ -1,4 +1,37 @@
 export const hi = {
+  "Test {model} at {address}": "{address} पर {model} की जाँच करें",
+  "Download a model in {name}, then check again. Chausar won’t download one for you.":
+    "{name} में मॉडल डाउनलोड करें और फिर जाँचें। Chausar अपने आप कोई मॉडल डाउनलोड नहीं करेगा।",
+  "ChatGPT with Codex": "Codex वाला ChatGPT प्लान",
+  "Claude with Claude Code": "Claude Code वाला Claude प्लान",
+  "Google AI with Antigravity": "Antigravity वाला Google AI प्लान",
+  "Do you have an AI plan?": "क्या आपके पास AI प्लान है?",
+  "No AI plan": "मेरे पास AI प्लान नहीं है",
+  "Without an AI plan": "बिना AI प्लान के",
+  "You can look around for free. API keys are billed separately.": "ऐप देखना मुफ़्त है। API कुंजी का बिल अलग आता है।",
+  "Signing in or connecting can send one test without your chats or files. Your first connection becomes the usual AI across workspaces.":
+    "साइन इन करने या जोड़ने पर एक जाँच संदेश जा सकता है। इसमें आपकी चैट या फ़ाइलें शामिल नहीं होंगी। पहला कनेक्शन सभी वर्कस्पेस का डिफ़ॉल्ट AI बन जाएगा।",
+  "Have your own Linux server? Open the instructions to set it up yourself. Chausar won’t rent a server for you.":
+    "आपके पास अपना Linux सर्वर है? इसे ख़ुद सेट अप करने के निर्देश देखें। Chausar आपके लिए सर्वर किराए पर नहीं लेगा।",
+  "Your work is saved here. You can start without an AI.":
+    "आपका काम यहीं सहेजा जाता है। आप AI के बिना भी शुरू कर सकते हैं।",
+  "Your work and AI sign-ins are saved on this server. Only connect an account you trust it with.":
+    "आपका काम और AI साइन इन इसी सर्वर पर सहेजे जाते हैं। सर्वर पर भरोसा हो तभी अपना खाता जोड़ें।",
+  "Use an existing AI plan, or try a model on the computer running Chausar. A key has its own bill.":
+    "अपना AI प्लान इस्तेमाल करें या जिस कंप्यूटर पर Chausar चलता है, उस पर मौजूद मॉडल आज़माएँ। कुंजी का बिल अलग आता है।",
+  "Add another sign-in or key for this workspace. Your existing accounts stay as they are.":
+    "इस वर्कस्पेस के लिए दूसरा साइन इन या कुंजी जोड़ें। आपके मौजूदा खाते वैसे ही रहेंगे।",
+  "Example workspace": "उदाहरण का वर्कस्पेस",
+  Invites: "निमंत्रण",
+  "Tuesday’s invitations": "मंगलवार के निमंत्रण",
+  "Can you meet on Tuesday at {time} for 45 minutes?": "क्या आप मंगलवार को {time} बजे 45 मिनट के लिए मिल सकते हैं?",
+  "Draft for {name}": "{name} के लिए मसौदा",
+  "Thank you. Tuesday at {time} works for me.": "धन्यवाद। मंगलवार को {time} बजे का समय मेरे लिए ठीक है।",
+  "I can’t make Tuesday at {time}. Could we find another time?":
+    "मंगलवार को {time} बजे मिलना संभव नहीं है। क्या कोई और समय तय कर सकते हैं?",
+  "Open Schedule to check these times against your hours.": "‘समय तय करें’ में देखें कि इनमें से किस समय आप खाली हैं।",
+  "These sample replies stay here. Nothing is sent or booked.":
+    "ये उदाहरण के जवाब यहीं रहेंगे। कोई जवाब नहीं जाएगा और कोई बुकिंग नहीं होगी।",
   "Usual AI across workspaces": "सभी वर्कस्पेस का डिफ़ॉल्ट AI",
   "Saved connection": "सहेजा गया कनेक्शन",
   "Checking the saved model": "सहेजे गए मॉडल की जाँच हो रही है",
@@ -47,8 +80,8 @@ export const hi = {
   "Choose which account agents use by default across workspaces. This won’t send another test.":
     "सभी वर्कस्पेस में एजेंटों के लिए डिफ़ॉल्ट खाता चुनें। जाँच संदेश दोबारा नहीं जाएगा।",
   "Use {name} by default": "{name} को डिफ़ॉल्ट बनाएँ",
-  "Choose a connection for your first chat. A short test may use your plan or cost money.":
-    "पहली बातचीत के लिए कनेक्शन चुनें। छोटा जाँच संदेश आपके प्लान में गिना जा सकता है या उसका शुल्क लग सकता है।",
+  "A short test may use your plan or cost money.":
+    "छोटा जाँच संदेश आपके प्लान में गिना जा सकता है या उसका शुल्क लग सकता है।",
   "No account or AI charges": "बिना खाते और AI शुल्क के",
   "Check Ollama and LM Studio without signing in. This only reads model lists. Online models may still cost money.":
     "साइन इन किए बिना Ollama और LM Studio जाँचें। इसमें सिर्फ़ मॉडल की सूचियाँ पढ़ी जाती हैं। ऑनलाइन मॉडल का शुल्क लग सकता है।",
