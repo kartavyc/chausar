@@ -12,13 +12,14 @@ import type { Shown, ShownChange } from "@/contracts";
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 import { Button, StateIcon, cx } from "@/kit";
+import { reviewText } from "./review-words";
 
 const isBig = (text: string) => text.length > 420 || text.split("\n").length > 7;
 
 /** Past this many lines the list scrolls inside the card, so a long "all of it" list stays whole. */
 export const SCROLLS_AFTER = 12;
 
-export function ShownList({ shown, all }: { shown: Shown[]; all?: boolean }) {
+export function ShownList({ shown, all, tool }: { shown: Shown[]; all?: boolean; tool?: string }) {
   const long = shown.length > SCROLLS_AFTER;
   const own = shown.filter((s) => !s.written);
   const written = shown.filter((s) => s.written);
@@ -35,18 +36,21 @@ export function ShownList({ shown, all }: { shown: Shown[]; all?: boolean }) {
       {own.length > 0 && (
         <dl className="flex flex-col gap-2">
           {own.map((s, i) => (
-            <ShownItem key={`${s.label}-${i}`} item={s} all={all} />
+            <ShownItem key={`${s.label}-${i}`} item={s} all={all} tool={tool} />
           ))}
         </dl>
       )}
       {written.length > 0 && (
         <div role="group" aria-labelledby={heading} data-written="" className="flex flex-col gap-2">
-          <p id={heading} className="mt-1 text-sm text-mute">
+          <p
+            id={heading}
+            className={cx("text-sm text-fg2", own.length > 0 && "mt-1 border-t border-line pt-2")}
+          >
             {t("As written by whoever asks, not read by Chausar from your records")}
           </p>
           <dl className="flex flex-col gap-2">
             {written.map((s, i) => (
-              <ShownItem key={`w-${s.label}-${i}`} item={s} all={all} />
+              <ShownItem key={`w-${s.label}-${i}`} item={s} all={all} tool={tool} />
             ))}
           </dl>
         </div>
@@ -55,31 +59,28 @@ export function ShownList({ shown, all }: { shown: Shown[]; all?: boolean }) {
   );
 }
 
-export function ShownItem({ item: s, all, header }: { item: Shown; all?: boolean; header?: boolean }) {
+export function ShownItem({ item: s, all, tool }: { item: Shown; all?: boolean; tool?: string }) {
   const text = s.display ?? s.text;
   const big = isBig(text);
   const [open, setOpen] = useState(Boolean(all));
   return (
-    <div
-      className={
-        header
-          ? "grid min-w-0 grid-cols-[minmax(3rem,22%)_minmax(0,1fr)] gap-x-3"
-          : "rounded-md bg-inner px-3 py-2.5"
-      }
-    >
-      <dt className={cx("text-sm text-mute", !header && "mb-1")}>
-        {s.written ? `“${s.label}”` : engine(s.label)}
-      </dt>
+    <div className="grid min-w-0 grid-cols-[minmax(0,28%)_minmax(0,1fr)] @max-[19rem]/approval:grid-cols-1 gap-x-3 wrap-anywhere">
+      <dt className="text-sm leading-5 text-fg2">{s.written ? `“${s.label}”` : engine(s.label)}</dt>
       <dd className="min-w-0">
         {s.before != null && (
           <p className="whitespace-pre-wrap wrap-anywhere text-mute line-through">{s.before}</p>
         )}
-        <p className={cx("whitespace-pre-wrap wrap-anywhere", big && !open && "line-clamp-6")}>
-          {/* The engine's own note about where the details came from is its sentence, not the agent's. */}
-          {s.label === "Note" && !s.written ? engine(text) : text}
+        <p className={cx("whitespace-pre-wrap wrap-anywhere", big && !all && !open && "line-clamp-6")}>
+          {reviewText(s, tool)}
         </p>
         {big && !all && (
-          <Button kind="ghost" size="sm" className="-ml-2.5 mt-1" onClick={() => setOpen(!open)}>
+          <Button
+            kind="ghost"
+            size="sm"
+            className="-ml-2.5 mt-1"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
             {open ? t("Show less") : t("Show all of it")}
           </Button>
         )}
@@ -97,7 +98,7 @@ export function ShownItem({ item: s, all, header }: { item: Shown; all?: boolean
 export function ChangedList({ changes }: { changes: ShownChange[] }) {
   if (!changes.length) return null;
   return (
-    <dl className="mt-2 grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1 text-sm">
+    <dl className="mt-2 grid grid-cols-[minmax(0,28%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
       {changes.map((c, i) => (
         <div key={`${c.label}-${i}`} className="contents">
           <dt className="text-mute">{engine(c.label)}</dt>

@@ -3,9 +3,9 @@ import { fixedApprovalTools } from "@/contracts";
  * One thing only the person can decide. Says what will happen, shows exactly what would go out,
  * and is answered where it stands: yes, no with a reason, or yes from now on within limits.
  */
-import { ChevronDown, CircleQuestionMark, CircleSlash } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
-import type { Approval, Effect, Money, Receipt, Remember, ShownChange } from "@/contracts";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Approval, Effect, Money, Remember, ShownChange } from "@/contracts";
 import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
@@ -17,9 +17,6 @@ import {
   Menu,
   type MenuItem,
   MoneyInput,
-  type StateWords,
-  Status,
-  Time,
   advice,
   useNow,
   cx,
@@ -29,8 +26,8 @@ import { openPanel } from "@/shell/panel";
 import { Settle } from "@/features/activity/settle";
 import { agentName } from "@/features/agents/names";
 import { useCan, useOwner } from "@/shell/role";
-import { Link } from "@/shell/router";
-import { Face, useWho } from "@/features/agents/use-agents";
+import { Summary } from "./summary";
+import { useWho } from "@/features/agents/use-agents";
 import { useWideAsk } from "@/features/permissions/grant";
 import { Destination, useNotConnected } from "./destination";
 import { EditWords, Payload, Rest, asRecord, canEdit, isPaidGeneration, unchanged } from "./payload";
@@ -40,13 +37,13 @@ import { type OnScreen, READ_MS, answerOf, firstOnScreen, isEdited, onScreen, re
 import { useEdited } from "./edited";
 import { Place } from "./place";
 import { ChangedList } from "./shown";
-import { EmailReview, emailKind } from "./email";
+import { EmailReview, incompleteMail } from "./email";
 import { mcpBatch } from "./mcp-batch";
 import { BatchChoices, batchChoices, removedNote, sameBatchReview, withoutActions } from "./mcp-batch-edit";
 import { ExecutorReview, executorPaths } from "./executor";
 import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
 import { useMailConfirmation } from "./member-mail";
-import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
+import { OwnPermissionOutcome } from "./own-permission";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
 import { OWN } from "./own-request";
 import {
@@ -60,61 +57,6 @@ import {
   isOrdinaryFileWrite,
 } from "./who";
 
-const ended: Record<Exclude<Approval["state"], "pending">, Standing> = {
-  approved: ["quiet", "Approved, awaiting result"],
-  done: ["done", "Done"],
-  failed: ["trouble", "This did not work"],
-  declined: ["quiet", "You said no", CircleSlash],
-  expired: ["quiet", "Not answered in time", CircleSlash],
-  withdrawn: ["quiet", "No longer needed", CircleSlash],
-};
-const past: Partial<Record<Effect, string>> = {
-  send: "Sent",
-  publish: "Published",
-  spend: "Paid",
-  delete: "Deleted",
-};
-type Standing = StateWords[string];
-/** How it went, once answered. A yes is only "done" when the result is in. */
-function standing(a: Approval, receipt: Receipt | undefined): Standing {
-  const decision = ownPermissionStanding(a);
-  if (decision) return decision;
-  if (a.state === "done" && aboutSideWork(a.tool)) return ["done", "Side work accepted"];
-  if (aboutProfile(a.tool) && a.state === "done")
-    return [
-      "done",
-      hasRemainingProfileChanges(a) ? "Reviewed profile changes saved" : "Profile changes saved",
-    ];
-  if (aboutProfile(a.tool) && a.state === "declined")
-    return ["quiet", "Profile changes rejected", CircleSlash];
-  if (
-    a.state === "done" &&
-    a.tool === "inbox.send" &&
-    a.facts.connector === "mail" &&
-    asRecord(a.result).state === "queued"
-  ) {
-    return ["done", "Email confirmed"];
-  }
-  // A yes to a generation only places the order. What was charged, if anything, is known later or never.
-  const completed =
-    a.tool === "mail.move"
-      ? "Emails moved"
-      : isPaidGeneration(a)
-        ? "Order approved"
-        : (past[a.effect] ?? "Done");
-  if (a.state === "pending") return ["working", "Doing it now"];
-  if (a.state === "failed" && asRecord(a.result).code === "uncertain") {
-    // A receipt can cover just one part of an operation.
-    if (receipt?.state === "confirmed") return ["quiet", "Receipt confirmed. Check the full result."];
-    if (receipt?.state === "not_done") return ["quiet", "This did not happen", CircleSlash];
-    return ["needs", "Please check", CircleQuestionMark];
-  }
-  if (changedAfterYes(a)) return ["quiet", "Not done, because it changed", CircleSlash];
-  if (a.state === "done" && ["browser.pay", "browser.send", "browser.publish"].includes(a.tool))
-    return ["quiet", "Browser action completed. Check the outcome on the site."];
-  if (a.state === "done") return ["done", completed];
-  return ended[a.state];
-}
 /** The receipt to check when nobody can tell whether an approved action happened. */
 function unsure(a: Approval): string | undefined {
   const r = asRecord(a.result);
@@ -158,49 +100,19 @@ export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string
   return t(verbs[a.effect] ?? "Yes, do it");
 }
 
-// A routine may need a decision before anyone has opened its chat. Looking
-// up the requesting run does not visit the conversation.
-function RequestChat({ runId, agent, sideWork }: { runId: string; agent: string; sideWork: boolean }) {
-  const can = useCan();
-  const workspace = useWorkspace().id;
-  const enabled = can("runs.get") && can("conversations.get") && can("messages.list");
-  const { data: run, error } = useOp("runs.get", { id: runId }, { enabled });
-  if (
-    !enabled ||
-    error ||
-    !run ||
-    run.id !== runId ||
-    run.workspace_id !== workspace ||
-    run.agent_id !== agent ||
-    (sideWork
-      ? run.kind !== "chat"
-      : run.kind !== "ask" ||
-        run.actor.kind !== "workflow" ||
-        run.actor.step !== "work" ||
-        !run.actor.workflow_id.startsWith("rtn_"))
-  )
-    return null;
-  return (
-    <Link
-      className="text-sm text-link hover:underline"
-      to={`/chat/${encodeURIComponent(run.conversation_id)}`}
-    >
-      {t("See the conversation")}
-    </Link>
-  );
-}
-
 type Mode = "ask" | "no" | "edit" | "always";
 
 export function ApprovalCard({
   approval: given,
   all,
   said,
+  primary = true,
 }: {
   approval: Approval;
   all?: boolean;
   /** It stands in what the agent said, so who asks and when is already there. */
   said?: boolean;
+  primary?: boolean;
 }) {
   const who = useWho();
   const { currency, id: workspace } = useWorkspace();
@@ -231,7 +143,7 @@ export function ApprovalCard({
   );
   const clock = useNow();
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
-  const since = sinceSeen(answer.error);
+  const since = sinceSeen(answerError, given);
   const newest = [
     given,
     answer.data,
@@ -256,7 +168,6 @@ export function ApprovalCard({
     newest.state === "pending" &&
     (newest.expires_at <= clock || (!native && answer.error?.code === "not_allowed_now"));
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
-  const sideWork = aboutSideWork(a.tool);
   const profile = aboutProfile(a.tool);
   const savingPermission = a.tool === "permissions.save";
   const fixed = savingPermission || fixedApprovalTools.has(a.tool);
@@ -273,18 +184,22 @@ export function ApprovalCard({
       ? receipt.data
       : undefined;
   const profileVisible = !profile || (owner === true && a.workspace_id === workspace);
-  const canAnswer = useHas("approvals.answer") && owner === true && profileVisible;
+  const canAnswer = useHas("approvals.answer") && owner === true && a.workspace_id === workspace;
   const canConfirmMail =
-    owner === false && mail?.state === "pending" && !!a.facts.bound && mail.facts.bound === a.facts.bound;
+    owner === false &&
+    mail?.state === "pending" &&
+    mail.id === a.id &&
+    mail.workspace_id === workspace &&
+    a.workspace_id === workspace &&
+    !!a.facts.bound &&
+    mail.facts.bound === a.facts.bound;
   const [mode, setMode] = useState<Mode>("ask");
-  // A yes for a service with no account connected could only fail: connecting comes first.
-  const missing = useNotConnected(a);
   const [note, setNote] = useState("");
   const [draft, setInput] = useState<Record<string, unknown>>();
   const [editingBound, setEditingBound] = useState<string>();
   const [removed, setRemoved] = useState<readonly number[]>([]);
   const trimmed = useMemo(() => withoutActions(asRecord(a.input), removed), [a.input, removed]);
-  const [remember, setRemember] = useState<Remember>("no");
+  const [remember, setRemember] = useState<{ scope: Remember; bound?: string | null }>({ scope: "no" });
   const [limit, setEach] = useState<Money | null>();
   const [day, setDay] = useState<Money | null>(null);
   const [month, setMonth] = useState<Money | null>(null);
@@ -305,16 +220,18 @@ export function ApprovalCard({
         : (draft ?? was);
   const edited = isEdited(was, input);
   const { facts, looking, fresh, error: previewError, retry } = useEdited(a, input, edited);
-  const email = emailKind(a);
   const mismatch =
     editingBound &&
     (editingBound !== a.facts.bound ||
-      (choices
-        ? edited && fresh && !sameBatchReview(a, removed, facts)
-        : !message || (edited && fresh && !sameMessageReview(a, was, input, facts))));
-  const read = useRead((email || batch) && fresh && !mismatch ? facts.bound : a.facts.bound);
+      (connected &&
+        (choices
+          ? edited && fresh && !sameBatchReview(a, removed, facts)
+          : !message || (edited && fresh && !sameMessageReview(a, was, input, facts)))));
+  const read = useRead(fresh && !mismatch ? facts.bound : a.facts.bound);
   const unread = !readYet(read) && t("Read the new version first.");
   const now = edited ? { ...a, facts, input } : a;
+  const missing = useNotConnected(now);
+  const incomplete = (!edited || fresh) && incompleteMail(now);
   const each = limit === undefined ? (facts.amount ?? null) : limit;
   const back = () => setMode(edited || editingBound ? "edit" : "ask");
   const reply = (approve: boolean, as: Remember = "no") =>
@@ -342,16 +259,18 @@ export function ApprovalCard({
   const always = (as: Remember) => {
     // Money from now on always has a limit, so ask for it before remembering.
     if (a.effect === "spend") {
-      setRemember(as);
+      setRemember({ scope: as, bound: facts.bound });
       setMode("always");
     } else reply(true, as);
   };
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
   const blocked =
-    (mismatch && batch && t("The request changed. Undo your changes and review it again.")) ||
+    (mismatch && (batch || !connected) && t("The request changed. Undo your changes and review it again.")) ||
     (mismatch && t("Check the message fields and account. Undo your changes if the request has changed.")) ||
-    (profile && answer.error?.code === "conflict" && t("Ask the agent for a new proposal.")) ||
+    (fixed && !since && answer.error?.code === "conflict" && t("Ask the agent for a new proposal.")) ||
+    incomplete ||
+    (edited && fresh && !facts.bound && t("Check the edit before approving.")) ||
     unread ||
     (edited &&
       !fresh &&
@@ -365,24 +284,25 @@ export function ApprovalCard({
   const team = useTeam(a);
   // Said beside the choice, because it is what the permission will cover, after any edit.
   const person = fresh ? covers(facts, input) : covers(a.facts, was, input);
-  const may = connected || (edited && !fresh) ? { tool: false } : alwaysFor(a, facts, person);
+  const may = connected || missing || blocked ? { tool: false } : alwaysFor(a, facts, person);
   const filesThisHour = isOrdinaryFileWrite(a) && !blocked && !edited && !answer.isPending;
+  const undo = () => {
+    setInput(undefined);
+    setRemoved([]);
+    setEditingBound(undefined);
+    setMode("ask");
+  };
+  const edit = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
+  const previousMode = useRef(mode);
+  useEffect(() => {
+    if (mode === "edit" && previousMode.current !== mode)
+      editor.current?.querySelector?.<HTMLElement>('input, textarea, [role="checkbox"]')?.focus();
+    if (mode === "ask" && previousMode.current === "edit") edit.current?.focus();
+    previousMode.current = mode;
+  }, [mode]);
   const menu: MenuItem[] = [
     { label: t("Decline with a reason"), onSelect: () => setMode("no") },
-    mode === "edit"
-      ? {
-          label: t("Undo my changes"),
-          onSelect: () => {
-            setInput(undefined);
-            setRemoved([]);
-            setEditingBound(undefined);
-            setMode("ask");
-          },
-        }
-      : !connected &&
-        !email &&
-        !fixed &&
-        canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
     (may.same || may.tool) && "separator",
     filesThisHour && {
       label: t("Allow for one hour"),
@@ -422,7 +342,7 @@ export function ApprovalCard({
   ];
   // A yes to something this wide should be a decision, not the obvious press.
   const wide = useWideAsk(a.tool, a.input);
-  const [tone, words, icon] = standing(a, evidence);
+  const actionKind = primary && !wide && a.tool !== "browser.pay" ? "primary" : "plain";
   const [inspect, setInspect] = useState(false);
   const details = useId();
   const history =
@@ -435,71 +355,41 @@ export function ApprovalCard({
 
   return (
     <article
-      aria-label={heading(a)}
+      aria-label={heading(a, fresh ? facts.summary : null)}
       className={cx(
-        "min-w-0 rounded-lg border bg-surface wrap-anywhere",
+        "@container/approval min-w-0 rounded-lg border bg-surface wrap-anywhere [&_button]:max-w-full [&_button]:whitespace-normal! [&_button]:wrap-anywhere [&_button:not([role=checkbox])]:h-auto! [&_button:not([role=checkbox])]:min-h-8",
         history ? "px-3 py-2.5" : "p-4 narrow:p-3",
-        a.state === "pending" ? "border-line-strong shadow-[0_2px_6px_rgb(0_0_0/0.04)]" : "border-line",
+        a.state === "pending" ? "border-line-strong shadow-sm" : "border-line",
       )}
     >
-      <header className="flex items-start gap-3">
-        {!said && <Face agent={who.agentOf(a.actor)} size={32} />}
-        <div className="min-w-0 flex-1">
-          <h3 className="wrap-anywhere">{heading(a, fresh ? facts.summary : null)}</h3>
-          {!said && a.state === "pending" && a.workspace_id === workspace && a.actor.kind === "agent" && (
-            <RequestChat runId={a.actor.run_id} agent={a.actor.agent_id} sideWork={sideWork} />
-          )}
-          <Destination approval={now} changed={changedAddress(a.facts, was, input)} fresh={fresh} />
-          <p
-            className={cx(
-              "mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-fg2",
-              said && !team && a.state === "pending" && "hidden",
-            )}
-            aria-live="polite"
-          >
-            {a.state === "pending" ? (
-              team ? (
-                t("{name}, for {others}", { name, others: team.others })
-              ) : (
-                name
-              )
-            ) : (
-              <Status tone={tone} icon={icon}>
-                {t(words)}
-              </Status>
-            )}
-            <span aria-hidden>·</span>
-            <Time at={a.state === "pending" ? a.created_at : a.updated_at} />
-            {history && (
-              <button
-                type="button"
-                aria-expanded={inspect}
-                aria-controls={details}
-                onClick={() => setInspect(!inspect)}
-                className="rounded-sm text-sm underline underline-offset-2 hover:text-fg"
-              >
-                {inspect ? t("Hide details") : t("Request details")}
-              </button>
-            )}
-          </p>
-        </div>
-      </header>
-      <div className={cx("mt-3 empty:hidden narrow:pl-0", !said && "pl-11")}>
-        <div id={details} className="empty:hidden">
-          {open && !history && <Place approval={now} />}
+      <Summary
+        approval={now}
+        title={edited && !fresh ? engine(a.title) : heading(a, fresh ? facts.summary : null)}
+        receipt={evidence}
+        requester={team ? t("{name}, for {others}", { name, others: team.others }) : said ? undefined : name}
+        checking={edited && !fresh}
+        history={
+          history && (
+            <button
+              type="button"
+              aria-expanded={inspect}
+              aria-controls={details}
+              onClick={() => setInspect(!inspect)}
+              className="rounded-sm text-sm underline underline-offset-2 hover:text-fg"
+            >
+              {inspect ? t("Hide details") : t("Request details")}
+            </button>
+          )
+        }
+      />
+      {(!edited || fresh) && <Destination approval={now} changed={changedAddress(a.facts, was, input)} />}
+      <div className="min-w-0 empty:hidden">
+        <div ref={editor} id={details} className="mt-3 min-w-0 border-t border-line pt-3 empty:hidden">
+          {open && !history && (!edited || fresh) && <Place approval={now} />}
           {open && canAnswer && executor && a.state === "pending" && <ExecutorReview approval={a} />}
-          {open && isPaidGeneration(now) && (!edited || fresh) && (
-            <p className="mb-2 text-sm font-medium">
-              {facts.amount
-                ? t("Estimated {amount}", {
-                    amount: money(facts.amount, { exact: true }) + " " + facts.amount.currency,
-                  })
-                : t("The price is not known before it is made.")}
-            </p>
-          )}
           {!open ? null : history ? (
             <Payload approval={a} />
-          ) : mode === "edit" && batch ? (
+          ) : mode === "edit" && a.state === "pending" && batch ? (
             <div className="flex flex-col gap-3">
               {choices && a.state === "pending" && editingBound === a.facts.bound && (
                 <BatchChoices
@@ -522,7 +412,7 @@ export function ApprovalCard({
                 )
               )}
             </div>
-          ) : mode === "edit" ? (
+          ) : mode === "edit" && a.state === "pending" ? (
             <div className="flex flex-col gap-3">
               {connected ? (
                 a.state === "pending" &&
@@ -538,14 +428,23 @@ export function ApprovalCard({
               ) : (
                 <EditWords input={input} onChange={setInput} />
               )}
-              {email && (fresh || !edited) && !mismatch ? (
-                <EmailReview approval={now} />
+              {mismatch ? (
+                <p role="status">{blocked}</p>
+              ) : edited && !fresh ? (
+                looking && (
+                  <p role="status" className="text-sm text-fg2">
+                    {checking}
+                  </p>
+                )
               ) : (
-                <Rest approval={now} rest={connected ? Object.entries(input) : unchanged(input)} />
+                <>
+                  {!!facts.shown?.length && <EmailReview approval={now} all />}
+                  {!connected && <Rest approval={now} rest={unchanged(input)} />}
+                </>
               )}
             </div>
           ) : (
-            <Payload approval={now} all={all} looking={looking} />
+            <Payload approval={now} all={all} />
           )}
         </div>
         {/* The engine's reason it asks: what the owner weighs the answer against. */}
@@ -554,6 +453,28 @@ export function ApprovalCard({
           (!(batch || executor) || a.because !== "Changing what Chausar may do always needs you.") && (
             <p className="mt-3 text-sm wrap-anywhere text-mute">{engine(a.because)}</p>
           )}
+        {mode === "always" && a.state === "pending" && remember.bound !== facts.bound && (
+          <p role="status" className="mt-3 text-sm text-wait-strong">
+            {t("The request changed. Go back and check the limits again.")}
+          </p>
+        )}
+        {previewError ? (
+          <ErrorNote error={previewError} onRetry={retry} className="mt-3" />
+        ) : since && a.state === "pending" ? (
+          <div className="mt-3 text-wait-strong" role="status">
+            <p className="font-medium">
+              {t("This has changed since you opened it. Read it again before you answer.")}
+            </p>
+            <ChangedList changes={since.changes} />
+          </div>
+        ) : (
+          answerError && a.state === "pending" && <ErrorNote error={answerError} className="mt-3" />
+        )}
+        {a.state === "pending" && incomplete && !missing && (
+          <p role="status" className="mt-3 text-sm font-medium text-wait-strong">
+            {incomplete}
+          </p>
+        )}
         {a.state !== "pending" ? (
           <>
             {profile && profileVisible && a.state === "done" && !open && (
@@ -583,9 +504,9 @@ export function ApprovalCard({
         ) : canConfirmMail ? (
           <div className="mt-3.5">
             <Button
-              kind="primary"
+              kind={actionKind}
               busy={confirmMail.isPending}
-              why={unread}
+              why={blocked}
               onClick={() =>
                 confirmMail.mutate({ name: "approvals.confirm_mail", input: { id: a.id, seen: read.read } })
               }
@@ -605,7 +526,7 @@ export function ApprovalCard({
           >
             <Input
               autoFocus
-              className="min-w-52 flex-1"
+              className="min-w-0 flex-1 basis-52"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={t("Why not? (optional)")}
@@ -621,31 +542,46 @@ export function ApprovalCard({
         ) : mode === "always" ? (
           <div className="mt-3.5 flex flex-col gap-3">
             <p className="font-medium">
-              {remember === "same" && person
+              {remember.scope === "same" && person
                 ? t("Let {name} pay {who} without asking, up to", { name, who: person })
                 : t("Let {name} do this without asking, up to", { name })}
             </p>
             <div className="flex flex-wrap gap-3">
-              <Field label={t("Each time")} className="w-40">
+              <Field label={t("Each time")} className="w-40 max-w-full">
                 <MoneyInput value={each} currency={facts.amount?.currency ?? currency} onChange={setEach} />
               </Field>
-              <Field label={t("In a day")} className="w-40">
+              <Field label={t("In a day")} className="w-40 max-w-full">
                 <MoneyInput value={day} currency={facts.amount?.currency ?? currency} onChange={setDay} />
               </Field>
-              <Field label={t("In a month")} className="w-40">
+              <Field label={t("In a month")} className="w-40 max-w-full">
                 <MoneyInput value={month} currency={facts.amount?.currency ?? currency} onChange={setMonth} />
               </Field>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
-                kind="primary"
+                kind={actionKind}
                 busy={answer.isPending}
-                why={blocked || (!each && !day && !month && t("Set at least one limit."))}
-                onClick={() => reply(true, remember)}
+                why={
+                  blocked ||
+                  ((remember.bound !== facts.bound || !(remember.scope === "same" ? may.same : may.tool)) &&
+                    t("The request changed. Go back and check the limits again.")) ||
+                  (!each && !day && !month && t("Set at least one limit."))
+                }
+                onClick={() => reply(true, remember.scope)}
               >
                 {yesLabel(now)}
               </Button>
-              <Button kind="ghost" onClick={back}>
+              <Button
+                kind="ghost"
+                onClick={() => {
+                  if (remember.bound !== facts.bound) {
+                    setEach(undefined);
+                    setDay(null);
+                    setMonth(null);
+                  }
+                  back();
+                }}
+              >
                 {t("Back")}
               </Button>
             </div>
@@ -658,7 +594,7 @@ export function ApprovalCard({
               })}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Button kind="primary" onClick={() => openPanel("connector", missing.id)}>
+              <Button kind={actionKind} onClick={() => openPanel("connector", missing.id)}>
                 {t("Connect {name}", { name: missing.name })}
               </Button>
               <Button disabled={answer.isPending} onClick={() => reply(false)}>
@@ -670,30 +606,40 @@ export function ApprovalCard({
             </div>
           </div>
         ) : (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
             <Button
-              className="h-auto! min-h-8 max-w-full whitespace-normal! wrap-anywhere"
-              kind={wide || a.tool === "browser.pay" ? "plain" : "primary"}
+              className="min-h-9"
+              kind={actionKind}
               busy={answer.isPending}
               why={blocked}
               onClick={() => reply(true)}
             >
               {yesLabel(now)}
             </Button>
-            {!fixed && mode !== "edit" && (choices || (email && (connected ? message : canEdit(was)))) && (
-              <Button
-                disabled={answer.isPending}
-                onClick={() => {
-                  if (connected && a.facts.bound) {
-                    setEditingBound(a.facts.bound);
-                    setInput(was);
-                    setRemoved([]);
-                  }
-                  setMode("edit");
-                }}
-              >
-                {choices ? t("Choose actions") : t("Edit first")}
+            {mode === "edit" ? (
+              <Button disabled={answer.isPending} onClick={undo}>
+                {t("Undo my changes")}
               </Button>
+            ) : (
+              !fixed &&
+              canPreview &&
+              a.workspace_id === workspace &&
+              (choices || (connected ? message : canEdit(was))) && (
+                <Button
+                  ref={edit}
+                  disabled={answer.isPending}
+                  onClick={() => {
+                    if (a.facts.bound) {
+                      setEditingBound(a.facts.bound);
+                      setInput(was);
+                      setRemoved([]);
+                    }
+                    setMode("edit");
+                  }}
+                >
+                  {choices ? t("Choose actions") : t("Edit first")}
+                </Button>
+              )
             )}
             <Button disabled={answer.isPending} onClick={() => reply(false)}>
               {profile ? t("Reject") : native ? t("Decline permission") : t("No")}
@@ -713,18 +659,6 @@ export function ApprovalCard({
               />
             )}
           </div>
-        )}
-        {previewError ? (
-          <ErrorNote error={previewError} onRetry={retry} className="mt-3" />
-        ) : since && a.state === "pending" ? (
-          <div className="mt-3" role="status">
-            <p className="font-medium">
-              {t("This has changed since you opened it. Read it again before you answer.")}
-            </p>
-            <ChangedList changes={since.changes} />
-          </div>
-        ) : (
-          answerError && a.state === "pending" && <ErrorNote error={answerError} className="mt-3" />
         )}
       </div>
     </article>
@@ -750,11 +684,16 @@ function Trouble({ result }: { result: unknown }) {
 }
 
 /** A refusal because the request changed after it was opened: the new version and what changed. */
-function sinceSeen(error: unknown): { approval: Approval; changes: ShownChange[] } | undefined {
+function sinceSeen(
+  error: unknown,
+  given: Approval,
+): { approval: Approval; changes: ShownChange[] } | undefined {
   const e = asRecord(error);
   const data = asRecord(e.data);
   if (e.code !== "conflict" || data.changed !== "since_seen" || !data.approval) return undefined;
-  return { approval: data.approval as Approval, changes: (data.changes as ShownChange[] | undefined) ?? [] };
+  const approval = data.approval as Approval;
+  if (approval.id !== given.id || approval.workspace_id !== given.workspace_id) return;
+  return { approval, changes: (data.changes as ShownChange[] | undefined) ?? [] };
 }
 
 /** Names of the other agents in this work, or nothing when one agent (or none) asks. */

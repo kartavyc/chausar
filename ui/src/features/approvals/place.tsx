@@ -19,7 +19,7 @@ export function Place({ approval: a }: { approval: Approval }) {
   const file = browser && typeof picture === "string" && !preview ? picture : null;
   const { url } = useFileUrl(file);
   const review = browser && a.state === "pending" && typeof tab === "string";
-  const said = !place || a.summary.includes(place);
+  const said = !place || a.summary === place;
   if (said && !url && !review) return null;
   return (
     <div className="mb-3 flex flex-col gap-1.5">

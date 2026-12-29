@@ -75,7 +75,7 @@ export function McpBatchReview({
       <ShownList shown={common} all={all} />
       <ol className="flex min-w-0 flex-col gap-3">
         {actions.map(({ name, lines }, i) => (
-          <li key={i} className="min-w-0 rounded-lg border border-line p-2">
+          <li key={i} className="min-w-0 border-t border-line pt-3">
             <h4 className="mb-2 wrap-anywhere font-medium">
               {t("{number} of {total} · {action}", {
                 number: i + 1,

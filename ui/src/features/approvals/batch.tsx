@@ -121,10 +121,7 @@ function Groups({ ws, list }: { ws: string; list: Approval[] }) {
         const file = localText(a, ws);
         if (!file) return null;
         return (
-          <div
-            key={a.id}
-            className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4"
-          >
+          <div key={a.id} className="mb-3 flex flex-wrap items-center gap-3 border-b border-line pb-3">
             <p className="min-w-0 flex-1 basis-48 text-sm wrap-anywhere">
               {t("{file} changed. The original request is now separate.", { file })}
             </p>
@@ -139,10 +136,7 @@ function Groups({ ws, list }: { ws: string; list: Approval[] }) {
         const first = files[0]!.request;
         const name = who.actor(first.actor, { asking: true });
         return (
-          <div
-            key={first.id}
-            className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4"
-          >
+          <div key={first.id} className="mb-3 flex flex-wrap items-center gap-3 border-b border-line pb-3">
             <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
               <h2 className="font-medium">
                 {t("{name} asked to write {n} text files", { name, n: files.length })}
@@ -287,7 +281,7 @@ function Review({
     >
       <ol className="space-y-4">
         {files.map(({ request, path }, i) => (
-          <li key={request.id} className="rounded-lg border border-line bg-inner p-3">
+          <li key={request.id} className="border-t border-line pt-3">
             <h3 className="mb-2 font-medium wrap-anywhere">
               <bdi>
                 {i + 1}. {path}
@@ -295,14 +289,14 @@ function Review({
             </h3>
             <dl className="space-y-1.5 text-sm">
               {request.facts.shown!.map((item) => (
-                <ShownItem key={item.label} item={item} header all />
+                <ShownItem key={item.label} item={item} all />
               ))}
             </dl>
           </li>
         ))}
       </ol>
       {phase === "stopped" && (
-        <div role="alert" className="mt-3 rounded-lg bg-inner p-3 wrap-anywhere">
+        <div role="alert" className="mt-3 border-t border-line pt-3 text-wait-strong wrap-anywhere">
           {t("Stopped at {file}. Check individual requests before continuing. Earlier changes are kept.", {
             file: at,
           })}

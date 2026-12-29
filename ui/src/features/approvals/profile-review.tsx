@@ -101,7 +101,7 @@ export function RemainingProfileChanges({ approval }: { approval: Approval }) {
   const profile = "/agents/" + encodeURIComponent(target ?? "");
   const link = "text-link underline underline-offset-2";
   return (
-    <div className="mt-3 rounded-md border border-line px-3 py-2.5 text-sm">
+    <div className="mt-3 border-t border-line pt-3 text-sm">
       <p className="font-medium">{t("Still to do")}</p>
       <ul className="list-disc space-y-1 ps-5">
         {steps.map(({ text }) => (

@@ -4,13 +4,14 @@
  */
 import { useState } from "react";
 import type { Approval, OwnAct } from "@/contracts";
-import { t, tn } from "@/i18n";
-import { Button, Field, Input, StateIcon, Textarea, cx, money, nice } from "@/kit";
+import { t } from "@/i18n";
+import { Button, Field, Input, Textarea, cx, money, nice } from "@/kit";
 import { isMoney, show } from "@/kit/view";
 import { useWho } from "@/features/agents/use-agents";
 import { AgentRemovalReview } from "@/features/agents/removal-review";
 import { GrantAsked } from "@/features/permissions/grant";
 import { OWN, OwnRequest } from "./own-request";
+import { kindWord } from "./review-words";
 import { Readable } from "./readable";
 import { EmailReview } from "./email";
 import { mcpBatch } from "./mcp-batch";
@@ -47,16 +48,7 @@ export function partsOf(input: unknown): {
   return { subject, words, rest: Object.entries(r).filter(([k]) => !shown.has(k)) };
 }
 
-export function Payload({
-  approval: a,
-  all,
-  looking,
-}: {
-  approval: Approval;
-  all?: boolean;
-  /** The price is still being worked out. */
-  looking?: boolean;
-}) {
+export function Payload({ approval: a, all }: { approval: Approval; all?: boolean }) {
   // What the operation says is read, when it says so: all of it, on the card.
   const shown = a.facts.shown ?? [];
   const parts = partsOf(a.input);
@@ -64,52 +56,48 @@ export function Payload({
   const rest = shown.length ? Object.entries(asRecord(a.input)) : parts.rest;
   const price = a.facts.amount && money(a.facts.amount, { exact: true });
   const who = useWho();
-  const external = a.state === "pending" && ["send", "publish", "spend"].includes(a.effect);
+  const review = all || a.state === "pending";
   const grants = aboutPermission(a.tool);
   const permissionChange = aboutPermissionChange(a);
   const own = a.tool === OWN ? (record(a.input).act as OwnAct | undefined) : undefined;
   if (own?.program)
-    return <OwnRequest act={own} runId={String(record(a.input).run_id ?? "") || undefined} all={all} />;
+    return (
+      <OwnRequest
+        act={own}
+        shown={shown}
+        runId={String(record(a.input).run_id ?? "") || undefined}
+        all={all}
+      />
+    );
   if (aboutProfile(a.tool)) return <ProfileReview approval={a} />;
   // A second raw view would expose the redacted provider session.
-  if (mcpBatch(a)) return <EmailReview approval={a} all={all || external} />;
+  if (mcpBatch(a)) return <EmailReview approval={a} all={review} />;
   return (
     <div className="flex flex-col gap-2">
-      {!isPaidGeneration(a) && price && !a.summary.includes(price) && (
-        <p className="text-lg font-semibold">{price}</p>
-      )}
-      {!isPaidGeneration(a) && a.effect === "spend" && !price && !looking && (
-        <p className="flex items-center gap-1.5 font-medium">
-          <StateIcon tone="needs" /> {t("Chausar cannot see the amount")}
+      {a.state !== "pending" && price && (
+        <p className="nums text-base font-semibold">
+          {price} {a.facts.amount?.currency}
         </p>
       )}
       {grants && !permissionChange && (
-        <GrantAsked tool={a.tool} input={record(a.input)} by={who.actor(a.actor, { asking: true })} />
+        <div className="[&_.bg-inner]:bg-transparent! [&_.bg-inner]:p-0!">
+          <GrantAsked tool={a.tool} input={record(a.input)} by={who.actor(a.actor, { asking: true })} />
+        </div>
       )}
       {shown.length > 0 &&
         (permissionChange ? (
-          <PermissionReview facts={a.facts} all={all} />
+          <PermissionReview facts={a.facts} all={review} />
         ) : a.tool === "agents.remove" ? (
-          <AgentRemovalReview shown={shown} all={all} />
+          <AgentRemovalReview shown={shown} all={review} />
         ) : (
-          <EmailReview approval={a} all={all || external} />
+          <EmailReview approval={a} all={review} />
         ))}
       {words.map(([k, text], i) => (
-        <Words
-          key={k}
-          label={i > 0 ? t(nice(k)) : undefined}
-          subject={i ? undefined : subject}
-          all={all || external}
-        >
+        <Words key={k} label={i > 0 ? t(nice(k)) : undefined} subject={i ? undefined : subject} all={review}>
           {text}
         </Words>
       ))}
-      <Rest
-        approval={a}
-        rest={rest}
-        all={all}
-        few={!shown.length && (external || (!words.length && !grants && rest.length <= 4))}
-      />
+      <Rest approval={a} rest={rest} all={all} />
     </div>
   );
 }
@@ -129,10 +117,12 @@ function Words({
   const big = isBig(text);
   const [open, setOpen] = useState(Boolean(all));
   return (
-    <div className="rounded-md bg-inner px-3 py-2.5">
+    <div className="min-w-0">
       {label && <p className="mb-1 text-sm text-mute">{label}</p>}
       {subject && <p className="mb-1 font-medium wrap-anywhere">{subject}</p>}
-      <p className={cx("whitespace-pre-wrap wrap-anywhere", big && !open && "line-clamp-6")}>{text}</p>
+      <p className={cx("whitespace-pre-wrap wrap-anywhere", big && !all && !open && "line-clamp-6")}>
+        {text}
+      </p>
       {big && !all && (
         <Button
           kind="ghost"
@@ -148,60 +138,95 @@ function Words({
   );
 }
 
-/** What the card has not said yet. Closed, it says how much there is. */
+/** A checked review can have a second copy of the call. Keep revisions,
+ * files and limits visible even if a service omitted them from that review.
+ * Without checked rows the input itself is the review, never a disclosure. */
 export function Rest({
   approval: a,
   rest,
   all,
-  few,
 }: {
   approval: Approval;
   rest: [string, unknown][];
   all?: boolean;
-  /** With no words to read, the few facts of the call are the thing to check. */
-  few?: boolean;
 }) {
   const [open, setOpen] = useState(Boolean(all));
   if (!rest.length) return null;
-  const shown = open || few;
+  const rows = a.facts.shown ?? [];
+  const main: typeof rest = [];
+  const extra: typeof rest = [];
+  for (const entry of rest) {
+    const [key, value] = entry;
+    const important =
+      /(?:^|_)(?:revision|version|scope|limits?|access|permissions?|amount|currency|recipient|sender|account|files?|attachments?)(?:_id|_ids)?$/.test(
+        key,
+      );
+    const checked = rows.some(
+      (s) =>
+        !s.written &&
+        ((s.label === nice(key) && s.text === String(value)) ||
+          (key === "attachments" && s.label === "File")),
+    );
+    if (!rows.length || (important && !checked)) main.push(entry);
+    else extra.push(entry);
+  }
   return (
-    <div>
-      {!all && !few && (
-        <button
-          type="button"
-          className="text-sm text-mute underline decoration-line-strong underline-offset-2 hover:text-fg"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? t("Hide details") : tn(rest.length, "1 more detail", "{n} more details")}
-        </button>
-      )}
-      {shown && (
-        <dl className="mt-1 grid grid-cols-[minmax(0,30%)_minmax(0,1fr)] wrap-anywhere gap-x-3 gap-y-1 text-sm">
-          {rest.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-mute">{t(nice(k))}</dt>
-              <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
-                {v !== null && typeof v === "object" && !isMoney(v) && !flat(v) ? (
-                  <Readable
-                    value={v}
-                    className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-x-3 gap-y-0.5"
-                  />
-                ) : (
-                  deep(v)
-                )}
-              </dd>
-            </div>
-          ))}
-          {!few && (
-            <div className="contents">
-              <dt className="text-mute">{t("Tool")}</dt>
-              <dd className="font-mono text-xs leading-5">{a.tool}</dd>
-            </div>
+    <>
+      {main.length > 0 && <Fields entries={main} tool={a.tool} />}
+      {extra.length > 0 && (
+        <div>
+          {!all && (
+            <button
+              type="button"
+              className="rounded-sm text-sm text-fg2 underline decoration-line-strong underline-offset-2 hover:text-fg"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? t("Hide details") : t("Technical details")}
+            </button>
           )}
-        </dl>
+          {(open || all) && <Fields entries={extra} tool={a.tool} technical />}
+        </div>
       )}
-    </div>
+    </>
+  );
+}
+
+function Fields({
+  entries,
+  tool,
+  technical,
+}: {
+  entries: [string, unknown][];
+  tool: string;
+  technical?: boolean;
+}) {
+  return (
+    <dl className="grid grid-cols-[minmax(0,28%)_minmax(0,1fr)] wrap-anywhere gap-x-3 gap-y-1 text-sm">
+      {entries.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-fg2">{t(nice(k))}</dt>
+          <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+            {v !== null && typeof v === "object" && !isMoney(v) && !flat(v) ? (
+              <Readable
+                value={v}
+                className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-x-3 gap-y-0.5"
+              />
+            ) : k === "kind" && typeof v === "string" ? (
+              kindWord(tool, v)
+            ) : (
+              deep(v)
+            )}
+          </dd>
+        </div>
+      ))}
+      {technical && (
+        <div className="contents">
+          <dt className="text-fg2">{t("Tool")}</dt>
+          <dd className="font-mono text-xs leading-5">{tool}</dd>
+        </div>
+      )}
+    </dl>
   );
 }
 /** A list of plain values, said on one line. */

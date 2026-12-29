@@ -14,8 +14,14 @@ export const aboutProfile = (tool: string) => tool === "agents.propose_profile";
  * The line a request is known by. For a permission the engine makes it from the rule itself, in
  * English; in another language the rule stands in full just below, so the name of the step is enough.
  */
-export const heading = (a: Pick<Approval, "tool" | "title" | "summary">, newer?: string | null): string =>
-  aboutPermission(a.tool) && language() !== "en" ? t(a.title) : said(newer || a.summary);
+export const heading = (a: Pick<Approval, "tool" | "title" | "summary">, newer?: string | null): string => {
+  if (aboutPermission(a.tool) && language() !== "en") return t(a.title);
+  const summary = newer || a.summary;
+  const prefix = "Create a separate workspace called ";
+  if (a.tool === "workspaces.create" && summary.startsWith(prefix))
+    return t("Create a separate workspace called {name}", { name: summary.slice(prefix.length) });
+  return said(summary);
+};
 
 /** Every address the call reaches, as permissions compare them. */
 export const everyone = (f: Facts): string[] =>

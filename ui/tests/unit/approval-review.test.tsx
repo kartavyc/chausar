@@ -1,0 +1,299 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Approval } from "@/contracts";
+import { READ_MS } from "@/features/approvals/answer";
+import { ApprovalCard } from "@/features/approvals/card";
+import Approvals from "@/features/approvals/screen";
+import { TipProvider } from "@/kit/overlay";
+import { prefs } from "@/kit/prefs";
+import { Document, dispatch, type Element } from "./fake-dom";
+
+const { answer, list, issue, member } = vi.hoisted(() => ({
+  answer: vi.fn(),
+  list: vi.fn(),
+  issue: vi.fn(),
+  member: vi.fn(),
+}));
+vi.mock("@/engine", () => ({
+  useWorkspace: () => ({ id: "shop", currency: "INR" }),
+  useAction: (op: string) => (op === "approvals.answer" ? { mutate: answer, error: issue() } : {}),
+  useOp: (op: string) => {
+    if (op === "approvals.list") return { data: list() };
+    if (op === "tools.call") return member() ?? {};
+    return {};
+  },
+  useHas: () => true,
+  useFileUrl: () => ({}),
+}));
+vi.mock("@/shell/role", () => ({ useOwner: () => !member(), useCan: () => () => false }));
+vi.mock("@/shell/page-bar", () => ({ PageBar: () => null }));
+vi.mock("@/features/approvals/batch", () => ({ FileBatches: () => null }));
+vi.mock("@/features/agents/use-agents", () => ({
+  useWho: () => ({ actor: () => "Sample agent" }),
+}));
+vi.mock("@/features/permissions/grant", () => ({ useWideAsk: () => false, GrantAsked: () => null }));
+vi.mock("@/kit/time", async (load) => ({
+  ...(await load<typeof import("@/kit/time")>()),
+  useNow: Date.now,
+  Time: () => null,
+}));
+
+function email(to: string, version: number): Approval {
+  return {
+    id: "review",
+    workspace_id: "shop",
+    tool: "gmail.send",
+    title: "Send email",
+    summary: "Send the invoice",
+    effect: "send",
+    state: "pending",
+    created_at: 1,
+    updated_at: version,
+    expires_at: Date.now() + 60_000,
+    actor: { kind: "agent", agent_id: "agent", run_id: "run" },
+    agents: [],
+    because: "No standing permission covers this yet.",
+    input: { to, text: "Your invoice", draft_revision: version },
+    facts: {
+      connector: "gmail",
+      recipient: to,
+      recipient_name: "Meera",
+      bound: "version-" + version,
+      shown: [
+        { label: "To", text: to },
+        { label: "From", text: "billing@example.test" },
+        { label: "File", text: "invoice.pdf · v3, 34 KB" },
+        { label: "Message", text: "Your invoice" },
+      ],
+    },
+  };
+}
+
+const original = prefs.get();
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+  prefs.set(original);
+});
+
+const html = (approval: Approval, said = true) =>
+  renderToStaticMarkup(
+    <TipProvider>
+      <ApprovalCard approval={approval} said={said} />
+    </TipProvider>,
+  );
+
+it("one pending queue item has emphasis, with the same complete review as chat", () => {
+  const first = email("meera@example.test", 7);
+  list.mockReturnValue([first, { ...email("asha@example.test", 3), id: "next" }]);
+  const queue = renderToStaticMarkup(
+    <TipProvider>
+      <Approvals />
+    </TipProvider>,
+  );
+  expect(queue.match(/\bbg-accent text-accent-ink\b/g)).toHaveLength(1);
+  expect(queue).toContain("2 requests waiting");
+  expect(queue).toContain("asha@example.test");
+  for (const review of [queue, html(first)]) {
+    for (const fact of [
+      "Meera",
+      "meera@example.test",
+      "billing@example.test",
+      "invoice.pdf · v3",
+      "Draft revision",
+      ">7<",
+      "Edit first",
+      "Send it",
+      ">No<",
+    ])
+      expect(review).toContain(fact);
+    expect(review).not.toMatch(/bg-inner|>\?<|line-clamp/);
+  }
+});
+
+it("a refusal with a new recipient blocks a second press until that version has been read", async () => {
+  vi.useFakeTimers();
+  const doc = new Document();
+  doc.defaultView = Object.assign(new EventTarget(), {
+    document: doc,
+    setTimeout,
+    clearTimeout,
+    HTMLIFrameElement: class {},
+  });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("requestAnimationFrame", setTimeout);
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  vi.stubGlobal("getComputedStyle", () => ({ animationName: "none", display: "block" }));
+  vi.stubGlobal("document", doc);
+  vi.stubGlobal("window", doc.defaultView);
+  const host = doc.createElement("div");
+  doc.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  const old = email("old@example.test", 1);
+  const fresh = email("current@example.test", 2);
+  const render = () =>
+    act(() =>
+      root.render(
+        <TipProvider>
+          <ApprovalCard approval={old} said />
+        </TipProvider>,
+      ),
+    );
+  const send = () => host.find((el: Element) => el.tagName === "BUTTON" && el.textContent === "Send it")[0]!;
+  const click = () =>
+    act(async () => {
+      dispatch(host, send(), "click", { button: 0 });
+    });
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  try {
+    await render();
+    await click();
+    expect(answer.mock.calls[0]?.[0]).toMatchObject({ approve: true, seen: "version-1" });
+    issue.mockReturnValue({
+      code: "conflict",
+      data: {
+        changed: "since_seen",
+        approval: fresh,
+        changes: [{ label: "To", before: old.facts.recipient, after: fresh.facts.recipient }],
+      },
+    });
+    await render();
+    expect(host.textContent).toContain("Read it again before you answer.");
+    expect(host.textContent).toContain("current@example.test");
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    await wait(10);
+    await click();
+    expect(answer).toHaveBeenCalledTimes(1);
+    await wait(READ_MS + 20);
+    await click();
+    expect(answer).toHaveBeenCalledTimes(2);
+    expect(answer.mock.calls[1]?.[0]).toMatchObject({ approve: true, seen: "version-2", remember: "no" });
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+it("a missing sender cannot be supplied by the requester, even for a member with a matching grant", () => {
+  const request = email("meera@example.test", 1);
+  request.tool = "inbox.send";
+  request.facts.connector = "mail";
+  request.facts.shown!.find((item) => item.label === "From")!.written = true;
+  const owner = html(request);
+  expect(owner).toContain("Ask for a new email review.");
+  expect(owner).toMatch(/<button[^>]*aria-disabled="true"[^>]*>Send it<\/button>/);
+  expect(owner).toContain(">No<");
+  member.mockReturnValue({ data: request });
+  expect(html(request)).toMatch(/<button[^>]*aria-disabled="true"[^>]*>Send this email<\/button>/);
+  member.mockReturnValue({ data: request, error: { code: "denied" } });
+  expect(html(request)).not.toContain("Send this email");
+});
+
+it("localizes the workspace kind in both old and checked requests without replacing customer content", () => {
+  prefs.set({ ...original, language: "hi" });
+  const workspace: Approval = {
+    ...email("meera@example.test", 1),
+    tool: "workspaces.create",
+    effect: "write",
+    summary: "Create a separate workspace called Kaveri Academy",
+    input: { kind: "business", name: "Kaveri Academy" },
+    facts: {},
+  };
+  for (const facts of [{}, { shown: [{ label: "Kind", written: true, text: "business" }] }]) {
+    const text = html({ ...workspace, facts }, false);
+    expect(text).toContain("व्यवसाय");
+    expect(text).toContain("Kaveri Academy");
+    expect(text).not.toContain("business");
+  }
+  const message = email("business@example.test", 2);
+  message.facts.shown!.push({ label: "Message", text: "business" });
+  expect(html(message)).toContain(">business<");
+});
+
+it("keeps the actual price, currency, reference and consequence in the Hindi review", () => {
+  prefs.set({ ...original, language: "hi" });
+  const order: Approval = {
+    ...email("meera@example.test", 1),
+    tool: "content.generate",
+    effect: "spend",
+    summary: "Generate a video with Studio: business",
+    input: { kind: "video", prompt: "business", seconds: 5 },
+    facts: {
+      bound: "current",
+      amount: { minor: 35, currency: "USD" },
+      shown: [
+        { label: "It makes", text: "A video" },
+        { label: "Prompt", text: "business" },
+        { label: "Sent along", text: "garden.png, 24 KB" },
+        {
+          label: "How it is priced",
+          text: "5 seconds at $0.0700 each, from the provider's published prices (2026-12-16).",
+        },
+        {
+          label: "After your yes",
+          text: "The request is sent once, and the provider charges your account for it.",
+        },
+      ],
+    },
+  };
+  const review = html(order);
+  for (const text of [
+    "एक वीडियो",
+    "business",
+    "0.35 USD",
+    "garden.png",
+    "$0.0700",
+    "2026-12-16",
+    "प्रदाता इसके लिए आपके खाते से पैसे लेता है",
+  ])
+    expect(review).toContain(text);
+  expect(review).not.toMatch(/A video|provider charges|seconds at/);
+});
+
+it("shows native file access, the entire change and one-time consequence using the redacted request", () => {
+  const content = [
+    { type: "diff", path: "/sample/notes", oldText: "Old draft", newText: "Line\n".repeat(12) + "Last line" },
+  ];
+  const request: Approval = {
+    ...email("meera@example.test", 1),
+    summary: "Change notes",
+    tool: "runs.own_tool",
+    effect: "write",
+    input: {
+      act: {
+        kind: "change",
+        program: "Sample editor",
+        what: "Edit notes",
+        confined: false,
+        paths: ["/sample/notes"],
+        request: { content, rawInput: { key: "unreviewed field" } },
+      },
+    },
+    facts: {
+      bound: "reviewed",
+      shown: [
+        { label: "File", text: "/sample/notes, 14 bytes" },
+        {
+          label: "As the program asked it",
+          written: true,
+          text: JSON.stringify({ content, rawInput: { key: "[redacted]", network: "outbound" } }),
+        },
+        { label: "After your yes", text: "It does this one thing. The next thing it asks is asked again." },
+      ],
+    },
+  };
+  const review = html(request);
+  for (const text of [
+    "14 bytes",
+    "Old draft",
+    "Last line",
+    "outbound",
+    "anything you can reach",
+    "asked again",
+    "[redacted]",
+  ])
+    expect(review).toContain(text);
+  expect(review).not.toMatch(/line-clamp|unreviewed field/);
+});

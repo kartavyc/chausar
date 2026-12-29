@@ -104,7 +104,7 @@ export function PermissionReview({ facts, all }: { facts: Facts; all?: boolean }
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <table className="w-full table-fixed rounded-md bg-inner text-left text-sm">
+      <table className="w-full table-fixed text-left text-sm">
         <caption className="pb-1 text-left text-mute">{t("Standing permission in this workspace")}</caption>
         <thead className="border-b border-line">
           <tr>

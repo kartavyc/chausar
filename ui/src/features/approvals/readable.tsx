@@ -39,7 +39,11 @@ export function Readable({
   const all = items ?? leaves(value);
   if (!all.length) return null;
   return (
-    <dl className={className ?? "grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1 text-sm"}>
+    <dl
+      className={
+        className ?? "grid grid-cols-[minmax(0,30%)_minmax(0,1fr)] wrap-anywhere gap-x-4 gap-y-1 text-sm"
+      }
+    >
       {all.map((l, i) => (
         <Fragment key={i}>
           <dt className="text-mute">{l.path.length ? label(l.path) : t("Value")}</dt>

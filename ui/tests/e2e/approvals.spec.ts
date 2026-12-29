@@ -47,12 +47,15 @@ async function askAndEdit(page: Page, app: Stage, ws: string) {
   const card = page.getByRole("article", { name: /Generate a video/ });
   const pay = card.getByRole("button", { name: "Approve order", exact: true });
   await expect(card.getByText(/^Estimated .*0\.35/)).toBeVisible();
-  await card.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Edit first" }).click();
+  await card.getByRole("button", { name: "Edit first" }).press("Enter");
+  await expect(card.getByLabel("Prompt")).toBeFocused();
   await card.getByLabel("Prompt").fill("A bright photo of rose garlands");
   await card.getByLabel("Seconds").fill("10");
   await expect(card.getByText(/^Estimated .*0\.70/)).toBeVisible();
   await expect(card.getByText(/^Estimated .*0\.35/)).toHaveCount(0);
+  await expect(card.getByText(/flowers.png/).first()).toBeVisible();
+  await expect(card.getByText(/the provider charges your account for it/)).toBeVisible();
+  await expect(pay).toBeEnabled();
   return { card, pay };
 }
 const list = (app: Stage, ws: string) => app.call("approvals.list", {}, ws) as Promise<Approval[]>;
@@ -153,8 +156,7 @@ test("an invalid quantity blocks payment and explains how to fix it before the o
   const card = page.getByRole("article", { name: /Generate a picture/ });
   const pay = card.getByRole("button", { name: "Approve order", exact: true });
   await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();
-  await card.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Edit first" }).click();
+  await card.getByRole("button", { name: "Edit first" }).press("Enter");
   await card.getByLabel("Prompt").fill("A photo of flowers in a vase");
   await card.getByLabel("Count").fill("6");
   await expect(card.getByRole("alert")).toContainText("Set the quantity to one.");

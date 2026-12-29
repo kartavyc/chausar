@@ -1,14 +1,15 @@
 /**
  * A program with tools of its own (Codex, Hermes, OpenCode) asks before it runs, changes or
  * deletes something (`runs.own_tool`). The card says it in words: the command as it will run, the
- * folder, the files, and whether Chausar keeps the program shut in. All the rest the program sent
- * is under "More details", as a list, because a yes covers all of it.
+ * folder, the files, and whether Chausar keeps the program shut in. Only technical metadata
+ * such as line numbers and command timeouts goes under "More details".
  */
 import { useState } from "react";
-import type { OwnAct } from "@/contracts";
+import type { OwnAct, Shown } from "@/contracts";
 import { t, tn } from "@/i18n";
-import { Button, StateIcon, cx } from "@/kit";
+import { StateIcon, cx } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { ShownList } from "./shown";
 import { type Leaf, Readable, leaves } from "./readable";
 
 export const OWN = "runs.own_tool";
@@ -51,9 +52,47 @@ export function ownParts(act: OwnAct) {
   return { folder, diffs, more };
 }
 
-export function OwnRequest({ act, runId, all }: { act: OwnAct; runId?: string; all?: boolean }) {
-  const { folder, diffs, more } = ownParts(act);
+// The kernel removes sensitive fields from the program's copy. Do not
+// replace that copy with the original input when the checked one exists.
+function programRequest(act: OwnAct, shown: Shown[]) {
+  const copy = shown.find((s) => s.written && s.label === "As the program asked it");
+  if (!copy) return act.request;
+  try {
+    return JSON.parse(copy.text) as unknown;
+  } catch {
+    return {};
+  }
+}
+
+export function OwnRequest({
+  act,
+  runId,
+  all,
+  shown = [],
+}: {
+  act: OwnAct;
+  runId?: string;
+  all?: boolean;
+  shown?: Shown[];
+}) {
+  const { folder, diffs, more } = ownParts({ ...act, request: programRequest(act, shown) });
+  const checked = shown.filter(
+    (s) =>
+      s.warning ||
+      s.display ||
+      (!s.written &&
+        [
+          "Asked during",
+          "File",
+          "A file it names",
+          "A folder it names",
+          "New file",
+          "After your yes",
+        ].includes(s.label)),
+  );
   const [open, setOpen] = useState(Boolean(all));
+  const metadata = (item: Leaf) => ["locations.line", "rawInput.timeout_ms"].includes(item.path.join("."));
+  const extra = more.filter(metadata);
   const changing = new Set(diffs.map((d) => d.path));
   const files = act.paths.filter((p) => !changing.has(p));
   return (
@@ -61,14 +100,12 @@ export function OwnRequest({ act, runId, all }: { act: OwnAct; runId?: string; a
       {act.kind === "command" ? (
         <div>
           <p className="mb-1 text-sm text-mute">{t("The command it asked to run")}</p>
-          <pre className="rounded-md bg-inner px-3 py-2.5 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
-            {act.what}
-          </pre>
+          <pre className="font-mono text-sm whitespace-pre-wrap wrap-anywhere">{act.what}</pre>
         </div>
       ) : act.kind === "unknown" ? (
         <div>
           <p className="mb-1 text-sm text-mute">{t("What it asks to do")}</p>
-          <p className="rounded-md bg-inner px-3 py-2.5 wrap-anywhere">{act.what}</p>
+          <p className="wrap-anywhere">{act.what}</p>
         </div>
       ) : null}
       {folder && (
@@ -96,8 +133,10 @@ export function OwnRequest({ act, runId, all }: { act: OwnAct; runId?: string; a
         </div>
       )}
       {diffs.map((d) => (
-        <Change key={d.path} diff={d} all={all} />
+        <Change key={d.path} diff={d} />
       ))}
+      {checked.length > 0 && <ShownList shown={checked} all tool={OWN} />}
+      <Readable items={more.filter((item) => !metadata(item))} />
       <p className="flex items-start gap-1.5 text-sm">
         <StateIcon tone={act.confined ? "done" : "needs"} className="mt-0.5" />
         <span className={cx(!act.confined && "font-medium")}>
@@ -111,7 +150,7 @@ export function OwnRequest({ act, runId, all }: { act: OwnAct; runId?: string; a
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {more.length > 0 && !all && (
+        {extra.length > 0 && !all && (
           <button
             type="button"
             className="text-sm text-mute underline decoration-line-strong underline-offset-2 hover:text-fg"
@@ -131,16 +170,13 @@ export function OwnRequest({ act, runId, all }: { act: OwnAct; runId?: string; a
           </button>
         )}
       </div>
-      {open && more.length > 0 && <Readable items={more} />}
+      {open && extra.length > 0 && <Readable items={extra} />}
     </div>
   );
 }
 
 /** One file it would write: what is there now and what would be there after. */
-function Change({ diff, all }: { diff: Diff; all?: boolean }) {
-  const [open, setOpen] = useState(Boolean(all));
-  const long = (s?: string) => Boolean(s && (s.length > 420 || s.split("\n").length > 7));
-  const big = long(diff.before) || long(diff.after);
+function Change({ diff }: { diff: Diff }) {
   return (
     <div>
       <p className="mb-1 text-sm">
@@ -148,47 +184,20 @@ function Change({ diff, all }: { diff: Diff; all?: boolean }) {
         <span className="font-mono wrap-anywhere">{diff.path}</span>
       </p>
       <div className="flex flex-col gap-1.5">
-        {diff.before && (
-          <Text label={t("Now")} text={diff.before} clamp={big && !open} className="text-fg2" />
-        )}
+        {diff.before && <Text label={t("Now")} text={diff.before} className="text-fg2" />}
         {diff.after !== undefined && (
-          <Text
-            label={diff.before ? t("After") : t("It would hold")}
-            text={diff.after}
-            clamp={big && !open}
-          />
+          <Text label={diff.before ? t("After") : t("It would hold")} text={diff.after} />
         )}
       </div>
-      {big && !all && (
-        <Button kind="ghost" size="sm" className="-ml-2.5 mt-1" onClick={() => setOpen(!open)}>
-          {open ? t("Show less") : t("Show all of it")}
-        </Button>
-      )}
     </div>
   );
 }
 
-function Text({
-  label,
-  text,
-  clamp,
-  className,
-}: {
-  label: string;
-  text: string;
-  clamp: boolean;
-  className?: string;
-}) {
+function Text({ label, text, className }: { label: string; text: string; className?: string }) {
   return (
-    <div className="rounded-md bg-inner px-3 py-2">
+    <div className="border-l-2 border-line pl-3">
       <p className="mb-0.5 text-xs text-mute">{label}</p>
-      <pre
-        className={cx(
-          "font-mono text-sm whitespace-pre-wrap wrap-anywhere",
-          clamp && "line-clamp-6",
-          className,
-        )}
-      >
+      <pre className={cx("font-mono text-sm whitespace-pre-wrap wrap-anywhere", className)}>
         {text || t("(empty)")}
       </pre>
     </div>

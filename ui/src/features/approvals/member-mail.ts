@@ -11,5 +11,7 @@ export function useMailConfirmation(id: string, enabled: boolean) {
       every: enabled ? 5000 : undefined,
     },
   );
-  return query.data as Approval | null | undefined;
+  if (!enabled || query.error) return;
+  const mail = query.data as Approval | null | undefined;
+  return mail?.id === id ? mail : undefined;
 }

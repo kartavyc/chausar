@@ -11,6 +11,28 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "The request changed. Go back and check the limits again.": "अनुरोध बदल गया है। वापस जाकर सीमाएँ फिर से जाँचें।",
+  "Draft revision": "मसौदे का संस्करण",
+  "Expected version": "अपेक्षित संस्करण",
+  "Expected revision": "अपेक्षित संस्करण",
+
+  "1 request waiting": "1 अनुरोध आपके फ़ैसले का इंतज़ार कर रहा है",
+  "{n} requests waiting": "{n} अनुरोध आपके फ़ैसले का इंतज़ार कर रहे हैं",
+  "{n} {unit} at {price} each, from the provider’s published prices ({date}).":
+    "प्रदाता की प्रकाशित दरों ({date}) के अनुसार {n} {unit}, हर एक की कीमत {price}।",
+  "The provider charges your account directly.": "प्रदाता सीधे आपके खाते से शुल्क लेता है।",
+  Character: "अक्षर",
+  Second: "सेकंड",
+
+  "No account chosen yet": "अभी खाता नहीं चुना गया है",
+  "No limit set": "कोई सीमा तय नहीं है",
+  "Not in your records": "आपके रिकॉर्ड में नहीं है",
+  "Matches {n} records": "{n} रिकॉर्ड से मेल खाता है",
+  "Technical details": "तकनीकी जानकारी",
+  "The recipient, sending account or version is missing. Ask for a new email review.":
+    "पाने वाले, भेजने वाले खाते या संस्करण की जानकारी अधूरी है। ईमेल फिर से जाँचने के लिए नया अनुरोध माँगें।",
+  "Create a separate workspace called {name}": "{name} नाम का अलग कार्यक्षेत्र बनाएँ",
+
   "Approved, awaiting result": "मंज़ूरी मिली, नतीजे का इंतज़ार है",
   "Receipt confirmed. Check the full result.": "रसीद की पुष्टि हुई। पूरा नतीजा जाँचें।",
   "Browser action completed. Check the outcome on the site.": "ब्राउज़र में कार्रवाई पूरी हुई। साइट पर नतीजा जाँचें।",
