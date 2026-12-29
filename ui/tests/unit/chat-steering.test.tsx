@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it } from "vitest";
-import type { QueuedMessage } from "@/contracts";
-import { AddToReply, type Reply, steeringReason } from "@/features/chat/queue-reply";
+import type { Conversation, QueuedMessage } from "@/contracts";
+import { AddToReply, type Reply, steeringReason, waitingReason } from "@/features/chat/queue-reply";
 import { prefs } from "@/kit/prefs";
 
 const original = prefs.get();
@@ -19,15 +19,20 @@ function render(reason: string, replies: Reply[] = []) {
     reason,
     state: "waiting",
   };
+  // The queue row now owns its explanation even when there is no action.
+  const chat = { state: "open", active: replies.map((r) => r.run) } as Conversation;
   return renderToStaticMarkup(
-    <AddToReply
-      message={message}
-      replies={replies}
-      join={() => {}}
-      joining={false}
-      pending={false}
-      indent={false}
-    />,
+    <>
+      <span>{waitingReason(chat, [message], 0, true)}</span>
+      <AddToReply
+        message={message}
+        replies={replies}
+        join={() => {}}
+        joining={false}
+        pending={false}
+        indent={false}
+      />
+    </>,
   );
 }
 
@@ -60,5 +65,8 @@ it("distinguishes a provider limitation from temporary failure without echoing u
     ),
   ).toContain("बाद में फिर कोशिश करें");
   expect(render(unsupported + " Private detail", replies)).not.toContain("Private detail");
-  expect(render("Private detail")).toBe("");
+  const unknown = render("Private detail");
+  expect(unknown).not.toContain("Private detail");
+  expect(unknown).toContain("अलग जवाब के लिए कतार में है।");
+  expect(unknown).not.toContain("button");
 });
