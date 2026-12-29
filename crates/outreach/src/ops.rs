@@ -101,7 +101,8 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
     // transaction, so two at once cannot both take the last place under a limit.
     c.write(|tx| {
         let flying = if sending { store::in_flight(tx, &ws, &i.text)? } else { vec![] };
-        let check = |i: &PreflightInput| -> Result<Verdict> {
+        let mut reserved = Vec::new();
+        let mut check = |i: &PreflightInput| -> Result<Verdict> {
             let who = preflight::recipient(tx, &ws, i);
             let exact = who.as_ref().ok().map(crate::address::Address::text);
             let same_recipient = |f: &&store::InFlight| Some(&f.exact) == exact.as_ref();
@@ -125,7 +126,14 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
                 tx,
                 &ws,
                 tx.now,
-                &Asked { message: &m, who: &who, accounts: &accounts, step: mine, basis_found: basis },
+                &Asked {
+                    message: &m,
+                    who: &who,
+                    accounts: &accounts,
+                    step: mine,
+                    basis_found: basis,
+                    reserved: &reserved,
+                },
             )?;
             w.other_recipient = mine.is_none() && !flying.is_empty();
             if mine.is_none() && client_problem.is_some() {
@@ -158,7 +166,7 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
                 && mine.is_none()
                 && let Ok(a) = &who
             {
-                limits::reserve(tx, &ws, a, &m.channel, &m.text, None)?;
+                reserved.push(limits::reserve(tx, &ws, a, &m.channel, &m.text, None)?);
             }
             Ok(v)
         };

@@ -85,3 +85,26 @@ async fn held_copies_count_only_at_dispatch_and_follow_the_same_receipt() {
     assert_eq!(server.lock().unwrap().submissions.len(), 1);
     c.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_refused_letter_must_fit_the_remaining_limit_when_retried() {
+    let (c, server, id, send) = reviewed().await;
+    c.call("outreach.limits_save", json!({"daily":2})).await.unwrap();
+    server.lock().unwrap().reject_data = true;
+    let rejection = c.call("inbox.send", send.clone()).await.unwrap_err();
+    assert_eq!(rejection.code, Code::InvalidInput);
+    assert_eq!(c.call("outreach.health", json!({})).await.unwrap()["sent_today"], 0);
+    server.lock().unwrap().reject_data = false;
+    let single = json!({"channel":"mail","to":"different@shop.test","from":{"connection_id":id},
+        "subject":SUBJECT,"text":"Ready for pickup.","key":"only"});
+    assert_eq!(c.call("inbox.send", single).await.unwrap()["state"], "sent");
+    let attempts = server.lock().unwrap().envelope.len();
+    let error = c.call("inbox.send", send.clone()).await.unwrap_err();
+    assert_eq!(error.data.unwrap()["blocks"][0]["code"], "limit_day");
+    assert_eq!(server.lock().unwrap().envelope.len(), attempts);
+    assert_eq!(c.call("outreach.health", json!({})).await.unwrap()["sent_today"], 1);
+    c.call("outreach.limits_save", json!({"daily":3})).await.unwrap();
+    assert_eq!(c.call("inbox.send", send).await.unwrap()["state"], "sent");
+    assert_eq!(c.call("outreach.health", json!({})).await.unwrap()["sent_today"], 3);
+    c.k.shutdown().await;
+}

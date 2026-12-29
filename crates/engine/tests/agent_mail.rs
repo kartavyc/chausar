@@ -28,6 +28,7 @@ struct Mailbox {
     envelope: Vec<String>,
     submissions: Vec<String>,
     lose_ack: bool,
+    reject_data: bool,
 }
 
 impl Mailbox {
@@ -134,6 +135,7 @@ async fn smtp(server: Server) -> u16 {
                         server.lock().unwrap().envelope.push(line);
                         "250 ok\r\n"
                     }
+                    "DATA" if server.lock().unwrap().reject_data => "550 refused\r\n",
                     "DATA" => {
                         write.write_all(b"354 continue\r\n").await.unwrap();
                         let mut raw = String::new();

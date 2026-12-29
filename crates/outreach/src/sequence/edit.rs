@@ -300,7 +300,7 @@ pub fn judge(
         c,
         &s.workspace_id,
         now,
-        &Asked { message: &m, who: &who, accounts, step: Some(&mine), basis_found: true },
+        &Asked { message: &m, who: &who, accounts, step: Some(&mine), basis_found: true, reserved: &[] },
     )?;
     w.approved = approved;
     // The mailbox may have been made another client's since this was checked.

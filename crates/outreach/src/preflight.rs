@@ -367,6 +367,8 @@ pub struct Asked<'a> {
     pub step: Option<&'a InFlight>,
     /// The record named as its basis was found.
     pub basis_found: bool,
+    /// Reservation keys already taken in this envelope's transaction.
+    pub reserved: &'a [String],
 }
 
 /// `suppression::barred` for a message on this channel.
@@ -383,7 +385,7 @@ pub(crate) fn barred_on(c: &Connection, ws: &str, channel: &str, a: &Address) ->
 
 /// Read what `check` needs. Any error means the message must not go.
 pub fn load(c: &Connection, ws: &str, now: Ms, q: &Asked) -> Result<World> {
-    let Asked { message: m, who, accounts, step, basis_found } = *q;
+    let Asked { message: m, who, accounts, step, basis_found, .. } = *q;
     let settings = settings::load(c, ws)?;
     let tz = calendar::zone(c, ws, m.timezone.as_deref())?;
     let home_tz = calendar::zone(c, ws, None)?;
@@ -403,7 +405,7 @@ pub fn load(c: &Connection, ws: &str, now: Ms, q: &Asked) -> Result<World> {
         Ok(a) => {
             let channel = consent_channel(&m.channel);
             let exact = a.exact();
-            let q = consent::Question {
+            let consent_question = consent::Question {
                 purpose: &purpose.name,
                 channel: Some(&channel),
                 exact_key: Some(&exact),
@@ -416,9 +418,9 @@ pub fn load(c: &Connection, ws: &str, now: Ms, q: &Asked) -> Result<World> {
             });
             (
                 suppressed,
-                consent::check(c, ws, Some(a), &q)?,
+                consent::check(c, ws, Some(a), &consent_question)?,
                 limits::talking(c, ws, a, now)?,
-                limits::counts(c, ws, a, now, home_tz, step.map(|s| s.send_key.as_str()), &m.text)?,
+                limits::counts(c, ws, a, now, home_tz, q)?,
             )
         }
         // Still prove the list can be read, so a broken list is never hidden behind a bad address.

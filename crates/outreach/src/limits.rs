@@ -109,18 +109,21 @@ pub fn counts(
     who: &Address,
     now: Ms,
     tz: Tz,
-    own_key: Option<&str>,
-    text: &str,
+    asked: &crate::preflight::Asked<'_>,
 ) -> Result<Counts> {
     let key = who.key();
-    let this = match own_key {
-        Some(k) => Some(k.to_string()),
-        None => repeat(c, ws, &text_key(&key, text), now)?,
+    let this = match asked.step {
+        Some(step) => Some(step.send_key.clone()),
+        None => repeat(c, ws, &text_key(&key, &asked.message.text), now)?,
     };
     // One provider hosts millions of people, so "one company" means nothing at a personal mailbox.
     let domain = who.domain().filter(|_| !who.is_personal());
     let start = calendar::day_start(now, tz);
-    let clear = serde_json::to_string(&refused(c, ws, start)?)?;
+    // Retrying the same words reuses the reservation key. A rejection of
+    // the previous attempt cannot free a place just taken by this envelope.
+    let mut clear = refused(c, ws, start)?;
+    clear.retain(|k| !asked.reserved.contains(k));
+    let clear = serde_json::to_string(&clear)?;
     Ok(c.prepare_cached(
         "SELECT count(*), coalesce(sum(domain IS ?3),0), coalesce(sum(match_key=?4),0) FROM outreach_sends WHERE workspace_id=?1 AND at>=?2 AND key IS NOT ?5 AND key NOT IN (SELECT value FROM json_each(?6))",
     )?
@@ -137,7 +140,7 @@ pub fn reserve(
     channel: &str,
     text: &str,
     step: Option<(&str, &str)>,
-) -> Result<()> {
+) -> Result<String> {
     let key = who.key();
     let (id, step_id) = match step {
         Some((k, step)) => (k.to_string(), Some(step)),
@@ -153,7 +156,7 @@ pub fn reserve(
         "INSERT INTO outreach_sends(id,workspace_id,key,match_key,domain,channel,step_id,at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,key) DO UPDATE SET at=excluded.at",
         params![new_id("snd"), ws, id, key, who.domain(), consent_channel(channel), step_id, tx.now],
     )?;
-    Ok(())
+    Ok(id)
 }
 /// It turned out not to leave after all.
 pub fn release(tx: &Tx, ws: &str, key: &str) -> Result<()> {
