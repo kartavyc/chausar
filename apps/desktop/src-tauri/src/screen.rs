@@ -36,10 +36,15 @@ pub async fn select_screen(window: tauri::WebviewWindow) -> Result<tauri::ipc::R
         if !active_local(&window) {
             return Err(());
         }
-        tauri::async_runtime::spawn_blocking(move || select(window.app_handle(), Some(&window)))
-            .await
-            .map_err(|_| ())?
-            .map(tauri::ipc::Response::new)
+        tauri::async_runtime::spawn_blocking(move || {
+            let bytes = select(window.app_handle(), Some(&window))?;
+            if !active_local(&window) || !crate::screen_key::unlocked() {
+                return Err(());
+            }
+            Ok(tauri::ipc::Response::new(bytes))
+        })
+        .await
+        .map_err(|_| ())?
     }
     #[cfg(not(desktop))]
     {
@@ -193,6 +198,9 @@ pub(crate) mod mac {
     }
 
     fn pick_area() -> Result<Vec<u8>, ()> {
+        if !crate::screen_key::unlocked() {
+            return Err(());
+        }
         let path = Selection::new()?;
         let output = Command::new("/usr/sbin/screencapture")
             .args(["-i", "-s", "-x", "-t", "png"])
@@ -202,7 +210,7 @@ pub(crate) mod mac {
         if !path.0.exists() && output.stderr.is_empty() {
             return Ok(Vec::new());
         }
-        if !output.status.success() {
+        if !output.status.success() || !crate::screen_key::unlocked() {
             return Err(());
         }
         path.bytes()

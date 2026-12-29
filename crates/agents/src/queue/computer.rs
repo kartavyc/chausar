@@ -52,9 +52,22 @@ fn start(tx: &Tx, ws: &str, i: ComputerTask) -> Result<ComputerTaskStarted> {
         message::insert(tx, NewMessage::new(ws, &chat.id, &Sender::Owner, vec![Part::text(text)]))?;
     tx.execute("UPDATE message_parts SET item=? WHERE message_id=? AND idx=0", params![MARK, message_id])?;
     conversation::title_from(tx, &chat.id, text)?;
+    // The host creates this reference only after consuming a one-use review.
+    let window = i.instance.starts_with("window_");
+    let instruction = if window {
+        format!(
+            "For one minute you may read the reviewed window of process {} only. Read computer.tree first. Only use computer.screenshot if needed. Never request input. Release when finished. If access ends, ask for a fresh review.",
+            i.pid
+        )
+    } else {
+        format!(
+            "Use computer controls only in the selected open app (process {}). Stop if it closes or another app is needed. Release control when finished.",
+            i.pid
+        )
+    };
     let mut n = NewRun::new(&chat.id, &a.id, RunKind::Chat, text, &Actor::Owner)
         .input(kind::MESSAGE, Some(message_id.clone()), text)
-        .input("computer_choice", Some(i.instance), format!("Use computer controls only in the selected open app (process {}). Stop if it closes or another app is needed. Release control when finished.", i.pid));
+        .input("computer_choice", Some(i.instance), instruction);
     // No general-purpose runtime tools, other agents or workflow dispatch.
     // The agent's own tools and every normal policy check still apply.
     n.tools = Some(
@@ -80,6 +93,21 @@ fn start(tx: &Tx, ws: &str, i: ComputerTask) -> Result<ComputerTaskStarted> {
             "messages.ask",
         ]
         .into_iter()
+        .filter(|name| {
+            !window
+                || matches!(
+                    *name,
+                    "computer.status"
+                        | "computer.apps"
+                        | "computer.windows"
+                        | "computer.tree"
+                        | "computer.screenshot"
+                        | "computer.release"
+                        | "computer.stop"
+                        | "runs.report"
+                        | "runs.plan"
+                )
+        })
         .map(str::to_owned)
         .collect(),
     );

@@ -120,6 +120,7 @@ pub(crate) fn issue(c: &Ctx, permissions: &Permissions, session: &Result<()>) ->
     }
     if let Err(problem) = picture(permissions) {
         crate::view::discard(&c.k);
+        crate::task::window::invalidate(&c.k);
         // Status exposes one translated sentence. For missing Accessibility,
         // the instruction names both the host and the exact settings.
         return Ok(Some(if permissions.platform == "macos" && !permissions.control {
@@ -147,7 +148,10 @@ pub(crate) async fn require_picture(c: &Ctx) -> Result<()> {
     let access = desktop::Access::start(c)?;
     let p = ops::blocking(move || Ok(n.0.permissions())).await?;
     access.check(c)?;
-    picture(&p).inspect_err(|_| crate::view::discard(&c.k))
+    picture(&p).inspect_err(|_| {
+        crate::view::discard(&c.k);
+        crate::task::window::invalidate(&c.k);
+    })
 }
 
 pub(crate) fn capture(computer: &dyn Computer, target: Capture<'_>) -> Result<Vec<u8>> {

@@ -2,6 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review one window for a question": "सवाल पूछने के लिए एक विंडो जाँचें",
+  "The window changed or its temporary access ended.": "विंडो बदल गई है या उसकी अस्थायी अनुमति खत्म हो गई है।",
+  "Bring the window forward, return to Chausar and review it again.":
+    "विंडो सामने लाएँ, फिर Chausar में वापस आकर उसे दोबारा जाँचें।",
+  "Chausar could not identify one window for this question.":
+    "Chausar इस सवाल के लिए एक विंडो की पहचान नहीं कर सका।",
+  "Bring a window with a unique title to the front, then return to Chausar and review it again.":
+    "अलग शीर्षक वाली विंडो सामने लाएँ, फिर Chausar में वापस आकर उसे दोबारा जाँचें।",
+  "This question only allows reading one window.": "इस सवाल के लिए सिर्फ़ एक विंडो पढ़ने की अनुमति है।",
+  "The Mac running Chausar is locked. Unlock it and review the window again.":
+    "जिस Mac पर Chausar चल रहा है वह लॉक है। लॉक खोलें और विंडो फिर से जाँचें।",
+  "Chausar cannot verify the active Mac desktop. Sign in on that Mac and review the window again.":
+    "Chausar सक्रिय Mac डेस्कटॉप की पुष्टि नहीं कर सका। उस Mac पर साइन इन करें और विंडो फिर से जाँचें।",
+  "Choose one open window before taking a picture.": "तस्वीर लेने से पहले एक खुली विंडो चुनें।",
   "Private remote computer": "निजी रिमोट कंप्यूटर",
   "Shared remote computer": "साझा रिमोट कंप्यूटर",
   "Remote file path": "रिमोट फ़ाइल का पथ",
@@ -174,7 +188,6 @@ export const hi: Words = {
   "Could not open System Settings.": "सिस्टम सेटिंग नहीं खुल सकी।",
   "Could not scroll.": "स्क्रॉल नहीं हो सका।",
   "Could not start the app.": "ऐप शुरू नहीं हो सका।",
-  "Could not take a picture of the screen.": "स्क्रीन की तस्वीर नहीं ली जा सकी।",
   "Do this another way, or ask the owner to do it.": "इसे किसी और तरीके से करें, या मालिक से करने को कहें।",
   "Finding the control in focus is not available here.": "यहाँ फ़ोकस वाला कंट्रोल खोजना उपलब्ध नहीं है।",
   "Finding the control under a point is not available here.":

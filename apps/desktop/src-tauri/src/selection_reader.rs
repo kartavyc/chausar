@@ -11,6 +11,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 const KEYS: &str = "CmdOrCtrl+Alt+Shift+R";
 const TOGGLE: &str = "selection-reader-toggle";
 const PAUSE: &str = "selection-reader-pause";
+const SLOW: &str = "selection-reader-slow";
 const STOP: &str = "selection-reader-stop";
 const HELP: &str = "selection-reader-help";
 // Status codes from selection_reader.m.
@@ -29,12 +30,14 @@ unsafe extern "C" {
     fn chausar_selection_reader_playback() -> c_int;
     fn chausar_selection_reader_pause_or_resume();
     fn chausar_selection_reader_stop();
+    fn chausar_selection_reader_slow(enabled: bool);
 }
 
 struct Controls {
     group: Submenu<Wry>,
     toggle: CheckMenuItem<Wry>,
     pause: MenuItem<Wry>,
+    slow: CheckMenuItem<Wry>,
     stop: MenuItem<Wry>,
     help: MenuItem<Wry>,
     enabled: AtomicBool,
@@ -61,6 +64,7 @@ impl Controls {
         } else {
             self.t("Pause reading", "पढ़ना रोककर रखें")
         });
+        let _ = self.slow.set_text(self.t("Read new selections more slowly", "नया चुना हुआ पाठ धीमे पढ़ें"));
         let _ = self.pause.set_enabled(playback != IDLE);
         let _ = self.stop.set_text(self.t("Stop reading", "पढ़ना बंद करें"));
         let _ = self.stop.set_enabled(playback != IDLE);
@@ -84,14 +88,18 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 pub fn install(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     let toggle =
         CheckMenuItem::with_id(app, TOGGLE, "Enable ⌥⇧⌘R for this session", true, false, None::<&str>)?;
+    let slow =
+        CheckMenuItem::with_id(app, SLOW, "Read new selections more slowly", true, false, None::<&str>)?;
     let pause = MenuItem::with_id(app, PAUSE, "Pause reading", false, None::<&str>)?;
     let stop = MenuItem::with_id(app, STOP, "Stop reading", false, None::<&str>)?;
     let help = MenuItem::with_id(app, HELP, "How to read a selection…", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let group = Submenu::with_items(app, "Read selected text", true, &[&toggle, &pause, &stop, &sep, &help])?;
+    let group =
+        Submenu::with_items(app, "Read selected text", true, &[&toggle, &slow, &pause, &stop, &sep, &help])?;
     app.manage(Controls {
         group: group.clone(),
         toggle,
+        slow,
         pause,
         stop,
         help,
@@ -125,6 +133,12 @@ pub fn menu_event(app: &AppHandle, id: &str) {
             unsafe { chausar_selection_reader_pause_or_resume() };
         }
         STOP => stop(main),
+        SLOW => {
+            if let Ok(enabled) = controls.slow.is_checked() {
+                // SAFETY: main thread only. Does not change the current utterance.
+                unsafe { chausar_selection_reader_slow(enabled) };
+            }
+        }
         HELP => controls.dialog(
             app,
             controls.t(

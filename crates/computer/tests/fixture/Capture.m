@@ -72,6 +72,17 @@ static void selection(void) {
 
 int main(void) {
     @autoreleasepool {
+        NSMutableDictionary *session = [@{(__bridge NSString *)kCGSessionOnConsoleKey: @YES,
+            (__bridge NSString *)kCGSessionLoginDoneKey: @YES, (__bridge NSString *)kCGSessionUserIDKey: @501} mutableCopy];
+        assert(sessionState(session, 501) == 0);
+        assert(sessionState(session, 502) == 2 && sessionState(nil, 501) == 2);
+        session[@"CGSSessionScreenIsLocked"] = @YES;
+        assert(sessionState(session, 501) == 1);
+        session[@"CGSSessionScreenIsLocked"] = @"unknown";
+        assert(sessionState(session, 501) == 2);
+        session[@"CGSSessionScreenIsLocked"] = @NO;
+        session[(__bridge NSString *)kCGSessionOnConsoleKey] = @NO;
+        assert(sessionState(session, 501) == 2);
         applicationIdentity();
         if (@available(macOS 14.2, *)) selection();
         assert(!fits(0, 10) && !fits(INFINITY, 10) && !fits(16384, 16384));

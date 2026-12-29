@@ -37,8 +37,12 @@ fn fields(c: &dyn Computer, pid: i32, strict: bool) -> Result<Vec<[f64; 4]>> {
         return Err(unchecked());
     }
     let focus = c.focused(pid).map_err(|_| unchecked())?;
+    masks(tree.iter().chain(focus.iter()), strict)
+}
+
+fn masks<'a>(nodes: impl Iterator<Item = &'a Node>, strict: bool) -> Result<Vec<[f64; 4]>> {
     let mut out: Vec<[f64; 4]> = vec![];
-    for n in tree.iter().chain(focus.iter()) {
+    for n in nodes {
         if keys::secret(n) {
             // A secret field with no frame cannot be covered: no picture.
             let frame @ [x, y, w, h] = n.frame.ok_or_else(unchecked)?;
@@ -124,6 +128,18 @@ fn screened(
     }
 }
 
+/// A temporary question never inspects another window to make its masks.
+pub(crate) fn reviewed(
+    bounds: [f64; 4],
+    read: impl Fn() -> Result<Vec<Node>>,
+    take: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let mut boxes = masks(read()?.iter(), true)?;
+    let png = take()?;
+    boxes.extend(masks(read()?.iter(), true)?);
+    paint(&png, bounds, &boxes)
+}
+
 /// Always crop the allowed window's screened pixels. A desktop rectangle
 /// could include an unrelated window floating above the selected one.
 pub(crate) fn crop(png: &[u8], area: [f64; 4], [x, y, w, h]: [f64; 4]) -> Result<Vec<u8>> {
@@ -142,6 +158,63 @@ pub(crate) fn crop(png: &[u8], area: [f64; 4], [x, y, w, h]: [f64; 4]) -> Result
         .write_to(&mut out, ImageFormat::Png)
         .map_err(|_| unchecked())?;
     Ok(out.into_inner())
+}
+
+/// An owner-selected region is a crop of one identified window. A centre
+/// point alone does not authorize any other app's pixels or accessibility text.
+pub(crate) fn region(c: &dyn Computer, region: [f64; 4]) -> Result<(Vec<u8>, Vec<Node>)> {
+    use crate::ops::inside;
+    use crate::task::window::changed;
+    let [x, y, w, h] = region;
+    let observe = || {
+        crate::capability::picture(&c.permissions())?;
+        let pid = c.owner_at(x + w / 2., y + h / 2.).ok().flatten().ok_or_else(changed)?;
+        let app = c
+            .open_app(pid)
+            .ok()
+            .flatten()
+            .filter(|app| crate::safety::blocked(app).is_none())
+            .ok_or_else(changed)?;
+        let wins = c.windows().map_err(|_| changed())?;
+        let mut matches = wins.iter().filter(|win| win.belongs_to(&app) && inside(region, win.bounds));
+        let win = matches.next().filter(|win| win.unique_in(&wins)).ok_or_else(changed)?;
+        // Window order is front to back. A partly obscured selection
+        // could otherwise reveal pixels the owner never saw.
+        if matches.next().is_some()
+            || wins.iter().take_while(|w| w.id != win.id).any(|above| {
+                let [ax, ay, aw, ah] = above.bounds;
+                ax < x + w && ay < y + h && x < ax + aw && y < ay + ah
+            })
+        {
+            return Err(changed());
+        }
+        Ok((app, win.clone(), c.process_start(pid)))
+    };
+    let target = observe()?;
+    let (app, win, _) = &target;
+    let check = || if observe()? == target { Ok(()) } else { Err(changed()) };
+    let bytes = screened_window(c, app, win, || {
+        check()?;
+        crate::capability::capture(c, crate::platform::Capture::Window(app, win))
+    })?;
+    check()?;
+    // Never attach the text of a partly selected field or of a sibling
+    // window at the same coordinates. Without a window reader omit text.
+    let nodes = if let Some(reader) = c.window_reader(win) {
+        let nodes = reader.nodes().map_err(|_| changed())?;
+        if !reader.current() {
+            return Err(changed());
+        }
+        scrub(nodes)
+            .into_iter()
+            .filter(|n| !keys::secret(n) && n.frame.is_some_and(|f| inside(f, region)))
+            .collect()
+    } else {
+        vec![]
+    };
+    let png = crop(&bytes, win.bounds, region)?;
+    check()?;
+    Ok((png, nodes))
 }
 
 #[cfg(test)]

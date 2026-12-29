@@ -298,7 +298,6 @@ impl Computer for Fake {
                     return Err(Error::unavailable("capture failed"));
                 }
             }
-            Capture::Region(_) => self.log("region".into()),
         }
         let pause = self.0.lock().unwrap().during_capture.take();
         if let Some(f) = pause {

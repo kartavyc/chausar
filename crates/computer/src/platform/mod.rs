@@ -87,11 +87,9 @@ impl Window {
     }
 }
 
-/// A window capture must only ever contain that window. A screen rectangle
-/// is a separate choice made by the local owner in computer.ask_region.
+/// The only native source is one window. Regions are crops of screened pixels.
 pub enum Capture<'a> {
     Window(&'a App, &'a Window),
-    Region([f64; 4]),
 }
 
 /// One control in an app's accessibility tree.
@@ -174,7 +172,20 @@ pub trait WindowControl: Send + Sync {
     ) -> Result<()>;
 }
 
+/// A retained, read-only accessibility window. Never resolve a replacement
+/// from a PID or the title alone, and never return the app-wide tree.
+pub trait WindowReader: Send + Sync {
+    fn current(&self) -> bool;
+    fn nodes(&self) -> Result<Vec<Node>>;
+}
+
 pub trait Computer: Send + Sync {
+    fn window_reader(&self, _window: &Window) -> Option<std::sync::Arc<dyn WindowReader>> {
+        None
+    }
+    fn mac_session(&self) -> Option<windows::Session> {
+        None
+    }
     /// None on other platforms. Windows must positively identify an unlocked session.
     fn windows_session(&self) -> Option<windows::Session> {
         None
@@ -218,7 +229,7 @@ pub trait Computer: Send + Sync {
     /// A key or combination like `cmd+s`, `return`, `escape`.
     fn key(&self, pid: i32, combo: &str) -> Result<()>;
     fn scroll(&self, x: f64, y: f64, dx: f64, dy: f64) -> Result<()>;
-    /// PNG of a window, or of a region in screen points.
+    /// PNG of exactly the named window.
     fn screenshot(&self, target: Capture<'_>) -> Result<Vec<u8>>;
     /// The process owning the control at a screen point.
     fn owner_at(&self, x: f64, y: f64) -> Result<Option<i32>>;

@@ -74,3 +74,39 @@ async fn a_named_window_never_falls_back_to_another_and_crops_preserve_the_mask(
     assert_ne!(img.get_pixel(40, 140).0, [255, 255, 255, 255]);
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn region_crops_only_one_identified_window_and_refuses_ambiguous_or_unknown_owners() {
+    let app = mail();
+    app.0.lock().unwrap().picture = white(600, 400);
+    let (k, owner, agent) = fresh(&app, Autonomy::Prepare).await;
+    let input = json!({"question":"Read", "region":[10,200,150,100]});
+    let shot = owner.call("computer.ask_region", input.clone()).await.unwrap();
+    let png =
+        base64::engine::general_purpose::STANDARD.decode(shot["image"]["base64"].as_str().unwrap()).unwrap();
+    let img = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!(img.dimensions(), (150, 100));
+    assert_ne!(img.get_pixel(50, 70).0, [255; 4]);
+    assert_eq!(shot["controls"]["nodes"], json!([]));
+    for region in [[590, 390, 50, 50], [1100, 10, 20, 20], [0, 0, 0, 10]] {
+        assert!(owner.call("computer.ask_region", json!({"question":"Read","region":region})).await.is_err());
+    }
+    {
+        let mut w = app.0.lock().unwrap();
+        let mut duplicate = w.windows[0].clone();
+        duplicate.id += 1;
+        w.windows.push(duplicate);
+    }
+    assert!(owner.call("computer.ask_region", input.clone()).await.is_err());
+    assert!(agent.call("computer.screenshot", json!({"pid":PID})).await.is_err());
+    {
+        let mut w = app.0.lock().unwrap();
+        let mut overlay = w.windows.pop().unwrap();
+        overlay.pid += 1;
+        overlay.bounds = [9., 199., 20., 20.];
+        w.windows.insert(0, overlay);
+    }
+    assert!(owner.call("computer.ask_region", input).await.is_err());
+    assert_eq!(app.did(), ["picture"]);
+    k.shutdown().await;
+}

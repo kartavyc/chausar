@@ -9,6 +9,9 @@ use chausar_providers::testkit::{Scripted, answer, call};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
+#[path = "computer_task/window.rs"]
+mod window;
+
 const NOTES: i32 = 42;
 const OTHER: i32 = 88;
 
@@ -19,7 +22,15 @@ struct State {
     reads: Vec<i32>,
     writes: Vec<i32>,
     screen_blocked: bool,
+    accessibility_blocked: bool,
     capture_failed: bool,
+    session: Option<chausar_computer::platform::windows::Session>,
+    duplicate: bool,
+    switched: bool,
+    replaced: bool,
+    during_capture: Option<fn(&mut State)>,
+    captured: Vec<u32>,
+    sibling: bool,
 }
 
 #[derive(Clone, Default)]
@@ -35,12 +46,19 @@ impl Module for Desk {
 }
 
 impl Computer for Desk {
+    fn mac_session(&self) -> Option<chausar_computer::platform::windows::Session> {
+        self.0.lock().unwrap().session
+    }
+    fn window_reader(&self, window: &Window) -> Option<Arc<dyn chausar_computer::platform::WindowReader>> {
+        (window.id == NOTES as u32).then(|| Arc::new(self.clone()) as _)
+    }
     fn permissions(&self) -> Permissions {
+        let state = self.0.lock().unwrap();
         Permissions {
             platform: "macos".into(),
             verified: false,
-            control: true,
-            screen: !self.0.lock().unwrap().screen_blocked,
+            control: !state.accessibility_blocked,
+            screen: !state.screen_blocked,
             guidance: vec![],
         }
     }
@@ -61,7 +79,7 @@ impl Computer for Desk {
             .collect())
     }
     fn windows(&self) -> Result<Vec<Window>> {
-        Ok(self
+        let mut windows: Vec<Window> = self
             .apps()?
             .into_iter()
             .map(|a| Window {
@@ -72,7 +90,17 @@ impl Computer for Desk {
                 bounds: [0., 0., 200., 200.],
                 layer: 0,
             })
-            .collect())
+            .collect();
+        let state = self.0.lock().unwrap();
+        if state.duplicate || state.sibling {
+            let mut sibling = windows[0].clone();
+            sibling.id = 700;
+            if !state.duplicate {
+                sibling.title = Some("Private sibling".into());
+            }
+            windows.push(sibling);
+        }
+        Ok(windows)
     }
     fn tree(&self, pid: i32, _: usize) -> Result<Vec<Node>> {
         self.0.lock().unwrap().reads.push(pid);
@@ -100,7 +128,7 @@ impl Computer for Desk {
         self.press(pid, "")
     }
     fn frontmost(&self) -> Result<Option<i32>> {
-        Ok(Some(OTHER))
+        Ok(Some(if self.0.lock().unwrap().switched { NOTES } else { OTHER }))
     }
     fn set_value(&self, pid: i32, _: &str, _: &str) -> Result<()> {
         self.press(pid, "")
@@ -117,7 +145,18 @@ impl Computer for Desk {
     fn scroll(&self, _: f64, _: f64, _: f64, _: f64) -> Result<()> {
         self.press(OTHER, "")
     }
-    fn screenshot(&self, _: Capture<'_>) -> Result<Vec<u8>> {
+    fn screenshot(&self, source: Capture<'_>) -> Result<Vec<u8>> {
+        let Capture::Window(_, window) = source;
+        {
+            let mut state = self.0.lock().unwrap();
+            if state.sibling {
+                state.captured.push(window.id);
+                if let Some(action) = state.during_capture.take() {
+                    action(&mut state);
+                }
+                return Ok(include_bytes!("../../../apps/desktop/src-tauri/icons/32x32.png").to_vec());
+            }
+        }
         self.press(0, "")?;
         if self.0.lock().unwrap().capture_failed {
             return Err(Error::unavailable("Capture failed for private fixture window: Draft invoice"));

@@ -62,9 +62,11 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
       ? viewLabel(view.state)
       : active && elsewhere
         ? t("Computer in use in {workspace}", { workspace: active.workspace })
-        : state === "person"
-          ? t("Handed to you")
-          : t("An agent is in control");
+        : active?.reading_window
+          ? t("Reading one window")
+          : state === "person"
+            ? t("Handed to you")
+            : t("An agent is in control");
   return (
     <div
       className={
@@ -109,7 +111,12 @@ export function ComputerHost() {
         .filter((item) => item.workspace_id !== ws)
         .map((item) => (
           <p key={item.workspace_id} className="break-words font-medium">
-            {item.workspace} · {item.state === "person" ? t("Handed to you") : t("An agent is in control")}
+            {item.workspace} ·{" "}
+            {item.reading_window
+              ? t("Reading one window")
+              : item.state === "person"
+                ? t("Handed to you")
+                : t("An agent is in control")}
             <span className="mt-1 block">
               <Button
                 kind="plain"

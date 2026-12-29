@@ -17,6 +17,8 @@ struct Starts(AtomicU64);
 #[derive(Serialize, JsonSchema)]
 struct ComputerUse {
     workspace_id: String,
+    #[serde(default)]
+    reading_window: bool,
     workspace: String,
     state: ControlState,
     app: Option<String>,
@@ -44,6 +46,7 @@ pub(crate) fn automatic(c: &Ctx, db: &Connection, ws: &str) -> Result<()> {
     if matches!(c.actor, Actor::Owner | Actor::System { .. }) {
         return Ok(());
     }
+    crate::task::window::exclusive(c, db, ws)?;
     if matches!(c.actor, Actor::Person { .. })
         || shared(c, db, ws)?
         || !c.k.ext::<ComputerOrigin>().map_or(Ok(true), |f| (f.0)(db, ws, &c.actor))?
@@ -155,16 +158,20 @@ pub(crate) fn touch(c: &Ctx, ws: &str, key: &str, app: &str, pid: Option<i32>) -
             ))?;
         }
         let revision = tx.query_row("SELECT revision FROM computer_control WHERE id=?", [&id], |r| r.get(0))?;
-        crate::handoff::observe(c, tx, ws, revision, selected.is_some())?;
+        crate::handoff::observe(c, tx, ws, revision, selected.as_ref().is_some_and(|p| p.can_control()))?;
         Ok((start, revision))
     })?;
     if start {
-        if let Some(n) = c.k.ext::<Starts>() {
-            n.0.fetch_add(1, Ordering::Relaxed);
-        }
-        c.k.signal(Some(ws), &format!("computer:{ws}"), "control", json!({"state":"agent"}));
+        started(c, ws);
     }
     Ok(revision)
+}
+
+pub(crate) fn started(c: &Ctx, ws: &str) {
+    if let Some(n) = c.k.ext::<Starts>() {
+        n.0.fetch_add(1, Ordering::Relaxed);
+    }
+    c.k.signal(Some(ws), &format!("computer:{ws}"), "control", json!({"state":"agent"}));
 }
 
 /// Recheck after waiting for accessibility or the approval prompt. A Stop,
@@ -307,6 +314,7 @@ pub(crate) fn watch(k: Kernel) {
             tokio::select! {
               _=stop.cancelled()=>return,
               _=tokio::time::sleep(std::time::Duration::from_secs(1))=> {
+                if let Err(e)=crate::task::window::watch(&k).await {tracing::warn!(%e,"checking window access");}
                 if let Err(e)=expire(&k) {tracing::warn!(%e,"checking for idle computer control");}
               }
             }
@@ -321,12 +329,17 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, _: Empty| async move {
             let mut active = c.read(|db| {
                 let mut q = db.prepare(
-                    "SELECT w.id,w.name,c.state,c.app FROM computer_control c
+                    "SELECT w.id,w.name,c.state,c.app,c.revision FROM computer_control c
                      JOIN workspaces w ON w.id=c.workspace_id
                      WHERE c.state IN ('agent','person') ORDER BY c.updated_at DESC,w.id",
                 )?;
                 Ok(q.query_map([], |r| {
                     Ok(ComputerUse {
+                        reading_window: crate::task::window::reading(
+                            &c.k,
+                            &r.get::<_, String>(0)?,
+                            r.get(4)?,
+                        ),
                         workspace_id: r.get(0)?,
                         workspace: r.get(1)?,
                         state: chausar_kernel::enum_col(r, "state")?,

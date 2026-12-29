@@ -17,6 +17,8 @@ use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use std::ffi::c_void;
 
 unsafe extern "C" {
+    fn ChausarConsoleState() -> i32;
+    fn ChausarWindowInterruptions() -> u64;
     fn chausar_process_start(pid: i32) -> u64;
 }
 
@@ -41,6 +43,9 @@ struct Pair {
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
+    fn AXUIElementGetTypeID() -> usize;
+    fn AXValueGetTypeID() -> usize;
+    fn AXUIElementSetMessagingTimeout(e: CFTypeRef, seconds: f32) -> AXError;
     fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
     fn AXUIElementCreateSystemWide() -> CFTypeRef;
     fn AXUIElementCopyAttributeValue(e: CFTypeRef, attr: CFStringRef, value: *mut CFTypeRef) -> AXError;
@@ -94,6 +99,12 @@ impl Element {
         Element::owned(unsafe { AXUIElementCreateSystemWide() })
     }
     pub fn attr(&self, name: &str) -> Option<CFType> {
+        self.checked_attr(name).ok().flatten()
+    }
+
+    // Unsupported optional attributes are normal. A failed call must never
+    // turn an unreadable subtree into an apparently safe empty leaf.
+    fn checked_attr(&self, name: &str) -> Result<Option<CFType>, ()> {
         let key = CFString::new(name);
         let mut out: CFTypeRef = std::ptr::null();
         // SAFETY: valid element and key for the duration of the call; `out` receives an owned
@@ -101,11 +112,15 @@ impl Element {
         let err = unsafe {
             AXUIElementCopyAttributeValue(self.0.as_CFTypeRef(), key.as_concrete_TypeRef(), &mut out)
         };
-        if err != AX_OK || out.is_null() {
-            return None;
+        match err {
+            // kAXErrorAttributeUnsupported, kAXErrorNoValue
+            -25205 | -25212 => Ok(None),
+            AX_OK if !out.is_null() => {
+                // SAFETY: owned reference from a Copy function.
+                Ok(Some(unsafe { CFType::wrap_under_create_rule(out) }))
+            }
+            _ => Err(()),
         }
-        // SAFETY: owned reference from a Copy function.
-        Some(unsafe { CFType::wrap_under_create_rule(out) })
     }
     pub fn string(&self, name: &str) -> Option<String> {
         let v = self.attr(name)?;
@@ -124,22 +139,48 @@ impl Element {
     }
     /// An attribute whose value is itself an element.
     pub fn element(&self, name: &str) -> Option<Element> {
-        self.attr(name).map(Element)
+        self.checked_element(name).ok().flatten()
+    }
+    pub fn checked_element(&self, name: &str) -> Result<Option<Element>, ()> {
+        let Some(v) = self.checked_attr(name)? else { return Ok(None) };
+        // SAFETY: the type ID query takes no arguments.
+        let id = unsafe { AXUIElementGetTypeID() };
+        if v.type_of() != id {
+            return Err(());
+        }
+        Ok(Some(Element(v)))
     }
     pub fn children(&self) -> Vec<Element> {
         self.elements("AXChildren")
     }
     pub fn elements(&self, name: &str) -> Vec<Element> {
-        let Some(v) = self.attr(name) else { return vec![] };
+        self.checked_elements(name).unwrap_or_default()
+    }
+
+    pub fn checked_elements(&self, name: &str) -> Result<Vec<Element>, ()> {
+        let Some(v) = self.checked_attr(name)? else { return Ok(vec![]) };
         if v.type_of() != CFArray::<CFType>::type_id() {
-            return vec![];
+            return Err(());
         }
         // SAFETY: the type was checked above; we take our own reference to the array.
         let arr: CFArray<CFType> = unsafe { CFArray::wrap_under_get_rule(v.as_CFTypeRef() as CFArrayRef) };
-        arr.iter().map(|e| Element(e.clone())).collect()
+        // SAFETY: the type ID query takes no arguments.
+        let id = unsafe { AXUIElementGetTypeID() };
+        arr.iter().map(|e| if e.type_of() == id { Ok(Element(e.clone())) } else { Err(()) }).collect()
+    }
+    pub fn inspectable(&self) -> bool {
+        // SAFETY: this element remains alive for the bounded AX call.
+        let ok = unsafe { AXUIElementSetMessagingTimeout(self.0.as_CFTypeRef(), 0.1) } == AX_OK;
+        ok && self
+            .checked_attr("AXSubrole")
+            .is_ok_and(|v| v.is_none_or(|v| v.downcast::<CFString>().is_some()))
     }
     fn pair(&self, name: &str, kind: u32) -> Option<(f64, f64)> {
         let v = self.attr(name)?;
+        // SAFETY: the type ID query takes no arguments.
+        if v.type_of() != unsafe { AXValueGetTypeID() } {
+            return None;
+        }
         let mut p = Pair::default();
         // SAFETY: AXValueGetValue writes a CGPoint or CGSize (two f64) into `p`, which is that size.
         let ok = unsafe { AXValueGetValue(v.as_CFTypeRef(), kind, &mut p as *mut Pair as *mut c_void) };
@@ -252,7 +293,6 @@ unsafe extern "C" {
         bundle: CFStringRef,
         title: CFStringRef,
     ) -> CFDataRef;
-    fn ChausarCopyRegionPNG(bounds: CGRect) -> CFDataRef;
 }
 
 fn rectangle([x, y, w, h]: [f64; 4]) -> Option<CGRect> {
@@ -295,8 +335,35 @@ pub fn window_png(app: &App, window: &Window) -> Option<Vec<u8>> {
     (screen_capture_allowed() && current()).then_some(bytes)
 }
 
-pub fn region_png(area: [f64; 4]) -> Option<Vec<u8>> {
-    let bounds = rectangle(area)?;
-    // SAFETY: value argument only. The bridge returns owned data or null.
-    unsafe { png(ChausarCopyRegionPNG(bounds)) }
+pub fn console() -> super::windows::Session {
+    use super::windows::Session;
+    // SAFETY: no pointers cross this passive probe.
+    match unsafe { ChausarConsoleState() } {
+        0 => Session::Unlocked,
+        1 => Session::Locked,
+        _ => Session::Unknown,
+    }
+}
+
+// Only the immutable identity of the retained AX window crosses worker
+// threads. Queries always use a freshly obtained element on the caller.
+pub(super) struct WindowPin(CFType);
+
+// SAFETY: An owned AXUIElement is a CF object. The only operations on the
+// retained object are serialized CFEqual and CFRelease, both thread safe.
+unsafe impl Send for WindowPin {}
+
+impl WindowPin {
+    pub(super) fn new(window: Element) -> Self {
+        Self(window.0)
+    }
+
+    pub(super) fn matches(&self, window: &Element) -> bool {
+        self.0 == window.0
+    }
+}
+
+pub fn interruptions() -> u64 {
+    // SAFETY: scalar observation, no callbacks into Rust.
+    unsafe { ChausarWindowInterruptions() }
 }

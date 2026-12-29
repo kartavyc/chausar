@@ -63,26 +63,51 @@ fn invalidate(k: &Kernel, desktop: &Desktop) {
         lists.clear();
     }
     crate::view::discard(k);
+    crate::task::window::invalidate(k);
 }
 
 #[derive(Clone)]
-pub(crate) struct Access(Option<(Arc<Desktop>, String)>);
+pub(crate) struct Access(Option<(Arc<Desktop>, String)>, Option<String>);
 
 impl Access {
     pub fn start(c: &Ctx) -> Result<Self> {
         let n = c.k.ext::<Native>().ok_or_else(|| Error::internal("missing computer"))?;
-        let Some(session) = n.0.windows_session() else { return Ok(Self(None)) };
+        let mac = n.0.mac_session();
+        if let Some(session) = mac
+            && session != Session::Unlocked
+        {
+            let desktop = c.k.ext::<Desktop>().ok_or_else(|| Error::internal("missing desktop"))?;
+            invalidate(&c.k, &desktop);
+            return Err(Error::new(
+                Code::NotAllowedNow,
+                if session == Session::Locked {
+                    "The Mac running Chausar is locked. Unlock it and review the window again."
+                } else {
+                    "Chausar cannot verify the active Mac desktop. Sign in on that Mac and review the window again."
+                },
+            ));
+        }
+        let Some(session) = n.0.windows_session() else {
+            let generation = mac
+                .and_then(|_| c.k.ext::<Desktop>())
+                .map(|d| d.generation.lock().unwrap_or_else(|p| p.into_inner()).clone());
+            return Ok(Self(None, generation));
+        };
         let desktop = c.k.ext::<Desktop>().ok_or_else(|| Error::internal("missing desktop"))?;
         if session != Session::Unlocked {
             invalidate(&c.k, &desktop);
             return Err(session_problem(session));
         }
         let generation = desktop.generation.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        Ok(Self(Some((desktop, generation))))
+        Ok(Self(Some((desktop, generation)), None))
     }
 
     pub fn check(&self, c: &Ctx) -> Result<()> {
-        if self.0.is_some() && Self::start(c)?.generation() != self.generation() {
+        let current = Self::start(c)?;
+        if self.1 != current.1 {
+            return Err(crate::task::window::changed());
+        }
+        if current.generation() != self.generation() {
             return Err(observe());
         }
         Ok(())

@@ -49,6 +49,8 @@ static void check_selection(void) {
     NSArray *sameText = @[@"Test", @"Test"];
     Calls valid = expect(ok, sameField, sameRange, sameText, true, true, ReaderStarted);
     assert(valid.snapshots == 2 && valid.reads == 2 && valid.preparations == 1);
+    assert(expect(@[@(ReaderStarted), @(ReaderPermission)], sameField, sameRange, @[@"Test"], true, true, ReaderPermission).reads == 1);
+    assert(expect(ok, sameField, @[range(LONG_MAX, 4)], @[], true, true, ReaderNoSelection).reads == 0);
     assert(expect(@[@(ReaderPermission)], @[], @[], @[], true, true, ReaderPermission).reads == 0);
     assert(expect(@[@(ReaderSecure)], @[], @[], @[], true, true, ReaderSecure).reads == 0);
     assert(expect(@[@(ReaderNoSelection)], @[], @[], @[], true, true, ReaderNoSelection).reads == 0);
@@ -101,6 +103,19 @@ static unsigned completions;
 static void mark_finished(void) { completions++; }
 
 static void check_controls(void) {
+    NSMutableDictionary *session = [@{(__bridge NSString *)kCGSessionUserIDKey: @501,
+        (__bridge NSString *)kCGSessionOnConsoleKey: @YES, (__bridge NSString *)kCGSessionLoginDoneKey: @YES} mutableCopy];
+    assert(chausar_ax_session(session, 501));
+    assert(!chausar_ax_session(nil, 501) && !chausar_ax_session(session, 502));
+    session[@"CGSSessionScreenIsLocked"] = @YES;
+    assert(!chausar_ax_session(session, 501));
+    session[@"CGSSessionScreenIsLocked"] = @"unknown";
+    assert(!chausar_ax_session(session, 501));
+    float normal = reading_rate();
+    chausar_selection_reader_slow(true);
+    assert(reading_rate() < normal);
+    chausar_selection_reader_slow(false);
+    assert(reading_rate() == normal);
     FakeSpeaker *fake = [FakeSpeaker new];
     speaker = (id)fake;
     reading = (id)[NSObject new];

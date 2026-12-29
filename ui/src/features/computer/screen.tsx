@@ -111,14 +111,18 @@ function LocalSettings() {
             <div className="mb-7 rounded-xl border border-line bg-inner p-4">
               <div className="flex flex-wrap items-center gap-3">
                 {elsewhere && <span className="font-medium">{ws.name}</span>}
-                <StateLabel state={s.state} words={words} />
+                {s.reading_window ? (
+                  <span role="status">{t("Reading one window")}</span>
+                ) : (
+                  <StateLabel state={s.state} words={words} />
+                )}
                 {s.agent_id && (
                   <span className="break-words font-medium">
                     {agentName(byId.get(s.agent_id), { always: true })}
                   </span>
                 )}
                 {s.app && <span className="break-words text-fg2">{cleanName(s.app)}</span>}
-                {s.state === "agent" && (
+                {s.state === "agent" && !s.reading_window && (
                   <Button
                     size="sm"
                     icon={Hand}
@@ -179,7 +183,9 @@ function LocalSettings() {
               )}
               {s.state === "agent" && (
                 <p className="mt-2 text-sm text-fg2">
-                  {t("Control ends after one minute without activity. App permissions stay in place.")}
+                  {s.reading_window
+                    ? t("Read-only access ends one minute after sending. Stop now ends it immediately.")
+                    : t("Control ends after one minute without activity. App permissions stay in place.")}
                 </p>
               )}
               {s.state === "idle" && !elsewhere && !s.shared && s.permissions.control && (

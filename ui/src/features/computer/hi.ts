@@ -1,4 +1,14 @@
 export const hi = {
+  "Ask about one window": "एक विंडो के बारे में पूछें",
+  "Review window again": "विंडो फिर से जाँचें",
+  "Review the window again before sending.": "भेजने से पहले विंडो फिर से जाँचें।",
+  "Use app controls instead": "ऐप का नियंत्रण इस्तेमाल करें",
+  "Send window question": "विंडो का सवाल भेजें",
+  "Reading one window": "एक विंडो पढ़ी जा रही है",
+  "Read-only access ends one minute after sending. Stop now ends it immediately.":
+    "भेजने के एक मिनट बाद पढ़ने की अनुमति खत्म हो जाएगी। इसे तुरंत खत्म करने के लिए अभी रोकें चुनें।",
+  "For up to one minute after sending, the agent can read text and take pictures of this window. It cannot click or type. Keep Chausar in front.":
+    "भेजने के बाद एक मिनट तक एजेंट इस विंडो का पाठ पढ़ सकता है और इसकी तस्वीरें ले सकता है। वह क्लिक या टाइप नहीं कर सकता। Chausar को सामने रखें।",
   "Window control handoff": "विंडो का नियंत्रण सौंपें",
   "Review in the task workspace": "काम के कार्यक्षेत्र में जाँचें",
   "Window control is active": "विंडो का नियंत्रण सक्रिय है",

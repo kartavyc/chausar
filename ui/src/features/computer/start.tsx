@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, IconButton, Load, Select, Textarea, useStore } from "@/kit";
 import { useComputerSessions } from "./session";
 import { useAccess, useOpenApps } from "./access";
+import { useWindowReview } from "./window-review";
 import { StopShortcut } from "./shortcut";
 import { controlPermissionIssue, screenPermissionIssue } from "./permissions";
 import { useOwner } from "@/shell/role";
@@ -86,8 +87,14 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
   // Once a destination has been shown it must not follow a changing window list.
   if (first && picked === undefined) pick(first);
   const target = options.find((a) => identity(a) === picked);
+  const review = useWindowReview(
+    target?.instance ?? undefined,
+    status.data?.revision,
+    !!idle && !!status.data?.permissions.screen && status.data.permissions.platform === "macos",
+  );
   const send = async () => {
-    if (busy || !target?.instance || !text.trim() || chat?.issue) return;
+    if (busy || !target?.instance || !review.instance || !review.current() || !text.trim() || chat?.issue)
+      return;
     const before = draft.get();
     if (before.text !== text) return;
     setBusy(true);
@@ -111,6 +118,8 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
       if (!mounted.current) return;
       if (
         draft.get() !== before ||
+        !review.current() ||
+        (review.only && !now.permissions.screen) ||
         !safe ||
         !windows.some((a) => identity(a) === identity(target) && a.allowed && !a.blocked)
       ) {
@@ -122,7 +131,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
             controlPermissionIssue(now.permissions) ?? t("Access changed. Check the app and try again."),
         });
       }
-      const selection = { pid: target.pid, instance: target.instance, revision: now.revision };
+      const selection = { pid: target.pid, instance: review.instance, revision: now.revision };
       if (chat) {
         await chat.send(selection);
         if (mounted.current) onClose();
@@ -137,6 +146,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
       });
       draft.set((d) => (d.text === text ? { ...d, text: "" } : d));
     } catch (e) {
+      if (review.only) review.invalidate();
       fail(asError(e));
     } finally {
       if (mounted.current) setBusy(false);
@@ -228,13 +238,16 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                             }}
                           />
                         </div>
-                        {target && (options.length > 1 || Object.keys(s.allowed_apps ?? {}).length > 1) && (
-                          <p className="text-sm text-fg2">
-                            {t(
-                              "This task can use only the selected app. If you reopen it, start a new task.",
-                            )}
-                          </p>
-                        )}
+                        {review.panel(busy)}
+                        {!review.only &&
+                          target &&
+                          (options.length > 1 || Object.keys(s.allowed_apps ?? {}).length > 1) && (
+                            <p className="text-sm text-fg2">
+                              {t(
+                                "This task can use only the selected app. If you reopen it, start a new task.",
+                              )}
+                            </p>
+                          )}
                         <Field
                           label={
                             chat
@@ -254,7 +267,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                             <p role="alert" className="text-sm text-fail">
                               {chat.issue}
                             </p>
-                          ) : (
+                          ) : review.only ? null : (
                             <p key="scope" className="text-sm text-fg2">
                               {t(
                                 "Edits stay in this chat’s draft. Sending limits computer control to the selected app.",
@@ -295,6 +308,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                     busy={busy}
                     disabled={
                       !!chat?.issue ||
+                      review.blocked ||
                       !target ||
                       !text.trim() ||
                       apps.isFetching ||
@@ -303,7 +317,11 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                     }
                     onClick={() => void send()}
                   >
-                    {chat ? t("Send to {name}", { name: chat.recipient }) : t("Start in chat")}
+                    {review.only
+                      ? t("Send window question")
+                      : chat
+                        ? t("Send to {name}", { name: chat.recipient })
+                        : t("Start in chat")}
                   </Button>
                 )}
               </div>

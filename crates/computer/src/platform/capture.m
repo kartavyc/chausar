@@ -2,6 +2,7 @@
 // thread. Late completions own their storage and cannot start another capture.
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <ImageIO/ImageIO.h>
+#include <unistd.h>
 #import <AppKit/NSRunningApplication.h>
 
 static BOOL fits(double width, double height) {
@@ -151,43 +152,53 @@ CFDataRef ChausarCopyWindowPNG(CGWindowID number, pid_t pid, CGRect bounds,
     }
 }
 
-// Only the local owner's explicit computer.ask_region uses this entry point.
-CFDataRef ChausarCopyRegionPNG(CGRect bounds) {
+// A background service or a different console user must not inherit the
+// active user's permission. A missing lock flag is normal after unlock.
+static int sessionState(NSDictionary *session, uid_t uid) {
+    id locked = session[@"CGSSessionScreenIsLocked"];
+    if (locked == (__bridge id)kCFBooleanTrue) return 1;
+    id current = session[(__bridge NSString *)kCGSessionUserIDKey];
+    if (session[(__bridge NSString *)kCGSessionOnConsoleKey] != (__bridge id)kCFBooleanTrue
+        || session[(__bridge NSString *)kCGSessionLoginDoneKey] != (__bridge id)kCFBooleanTrue
+        || ![current isKindOfClass:NSNumber.class] || [current unsignedIntValue] != uid
+        || (locked && locked != (__bridge id)kCFBooleanFalse)) return 2;
+    return 0;
+}
+
+int ChausarConsoleState(void) {
     @autoreleasepool {
-        if (!fits(bounds.size.width, bounds.size.height) || NSThread.isMainThread
-            || !CGPreflightScreenCaptureAccess()) return NULL;
-        if (@available(macOS 15.2, *)) {
-            return CFBridgingRetain(picture(0, 0, ^(Completion finish) {
-                [SCScreenshotManager captureImageInRect:bounds completionHandler:finish];
-            }));
-        }
-        if (@available(macOS 14.0, *)) {
-            // Before captureImageInRect, use an explicit source rectangle on
-            // one display. Refuse selections that would need stitching.
-            for (SCDisplay *display in onScreen().displays) {
-                CGRect frame = display.frame;
-                if (!CGRectContainsRect(frame, bounds)) continue;
-                SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
-                SCStreamConfiguration *config = [SCStreamConfiguration new];
-                if (!filter || !config || !CGPreflightScreenCaptureAccess()) return NULL;
-                config.sourceRect = CGRectOffset(bounds, -frame.origin.x, -frame.origin.y);
-                config.showsCursor = NO;
-                config.width = round(bounds.size.width);
-                config.height = round(bounds.size.height);
-                return CFBridgingRetain(picture(config.width, config.height, ^(Completion finish) {
-                    [SCScreenshotManager captureImageWithFilter:filter configuration:config completionHandler:finish];
-                }));
+        return sessionState(CFBridgingRelease(CGSessionCopyCurrentDictionary()), getuid());
+    }
+}
+
+// Record interruptions even when the same window is back by the next
+// observation. Never retain notification payloads or the newly active app.
+// The normal console, foreground and retained AX checks are still required.
+#import <AppKit/NSWorkspace.h>
+#include <stdatomic.h>
+#include <notify.h>
+static _Atomic(uint64_t) interruptions;
+
+uint64_t ChausarWindowInterruptions(void) {
+    @autoreleasepool {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+            for (NSString *name in @[NSWorkspaceDidActivateApplicationNotification,
+                                     NSWorkspaceSessionDidResignActiveNotification,
+                                     NSWorkspaceActiveSpaceDidChangeNotification,
+                                     NSWorkspaceWillSleepNotification,
+                                     NSWorkspaceScreensDidSleepNotification]) {
+                [center addObserverForName:name object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
+                    atomic_fetch_add(&interruptions, 1);
+                }];
             }
-            return NULL;
-        }
-#if __MAC_OS_X_VERSION_MIN_REQUIRED < 140000
-        CGImageRef image = CGWindowListCreateImage(bounds, kCGWindowListOptionOnScreenOnly,
-            kCGNullWindowID, kCGWindowImageDefault);
-        if (!image) return NULL;
-        NSData *data = png(image);
-        CGImageRelease(image);
-        return CFBridgingRetain(data);
-#endif
-        return NULL;
+            int token;
+            notify_register_dispatch("com.apple.screenIsLocked", &token,
+                dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(__unused int event) {
+                    atomic_fetch_add(&interruptions, 1);
+                });
+        });
+        return atomic_load(&interruptions);
     }
 }

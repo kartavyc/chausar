@@ -26,7 +26,8 @@ pub(crate) fn unlocked() -> bool {
             CFDictionaryGetValue(session, std::ptr::from_ref(&*key).cast())
         };
         let active = active_console(
-            get("kCGSessionOnConsoleKey"),
+            // CGSession.h spells the underlying string with two S characters.
+            get("kCGSSessionOnConsoleKey"),
             get("kCGSessionLoginDoneKey"),
             get("CGSSessionScreenIsLocked"),
             kCFBooleanTrue,

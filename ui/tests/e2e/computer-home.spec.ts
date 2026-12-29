@@ -16,6 +16,8 @@ async function desktop(page: Page) {
     staleAgent: false,
     sharedDuringReview: false,
     control: true,
+    screen: false,
+    reviewed: 0,
     listed: true,
     requests: 0,
     sends: [] as string[],
@@ -37,6 +39,25 @@ async function desktop(page: Page) {
           }),
         );
       }
+      if (f.op === "computer.review_window") {
+        state.reviewed++;
+        return socket.send(
+          JSON.stringify({
+            id: f.id,
+            ok: {
+              instance: "review_window_" + state.reviewed,
+              window: {
+                app: fixture.name,
+                id: 32,
+                pid: fixture.pid,
+                title: "March draft",
+                bounds: [0, 0, 200, 100],
+                layer: 0,
+              },
+            },
+          }),
+        );
+      }
       if (f.op === "computer.start_task") {
         state.sends.push(String(raw));
         // Never ask the host to inspect a real PID. Engine tests cover the
@@ -54,7 +75,7 @@ async function desktop(page: Page) {
         if (state.sharedDuringReview) f.ok.shared = true;
         f.ok.permissions = {
           control: state.control,
-          screen: false,
+          screen: state.screen,
           verified: false,
           platform: "macos",
           guidance: state.control
@@ -439,4 +460,30 @@ test("a new invitation between opening and sending blocks the request before the
   expect(env.sends).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(draft).toHaveValue("Review the totals");
+});
+
+test("one window stays read only after switching away and requires a fresh review", async ({ app, page }) => {
+  const state = await desktop(page);
+  state.screen = true;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/", await app.workspace("Field studio"));
+  await page.getByRole("button", { name: "Use computer" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("textbox").fill("What date is visible?");
+  await panel.getByRole("button", { name: "Ask about one window" }).click();
+  await expect(panel).toContainText("March draft");
+  await expect(panel).toContainText("It cannot click or type.");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(panel).not.toContainText("March draft");
+  const send = panel.getByRole("button", { name: "Send window question" });
+  await expect(send).toBeDisabled();
+  await panel.getByRole("button", { name: "Review window again" }).click();
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(() => state.sends.length).toBe(1);
+  expect(JSON.parse(state.sends[0]!)).toMatchObject({
+    op: "computer.start_task",
+    input: { pid: 42, instance: "review_window_2", text: "What date is visible?" },
+  });
+  expect(state.sends[0]).not.toContain("March draft");
 });

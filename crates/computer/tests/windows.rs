@@ -96,7 +96,7 @@ async fn loss_of_access_during_read_suppresses_metadata_and_pixels_before_save()
         }
         assert_private(&owner.call(op, input).await.unwrap_err());
     }
-    assert_eq!(app.did(), ["picture", "region"]);
+    assert_eq!(app.did(), ["picture", "picture"]);
     assert!(owner.call("files.read", json!({"path":"Shots/fixture.png"})).await.is_err());
     k.shutdown().await;
 }

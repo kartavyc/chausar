@@ -208,7 +208,7 @@ static bool same_window(PickWindow a, PickWindow b) {
 }
 
 static NSDictionary *pick_at(CGPoint point, NSSet<NSNumber *> *overlays, NSArray<NSPanel *> *panels) {
-    if (IsSecureEventInputEnabled()) return status(@"private");
+    if (!chausar_ax_available() || IsSecureEventInputEnabled()) return status(@"private");
     PickWindow top = window_at(point, overlays);
     if (!top.id || top.pid <= 0 || top.pid == NSProcessInfo.processInfo.processIdentifier)
         return status(@"unavailable");
@@ -224,7 +224,8 @@ static NSDictionary *pick_at(CGPoint point, NSSet<NSNumber *> *overlays, NSArray
     if (!root || AXUIElementSetMessagingTimeout(root, 0.10f) != kAXErrorSuccess) return status(@"unavailable");
     NSTimeInterval expires = NSProcessInfo.processInfo.systemUptime + 0.65;
     bool (^current)(void) = ^bool {
-        return NSApp.isActive && !IsSecureEventInputEnabled()
+        return NSApp.isActive && !IsSecureEventInputEnabled() && !app.isTerminated
+            && [app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:top.pid]]
             && NSProcessInfo.processInfo.systemUptime < expires;
     };
     if (!current()) return status(@"unavailable");
@@ -248,7 +249,7 @@ static NSDictionary *pick_at(CGPoint point, NSSet<NSNumber *> *overlays, NSArray
     if (!current() || !same_window(top, window_at(point, overlays)) || ![leaf isEqual:hit_at(root, point)])
         return status(@"unavailable");
     NSDictionary *confirmed = read_element(leaf, copy, owned, top.frame, point, app.localizedName);
-    if (!current() || ![result isEqual:confirmed] || !same_window(top, window_at(point, overlays)))
+    if (!current() || !chausar_ax_available() || ![result isEqual:confirmed] || !same_window(top, window_at(point, overlays)))
         return status(@"unavailable");
     return result;
 }

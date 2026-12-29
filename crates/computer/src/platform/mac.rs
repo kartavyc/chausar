@@ -128,6 +128,19 @@ fn identify(pid: i32, name: String) -> App {
 }
 
 impl Computer for Mac {
+    fn mac_session(&self) -> Option<super::windows::Session> {
+        Some(sys::console())
+    }
+    fn window_reader(&self, window: &Window) -> Option<std::sync::Arc<dyn super::WindowReader>> {
+        let interruptions = sys::interruptions();
+        let root = reviewed_root(window)?;
+        Some(std::sync::Arc::new(ReviewedWindow {
+            window: window.clone(),
+            interruptions,
+            root: std::sync::Mutex::new(sys::WindowPin::new(root)),
+        }))
+    }
+
     fn process_start(&self, pid: i32) -> Option<u64> {
         sys::process_start(pid)
     }
@@ -353,8 +366,6 @@ impl Computer for Mac {
         match target {
             Capture::Window(app, window) => sys::window_png(app, window)
                 .ok_or_else(|| Error::unavailable("The screen picture was not made.")),
-            Capture::Region(bounds) => sys::region_png(bounds)
-                .ok_or_else(|| Error::unavailable("Could not take a picture of the screen.")),
         }
     }
 
@@ -622,17 +633,21 @@ const CONTROLS: &[&str] = &[
 ];
 
 fn node_of(e: &Element, r: String, depth: usize) -> Node {
-    Node {
+    let mut node = Node {
         r#ref: r,
         role: e.string("AXRole").unwrap_or_default(),
         subrole: e.string("AXSubrole").filter(|s| !s.is_empty()),
         title: e.string("AXTitle").filter(|s| !s.is_empty()),
-        value: e.string("AXValue").filter(|s| !s.is_empty()).map(|s| s.chars().take(500).collect()),
+        value: None,
         description: e.string("AXDescription").filter(|s| !s.is_empty()),
         frame: e.frame().map(|(x, y, w, h)| [x, y, w, h]),
         enabled: e.bool("AXEnabled"),
         depth,
+    };
+    if !crate::keys::secret(&node) {
+        node.value = e.string("AXValue").filter(|s| !s.is_empty()).map(|s| s.chars().take(500).collect());
     }
+    node
 }
 
 /// The .app folder a process runs from.
@@ -744,14 +759,33 @@ pub fn watch_owner(on: impl Fn(crate::watch::Says) + Send + 'static) -> bool {
 
 fn read_tree(pid: i32, max_nodes: usize) -> Result<Vec<Node>> {
     let root = Element::application(pid).ok_or_else(|| Error::not_found("app", &pid.to_string()))?;
+    subtree(root, max_nodes, None)
+}
+
+fn subtree(root: Element, max_nodes: usize, window_pid: Option<i32>) -> Result<Vec<Node>> {
     let mut out = Vec::new();
     let mut stack = vec![(root, "a".to_string(), 0usize)];
     while let Some((e, r, depth)) = stack.pop() {
         if out.len() >= max_nodes {
             break;
         }
-        out.push(node_of(&e, r.clone(), depth));
-        let kids = e.children();
+        if window_pid.is_some_and(|pid| depth > 128 || e.pid() != Some(pid) || !e.inspectable()) {
+            return Err(crate::task::window::changed());
+        }
+        let node = node_of(&e, r.clone(), depth);
+        if window_pid.is_some() && (node.role.is_empty() || (depth > 0 && node.role == "AXWindow")) {
+            return Err(crate::task::window::changed());
+        }
+        let protected = crate::keys::secret(&node);
+        out.push(node);
+        if protected {
+            continue;
+        }
+        let kids = if window_pid.is_some() {
+            e.checked_elements("AXChildren").map_err(|_| crate::task::window::changed())?
+        } else {
+            e.children()
+        };
         for (i, k) in kids.into_iter().enumerate().rev() {
             stack.push((k, format!("{r}.{i}"), depth + 1));
         }
@@ -788,4 +822,82 @@ fn manual_accessibility(pid: i32) -> bool {
         g.insert(pid);
     }
     ok
+}
+
+// CG window numbers may be recycled. Also retain the matching AX object
+// and reject duplicate matches, modal replacements and changed focus.
+struct ReviewedWindow {
+    interruptions: u64,
+    window: Window,
+    root: std::sync::Mutex<sys::WindowPin>,
+}
+
+fn reviewed_root(window: &Window) -> Option<Element> {
+    if !sys::accessibility_trusted()
+        || !sys::screen_capture_allowed()
+        || sys::console() != super::windows::Session::Unlocked
+    {
+        return None;
+    }
+    let app = Element::application(window.pid)?;
+    if !app.inspectable() {
+        return None;
+    }
+    let mut roots = app.elements("AXWindows").into_iter().filter(|w| {
+        w.pid() == Some(window.pid)
+            && w.inspectable()
+            && w.string("AXRole").as_deref() == Some("AXWindow")
+            && w.string("AXTitle") == window.title
+            && w.frame().map(|(x, y, w, h)| [x, y, w, h]) == Some(window.bounds)
+    });
+    let root = roots.next()?;
+    if roots.next().is_some() || !sys::WindowPin::new(app.element("AXFocusedWindow")?).matches(&root) {
+        return None;
+    }
+    Some(root)
+}
+
+impl super::WindowReader for ReviewedWindow {
+    fn current(&self) -> bool {
+        sys::interruptions() == self.interruptions
+            && reviewed_root(&self.window)
+                .is_some_and(|root| self.root.lock().is_ok_and(|pin| pin.matches(&root)))
+    }
+
+    fn nodes(&self) -> Result<Vec<Node>> {
+        if sys::interruptions() != self.interruptions {
+            return Err(crate::task::window::changed());
+        }
+        let root = reviewed_root(&self.window).ok_or_else(crate::task::window::changed)?;
+        if !self.root.lock().is_ok_and(|pin| pin.matches(&root)) {
+            return Err(crate::task::window::changed());
+        }
+        let mut nodes = subtree(root, 4000, Some(self.window.pid))?;
+        // Some apps expose a focused editor separately from AXChildren.
+        // Check window ownership before examining even its label. A secure
+        // editor missing from the tree must still contribute a picture mask.
+        let changed = crate::task::window::changed;
+        let app = Element::application(self.window.pid).ok_or_else(changed)?;
+        if let Some(focus) = app.checked_element("AXFocusedUIElement").map_err(|_| changed())? {
+            if focus.pid() != Some(self.window.pid) || !focus.inspectable() {
+                return Err(changed());
+            }
+            let pin = self.root.lock().map_err(|_| changed())?;
+            if !pin.matches(&focus) && !focus.element("AXWindow").is_some_and(|w| pin.matches(&w)) {
+                return Err(changed());
+            }
+            drop(pin);
+            let editor = node_of(&focus, "focused".into(), 1);
+            if editor.role.is_empty() {
+                return Err(changed());
+            }
+            if crate::keys::secret(&editor) {
+                nodes.push(editor);
+            }
+        }
+        if !self.current() {
+            return Err(crate::task::window::changed());
+        }
+        Ok(nodes)
+    }
 }
