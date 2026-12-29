@@ -3,12 +3,22 @@ import { planCredits } from "@/features/ai/plan-credits";
 
 const now = 8_000_000;
 const full = { name: "5 hours", used_percent: 100, resets_at: now + 1, credits_available: true };
-const account = { id: "codex", connected: true, state: "ready" as const, checked_at: now, limits: [full] };
+const account = {
+  id: "codex",
+  kind: "program" as const,
+  custom: false,
+  connected: true,
+  state: "ready" as const,
+  checked_at: now,
+  limits: [full],
+};
 
 test("only the active account plan can report credit availability", () => {
   expect(planCredits(account, now)).toBe(true);
   expect(planCredits({ ...account, limits: [{ ...full, credits_available: false }] }, now)).toBe(false);
   expect(planCredits({ ...account, id: "other" }, now)).toBeUndefined();
+  expect(planCredits({ ...account, kind: "api" }, now)).toBeUndefined();
+  expect(planCredits({ ...account, custom: true }, now)).toBeUndefined();
   expect(planCredits({ ...account, connected: false }, now)).toBeUndefined();
   expect(planCredits({ ...account, works_here: false }, now)).toBeUndefined();
   expect(planCredits({ ...account, state: "needs_sign_in" }, now)).toBeUndefined();

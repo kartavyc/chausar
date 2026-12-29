@@ -327,11 +327,27 @@ function SignInDialog({
   const [opening, setOpening] = useState(false);
   const mounted = useRef(false);
   const cancel = useAction("providers.sign_in_cancel");
-  const [renewing] = useState(() => continuity(p)?.expires_soon && continuity(p)?.expires_at);
+  const [renewing] = useState(() => {
+    const saved = continuity(p);
+    return saved?.expires_soon && saved.expires_at
+      ? { at: saved.expires_at, revision: saved.account_revision, account: p.account }
+      : undefined;
+  });
+  const changed =
+    !!renewing &&
+    (!p.connected || p.account !== renewing.account || p.continuity?.account_revision !== renewing.revision);
   // A connection that already worked when this dialog opened is not evidence of renewal.
   const renewed = (now: Provider) => {
     const review = continuity(now);
-    return !!renewing && !!review?.expires_at && now.state === "ready" && review.expires_at > renewing;
+    return (
+      !!renewing &&
+      !changed &&
+      now.account === renewing.account &&
+      review?.account_revision === renewing.revision &&
+      !!review?.expires_at &&
+      now.state === "ready" &&
+      review.expires_at > renewing.at
+    );
   };
   const check = useAction("providers.detect", {
     quiet: true,
@@ -385,6 +401,19 @@ function SignInDialog({
     if (waits || opening) cancel.mutate({ id: p.id });
     onClose();
   };
+  if (changed)
+    return (
+      <Dialog
+        open
+        onOpenChange={(o) => !o && onClose()}
+        returnTo={opener}
+        title={t("Sign in to {name}", { name: p.name })}
+        actions={<Button onClick={onClose}>{t("Close")}</Button>}
+        width="sm"
+      >
+        <p role="alert">{t("This connection changed. Close this window and open the account again.")}</p>
+      </Dialog>
+    );
   if (access.dialog) return access.dialog;
   if (!access.pending && !step && !error) return null;
   return (

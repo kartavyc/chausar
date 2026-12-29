@@ -28,7 +28,9 @@ type RateLimitWindow = {
 };
 
 type RateLimitsPayload = {
+  email?: string;
   rateLimits: {
+    credits?: { hasCredits: boolean; unlimited: boolean };
     primary?: RateLimitWindow;
     secondary?: RateLimitWindow | null;
   };
@@ -60,7 +62,7 @@ process.stdin.on("data", (d) => {
       ok({ config: { cli_auth_credentials_store: "file" } });
     } else if (m.method === "account/read") {
       ok({
-        account: { type: "chatgpt", email: "asha@example.com", planType: "plus" },
+        account: { type: "chatgpt", email: JSON.parse(fs.readFileSync(${JSON.stringify(limitsFile)}, "utf8")).email ?? "asha@example.com", planType: "plus" },
         requiresOpenaiAuth: true,
       });
     } else if (m.method === "account/rateLimits/read") {
@@ -190,11 +192,38 @@ test("Codex owner refreshes plan limits from the local program without making mo
       (url) => url.protocol !== "ws:" || url.host !== host,
       (socket) => socket.close(),
     );
+    // Delay the original account's actual RPC response, leaving provider events and
+    // subsequent reads live. A second window can discover a different sign-in meanwhile.
+    let hold = false;
+    let release: (() => void) | undefined;
+    let reads = 0;
+    await page.routeWebSocket(
+      (url) => url.protocol === "ws:" && url.host === host,
+      (socket) => {
+        const engine = socket.connectToServer();
+        let delayed: string | undefined;
+        socket.onMessage((frame) => {
+          const { id, op, input } = JSON.parse(String(frame));
+          if (hold && op === "providers.detect" && input.id === "codex") delayed = id;
+          if (op === "providers.list") reads++;
+          engine.send(frame);
+        });
+        engine.onMessage((frame) => {
+          if (delayed && JSON.parse(String(frame)).id === delayed) {
+            delayed = undefined;
+            release = () => socket.send(frame);
+          } else socket.send(frame);
+        });
+      },
+    );
     await page.addInitScript(
       ([serverHost, w]) => {
         localStorage.setItem("chausar.workspace", JSON.stringify({ [serverHost]: w }));
         sessionStorage.setItem("chausar.window-workspace." + serverHost, w);
-        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "en", lookedAround: [w] }));
+        localStorage.setItem(
+          "chausar.prefs",
+          JSON.stringify({ language: sessionStorage.getItem("limits-language") ?? "en", lookedAround: [w] }),
+        );
       },
       [host, ws] as const,
     );
@@ -280,6 +309,65 @@ test("Codex owner refreshes plan limits from the local program without making mo
         resets_at: nextWeeklyResetSec * 1000,
       },
     ]);
+
+    // Same readings still update checked_at. The engine need not emit an event.
+    await expect(refresh).toBeEnabled();
+    const before = reads;
+    await refresh.press("Enter");
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    await expect(refresh).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.evaluate(() => sessionStorage.setItem("limits-language", "hi"));
+    await page.reload();
+    const row = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: "Codex के लिए और", exact: true }) });
+    const check = row.getByRole("button", { name: "सीमाएँ फिर जाँचें" });
+    await expect(row).toContainText("5 घंटे: 67%");
+    await expect(row).toContainText("हफ़्ते भर: 12%");
+    hold = true;
+    writeLimits({
+      rateLimits: {
+        primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: nextPrimaryResetSec },
+        credits: { hasCredits: true, unlimited: false },
+      },
+    });
+    await check.press("Enter");
+    await expect.poll(() => !!release).toBe(true);
+    hold = false;
+    await expect(row).toContainText("100%");
+    await expect(check).toBeDisabled();
+    const previous = (await getCodex()).continuity?.account_revision;
+    expect(previous).toBeTruthy();
+    writeLimits({ email: "meera@example.test", rateLimits: {} });
+    await app.call("providers.detect", { id: "codex" }, ws);
+    await expect(row).toContainText("खाता · meera@example.test");
+    await expect(row).toContainText("इस्तेमाल की जानकारी उपलब्ध नहीं है");
+    expect((await getCodex()).continuity?.account_revision).not.toBe(previous);
+    await expect(check).toBeEnabled();
+    const atSwitch = reads;
+    release!();
+    await expect.poll(() => reads).toBeGreaterThan(atSwitch);
+    await expect(row).toContainText("खाता · meera@example.test");
+    await expect(row).not.toContainText(/asha@|100%|क्रेडिट/);
+    writeLimits({
+      email: "meera@example.test",
+      rateLimits: {
+        primary: { usedPercent: 39, windowDurationMins: 300, resetsAt: nextPrimaryResetSec },
+        secondary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: passedWeeklyResetSec },
+        credits: { hasCredits: false, unlimited: false },
+      },
+    });
+    await check.press("Enter");
+    await expect(row).toContainText("5 घंटे: 39%");
+    await expect(row).toContainText("की सीमा फिर शुरू होने का समय बीत गया है");
+    await expect(row).not.toContainText(/asha@|100%|क्रेडिट|Buy credits/);
+    expect(await row.evaluate((e) => e.getBoundingClientRect().left + e.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    expect(countMethod("thread/start")).toBe(threadStartsBefore);
+    expect(countMethod("turn/start")).toBe(turnStartsBefore);
+    expect(countMethod("account/login/start")).toBe(0);
   } finally {
     await app.kill();
     app.stop();

@@ -22,7 +22,7 @@ export const reviewedConnection = (p: Provider) => {
 export function deadline(p: Provider) {
   const saved = continuity(p);
   const at = saved?.expires_soon && saved.expires_at;
-  if (!at) return;
+  if (!at || !Number.isSafeInteger(at) || at <= Date.now() || at > 8.64e15) return;
   const when = new Intl.DateTimeFormat(locale(), {
     day: "numeric",
     month: "short",

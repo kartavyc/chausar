@@ -2,12 +2,24 @@ import type { Provider } from "@/contracts";
 import { t } from "@/i18n";
 import { useNow } from "@/kit";
 
-type Plan = Pick<Provider, "id" | "connected" | "state" | "works_here" | "checked_at" | "limits">;
+type Plan = Pick<
+  Provider,
+  "id" | "kind" | "custom" | "connected" | "state" | "works_here" | "checked_at" | "limits"
+>;
 
 /** A limit is advisory. Only Codex decides whether a reply can run and how it is billed. */
 export function planCredits(p: Plan, now: number): boolean | undefined {
-  if (p.id !== "codex" || !p.connected || p.state !== "ready" || p.works_here === false) return;
-  if (p.checked_at == null || !(now >= p.checked_at && now - p.checked_at < 3_600_000)) return;
+  if (
+    p.id !== "codex" ||
+    p.kind !== "program" ||
+    p.custom ||
+    !p.connected ||
+    p.state !== "ready" ||
+    p.works_here === false
+  )
+    return;
+  if (p.checked_at == null || p.checked_at <= 0 || !(now >= p.checked_at && now - p.checked_at < 3_600_000))
+    return;
   let result: boolean | undefined;
   for (const l of p.limits) {
     if (
@@ -24,7 +36,7 @@ export function planCredits(p: Plan, now: number): boolean | undefined {
 }
 
 export function CreditNotice({ p, compact = false }: { p: Plan; compact?: boolean }) {
-  const available = planCredits(p, useNow());
+  const available = planCredits(p, useNow(true));
   if (available === undefined) return null;
   const detail = available
     ? t("Codex reports that this plan limit has been reached. New replies may use your credits.")

@@ -33,7 +33,7 @@ import { type Next, costWords, nextFor, nextWords } from "./next";
 import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
 import { defaultProtocol, protocolLine } from "./server-protocol";
-import { continuity, deadline, impact, reviewedConnection, savedAccount } from "./continuity";
+import { deadline, impact, reviewedConnection, savedAccount } from "./continuity";
 import { removeWords, stopWords } from "./stopping";
 import {
   isOpenCode,
@@ -81,7 +81,7 @@ export function ProviderRow({
   const opener = useRef<HTMLButtonElement>(null);
   const due = may && p.kind === "program" ? deadline(p) : undefined;
   // A stale notification link cannot ask for a second renewal after the login changed.
-  const renewal = may && p.connected && p.kind === "program" && (!!due || (renew && !continuity(p)));
+  const renewal = !!due;
   const highlighted = (renew && renewal) || focus;
   useEffect(() => {
     if (highlighted) {
@@ -115,6 +115,16 @@ export function ProviderRow({
   const choose = useAction("providers.set_default");
   const cache = useQueryClient();
   const refreshAccount = () => cache.invalidateQueries({ queryKey: ["providers.list"] });
+  const expiry = due ? p.continuity?.expires_at : undefined;
+  useEffect(() => {
+    if (!expiry) return;
+    // Expiry alone produces no provider event. Retire the old review and its action.
+    const timer = setTimeout(
+      () => void cache.invalidateQueries({ queryKey: ["providers.list"] }),
+      Math.max(0, expiry - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [cache, expiry]);
   const off = useAction("providers.disconnect");
   const remove = useAction("providers.remove");
   const allow = useAction("providers.allow_work", { quiet: true });
@@ -398,14 +408,7 @@ export function ProviderRow({
             {t("Account · {account}", { account: p.account })}
           </p>
         )}
-        {renewal && (
-          <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">
-            {due ??
-              t(
-                "Renew this program’s sign-in to keep scheduled work running. Check the account before continuing.",
-              )}
-          </p>
-        )}
+        {due && <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">{due}</p>}
         {connectionError && <ErrorNote error={connectionError} />}
         {may && setupCodex && (
           <div className="pb-3 pl-11 narrow:pl-0">

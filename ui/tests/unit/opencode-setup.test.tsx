@@ -189,7 +189,7 @@ const button = (name: string) => buttons().find((el) => el.textContent === name)
 const click = async (name: string) => {
   const target = button(name);
   expect(target, `button "${name}"`).toBeDefined();
-  await act(() => void dispatch(container, target!, "click", { button: 0 }));
+  await act(async () => void dispatch(container, target!, "click", { button: 0 }));
 };
 const inputs = () => container.find((el) => el.tagName === "INPUT" || el.tagName === "TEXTAREA");
 const propsOf = (el: Element) =>
@@ -863,7 +863,7 @@ it.each(["en", "hi"] as const)(
       continuity: {
         revision: "studio-login",
         expires_soon: true,
-        expires_at: Date.UTC(2027, 0, 4, 12),
+        expires_at: Date.now() + 86_400_000,
         in_use: true,
         waiting: true,
         backup: true,
@@ -918,7 +918,7 @@ it.each(["en", "hi"] as const)(
         ...p.continuity,
         revision: "renewed",
         expires_soon: false,
-        expires_at: Date.UTC(2027, 2, 4, 12),
+        expires_at: Date.now() + 30 * 86_400_000,
       },
     };
     session.list = [other, renewed];
@@ -945,7 +945,7 @@ it("does not start a stale renewal after the account changes behind the review",
     continuity: {
       revision: "prior",
       expires_soon: true,
-      expires_at: Date.UTC(2027, 0, 4, 12),
+      expires_at: Date.now() + 86_400_000,
       in_use: false,
       waiting: false,
       backup: false,
@@ -961,7 +961,7 @@ it("does not start a stale renewal after the account changes behind the review",
       ...p.continuity,
       revision: "renewed",
       expires_soon: false,
-      expires_at: Date.UTC(2027, 2, 4, 12),
+      expires_at: Date.now() + 30 * 86_400_000,
     },
   };
   session.list = [now];
@@ -977,4 +977,128 @@ it("does not start a stale renewal after the account changes behind the review",
     </ul>,
   );
   expect(button("Sign in againStudio")).toBeUndefined();
+});
+
+it("does not mistake another saved login with the same label for a renewal", async () => {
+  const p: Provider = {
+    ...connectedOpenCode,
+    id: "studio",
+    name: "Studio",
+    state: "ready",
+    account: "Studio desk",
+    answered_at: 1,
+    works_here: true,
+    before_connect: null,
+    note: null,
+    fix: null,
+    continuity: {
+      revision: "first",
+      account_revision: "login-one",
+      expires_at: Date.now() + 86_400_000,
+      expires_soon: true,
+      in_use: false,
+      waiting: false,
+      backup: false,
+    },
+  };
+  const other: Provider = {
+    ...p,
+    continuity: {
+      ...p.continuity!,
+      revision: "second",
+      account_revision: "login-two",
+      expires_at: Date.now() + 30 * 86_400_000,
+      expires_soon: false,
+    },
+  };
+  session.list = [p];
+  session.call
+    .mockResolvedValueOnce([p])
+    .mockResolvedValueOnce({ step: "open_url", url: "https://fixture.invalid/" });
+  await renderRow(p);
+  await click("Sign in againStudio");
+  await tick();
+  await click("Agree and sign in");
+  await tick();
+  session.call.mockResolvedValueOnce([other]);
+  await click("I have signed in");
+  await tick();
+  expect(onReady).not.toHaveBeenCalled();
+  session.list = [other];
+  await renderRow(other);
+  await tick();
+  expect(dialogs()[0]?.textContent).toContain("This connection changed");
+  expect(button("I have signed in")).toBeUndefined();
+  await click("Close");
+  expect(onReady).not.toHaveBeenCalled();
+  expect(session.call.mock.calls.map(([op]) => op)).toEqual([
+    "providers.list",
+    "providers.sign_in",
+    "providers.detect",
+  ]);
+});
+
+it("a settings link alone cannot request a renewal or revive a past deadline", async () => {
+  const p: Provider = { ...connectedOpenCode, id: "studio", name: "Studio", state: "ready", answered_at: 1 };
+  const expired = {
+    revision: "expired",
+    expires_at: Date.now() - 1,
+    expires_soon: true,
+    in_use: false,
+    waiting: false,
+    backup: false,
+  };
+  for (const continuity of [null, expired, { ...expired, expires_at: Number.MAX_SAFE_INTEGER }]) {
+    await renderNode(
+      <ul>
+        <ProviderRow p={{ ...p, continuity }} renew />
+      </ul>,
+    );
+    expect(button("Sign in againStudio")).toBeUndefined();
+    expect(container.textContent).not.toContain("Sign in again by");
+  }
+  expect(session.call).not.toHaveBeenCalled();
+});
+
+it("keeps plan controls on the built-in program when two saved rows share its name", async () => {
+  const limit = {
+    name: "Weekly",
+    used_percent: 100,
+    resets_at: Date.now() + 86_400_000,
+    credits_available: true,
+  };
+  const active: Provider = {
+    ...connectedOpenCode,
+    id: "codex",
+    name: "Codex",
+    account: "Asha",
+    state: "ready",
+    works_here: true,
+    answered_at: 1,
+    checked_at: Date.now() - 5000,
+    limits: [limit],
+    note: null,
+    before_connect: null,
+    fix: null,
+  };
+  const other = { ...active, id: "office", account: "Meera", custom: true };
+  session.list = [other, active];
+  await renderNode(
+    <ul>
+      <ProviderRow p={other} />
+      <ProviderRow p={active} />
+    </ul>,
+  );
+  expect(buttons().filter((b) => b.textContent === "Refresh limits")).toHaveLength(1);
+  expect(container.textContent.match(/New replies may use your credits/g)).toHaveLength(1);
+  session.call.mockResolvedValueOnce([other, active]);
+  await click("Refresh limits");
+  await tick();
+  expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.detect", { id: "codex" });
+  await renderRow({ ...active, checked_at: Date.now() - 7_200_000 });
+  expect(container.textContent).toContain("Out of date");
+  expect(container.textContent).not.toMatch(/100%|may use your credits/);
+  await renderRow({ ...active, limits: [{ ...limit, used_percent: 101 }] });
+  expect(container.textContent).toContain("Usage not reported");
+  expect(container.textContent).not.toMatch(/101%|may use your credits/);
 });

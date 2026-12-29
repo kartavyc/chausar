@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type Provider, useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, percent, when, useNow } from "@/kit";
@@ -7,27 +8,42 @@ import { useMayConnectAI } from "./where";
 
 /** How much of its plan is used, as the provider tells it, and when that starts again. */
 export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean }) {
-  const now = useNow();
-  const detect = useAction("providers.detect", { quiet: true });
   const may = useMayConnectAI();
   const supported = useHas("providers.detect");
-  const refresh =
-    !readOnly &&
-    may &&
-    supported &&
-    p.connected &&
-    !p.custom &&
-    p.id === "codex" &&
-    p.state !== "needs_sign_in" &&
-    p.state !== "not_installed";
+  const refresh = !readOnly && may && supported && p.kind === "program" && !p.custom && p.id === "codex";
+  if (!p.connected || p.state === "needs_sign_in" || p.state === "not_installed") return null;
   if (!p.limits.length && !refresh) return null;
+  return (
+    <Reading key={p.continuity?.account_revision ?? p.account} p={p} readOnly={readOnly} refresh={refresh} />
+  );
+}
+
+function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; refresh: boolean }) {
+  const now = useNow(true);
+  const client = useQueryClient();
+  const detect = useAction("providers.detect", {
+    quiet: true,
+    // An unchanged allowance may only move checked_at, without an event.
+    // Re-read the current login instead of installing a possibly late scan.
+    onSuccess: () => client.invalidateQueries({ queryKey: ["providers.list"] }),
+  });
+  const checked = p.checked_at;
+  const dated = checked != null && checked > 0 && checked <= now;
+  const recent = dated && now - checked < 3_600_000;
   return (
     <div className={readOnly ? "flex flex-col gap-1" : "flex flex-col gap-1 pb-3 pl-11 narrow:pl-0"}>
       {p.limits.length ? (
-        <ul className="nums flex flex-col gap-2 text-sm text-fg2" aria-label={t("Plan limits")}>
+        <ul className="nums flex flex-col gap-2 text-sm text-fg2 wrap-anywhere" aria-label={t("Plan limits")}>
           {p.limits.map((l, i) => {
             const reset = l.resets_at != null && Math.abs(l.resets_at) <= 8.64e15 ? l.resets_at : null;
             const elapsed = reset != null && reset <= now;
+            const valid = Number.isFinite(l.used_percent) && l.used_percent >= 0 && l.used_percent <= 100;
+            if (!elapsed && (!valid || !recent))
+              return (
+                <li key={i}>
+                  {planWindow(l)} · {valid ? t("Out of date") : t("Usage not reported")}
+                </li>
+              );
             return (
               <li key={i} className="flex items-center gap-2">
                 {!elapsed && (
@@ -54,12 +70,12 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
                   : reset
                     ? t("{limit}: {used} used, starts again {when}", {
                         limit: planWindow(l),
-                        used: percent(l.used_percent / 100),
+                        used: percent(l.used_percent / 100, 2),
                         when: resetTime(reset),
                       })
                     : t("{limit}: {used} used", {
                         limit: planWindow(l),
-                        used: percent(l.used_percent / 100),
+                        used: percent(l.used_percent / 100, 2),
                       })}
               </li>
             );
@@ -68,9 +84,9 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
       ) : (
         <p className="text-sm text-fg2">{t("Usage not reported")}</p>
       )}
-      <CreditNotice p={p} />
+      {(!refresh || (!detect.isPending && !detect.error)) && <CreditNotice p={p} />}
       <div className="flex flex-wrap items-center gap-2 text-sm text-mute">
-        {p.checked_at && t("Checked {when}", { when: when(p.checked_at, now) })}
+        {dated && t("Checked {when}", { when: when(checked, now) })}
         {refresh && (
           <Button size="sm" kind="ghost" busy={detect.isPending} onClick={() => detect.mutate({ id: p.id })}>
             {t("Refresh limits")}

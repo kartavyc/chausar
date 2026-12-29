@@ -34,8 +34,6 @@ export const hi = {
   "Sign-in needed": "साइन इन ज़रूरी है",
   "Access off": "अनुमति नहीं है",
   "Account · {account}": "खाता · {account}",
-  "Renew this program’s sign-in to keep scheduled work running. Check the account before continuing.":
-    "तय समय पर काम जारी रखने के लिए इस प्रोग्राम में फिर साइन इन करें। आगे बढ़ने से पहले खाता जाँच लें।",
   "The model answered. Allow access here to chat, or choose another AI.":
     "मॉडल ने जवाब दिया। बातचीत के लिए यहाँ अनुमति दें या दूसरा AI चुनें।",
   "The usual AI can’t work here. Check its connection and access, or choose another account.":

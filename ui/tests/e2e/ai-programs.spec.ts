@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { NoticeLine, NoticesNow, Provider } from "../../src/contracts";
 import { startEngine } from "./engine";
 
@@ -441,7 +441,14 @@ for (const language of ["en", "hi"] as const)
         }
       });
 
-test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale click", async ({ page }) => {
+test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale click", ({ page }) =>
+  signInWarning(page, "hi"));
+test("a narrow English desktop sign-in warning follows the current login until expiry", ({ page }) =>
+  signInWarning(page, "en"));
+
+async function signInWarning(page: Page, language: "en" | "hi") {
+  const hindi = language === "hi";
+  if (!hindi) await page.setViewportSize({ width: 390, height: 780 });
   test.setTimeout(60_000);
   const bare = mkdtempSync(join(tmpdir(), "chausar-sign-in-"));
   const bin = join(bare, "bin");
@@ -458,7 +465,7 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
   });
   try {
     const ws = (
-      (await app.call("workspaces.create", { name: "Garden", kind: "business", language: "hi" })) as {
+      (await app.call("workspaces.create", { name: "Garden", kind: "business", language })) as {
         id: string;
       }
     ).id;
@@ -492,19 +499,19 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
       ws,
     )) as { id: string };
     const warnings = async () =>
-      ((await app.call("notices.list", { language: "hi" }, ws)) as NoticesNow).list.filter(
+      ((await app.call("notices.list", { language }, ws)) as NoticesNow).list.filter(
         (n) => n.kind === "ai_sign_in",
       );
     const [notice] = await warnings();
     expect(notice).toMatchObject({
-      title: "AI का साइन-इन जल्द खत्म होगा",
+      title: hindi ? "AI का साइन-इन जल्द खत्म होगा" : "AI sign-in expires soon",
       path: "/settings/ai?provider=hermes",
     });
     expect(notice!.body).toContain("Hermes");
     await page.addInitScript(
-      ({ host, ws }) => {
+      ({ host, ws, language }) => {
         localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: ws }));
-        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" }));
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language }));
         let click: unknown;
         let listener: (() => void) | undefined;
         Object.assign(window, {
@@ -534,7 +541,7 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
           },
         });
       },
-      { host: new URL(app.url).host, ws },
+      { host: new URL(app.url).host, ws, language },
     );
     await page.goto(`${app.url}/#token=${app.token}`);
     await page.waitForFunction(() => (window as unknown as { noticeReady: () => boolean }).noticeReady());
@@ -554,22 +561,73 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
     await expect(page).toHaveURL(/\/settings\/ai\?provider=hermes$/);
     const row = page.getByRole("listitem", { name: "Hermes" });
     await expect(row).toBeFocused();
-    await expect(row).toContainText("आगे बढ़ने से पहले खाता जाँच लें");
-    await expect(row.getByRole("button", { name: /फिर साइन इन करें/ })).toBeVisible();
-    await app.call("routines.pause", { id: routine.id }, ws);
-    expect(await warnings()).toEqual([]);
+    await expect(row).toContainText(
+      hindi ? "आगे बढ़ने से पहले खाता जाँच लें" : "Check the account before continuing.",
+    );
+    const renew = page.getByRole("button", {
+      name: hindi ? /फिर साइन इन करें.*Hermes/ : /Sign in again.*Hermes/,
+    });
+    await expect(renew).toBeVisible();
+    await expect(row).not.toContainText(/Refresh limits|सीमाएँ फिर जाँचें|Buy credits|क्रेडिट/);
+    expect(await row.evaluate((e) => e.getBoundingClientRect().left + e.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const prompts = () => readFileSync(join(bare, "hermes.prompts"), "utf8");
+    const before = prompts();
+    const observe = async (signedInAt: number, expiresAt: number) => {
+      writeFileSync(join(bare, "hermes.subscription"), JSON.stringify({ signedInAt, expiresAt }));
+      await app.call("providers.detect", { id: "hermes" }, ws);
+    };
+    if (hindi) {
+      await app.call("routines.pause", { id: routine.id }, ws);
+      expect(await warnings()).toEqual([]);
+    } else {
+      // The same program and the same deadline can belong to another login.
+      await renew.press("Enter");
+      const review = page.getByRole("dialog", { name: "Before you sign in to Hermes" });
+      await expect(review).toBeVisible();
+      await observe(now - 36_000, now + 86_400_000);
+      const [second] = await warnings();
+      expect(second!.things[0]).not.toBe(notice!.things[0]);
+      await expect(review).toBeHidden();
+      expect(await app.call("notices.claim", { id: notice!.things[0] }, ws)).toBeNull();
+      expect(await app.call("notices.claim", { id: second!.things[0] }, ws)).toEqual({ shown: true });
+      expect(await app.call("notices.claim", { id: second!.things[0] }, ws)).toEqual({ shown: false });
+    }
     await page.goto(`${app.url}/routines`);
     await page.waitForFunction(() => (window as unknown as { noticeReady: () => boolean }).noticeReady());
     await click(notice!);
     await expect(page).toHaveURL(/\/routines$/);
     await expect(
-      page.getByText("यह अपडेट अब उपलब्ध नहीं है। मौजूदा काम होम पर देखें।", { exact: true }),
+      page.getByText(
+        hindi
+          ? "यह अपडेट अब उपलब्ध नहीं है। मौजूदा काम होम पर देखें।"
+          : "This update is no longer available. Check Home for current work.",
+        { exact: true },
+      ),
     ).toBeVisible();
+    if (!hindi) {
+      const [current] = await warnings();
+      await click(current!);
+      await expect(renew).toBeVisible();
+      await observe(now - 36_000, Date.now() + 3500);
+      await expect(row).toContainText("Sign in again by");
+      await expect(renew).toBeHidden({ timeout: 8000 });
+      expect(await warnings()).toEqual([]);
+      await observe(now - 36_000, now - 1000);
+      expect(await warnings()).toEqual([]);
+      rmSync(join(bare, "hermes.subscription"));
+      await app.call("providers.detect", { id: "hermes" }, ws);
+      await expect(page.getByRole("button", { name: "More for Hermes", exact: true })).toBeVisible();
+      await expect(renew).toBeHidden();
+    }
+    expect(prompts()).toBe(before);
   } finally {
+    await app.kill();
     app.stop();
     rmSync(bare, { recursive: true, force: true });
   }
-});
+}
 
 for (const language of ["en", "hi"] as const)
   test("first start tests only the selected OpenCode Zen model, " + language, async ({ page }, info) => {
