@@ -11,9 +11,9 @@
       },
       {
         "id": "OB-agents-002",
-        "status": "partial",
-        "file": "ui/tests/e2e/profile-parity-proof.spec.ts",
-        "note": "Chat review covers identity, instructions, AI account, model, reasoning, backup order, restrictions and default alerts. After saving, the owner can finish the portrait and personal alerts on the same card. Wider access needs a separate decision. A prompt cannot supply a PNG, JPEG or WebP path directly. The 512 KB boundary and live generation remain unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-profile-workspace-picture.spec.ts",
+        "note": "Review profile, account, backup, access and alert changes in chat or settings. Choose a workspace picture and approve its exact crop with the edit. Local checks cover PNG, JPEG, WebP, the 512 KiB boundary, changed files and a simulated generated portrait. A broader grant needs separate approval. A prompt alone cannot select an arbitrary path."
       },
       {
         "id": "OB-agents-003",
@@ -89,9 +89,9 @@
       },
       {
         "id": "OB-agents-015",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-progress-queue.spec.ts",
-        "note": "Local fixtures cover Claude, Pi over ACP and other ACP helper reports. The desktop keeps same-role helpers distinct, preserves a failure through replay and reopens action counts and details without private prompts. The desktop checks use saved reports. Live updates in the pane during a running turn remain unverified across those providers."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-provider-help-live.spec.ts",
+        "note": "Scripted Claude, Pi and ACP streams update the helper pane before a reply ends. English and Hindi checks cover same-role helpers, action counts, failure, reopening and replay. Real provider delegation remains unverified. The Claude launcher restricts which tools it can start."
       },
       {
         "id": "OB-agents-016",
@@ -1081,7 +1081,7 @@
         "id": "OB-communications-014",
         "status": "partial",
         "file": "ui/tests/e2e/notice-routing.spec.ts",
-        "note": "Owners and members can override an agent’s notices independently and return to the shared default. Mac checks cover privacy, expiry, stale windows and reopening the exact target after restart. Sound controls, live system delivery and iOS and Android pushes remain unverified."
+        "note": "Owners and members can inherit or override notice levels. Local tests cover preview privacy, sound choices, test failures and returning to the intended chat after a restart. Native mobile pushes and physical delivery remain unverified."
       },
       {
         "id": "OB-communications-015",
@@ -1661,9 +1661,9 @@
       },
       {
         "id": "OB-settings-002",
-        "status": "partial",
-        "file": "ui/tests/unit/window-backdrop.test.ts",
-        "note": "Theme, palette, logo, chat colours, bubble style, language, text size, font and motion have local controls. Mac windows can opt into translucency or blur with solid reading panes. Tests cover reload, contrast and fallback for accessibility or graphics recovery. Verify effects in a packaged window. Independent code font, spacing and animation controls remain incomplete."
+        "status": "tested",
+        "file": "ui/tests/e2e/reading-options.spec.ts",
+        "note": "Change theme, palette, logo, chat colours and bubbles, language, font, text size, code font, spacing and animation. Local tests cover reload, reset, malformed settings, Hindi and reduced motion. Mac backdrop selection and safe fallbacks have separate tests. Actual glass effects and native terminal fonts are unverified."
       },
       {
         "id": "OB-settings-003",
@@ -1679,9 +1679,9 @@
       },
       {
         "id": "OB-settings-005",
-        "status": "partial",
-        "file": "crates/agents/tests/agent_notification_preferences.rs",
-        "note": "Owners and members can mute an agent independently, inherit its default again and keep chat pauses in force. Desktop tests separate notification previews from chat excerpts. Phone previews, sound choices, a test notification and physical delivery still need verification."
+        "status": "tested",
+        "file": "ui/tests/e2e/device-notice-sounds.spec.ts",
+        "note": "Choose agent defaults, personal rules and chat pauses. Preview the desktop or phone layout, hide private text, choose separate sounds for completed work and other notices, and request a test on this device. Local tests distinguish requested, shown and failed notices using simulated permission and delivery. Physical delivery is separate."
       },
       {
         "id": "OB-settings-006",
@@ -1710,8 +1710,8 @@
       {
         "id": "OB-settings-010",
         "status": "partial",
-        "file": "ui/tests/e2e/settings-server-search.spec.ts",
-        "note": "English and Hindi searches reach server storage, managed hosting, agent defaults, access history, summaries and workspace transfer controls subject to role and platform. The host also sets opening plans and summary timing. Server upgrades still use the command line. Remote transfer through the full settings flow remains unverified."
+        "file": "ui/tests/e2e/settings-server-panels.spec.ts",
+        "note": "Search English and Hindi settings, open the section or related page and return to the same computer and workspace. Test owner-only controls, administrator scope and the locked vault. Remote transfers between live servers and in-app server upgrades remain open."
       },
       {
         "id": "OB-settings-011",

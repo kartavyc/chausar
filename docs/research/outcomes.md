@@ -286,6 +286,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
 | Settings → Appearance | Change font and motion settings in English and Hindi and reload. Respect the computer’s motion preference. | appearance | 4 | |
+| Settings → Reading comfort | Change code font, chat spacing and menu motion independently. Reload and recover unusable saved choices in English and Hindi. | reading-options | 3 | reading-options.png reading-hindi.png |
 | Account → Export | Review workspace and diagnostic exports without downloading them. Try opening the same controls as a remote member or viewer. | account-menu-exports | 5 | |
 | Chat → Archive task | Archive a chat task, find it and restore it in English and Hindi. | task-archive | 2 | |
 | Dashboard → Board | Cancel a change, move a record by keyboard, undo it and reload. Check that hidden fields stay private. | dashboard-board | 2 | |
@@ -370,6 +371,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Routines → Track changes | Check a list in English and Hindi. Ignore untracked edits and record a nonmatching change before the item qualifies again. | routine-tracking | 3 | |
 | Agents → Skills | Remove the last assigned skill, change defaults and handle a late read without expanding access. | skill-access | 4 | |
 | Chat → Provider helpers | Inspect reported helper progress, reopen the conversation and distinguish private inputs from ordinary step labels. | chat-provider-help | 1 | |
+| Chat → Follow helpers | Watch two helpers with the same role report different actions and failures. Reopen the pane while the answer is still arriving. | chat-provider-help-live | 6 | |
 | Customers → Convert a lead | Review a qualified lead, recover from a concurrent change and reopen the linked customer after restart in English and Hindi. | lead-conversion | 2 | |
 | Dashboards → Update an existing link | Review all pages, publish the chosen revision at the same URL and check its existing protection. | dashboard-share-update | 1 | |
 | Connections → Answer a tool | Choose reviewed form values once and keep them out of chat. Check titled choices and empty selections in Hindi. | mcp-forms | 3 | |
