@@ -339,12 +339,15 @@ impl JobHandler for TickJob {
                 {
                     return Ok(Outcome::Again { at: p.at });
                 }
+                let mut warning = None;
                 let seen = match events {
                     Some(batch) => Some(batch.and_then(|batch| {
+                        let gap = batch.as_ref().is_some_and(|b| b.gap);
                         let result = batch
                             .map(|b| mcp_events::keep(&job.k, tx, &r, b))
                             .transpose()?
                             .unwrap_or(Value::Null);
+                        warning = gap.then(mcp_events::missed);
                         let mark = hex::encode(Sha256::digest(result.to_string().as_bytes()));
                         Ok(Look { go: !result.is_null(), result, mark, approval: None })
                     })),
@@ -357,6 +360,9 @@ impl JobHandler for TickJob {
                         })
                     }),
                 };
+                if let Some(e) = &warning {
+                    tell_trouble(tx, &r, e, None)?;
+                }
                 // A tracked reading belongs to this scheduled slot, never a manual run or a
                 // later completion. Commit it with the decision, including quiet changes.
                 // After a failed read the next good check establishes a fresh baseline.
@@ -390,7 +396,10 @@ impl JobHandler for TickJob {
                         }
                         if r.body.file_watch().is_some()
                             || (r.body.event_watch().is_some()
-                                && matches!(e.code, Code::Conflict | Code::NotFound | Code::AuthRequired))
+                                && matches!(
+                                    e.code,
+                                    Code::Conflict | Code::NotFound | Code::AuthRequired | Code::Denied
+                                ))
                         {
                             let failing = get_row(tx, &r.id)?;
                             super::switch(tx, &failing, RoutineEvent::Pause)?;
@@ -398,7 +407,7 @@ impl JobHandler for TickJob {
                         }
                     }
                     Some(Ok(l)) if !l.go => {
-                        start.log(tx, &r, at, LogOutcome::Quiet, None, None)?;
+                        start.log(tx, &r, at, LogOutcome::Quiet, None, warning.as_ref())?;
                         if r.body.file_watch().is_some() && r.seen.is_none() {
                             tx.execute("UPDATE routines SET seen=? WHERE id=?", params![l.mark, r.id])?;
                         }
@@ -426,7 +435,7 @@ impl JobHandler for TickJob {
                             other.transpose()?,
                             Starter::default(),
                         )?;
-                        start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
+                        start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), warning.as_ref())?;
                         // This attempt has already waited out the last failure. Its own
                         // outcome decides the next delay, including a shorter provider reset.
                         failures = 0;
@@ -767,12 +776,22 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
         RunState::Cancelled => (LogOutcome::Stopped, None),
         _ => return Ok(()), // continued meanwhile
     };
+    let mut recovery = run.error.as_ref().and_then(|e| e.error.recovery.clone());
+    // Keep the event gap visible after the work itself has settled.
+    if run.cause.source == Source::Schedule
+        && run.input["check"]["gap"] == true
+        && run.input["check"]["events"].is_array()
+        && r.body.event_watch().is_some()
+    {
+        let warning = mcp_events::missed().recovery.unwrap_or_default();
+        recovery = Some(recovery.map_or_else(|| warning.clone(), |text| format!("{warning}\n{text}")));
+    }
     // The same end may be reported twice; only the first counts.
     let Some((log, revision, counted)) = tx.query_row(
         "UPDATE routine_log SET outcome=?1, note=?2, recovery=?3 WHERE run_id=?4 AND routine_id=?5 AND outcome<>?1
          RETURNING id, coalesce(provenance->>'$.failure.revision', provenance->>'$.revision'),
                    provenance->>'$.failure.revision' IS NOT NULL",
-        params![enum_str(&outcome)?, note, run.error.as_ref().and_then(|e|e.error.recovery.as_deref()), run.id, id],
+        params![enum_str(&outcome)?, note, recovery, run.id, id],
         |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, bool>(2)?)),
     ).optional()? else {
         return Ok(());

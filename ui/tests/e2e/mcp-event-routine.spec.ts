@@ -36,7 +36,7 @@ for (const hi of [false, true]) {
             {
               eventId: "parcel-1",
               name: "parcel.created",
-              timestamp: "2026-12-28T00:00:00Z",
+              timestamp: new Date().toISOString(),
               data: { parcel: "Box 14" },
             },
           ],
@@ -122,7 +122,7 @@ for (const hi of [false, true]) {
         db.close();
       }
       await expect.poll(() => requests.filter((request) => request.method === "events/poll").length).toBe(1);
-      expect(requests.at(-1)?.params).toMatchObject({
+      expect(requests.find((request) => request.method === "events/poll")?.params).toMatchObject({
         name: "parcel.created",
         arguments: { depot: "north" },
         cursor: null,

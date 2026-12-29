@@ -145,6 +145,9 @@ impl<'a> Wire<'a> {
                 return Ok(Value::Null);
             }
             Some(-32025) => return Err(unavailable()),
+            Some(-32602 | -32026) if method == "events/poll" && params["cursor"].is_string() => {
+                return Err(super::stale_cursor());
+            }
             Some(-32602) => return Err(Error::invalid("The MCP server rejected the event arguments.")),
             Some(-32023 | -32026) => return Err(server_changed()),
             Some(-32024) => return Err(Error::new(Code::Denied, "The MCP server refused event access.")),

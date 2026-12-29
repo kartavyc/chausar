@@ -4,10 +4,17 @@ use chausar_connect::Connect;
 use chausar_kernel::{Clock, Code, Ctx, Empty, Kernel, MINUTE, Module, Op, Setup, testkit};
 use chausar_workflows::Workflows;
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
+
+#[path = "mcp_event_routines/polling.rs"]
+mod polling;
+
+#[derive(Default)]
+struct Calls(std::sync::atomic::AtomicUsize);
 
 struct Action;
 #[async_trait::async_trait]
@@ -16,7 +23,11 @@ impl Module for Action {
         "fixture"
     }
     fn register(&self, s: &mut Setup) {
-        s.ops.add(Op::read("fixture.check", "Fixture check"), |_: Ctx, _: Empty| async { Ok(true) });
+        s.provide(Arc::new(Calls::default()));
+        s.ops.add(Op::read("fixture.check", "Fixture check"), |ctx: Ctx, _: Empty| async move {
+            ctx.k.ext::<Calls>().unwrap().0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(true)
+        });
     }
 }
 
@@ -28,6 +39,8 @@ fn modules() -> Vec<Box<dyn Module>> {
 struct Service {
     polls: Mutex<Vec<Value>>,
     release: Notify,
+    replies: Mutex<VecDeque<Value>>,
+    limits: Mutex<Vec<usize>>,
     mode: Mutex<&'static str>,
 }
 
@@ -63,9 +76,10 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
         ], "nextCursor":"more"}),
         "events/list" => {
             assert_eq!(params["cursor"], "more");
+            let depot = if *fixture.mode.lock().unwrap() == "changed" { "integer" } else { "string" };
             json!({"resultType":"complete","events":[{"name":"parcel.created","title":"Parcel created",
                 "inputSchema":{"type":"object","required":["depot"],"properties":{
-                    "depot":{"type":"string","x-mcp-header":"depot"}
+                    "depot":{"type":depot,"x-mcp-header":"depot"}
                 }},"delivery":["poll"]
             }]})
         }
@@ -73,32 +87,42 @@ async fn post(fixture: Arc<Service>, socket: TcpStream) {
             assert_eq!(fields["mcp-name"], "parcel.created");
             assert_eq!(fields["mcp-param-depot"], "north");
             assert_eq!(params["arguments"], json!({"depot":"north"}));
-            assert_eq!(params["maxEvents"], 10);
+            let limit = params["maxEvents"].as_u64().unwrap() as usize;
+            assert!((1..=10).contains(&limit));
+            fixture.limits.lock().unwrap().push(limit);
             assert_eq!(params["maxAgeMs"], 172_800_000);
+            let mode = *fixture.mode.lock().unwrap();
             let n = {
                 let mut polls = fixture.polls.lock().unwrap();
                 polls.push(params["cursor"].clone());
                 polls.len()
             };
-            let mode = *fixture.mode.lock().unwrap();
             if mode == "hold" {
                 fixture.release.notified().await;
             }
-            let event_id = if mode == "hold" { "other-id" } else { "same-id" };
-            let data = if mode == "large" {
-                json!("x".repeat(14_000))
+            if let Some(page) = fixture.replies.lock().unwrap().pop_front() {
+                page
             } else {
-                json!({"message":"Box 14", "api_token":"synthetic-value"})
-            };
-            json!({"resultType":"complete", "cursor":format!("opaque-{n}"), "hasMore":false,
-                "nextPollMs": if n == 1 { MINUTE + 5000 } else { 0 }, "events":[
-                {"eventId":event_id,"name":"parcel.created","timestamp":"2026-01-05T05:00:00Z","data":data},
-                {"eventId":event_id,"name":"parcel.created","timestamp":"2026-01-05T05:00:00Z","data":data}
-            ]})
+                let event_id = if mode == "hold" { "other-id" } else { "same-id" };
+                let data = if mode == "large" {
+                    json!("x".repeat(14_000))
+                } else {
+                    json!({"message":"Box 14", "api_token":"synthetic-value"})
+                };
+                json!({"resultType":"complete", "cursor":format!("opaque-{n}"), "hasMore":false,
+                    "nextPollMs": if n == 1 { MINUTE + 5000 } else { 0 }, "events":[
+                    {"eventId":event_id,"name":"parcel.created","timestamp":"2026-01-05T05:00:00Z","data":data},
+                    {"eventId":event_id,"name":"parcel.created","timestamp":"2026-01-05T05:00:00Z","data":data}
+                ]})
+            }
         }
         _ => panic!("unexpected call {method}"),
     };
-    let reply = json!({"jsonrpc":"2.0","id":input["id"],"result":result});
+    let reply = if result.get("error").is_some() {
+        json!({"jsonrpc":"2.0","id":input["id"],"error":result["error"]})
+    } else {
+        json!({"jsonrpc":"2.0","id":input["id"],"result":result})
+    };
     let (kind, body) = if method == "events/list" && params["cursor"] == "more" {
         ("text/event-stream", format!(": heartbeat\r\n\r\nevent: response\r\ndata: {reply}\r\n\r\n"))
     } else {

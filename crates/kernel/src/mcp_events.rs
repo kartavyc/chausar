@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub const POLL: &str = "mcp.events_poll";
+pub const MAX_EVENTS: usize = 10;
+pub const LOOKBACK_DAYS: i64 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +40,11 @@ pub struct EventDestination(pub fn(&Connection, &str, &McpEventWatch) -> Result<
 pub struct Progress {
     pub watch: String,
     pub cursor: Option<String>,
+    /// Fingerprints of recently consumed positions, including intermediate pages.
+    #[serde(default)]
+    pub consumed: Vec<String>,
+    #[serde(default)]
+    pub checked_at: Option<Ms>,
     pub seen: Vec<String>,
     pub after: Ms,
 }
@@ -45,6 +52,7 @@ pub struct Progress {
 #[derive(Serialize, Deserialize)]
 pub struct Batch {
     pub cursor: Option<String>,
+    pub consumed: Vec<String>,
     pub events: Vec<Event>,
     pub gap: bool,
     pub delay: Ms,

@@ -3,7 +3,8 @@
 use super::{Routine, RoutineBody, RoutineCheck, checker, get};
 use crate::machines::RoutineState;
 use chausar_kernel::mcp_events::{
-    Batch, EventAccess, McpEventWatch, POLL, PollAt, Progress, progress_key, watch_key,
+    Batch, EventAccess, LOOKBACK_DAYS, MAX_EVENTS, McpEventWatch, POLL, PollAt, Progress, progress_key,
+    watch_key,
 };
 use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Ms, Result, Secret, Tx};
@@ -133,15 +134,25 @@ pub(super) fn keep(k: &Kernel, tx: &Tx, r: &Routine, batch: Batch) -> Result<Val
             events.push(json!({ "timestamp": event.timestamp, "data": event.data }));
         }
     }
-    let drop = progress.seen.len().saturating_sub(256);
+    // A one-minute routine can see far more than 256 IDs before the server's
+    // two-day replay window closes. Include both endpoints of the window.
+    const LIMIT: usize = (LOOKBACK_DAYS as usize * 24 * 60 + 1) * MAX_EVENTS;
+    let drop = progress.seen.len().saturating_sub(LIMIT);
     progress.seen.drain(..drop);
     progress.watch = key;
     progress.cursor = batch.cursor;
+    progress.consumed = batch.consumed;
+    progress.checked_at = Some(tx.now);
     progress.after = tx.now.saturating_add(batch.delay);
     vault.put(tx, &name, &Secret::new(serde_json::to_string(&progress)?))?;
 
-    if events.is_empty() && !batch.gap {
+    if events.is_empty() {
         return Ok(Value::Null);
     }
     Ok(json!({"events":events, "gap":batch.gap}))
+}
+
+pub(super) fn missed() -> Error {
+    Error::unavailable("Some MCP events may have been missed.")
+        .recovery("Some events may be missing. Check the connected app for any work left to do.")
 }

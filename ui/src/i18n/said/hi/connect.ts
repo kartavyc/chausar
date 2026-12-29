@@ -339,6 +339,9 @@ export const hi: Words = {
   "Read events for a due routine": "तय समय पर नियमित काम के लिए घटनाएँ पढ़ें",
   "The MCP event payload is too large.": "MCP घटना की जानकारी बहुत बड़ी है।",
   "The MCP event response is too large.": "MCP घटना का जवाब बहुत बड़ा है।",
+  "The MCP server could not continue from the last check.": "MCP सर्वर पिछली जाँच से आगे नहीं बढ़ सका।",
+  "Check the connected app for missed events before resuming this routine.":
+    "यह नियमित काम फिर से चालू करने से पहले जुड़े ऐप में छूटी हुई घटनाएँ जाँचें।",
   "The MCP server refused event access.": "MCP सर्वर ने घटना की पहुँच देने से मना कर दिया।",
   "The MCP server rejected the event arguments.": "MCP सर्वर ने घटना के तर्क अस्वीकार कर दिए।",
   "The MCP server returned an invalid event response.": "MCP सर्वर से घटना का जवाब मान्य नहीं है।",

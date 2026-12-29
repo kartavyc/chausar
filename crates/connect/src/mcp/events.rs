@@ -6,7 +6,8 @@ mod wire;
 
 use super::{McpServer, Transport, get, list, routing};
 use chausar_kernel::mcp_events::{
-    self, Batch, Event, EventAccess, EventDestination, McpEventWatch, POLL, PollAt, Progress, ResolveWatch,
+    self, Batch, Event, EventAccess, EventDestination, LOOKBACK_DAYS, MAX_EVENTS, McpEventWatch, POLL,
+    PollAt, Progress, ResolveWatch,
 };
 use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::shown::Shown;
@@ -17,8 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-const MAX_EVENTS: usize = 10;
-const LOOKBACK_DAYS: i64 = 2;
+const MAX_POLL_PAGES: usize = 4;
 const MAX_EVENT_BYTES: usize = 12 * 1024;
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -77,6 +77,15 @@ struct WireEvent {
 
 fn invalid_reply() -> Error {
     Error::unavailable("The MCP server returned an invalid event response.")
+}
+
+fn stale_cursor() -> Error {
+    Error::conflict("The MCP server could not continue from the last check.")
+        .recovery("Check the connected app for missed events before resuming this routine.")
+}
+
+fn valid_cursor(value: &str) -> bool {
+    value.len() <= 8192 && !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
 fn server_changed() -> Error {
@@ -141,6 +150,8 @@ async fn types(
     if !supported {
         return Ok(found);
     }
+    let mut names = std::collections::BTreeSet::new();
+    let mut cursors = std::collections::BTreeSet::new();
     let mut cursor = None;
     for _ in 0..10 {
         let params = cursor.as_ref().map_or_else(|| json!({}), |c| json!({"cursor":c}));
@@ -148,7 +159,7 @@ async fn types(
         let page: Page = serde_json::from_value(raw).map_err(|_| invalid_reply())?;
         if page.result_type != "complete"
             || page.events.len() > 200
-            || page.next_cursor.as_ref().is_some_and(|c| c.len() > 8192)
+            || page.next_cursor.as_ref().is_some_and(|c| !valid_cursor(c) || !cursors.insert(c.clone()))
         {
             return Err(invalid_reply());
         }
@@ -157,6 +168,7 @@ async fn types(
                 || item.name.len() > 256
                 || item.name.chars().any(char::is_control)
                 || item.title.as_ref().is_some_and(|t| t.len() > 256)
+                || !names.insert(item.name.clone())
                 || item.delivery.is_empty()
                 || !item.input_schema.is_object()
                 || item.input_schema.get("properties").is_some_and(|v| !v.is_object())
@@ -176,7 +188,7 @@ async fn types(
                 }
             }
         }
-        cursor = page.next_cursor.filter(|s| !s.is_empty());
+        cursor = page.next_cursor;
         if cursor.is_none() {
             return Ok(found);
         }
@@ -251,11 +263,13 @@ async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
     };
     before()?;
     let wire = wire::Wire::new(&ctx, &server, &watch.connection).await?;
-    let found = types(&wire, &server, before).await?;
-    let item = found
-        .get(&watch.name)
-        .filter(|item| definition(item) == watch.definition)
-        .ok_or_else(server_changed)?;
+    let reviewed = |mut found: BTreeMap<String, Descriptor>| {
+        found
+            .remove(&watch.name)
+            .filter(|item| definition(item) == watch.definition)
+            .ok_or_else(server_changed)
+    };
+    let item = reviewed(types(&wire, &server, before).await?)?;
     if required(&item.input_schema)
         .is_none_or(|keys| keys.iter().any(|key| !watch.arguments.contains_key(*key)))
     {
@@ -263,47 +277,92 @@ async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
     }
     let headers = routing::parameters(&server, &item.input_schema, Some(&watch.arguments))?
         .map_or_else(HeaderMap::new, |p| p.headers().collect());
-    let result = wire
-        .send(
-            "events/poll",
-            json!({
-                "name": watch.name, "arguments": watch.arguments, "cursor": state.cursor,
-                "maxEvents": MAX_EVENTS, "maxAgeMs": LOOKBACK_DAYS * DAY,
-            }),
-            headers,
-            before,
-        )
-        .await?;
-    let reply: Reply = serde_json::from_value(result).map_err(|_| invalid_reply())?;
-    if reply.result_type != "complete"
-        || reply.events.len() > MAX_EVENTS
-        || reply.cursor.as_ref().is_some_and(|c| c.len() > 8192)
-    {
-        return Err(invalid_reply());
+    let since = ctx.k.now().saturating_sub(LOOKBACK_DAYS * DAY);
+    let mut batch = Batch {
+        gap: state.checked_at.or((state.after > 0).then_some(state.after)).is_some_and(|at| at < since),
+        cursor: state.cursor,
+        consumed: state.consumed,
+        events: vec![],
+        delay: 0,
+    };
+    if batch.cursor.as_ref().is_some_and(|c| !valid_cursor(c)) {
+        return Err(stale_cursor());
     }
-    let events = reply
-        .events
-        .into_iter()
-        .map(|event| {
+    // One scheduled read has one review limit, even if the server sends short
+    // pages. Stop at a complete page and resume there on the next due tick.
+    let mut remaining = MAX_EVENTS;
+    for _ in 0..MAX_POLL_PAGES {
+        let result = wire
+            .send(
+                "events/poll",
+                json!({
+                    "name": watch.name, "arguments": watch.arguments, "cursor": batch.cursor,
+                    "maxEvents": remaining, "maxAgeMs": LOOKBACK_DAYS * DAY,
+                }),
+                headers.clone(),
+                before,
+            )
+            .await?;
+        let reply: Reply = serde_json::from_value(result).map_err(|_| invalid_reply())?;
+        if reply.result_type != "complete" || reply.events.len() > remaining {
+            return Err(invalid_reply());
+        }
+        advance(&mut batch, &reply)?;
+        batch.gap |= reply.truncated;
+        remaining -= reply.events.len();
+        for event in reply.events {
             let time = chrono::DateTime::parse_from_rfc3339(&event.timestamp).map_err(|_| invalid_reply())?;
-            if event.name != watch.name || event.event_id.is_empty() || event.event_id.len() > 2048 {
+            if event.name != watch.name || event.event_id.trim().is_empty() || event.event_id.len() > 2048 {
                 return Err(invalid_reply());
+            }
+            if time.timestamp_millis() < since {
+                batch.gap = true;
+                continue;
             }
             let data = wire.clean(event.data);
             if !super::result::fits_json(&data, MAX_EVENT_BYTES) {
                 return Err(Error::unavailable("The MCP event payload is too large."));
             }
-            Ok(Event { key: crate::content_hash(&json!(event.event_id)), timestamp: time.to_rfc3339(), data })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    // This answer is only reachable by the due routine. The cursor is sealed
-    // when the routine commits and never appears in results or history.
-    Ok(serde_json::to_value(Batch {
-        cursor: reply.cursor,
-        events,
-        gap: state.cursor.is_some() && reply.truncated,
-        delay: if reply.has_more { 0 } else { reply.next_poll_ms.unwrap_or(0).min(DAY as u64) as i64 },
-    })?)
+            batch.events.push(Event {
+                key: crate::content_hash(&json!(event.event_id)),
+                timestamp: time.to_rfc3339(),
+                data,
+            });
+        }
+        // A changed schema or withdrawn grant invalidates the entire read,
+        // including pages already in memory. No partial cursor is committed.
+        reviewed(types(&wire, &server, before).await?)?;
+        if !reply.has_more {
+            batch.delay = reply.next_poll_ms.unwrap_or(0).min(DAY as u64) as i64;
+            break;
+        }
+        if remaining == 0 {
+            break;
+        }
+    }
+    Ok(serde_json::to_value(batch)?)
+}
+
+fn advance(batch: &mut Batch, reply: &Reply) -> Result<()> {
+    let idle = !reply.has_more && reply.events.is_empty();
+    let Some(next) = &reply.cursor else {
+        return if idle && batch.cursor.is_none() { Ok(()) } else { Err(stale_cursor()) };
+    };
+    if !valid_cursor(next) {
+        return Err(stale_cursor());
+    }
+    if Some(next) == batch.cursor.as_ref() {
+        return if idle { Ok(()) } else { Err(stale_cursor()) };
+    }
+    if batch.consumed.contains(&crate::content_hash(&json!(next))) {
+        return Err(stale_cursor());
+    }
+    if let Some(previous) = batch.cursor.replace(next.clone()) {
+        batch.consumed.push(crate::content_hash(&json!(previous)));
+        let drop = batch.consumed.len().saturating_sub(32);
+        batch.consumed.drain(..drop);
+    }
+    Ok(())
 }
 
 fn owner(ctx: &Ctx) -> Result<()> {

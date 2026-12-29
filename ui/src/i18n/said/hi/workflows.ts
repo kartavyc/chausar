@@ -154,6 +154,9 @@ export const hi: Words = {
   "An MCP event must be the routine's only check.": "इस नियमित काम की एक ही जाँच हो सकती है, MCP घटना की।",
   "Choose a discovered MCP event and check its arguments.": "मिली हुई कोई MCP घटना चुनें और उसके तर्क जाँचें।",
   "Choose a repeating schedule to check for MCP events.": "MCP घटनाओं की जाँच के लिए दोहराया जाने वाला समय चुनें।",
+  "Some MCP events may have been missed.": "कुछ MCP घटनाएँ छूट गई होंगी।",
+  "Some events may be missing. Check the connected app for any work left to do.":
+    "कुछ घटनाएँ छूट गई होंगी। जुड़े ऐप में देखें कि कोई काम बाकी तो नहीं है।",
   "MCP event checks are unavailable.": "MCP घटनाओं की जाँच उपलब्ध नहीं है।",
   "Only a due routine can poll for MCP events.": "MCP घटनाओं की जाँच नियमित काम के तय समय पर ही हो सकती है।",
   "Review this MCP event routine before switching it on.":
