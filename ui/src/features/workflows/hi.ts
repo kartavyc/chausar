@@ -1,6 +1,22 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Trial result": "आज़माइश का नतीजा",
+  "Run result": "रन का नतीजा",
+  "A trial can include made-up results. Nothing was sent.":
+    "आज़माइश में उदाहरण के तौर पर बनाए गए नतीजे हो सकते हैं। कुछ नहीं भेजा गया।",
+  "Pass {n} failed": "चक्र {n} विफल हुआ",
+  "Use a different name for each value. These edits have not been applied.":
+    "हर मान का अलग नाम रखें। ये बदलाव अभी लागू नहीं हुए हैं।",
+  "Name each value or remove the empty row to apply these edits.":
+    "बदलाव लागू करने के लिए हर मान को नाम दें या खाली पंक्ति हटाएँ।",
+  "Leave blank to follow the workspace ({zone}).": "कार्यस्थल का समय क्षेत्र ({zone}) इस्तेमाल करने के लिए खाली छोड़ें।",
+  "Shorten each cron expression to 256 bytes or less.": "हर क्रॉन एक्सप्रेशन को 256 बाइट या उससे कम में लिखें।",
+  "If two schedules coincide, the workflow starts once.":
+    "दो समय-सारणियों का समय एक होने पर वर्कफ़्लो एक ही बार शुरू होगा।",
+  "This time includes its own offset or timestamp. Changing the time zone keeps the same instant.":
+    "इस समय में ऑफ़सेट या टाइमस्टैम्प शामिल है। समय क्षेत्र बदलने पर भी यह उसी पल चलेगा।",
+  seconds: "सेकंड",
   "If the workspace requires one AI for all agents, that setting takes priority.":
     "अगर कार्यस्थल के सभी एजेंट के लिए एक AI तय है, तो वही सेटिंग पहले लागू होगी।",
   "AI for this step": "इस कदम के लिए AI",

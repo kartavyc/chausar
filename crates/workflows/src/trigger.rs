@@ -96,7 +96,16 @@ pub fn install(tx: &Tx, w: &Workflow, plan: &Plan) -> Result<()> {
         // neither discard a late slot nor reopen a past one after a rewind.
         let next = match (same, &config) {
             (Some(t), _) => t.next_at,
-            (_, TriggerConfig::Schedule { schedule, .. }) => schedule.next(&tz, anchor, tx.now)?,
+            (_, TriggerConfig::Schedule { schedule, .. }) => {
+                // The review may have sat open past a one-off start. Check while
+                // publishing, without disturbing an existing trigger's catch-up.
+                let next = schedule.next(&tz, anchor, tx.now)?;
+                if !node.paused && schedule.at.is_some() && next.is_none() {
+                    return Err(chausar_kernel::Error::invalid("That moment has already passed.")
+                        .recovery("Choose a later one."));
+                }
+                next
+            }
             _ => None,
         };
         tx.execute("UPDATE workflow_triggers SET enabled=1, anchor=? WHERE id=?", params![anchor, id])?;

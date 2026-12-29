@@ -138,3 +138,72 @@ async fn a_workflow_tick_claimed_early_waits_again_and_republishing_keeps_the_ne
     assert_eq!(next["next_at"], due + 2 * HOUR);
     assert_eq!(b.sql("SELECT key FROM workflow_fires"), [format!("at:{due}")]);
 }
+
+#[tokio::test]
+async fn a_one_off_that_passed_during_review_does_not_replace_the_running_schedule() {
+    let b = Bench::new().await;
+    let id = b.live(scheduled(Some(true))).await;
+    let active = b.op("workflows.get", json!({"id":id})).await;
+    let mut def = scheduled(Some(true));
+    def["nodes"][0]["config"]["schedule"] = json!({"at":"2026-01-05T10:30","timezone":"Asia/Kolkata"});
+    let draft = b.op("workflows.save", json!({"id":id,"definition":def})).await;
+    b.k.clock().advance(HOUR);
+    let error = b.owner().call("workflows.publish", json!({"id":id,"hash":draft["hash"]})).await.unwrap_err();
+    assert_eq!(error.code, Code::InvalidInput);
+    assert_eq!(error.recovery.as_deref(), Some("Choose a later one."));
+    let still_active = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(still_active["live_version"], active["live_version"]);
+    assert_eq!(still_active["next_at"], active["next_at"]);
+    assert!(b.sql("SELECT id FROM workflow_runs").is_empty());
+}
+
+#[tokio::test]
+async fn preview_save_and_validation_agree_on_unusable_schedules() {
+    let b = Bench::new().await;
+    for schedule in
+        [json!({"at":i64::MAX.to_string()}), json!({"cron":format!("0 9 * * *{}", " ".repeat(256))})]
+    {
+        for (op, input) in [
+            ("routines.schedule_preview", schedule.clone()),
+            ("routines.save", json!({"title":"Clock","schedule":schedule,"do":{"op":"shop.items"}})),
+        ] {
+            assert_eq!(b.owner().call(op, input).await.unwrap_err().code, Code::InvalidInput);
+        }
+        let mut def = scheduled(None);
+        def["nodes"][0]["config"]["schedule"] = schedule;
+        let valid = b.op("workflows.validate", json!({"definition":def})).await;
+        assert_eq!(valid["ok"], false);
+        assert_eq!(valid["problems"][0]["code"], "bad_schedule");
+    }
+    assert!(b.sql("SELECT id FROM routines").is_empty());
+    let exact = b.op("routines.schedule_preview", json!({"every":"90s"})).await;
+    assert_eq!(exact["words"], "Every 90 seconds");
+    assert_eq!(exact["next"][0], b.k.now() + 90_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn coincident_workflow_times_start_once_and_keep_the_next_time_after_restart() {
+    let b = Bench::new().await;
+    let mut def = scheduled(Some(true));
+    // Monday at 10 in Kolkata. Both expressions match at 11, only one at noon.
+    let schedule = json!({"crons":["0 11 * * 1-5","0 11,12 * * *"],"timezone":"Asia/Kolkata"});
+    def["nodes"][0]["config"]["schedule"] = schedule.clone();
+    let preview = b.op("routines.schedule_preview", schedule).await;
+    let first = testkit::START + HOUR;
+    assert_eq!(preview["next"][0], first);
+    assert_eq!(preview["next"][1], first + HOUR);
+    let id = b.live(def).await;
+    b.set_clock(first);
+    testkit::eventually("one waiting run", || {
+        b.sql("SELECT count(*) FROM workflow_runs WHERE state='waiting'") == ["1"]
+    })
+    .await;
+    let b = Bench { k: crash(&b.k, &b.w).await, w: b.w.clone() };
+    assert_eq!(b.op("workflows.get", json!({"id":id})).await["next_at"], first + HOUR);
+    b.k.clock().advance(HOUR);
+    testkit::eventually("only noon skipped", || b.sql("SELECT count(*) FROM workflow_fires") == ["2"]).await;
+    let history = b.op("workflows.runs", json!({"workflow_id": id,"include_skips":true})).await;
+    assert_eq!(history["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(history["skipped"], json!([{"at":first+HOUR,"reason":"busy"}]));
+    b.k.shutdown().await;
+}

@@ -110,36 +110,36 @@ function RetryDialog({ run, close }: { run: WorkflowRunView; close: () => void }
   );
 }
 
-export function RetryReview({ review, run }: { review: Review; run: WorkflowRunView }) {
+export function passName(run: WorkflowRunView, tag: string) {
   const nodes = run.definition.nodes ?? [];
-  const passList = new Intl.ListFormat(locale());
   const name = (id: string) => {
     const node = nodes.find((n) => n.id === id);
     return node?.title?.trim() || (node ? t(kindNames[node.kind]) : id);
   };
-  function stepName(tag: string) {
-    const [id = tag, iter, extra] = tag.split("@");
-    if (!id || extra !== undefined) return tag;
-    const step = name(id);
-    if (iter === undefined) return step;
+  const [id = tag, iter, extra] = tag.split("@");
+  if (!id || extra !== undefined) return tag;
+  const step = name(id);
+  if (iter === undefined) return step;
 
-    const path = iter.split("/");
-    const passes: string[] = [];
-    for (const part of path) {
-      const match = part.match(/^([a-z][a-z0-9_]*):(\d+)$/);
-      const loopId = match?.[1];
-      const n = Number(match?.[2]) + 1;
-      if (!loopId || !Number.isSafeInteger(n)) return tag;
-      if (path.length === 1) return t("{step} (pass {n})", { step, n });
-      const loop = nodes.find((node) => node.id === loopId && node.kind === "each")?.title?.trim() || loopId;
-      passes.push(t("pass {n} of {loop}", { n, loop }));
-    }
-    return t("{step} ({passes})", { step, passes: passList.format(passes) });
+  const path = iter.split("/");
+  const passes: string[] = [];
+  for (const part of path) {
+    const match = part.match(/^([a-z][a-z0-9_]*):(\d+)$/);
+    const loopId = match?.[1];
+    const n = Number(match?.[2]) + 1;
+    if (!loopId || !Number.isSafeInteger(n)) return tag;
+    if (path.length === 1) return t("{step} (pass {n})", { step, n });
+    const loop = nodes.find((node) => node.id === loopId && node.kind === "each")?.title?.trim() || loopId;
+    passes.push(t("pass {n} of {loop}", { n, loop }));
   }
+  return t("{step} ({passes})", { step, passes: new Intl.ListFormat(locale()).format(passes) });
+}
+export function RetryReview({ review, run }: { review: Review; run: WorkflowRunView }) {
+  const nodes = run.definition.nodes ?? [];
   function describe(change: WorkflowChange) {
     const setting = (change.field ?? "").replace(/^(config|settings)\./, "");
     return change.node
-      ? t("Changed {setting} in {step}", { setting, step: name(change.node) })
+      ? t("Changed {setting} in {step}", { setting, step: passName(run, change.node) })
       : t("Changed workflow setting {setting}", { setting });
   }
   return (
@@ -147,7 +147,9 @@ export function RetryReview({ review, run }: { review: Review; run: WorkflowRunV
       <div className="rounded-lg border border-line bg-surface p-3">
         <div className="font-medium">{t("Published version {v}", { v: review.version })}</div>
         <p className="text-sm text-fg2">{t("Earlier run used version {v}", { v: review.from_version })}</p>
-        <p className="mt-1 text-sm">{t("Failed step · {step}", { step: stepName(review.failed_step) })}</p>
+        <p className="mt-1 text-sm">
+          {t("Failed step · {step}", { step: passName(run, review.failed_step) })}
+        </p>
       </div>
       {review.kept_steps.length > 0 && (
         <section>
@@ -158,7 +160,7 @@ export function RetryReview({ review, run }: { review: Review; run: WorkflowRunV
               const tool = nodes.find((n) => n.id === id && n.kind === "tool")?.config?.tool;
               return (
                 <li key={step}>
-                  {stepName(step)}
+                  {passName(run, step)}
                   {typeof tool === "string" && <span className="text-mute"> · {tool}</span>}
                 </li>
               );

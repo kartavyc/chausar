@@ -53,8 +53,9 @@ export function StartSetup({ step, def, workflow, names, set, change, problems }
       {on === "schedule" && (
         <>
           <ScheduleEditor
+            allowMultiple
             value={(c.schedule as WorkflowSchedule) ?? {}}
-            onChange={(schedule) => set({ schedule }, "schedule")}
+            onChange={(schedule) => set({ schedule })}
           />
           <Field label={t("If Chausar was not running at that time")}>
             <Select

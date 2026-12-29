@@ -74,7 +74,8 @@ export function StepPanel({
         <input
           key={step.id}
           aria-label={t("Name of the step")}
-          defaultValue={nameOf(step)}
+          value={step.title ?? nameOf(step)}
+          placeholder={nameOf(step)}
           onChange={(e) => change((d) => patch(d, step.id, { title: e.target.value }), `${step.id}.title`)}
           className="-ml-1 h-8 w-full truncate rounded-sm bg-transparent px-1 font-semibold hover:bg-hover focus:bg-surface"
         />
@@ -110,7 +111,7 @@ export function StepPanel({
           />
         )}
         {shown === "result" && look && result ? (
-          <StepResult look={look} step={result} />
+          <StepResult key={result.id} look={look} step={result} />
         ) : (
           <ValuesProvider workflow={workflow} node={step.id} run={look?.run.id} def={def}>
             {listed.length > 0 && <Problems list={listed} />}
@@ -245,6 +246,6 @@ function Care({
   );
 }
 const secs = (s: number) =>
-  s % 86400 === 0 ? `${s / 86400}d` : s % 3600 === 0 ? `${s / 3600}h` : `${Math.ceil(s / 60)}m`;
+  s % 86400 === 0 ? `${s / 86400}d` : s % 3600 === 0 ? `${s / 3600}h` : s % 60 === 0 ? `${s / 60}m` : `${s}s`;
 const toSecs = (v: string) =>
-  Number.parseInt(v) * ({ m: 60, h: 3600, d: 86400, w: 604800 }[v.slice(-1)] ?? 60);
+  Number.parseInt(v) * ({ s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[v.slice(-1)] ?? 60);

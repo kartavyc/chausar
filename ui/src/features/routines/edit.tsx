@@ -170,11 +170,15 @@ export function EditRoutine({
     trackingProblem(check, schedule.at != null) ??
     missingRoutine ??
     problem ??
-    (schedulePreview.error?.code === "invalid_input"
+    (schedulePreview.error
       ? t("Check the schedule.")
-      : multipleTimes && schedulePreview.isFetching && !schedulePreview.data
+      : schedulePreview.isPending
         ? t("Checking the schedule…")
-        : undefined);
+        : schedulePreview.data?.next?.length === 0
+          ? timed
+            ? t("No checks before the deadline.")
+            : t("That time has passed.")
+          : undefined);
   const named =
     title.trim() ||
     ("prompt" in act
@@ -348,6 +352,16 @@ export function EditRoutine({
             </Field>
           ) : (
             <ScheduleEditor value={preview} onChange={setSchedule} allowMultiple preview={schedulePreview} />
+          )}
+          {taskReview && schedulePreview.error && (
+            <ErrorNote
+              error={schedulePreview.error}
+              onRetry={
+                schedulePreview.error.code === "invalid_input"
+                  ? undefined
+                  : () => void schedulePreview.refetch()
+              }
+            />
           )}
           {cadenceProblem && <p className="text-sm text-fail">{cadenceProblem}</p>}
           <p className="text-sm text-fg2">

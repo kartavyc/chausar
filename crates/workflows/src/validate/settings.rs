@@ -61,7 +61,7 @@ pub(super) fn settings(c: &mut Check, i: usize) {
                 }
             }
             TriggerConfig::Schedule { schedule, .. } => {
-                if let Err(e) = schedule.check(&c.cat.timezone, 0) {
+                if let Err(e) = schedule.check(&c.cat.timezone, c.cat.now) {
                     c.error(
                         BadSchedule,
                         i,

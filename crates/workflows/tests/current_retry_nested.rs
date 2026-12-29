@@ -94,10 +94,21 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
     let original_wait = step_reaches(&b, &old, "wait", "outer:2/inner:0", "waiting").await;
     let deadline = original_wait["wait"]["until"].as_i64().unwrap();
     let send = step_reaches(&b, &old, "send", "outer:1/inner:0", "waiting").await;
+    let attention = b.view(&old).await;
+    assert_eq!(attention["waits"][0]["step_id"], send["id"]);
+    assert_eq!(step(&attention, "send@outer:1/inner:0")["id"], send["id"]);
     approve(&b, &send).await;
     let failed = b.until(&old, &["failed"]).await;
     assert_eq!(failed["error"]["node_id"], "shape");
     assert_eq!(failed["error"]["iter"], "outer:1/inner:0");
+    assert_eq!(step(&failed, "shape@outer:1/inner:0")["state"], "failed");
+    for (tag, n) in [("outer", 1), ("inner@outer:1", 0)] {
+        let rounds = b.op("workflows.run_rounds", json!({"id":step(&failed,tag)["id"]})).await;
+        assert_eq!(rounds[n]["error"]["message"], failed["error"]["message"]);
+        assert_eq!(rounds[n]["done"], false);
+    }
+    let sibling = b.op("workflows.run_get", json!({"id":old,"iter":"outer:1/inner:1"})).await;
+    assert_eq!(step(&sibling, "keep@outer:1/inner:1")["state"], "done");
     assert_eq!(failed["receipts"].as_array().unwrap().len(), 6);
     assert_eq!(b.w.done().len(), 6);
 
@@ -139,6 +150,7 @@ async fn concurrent_nested_passes_keep_their_results_and_review_new_work_after_r
     assert_eq!(b.op("workflows.run_retry_current", request.clone()).await["id"], id);
     let after_restart = step_reaches(&b, id, "follow_up", "outer:1/inner:0", "waiting").await;
     assert_eq!(after_restart["wait"]["key"], follow_up["wait"]["key"]);
+    assert_eq!(step(&b.view(id).await, "follow_up@outer:1/inner:0")["id"], follow_up["id"]);
     assert_eq!(b.view(&old).await, failed);
     assert_eq!(b.w.done().len(), 6);
     approve(&b, &after_restart).await;

@@ -1,8 +1,8 @@
-//! Keep an approved background question bound to its workflow step across a stop or restart.
+//! Keep policy decisions bound to their workflow steps across a stop or restart.
 
 use super::store::{Run, Step};
 use chausar_kernel::approval::{self, Approval, ApprovalEvent, ApprovalMachine, ApprovalState};
-use chausar_kernel::rusqlite::{Connection, params};
+use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{Actor, NewJob, Result, Tx};
 use serde_json::{Value, json};
 
@@ -64,6 +64,41 @@ pub(super) fn stop_late_agent(tx: &Tx, id: &str) -> Result<()> {
         )?
         .exists(params![run_id, a.workspace_id, tag])?;
     if stopped {
+        stop(tx, &a)?;
+    }
+    Ok(())
+}
+
+/// Both events are written with their records. Order by sequence, not wall time:
+/// a retry can start in the same millisecond or after a clock correction. Looking
+/// only at the latest page of workspace approvals loses older interrupted work.
+pub(super) fn for_call(db: &Connection, run: &Run, step: &Step, tool: &str) -> Result<Option<Approval>> {
+    let id: Option<String> = db
+        .prepare_cached(
+            "SELECT a.id FROM events e JOIN approvals a ON a.id=e.entity_id AND a.workspace_id=e.workspace_id
+         WHERE e.workspace_id=?1 AND e.topic='approvals' AND e.kind='created'
+           AND e.seq>(SELECT max(seq) FROM events WHERE workspace_id=?1 AND entity_id=?2
+                      AND topic='workflow_steps' AND kind='state' AND data->>'$.to'='running')
+           AND a.tool=?3 AND a.actor->>'$.kind'='workflow' AND a.actor->>'$.run_id'=?4
+           AND a.actor->>'$.step'=?5 ORDER BY e.seq DESC LIMIT 1",
+        )?
+        .query_row(params![run.workspace_id, step.id, tool, run.id, step.tag()], |r| r.get(0))
+        .optional()?;
+    id.map(|id| approval::get(db, &id)).transpose()
+}
+
+pub(super) fn withdraw_call(tx: &Tx, run: &Run, step: &Step, expected: Option<&str>) -> Result<()> {
+    let tool = if step.kind == crate::def::Kind::Http {
+        "workflows.http"
+    } else if let Some(name) = step.input.as_ref().and_then(|v| v["tool"].as_str()) {
+        name
+    } else {
+        return Ok(());
+    };
+    if let Some(a) = for_call(tx, run, step, tool)?
+        && expected.is_none_or(|id| a.id == id)
+        && a.state == ApprovalState::Pending
+    {
         stop(tx, &a)?;
     }
     Ok(())

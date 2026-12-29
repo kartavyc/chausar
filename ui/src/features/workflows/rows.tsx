@@ -1,9 +1,11 @@
 /** Small editors that several steps share: checks, named values, form fields, choices. */
 import { Plus, X } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import type { CheckRule, CompareOp, WorkflowField, WorkflowFieldKind } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Checkbox, Field, IconButton, Input, Select } from "@/kit";
+import { sameValue } from "./drafts";
+import { JsonInput, type ToolDrafts } from "./typed-tool-input";
 import { freshId } from "./model";
 import { ValueField } from "./values";
 import { alone, compareWords } from "./words";
@@ -31,7 +33,7 @@ const Gone = ({ label, onClick }: { label: string; onClick: () => void }) => (
   <IconButton icon={X} size="sm" label={label} onClick={onClick} className="mt-0.5" />
 );
 
-const ops = (): { value: CompareOp; label: string }[] =>
+export const comparisonOptions = (): { value: CompareOp; label: string }[] =>
   (Object.keys(compareWords) as CompareOp[]).map((value) => ({ value, label: t(compareWords[value]) }));
 
 export function Rules({
@@ -62,7 +64,7 @@ export function Rules({
                 label={t("How to compare")}
                 value={r.op ?? "eq"}
                 onChange={(op) => set(i, alone(op) ? { op, to: undefined } : { op })}
-                options={ops()}
+                options={comparisonOptions()}
                 className="w-40! shrink-0"
               />
               {!alone(r.op ?? "eq") && (
@@ -89,6 +91,34 @@ export function Rules({
   );
 }
 
+/** Editing a generated list or literal as ordinary text silently changes its
+ * type. Keep the last applied value in the graph while the JSON is incomplete. */
+export function LiteralField(
+  props: Omit<ComponentProps<typeof ValueField>, "onChange"> & {
+    onChange: (value: unknown) => void;
+  },
+) {
+  const [drafts] = useState<ToolDrafts>(() => new Map());
+  const { value, label, hint, error, onChange, className } = props;
+  if (typeof value === "string" || value === undefined) return <ValueField {...props} />;
+  return (
+    <div className={"min-w-0 " + (className ?? "")}>
+      <JsonInput
+        path="literal"
+        label={label}
+        optional={!!props.optional}
+        value={value}
+        hint={typeof hint === "string" ? hint : ""}
+        error={error}
+        drafts={drafts}
+        canReturn={false}
+        onApply={onChange}
+        onDiscard={() => {}}
+      />
+    </div>
+  );
+}
+
 /** Names with a value each. Keeps an empty row while a name is being typed. */
 export function Named({
   value,
@@ -101,10 +131,21 @@ export function Named({
   name?: string;
   add?: string;
 }) {
-  const [rows, setRows] = useState(() => Object.entries(value).map(([k, v]) => ({ k, v })));
-  const put = (next: { k: string; v: unknown }[]) => {
+  const make = (v: Record<string, unknown>) => Object.entries(v).map(([k, v]) => ({ k, v }));
+  const [rows, setRows] = useState(() => make(value));
+  const [applied, setApplied] = useState(value);
+  if (!sameValue(applied, value)) {
+    setApplied(value);
+    setRows(make(value));
+  }
+  const duplicate = (entries: typeof rows) =>
+    entries.some((r, i) => r.k.trim() && entries.some((x, j) => j < i && x.k.trim() === r.k.trim()));
+  const put = (next: typeof rows) => {
     setRows(next);
-    onChange(Object.fromEntries(next.filter((r) => r.k.trim()).map((r) => [r.k.trim(), r.v])));
+    if (duplicate(next) || next.some((r) => !r.k.trim())) return;
+    const nextValue = Object.fromEntries(next.map((r) => [r.k.trim(), r.v]));
+    setApplied(nextValue);
+    onChange(nextValue);
   };
   const set = (i: number, change: Partial<{ k: string; v: unknown }>) =>
     put(rows.map((r, n) => (n === i ? { ...r, ...change } : r)));
@@ -119,7 +160,7 @@ export function Named({
             onChange={(e) => set(i, { k: e.target.value })}
             className="w-32 shrink-0"
           />
-          <ValueField
+          <LiteralField
             bare
             label={r.k || t("Value")}
             placeholder={t("Value")}
@@ -133,6 +174,17 @@ export function Named({
           />
         </div>
       ))}
+      {duplicate(rows) ? (
+        <p role="alert" className="text-sm text-fail">
+          {t("Use a different name for each value. These edits have not been applied.")}
+        </p>
+      ) : (
+        rows.some((r) => !r.k.trim()) && (
+          <p role="status" className="text-sm text-mute">
+            {t("Name each value or remove the empty row to apply these edits.")}
+          </p>
+        )
+      )}
       <AddRow onClick={() => setRows([...rows, { k: "", v: "" }])}>{add}</AddRow>
     </div>
   );
@@ -161,6 +213,9 @@ export function FieldsEditor({
   onChange: (f: WorkflowField[]) => void;
   add?: string;
 }) {
+  // Only the very first label of a field added here may supply its id.
+  // Generated and restored ids such as "field_2" can already have consumers.
+  const newField = useRef<string | null>(null);
   const set = (i: number, change: Partial<WorkflowField>) =>
     onChange(fields.map((f, n) => (n === i ? { ...f, ...change } : f)));
   return (
@@ -173,10 +228,11 @@ export function FieldsEditor({
                 aria-label={t("Name of the field")}
                 placeholder={t("Name of the field")}
                 value={f.label}
-                // The id stays as it was first made, because other steps may already use it.
                 onChange={(e) => set(i, { label: e.target.value })}
                 onBlur={() => {
-                  if (/^field(_\d+)?$/.test(f.id) && f.label?.trim())
+                  if (newField.current !== f.id) return;
+                  newField.current = null;
+                  if (f.label?.trim())
                     set(i, {
                       id: freshId(
                         fields.filter((_, n) => n !== i).map((x) => x.id),
@@ -214,20 +270,14 @@ export function FieldsEditor({
         </div>
       ))}
       <AddRow
-        onClick={() =>
-          onChange([
-            ...fields,
-            {
-              id: freshId(
-                fields.map((f) => f.id),
-                "field",
-              ),
-              label: "",
-              kind: "text",
-              required: false,
-            },
-          ])
-        }
+        onClick={() => {
+          const id = freshId(
+            fields.map((f) => f.id),
+            "field",
+          );
+          newField.current = id;
+          onChange([...fields, { id, label: "", kind: "text", required: false }]);
+        }}
       >
         {add}
       </AddRow>
@@ -320,6 +370,7 @@ export function Labels<T extends { id: string; label?: string }>({
 }
 
 const units = [
+  { value: "s", label: "seconds" },
   { value: "m", label: "minutes" },
   { value: "h", label: "hours" },
   { value: "d", label: "days" },
@@ -340,7 +391,8 @@ export function Span({
   hint?: string;
 }) {
   const m = /^\s*(\d*)\s*([smhdw]?)/.exec(value?.toLowerCase() ?? "");
-  const [unit, setUnit] = useState(m?.[2] || "d");
+  const [lastUnit, setUnit] = useState(m?.[2] || "d");
+  const unit = m?.[2] || lastUnit;
   const n = m?.[1] ?? "";
   const put = (num: string, u: string) => onChange(num ? `${num}${u}` : undefined);
   return (
@@ -349,7 +401,7 @@ export function Span({
         <Input
           inputMode="numeric"
           value={n}
-          onChange={(e) => put(e.target.value.replace(/\D/g, "").slice(0, 5), unit)}
+          onChange={(e) => put(e.target.value.replace(/\D/g, "").slice(0, 6), unit)}
           className="w-20!"
         />
         <Select

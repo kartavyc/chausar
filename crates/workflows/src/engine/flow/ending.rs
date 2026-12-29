@@ -70,6 +70,12 @@ impl Flow<'_, '_> {
                 }
             }
         }
+        if self.run.state == RunState::Cancelled
+            && s.state == StepState::Running
+            && (s.kind.is_tool() || s.kind == Kind::Http)
+        {
+            agent_approval::withdraw_call(self.tx, &self.run, &s, None)?;
+        }
         if let Some(w) = &s.wait {
             let id = w.key.split_once(':').map_or("", |k| k.1);
             match w.kind {

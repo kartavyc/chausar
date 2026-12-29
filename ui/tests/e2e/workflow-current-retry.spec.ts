@@ -258,11 +258,14 @@ for (const language of ["en", "hi"] as const) {
       language,
       lookedAround: [ws],
     });
+    await page.setViewportSize({ width: 1550, height: 940 });
     await fresh.open(page, runPath(id), ws);
+    const pass = hindi ? "चक्र" : "pass";
+    await page.getByRole("button", { name: hindi ? "कदम दिखाएँ" : "Show the step", exact: true }).click();
+    await expect(page.getByText(`Prepare result (${pass} 2)`, { exact: true })).toBeVisible();
     const reviewLabel = hindi ? "प्रकाशित सेटिंग के साथ दोबारा चलाएँ" : offer;
     await page.getByRole("button", { name: reviewLabel, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: reviewLabel, exact: true });
-    const pass = hindi ? "चक्र" : "pass";
     await expect(
       dialog.getByText(`${hindi ? "असफल चरण" : "Failed step"} · Prepare result (${pass} 2)`, { exact: true }),
     ).toBeVisible();
@@ -288,7 +291,13 @@ for (const language of ["en", "hi"] as const) {
       (name) => after.rows!.find((row) => row.fields.body === name)?.id,
     );
     expect(ids.every(Boolean)).toBe(true);
-    expect((await run(next)).output).toEqual([ids[0], "Reviewed Ravi", ids[2]]);
+    const output = (await run(next)).output;
+    expect(output).toEqual([ids[0], "Reviewed Ravi", ids[2]]);
+    const result = hindi ? "रन का नतीजा" : "Run result";
+    await page.getByRole("button", { name: result, exact: true }).click();
+    const shown = page.getByRole("dialog", { name: result, exact: true }).locator("pre");
+    expect(JSON.parse(await shown.innerText())).toEqual(output);
+    await page.keyboard.press("Escape");
     for (const index of [0, 1]) {
       const passRun = await run(next, `each:${index}`);
       expect(passRun.steps.find((s) => s.node_id === "record")).toMatchObject({

@@ -1,20 +1,28 @@
 /** The settings of each kind of step, as plain forms. */
 import { type ReactNode, Suspense, lazy, useState } from "react";
-import type { CheckRule, WorkflowField, HumanChoice, NodeKind, WorkflowProblem } from "@/contracts";
+import type {
+  CompareOp,
+  CheckRule,
+  WorkflowField,
+  HumanChoice,
+  NodeKind,
+  WorkflowProblem,
+} from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Choices, Field, Input, Segmented, Select, Switch } from "@/kit";
 import { type Config, type Def, type Step, OUT, portOf } from "./model";
 import type { Names } from "./names";
-import { FieldsEditor, Labels, Named, Part, Rules, Span } from "./rows";
+import { comparisonOptions, FieldsEditor, Labels, LiteralField, Named, Part, Rules, Span } from "./rows";
 import { StepAI } from "./step-ai";
 import { StartSetup } from "./start-setup";
 import { toolProblem } from "./tool-input-words";
 import { ToolSetup } from "./tool-setup";
 import type { ToolDrafts } from "./typed-tool-input";
 import { ValueField } from "./values";
+import { alone } from "./words";
 
-type Case = { id: string; label?: string; op?: string; to?: unknown };
+type Case = { id: string; label?: string; op?: CompareOp; to?: unknown };
 const CodeSetup = lazy(() => import("./code-setup"));
 
 export type SetupProps = {
@@ -134,7 +142,7 @@ export function Setup(p: SetupProps): ReactNode {
     case "switch":
       return (
         <>
-          <ValueField
+          <LiteralField
             label={t("Look at")}
             value={c.value}
             error={err("value")}
@@ -149,13 +157,23 @@ export function Setup(p: SetupProps): ReactNode {
               remove={t("Remove this way")}
             >
               {(x, change) => (
-                <ValueField
-                  bare
-                  label={t("When it is")}
-                  placeholder={t("When it is")}
-                  value={x.to}
-                  onChange={(to) => change({ to })}
-                />
+                <>
+                  <Select
+                    label={t("How to compare")}
+                    value={x.op ?? "eq"}
+                    options={comparisonOptions()}
+                    onChange={(op) => change(alone(op) ? { op, to: undefined } : { op })}
+                  />
+                  {!alone(x.op ?? "eq") && (
+                    <LiteralField
+                      bare
+                      label={t("When it is")}
+                      placeholder={t("When it is")}
+                      value={x.to}
+                      onChange={(to) => change({ to })}
+                    />
+                  )}
+                </>
               )}
             </Labels>
           </Part>
@@ -309,7 +327,7 @@ function ConditionSetup({
 
 function EachSetup({ config: c, set, err }: Small) {
   const until = Boolean(c.until);
-  const check = c.until as { rules?: CheckRule[] } | undefined;
+  const check = c.until as Config | undefined;
   return (
     <>
       <Choices
@@ -330,9 +348,10 @@ function EachSetup({ config: c, set, err }: Small) {
       {until ? (
         <>
           <Part title={t("Stop when")}>
-            <Rules
-              rules={check?.rules ?? []}
-              onChange={(rules) => set({ until: { ...check, rules } }, "until")}
+            <ConditionSetup
+              config={check ?? {}}
+              error={err("until")}
+              set={(change) => set({ until: { ...check, ...change } }, "until")}
             />
           </Part>
           <Field label={t("At most this many times")}>
@@ -341,7 +360,7 @@ function EachSetup({ config: c, set, err }: Small) {
         </>
       ) : (
         <>
-          <ValueField
+          <LiteralField
             label={t("The list")}
             hint={t("Steps after “For each” run once for every item and can use “This item”.")}
             value={c.items}
@@ -535,7 +554,7 @@ function TransformSetup({
           {error && <p className="text-sm text-fail">{error}</p>}
         </Part>
       ) : (
-        <ValueField
+        <LiteralField
           long
           label={t("Value")}
           value={c.value}
@@ -553,7 +572,12 @@ const Result = ({ value, onChange }: { value: unknown; onChange: (v: unknown) =>
       onChange={(v) => onChange(Object.keys(v).length ? v : undefined)}
     />
   ) : (
-    <ValueField long label={t("Value")} value={value} onChange={(v) => onChange(v || undefined)} />
+    <LiteralField
+      long
+      label={t("Value")}
+      value={value}
+      onChange={(v) => onChange(v === "" ? undefined : v)}
+    />
   );
 
 function OtherWorkflow({ step, workflow, names, set, problems }: SetupProps) {
@@ -651,8 +675,8 @@ function HttpSetup({ config: c, set, err }: Small) {
       )}
       {method !== "GET" && (
         <Part title={t("What to send")}>
-          {typeof c.body === "string" ? (
-            <ValueField
+          {c.body != null && !isNamed(c.body) ? (
+            <LiteralField
               bare
               long
               label={t("What to send")}

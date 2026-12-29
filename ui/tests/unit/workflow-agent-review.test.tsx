@@ -8,7 +8,7 @@ const ops = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useOp: ops.read,
-  useCall: () => vi.fn(),
+  useAction: () => ({ mutate: vi.fn() }),
   useHas: () => true,
 }));
 vi.mock("@/shell/role", () => ({ useMay: () => true }));
@@ -84,4 +84,28 @@ it("shows the review path and note guidance in Hindi", () => {
   expect(blocked).toContain("एजेंट के काम की समीक्षा करें");
   expect(blocked).toContain("उसका काम आगे बढ़ाते समय एक नोट जोड़ें");
   expect(strip(true)).toContain("एजेंट का काम पूरा हो गया।");
+});
+
+it("offers false and zero outputs, distinguishes trials and hides missing results", () => {
+  function completed(output: unknown, mode = "live") {
+    const query = {
+      data: {
+        id: "a",
+        state: "done",
+        waits: [],
+        hands: [],
+        mode,
+        output,
+        cause: { source: "manual", by: "owner" },
+        created_at: 1,
+      },
+    } as unknown as ComponentProps<typeof RunStrip>["query"];
+    return renderToStaticMarkup(<RunStrip query={query} onStep={vi.fn()} />);
+  }
+  expect(completed(false)).toContain("Run result");
+  expect(completed(0)).toContain("Run result");
+  expect(completed(null)).not.toContain("Run result");
+  prefs.set({ ...initial, language: "hi" });
+  expect(completed([])).toContain("रन का नतीजा");
+  expect(completed({ count: 0 }, "dry")).toContain("आज़माइश का नतीजा");
 });

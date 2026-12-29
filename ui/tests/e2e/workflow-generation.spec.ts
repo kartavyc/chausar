@@ -12,7 +12,7 @@ import { listenLocal } from "./loopback";
 // Only the local provider supplies the definition. The desktop must request it, show it for
 // review, save the owner's edit and start the published version through the usual controls.
 function draft(url: string) {
-  const count = "{{ nodes.count.output.values.total }}";
+  const count = "{{ nodes.count.output.values.field_2 }}";
   return JSON.stringify({
     title: "Daily release review",
     explanation:
@@ -32,7 +32,7 @@ function draft(url: string) {
           kind: "human",
           config: {
             question: "How many bugs did testing find?",
-            fields: [{ id: "total", label: "Bug count", kind: "integer", required: true }],
+            fields: [{ id: "field_2", label: "Issue count", kind: "integer", required: true }],
             choices: [{ id: "check", label: "Review count" }],
           },
         },
@@ -149,6 +149,10 @@ test("describe a daily workflow, edit its condition and reconnect only the waiti
 
     await button("Keep it").click();
     await expect(button("Make it live")).toBeVisible();
+    await page.getByRole("group", { name: /^Count bugs/ }).click();
+    const field = page.getByLabel("Name of the field", { exact: true });
+    await field.fill("Bug count");
+    await field.blur();
     await page.getByRole("group", { name: /^Over the limit/ }).click();
     const id = new URL(page.url()).pathname.split("/").at(-1);
     const workflow = () => call("workflows.get", { id }) as Promise<WorkflowView>;
@@ -286,3 +290,109 @@ test("describe a daily workflow, edit its condition and reconnect only the waiti
     service.close();
   }
 });
+
+for (const language of ["en", "hi"] as const) {
+  test(`keep generated list values and schedule settings across edits, undo and reload (${language})`, async ({
+    fresh: app,
+    page,
+  }) => {
+    const ws = await app.workspace("Batch desk");
+    const hi = language === "hi";
+    const prompt = "Collect the regions North and East on weekday mornings.";
+    const definition = {
+      nodes: [
+        {
+          id: "start",
+          kind: "trigger",
+          title: "Desk start",
+          config: {
+            on: "schedule",
+            schedule: { cron: "0 9 * * 1-5" },
+            catch_up: "skip",
+            skip_if_running: true,
+          },
+        },
+        { id: "each", kind: "each", title: "Regions", config: { items: ["North", "East"], concurrency: 2 } },
+        { id: "item", kind: "transform", config: { value: "{{ item }}" } },
+        { id: "finish", kind: "end", config: { result: "{{ nodes.each.output.results }}" } },
+      ],
+      edges: [
+        { from: "start", to: "each" },
+        { from: "each", port: "item", to: "item" },
+        { from: "each", port: "done", to: "finish" },
+      ],
+    };
+    await app.call("providers.connect", { id: "openai", key: KEYS.good });
+    app.ai.turns = [
+      {
+        when: prompt,
+        steps: [
+          () => ({
+            text: JSON.stringify({
+              title: "Batch review",
+              explanation: prompt,
+              questions: [],
+              definition: JSON.stringify(definition),
+            }),
+          }),
+        ],
+      },
+    ];
+    await page.addInitScript((prefs) => localStorage.setItem("chausar.prefs", JSON.stringify(prefs)), {
+      language,
+      lookedAround: [ws],
+    });
+    await page.setViewportSize({ width: 1550, height: 940 });
+    await app.open(page, "/workflows", ws);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button(hi ? "नया वर्कफ़्लो" : "New workflow").click();
+    await page.getByLabel(hi ? "क्या होना चाहिए, और कब?" : "What should happen, and when?").fill(prompt);
+    await button(hi ? "तैयार करें" : "Write it").click();
+    await expect(page.getByRole("heading", { name: "Batch review" })).toBeVisible();
+    await button(hi ? "इसे रखें" : "Keep it").click();
+    await expect(button(hi ? "चालू करें" : "Make it live")).toBeVisible();
+    const id = new URL(page.url()).pathname.split("/").at(-1);
+    const saved = async () => ((await app.call("workflows.get", { id }, ws)) as WorkflowView).definition;
+    await page.getByRole("group", { name: /^Desk start/ }).click();
+    await button(hi ? "समय-सारणी जोड़ें" : "Add schedule").click();
+    const second = page.getByRole("group", { name: hi ? "समय-सारणी 2" : "Schedule 2", exact: true });
+    const time = second.getByLabel(hi ? "समय" : "At", { exact: true });
+    await time.fill("16:35");
+    await button(hi ? "वापस लें" : "Undo").click();
+    await expect(time).toHaveValue("17:00");
+    await button(hi ? "फिर से करें" : "Redo").click();
+    await expect(time).toHaveValue("16:35");
+    await page.getByLabel(hi ? "समय क्षेत्र" : "Time zone").fill("Asia/Kolkata");
+    await page.getByRole("group", { name: /^Regions/ }).click();
+    const list = page.getByLabel(hi ? "सूची" : "The list", { exact: true });
+    const apply = button(hi ? "मान लागू करें" : "Apply input");
+    expect(JSON.parse(await list.inputValue())).toEqual(["North", "East"]);
+    await list.fill('["North",');
+    await expect(apply).toBeDisabled();
+    await expect.poll(saved).toMatchObject({
+      nodes: [
+        {
+          config: {
+            schedule: { crons: ["0 9 * * 1-5", "35 16 * * *"], timezone: "Asia/Kolkata" },
+            catch_up: "skip",
+            skip_if_running: true,
+          },
+        },
+        { config: { items: ["North", "East"], concurrency: 2 } },
+        definition.nodes[2],
+        definition.nodes[3],
+      ],
+      edges: definition.edges,
+    });
+    await list.fill('["North","West"]');
+    await apply.click();
+    await expect
+      .poll(async () => (await saved()).nodes?.find((n) => n.id === "each")?.config)
+      .toMatchObject({ items: ["North", "West"], concurrency: 2 });
+    await page.reload();
+    await page.getByRole("group", { name: /^Regions/ }).click();
+    expect(JSON.parse(await list.inputValue())).toEqual(["North", "West"]);
+    await page.getByRole("group", { name: /^Desk start/ }).click();
+    await expect(time).toHaveValue("16:35");
+  });
+}

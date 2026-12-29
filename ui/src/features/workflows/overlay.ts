@@ -38,14 +38,14 @@ export function look(run: WorkflowRunView, def: Def): RunLook {
   return { run, steps, went, live };
 }
 
-export function useRun(id: string | null | undefined, iter?: string) {
+export function useRun(id: string | null | undefined, iter?: string, keep = false) {
   return useOp(
     "workflows.run_get",
     { id: id ?? "", iter },
     {
       enabled: Boolean(id),
       topics: ["workflow_runs", "workflow_steps", "receipts", "routines", "runs"],
-      keep: true,
+      keep,
     },
   );
 }

@@ -435,7 +435,11 @@ function Editor({ view: w }: { view: WorkflowView }) {
             <RunStrip
               query={shown}
               onClose={() => setRun(null)}
-              onStep={(id) => select([id])}
+              onStep={(id) => {
+                if (!find(def, id)) return go(`/workflows/runs/${encodeURIComponent(run)}`);
+                setTab("result");
+                select([id]);
+              }}
               onFix={() => {
                 setFix(run);
                 setPicked([]);

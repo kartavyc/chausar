@@ -312,7 +312,7 @@ export function TypedToolInput({ root, field, value, path, problems, drafts, dep
   );
 }
 
-function JsonInput({
+export function JsonInput({
   path,
   value,
   label,

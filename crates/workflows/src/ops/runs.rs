@@ -482,7 +482,8 @@ const ROW: &str = "SELECT r.*, coalesce((SELECT sum(cost_micros) FROM workflow_s
 
 /// What a run waits for, those that need a person first.
 pub(super) fn waits(c: &Connection, run_id: &str, work: &mut AgentWork) -> Result<Vec<RunWait>> {
-    let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND state='waiting' AND wait_kind<>'loop' ORDER BY rowid LIMIT 50")?;
+    let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND state='waiting' AND wait_kind<>'loop'
+        ORDER BY (wait_kind IN ('person','approval','connection','receipt','check') OR json_extract(wait,'$.asks') IS NOT NULL) DESC, rowid LIMIT 50")?;
     let mut steps: Vec<Step> = q.query_map([run_id], store::load_step)?.collect::<rusqlite::Result<_>>()?;
     for step in &mut steps {
         work.explain(step)?;
@@ -611,6 +612,12 @@ fn shown(mut step: Step) -> StepView {
     }
     StepView { tag: step.tag(), step, shortened }
 }
+// A stopped pass never reaches round_over, so its error lives on the run.
+// The same path identifies the outer and inner passes of a nested failure.
+fn pass_at(path: &str, inside: &str) -> Option<u32> {
+    path.strip_prefix(inside)?.strip_prefix(':')?.split('/').next()?.parse().ok()
+}
+
 fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|c| {
@@ -619,6 +626,12 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND iter=? ORDER BY created_at, rowid")?;
         let mut steps = vec![];
         let mut work = AgentWork::new(ctx, c);
+        let waits = if run.finished_at.is_none() { waits(c, &run.id, &mut work)? } else { vec![] };
+        let attention: Option<String> = match waits.first().filter(|w| person(w.kind) || w.asks.is_some()) {
+            Some(w) => Some(c.query_row("SELECT iter FROM workflow_steps WHERE run_id=? AND id=?",
+                params![run.id, w.step_id], |row| row.get(0))?),
+            None => None,
+        };
         let mut rounds = Map::new();
         let mut todo = vec![String::new()];
         while let Some(iter) = todo.pop() {
@@ -627,8 +640,11 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
                 work.explain(&mut s)?;
                 if s.kind == Kind::Each && s.progress.as_ref().is_some_and(|p| p.started > 0) {
                     let inside = if iter.is_empty() { s.node_id.clone() } else { format!("{iter}/{}", s.node_id) };
-                    // Asked for, else the first that failed, else the latest.
-                    let asked = i.iter.as_ref().and_then(|x| x.strip_prefix(&format!("{inside}:"))?.split('/').next()?.parse::<u32>().ok());
+                    // Respect explicit navigation. Otherwise open the pass that needs
+                    // the owner, even when a later parallel pass already finished.
+                    let asked = i.iter.iter().chain(run.error.iter().map(|e| &e.iter)).chain(&attention)
+                        .filter_map(|path| pass_at(path, &inside))
+                        .find(|&n| s.progress.as_ref().is_some_and(|p| n < p.started));
                     let n = match asked {
                         Some(n) => Some(n),
                         None => c
@@ -647,7 +663,7 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let children = kids.query_map([&run.id], row)?.collect::<rusqlite::Result<_>>()?;
         let cost = c.query_row("SELECT coalesce(sum(cost_micros),0) FROM workflow_steps WHERE run_id=?", [&run.id], |r| r.get(0))?;
         Ok(WorkflowRunView {
-            waits: if run.finished_at.is_none() { waits(c, &run.id, &mut work)? } else { vec![] },
+            waits,
             receipts: external::of_run(c, &run.id)?.into_iter().map(|r| r.for_reader(ctx)).collect(),
             routine_log: crate::routines::for_run(c, &run)?,
             run,
@@ -663,17 +679,22 @@ fn rounds(ctx: &Ctx, step_id: &str) -> Result<Vec<WorkflowRound>> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|c| {
         let s = store::step(c, step_id)?;
-        mine(c, &ws, &s.run_id)?;
+        let run = mine(c, &ws, &s.run_id)?;
+        let inside = if s.iter.is_empty() { s.node_id } else { format!("{}/{}", s.iter, s.node_id) };
+        let failure = run.error.as_ref().and_then(|e| pass_at(&e.iter, &inside).map(|n| (n, &e.error)));
         let mut q = c.prepare_cached(
             "SELECT n, error, started_at, finished_at FROM workflow_rounds WHERE step_id=? ORDER BY n",
         )?;
         let rows = q.query_map([step_id], |r| {
             let e: Option<String> = r.get(1)?;
             let finished_at: Option<Ms> = r.get(3)?;
+            let n = r.get(0)?;
             Ok(WorkflowRound {
-                n: r.get(0)?,
+                n,
                 done: finished_at.is_some(),
-                error: e.and_then(|e| serde_json::from_str(&e).ok()),
+                error: e
+                    .and_then(|e| serde_json::from_str(&e).ok())
+                    .or_else(|| failure.filter(|(pass, _)| *pass == n).map(|(_, e)| e.clone())),
                 started_at: r.get(2)?,
                 finished_at,
             })

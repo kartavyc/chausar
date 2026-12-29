@@ -42,10 +42,7 @@ fn answer(b: &Bench, id: &str, text: &str) -> i64 {
     b.k.db().write(|tx| tx.emit(NewEvent::new(&ws, "runs", "state", id, json!({"to": "done"})))).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
-    let b = Bench::new().await;
-    let workflow = repeat(&b, "model").await;
+async fn interrupt_wait(b: &Bench, workflow: &str) -> String {
     // Interrupt the workflow worker, including its attempt to record a failed job.
     // The independent approval worker can still save the owner's yes and start the run.
     let interrupted = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -73,10 +70,18 @@ async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
             Ok(())
         })
         .unwrap();
-    let run = b.run(&workflow, json!({})).await;
+    let run = b.run(workflow, json!({})).await;
     tokio::time::timeout(std::time::Duration::from_secs(10), interrupted.notified())
         .await
         .expect("the workflow worker was interrupted");
+    run
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
+    let b = Bench::new().await;
+    let workflow = repeat(&b, "model").await;
+    let run = interrupt_wait(&b, &workflow).await;
     assert_eq!(b.sql("SELECT state FROM approvals WHERE tool='agents.ask'"), ["pending"]);
     assert_eq!(b.sql("SELECT state FROM workflow_steps WHERE node_id='check'"), ["running"]);
     assert!(b.w.asked.lock().unwrap().is_empty());
@@ -201,5 +206,87 @@ async fn cancellation_survives_an_approval_result_recorded_after_restart() {
     assert_eq!(b.sql("SELECT count(*) FROM workflow_rounds"), ["1"]);
     assert_eq!(b.w.asked.lock().unwrap().len(), 1);
     assert_eq!(b.w.done(), [format!("stopped {agent}")]);
+    b.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupted_tool_review_keeps_the_decision_even_for_a_read_and_a_completed_sibling() {
+    for decision in ["done", "declined", "expired"] {
+        let approve_it = decision == "done";
+        let b = Bench::new().await;
+        b.op(
+            "permissions.save",
+            json!({"policy":{
+                "title":"Review the lookup","rule":"ask","scope":{"tools":["shop.flaky"]}
+            }}),
+        )
+        .await;
+        let mut check = tool("check", "shop.flaky", json!({}));
+        check["timeout_secs"] = json!(90);
+        let workflow = b
+            .live(json!({
+                "nodes":[start(),tool("note","shop.note",json!({"text":"kept"})), check],
+                "edges":lines("start>note, note>check"),
+            }))
+            .await;
+        let run = interrupt_wait(&b, &workflow).await;
+        let request = b.sql("SELECT id FROM approvals WHERE tool='shop.flaky'").remove(0);
+        if decision == "expired" {
+            b.k.clock().advance(90 * chausar_kernel::SECOND);
+        } else {
+            b.op(
+                "approvals.answer",
+                json!({"id":request,"seen":testkit::seen(&request),"approve":approve_it}),
+            )
+            .await;
+        }
+        testkit::eventually("decision saved", || {
+            b.sql("SELECT state FROM approvals WHERE tool='shop.flaky'") == [decision]
+        })
+        .await;
+        let k = crash(&b.k, &b.w).await;
+        let b = Bench { k, w: b.w };
+        b.k.clock().advance(MINUTE);
+        let after = b.until(&run, &["done", "failed", "waiting"]).await;
+        assert_eq!(after["state"], if approve_it { "done" } else { "failed" }, "{after}");
+        assert_eq!(b.sql("SELECT count(*) FROM approvals"), ["1"]);
+        assert_eq!(b.sql("SELECT text FROM shop_notes"), ["kept"]);
+        if approve_it {
+            assert_eq!(b.w.done(), ["flaky", "note kept"]);
+        } else {
+            assert_eq!(after["error"]["code"], "denied");
+            assert_eq!(b.w.done(), ["note kept"]);
+            b.op("workflows.run_retry", json!({"id":run})).await;
+            // An explicit retry may ask after a decline. An expired owner review
+            // stays closed for this same actor and input, even after a restart.
+            let retried = b.until(&run, &["waiting", "failed", "done"]).await;
+            if decision == "expired" {
+                assert_eq!(retried["state"], "failed");
+                assert_eq!(retried["error"]["code"], "denied");
+                assert_eq!(b.sql("SELECT state FROM approvals"), ["expired"]);
+            } else {
+                assert_eq!(retried["state"], "waiting");
+                assert_eq!(b.sql("SELECT count(*) FROM approvals WHERE state='pending'"), ["1"]);
+            }
+            assert_eq!(b.w.done(), ["note kept"]);
+        }
+        b.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_before_the_wait_is_recorded_withdraws_only_the_interrupted_request() {
+    let b = Bench::new().await;
+    let workflow = b
+        .live(json!({"nodes":[start(),tool("check","shop.send",json!({"to":"sample"}))],
+        "edges":lines("start>check")}))
+        .await;
+    let other = b.run(&workflow, json!({})).await;
+    b.until(&other, &["waiting"]).await;
+    let run = interrupt_wait(&b, &workflow).await;
+    b.op("workflows.run_cancel", json!({"id":run})).await;
+    assert_eq!(b.sql("SELECT actor->>'$.run_id' FROM approvals WHERE state='pending'"), [other]);
+    assert_eq!(b.sql("SELECT actor->>'$.run_id' FROM approvals WHERE state='withdrawn'"), [run]);
+    assert!(b.w.done().is_empty());
     b.k.shutdown().await;
 }

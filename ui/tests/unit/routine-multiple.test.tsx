@@ -31,6 +31,15 @@ it("keeps each ordinary cadence editable through the existing schedule controls"
   expect(scheduleProblem({ crons })).toBeUndefined();
 });
 
+it("keeps malformed times editable as typed and validates blank and oversized entries", () => {
+  for (const cron of ["0 24 * * *", "60 4 * * *", "25 8 * * 8"]) expect(partsOf({ cron }).mode).toBe("cron");
+  for (const schedule of [{ at: "" }, { every: " " }, { crons: [] }])
+    expect(scheduleProblem(schedule)).toBe("Enter a schedule.");
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  for (const schedule of [{ cron: "अ".repeat(86) }, { crons: ["0 9 * * *", "x".repeat(257)] }])
+    expect(scheduleProblem(schedule)).toBe("हर क्रॉन एक्सप्रेशन को 256 बाइट या उससे कम में लिखें।");
+});
+
 it("explains an invalid monthly date or missing entry even when the other cadence is valid", () => {
   prefs.set((p) => ({ ...p, language: "hi" }));
   expect(scheduleProblem({ crons: ["0 9 * * 1-5", "0 17 0 * *"] })).toBe("1 से 31 के बीच की तारीख चुनें।");
@@ -71,8 +80,10 @@ it("previews the edited schedules in order and returns to a single cron after re
     expect(button, name).toBeDefined();
     await act(async () => void dispatch(host, button!, "click", { button: 0 }));
   };
+  let restore!: (value: WorkflowSchedule) => void;
   function Editor() {
     const [schedule, setSchedule] = useState<WorkflowSchedule>({ cron: originalCron, timezone });
+    restore = setSchedule;
     return (
       <ScheduleEditor allowMultiple value={{ ...schedule, routine_id: "test" }} onChange={setSchedule} />
     );
@@ -104,6 +115,16 @@ it("previews the edited schedules in order and returns to a single cron after re
       routine_id: "test",
     });
     expect(host.find((el) => el.tagName === "SPAN" && el.textContent === "day")).toHaveLength(1);
+    // Undo and restoring a version replace the schedule outside the controls.
+    await act(() => restore({ crons: [originalCron, "15 9 22 * *"], timezone }));
+    for (const mode of ["week", "month"])
+      expect(host.find((el) => el.tagName === "SPAN" && el.textContent === mode)).toHaveLength(1);
+    await click("Remove schedule 1");
+    expect(preview).toHaveBeenLastCalledWith("routines.schedule_preview", {
+      cron: "15 9 22 * *",
+      timezone,
+      routine_id: "test",
+    });
   } finally {
     await act(() => root.unmount());
   }

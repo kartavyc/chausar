@@ -1,13 +1,15 @@
 /** The run being looked at, above the canvas: how it stands, what it needs, what to do next. */
 import { X } from "lucide-react";
 import type { Load } from "@/kit";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import type { WorkflowRunView } from "@/contracts";
-import { useAction, useCall, useHas, useOp } from "@/engine";
+import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
   Button,
+  Code,
+  Dialog,
   Elapsed,
   ErrorNote,
   IconButton,
@@ -16,7 +18,6 @@ import {
   cost,
   duration,
   toast,
-  toastError,
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
@@ -71,18 +72,41 @@ export function RunStrip({
         )}
         {r.cost_micros ? ` · ${cost(r.cost_micros)}` : null}
       </span>
-      {wait && r.state === "waiting" && needsYou(wait) && (
+      {wait && !over(r.state) && needsYou(wait) && (
         <Button size="sm" kind="primary" onClick={() => onStep(wait.node_id)}>
           {t("See what it needs")}
         </Button>
       )}
+      {r.state === "done" && r.output != null && <RunOutput key={r.id} run={r} />}
       {over(r.state) ? <AnotherTrial key={r.id} run={r} /> : <Stop id={r.id} />}
       <RunOrigin run={r} names={names} />
-      {r.state === "failed" && <Fixes run={r} onStep={onStep} onFix={onFix} />}
+      {r.state === "failed" && <Fixes key={r.id} run={r} onStep={onStep} onFix={onFix} />}
       {onClose && <IconButton icon={X} size="sm" label={t("Stop looking at this run")} onClick={onClose} />}
     </div>
   );
 }
+function RunOutput({ run }: { run: WorkflowRunView }) {
+  const [open, setOpen] = useState(false);
+  const label = run.mode === "dry" ? t("Trial result") : t("Run result");
+  return (
+    <>
+      <Button size="sm" onClick={() => setOpen(true)}>
+        {label}
+      </Button>
+      {open && (
+        <Dialog
+          open
+          title={label}
+          onOpenChange={setOpen}
+          about={run.mode === "dry" ? t("A trial can include made-up results. Nothing was sent.") : run.title}
+        >
+          <Code value={run.output} tall />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 function Stop({ id }: { id: string }) {
   const stop = useAction("workflows.run_cancel");
   return (
@@ -107,7 +131,10 @@ function Fixes({
     { id: run.id },
     { topics: ["runs", "workflow_runs", "workflow_steps"] },
   );
-  const call = useCall();
+  const retry = useAction("workflows.run_retry", {
+    quiet: true,
+    onSuccess: () => toast(t("Going on from where it stopped.")),
+  });
   const d = why.data;
   const has = (kind: string) => d?.fixes.find((f) => f.kind === kind);
   const connect = has("connect");
@@ -124,15 +151,7 @@ function Fixes({
         </Button>
       )}
       {has("retry") && !(run.parent_step_id && run.routine_log?.outcome === "failed") && (
-        <Button
-          size="sm"
-          onClick={() =>
-            void call("workflows.run_retry", { id: run.id }).then(
-              () => toast(t("Going on from where it stopped.")),
-              toastError,
-            )
-          }
-        >
+        <Button size="sm" busy={retry.isPending} onClick={() => retry.mutate({ id: run.id })}>
           {t("Go on from there")}
         </Button>
       )}
@@ -161,6 +180,8 @@ function Fixes({
           {t("Suggest a fix")}
         </Button>
       )}
+      {retry.error && <ErrorNote error={retry.error} />}
+      {why.error && <ErrorNote error={why.error} onRetry={() => void why.refetch()} />}
       {(d || run.error) && (
         <div className="order-last flex w-full items-start gap-2 pb-1">
           <span className="min-w-0 flex-1 text-fg2">

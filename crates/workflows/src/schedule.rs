@@ -154,7 +154,12 @@ impl Schedule {
     }
     // Keep the original field and its serialized form for existing routine hashes.
     fn cron_texts(&self) -> Result<&[String]> {
-        let Some(entries) = &self.crons else { return Ok(self.cron.as_slice()) };
+        let Some(entries) = &self.crons else {
+            if self.cron.as_ref().is_some_and(|text| text.len() > 256) {
+                return Err(Error::invalid("Each cron expression can be at most 256 bytes long."));
+            }
+            return Ok(self.cron.as_slice());
+        };
         if self.cron.is_some() || self.every.is_some() || self.at.is_some() {
             return Err(Error::invalid("Use the list of recurring times on its own."));
         }
@@ -194,7 +199,11 @@ impl Schedule {
                 }
             }
             ([], None, Some(a)) => {
-                moment(a, tz)?;
+                let time = moment(a, tz)?;
+                if time > 253_402_300_799_999 || at(time, tz).is_err() {
+                    return Err(Error::invalid("That date is out of range.")
+                        .recovery("Write it like 2026-03-01T09:00."));
+                }
             }
             _ => return Err(Error::invalid("Choose one: at set times, every so often, or once.")),
         }
@@ -307,7 +316,7 @@ impl Schedule {
     pub(crate) fn review(&self) -> String {
         let words = self.words();
         match &self.timezone {
-            Some(zone) if self.cron.is_some() || self.crons.is_some() => format!("{words} ({zone})"),
+            Some(zone) => format!("{words} ({zone})"),
             _ => words,
         }
     }
@@ -334,7 +343,8 @@ impl Schedule {
         if let Some(e) = &self.every {
             return match span(e) {
                 Ok(Span::Exact(ms)) if ms % HOUR == 0 => plural(ms / HOUR, "hour"),
-                Ok(Span::Exact(ms)) => plural(ms / MINUTE, "minute"),
+                Ok(Span::Exact(ms)) if ms % MINUTE == 0 => plural(ms / MINUTE, "minute"),
+                Ok(Span::Exact(ms)) => plural(ms / 1000, "second"),
                 Ok(Span::Days(d)) if d % 7 == 0 => plural(i64::from(d / 7), "week"),
                 Ok(Span::Days(d)) => plural(i64::from(d), "day"),
                 Err(e) => e.message,

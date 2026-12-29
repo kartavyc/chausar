@@ -1,5 +1,5 @@
 /** When something recurs, without cron. Used by workflow starts and by routines. */
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { RoutinePreview, WorkflowSchedule } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
@@ -15,18 +15,18 @@ const maxSchedules = 8;
 
 export function partsOf(s: WorkflowSchedule): Parts {
   const none = { time: "09:00", days: [1], day: "1" };
-  if (s.every) return { ...none, mode: "every" };
+  if (s.every != null) return { ...none, mode: "every" };
   if (s.at !== undefined && s.at !== null) return { ...none, mode: "once" };
-  if (!s.cron) return { ...none, mode: "day" };
+  if (s.cron == null) return { ...none, mode: "day" };
   const m = /^(\d{1,2})\s+(\d{1,2})\s+(\*|\d{1,2})\s+\*\s+(\*|[\d,-]+)$/.exec(s.cron.trim());
-  if (!m) return { ...none, mode: "cron" };
+  if (!m || Number(m[1]) > 59 || Number(m[2]) > 23) return { ...none, mode: "cron" };
   const time = `${(m[2] as string).padStart(2, "0")}:${(m[1] as string).padStart(2, "0")}`;
   const [dom, dow] = [m[3] as string, m[4] as string];
   if (dom !== "*" && dow === "*") return { ...none, mode: "month", time, day: dom };
   if (dom !== "*") return { ...none, mode: "cron" };
   if (dow === "*") return { ...none, mode: "day", time };
   if (dow === "1-5") return { ...none, mode: "weekdays", time };
-  if (/^[\d,]+$/.test(dow))
+  if (/^[0-7](,[0-7])*$/.test(dow))
     return { ...none, mode: "week", time, days: dow.split(",").map((d) => Number(d) % 7) };
   return { ...none, mode: "cron" };
 }
@@ -71,24 +71,22 @@ export function ScheduleEditor({
 }) {
   const crons = value.crons ?? (value.cron != null ? [value.cron] : []);
   const multiple = crons.length > 1;
-  const [ids, setIds] = useState(() => Array.from({ length: Math.max(1, crons.length) }, (_, i) => i));
-  const nextId = useRef(ids.length);
+  const ws = useWorkspace();
   const timezone = value.timezone;
   const setCrons = (entries: string[]) =>
     onChange(entries.length === 1 ? { cron: entries[0], timezone } : { crons: entries, timezone });
   const problem = scheduleProblem(value);
   return (
     <div className="flex flex-col gap-3">
-      {ids.map((id, i) => (
+      {Array.from({ length: Math.max(1, crons.length) }, (_, i) => (
         <ScheduleFields
-          key={id}
+          key={i}
           value={value.crons ? { cron: crons[i], timezone } : value}
           onChange={(next) => (multiple ? setCrons(crons.with(i, next.cron ?? "")) : onChange(next))}
           number={multiple ? i + 1 : undefined}
           remove={
             multiple
               ? () => {
-                  setIds(ids.filter((key) => key !== id));
                   setCrons(crons.filter((_, index) => index !== i));
                 }
               : undefined
@@ -102,7 +100,6 @@ export function ScheduleEditor({
             icon={Plus}
             why={crons.length >= maxSchedules && t("Use up to {n} schedules.", { n: maxSchedules })}
             onClick={() => {
-              setIds([...ids, nextId.current++]);
               setCrons([...crons, "0 17 * * *"]);
             }}
           >
@@ -110,11 +107,29 @@ export function ScheduleEditor({
           </Button>
           {multiple && (
             <p className="mt-2 text-sm text-mute">
-              {t("If two schedules fall at the same time, the routine runs once.")}
+              {preview
+                ? t("If two schedules fall at the same time, the routine runs once.")
+                : t("If two schedules coincide, the workflow starts once.")}
             </p>
           )}
         </div>
       )}
+      <Field
+        label={t("Time zone")}
+        optional
+        hint={t("Leave blank to follow the workspace ({zone}).", { zone: ws.timezone })}
+      >
+        <Input
+          value={timezone ?? ""}
+          placeholder={ws.timezone}
+          spellCheck={false}
+          autoCapitalize="none"
+          onChange={(e) => {
+            const { cron, crons, every, at } = value;
+            onChange({ cron, crons, every, at, timezone: e.target.value.trim() || undefined });
+          }}
+        />
+      </Field>
       {problem ? (
         <p role="alert" className="text-sm text-fail">
           {problem}
@@ -132,7 +147,11 @@ const validMonthDay = (day: string) => Number(day) >= 1 && Number(day) <= 31;
 
 export function scheduleProblem(s: WorkflowSchedule): string | undefined {
   const entries = s.crons ?? (s.cron != null ? [s.cron] : []);
-  if (entries.some((cron) => !cron.trim())) return t("Enter a schedule.");
+  if (entries.length > maxSchedules) return t("Use up to {n} schedules.", { n: maxSchedules });
+  if (entries.some((cron) => new TextEncoder().encode(cron).length > 256))
+    return t("Shorten each cron expression to 256 bytes or less.");
+  if ((!entries.length && !s.at?.trim() && !s.every?.trim()) || entries.some((cron) => !cron.trim()))
+    return t("Enter a schedule.");
   if (
     entries.some((cron) => {
       const parts = partsOf({ cron });
@@ -141,6 +160,9 @@ export function scheduleProblem(s: WorkflowSchedule): string | undefined {
   )
     return t("Choose a day from 1 to 31.");
 }
+
+const fixedTime = (value: WorkflowSchedule) =>
+  value.at != null && (/^[-+]?\d+$/.test(value.at) || /(Z|[+-]\d{2}:\d{2})$/i.test(value.at));
 
 function ScheduleFields({
   value,
@@ -154,20 +176,38 @@ function ScheduleFields({
   remove?: () => void;
 }) {
   const ws = useWorkspace();
-  const [parts, setParts] = useState(() => partsOf(value));
+  // Keep an in-progress custom expression in its text box, but take a
+  // restored version, undo or a different row from the actual definition.
+  const stamp = (s: WorkflowSchedule) => JSON.stringify([s.cron, s.every, s.at]);
+  const [edit, setEdit] = useState(() => ({
+    key: stamp(value),
+    parts: partsOf(value),
+    fixed: fixedTime(value),
+  }));
+  if (edit.key !== stamp(value))
+    setEdit({ key: stamp(value), parts: partsOf(value), fixed: fixedTime(value) });
+  const parts = edit.parts;
   const zone = value.timezone ? { timezone: value.timezone } : {};
+  const update = (schedule: WorkflowSchedule, next = parts) => {
+    setEdit({ key: stamp(schedule), parts: next, fixed: next.mode === "once" && edit.fixed });
+    onChange({ ...schedule, ...zone });
+  };
   const put = (change: Partial<Parts>) => {
     const next = { ...parts, ...change };
-    setParts(next);
-    if (change.mode === "every") onChange({ every: "1h", ...zone });
+    if (change.mode === "every") update({ every: "1h" }, next);
     else if (change.mode === "once") {
-      onChange({
-        at: tomorrowMorning(value.timezone ?? ws.timezone),
-        ...zone,
-      });
-    } else if (change.mode === "cron") onChange({ cron: value.cron ?? scheduleOf(parts).cron, ...zone });
-    else onChange({ ...scheduleOf({ ...next, day: next.day || "0" }), ...zone });
+      let at = "";
+      try {
+        at = tomorrowMorning(value.timezone ?? ws.timezone);
+      } catch {
+        // The engine will explain an invalid zone. Never guess a different clock.
+      }
+      update({ at }, next);
+    } else if (change.mode === "cron") update({ cron: value.cron ?? scheduleOf(parts).cron }, next);
+    else update(next.time ? scheduleOf({ ...next, day: next.day || "0" }) : { cron: "" }, next);
   };
+  const fixed = edit.fixed;
+  const offset = fixedTime(value);
   return (
     <fieldset
       className={cx(
@@ -210,26 +250,36 @@ function ScheduleFields({
         )}
         {["day", "weekdays", "week", "month"].includes(parts.mode) && (
           <Field label={t("At")} className="w-32">
-            <Input
-              type="time"
-              value={parts.time}
-              onChange={(e) => e.target.value && put({ time: e.target.value })}
-            />
+            <Input type="time" value={parts.time} onChange={(e) => put({ time: e.target.value })} />
           </Field>
         )}
         {parts.mode === "every" && (
           <Span
             label={t("Every")}
             value={value.every ?? "1h"}
-            onChange={(every) => onChange({ every: every ?? "1h", ...zone })}
+            onChange={(every) => update({ every: every ?? "" })}
           />
         )}
         {parts.mode === "once" && (
-          <Field label={t("At")} className="w-52">
+          <Field
+            label={t("At")}
+            hint={
+              offset
+                ? t(
+                    "This time includes its own offset or timestamp. Changing the time zone keeps the same instant.",
+                  )
+                : undefined
+            }
+          >
             <Input
-              type="datetime-local"
-              value={(value.at ?? "").slice(0, 16)}
-              onChange={(e) => onChange({ at: e.target.value, ...zone })}
+              type={fixed ? "text" : "datetime-local"}
+              step={fixed ? undefined : "any"}
+              value={
+                fixed
+                  ? (value.at ?? "")
+                  : (value.at ?? "").replace(" ", "T").replace(/^(\d{4}-\d{2}-\d{2})$/, "$1T00:00")
+              }
+              onChange={(e) => update({ at: e.target.value })}
             />
           </Field>
         )}
@@ -238,7 +288,7 @@ function ScheduleFields({
             <Input
               className="font-mono"
               value={value.cron ?? ""}
-              onChange={(e) => onChange({ cron: e.target.value, ...zone })}
+              onChange={(e) => update({ cron: e.target.value })}
             />
           </Field>
         )}

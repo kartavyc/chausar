@@ -9,6 +9,7 @@ import { Button, Code, ErrorNote, Facts, StateLabel, Status, Time, cost, duratio
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { RunSources } from "@/features/chat/sources";
+import { passName } from "./current-retry";
 import { Fold } from "./fold";
 import { QuestionCard } from "./question";
 import { type RunLook, asks } from "./overlay";
@@ -42,6 +43,7 @@ export function StepResult({
             .join(" · ")}
         </span>
       </div>
+      {s.iter && <p className="text-sm text-fg2">{passName(look.run, s.tag)}</p>}
       {s.error && <ErrorNote error={s.error} />}
       <WaitHelp look={look} step={s} />
       {s.preview && (
@@ -117,13 +119,21 @@ function Data({
   const [all, setAll] = useState(false);
   const whole = useOp("workflows.step_get", { id: step.id }, { enabled: all });
   if (value === null || value === undefined) return null;
-  const shown = (all && (side === "input" && whole.data ? given(whole.data) : whole.data?.[side])) || value;
+  const expanded = all && whole.data?.id === step.id ? whole.data : undefined;
+  const shown = expanded ? (side === "input" ? given(expanded) : expanded[side]) : value;
   return (
     <section>
       {title && <h3 className="mb-1 text-sm text-mute">{title}</h3>}
       <Readable value={shown} />
-      {step.shortened && !all && (
-        <Button kind="ghost" size="sm" className="-ml-2 mt-1" onClick={() => setAll(true)}>
+      {all && whole.error && <ErrorNote error={whole.error} onRetry={() => void whole.refetch()} />}
+      {step.shortened && !expanded && !whole.error && (
+        <Button
+          kind="ghost"
+          size="sm"
+          className="-ml-2 mt-1"
+          busy={all && whole.isFetching}
+          onClick={() => setAll(true)}
+        >
           {t("Show all of it")}
         </Button>
       )}
@@ -227,10 +237,12 @@ export function WaitHelp({ look, step: s }: { look: RunLook; step: WorkflowStepV
   );
   if (s.state !== "waiting" || !w) return null;
   const q = questions.data?.find((x) => x.id === s.id);
-  if (q) return <QuestionCard question={q} />;
+  if (questions.error && (w.kind === "person" || w.kind === "check"))
+    return <ErrorNote error={questions.error} onRetry={() => void questions.refetch()} />;
+  if (q) return <QuestionCard key={q.id} question={q} />;
   const [area, id = ""] = w.key.split(/:(.*)/s);
   if (w.kind === "agent") return <AgentAtWork id={id} wait={w} />;
-  if (w.kind === "approval") return <ApprovalById id={id} all />;
+  if (w.kind === "approval") return <ApprovalById key={id} id={id} all />;
   return (
     <div className={asks(s) ? "rounded-md border border-wait-ring/60 bg-surface p-3" : undefined}>
       <p className="text-fg2">{said(w.because)}</p>

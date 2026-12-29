@@ -192,6 +192,7 @@ export function QuestionCard({
   const [missing, setMissing] = useState<string | null>(null);
   const answer = useAction("workflows.answer", { onSuccess: onDone });
   const send = (choice?: string) => {
+    if (answer.isPending) return;
     const gap = unfilled(q.fields, values);
     if (gap) return setMissing(t("Fill in “{field}” first.", { field: gap.label || gap.id }));
     setMissing(null);
@@ -219,6 +220,7 @@ export function QuestionCard({
               <Button
                 key={c.id}
                 kind={i === 0 ? "primary" : "plain"}
+                disabled={answer.isPending}
                 busy={answer.isPending && answer.variables?.choice === c.id}
                 onClick={() => send(c.id)}
               >

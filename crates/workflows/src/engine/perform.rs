@@ -18,7 +18,7 @@ use chausar_kernel::job::{Job, JobCtx, JobHandler, Outcome};
 use chausar_kernel::kernel::AnswerForm;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{
-    Actor, Code, Effect, Error, HOUR, Kernel, MINUTE, Ms, Reach, Result, SECOND, ToolSpec, Tx, approval,
+    Actor, Code, Effect, Error, HOUR, Kernel, MINUTE, Ms, Reach, Result, SECOND, ToolSpec, Tx,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -266,6 +266,16 @@ async fn record(k: &Kernel, w: &Work, report: Report) -> Result<()> {
 fn settle(tx: &Tx, t: &Turn, r: Report) -> Result<()> {
     let mut s = store::step(tx, &t.step_id)?;
     if s.turn != t.turn || s.state != StepState::Running {
+        // A stop may have raced the policy request. Withdraw only this step's
+        // own pending request, never an approval from another pass.
+        if let Verdict::Wait(wait) = &r.verdict
+            && wait.kind == WaitKind::Approval
+            && let Some(id) = wait.key.strip_prefix("approval:")
+            && let run = store::run(tx, &s.run_id)?
+            && run.state == crate::machines::RunState::Cancelled
+        {
+            super::agent_approval::withdraw_call(tx, &run, &s, Some(id))?;
+        }
         // A routine can end between agents.ask and recording the wait.
         // The normal cancellation path could not see that agent yet.
         if let Verdict::Wait(wait) = &r.verdict
@@ -315,8 +325,7 @@ async fn code(w: &Work, input: &Value) -> Verdict {
 // ---- tools --------------------------------------------------------------------------------------
 
 /// What we know about a call before making it.
-struct Call<'a> {
-    name: &'a str,
+struct Call {
     spec: ToolSpec,
     effect: Effect,
     /// Cutting it off or repeating it does no harm.
@@ -326,6 +335,19 @@ struct Call<'a> {
 }
 
 async fn call(k: &Kernel, w: &Work, name: &str, mut input: Value, light: &CancellationToken) -> Report {
+    // A policy decision survives a crash between asking and journalling the wait.
+    // Look before probing a connector that may no longer be installed. Even a read
+    // or an idempotent operation can require approval and already have a result.
+    if !w.fresh {
+        match k.db().read(|db| super::agent_approval::for_call(db, &w.run, &w.step, name)) {
+            Ok(Some(a)) => {
+                return Verdict::Wait(Wait::new(WaitKind::Approval, format!("approval:{}", a.id), a.summary))
+                    .into();
+            }
+            Ok(None) => {}
+            Err(e) => return Verdict::Fail(e).into(),
+        }
+    }
     let ctx = w.context(k);
     let probe = ctx.clone().with_cancel(light.clone());
     if let Ok(spec) = probe.tool(name).await {
@@ -336,13 +358,7 @@ async fn call(k: &Kernel, w: &Work, name: &str, mut input: Value, light: &Cancel
         Err(e) => return absent(k, w, name, e).await.into(),
     };
     let effect = facts.effect.unwrap_or(spec.effect);
-    let c = Call {
-        name,
-        harmless: effect <= Effect::Fetch || spec.idempotent,
-        keyed: keyed(&spec),
-        effect,
-        spec,
-    };
+    let c = Call { harmless: effect <= Effect::Fetch || spec.idempotent, keyed: keyed(&spec), effect, spec };
     if c.keyed
         && input.get("key").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty())
         && let Some(o) = input.as_object_mut()
@@ -392,19 +408,7 @@ async fn call(k: &Kernel, w: &Work, name: &str, mut input: Value, light: &Cancel
 /// the call again.
 fn recover(k: &Kernel, w: &Work, c: &Call, summary: Option<&str>) -> Result<Option<Verdict>> {
     let tag = w.step.tag();
-    let mine =
-        |run: Option<&str>, step: Option<&str>| run == Some(w.run.id.as_str()) && step == Some(tag.as_str());
     k.db().read(|db| {
-        let asked = approval::list(db, Some(&w.run.workspace_id), None)?
-            .into_iter()
-            .find(|a| a.tool == c.name && a.created_at >= w.since && mine(a.actor.run_id(), a.actor.step()));
-        if let Some(a) = asked {
-            return Ok(Some(Verdict::Wait(Wait::new(
-                WaitKind::Approval,
-                format!("approval:{}", a.id),
-                a.summary,
-            ))));
-        }
         if c.effect.leaves_chausar() {
             let receipts: Vec<_> = external::of_run(db, &w.run.id)?
                 .into_iter()

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { WorkflowRunView } from "@/contracts";
 import { useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, IconButton, List, Load, Page, Segmented, useStore } from "@/kit";
+import { Button, ErrorNote, IconButton, List, Load, Page, Segmented, Waiting, useStore } from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import { go, usePlace } from "@/shell/router";
 import type { ScreenProps } from "@/shell/feature";
@@ -19,13 +19,17 @@ import { Side } from "./side";
 import { StepIcon } from "./step-icon";
 import { StepResult } from "./step-result";
 import { viewing } from "./view";
-import { nameOf } from "./words";
+import { nameOf, needsYou } from "./words";
 
 export default function RunScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
-  // Which round of a loop to show.
+  return <RunPage key={id} id={id} />;
+}
+
+function RunPage({ id }: { id: string }) {
+  // Keep the drawing while loading another pass, never a different run's actions.
   const [iter, setIter] = useState<string | undefined>();
-  const q = useRun(id, iter);
+  const q = useRun(id, iter, true);
   return q.data ? (
     <Run key={id} run={q.data} query={q} onRound={setIter} />
   ) : (
@@ -50,7 +54,7 @@ function Run({
   const narrow = useNarrow();
   const chosen = useStore(viewing, (s) => s.view);
   const as = narrow ? "list" : chosen;
-  const waiting = look && [...look.steps.values()].find(asks);
+  const waiting = run.steps.find((s) => s.id === run.waits.find(needsYou)?.step_id) ?? run.steps.find(asks);
   const [picked, setPicked] = useState<string | null>(waiting?.node_id ?? null);
   const step = find(def, picked);
   const result = step && look?.steps.get(step.id);
@@ -101,7 +105,13 @@ function Run({
     >
       <div className="flex h-full min-h-0">
         <div className="flex min-w-0 flex-1 flex-col">
-          <RunStrip query={query} onStep={setPicked} />
+          <RunStrip
+            query={query}
+            onStep={(node) => {
+              onRound(undefined);
+              setPicked(node);
+            }}
+          />
           {run.children.length > 0 && (
             <div className="border-b border-line px-4 py-2">
               <h2 className="text-sm text-mute">
@@ -138,8 +148,10 @@ function Run({
         </div>
         {step && look && (
           <Side lead={<StepIcon step={step} />} title={nameOf(step)} onClose={() => setPicked(null)}>
-            {result ? (
-              <StepResult look={look} step={result}>
+            {query.isPlaceholderData ? (
+              <Waiting rows={3} />
+            ) : result ? (
+              <StepResult key={result.id} look={look} step={result}>
                 {result.progress && <Rounds run={run.id} step={result.id} onRound={onRound} look={look} />}
               </StepResult>
             ) : (
@@ -167,7 +179,7 @@ export function Rounds({
   onRound: (iter: string | undefined) => void;
 }) {
   const [bad, setBad] = useState(false);
-  const q = useOp("workflows.run_rounds", { id: step }, { topics: ["workflow_steps"], keep: true });
+  const q = useOp("workflows.run_rounds", { id: step }, { topics: ["workflow_steps", "workflow_runs"] });
   const rounds = q.data?.filter((r) => !bad || r.error);
   const loop = [...look.steps.values()].find((s) => s.id === step);
   const shown = look.run.rounds[step] as number | undefined;
@@ -187,12 +199,14 @@ export function Rounds({
           ]}
         />
       </div>
+      {q.error && <ErrorNote error={q.error} onRetry={() => void q.refetch()} />}
       <ol className="flex max-h-48 flex-wrap gap-1 overflow-y-auto" data-run={run}>
         {rounds?.map((r) => (
           <li key={r.n}>
             <button
               type="button"
               aria-pressed={shown === r.n}
+              aria-label={r.error ? t("Pass {n} failed", { n: r.n + 1 }) : undefined}
               title={r.error?.message}
               onClick={() => onRound(name(r.n))}
               className={
