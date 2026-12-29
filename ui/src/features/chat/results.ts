@@ -171,6 +171,9 @@ function changes(part: ToolPart, ws: string, out: Item[]) {
 }
 
 export function results(m: Message): Result[] {
+  // A workspace write has its own receipt. It becomes a chat result only when
+  // the agent finishes the reply successfully.
+  if (m.sender.kind === "agent" && m.state !== "complete") return [];
   const items: Item[] = [];
   for (const part of m.parts) {
     if (part.type === "file") {
@@ -200,7 +203,6 @@ export function results(m: Message): Result[] {
     }
     if (m.sender.kind !== "agent") continue;
     if (part.type === "tool") changes(part, m.workspace_id, items);
-    if (m.state !== "complete") continue;
     if (part.type === "view") collect(readView(part.spec), items);
     if (part.type === "text") charts(part.text, items);
   }

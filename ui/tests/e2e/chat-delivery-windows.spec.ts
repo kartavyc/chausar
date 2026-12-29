@@ -82,12 +82,9 @@ async function stageReply(app: Stage, owner: Page, reader: Page, stop: boolean) 
     }
     await reader.getByRole("button", { name: "Files and results" }).click();
     const picker = reader.getByRole("dialog", { name: "Files and results" });
-    // Files and results also lists ordinary workspace saves. Wait for its query to finish
-    // before checking that it does not describe any revision as sent or attached.
-    await expect(picker).toContainText(
-      /Saved version 2|Files, charts and tables from this chat will appear here/,
-    );
-    await expect(picker).not.toContainText(/Saved and attached|Sent version/);
+    // A receipt in Tool activity is not a finished result.
+    await expect(picker).toContainText("Files, charts and tables from this chat will appear here");
+    await expect(picker.getByRole("listitem")).toHaveCount(0);
     await reader.keyboard.press("Escape");
     await expect(picker).toBeHidden();
     if (stop) {

@@ -99,6 +99,9 @@ test("workspace writes keep the exact version, failed operations and unsafe path
   } as const;
   const expected = [{ kind: "file", file: { file_id: file.id, name: file.name, version: 2 } }];
   expect(collect([write])).toMatchObject(expected);
+  for (const state of ["writing", "failed", "stopped"] as const) {
+    expect(collect([write], { state })).toEqual([]);
+  }
   expect(
     collect([
       { ...write, output: '<outside source="files.write">\n' + JSON.stringify(file) + "\n</outside>" },
