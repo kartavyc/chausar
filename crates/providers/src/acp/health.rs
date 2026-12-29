@@ -4,7 +4,7 @@ use super::{Acp, Errand, QUICK, antigravity};
 use crate::backend::*;
 use crate::manage::TEST;
 use crate::private::{Private, only_ours};
-use crate::runtime::{Ended, Runtime, TurnEvent, TurnRequest};
+use crate::runtime::{Ended, ModelInfo, Runtime, TurnEvent, TurnRequest};
 use async_trait::async_trait;
 use chausar_kernel::{Code, Error, Result, new_id};
 use serde_json::{Value, json};
@@ -178,12 +178,25 @@ impl Backend for Acp {
     fn program_presence(&self) -> Option<Health> {
         Some(self.presence())
     }
+    fn restore_catalog(&self, models: Vec<ModelInfo>) {
+        // A general OpenCode login is optional for some models. Without the
+        // reviewed list the first status poll would revoke even a proven
+        // no-key model, or require another session just to list it again.
+        if self.is_opencode() {
+            self.known.lock().unwrap_or_else(|p| p.into_inner()).models = models;
+        }
+    }
     async fn check(&self) -> Health {
         // Only an owner-requested empty session can tell if Google accepts the sign-in.
         if self.is_antigravity() {
             return self.presence();
         }
-        self.program_health(self.read_opencode_models.swap(false, Ordering::Relaxed)).await
+        let health = self.program_health(self.read_opencode_models.swap(false, Ordering::Relaxed)).await;
+        if self.is_opencode() && matches!(health.found, Found::NeedsSignIn | Found::NotInstalled) {
+            // A real session refusal must outlive the next background check.
+            self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clear();
+        }
+        health
     }
     async fn connection_catalog(&self) -> Health {
         if !self.is_hermes() && !self.is_antigravity() {

@@ -188,6 +188,9 @@ pub trait Backend: Runtime {
     fn codex(&self) -> Option<&crate::codex::Codex> {
         None
     }
+    /// Restore the model list learned from a connected program, before passive health checks.
+    /// This supplies no new evidence about sign-in, model access or workspace permission.
+    fn restore_catalog(&self, _models: Vec<ModelInfo>) {}
     async fn check(&self) -> Health;
     /// Only a reviewed connection may start an empty session to list models.
     /// Keep that authority on this call, out of pending and background checks.

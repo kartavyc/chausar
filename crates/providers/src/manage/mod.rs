@@ -110,7 +110,18 @@ impl Module for Providers {
         for p in k.db().read(store::list)? {
             let Some(l) = desk.listed(&p) else { continue }; // known to a newer version only
             match l.build_saved(k, &p.reach) {
-                Ok(b) => self.hub.add_backend(&p.id, &p.name, &p.reach.client_id, b),
+                Ok(b) => {
+                    if p.connected
+                        && !p.custom
+                        && !p.disabled
+                        && p.kind == ProviderKind::Program
+                        && matches!(p.state, ProviderState::Ready | ProviderState::Unhealthy)
+                        && !p.models.is_empty()
+                    {
+                        b.restore_catalog(p.models);
+                    }
+                    self.hub.add_backend(&p.id, &p.name, &p.reach.client_id, b);
+                }
                 Err(e) => tracing::warn!(provider = p.id, error = ?e, "could not set up"),
             }
         }

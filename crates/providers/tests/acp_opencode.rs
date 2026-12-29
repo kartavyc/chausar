@@ -1,7 +1,8 @@
 //! OpenCode setup with a synthetic ACP program. No installation, account or service is used.
 mod support;
 
-use chausar_kernel::{Actor, testkit::kernel};
+use chausar_kernel::testkit::{START, kernel, open, temp_home};
+use chausar_kernel::{Actor, Clock, HOUR};
 use chausar_providers::acp::{Acp, catalog};
 use chausar_providers::backend::Backend;
 use chausar_providers::manage::{ProviderKind, Providers};
@@ -178,4 +179,76 @@ async fn opencode_reports_real_authentication_requirements_without_prompting() {
     assert_eq!(health.found, chausar_providers::backend::Found::NeedsSignIn);
     assert!(health.models.is_empty());
     assert_eq!(methods(tmp.path()), ["initialize", "session/new"]);
+}
+
+#[tokio::test]
+async fn restart_keeps_discovery_separate_from_proof_and_respects_a_fresh_auth_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path();
+    let home = temp_home();
+    let start = |role, now| {
+        let acp = backend(role, path);
+        let providers = Providers::only(vec![("opencode", "OpenCode", ProviderKind::Program, acp)]);
+        open(home.clone(), Clock::manual(now), vec![Box::new(providers)])
+    };
+    let k = start("grouped", START);
+    k.start().await.unwrap();
+    settled(&k).await;
+    let shop = op(&k, "workspaces.create", json!({"name":"Shop","kind":"business"})).await.unwrap();
+    let ws = shop["id"].as_str().unwrap();
+    let owner = k.ctx(Actor::Owner, Some(ws));
+    let before = one(&k, "opencode").await;
+    let connect = json!({"id":"opencode","agreed":true,"reviewed_access":before["before_connect"]});
+    let discovered = owner.call("providers.connect", connect.clone()).await.unwrap();
+    k.shutdown().await;
+    drop(owner);
+    drop(k);
+
+    // Listing available choices is not proof of a reply. Closing the app
+    // before choosing a model must not trigger a test or lose the list.
+    let k = start("grouped", START + HOUR);
+    k.start().await.unwrap();
+    let owner = k.ctx(Actor::Owner, Some(ws));
+    let list = owner.call("providers.detect", json!({"id":"opencode"})).await.unwrap();
+    assert_eq!(list[0]["models"], discovered["models"]);
+    assert_eq!(list[0]["state"], "unhealthy");
+    assert!(list[0]["answered_at"].is_null());
+    assert_eq!(methods(path).iter().filter(|m| *m == "session/new").count(), 1);
+    assert!(!methods(path).iter().any(|m| m == "session/prompt"));
+    let choice = json!({"id":"opencode","model":CHOSEN_FREE});
+    let tested = owner.call("providers.test", choice.clone()).await.unwrap();
+    assert_eq!(tested["ok"], true);
+    let saved = owner.call("providers.set_default", choice).await.unwrap();
+    assert_eq!(saved["default"]["model"], CHOSEN_FREE);
+    k.shutdown().await;
+    drop(owner);
+    drop(k);
+
+    // The new process has no in-memory session and reports no general login.
+    // Neither startup nor Detect may create a session to rediscover models.
+    let count = methods(path).len();
+    let k = start("needs_sign_in", START + 2 * HOUR);
+    k.start().await.unwrap();
+    let owner = k.ctx(Actor::Owner, Some(ws));
+    let list = owner.call("providers.detect", json!({"id":"opencode"})).await.unwrap();
+    let row = &list[0];
+    assert_eq!(row["models"], discovered["models"]);
+    assert_eq!(row["answered_at"], tested["provider"]["answered_at"]);
+    assert_eq!(row["state"], "ready");
+    assert_eq!(row["works_here"], false);
+    assert_eq!(owner.call("providers.choices", json!({})).await.unwrap()["default"], saved["default"]);
+    let log = methods(path);
+    assert!(log.len() > count);
+    assert!(log[count..].iter().all(|m| m == "initialize"));
+
+    // A fresh review can authorise a session. A real session refusal now
+    // outweighs the previous model list, even on later passive checks.
+    let denied = owner.call("providers.connect", connect).await.unwrap();
+    assert_eq!(denied["state"], "needs_sign_in");
+    assert!(denied["answered_at"].is_null());
+    let list = owner.call("providers.detect", json!({"id":"opencode"})).await.unwrap();
+    assert_eq!(list[0]["state"], "needs_sign_in");
+    assert_eq!(list[0]["models"], json!([]));
+    assert_eq!(methods(path).iter().filter(|m| *m == "session/prompt").count(), 1);
+    k.shutdown().await;
 }
