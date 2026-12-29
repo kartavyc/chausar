@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
-import type { Dashboard, DeviceTeam, Pairing, Published } from "../../src/contracts";
+import type { Dashboard, Pairing, Published } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
+import { joinReader, readerTeam } from "./paired-readers";
 
 async function saveBoard(app: Stage, workspace: string) {
   return (await app.call(
@@ -65,19 +66,7 @@ test("linked readers sync private notes and checkmarks across devices, edits and
   browser,
   page: first,
 }) => {
-  const original = await app.workspace("Reader fixtures");
-  const team = (await app.call(
-    "devices.team_create",
-    {
-      id: "reader-team",
-      shared: { name: "Shared handover" },
-      first: { name: "Indira’s desk" },
-      second: { name: "Omi’s desk" },
-      first_name: "Indira",
-      second_name: "Omi",
-    },
-    original,
-  )) as DeviceTeam;
+  const team = await readerTeam(app);
   const ws = team.shared_id;
   const invite = { name: team.first_name, team_id: team.id, role: "member", workspaces: [ws, team.first_id] };
   const one = await pair(app, invite);
@@ -197,5 +186,78 @@ test("passcode readers still need their own sign-in, and private controls use Hi
     await expect(anonymous.getByText("निजी समीक्षा")).toHaveCount(0);
   } finally {
     await anonymous.close();
+  }
+});
+
+test("linked readers sync in both directions and a revoked login loses only its private controls", async ({
+  fresh: app,
+  browser,
+  page: first,
+}) => {
+  const team = await readerTeam(app);
+  const ws = team.shared_id;
+  const board = await saveBoard(app, ws);
+  const share = await publish(app, ws, board);
+  const url = app.url + share.path;
+  const second = await browser.newPage();
+  const other = await browser.newPage();
+  const saveOp = "dashboards.reader_save";
+  const save = async (page: Page, text: string) => {
+    await note(page).fill(text);
+    const saved = page.waitForResponse(app.url + "/api/op/" + saveOp);
+    await page.getByRole("button", { name: "Save note" }).click();
+    const response = await saved;
+    expect(await response.json()).toMatchObject({ ok: { conflict: false, state: { note: text } } });
+    return response.request().postDataJSON();
+  };
+  const received = async (page: Page, text: string, checked: boolean) => {
+    await expect(note(page)).toHaveValue(text);
+    await expect(check(page)).toBeChecked({ checked });
+  };
+  try {
+    const member = await joinReader(app, team, first, "member");
+    const linked = await joinReader(app, team, second, { linkedTo: member.id });
+    const viewer = await joinReader(app, team, other, "viewer");
+    await Promise.all(
+      [first, second, other].map(async (page) => {
+        await page.goto(url);
+        await expect(note(page)).toBeVisible();
+      }),
+    );
+
+    const [edit] = await Promise.all([
+      save(first, "Review the side entrance"),
+      check(second).check(),
+      save(other, "Ask for directions"),
+    ]);
+    await received(first, "Review the side entrance", true);
+    await received(second, "Review the side entrance", true);
+    await received(other, "Ask for directions", false);
+    // This reader has the same name and share URL, but cannot submit the member's edit.
+    expect((await viewer.post(saveOp, edit)).status()).toBe(401);
+
+    await Promise.all([save(second, "Entrance confirmed"), check(first).uncheck(), check(other).check()]);
+    await received(first, "Entrance confirmed", false);
+    await received(second, "Entrance confirmed", false);
+    await received(other, "Ask for directions", true);
+    await second.bringToFront();
+    await note(second).fill("Unsent directions");
+    await app.call("devices.revoke", { id: linked.id });
+    const connect = second.getByRole("link", { name: "Connect this browser to Chausar" });
+    await expect(connect).toBeVisible();
+    await expect(note(second)).toBeHidden();
+    await expect(second.locator("#reader-note")).toHaveValue("");
+    expect((await linked.post(saveOp, edit)).status()).toBe(401);
+    expect((await linked.post("dashboards.reader_state", edit.share)).status()).toBe(401);
+
+    await Promise.all([first, second, other].map((page) => page.reload()));
+    await expect(second.getByText("Use the side entrance.", { exact: true })).toBeVisible();
+    await expect(connect).toBeVisible();
+    await expect(note(second)).toBeHidden();
+    await expect(check(second)).toBeHidden();
+    await received(first, "Entrance confirmed", false);
+    await received(other, "Ask for directions", true);
+  } finally {
+    await Promise.all([second.close(), other.close()]);
   }
 });
