@@ -22,3 +22,17 @@ node_modules/.bin/vitest run tests/unit/{opencode-setup,chat-provider-recovery,p
 The [program roster](../../crates/providers/src/manage/roster.rs) has one built-in Codex slot per engine. The scripted account changes from Asha to Meera in that slot while the old refresh reply is held. The narrow Hindi view keeps Meera's reading after release. There is one initial connection test and no extra model turn. Separate UI tests cover two saved rows with identical names and a login replacement with an unchanged label. They do not establish support for two simultaneous native Codex slots.
 
 The local ACP program changes sign-in while keeping the same deadline. The old review closes, the old notice cannot open the new account, and only one claim succeeds for the current notice. English and Hindi checks use a scripted desktop notification bridge. No live accounts, native notification delivery, purchases or real sign-in commands are involved.
+
+## First desktop connection and agent permissions
+
+Run [personal-program.spec.ts](../../ui/tests/e2e/personal-program.spec.ts) from `ui` with the same local paths as above. The tests use the built desktop interface in Chromium, a loopback engine, disposable homes and a synthetic Hermes executable. No external account or native app is involved.
+
+```sh
+node_modules/.bin/playwright test tests/e2e/personal-program.spec.ts --workers=1 --trace off
+```
+
+- **OB-onboarding-004.** At 390 × 780 in Hindi, the owner can inspect the full-access explanation and cancel. Discovery and a submission missing the sign-in disclosure start no process. Agreement permits the account check and empty session. Selecting and testing a model sends one test prompt. Two businesses have work waiting. Only Meera’s request runs after a separate grant. A review for Meera cannot grant access to Asha. Disconnect, restart and reconnect require new consent and leave both businesses without access.
+- **Login change.** The program reports a new sign-in time with the same expiry and no account label. The open review closes. The separate test “a changed Hermes sign-in rejects an in-flight business grant” submits the old review after the check, then expects only a fresh review to work. On the original local engine `bin108` with UI `ui114`, the old review was accepted. This is a regression target. Timestamps alone do not identify who signed in.
+- **OB-agents-009.** With an English chat open, a second desktop window raises Ira’s autonomy after confirmation. The existing program request stays pending. Lowering autonomy withdraws it, removes the approval button and marks the run uncertain. The fixture receives no permission to execute and never runs the command.
+
+Chausar asks per program and business. First launch grants no universal access. Chausar has four autonomy settings and leaves pending decisions to the owner on increases. These checks do not establish the comparison product’s three sandbox modes across providers, automatic approval of pending work, or enforcement inside a real personal program.
