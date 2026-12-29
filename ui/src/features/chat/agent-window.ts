@@ -27,6 +27,22 @@ export function closeAgentWindow(sending: boolean) {
   if (canCloseAgentWindow(sending)) dockWindow({ action: "close" });
 }
 
+// Install once before an editor can take the draft lock. Keep the listener
+// during reconnects and workspace changes, even while the dock is unmounted.
+export async function guardNativeClose() {
+  type Frame = {
+    onCloseRequested: (handle: (event: { preventDefault(): void }) => void) => Promise<() => void>;
+  };
+  const native = window.__TAURI__ as { window?: { getCurrentWindow?: () => Frame } } | undefined;
+  const frame = native?.window?.getCurrentWindow?.();
+  if (!frame?.onCloseRequested) throw new Error(t("Could not change the agent dock. Try opening it again."));
+  await frame.onCloseRequested((event) => {
+    event.preventDefault();
+    // The current composer marks a pending send with data-draft-busy.
+    closeAgentWindow(false);
+  });
+}
+
 // Mounted under the authenticated server and scope keys. The shortcut dock
 // never listens to a dedicated window's requests or adopts its selection.
 export function useDedicatedChat(scope: string, sending: boolean) {

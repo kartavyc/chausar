@@ -159,13 +159,15 @@ pub async fn agent_dock(
         }
         return open_agent(app, &key);
     }
+    // The dedicated page checks its draft before either action. Requesting
+    // close again here would re-enter its native close listener.
     if label != "compact" && is_dock(label) {
         return match action.as_str() {
-            "close" => window.close().map_err(|e| e.to_string()),
+            "close" => window.destroy().map_err(|e| e.to_string()),
             "full" => {
                 let path = destination.and_then(|d| d.path(chat.as_deref()?)).ok_or("Invalid chat.")?;
                 super::navigate(app, path);
-                window.close().map_err(|e| e.to_string())
+                window.destroy().map_err(|e| e.to_string())
             }
             _ => Err("Unknown agent window control.".into()),
         };

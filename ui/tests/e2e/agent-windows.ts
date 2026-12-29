@@ -23,6 +23,15 @@ export async function desktop(page: Page, app: Pick<Stage, "token" | "url">, wor
         __CHAUSAR__: { url, token, platform: "desktop" },
         __TAURI__: {
           webview: { getCurrentWebview: () => ({ label }) },
+          window: {
+            getCurrentWindow: () => ({
+              label,
+              onCloseRequested: async (handle: (event: Event) => void) => {
+                window.addEventListener("fixture.close-request", handle);
+                return () => window.removeEventListener("fixture.close-request", handle);
+              },
+            }),
+          },
           core: {
             invoke: async (name: string, args: { action: string; key?: string }) => {
               if (name !== "agent_dock") return;

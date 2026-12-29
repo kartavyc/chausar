@@ -2,6 +2,13 @@ import type { Page } from "@playwright/test";
 import { desktop, button, editor, openChat, loadAgent, agent, chat } from "./agent-windows";
 import { expect, test } from "./fixtures";
 
+async function nativeClose(window: Page) {
+  const prevented = await window.evaluate(
+    () => !dispatchEvent(new Event("fixture.close-request", { cancelable: true })),
+  );
+  expect(prevented).toBe(true);
+}
+
 test("closing a dedicated writer returns its draft to the desk and a stale label cannot reopen it", async ({
   app,
   page,
@@ -76,6 +83,13 @@ test("an unsaved draft blocks closing and handing the chat back until storage re
     sessionStorage.setItem("fixture.full", "1");
   });
   await editor(dock).fill("Revised estimate");
+  await nativeClose(dock);
+  const warning = dock.getByText(/resolve unsaved drafts/);
+  await expect(warning).toBeVisible();
+  await dock.getByRole("listitem").filter({ has: warning }).getByRole("button", { name: "Dismiss" }).click();
+  await expect(warning).toHaveCount(0);
+  expect(await dock.evaluate(() => sessionStorage.getItem("fixture.closed"))).toBeNull();
+  await expect(editor(dock)).toHaveValue("Revised estimate");
   await button(dock, "Close agent window").click();
   await expect(
     dock.getByText("Finish the upload or resolve unsaved drafts before closing this window.", {
@@ -91,5 +105,9 @@ test("an unsaved draft blocks closing and handing the chat back until storage re
   await button(page, "Continue writing here").click();
   await expect(editor(page)).toHaveValue("Revised estimate ₹4500");
   await expect(editor(dock)).toHaveCount(0);
+  await nativeClose(dock);
+  await expect.poll(() => dock.evaluate(() => sessionStorage.getItem("fixture.closed"))).toMatch(/^compact-/);
+  await dock.close();
+  await expect(editor(page)).toHaveValue("Revised estimate ₹4500");
   expect(await app.call("messages.list", { conversation_id: id }, ws)).toEqual([]);
 });

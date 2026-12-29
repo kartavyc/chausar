@@ -141,7 +141,7 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
     return (
       <main className="flex h-dvh flex-col items-center justify-center gap-3 p-5 text-center">
         <p role="status">{t("This chat is unavailable here. Check the active workspace.")}</p>
-        <Button onClick={() => dockWindow({ action: "close" })}>{t("Close agent window")}</Button>
+        <Button onClick={() => closeAgentWindow(sending)}>{t("Close agent window")}</Button>
       </main>
     );
   const choose = (agent: Agent) => {

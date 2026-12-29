@@ -27,6 +27,15 @@ async function shell(page: Page, beforeLoad?: () => Promise<void>) {
         __CHAUSAR_COMPUTER_WINDOWS__: true,
         __TAURI__: {
           webview: { getCurrentWebview: () => ({ label }) },
+          window: {
+            getCurrentWindow: () => ({
+              label,
+              onCloseRequested: async (handle: (event: Event) => void) => {
+                window.addEventListener("fixture.close-request", handle);
+                return () => window.removeEventListener("fixture.close-request", handle);
+              },
+            }),
+          },
           core: {
             invoke: async (name: string, args: { action: string; key?: string }) => {
               if (name === "agent_dock" && args.action === "open" && args.key)
