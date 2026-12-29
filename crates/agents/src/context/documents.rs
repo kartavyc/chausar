@@ -224,9 +224,7 @@ pub(crate) async fn deliver(
                 if run.actor == Actor::Owner
                     && run.kind == RunKind::Chat
                     && runtime.is_some()
-                    && f.size <= 512 * 1024
-                    && matches!(f.mime.as_str(), "image/png" | "image/jpeg" | "image/webp")
-                    && agent::management::available(c, agent::profile_proposal::OP)
+                    && agent::profile_proposal::can_offer_picture(c, &f)
                 {
                     let selection = json!({"file_id":pin.id,"version":pin.version});
                     input.push(notice(index, &format!("has reference {selection}. Only if the owner asks to use this picture for a profile, pass this reference as changes.portrait to agents.propose_profile.")));

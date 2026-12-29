@@ -139,12 +139,13 @@ async fn exclusion_survives_history_quotes_tools_rerun_branch_and_side_question(
     c.call("messages.edit", json!({"id":m["id"],"text":"Please compare again","rerun":true})).await.unwrap();
     idle(&c, &chat).await;
     let rerun = brain.last().unwrap();
-    let [_, Input::Text { text: mint }, Input::Image { path, .. }, Input::Text { text }] =
-        rerun.input.as_slice()
-    else {
+    // The remaining picture is visible, but an edited message can no longer
+    // authorize that picture for a profile change.
+    let [_, Input::Image { path, .. }, Input::Text { text }] = rerun.input.as_slice() else {
         panic!("{rerun:?}")
     };
-    assert_reference(mint, &b);
+    assert!(!rerun.text().contains("changes.portrait"));
+    assert!(!rerun.text().contains(b.as_str().unwrap()));
     assert_eq!(std::fs::read_to_string(path).unwrap(), "mint.png");
     assert!(text.contains("labels.txt") && text.contains(d.as_str().unwrap()));
     let branch = c.call("conversations.branch", json!({"id":chat["id"]})).await.unwrap();

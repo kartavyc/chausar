@@ -32,6 +32,18 @@ fn invalid() -> Error {
     )
 }
 
+/// A delivered image may still be ineligible for a profile change. Check the
+/// same owner, latest unedited message and pinned file as a real proposal.
+/// Delivery remains independent and an actual proposal checks again.
+pub(crate) fn can_offer(c: &Ctx, file: &File) -> bool {
+    let selection = ProfilePictureSelection { file_id: file.id.clone(), version: file.version };
+    c.read(|db| {
+        let run = source(c, db, c.workspace()?, false)?;
+        selection.current(c, db, &run)
+    })
+    .is_ok_and(|current| current.sha256 == file.sha256)
+}
+
 impl ProfilePictureSelection {
     pub(super) fn current(&self, c: &Ctx, db: &Connection, run: &Run) -> Result<File> {
         let ws = c.workspace()?;

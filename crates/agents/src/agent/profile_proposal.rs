@@ -3,6 +3,7 @@
 mod access;
 mod ai;
 pub(super) mod picture;
+pub(crate) use picture::can_offer as can_offer_picture;
 
 use super::{
     Agent, AgentState, AgentUpdate, Avatar, Notify, ai_choice, in_workspace, update, validated_patch, yes,

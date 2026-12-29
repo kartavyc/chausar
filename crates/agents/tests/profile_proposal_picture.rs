@@ -215,6 +215,28 @@ async fn no_substitute_path_or_unselected_picture_can_enter_a_review() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn chat_skips_the_profile_hint_for_unusable_file_metadata() {
+    for (name, data) in [
+        ("empty.png", vec![]),
+        ("oversize.png", vec![0; MAX + 1]),
+        ("passcode=example.png", bytes(ImageFormat::Png)),
+        ("logo.gif", b"GIF89a".to_vec()),
+    ] {
+        let d = desk().await;
+        let f = put(&d, name, &data);
+        let _author = author(&d, &f).await;
+        let request = d.brain.last().unwrap();
+        assert!(
+            request.input.iter().any(|part| matches!(part, chausar_providers::runtime::Input::Image { .. })),
+            "{name}"
+        );
+        assert!(!request.text().contains("changes.portrait"), "{name}");
+        assert!(!request.text().contains(&selection(&f).to_string()), "{name}");
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn oversize_fake_transparent_and_unsupported_images_never_offer_a_partial_save() {
     let mut over = bytes(ImageFormat::Png);
     over.resize(MAX + 1, 0);
