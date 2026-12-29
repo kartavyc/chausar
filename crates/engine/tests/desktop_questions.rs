@@ -221,8 +221,11 @@ async fn launcher_questions_keep_network_and_agent_folders_out_of_each_turn() {
     until(|| state(&k, id) == RunState::Done).await;
     assert_eq!(launch.status(&c).await.unwrap()["text"], "Resumed launcher answer.");
 
-    let ordinary =
-        c.call("agents.ask", json!({"prompt": "Ordinary question", "background": true})).await.unwrap();
+    // An owner ask must opt into the agent's tools. Omitting them also disables network access.
+    let ordinary = c
+        .call("agents.ask", json!({"prompt": "Ordinary question", "background": true, "tools": ["*"]}))
+        .await
+        .unwrap();
     until(|| state(&k, &ordinary["run_id"]) == RunState::Done).await;
     let turns = provider.seen();
     let [initial, resumed, ordinary_turn] = turns.as_slice() else { panic!("expected three turns") };
@@ -235,6 +238,7 @@ async fn launcher_questions_keep_network_and_agent_folders_out_of_each_turn() {
     assert_ne!(initial.cwd, resumed.cwd);
     assert_eq!(ordinary_turn.run_id, ordinary["run_id"].as_str().unwrap());
     assert!(ordinary_turn.network);
+    assert!(ordinary_turn.had_mcp && !ordinary_turn.tools.is_empty());
     assert_eq!(ordinary_turn.extra_dirs, [project]);
     assert!(ordinary_turn.cwd.starts_with(engine_home.join("files")));
     k.shutdown().await;
