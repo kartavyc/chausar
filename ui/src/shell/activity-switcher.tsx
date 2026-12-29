@@ -1,3 +1,4 @@
+import { allChatsPath } from "@/features/chat/history-layout";
 import {
   BellOff,
   ChevronRight,
@@ -219,7 +220,7 @@ function Activity() {
             >
               {t("Recently opened")}
             </button>
-            <Link to="/chat" onClick={close} className="hover:underline">
+            <Link to={allChatsPath()} onClick={close} className="hover:underline">
               {t("All chats")}
             </Link>
           </div>

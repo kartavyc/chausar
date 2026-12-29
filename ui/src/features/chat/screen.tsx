@@ -305,7 +305,7 @@ function ChatPage({
   const id = useId();
   const { inline, width, min, max, initial } = historyLayout(available, saved, narrow, right);
   const desktop = desktopChat();
-  const requested = historyDestination(path, query.get("agent"), desktop);
+  const requested = historyDestination(path, query.get("agent"), desktop, query.get("history"));
   const listOnly =
     !right && ((requested && !inline) || (desktop && path === "/chat" && role === "viewer" && !mayStart));
   const shown = !listOnly && inline && historyOpen;

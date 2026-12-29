@@ -9,6 +9,7 @@ import {
   type ReactNode,
   Suspense,
   use,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -24,7 +25,7 @@ import type { Me } from "@/contracts";
 import { IconButton } from "@/kit/button";
 import { cx } from "@/kit/cx";
 import { useShortcut } from "@/kit/keys";
-import { Sheet } from "@/kit/overlay";
+import { DialogScope, Sheet } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
 import { ReadingPane } from "@/kit/reading-pane";
 import { Resizer } from "@/kit/split";
@@ -78,7 +79,16 @@ export function WindowPanels({
     !tab || (may(me, tab.read) && (!(tab.owner || found?.feature.ownerOnly) || me?.role === "owner"));
   const eligible = (found || launch) && tab && allowed && (kind !== "chat-panes" || choosing) ? value : null;
   const layout = usePanelLayout(eligible, navigate, memory, !!chat);
-  const roomy = useRoomy();
+  const wide = useRoomy();
+  // A form opened from a tab lives in that tab, even when its dialog is portalled.
+  // Keep the underlying layout until the last form closes. No draft leaves the
+  // component or survives a change to the reader or workspace.
+  const [held, hold] = useState<{ roomy: boolean; count: number }>();
+  const roomy = held?.roomy ?? wide;
+  const keepLayout = useCallback(() => {
+    hold((v) => ({ roomy, count: (v?.count ?? 0) + 1 }));
+    return () => hold((v) => (v && v.count > 1 ? { ...v, count: v.count - 1 } : undefined));
+  }, [roomy]);
   const width = useStore(prefs, (p) => p.panelWidth);
   const outer = useRef<HTMLElement>(null);
   const sheetBody = useRef<HTMLDivElement>(null);
@@ -313,6 +323,7 @@ export function WindowPanels({
       </div>
     );
   }
+  body = <DialogScope value={keepLayout}>{body}</DialogScope>;
   if (!roomy)
     return (
       <Sheet open onOpenChange={(o) => !o && close()} title={launch?.title ?? t("Details")}>

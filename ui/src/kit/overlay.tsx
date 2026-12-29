@@ -1,6 +1,16 @@
 import { X } from "lucide-react";
 import { Dialog as D, Popover as P, Tooltip as T } from "radix-ui";
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { t } from "@/i18n";
 import { Button, IconButton } from "./button";
 import { cx } from "./cx";
@@ -151,6 +161,9 @@ function Body({ children }: { children: ReactNode }) {
   );
 }
 
+/** An enclosing layout can defer moving a form to another React tree until it closes. */
+export const DialogScope = createContext<(() => () => void) | null>(null);
+
 /** For a decision or a short form. On a phone it rises from the bottom. */
 export function Dialog({
   open,
@@ -164,6 +177,10 @@ export function Dialog({
   onCloseAutoFocus,
   returnTo,
 }: DialogProps) {
+  const keepLayout = use(DialogScope);
+  useLayoutEffect(() => {
+    if (open && keepLayout) return keepLayout();
+  }, [open, keepLayout]);
   // Whatever had focus outside when it first showed opened it, trigger or not.
   const [opener] = useState(() => ({ current: lastOutside }));
   return (

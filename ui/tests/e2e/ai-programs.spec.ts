@@ -549,7 +549,9 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
     await page.waitForFunction(() => (window as unknown as { noticeReady: () => boolean }).noticeReady());
     await click(notice!);
     await expect(page).toHaveURL(/\/routines$/);
-    await expect(page.getByText("यह अपडेट अब उपलब्ध नहीं है। मौजूदा काम होम पर देखें।")).toBeVisible();
+    await expect(
+      page.getByText("यह अपडेट अब उपलब्ध नहीं है। मौजूदा काम होम पर देखें।", { exact: true }),
+    ).toBeVisible();
   } finally {
     app.stop();
     rmSync(bare, { recursive: true, force: true });

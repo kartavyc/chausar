@@ -1,5 +1,6 @@
 // No activation grants access. A retry repeats only the live checks, and only
 // while this window still belongs to the same reader and workspace.
+import { allChatsPath } from "@/features/chat/history-layout";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
@@ -85,7 +86,7 @@ export function useOpenNotice() {
               ? {
                   label: home ? t("Home") : t("All chats"),
                   run: () => {
-                    if (active()) go(home ? "/" : "/chat");
+                    if (active()) go(home ? "/" : allChatsPath());
                   },
                 }
               : undefined,

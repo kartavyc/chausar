@@ -1,3 +1,4 @@
+import { allChatsPath } from "@/features/chat/history-layout";
 import { previews } from "@/kit/privacy";
 import { conversationPreview } from "@/features/chat/summary";
 import { FilePenLine, MessageSquare, Users } from "lucide-react";
@@ -54,7 +55,7 @@ export function ContinueWork({ chats, waiting }: { chats: Conversation[]; waitin
       <h3 className="sr-only">{t("Recent chats")}</h3>
       <Resume key={chat.id} chat={chat} waiting={!!waiting?.has(chat.id)} />
       <Link
-        to="/chat"
+        to={allChatsPath()}
         className="shrink-0 rounded py-2 text-sm font-medium text-fg2 hover:text-fg hover:underline"
       >
         {t("All chats")}

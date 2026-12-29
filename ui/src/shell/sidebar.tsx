@@ -1,5 +1,5 @@
 import { ChevronRight, Ellipsis, ExternalLink, Pin, PinOff, Search, ToolCase } from "lucide-react";
-import { type ReactNode, useId, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { useCurrentServer, useOp, useStatus } from "@/engine";
 import { ComputerSwitcher } from "@/features/agents/computers";
 import { useCommands } from "./commands";
@@ -52,6 +52,16 @@ export function NavContent({
 }) {
   const areas = useAreas({ sidebar: true });
   const commands = useCommands();
+  const scroll = useRef<HTMLDivElement>(null);
+  const current = desktop ? desktopDestinations(areas).primary.find((a) => a.active)?.id : undefined;
+  useLayoutEffect(() => {
+    // Back from a specialist tool can leave every daily link above the viewport.
+    // Only move on navigation, so exploring Tools never fights the scroll wheel.
+    const pane = scroll.current;
+    if (!pane || !current) return;
+    pane.scrollTop = 0;
+    pane.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [current]);
   const settings = useSettingsLinks(desktop);
   const shortcut = (id: string) => commands.find((c) => c.id === id)?.shortcut;
   const group = (g: Group) => areas.filter((a) => a.group === g);
@@ -69,7 +79,10 @@ export function NavContent({
       >
         <WorkspaceSwitcher rail={rail} />
       </div>
-      <div className="@container min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3 [@media(max-height:780px)]:pb-1">
+      <div
+        ref={scroll}
+        className="@container min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-3 [@media(max-height:780px)]:pb-1"
+      >
         <NavButton
           rail={rail}
           icon={<Search size={17} strokeWidth={1.75} aria-hidden />}

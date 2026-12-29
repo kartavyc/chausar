@@ -74,7 +74,7 @@ function useListState() {
     opening?.server === server.id && opening.workspace === workspace.id && opening.path === path
       ? opening
       : undefined;
-  const requested = historyDestination(path, query.get("agent"), desktopChat());
+  const requested = historyDestination(path, query.get("agent"), desktopChat(), query.get("history"));
   const [historyOpen, setHistoryOpen] = useState(requested || !!fromHistory);
   useLayoutEffect(() => {
     opening = undefined;
