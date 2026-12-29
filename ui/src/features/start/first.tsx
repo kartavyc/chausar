@@ -15,7 +15,7 @@ import { offersAcpModels, useChoosingAcpModel } from "./opencode";
 import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
-import { go } from "@/shell/router";
+import { go, usePlace } from "@/shell/router";
 import { works, useAsking } from "@/features/ai/ask";
 import { useProviders } from "@/features/ai/use-providers";
 import { useRole, useMay } from "@/shell/role";
@@ -31,7 +31,9 @@ export function useFirstStart(): boolean | undefined {
   // workspace ID when someone chose to explore before connecting an AI.
   const { url } = useCurrentServer();
   const ws = useWorkspace().id;
-  const started = useStore(prefs, (p) => p.lookedAround.includes(url) || p.lookedAround.includes(ws));
+  const { path } = usePlace();
+  const visited = useStore(prefs, (p) => p.lookedAround);
+  const started = visited.includes(url) || visited.includes(ws);
   // Connecting an AI is the owner's. Somebody who may not is never held at this page.
   const role = useRole();
   const may = useMay("providers.connect");
@@ -57,10 +59,12 @@ export function useFirstStart(): boolean | undefined {
   // A new device can join a server that already has a working program. Remember
   // that here too, so checking or disconnecting the last program keeps Settings open.
   useEffect(() => {
-    if (role === undefined || !may || !has || started || choosing || query.error || !query.data || !answered)
-      return;
+    // Upgrade the old workspace marker before a workspace switch can strand
+    // the owner in setup. This is a navigation preference, never a grant.
+    if (role === undefined || !may || !has || visited.includes(url)) return;
+    if (!started && (choosing || query.error || !query.data || !answered)) return;
     prefs.set((p) => (p.lookedAround.includes(url) ? p : { ...p, lookedAround: [...p.lookedAround, url] }));
-  }, [role, may, has, started, choosing, query.error, query.data, answered, url]);
+  }, [role, may, has, started, choosing, query.error, query.data, answered, url, visited]);
   if (role === undefined) return undefined;
   if (!may) return false;
   if (!has || started) return false;
@@ -68,6 +72,10 @@ export function useFirstStart(): boolean | undefined {
   if (choosing) return true;
   if (query.error) return true;
   if (!query.data || (verify && choice.isPending)) return undefined;
+  // A returning owner may have working accounts but no usable default.
+  // Let them open a specific screen to review costs or repair the choice.
+  // Home still requires an answer from the default. Never select a substitute.
+  if (path !== "/" && !usual && list.some((p) => works(p) && !asking[p.id])) return false;
   return !answered;
 }
 

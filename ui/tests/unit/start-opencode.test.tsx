@@ -12,6 +12,8 @@ import { Document, type Element, dispatch } from "./fake-dom";
 
 const session = vi.hoisted(() => ({
   call: vi.fn(),
+  path: "/",
+  workspace: "fixture-workspace",
   list: [] as Provider[],
   saved: {} as { default?: { provider_id: string; model: string } },
 }));
@@ -26,8 +28,12 @@ vi.mock("@/engine", async (original) => ({
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: () => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),
-  useWorkspace: () => ({ id: "fixture-workspace" }),
+  useWorkspace: () => ({ id: session.workspace }),
   useCurrentServer: () => ({ url: "http://127.0.0.1:43119" }),
+}));
+vi.mock("@/shell/router", async (original) => ({
+  ...(await original<typeof import("@/shell/router")>()),
+  usePlace: () => ({ path: session.path }),
 }));
 vi.mock("@/shell/role", () => ({ useMay: () => true, useRole: () => "owner" }));
 vi.mock("@/kit", async (original) => ({
@@ -110,6 +116,8 @@ beforeEach(() => {
   root = createRoot(container as unknown as HTMLElement);
   client = new QueryClient();
   ready.mockClear();
+  session.path = "/";
+  session.workspace = "fixture-workspace";
   session.saved = {};
   session.list = [installed];
   session.call.mockReset().mockImplementation(async (name: string) => {
@@ -434,3 +442,42 @@ it("leaves saved and custom accounts visible when collapsing other key providers
   expect(container.textContent).toContain("Studio");
   expect(session.call).not.toHaveBeenCalled();
 });
+
+it("carries an older workspace welcome preference across the same server without granting access", async () => {
+  prefs.set({ ...prior, language: "en", lookedAround: [session.workspace] });
+  session.list = [{ ...answered, default: true, works_here: false }];
+  await render();
+  expect(container.textContent).toBe("Home");
+  session.workspace = "another";
+  await render();
+  expect(container.textContent).toBe("Home");
+  expect(prefs.get().lookedAround).toContain("http://127.0.0.1:43119");
+  expect(session.call).not.toHaveBeenCalled();
+});
+
+it.each(["/settings/ai", "/chat/new"])(
+  "keeps %s reachable with a working alternative and leaves the default unresolved",
+  async (path) => {
+    session.path = path;
+    const alternative: Provider = {
+      ...answered,
+      id: "studio",
+      name: "Studio",
+      kind: "api",
+      works_here: true,
+      before_connect: null,
+    };
+    const usual: Provider = { ...alternative, id: "usual", name: "Usual", default: true, answered_at: null };
+    session.list = [usual];
+    await render();
+    expect(container.textContent).not.toBe("Home");
+    session.list = [usual, alternative];
+    await render();
+    expect(container.textContent).toBe("Home");
+    session.path = "/";
+    await render();
+    expect(container.textContent).toContain("Use Studio by default");
+    expect(prefs.get().lookedAround).toEqual([]);
+    expect(session.call).not.toHaveBeenCalled();
+  },
+);
