@@ -1,6 +1,6 @@
 //! Exercise the approval job, wait, resumed chat and file store together.
 mod common;
-use chausar_files::FilesModule;
+use chausar_files::{FilesModule, store::reply::continued};
 use chausar_kernel::{Clock, Home, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use common::*;
@@ -43,6 +43,26 @@ async fn pending() -> (Desk, String, String, Value) {
 
 fn yes(req: &Value) -> Value {
     json!({"id":req["id"],"approve":true,"seen":req["facts"]["bound"]})
+}
+
+async fn attachments(d: &Desk, chat: &str) -> Vec<Value> {
+    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await;
+    messages
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["parts"].as_array().unwrap())
+        .filter(|p| p["type"] == "file")
+        .cloned()
+        .collect()
+}
+
+async fn assert_attachment(d: &Desk, chat: &str, file: &Value) {
+    let parts = attachments(d, chat).await;
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0]["file_id"], file["id"]);
+    assert_eq!(parts[0]["version"], file["version"]);
+    assert_eq!(parts[0]["sha256"], file["sha256"]);
 }
 
 async fn hidden(d: &Desk, run: &str, req: &Value) {
@@ -110,16 +130,7 @@ async fn delayed_yes_attaches_once_on_the_authorized_continuation() {
     assert_eq!(calls[0]["state"], "done");
     assert_eq!(calls[0]["turn"], 1);
     assert_eq!(calls[0]["approval_id"], req["id"]);
-    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await;
-    let parts: Vec<_> = messages
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|m| m["parts"].as_array().unwrap())
-        .filter(|p| p["type"] == "file")
-        .collect();
-    assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0]["file_id"], file["file"]["id"]);
+    assert_attachment(&d, &chat, &file["file"]).await;
     d.k.shutdown().await;
 }
 
@@ -200,8 +211,7 @@ async fn approval_stages_privately_and_stop_before_the_answer_drops_it() {
     d.k.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_explicit_versioned_edit_still_saves_as_soon_as_approved() {
+async fn pending_edit() -> (Desk, String, String, Value, Value) {
     let edit =
         call("files.write", json!({"path":PATH,"text":BODY,"expect_version":1,"attach_to_reply":true}));
     let d = open(testkit::temp_home(), Scripted::new([edit, answer("Waiting.")])).await;
@@ -215,11 +225,152 @@ async fn an_explicit_versioned_edit_still_saves_as_soon_as_approved() {
     let run = text(&d.say(&chat, "Edit captions.").await, "run_id");
     d.until(&run, "waiting").await;
     let req = d.ok("approvals.list", json!({"state":"pending"})).await[0].clone();
+    (d, chat, run, req, old)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_explicit_versioned_edit_still_saves_as_soon_as_approved() {
+    let (d, chat, run, req, old) = pending_edit().await;
+    d.brain.then([answer("Ready.")]);
+    d.ok("approvals.answer", yes(&req)).await;
+    d.until(&run, "done").await;
+    let saved = d.ok("files.read", json!({"id":old["id"]})).await;
+    assert_eq!(saved["text"], BODY);
+    assert_eq!(saved["file"]["version"], 2);
+    assert_attachment(&d, &chat, &saved["file"]).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_the_resumed_edit_leaves_the_save_without_an_attachment() {
+    let (d, chat, run, req, old) = pending_edit().await;
     d.brain.then([Step::Hang]);
     d.ok("approvals.answer", yes(&req)).await;
     testkit::eventually("resumed edit", || d.brain.seen().len() == 2).await;
     d.ok("runs.stop", json!({"id":run})).await;
+    assert!(attachments(&d, &chat).await.is_empty());
     assert_eq!(d.ok("files.read", json!({"id":old["id"]})).await["text"], BODY);
     assert_eq!(d.ok("files.read", json!({"id":old["id"],"version":1})).await["text"], "First");
     d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approved_draft_can_be_checked_privately_on_the_resumed_turn() {
+    let (d, chat, run, req) = pending().await;
+    d.brain.then([call("files.read", json!({"path":PATH,"version":1})), Step::Hang]);
+    d.ok("approvals.answer", yes(&req)).await;
+    testkit::eventually("approved read", || {
+        d.brain.last().is_some_and(|s| s.results.len() == 1 && d.brain.seen().len() == 2)
+    })
+    .await;
+    let seen = d.brain.last().unwrap();
+    let read = inside(seen.results[0].as_ref().unwrap());
+    assert_eq!(read["text"], BODY);
+    let other = d.chat().await;
+    d.brain.then([
+        call("files.read", json!({"path":PATH})),
+        call("files.read", json!({"id":read["file"]["id"]})),
+        answer("No file."),
+    ]);
+    let other_run = text(&d.say(&other, "Check the captions.").await, "run_id");
+    d.until(&other_run, "done").await;
+    let other_seen = d.brain.last().unwrap();
+    assert_eq!(other_seen.results.len(), 2);
+    assert!(other_seen.results.iter().all(Result::is_err));
+    hidden(&d, &run, &req).await;
+    assert!(attachments(&d, &chat).await.is_empty());
+    d.ok("runs.stop", json!({"id":run})).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_instruction_ends_the_approval_continuation() {
+    for edit in [false, true] {
+        let (d, chat, run, req) = if edit {
+            let (d, chat, run, req, _) = pending_edit().await;
+            (d, chat, run, req)
+        } else {
+            pending().await
+        };
+        d.brain.then([Step::AwaitSteer, call("files.read", json!({"path":PATH})), answer("Ready.")]);
+        d.ok("approvals.answer", yes(&req)).await;
+        testkit::eventually("resumed", || d.brain.seen().len() == 2).await;
+        d.ok(
+            "messages.send",
+            json!({"conversation_id":chat,"mode":"steer","text":"Start a different request."}),
+        )
+        .await;
+        d.until(&run, "done").await;
+        assert!(attachments(&d, &chat).await.is_empty());
+        if edit {
+            assert_eq!(d.ok("files.read", json!({"path":PATH})).await["text"], BODY);
+        } else {
+            assert!(d.brain.last().unwrap().results[0].is_err());
+            hidden(&d, &run, &req).await;
+        }
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_approval_keeps_the_exact_history_of_the_same_draft() {
+    let (d, chat, run, req) = pending().await;
+    d.brain.then([
+        call("files.write", json!({"path":PATH,"text":"Revised","attach_to_reply":true})),
+        answer("Waiting for review."),
+    ]);
+    d.ok("approvals.answer", yes(&req)).await;
+    testkit::eventually("second review", || d.brain.seen().len() == 2).await;
+    d.until(&run, "waiting").await;
+    let second = d.ok("approvals.list", json!({"state":"pending"})).await[0].clone();
+    assert_ne!(second["id"], req["id"]);
+    d.brain.then([
+        call("files.read", json!({"path":PATH,"version":1})),
+        call("files.read", json!({"path":PATH})),
+        answer("Ready."),
+    ]);
+    d.ok("approvals.answer", yes(&second)).await;
+    d.until(&run, "done").await;
+    let seen = d.brain.last().unwrap();
+    assert_eq!(inside(seen.results[0].as_ref().unwrap())["text"], BODY);
+    let latest = inside(seen.results[1].as_ref().unwrap());
+    assert_eq!(latest["text"], "Revised");
+    assert_eq!(latest["file"]["version"], 2);
+    assert_attachment(&d, &chat, &latest["file"]).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_origin_requester_and_approved_result_must_still_match() {
+    for edit in [false, true] {
+        let (d, _, run, req) = if edit {
+            let (d, chat, run, req, _) = pending_edit().await;
+            (d, chat, run, req)
+        } else {
+            pending().await
+        };
+        d.brain.then([Step::Hang]);
+        d.ok("approvals.answer", yes(&req)).await;
+        testkit::eventually("resumed", || d.brain.seen().len() == 2).await;
+        d.owner().write(|tx| {
+            let original: String = tx.query_row("SELECT id FROM run_calls WHERE run_id=?", [&run], |r| r.get(0))?;
+            assert_eq!(continued(tx, &run, 2)?, [original]);
+            for change in [
+                "UPDATE approvals SET result='{}' WHERE id=?1",
+                "UPDATE approvals SET actor=json_set(actor,'$.run_id','another') WHERE id=?1",
+                "UPDATE events SET data=json_set(data,'$.call_id','another') WHERE entity_id=?1 AND kind='created'",
+                "UPDATE run_waits SET key='approval:another' WHERE key='approval:'||?1",
+                "UPDATE run_inputs SET ref='approval:another' WHERE ref='approval:'||?1",
+                "UPDATE messages SET sender='person',device_id='another' WHERE sender='owner' AND ?1 IS NOT NULL",
+            ] {
+                tx.execute_batch("SAVEPOINT mismatch")?;
+                assert_eq!(tx.execute(change,[req["id"].as_str().unwrap()])?,1);
+                assert!(continued(tx, &run, 2)?.is_empty(), "{change}");
+                tx.execute_batch("ROLLBACK TO mismatch; RELEASE mismatch")?;
+            }
+            Ok(())
+        }).unwrap();
+        d.ok("runs.stop", json!({"id":run})).await;
+        d.k.shutdown().await;
+    }
 }

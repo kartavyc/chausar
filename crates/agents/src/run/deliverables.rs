@@ -91,7 +91,7 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
     let continued = chausar_files::store::reply::continued(tx, &run.id, run.turn)?;
     let mut stmt = tx.prepare_cached(
         "SELECT output, created_at, id FROM run_calls WHERE run_id=?1 AND workspace_id=?2
-          AND (turn=?3 OR id IN (SELECT value FROM json_each(?4)))
+          AND ((turn=?3 AND approval_id IS NULL) OR id IN (SELECT value FROM json_each(?4)))
           AND name='files.write' AND state='done' AND NOT replay AND output IS NOT NULL
           AND json_valid(input) AND json_type(input,'$.attach_to_reply')='true'
           ORDER BY rowid DESC LIMIT 80",

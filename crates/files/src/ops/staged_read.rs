@@ -2,7 +2,11 @@
 //! registered files.read operation. In particular, a nested file lookup or
 //! an approval job with the original actor cannot inherit this access.
 use super::{READ_MAX, ReadIn};
-use crate::{model::File, paths::RelPath, store::human};
+use crate::{
+    model::File,
+    paths::RelPath,
+    store::{human, reply},
+};
 use chausar_kernel::{Actor, Ctx, Error, Result, Tx};
 use rusqlite::params;
 use serde_json::Value;
@@ -33,10 +37,10 @@ pub(super) fn reader() -> Option<Reader> {
 
 // Check the actual host read and the successful write together. The temp
 // table is connection-local, so both checks must use the kernel writer.
-fn active(tx: &Tx, c: &Ctx, turn: u32, digest: &str) -> Result<bool> {
-    let Actor::Agent { agent_id, run_id } = &c.actor else { return Ok(false) };
-    let Some(call) = c.tool_call() else { return Ok(false) };
-    Ok(c.approval().is_none()
+fn authorized(tx: &Tx, c: &Ctx, turn: u32, digest: &str) -> Result<Option<String>> {
+    let Actor::Agent { agent_id, run_id } = &c.actor else { return Ok(None) };
+    let Some(call) = c.tool_call() else { return Ok(None) };
+    let active = c.approval().is_none()
         && !c.cancel.is_cancelled()
         && tx.prepare_cached("SELECT 1 FROM sqlite_temp_schema WHERE name='reply_drafts'")?.exists([])?
         && tx
@@ -53,22 +57,31 @@ fn active(tx: &Tx, c: &Ctx, turn: u32, digest: &str) -> Result<bool> {
                AND r.parent_run_id IS NULL AND r.task_id IS NULL
                AND h.kind='direct' AND h.state='open' AND g.state='active' AND NOT g.hidden",
             )?
-            .exists(params![call, digest, run_id, turn, agent_id, c.workspace()?])?)
+            .exists(params![call, digest, run_id, turn, agent_id, c.workspace()?])?;
+    if !active {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string(&reply::continued(tx, run_id, turn)?)?))
 }
 
 const SOURCE: &str =
-    "FROM temp.reply_drafts d JOIN runs r ON r.id=d.run AND r.turn=d.turn AND r.conversation_id=d.chat
-     JOIN run_calls w ON w.id=d.call AND w.run_id=r.id AND w.turn=r.turn AND w.workspace_id=r.workspace_id
-     WHERE d.run=?1 AND w.name='files.write' AND w.state='done' AND NOT w.replay
+    "FROM temp.reply_drafts d JOIN runs r ON r.id=d.run AND r.turn=d.continuation AND r.conversation_id=d.chat
+       AND r.actor=d.requester AND r.agent_id=d.agent AND r.workspace_id=d.workspace
+     JOIN run_calls w ON w.id=d.call AND w.run_id=r.id AND w.turn=d.turn AND w.workspace_id=r.workspace_id
+     WHERE d.run=?1 AND w.name='files.write' AND w.effect='write' AND w.state='done' AND NOT w.replay
+       AND w.approval_id IS d.approval AND w.digest=d.digest
+       AND ((d.turn=r.turn AND d.approval IS NULL) OR d.call IN (SELECT value FROM json_each(?2)))
        AND w.output=d.file AND w.digest<>'' AND d.file->>'$.workspace_id'=r.workspace_id
        AND d.file->>'$.by'='agent:'||r.agent_id";
 
 /// Recheck on delivery, after encoding and before the host returns the bytes.
 pub fn current(tx: &Tx, c: &Ctx, turn: u32, digest: &str, source: &str) -> Result<bool> {
-    Ok(active(tx, c, turn, digest)?
-        && tx
-            .prepare_cached(&format!("SELECT 1 {SOURCE} AND d.call=?2"))?
-            .exists(params![c.actor.run_id(), source])?)
+    let Some(continued) = authorized(tx, c, turn, digest)? else { return Ok(false) };
+    Ok(tx.prepare_cached(&format!("SELECT 1 {SOURCE} AND d.call=?3"))?.exists(params![
+        c.actor.run_id(),
+        continued,
+        source
+    ])?)
 }
 
 impl Reader {
@@ -79,16 +92,14 @@ impl Reader {
             None
         };
         c.write(|tx| {
-            if !active(tx, c, self.turn, &self.digest)? {
-                return Ok(None);
-            }
+            let Some(continued) = authorized(tx, c, self.turn, &self.digest)? else { return Ok(None) };
             let mut stmt = tx.prepare_cached(&format!(
                 "SELECT d.call,d.file,d.bytes {SOURCE}
-                 AND ((?2 IS NOT NULL AND d.file->>'$.id'=?2) OR d.key=?3)
-                 AND (?4 IS NULL OR d.file->>'$.version'=?4)
+                 AND ((?3 IS NOT NULL AND d.file->>'$.id'=?3) OR d.key=?4)
+                 AND (?5 IS NULL OR d.file->>'$.version'=?5)
                  ORDER BY d.rowid DESC LIMIT 1"
             ))?;
-            let mut rows = stmt.query(params![c.actor.run_id(), i.id, key, i.version])?;
+            let mut rows = stmt.query(params![c.actor.run_id(), continued, i.id, key, i.version])?;
             let Some(row) = rows.next()? else { return Ok(None) };
             let f: File = serde_json::from_str(&row.get::<_, String>(1)?)?;
             if f.size > READ_MAX {
