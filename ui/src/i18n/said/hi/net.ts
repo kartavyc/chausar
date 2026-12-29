@@ -2,6 +2,15 @@ import type { Words } from "../../said-match";
 
 /** What the net crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This address looks like a payment or an order.": "यह पता किसी भुगतान या ऑर्डर का लगता है।",
+  "Open the public details page. Review any payment separately in the browser.":
+    "सार्वजनिक जानकारी वाला पेज खोलें। भुगतान की जाँच ब्राउज़र में अलग से करें।",
+  "Check the destination and open its public address directly.": "पता जाँचें और उसका सार्वजनिक लिंक सीधे खोलें।",
+  "This page redirected to a different site or an address that could send data.":
+    "यह पेज किसी दूसरी साइट या ऐसे पते पर ले जा रहा था जिससे जानकारी भेजी जा सकती है।",
+  "This web address contains sign-in or payment details.": "इस वेब पते में साइन इन या भुगतान की जानकारी है।",
+  "Use a public link without credentials. Sign in privately in the browser if needed.":
+    "ऐसा सार्वजनिक लिंक इस्तेमाल करें जिसमें साइन इन की जानकारी न हो। ज़रूरत हो तो ब्राउज़र में निजी तौर पर साइन इन करें।",
   "The page redirected to a different web origin.": "पेज ने दूसरे वेब पते पर भेजा।",
   "A saved key is never sent to {host} over plain http, where anyone on the way could read it.":
     "सहेजी गई कुंजी {host} को सादे http पर कभी नहीं भेजी जाती, जहाँ रास्ते में कोई भी उसे पढ़ सकता है।",

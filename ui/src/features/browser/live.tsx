@@ -32,6 +32,9 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   const tab = useOp("browser.tab", { tab: id }, { topics: ["browser_tabs", "browser_profiles"] });
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const status = useStatus();
+  // The view can unmount while identity is being checked again. Keep the
+  // decision here so reconnecting cannot reset it by mounting a new stream.
+  const [consent, allow] = useState(status);
   const ws = useWorkspace();
   const server = useCurrentServer();
   return (
@@ -53,6 +56,8 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
               status.state,
             ])}
             tab={x}
+            mayShowPrivate={consent === status}
+            reveal={() => allow(status)}
             hostOwner={!!me.data?.host_owner && !me.error}
             compact={compact}
           />
@@ -62,8 +67,20 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   );
 }
 
-function Live({ tab, compact, hostOwner }: { tab: Tab; compact?: boolean; hostOwner: boolean }) {
-  const { frame, failed, retry, pause } = useLiveFrame(tab);
+function Live({
+  tab,
+  compact,
+  hostOwner,
+  mayShowPrivate,
+  reveal,
+}: {
+  tab: Tab;
+  compact?: boolean;
+  hostOwner: boolean;
+  mayShowPrivate: boolean;
+  reveal: () => void;
+}) {
+  const { frame, failed, retry, pause, reconnect, disconnected, stopped } = useLiveFrame(tab, mayShowPrivate);
   const engine = useEngine();
   const workspace = useWorkspace().id;
   const personal = privateEntry(tab);
@@ -73,6 +90,7 @@ function Live({ tab, compact, hostOwner }: { tab: Tab; compact?: boolean; hostOw
   const [editingProfile, edit] = useState(false);
   const take = useAction("browser.take");
   const request = useAction("browser.ask_person");
+  const close = useAction("browser.close");
   const back = useAction("browser.hand_back", { onSuccess: () => toast(t("Handed back to the agent")) });
   const input = useAction("browser.input", { quiet: true });
   const navigate = useAction("browser.navigate");
@@ -162,6 +180,9 @@ function Live({ tab, compact, hostOwner }: { tab: Tab; compact?: boolean; hostOw
           </Button>
         )}
         {live &&
+          !stopped &&
+          !disconnected &&
+          !reconnect &&
           (mine ? (
             <Button
               kind="primary"
@@ -243,7 +264,28 @@ function Live({ tab, compact, hostOwner }: { tab: Tab; compact?: boolean; hostOw
           send={send}
         >
           <div className="flex h-full min-h-48 items-center justify-center">
-            {failed && live ? (
+            {live && personal && stopped ? (
+              <div className="flex max-w-md flex-col items-center gap-3 p-4 text-center">
+                <Status tone="trouble">{t("The private browser session ended.")}</Status>
+                <p className="text-sm">
+                  {checkout
+                    ? t("Check whether the payment went through before starting again.")
+                    : t("Close this tab and start a new private session when you’re ready.")}
+                </p>
+                <Button size="sm" busy={close.isPending} onClick={() => close.mutate({ tab: tab.id })}>
+                  {t("Close tab")}
+                </Button>
+              </div>
+            ) : live && disconnected ? (
+              <Status tone="quiet">{t("Connection lost. Your private page is hidden.")}</Status>
+            ) : live && reconnect ? (
+              <div className="flex flex-col items-center gap-3 p-4 text-center">
+                <Status tone="quiet">{t("Reconnected. Your private page is hidden.")}</Status>
+                <Button size="sm" onClick={reveal}>
+                  {t("Show private page")}
+                </Button>
+              </div>
+            ) : failed && live ? (
               <div className="flex flex-col items-center gap-3 p-4 text-center">
                 <Status tone="trouble">{t("The live view didn’t start.")}</Status>
                 <Button size="sm" onClick={retry}>

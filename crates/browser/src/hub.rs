@@ -163,6 +163,8 @@ pub struct LiveTab {
     /// When an agent last did something on it, by the wall clock; 0 for never.
     pub acted: AtomicI64,
     pub network_failed: AtomicBool,
+    /// Exact document whose response must be stripped of active content.
+    direct_read: Mutex<Option<String>>,
     /// The controls whose use by an agent was held on this page, so that a slider or a list among them
     /// is used up already.
     pub tried: Mutex<HashSet<i64>>,
@@ -189,6 +191,14 @@ impl LiveTab {
         self.view_generation.fetch_add(1, Ordering::SeqCst);
         lock(&self.refs).delivered = None;
     }
+    pub(crate) fn expect_read(&self, url: &str) {
+        *lock(&self.direct_read) = Some(url.to_owned());
+    }
+
+    pub(crate) fn take_read(&self, url: &str) -> bool {
+        lock(&self.direct_read).take_if(|expected| expected == url).is_some()
+    }
+
     pub fn address(&self) -> String {
         lock(&self.url).clone()
     }
@@ -353,6 +363,11 @@ impl Hub {
         if let Some(t) = self.live(tab_id) {
             self.used(&t, k);
             return Ok(t);
+        }
+        // Never replay the saved URL of a stopped handoff. It is the page from
+        // before private entry, and loading it could repeat a checkout.
+        if row.private_entry() {
+            return Err(crate::handoff::stopped());
         }
         k.db().write(|tx| {
             tx.execute(
@@ -527,6 +542,7 @@ impl Hub {
             heard: AtomicBool::new(heard),
             acted: AtomicI64::new(0),
             network_failed: AtomicBool::new(false),
+            direct_read: Mutex::default(),
             tried: Mutex::default(),
             pressed: Mutex::default(),
             changes: Mutex::default(),

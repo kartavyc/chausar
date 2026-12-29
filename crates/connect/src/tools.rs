@@ -405,7 +405,7 @@ pub(crate) async fn run_checked(
     }
     let conn = hub.conn(ctx, row.clone())?;
     let tool = format!("{}.{}", m.id, v.name);
-    let carries = crate::addresses::sends(ctx, &v, &input);
+    let carries = crate::addresses::sends(ctx, &m.id, &v, &input);
     let addressed = v.facts.address.is_some();
     let given = input.clone();
     let calendar = matches!(m.id.as_str(), "gcal" | "outlook_calendar");
@@ -479,7 +479,7 @@ pub(crate) async fn run_checked(
         adapter.call(&conn, &v.name, input).await
     };
     if addressed && let Ok(o) = &out {
-        crate::addresses::after(ctx, &v, &given, o);
+        crate::addresses::after(ctx, &m.id, &v, &given, o);
     }
     // A stored mail reference does not check that the IMAP connection is still healthy.
     if out.is_ok() && row.method != SignInKind::None && tool != "mail.location" {
@@ -707,6 +707,9 @@ impl ToolSource for Tools {
         let Some((c, v)) = split(name) else { return Ok(()) };
         let (_, m) = self.0.connector(c)?;
         let Some(verb) = m.verbs.iter().find(|x| x.name == v) else { return Ok(()) };
+        if name == "web.fetch" {
+            crate::adapters::web::public_url(crate::connector::field(input, "url")?)?;
+        }
         if m.id == "github" {
             crate::adapters::dev::github_ready(v, input)?;
         }

@@ -23,6 +23,12 @@ export const hi: Words = {
   "This SMTP server does not offer password sign-in.": "इस SMTP सर्वर पर पासवर्ड से साइन इन नहीं कर सकते।",
   "This PDF page could not be previewed. Try downloading the attachment.":
     "PDF का यह पेज नहीं दिख सका। संलग्न फ़ाइल डाउनलोड करके देखें।",
+  "Check for private data before sending this full address to the site. {url}":
+    "यह पूरा पता साइट को भेजने से पहले जाँच लें कि इसमें निजी जानकारी तो नहीं है। {url}",
+  "Only {host} receives the full address. Rules for {site} also apply. Check {url}":
+    "पूरा पता सिर्फ़ {host} को मिलेगा। {site} के नियम भी लागू होंगे। यह पता जाँचें {url}",
+  "Several new addresses were tried on this site today. Check the next address before sending it. {url}":
+    "आज इस साइट पर कई नए पते आज़माए गए हैं। अगला पता भेजने से पहले जाँच लें। {url}",
   "Assign direct iMessage, RCS and SMS texts on your Linq number to one agent. Review replies in Inbox.":
     "अपने Linq नंबर के निजी iMessage, RCS और SMS संदेश एक एजेंट को सौंपें। जवाब इनबॉक्स में जाँचें।",
   "Your Linq plan and carrier charges apply.": "Linq प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",

@@ -10,27 +10,30 @@ export type Frame = { document?: string; origin?: string; data: string; width: n
 
 /** A still page may offer just one image. Connect the listener first. Only one watch may
  * be outstanding for this view, including while an earlier request is completing. */
-export function useLiveFrame(tab: Tab) {
+export function useLiveFrame(tab: Tab, mayShowPrivate = false) {
   const [paused, setPaused] = useState(false);
   const engine = useEngine();
   const status = useStatus();
   const workspace = useWorkspace().id;
   const [attempt, retry] = useState(0);
-  const [frame, show] = useState<Frame | null>(null);
+  const [picture, setPicture] = useState<{ status: typeof status; frame: Frame } | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [failed, fail] = useState(false);
   const id = tab.id;
   const personal = privateEntry(tab);
+  const reconnect = personal && status.state === "online" && !mayShowPrivate;
   const pause = useCallback((stop: boolean) => {
     setPaused(stop);
     if (stop) {
       // Never let a click after returning from the reader land on a stale picture.
-      show(null);
+      setPicture(null);
       fail(false);
       retry(0);
     }
   }, []);
   useEffect(() => {
-    if (paused || status.state !== "online" || tab.state === "closed") return;
+    if (paused || reconnect || stopped || status.state !== "online" || tab.state === "closed") return;
+    const show = (frame: Frame | null) => setPicture(frame ? { status, frame } : null);
     let active = true;
     let watching = false;
     let received = false;
@@ -65,6 +68,7 @@ export function useLiveFrame(tab: Tab) {
           const next = result.private_frame;
           if (next?.document && next.data) {
             show(next);
+            fail(false);
             misses = 0;
           } else {
             show(null);
@@ -74,8 +78,10 @@ export function useLiveFrame(tab: Tab) {
             }
           }
           timer = setTimeout(() => void pull(), 150);
-        } catch {
+        } catch (error) {
           if (current() && started === epoch) {
+            const failure = error as { data?: { private_session_ended?: boolean } } | null;
+            setStopped(failure?.data?.private_session_ended === true);
             show(null);
             fail(true);
           }
@@ -96,6 +102,7 @@ export function useLiveFrame(tab: Tab) {
       void pull();
       return () => {
         active = false;
+        show(null);
         clearTimeout(timer);
         document.removeEventListener("visibilitychange", visibility);
       };
@@ -156,12 +163,24 @@ export function useLiveFrame(tab: Tab) {
       off();
       stop();
     };
-  }, [id, tab.state, status, workspace, engine, attempt, paused, personal]);
+  }, [id, tab.state, status, workspace, engine, attempt, paused, personal, reconnect, stopped]);
   return {
     pause,
-    frame: !paused && status.state === "online" && tab.state !== "closed" ? frame : null,
+    frame:
+      !paused &&
+      !reconnect &&
+      status.state === "online" &&
+      tab.state !== "closed" &&
+      picture?.status === status
+        ? picture.frame
+        : null,
     failed,
+    reconnect,
+    disconnected: personal && status.state !== "online",
+    stopped,
     retry: () => {
+      setPicture(null);
+      setStopped(false);
       fail(false);
       retry((x) => x + 1);
     },

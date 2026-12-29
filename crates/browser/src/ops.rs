@@ -733,15 +733,18 @@ async fn element(
     }
     let Some(want) = target else { return Ok(None) };
     // Find it by role and name, the way recordings name elements.
-    let find = |t: &LiveTab| {
-        lock(&t.refs).by_ref.values().find(|n| n.role == want.role && n.name == want.name).cloned()
-    };
-    if let Some(n) = find(t) {
-        return Ok(Some(n));
-    }
+    // A recording can outlive its page. Resolve names against the current
+    // outline and never choose arbitrarily between two matching controls.
     let _ = c;
-    page::snapshot(t).await?;
-    find(t).map(Some).ok_or_else(|| {
+    let snapshot = page::snapshot(t).await?;
+    let refs = lock(&t.refs);
+    let mut matching = refs.by_ref.values().filter(|n| n.role == want.role && n.name == want.name);
+    let first = matching.next().cloned();
+    if matching.next().is_some() || snapshot.truncated {
+        return Err(Error::conflict("The page does not identify one control with that name.")
+            .recovery("Take a new snapshot and use the exact element reference."));
+    }
+    first.map(Some).ok_or_else(|| {
         Error::new(Code::NotFound, format!("There is no {} called \"{}\" on the page.", want.role, want.name))
             .recovery("Take a snapshot to see what is there.")
     })
@@ -900,20 +903,25 @@ fn pressed(c: &Ctx, t: &LiveTab, gate: &Gate, what: String, id: Option<String>) 
     Ok(id)
 }
 
-/// An address that may place an order just by being opened is not opened by an agent where somebody
-/// may be signed in or something was filled in.
+/// Explicit transaction routes require review even in a new profile. Treat
+/// less certain routes the same way wherever an account or entered data exists.
 fn may_open(c: &Ctx, profile: &str, url: &str) -> Result<()> {
     if is_owner(c) || !crate::gate::address_orders(url) {
         return Ok(());
     }
-    match hub(c)?.gate(&c.k, c.workspace()?, profile)?.standing(url) {
-        Standing::Money | Standing::Filled => Err(Error::new(
+    if url::Url::parse(url).is_ok_and(|u| chausar_net::seen::transaction(&u))
+        || matches!(
+            hub(c)?.gate(&c.k, c.workspace()?, profile)?.standing(url),
+            Standing::Money | Standing::Filled
+        )
+    {
+        return Err(Error::new(
             Code::NotAllowedNow,
             "Opening this address may place an order, so it is not opened without the owner.",
         )
-        .recovery("Open the page that links to it and press the link there: the owner is asked. Or hand them the tab with browser.ask_person.")),
-        _ => Ok(()),
+        .recovery("Open the page that links to it and press the link there: the owner is asked. Or hand them the tab with browser.ask_person."));
     }
+    Ok(())
 }
 
 /// What doing `a` would mean, from the page itself.
@@ -1138,6 +1146,14 @@ pub(crate) async fn control_of(t: &LiveTab, el: Option<&hub::NodeRef>) -> Option
 /// The element an action is aimed at, on the live page.
 pub(crate) async fn aimed(c: &Ctx, t: &LiveTab, a: &Action) -> Result<Option<hub::NodeRef>> {
     let (r, target) = a.element();
+    if r.is_some() && target.is_some()
+        || matches!(a, Action::Click {x,y,..} if x.is_some() != y.is_some()
+            || x.is_some() && (r.is_some() || target.is_some()))
+    {
+        return Err(Error::invalid(
+            "Choose one element reference, one named control or one pair of coordinates.",
+        ));
+    }
     match a {
         Action::Click { x: Some(x), y: Some(y), r#ref: None, target: None, .. } => {
             page::at_point(t, *x, *y).await
@@ -1327,6 +1343,11 @@ async fn weigh(
     line: bool,
 ) -> Verdict {
     let Verdict::Effect { effect, why } = v else { return v };
+    // A neutral button such as "Continue" must not erase structural
+    // evidence that its form collects a card.
+    if effect == Effect::Spend {
+        return Verdict::Effect { effect, why };
+    }
     let pay = |why: &str| Verdict::Effect { effect: Effect::Spend, why: why.into() };
     let e = match (a, el) {
         (_, Some(n)) => page::inspect(t, n).await.ok(),
@@ -1339,12 +1360,20 @@ async fn weigh(
     // "Slide to pay", a list called "Pay from": asked as paying, whatever moves it.
     let name = e.as_ref().map(|e| e.text.clone()).unwrap_or_default();
     if acts(a)
-        && effect < Effect::Spend
         && !matches!(a, Action::Dialog { .. })
         && let Some((Effect::Spend, w)) = classify::words(&name, link)
         && !(matches!(a, Action::Type { .. }) && !matches!(at, Standing::Money))
     {
         return pay(&w);
+    }
+    // An explicit payment route matters even in a fresh, signed-out profile.
+    // Keep the wider account and form checks below for ambiguous routes.
+    if pressed
+        && link
+        && e.as_ref()
+            .is_some_and(|e| url::Url::parse(&e.href).is_ok_and(|u| chausar_net::seen::transaction(&u)))
+    {
+        return pay("Going on here may place an order.");
     }
     let told = classify::told(label, link, at == Standing::Open);
     // Its form goes: by its button, by Enter in a field, or by a line break typed into one.
@@ -1579,7 +1608,17 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         }
         Verdict::Effect { effect, .. } => effect,
     };
-    if effect > level {
+    // A salary link may be read without pressing it. Keep the original verdict
+    // for every other gesture, including an explicit send or payment request.
+    let read_link = match (a, el.as_ref()) {
+        (Action::Click { right: false, double: false, x: None, y: None, .. }, Some(n))
+            if !free && level == Effect::Act && effect == Effect::Spend && at == Standing::Open =>
+        {
+            crate::navigation::destination(c, &t, &gate, n, &url, &label).await
+        }
+        _ => None,
+    };
+    if effect > level && read_link.is_none() {
         // Go through the operation for that effect, so policy, approval and receipts apply.
         let op = crate::gate::op_for(at, effect);
         let mut input = serde_json::to_value(ActIn { tab: tab.into(), action: a.clone() })?;
@@ -1836,7 +1875,9 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         gate.owner_pressed(&t.id);
     } else {
         // Any act of an agent, a scroll too, ends a yes before it (13).
-        let what = if label.trim().is_empty() {
+        let what = if read_link.is_some() {
+            "Opened a page".to_string()
+        } else if label.trim().is_empty() {
             format!("{} on the page", a.verb())
         } else {
             format!("Pressed \"{}\"", label.chars().take(80).collect::<String>())
@@ -1869,7 +1910,21 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
             }
         }
     }
-    raw(c, &t, a, el.as_ref()).await?;
+    if let Some(dest) = &read_link {
+        let n = el.as_ref().ok_or_else(crate::navigation::changed)?;
+        crate::top::open(&t, n).await?;
+        if page::location(&t).await?.0 != url
+            || crate::navigation::destination(c, &t, &gate, n, &url, &label).await.as_ref() != Some(dest)
+        {
+            return Err(crate::navigation::changed());
+        }
+        view.recheck(c, &t)?;
+        c.before_acting()?;
+        crate::navigation::open(&t, dest).await?;
+        opened_address(c, dest);
+    } else {
+        raw(c, &t, a, el.as_ref()).await?;
+    }
     if !free {
         changed(&t, a, el.as_ref(), &label).await;
     }
@@ -1877,9 +1932,19 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
     page::settle(&t, Duration::from_secs(5)).await;
     record(c, &t, &format!("browser.{}", a.verb()), kept, &url)?;
     let control = view.resume(c, &t).await;
-    let mut d = Done::default();
+    let mut d = if read_link.is_some() {
+        Done {
+            note: Some("Opened a read-only copy. Scripts and forms are disabled.".into()),
+            ..Done::default()
+        }
+    } else {
+        Done::default()
+    };
     if control.is_some() {
         hub::refresh(&c.k, c.workspace()?, &t).await;
+        if read_link.is_some() {
+            remember_links(c, &t, view).await;
+        }
         // Chrome may omit the final frame even when the viewer is driving. Confirm the
         // settled page only while the same viewer and control state are still active.
         if let Some(generation) = watched_scroll {
@@ -1949,6 +2014,35 @@ async fn changed(t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>, label: &str
     all.push(c);
 }
 
+// Focus handlers can replace a field or move the cursor into a password
+// prompt. Recheck before inserting text, and again before submitting it.
+async fn check_focus(t: &LiveTab, n: &hub::NodeRef, before: &classify::Element) -> Result<()> {
+    let active = page::on(t,n,
+        "function(){return this.isConnected && this.getRootNode().activeElement === this && (this.ownerDocument === document && window === top || this.ownerDocument.hasFocus())}",
+        vec![]).await?;
+    let field = page::inspect(t, n).await?;
+    if active != true
+        || field.kind != before.kind
+        || field.in_challenge
+        || field.autocomplete != before.autocomplete
+        || field.names != before.names
+        || asks_for_a_code(&field) && !asks_for_a_code(before)
+        || field.role != before.role
+        || field.editable != before.editable
+        || field.text != before.text
+        || field.form_action != before.form_action
+        || field.form_get != before.form_get
+        || field.submit_text != before.submit_text
+        || field.form_has_card != before.form_has_card
+        || field.form_has_password != before.form_has_password
+        || classify::secret(&field) && !classify::secret(before)
+    {
+        return Err(Error::conflict("The selected field changed or lost focus.")
+            .recovery("Take a new snapshot. Ask the owner to enter private details."));
+    }
+    Ok(())
+}
+
 /// Do it, with real input events where a person would use the mouse or keyboard.
 async fn raw(c: &Ctx, t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> Result<()> {
     let need =
@@ -1968,11 +2062,26 @@ async fn raw(c: &Ctx, t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> Res
         }
         Action::Type { text, clear, submit, .. } => {
             let n = need()?;
+            let checked = if !is_owner(c) {
+                let field = page::inspect(t, &n).await?;
+                if !field.editable || classify::secret(&field) || asks_for_a_code(&field) {
+                    return Err(crate::reader::unavailable());
+                }
+                Some(field)
+            } else {
+                None
+            };
             t.cdp.call(Some(&n.session), "DOM.focus", json!({"backendNodeId": n.backend})).await.map_err(
                 |e| Error::new(Code::NotAllowedNow, "That element cannot take typing.").detail(e.message),
             )?;
+            if let Some(before) = &checked {
+                check_focus(t, &n, before).await?;
+            }
             if *clear {
                 page::on(t, &n, "function(){ const e = this; if ('value' in e) { e.select && e.select(); } else if (e.isContentEditable) { const r = document.createRange(); r.selectNodeContents(e); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } }", vec![]).await?;
+                if let Some(before) = &checked {
+                    check_focus(t, &n, before).await?;
+                }
                 if text.is_empty() {
                     page::key(t, "Delete").await?;
                 }
@@ -1981,22 +2090,29 @@ async fn raw(c: &Ctx, t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> Res
                 page::input(t, "Input.insertText", json!({"text": text})).await?;
             }
             if *submit {
+                if let Some(before) = &checked {
+                    check_focus(t, &n, before).await?;
+                }
                 page::key(t, "Enter").await?;
             }
             Ok(())
         }
         Action::Select { values, .. } => {
             let n = need()?;
-            let r = page::on(t, &n, "function(vals){ if (this.tagName !== 'SELECT') return 'not a list'; let hit = 0; for (const o of this.options) { const on = vals.includes(o.value) || vals.includes(o.label.trim()) || vals.includes(o.text.trim()); if (on) hit++; if (this.multiple) o.selected = on; else if (on) { this.value = o.value; } } this.dispatchEvent(new Event('input', {bubbles: true})); this.dispatchEvent(new Event('change', {bubbles: true})); return hit ? '' : 'no such option'; }", vec![json!(values)]).await?;
-            match r.as_str() {
-                Some("") | None => Ok(()),
-                Some(why) => Err(Error::invalid(format!("Could not choose that: {why}."))
-                    .recovery("Take a snapshot to see the options.")),
+            let r = page::on(t, &n, include_str!("select.js"), vec![json!(values)]).await?;
+            if r != true {
+                return Err(Error::invalid("Choose one matching option for each value.")
+                    .recovery("Take a snapshot to see the options."));
             }
+            Ok(())
         }
         Action::Press { key, .. } => {
             if let Some(n) = el {
-                let _ = t.cdp.call(Some(&n.session), "DOM.focus", json!({"backendNodeId": n.backend})).await;
+                let before = page::inspect(t, n).await?;
+                t.cdp.call(Some(&n.session), "DOM.focus", json!({"backendNodeId": n.backend})).await?;
+                if !is_owner(c) {
+                    check_focus(t, n, &before).await?;
+                }
             }
             page::key(t, key).await
         }
@@ -2970,7 +3086,7 @@ pub fn register(s: &mut Setup) {
                 if row.private_entry() {
                     private_owner(&c)?;
                     // A stopped session cannot be restarted by a polling viewer.
-                    let t = h.live(&i.tab).ok_or_else(handoff::changed)?;
+                    let t = h.live(&i.tab).ok_or_else(handoff::stopped)?;
                     let _control = t.control.lock().await;
                     let current = || {
                         t.protected()
@@ -3026,7 +3142,7 @@ pub fn register(s: &mut Setup) {
             let h = hub(&c)?;
             let t = if row.private_entry() {
                 private_owner(&c)?;
-                h.live(&i.tab).ok_or_else(handoff::changed)?
+                h.live(&i.tab).ok_or_else(handoff::stopped)?
             } else {
                 h.ensure(&c, &i.tab).await?
             };
@@ -3287,14 +3403,15 @@ pub use crate::repeat::workflow_from;
 /// A new address that could carry something is a send to its site, with the whole address shown.
 fn address_facts(c: &Ctx, v: &Value, verb: &str) -> Facts {
     let raw = v.get("url").and_then(Value::as_str).unwrap_or("");
-    let mut f = Facts { summary: Some(format!("{verb} {raw}")), ..Default::default() };
+    let url = match normalise_url(raw) {
+        Ok(url) => url,
+        Err(error) => return Facts { unread: Some(error), ..Default::default() },
+    };
+    let mut f = Facts { summary: Some(format!("{verb} {url}")), ..Default::default() };
     if matches!(c.actor, Actor::Owner) {
         return f;
     }
-    let (Ok(ws), Some(u)) = (c.workspace(), normalise_url(raw).ok().and_then(|u| url::Url::parse(&u).ok()))
-    else {
-        return f;
-    };
+    let (Ok(ws), Ok(u)) = (c.workspace(), url::Url::parse(&url)) else { return f };
     if !matches!(u.scheme(), "http" | "https") {
         return f;
     }
@@ -3304,7 +3421,11 @@ fn address_facts(c: &Ctx, v: &Value, verb: &str) -> Facts {
         .unwrap_or(Address::Carries { site: chausar_net::seen::site(&u), why: "it could not be checked" });
     if let Address::Carries { site, why } = verdict {
         f.effect = Some(Effect::Send);
-        f.recipient = Some(site);
+        let host = u.host_str().unwrap_or_default().trim_end_matches('.').to_lowercase();
+        if host != site {
+            f.recipients.push(site);
+        }
+        f.recipient = Some(host);
         f.content = Some(content_hash(&[u.as_str()]));
         f.summary = Some(format!("{verb} {u} (new to Chausar; {why})"));
     }
@@ -3326,20 +3447,15 @@ fn opened_address(c: &Ctx, raw: &str) {
     });
 }
 
-/// Every link on the page, frames' own documents aside, is an address Chausar really saw.
+/// The page can contain private values in links. Remember public paths and
+/// short same-site page numbers, never arbitrary data-bearing destinations.
 async fn remember_links(c: &Ctx, t: &Arc<LiveTab>, view: DispatchView) {
     if !view.current(c, t) || crate::checkout::tracking(t) {
         return;
     }
     let Ok(ws) = c.workspace() else { return };
     let ws = ws.to_string();
-    let Ok(v) = page::eval(t, "Array.from(document.links).slice(0, 2000).map(a => a.href)").await else {
-        return;
-    };
-    let links: Vec<String> = v
-        .as_array()
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
-        .unwrap_or_default();
+    let Some(links) = crate::navigation::links(t).await else { return };
     if links.is_empty() || !view.current(c, t) || crate::checkout::tracking(t) {
         return;
     }
@@ -3378,8 +3494,8 @@ pub fn normalise_url(u: &str) -> Result<String> {
         return Err(Error::invalid("Give an address to open."));
     }
     let lower = u.to_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || lower == "about:blank" {
-        return Ok(u.to_string());
+    if lower == "about:blank" {
+        return Ok(lower);
     }
     if lower.starts_with("javascript:")
         || lower.starts_with("data:")
@@ -3390,10 +3506,17 @@ pub fn normalise_url(u: &str) -> Result<String> {
     {
         return Err(Error::new(Code::Denied, "Chausar's browser opens web addresses only."));
     }
-    if lower.contains("://") {
+    let raw = if lower.starts_with("http://") || lower.starts_with("https://") {
+        u.to_owned()
+    } else if lower.contains("://") {
         return Err(Error::invalid("Only http and https addresses can be opened."));
-    }
-    Ok(format!("https://{u}"))
+    } else {
+        format!("https://{u}")
+    };
+    let address =
+        url::Url::parse(&raw).map_err(|_| Error::invalid("Only http and https addresses can be opened."))?;
+    chausar_net::seen::check_credentials(&address)?;
+    Ok(raw)
 }
 
 pub(crate) fn create_profile(c: &Ctx, name: &str, headless: bool, proxy: Option<&str>) -> Result<Value> {

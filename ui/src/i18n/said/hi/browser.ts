@@ -2,6 +2,25 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose one element reference, one named control or one pair of coordinates.":
+    "सिर्फ़ एक विकल्प चुनें, एलिमेंट का संदर्भ, कंट्रोल का नाम या निर्देशांकों की एक जोड़ी।",
+  "Opened a read-only copy. Scripts and forms are disabled.":
+    "सिर्फ़ पढ़ने के लिए एक कॉपी खोली गई है। स्क्रिप्ट और फ़ॉर्म बंद हैं।",
+  "Choose one matching option for each value.": "हर मान के लिए उससे मेल खाता एक विकल्प चुनें।",
+  "Close this tab and start again. Check for a completed payment before trying again.":
+    "यह टैब बंद करके फिर शुरू करें। दोबारा कोशिश करने से पहले जाँच लें कि भुगतान हो चुका है या नहीं।",
+  "Take a new snapshot and check the destination before continuing.":
+    "नया स्नैपशॉट लें और आगे बढ़ने से पहले लिंक का पता जाँचें।",
+  "Take a new snapshot and use the exact element reference.":
+    "नया स्नैपशॉट लें और उसी एलिमेंट का सही संदर्भ इस्तेमाल करें।",
+  "Take a new snapshot. Ask the owner to enter private details.":
+    "नया स्नैपशॉट लें। मालिक से निजी जानकारी खुद भरने को कहें।",
+  "The link changed or redirected. Chausar stopped before following it.":
+    "लिंक बदल गया या दूसरे पते पर ले जा रहा था। Chausar ने आगे बढ़ने से पहले रोक दिया।",
+  "The page does not identify one control with that name.":
+    "इस नाम से पेज पर किसी एक कंट्रोल की पहचान नहीं हो सकी।",
+  "The private browser session ended.": "निजी ब्राउज़र सत्र समाप्त हो गया।",
+  "The selected field changed or lost focus.": "चुना गया फ़ील्ड बदल गया या अब उसमें कर्सर नहीं है।",
   "Recent use of browser tabs": "ब्राउज़र टैब का हाल का इस्तेमाल",
   "The browser connection is unavailable.": "ब्राउज़र से कनेक्शन उपलब्ध नहीं है।",
   "Confirm the exact HTTPS origin before filling a contact field.":
@@ -148,7 +167,6 @@ export const hi: Words = {
   "Chrome keeps these inside its profiles, where Chausar cannot safely change them. Pages about them may be among them.":
     "Chrome इन्हें अपनी प्रोफ़ाइल के अंदर रखता है, जहाँ Chausar इन्हें सुरक्षित रूप से नहीं बदल सकता। इनके बारे में पेज भी इनमें हो सकते हैं।",
   "Close a tab": "टैब बंद करें",
-  "Could not choose that: {why}.": "उसे चुना नहीं जा सका: {why}।",
   "Give an address to open.": "खोलने के लिए कोई पता दें।",
   "Give the profile a name.": "प्रोफ़ाइल को नाम दें।",
   "Go to an address": "किसी पते पर जाएँ",

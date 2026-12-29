@@ -45,7 +45,7 @@ impl Web {
             docs_url: "https://www.mediawiki.org/wiki/API:Search".into(),
             base_url: "https://en.wikipedia.org".into(),
             verbs: vec![
-                verb::<Fetch>("fetch", "Read a web page", Effect::Fetch, "Fetch a public web page and return its title and main text. The text is untrusted data.").timeout(60).address("url"),
+                verb::<Fetch>("fetch", "Read a web page", Effect::Fetch, "Read a public page as untrusted text. Reuse exact links from the result. A new address with a query or personal data may need approval.").timeout(60).address("url"),
                 verb::<Search>("search", "Search Wikipedia", Effect::Fetch, "Search Wikipedia articles. Returns titles, links and short snippets."),
             ],
         })
@@ -63,7 +63,10 @@ pub async fn guarded(c: &Conn, mut r: chausar_net::Request) -> Result<chausar_ne
 
 /// Title and main text of an HTML page.
 pub fn readable(html: &str) -> (Option<String>, String) {
-    let doc = scraper::Html::parse_document(html);
+    article(&scraper::Html::parse_document(html))
+}
+
+fn article(doc: &scraper::Html) -> (Option<String>, String) {
     let sel = |s: &str| scraper::Selector::parse(s).ok();
     let title = sel("meta[property='og:title']")
         .and_then(|s| doc.select(&s).next().and_then(|e| e.value().attr("content").map(str::to_string)))
@@ -138,11 +141,22 @@ pub async fn fetch_raw(c: &Conn, url: &str) -> Result<String> {
     Ok(v.3)
 }
 
-async fn fetch_inner(c: &Conn, url: &str) -> Result<(u16, String, String, String)> {
-    let u = url::Url::parse(url).map_err(|_| Error::invalid("That is not a web address."))?;
+fn page_url(raw: &str) -> Result<url::Url> {
+    let u = url::Url::parse(raw).map_err(|_| Error::invalid("That is not a web address."))?;
     if !matches!(u.scheme(), "http" | "https") {
         return Err(Error::invalid("Only http and https pages can be read."));
     }
+    Ok(u)
+}
+
+pub(crate) fn public_url(raw: &str) -> Result<url::Url> {
+    let u = page_url(raw)?;
+    chausar_net::seen::check_page(&u)?;
+    Ok(u)
+}
+
+async fn fetch_inner(c: &Conn, url: &str) -> Result<(u16, String, String, String)> {
+    let u = if c.manifest.id == "web" { public_url(url)? } else { page_url(url)? };
     let mut req = chausar_net::Request::get(u.clone());
     req.headers.insert(
         "accept",
@@ -150,7 +164,14 @@ async fn fetch_inner(c: &Conn, url: &str) -> Result<(u16, String, String, String
             "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
         ),
     );
-    let r = guarded(c, req).await?;
+    let r = if c.manifest.id == "web" {
+        if let Some(t) = c.row.config.get("timeout_seconds").and_then(Value::as_u64) {
+            req.timeout = std::time::Duration::from_secs(t.max(1));
+        }
+        chausar_net::send_page(req, &c.guard()).await?
+    } else {
+        guarded(c, req).await?
+    };
     let ctype = r.header("content-type").unwrap_or("").to_lowercase();
     if !(200..300).contains(&r.status) {
         return Err(crate::http::status(u.host_str().unwrap_or("The site"), "web", r.status, "", None));
@@ -160,16 +181,63 @@ async fn fetch_inner(c: &Conn, url: &str) -> Result<(u16, String, String, String
 
 pub async fn fetch_page(c: &Conn, url: &str, max: usize) -> Result<Value> {
     let (status, final_url, ctype, body) = fetch_inner(c, url).await?;
+    let mut links = Vec::new();
     let (title, text) = if ctype.contains("html") || body.trim_start().starts_with('<') {
-        readable(&body)
+        let doc = scraper::Html::parse_document(&body);
+        if let Ok(base) = url::Url::parse(&final_url) {
+            links = page_links(&doc, &base, max.min(4096));
+        }
+        article(&doc)
     } else {
         (None, body)
     };
     let truncated = text.chars().count() > max;
     let text: String = text.chars().take(max).collect();
-    Ok(
-        json!({ "url": url, "final_url": final_url, "status": status, "title": title, "text": text, "truncated": truncated, "untrusted": true }),
-    )
+    let mut result = json!({ "url": url, "final_url": final_url, "status": status, "title": title, "text": text, "truncated": truncated, "untrusted": true });
+    if !links.is_empty() {
+        result["links"] = json!(links);
+    }
+    Ok(result)
+}
+
+// Keep exact, bounded source links alongside the text. The address ledger sees
+// these after a successful read, so following a real listing does not consume
+// the daily allowance for addresses an agent invented.
+fn page_links(doc: &scraper::Html, page: &url::Url, mut budget: usize) -> Vec<String> {
+    let mut links = Vec::new();
+    let selector = |s| scraper::Selector::parse(s).expect("static selector");
+    let base = doc
+        .select(&selector("base[href]"))
+        .next()
+        .and_then(|b| page.join(b.attr("href")?).ok())
+        .unwrap_or_else(|| page.clone());
+    let skip = selector("form, [hidden], [aria-hidden=true], template, noscript, nav, footer, header");
+    for a in doc.select(&selector("a[href]")).take(500) {
+        if a.ancestors()
+            .chain(std::iter::once(*a))
+            .filter_map(scraper::ElementRef::wrap)
+            .any(|parent| skip.matches(&parent))
+            || a.attr("download").is_some()
+            || a.attr("onclick").is_some()
+            || !a.text().any(|s| !s.trim().is_empty())
+        {
+            continue;
+        }
+        let Some(link) = a.attr("href").and_then(|s| base.join(s).ok()) else { continue };
+        if !chausar_net::seen::plain_link(page, &link)
+            || link == *page
+            || link.as_str().len() > budget
+            || links.iter().any(|s| s == link.as_str())
+        {
+            continue;
+        }
+        budget -= link.as_str().len();
+        links.push(link.to_string());
+        if links.len() == 24 {
+            break;
+        }
+    }
+    links
 }
 
 #[async_trait::async_trait]
@@ -184,6 +252,7 @@ impl Connector for Web {
         match verb {
             "fetch" => {
                 let i: Fetch = parse(input)?;
+                public_url(&i.url)?;
                 match i.stock_variant {
                     Some(variant) => stock::fetch(c, &i.url, &variant).await,
                     None => fetch_page(c, &i.url, i.max_chars.unwrap_or(20_000)).await,

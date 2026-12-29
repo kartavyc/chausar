@@ -170,15 +170,27 @@ impl Answer {
 const SAFE_ACROSS: [&str; 3] = ["accept", "accept-language", "user-agent"];
 
 pub async fn send(r: Request, g: &Guard) -> Result<Answer> {
-    send_redirects(r, g, false).await
+    send_redirects(r, g, Redirects::Public).await
 }
 
 /// Read within the exact origin the caller named, including its scheme and port.
 pub async fn send_same_origin(r: Request, g: &Guard) -> Result<Answer> {
-    send_redirects(r, g, true).await
+    send_redirects(r, g, Redirects::Origin).await
 }
 
-async fn send_redirects(r: Request, g: &Guard, same_origin: bool) -> Result<Answer> {
+/// A public page read may follow a canonical path change. A different recipient or
+/// a URL carrying data needs a separate decision before even looking up its host.
+pub async fn send_page(r: Request, g: &Guard) -> Result<Answer> {
+    send_redirects(r, g, Redirects::Page).await
+}
+
+enum Redirects {
+    Public,
+    Origin,
+    Page,
+}
+
+async fn send_redirects(r: Request, g: &Guard, redirects: Redirects) -> Result<Answer> {
     let mut url = r.url.clone();
     let mut headers = r.headers.clone();
     let private = r.headers.keys().any(|k| !SAFE_ACROSS.contains(&k.as_str()));
@@ -202,7 +214,14 @@ async fn send_redirects(r: Request, g: &Guard, same_origin: bool) -> Result<Answ
             let next =
                 res.headers().get("location").and_then(|l| l.to_str().ok()).and_then(|l| url.join(l).ok());
             if let Some(next) = next {
-                if same_origin && next.origin() != r.url.origin() {
+                if matches!(redirects, Redirects::Page) && !seen::plain_link(&r.url, &next) {
+                    return Err(Error::new(
+                        Code::Denied,
+                        "This page redirected to a different site or an address that could send data.",
+                    )
+                    .recovery("Check the destination and open its public address directly."));
+                }
+                if matches!(redirects, Redirects::Origin) && next.origin() != r.url.origin() {
                     return Err(Error::invalid("The page redirected to a different web origin."));
                 }
                 if private && url.scheme() == "https" && next.scheme() == "http" {

@@ -215,6 +215,119 @@ pub fn carries(u: &Url) -> Option<&'static str> {
     None
 }
 
+/// A link discovered in a page may be used as evidence only for this exact
+/// destination. Do not infer permission for queries, fragments or other origins.
+pub fn plain_link(page: &Url, link: &Url) -> bool {
+    matches!(page.scheme(), "http" | "https")
+        && page.origin() == link.origin()
+        && link.query().is_none()
+        && link.fragment().is_none()
+        && carries(link).is_none()
+        && check_page(link).is_ok()
+}
+
+/// Reject embedded sign-in details before preparing a review or recording a URL.
+pub fn check_credentials(u: &Url) -> Result<()> {
+    let sensitive = |key: &str| {
+        matches!(
+            key.to_ascii_lowercase().replace(['-', '_'], "").as_str(),
+            "password"
+                | "passwd"
+                | "passcode"
+                | "accesstoken"
+                | "refreshtoken"
+                | "token"
+                | "idtoken"
+                | "jwt"
+                | "sessionid"
+                | "ssoticket"
+                | "cardnumber"
+                | "apikey"
+                | "clientsecret"
+                | "onetimepassword"
+                | "otp"
+                | "cvv"
+                | "cvc"
+        )
+    };
+    if !u.username().is_empty()
+        || u.password().is_some()
+        || u.query_pairs().any(|(key, _)| sensitive(&key))
+        || u.fragment()
+            .is_some_and(|s| url::form_urlencoded::parse(s.as_bytes()).any(|(key, _)| sensitive(&key)))
+    {
+        return Err(chausar_kernel::Error::invalid("This web address contains sign-in or payment details.")
+            .recovery("Use a public link without credentials. Sign in privately in the browser if needed."));
+    }
+    Ok(())
+}
+
+/// An address with its `%XX` written out, twice over, as a server may read it.
+pub fn unescape(url: &str) -> String {
+    let once = |s: &str| {
+        let b = s.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16);
+            if b[i] == b'%'
+                && i + 2 < b.len()
+                && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+            {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    once(&once(url))
+}
+
+/// Public text retrieval cannot review or approve a transaction. Inspect
+/// route components and action parameters, not arbitrary prose or search terms.
+pub fn transaction(u: &Url) -> bool {
+    let action = |s: &str| {
+        matches!(
+            s.to_ascii_lowercase().replace(['-', '_'], "").as_str(),
+            "pay"
+                | "paynow"
+                | "buy"
+                | "buynow"
+                | "purchase"
+                | "checkout"
+                | "charge"
+                | "placeorder"
+                | "confirmorder"
+                | "completeorder"
+                | "submitorder"
+                | "reorder"
+                | "payment"
+                | "confirmpayment"
+                | "donate"
+                | "transfer"
+                | "sendmoney"
+                | "subscribe"
+        )
+    };
+    let path = unescape(u.path());
+    path.split(['/', ';', '?', '=']).any(action)
+        || u.query_pairs().any(|(k, v)| {
+            action(&k) || matches!(k.to_ascii_lowercase().as_str(), "action" | "op" | "do") && action(&v)
+        })
+}
+
+pub fn check_page(u: &Url) -> Result<()> {
+    check_credentials(u)?;
+    if transaction(u) {
+        return Err(chausar_kernel::Error::invalid("This address looks like a payment or an order.")
+            .recovery("Open the public details page. Review any payment separately in the browser."));
+    }
+    Ok(())
+}
+
 /// Judge one address for one workspace.
 pub fn judge(c: &rusqlite::Connection, ws: &str, u: &Url, now: i64) -> Result<Verdict> {
     let seen = c

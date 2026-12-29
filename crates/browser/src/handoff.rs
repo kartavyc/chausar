@@ -122,6 +122,12 @@ fn current(
     Ok(pending)
 }
 
+pub(crate) fn stopped() -> Error {
+    Error::new(Code::NotAllowedNow, "The private browser session ended.")
+        .data(json!({"private_session_ended":true}))
+        .recovery("Close this tab and start again. Check for a completed payment before trying again.")
+}
+
 pub(crate) fn changed() -> Error {
     Error::new(Code::Conflict, "This browser request is no longer current.")
 }

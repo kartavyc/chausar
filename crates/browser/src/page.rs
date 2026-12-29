@@ -418,7 +418,7 @@ pub const INSPECT: &str = r#"function(){
   }
   return { names, beside, digits, tag, kind, role, text, href, same_page, rel: String(e.rel || '').toLowerCase(),
     in_form: !!f, form_action: action, form_get: !!f && method === 'get' && !f.querySelector('input[type=password]'),
-    form_has_password: !!f && !!f.querySelector('input[type=password]'), form_has_card: !!f && !!f.querySelector('[autocomplete^="cc-"]'),
+    form_has_password: !!f && !!f.querySelector('input[type=password]'), form_has_card: !!f && !!f.querySelector('[autocomplete*="cc-" i]'),
     autocomplete: String(e.getAttribute('autocomplete') || '').toLowerCase(), submit_text: submit,
     editable, search, expander: e.hasAttribute('aria-expanded') || tag === 'summary', popup: !!e.getAttribute('aria-haspopup') && e.getAttribute('aria-haspopup') !== 'false',
     tab: role === 'tab', in_nav: !!e.closest('nav,[role=navigation]'), in_challenge: false };

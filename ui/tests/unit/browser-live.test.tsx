@@ -10,7 +10,7 @@ import { dispatch, Document, type Element } from "./fake-dom";
 type Signal = { kind: string; workspace_id: string; channel?: string; data?: unknown };
 const listeners = new Set<(s: Signal) => void>();
 const call = vi.fn();
-const status = { state: "online" };
+let status = { state: "online" };
 const engine = {
   call,
   getStatus: () => status,
@@ -91,6 +91,7 @@ const device = { getCurrentPosition: vi.fn() };
 const roots = new Set<ReturnType<typeof createRoot>>();
 beforeEach(() => {
   hostOwner = true;
+  status = { state: "online" };
   call.mockReset();
   device.getCurrentPosition.mockReset();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -677,4 +678,54 @@ it("removes the private page on a device change and ignores an outstanding reply
   expect(host.textContent).toContain("Continue on the computer hosting Chausar");
   expect(image()).toBeUndefined();
   expect(button("Clear page and hand back")).toBeUndefined();
+});
+
+it("requires a fresh choice after reconnect before showing private frames or accepting input", async () => {
+  const { host, image, fire, button, showTab } = await live("agent", false);
+  let visit = "before";
+  call.mockImplementation(async (op) =>
+    op === "browser.watch" ? { watching: false, private_frame: picture(visit) } : {},
+  );
+  await showTab("one", "person", "Check sign-in");
+  expect(image()).toBeDefined();
+  call.mockClear();
+  status = { state: "connecting" };
+  await showTab("one", "person", "Check sign-in");
+  expect(image()).toBeUndefined();
+  expect(host.textContent).toContain("Connection lost");
+  hostOwner = false;
+  await showTab("one", "person", "Check sign-in");
+  status = { state: "online" };
+  hostOwner = true;
+  visit = "after";
+  await showTab("one", "person", "Check sign-in");
+  await signal("frame", picture("stale"));
+  expect(image()).toBeUndefined();
+  expect(host.textContent).toContain("Your private page is hidden");
+  expect(button("Clear page and hand back")).toBeUndefined();
+  expect(call).not.toHaveBeenCalled();
+  await fire("click", button("Show private page"));
+  await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
+  expect(call).toHaveBeenCalledWith("browser.input", expect.objectContaining({ document: "after" }), {
+    workspace: "sample",
+  });
+});
+
+it("offers to close a lost private session without retrying checkout or handing it back", async () => {
+  const { image, button, showTab, fire, host } = await live("agent", false);
+  call.mockImplementation(async (op, input) => {
+    if (op === "browser.watch" && input.on)
+      throw { code: "not_allowed_now", data: { private_session_ended: true } };
+    return {};
+  });
+  await showTab("one", "asked", "Check sign-in");
+  expect(host.textContent).toContain("private browser session ended");
+  expect(image()).toBeUndefined();
+  expect(button("Take over")).toBeUndefined();
+  expect(button("Try again")).toBeUndefined();
+  call.mockResolvedValue({});
+  await fire("click", button("Close tab"));
+  expect(
+    call.mock.calls.filter(([op, input]) => op !== "browser.watch" || input.on).map(([op]) => op),
+  ).toEqual(["browser.watch", "browser.close"]);
 });

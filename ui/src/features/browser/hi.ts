@@ -10,6 +10,14 @@ export const hi = {
   ...contactProfilesHi,
   ...memoryHi,
   ...recentUseHi,
+  "The private browser session ended.": "निजी ब्राउज़र सत्र समाप्त हो गया।",
+  "Check whether the payment went through before starting again.":
+    "फिर शुरू करने से पहले देख लें कि भुगतान हुआ या नहीं।",
+  "Close this tab and start a new private session when you’re ready.":
+    "यह टैब बंद करें और तैयार होने पर नया निजी सत्र शुरू करें।",
+  "Reconnected. Your private page is hidden.": "कनेक्शन फिर जुड़ गया है। आपका निजी पेज छिपा हुआ है।",
+  "Connection lost. Your private page is hidden.": "कनेक्शन टूट गया है। आपका निजी पेज छिपा हुआ है।",
+  "Show private page": "निजी पेज दिखाएँ",
   "Private entry": "निजी जानकारी भरें",
   "Continue on the computer hosting Chausar. This page is private.":
     "जिस कंप्यूटर पर चौसर चल रहा है, वहीं आगे बढ़ें। यह पेज निजी है।",

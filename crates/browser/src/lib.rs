@@ -24,6 +24,7 @@ mod language;
 mod location;
 mod memory;
 pub mod model;
+mod navigation;
 mod network;
 pub mod ops;
 pub mod page;

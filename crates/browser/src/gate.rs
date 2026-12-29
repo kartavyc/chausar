@@ -898,6 +898,12 @@ pub fn coming_back(g: &Gate, tabs: &[Arc<LiveTab>], p: &Value) -> Answer {
     let plain =
         Answer { method: "Fetch.continueRequest", params: json!({ "requestId": id }), owner_on: None };
     let code = p["responseStatusCode"].as_i64().unwrap_or(0);
+    if p["resourceType"] == "Document"
+        && let Some(url) = p["request"]["url"].as_str()
+        && tabs.iter().any(|t| p["frameId"] == t.target && t.take_read(url))
+    {
+        return crate::navigation::response(p);
+    }
     if !g.signed_in_everywhere() || !(200..300).contains(&code) {
         return plain;
     }
@@ -955,7 +961,7 @@ pub fn shape(method: &str, url: &str, body: &str) -> String {
 
 /// Whether an address hands a sign-in over: something like a ticket anywhere in it (query, the part
 /// after `#`, or the path), under any name but the marks advertisers put on links (rule 1).
-fn carries_a_ticket(url: &str) -> bool {
+pub(crate) fn carries_a_ticket(url: &str) -> bool {
     const ADS: &[&str] = &[
         "gclid",
         "fbclid",
@@ -1134,7 +1140,7 @@ const ORDERS: &[&str] = &[
 /// clears nothing, and words run together are seen (rule 10).
 pub fn address_orders(url: &str) -> bool {
     // "/%6Frder" is "/order" to the shop (E6).
-    let url = &unescape(url);
+    let url = &chausar_net::seen::unescape(url);
     let rest = url.split("://").nth(1).and_then(|r| r.split_once('/')).map_or("", |x| x.1).to_lowercase();
     let rest = rest.split('#').next().unwrap_or("");
     let parts: Vec<&str> = rest.split(['/', '?', '&', '=']).collect();
@@ -1261,30 +1267,6 @@ pub fn op_for(s: Standing, effect: Effect) -> &'static str {
         (_, Effect::Publish) => "browser.publish",
         _ => "browser.send",
     }
-}
-
-/// An address with its `%XX` written out, twice over, as a server may read it.
-fn unescape(url: &str) -> String {
-    let once = |s: &str| {
-        let b = s.as_bytes();
-        let mut out = Vec::with_capacity(b.len());
-        let mut i = 0;
-        while i < b.len() {
-            let hex = |c: u8| (c as char).to_digit(16);
-            if b[i] == b'%'
-                && i + 2 < b.len()
-                && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
-            {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-                continue;
-            }
-            out.push(b[i]);
-            i += 1;
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    };
-    once(&once(url))
 }
 
 #[cfg(test)]

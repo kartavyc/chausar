@@ -458,3 +458,40 @@ async fn a_restored_request_stays_protected_and_rejects_a_pending_capture() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn a_disconnected_private_tab_does_not_replay_the_pre_handoff_page() {
+    let (k, page, t, _) = watched().await;
+    let h = Hub::of(&k).unwrap();
+    h.forbid_launch.store(true, Ordering::SeqCst);
+    let owner = testkit::owner(&k);
+    let tab = json!({"tab":"one"});
+    let watch = json!({"tab":"one","on":true});
+    owner.call("browser.ask_person", json!({"tab":"one","reason":"Check sign-in"})).await.unwrap();
+    let old = owner.call("browser.watch", watch.clone()).await.unwrap()["private_frame"]["document"].clone();
+    lock(&h.tabs).remove("one");
+    lock(&page.calls).clear();
+    for (op, args) in
+        [("browser.select_tab", tab.clone()), ("browser.take", tab.clone()), ("browser.watch", watch.clone())]
+    {
+        let e = owner.call(op, args).await.unwrap_err();
+        assert_eq!(e.code, Code::NotAllowedNow, "{op}: {e:?}");
+        assert!(e.recovery.is_some());
+    }
+    assert!(lock(&page.calls).is_empty());
+    // A new live attachment needs a new image even on the same URL.
+    let live = h
+        .attach(&k, &t.workspace_id, &t.profile_id, "one", "target", None, false, page.clone())
+        .await
+        .unwrap();
+    assert!(live.protected());
+    owner.call("browser.take", tab.clone()).await.unwrap();
+    let send = |doc: &Value| json!({"tab":"one","document":doc,"events":[mouse("mousePressed")]});
+    assert!(owner.call("browser.input", send(&old)).await.is_err());
+    let new = owner.call("browser.watch", watch).await.unwrap()["private_frame"]["document"].clone();
+    assert_ne!(new, old);
+    owner.call("browser.input", send(&new)).await.unwrap();
+    assert_eq!(lock(&page.input).len(), 1);
+    owner.call("browser.hand_back", tab).await.unwrap();
+    assert!(!h.live("one").is_some_and(|l| Arc::ptr_eq(&l, &live)));
+}

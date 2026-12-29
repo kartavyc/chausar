@@ -44,7 +44,7 @@ pub(super) async fn fetch(c: &Conn, raw: &str, variant: &str) -> Result<Value> {
         "accept",
         reqwest::header::HeaderValue::from_static("text/html,application/xhtml+xml,application/json"),
     );
-    let got = tokio::time::timeout(limit, chausar_net::send_same_origin(request, &guard)).await;
+    let got = tokio::time::timeout(limit, chausar_net::send_page(request, &guard)).await;
     let mut availability = Availability::Unknown;
     let mut answer = json!({});
     if let Ok(Ok(response)) = got
