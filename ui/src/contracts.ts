@@ -6063,6 +6063,20 @@ export type FilterKind = "blur" | "sharpen" | "grayscale" | "sepia" | "vignette"
 
 export type FilterOp = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "contains" | "empty" | "not_empty" | "within_days";
 
+export type FilterPreview = {
+  status: "match";
+} | {
+  status: "missing";
+  index: number;
+} | {
+  status: "different";
+  index: number;
+} | {
+  status: "invalid_filters";
+} | {
+  status: "invalid_json";
+};
+
 export type Find = {
   opportunity_id: string;
 };
@@ -6106,6 +6120,15 @@ export type FinishDepartingClientErasure = {
   record: string;
   /** The archive date from the owner's review, in Unix milliseconds. */
   archived_at?: number | null;
+};
+
+export type FinishReply = {
+  id: string;
+  /** Owner's review of this interrupted reply. */
+  revision: string;
+  choice: Choice;
+  /** The selected provider's backup_revision from providers.list. */
+  account_revision: string;
 };
 
 export type FinishReview = "open_plan" | "action_failed" | "action_uncertain" | "file_missing" | "repeat_reply" | "incomplete";
@@ -7127,11 +7150,11 @@ export type Hook = {
 /** How a web call proves it may start the workflow. */
 export type HookCheck = "secret" | "signature" | "body_signature";
 
-/** Match a named string in the request body. A missing or differently typed value never matches. */
+/** Match a JSON scalar. A missing field never matches, even when the expected value is null. */
 export type HookFilter = {
-  /** Dot-separated object keys, e.g. type or data.environment. */
+  /** Dot-separated object keys or a JSON Pointer starting with /, e.g. /items/0/sku. */
   path: string;
-  equals: string;
+  equals: string | number | boolean | null;
 };
 
 export type HookOf = {
@@ -11416,6 +11439,13 @@ export type OwnerAccessReview = {
   devices: OwnerAccessDevice[];
   /** Unused codes that would give owner access. */
   invites: OwnerAccessInvite[];
+};
+
+export type OwnerCc = {
+  addresses: string;
+  mailbox_updated_at: number;
+  /** Returned with the saved letter. Required to send that exact draft. */
+  review?: string | null;
 };
 
 export type OwnerFolder = {
@@ -16149,6 +16179,8 @@ export type RoutineLog = {
   started_on?: WorkflowStartHost | null;
   /** Dedicated conversation for this occurrence, when available in routine history. */
   thread_id?: string | null;
+  /** Existing chat reached by this occurrence's agent, distinct from a dedicated thread. */
+  chat_id?: string | null;
   /** This occurrence reached its own agent step. Reply access is checked in chat. */
   agent_step?: boolean;
   note?: string | null;
@@ -16463,6 +16495,8 @@ export type Run = {
   family_tool_calls?: number | null;
   /** What it was asked to run on. `tried` lists providers that failed on the way. */
   choice: Choice;
+  /** Only on runs.get for the owner, while this reply can finish on another AI. */
+  reply_revision?: string | null;
   tried: string[];
   /** The tightest autonomy of everyone who passed this work along. */
   autonomy: Autonomy;
@@ -16999,6 +17033,8 @@ export type SendIn = {
 };
 
 export type SendInput = {
+  /** Host owner only. Save visible copies on a new IMAP draft, then echo its review. */
+  owner_cc?: OwnerCc | null;
   /** The account to send from. A reply always leaves from the account the conversation came in on. A new message needs it when more than one account could send it. */
   from?: From | null;
   /** Pass the route from inbox.thread to require the same recipient and sending account. */
@@ -21011,6 +21047,13 @@ export type WebhookCapability = {
   expires_at: number;
 };
 
+export type WebhookExample = {
+  check?: HookCheck;
+  only: HookFilter[];
+  /** A fictional JSON body. No URL, credentials or delivery ID are needed. */
+  example: string;
+};
+
 export type WebhookGrant = {
   id: string;
   agent_id: string;
@@ -24878,6 +24921,8 @@ export interface Ops {
   "routines.webhook_draft": { input: WebRoutineDraft; output: WebRoutine };
   /** Allow an agent to start this routine (admin) */
   "routines.webhook_grant": { input: ReviewedGrant; output: WebhookGrant };
+  /** Check webhook filters (read) */
+  "routines.webhook_preview": { input: WebhookExample; output: FilterPreview };
   /** Revoke agent access to a routine (admin) */
   "routines.webhook_revoke": { input: RevokeGrant; output: Done };
   /** List routines started by other apps (read) */
@@ -24886,6 +24931,8 @@ export interface Ops {
   "routines.week": { input: WeekQuery; output: WeekView };
   /** What a run did (read) */
   "runs.calls": { input: ById; output: RunCall[] };
+  /** Finish this reply with another AI (write) */
+  "runs.finish_reply": { input: FinishReply; output: Run };
   /** Look at one run (read) */
   "runs.get": { input: ById; output: Run };
   /** Set what this work must achieve (write) */

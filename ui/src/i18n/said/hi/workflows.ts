@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A separate conversation for each run": "हर बार एक अलग बातचीत",
+  "Check webhook filters": "वेबहुक फ़िल्टर जाँचें",
   "Only the owner can change the AI for a workflow step.": "सिर्फ़ मालिक वर्कफ़्लो के किसी कदम का AI बदल सकते हैं।",
   "Review the AI settings and publish the workflow before running it.":
     "चलाने से पहले AI सेटिंग की जाँच करें और वर्कफ़्लो प्रकाशित करें।",

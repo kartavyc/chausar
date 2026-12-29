@@ -877,6 +877,10 @@
       "crate": "workflows"
     },
     {
+      "text": "A separate conversation for each run",
+      "crate": "workflows"
+    },
+    {
       "text": "A sequence has at most {max_steps} messages.",
       "crate": "outreach"
     },
@@ -4247,6 +4251,10 @@
     {
       "text": "Check voice note writing",
       "crate": "connect"
+    },
+    {
+      "text": "Check webhook filters",
+      "crate": "workflows"
     },
     {
       "text": "Check what is being sent.",
@@ -7639,6 +7647,10 @@
     {
       "text": "Finish the late step: {label}.",
       "crate": "careers"
+    },
+    {
+      "text": "Finish this reply with another AI",
+      "crate": "agents"
     },
     {
       "text": "Finish using the computer",
