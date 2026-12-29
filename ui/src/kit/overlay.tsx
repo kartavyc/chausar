@@ -248,6 +248,7 @@ export function Dialog({
 export function Sheet({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   title,
   side = "right",
   children,
@@ -255,6 +256,7 @@ export function Sheet({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: ComponentProps<typeof D.Content>["onCloseAutoFocus"];
   title: string;
   side?: "left" | "right";
   children: ReactNode;
@@ -265,6 +267,7 @@ export function Sheet({
       <D.Portal>
         <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
         <D.Content
+          onCloseAutoFocus={onCloseAutoFocus}
           aria-describedby={undefined}
           className={cx(
             "anim-sheet fixed inset-y-0 z-40 flex w-[min(28rem,92vw)] flex-col border-line bg-bg shadow-lift outline-none",

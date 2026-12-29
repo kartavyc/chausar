@@ -299,6 +299,7 @@ function ChatPage({
   const [drawer, setDrawer] = useState(false);
   const [focus, setFocus] = useState<"current" | "search">();
   const trigger = useRef<HTMLButtonElement>(null);
+  const restoreHistoryFocus = useRef(false);
   const narrow = useNarrow();
   const mayStart = useMay("conversations.create");
   const role = useRole();
@@ -319,13 +320,8 @@ function ChatPage({
   const close = () => {
     setDrawer(false);
     setHistoryOpen(false);
-    if (drawer) {
-      // The sheet still traps focus until it unmounts. Do not override
-      // another control the owner has already moved to.
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body) trigger.current?.focus();
-      });
-    } else trigger.current?.focus();
+    if (drawer) restoreHistoryFocus.current = true;
+    else trigger.current?.focus();
   };
   const lead = (desktop || !narrow) && !listOnly && (
     <>
@@ -339,6 +335,7 @@ function ChatPage({
         aria-controls={shown || drawer ? id : undefined}
         onClick={(event) => {
           if (shown || drawer) return close();
+          restoreHistoryFocus.current = false;
           setFocus(event.detail === 0 ? "current" : "search");
           if (inline) setHistoryOpen(true);
           else setDrawer(true);
@@ -408,6 +405,14 @@ function ChatPage({
             <Sheet
               open={drawer && (desktop || !narrow)}
               onOpenChange={close}
+              onCloseAutoFocus={(event) => {
+                // Escape or Close returns to the button after the focus trap exits.
+                // Selecting a conversation leaves focus with the destination.
+                if (!restoreHistoryFocus.current) return;
+                restoreHistoryFocus.current = false;
+                event.preventDefault();
+                if (document.activeElement === document.body) trigger.current?.focus();
+              }}
               side="left"
               title={t("Conversations")}
               className="w-[min(22rem,92vw)]!"
