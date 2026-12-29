@@ -3,12 +3,12 @@
  * A stop notice stays in the chat, so it follows the order instead of saying "pending" for ever.
  */
 import type { Generation, PaidMedia, PaidMediaStage } from "@/contracts";
-import { useOp } from "@/engine";
+import { useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, StateLabel, type StateWords, money } from "@/kit";
 import { useMay } from "@/shell/role";
-import { go } from "@/shell/router";
+import { SavedOutputs, useOpenOrders } from "./generated-media";
 
 const kinds: Record<string, string> = {
   image: "Picture",
@@ -102,17 +102,26 @@ export function PaidMediaRow({ media, open }: { media: PaidMedia; open?: () => v
   );
 }
 
-export function PaidOrder({ media }: { media: PaidMedia }) {
+export function PaidOrder({ media, shown }: { media: PaidMedia; shown: Set<string> }) {
+  const read = useMay("content.generation_get");
+  const assets = useMay("content.asset_get");
+  const supported = useHasAll(["content.generation_get", "content.asset_get"]);
   const now = useOp(
     "content.generation_get",
     { id: media.generation_id },
-    { topics: ["content", "content_generations"] },
+    { enabled: read, topics: ["content", "content_generations"] },
   );
-  const may = useMay("content.generations");
+  const open = useOpenOrders();
+  const g =
+    read && !now.error && now.data?.id === media.generation_id && now.data.kind === media.kind
+      ? now.data
+      : undefined;
   return (
-    <PaidMediaRow
-      media={current(media, now.data)}
-      open={may ? () => go("/content?view=generations") : undefined}
-    />
+    <>
+      <PaidMediaRow media={current(media, g)} open={open} />
+      {supported && assets && g?.state === "done" && (g.kind === "image" || g.kind === "video") && (
+        <SavedOutputs key={g.id} generation={g} shown={shown} compact />
+      )}
+    </>
   );
 }

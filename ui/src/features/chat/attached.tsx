@@ -6,12 +6,13 @@
 import { ArrowUpRight } from "lucide-react";
 import { lazy, Suspense, type ReactNode } from "react";
 import type { CardKind, Dashboard, Object as Record_, Task, WorkflowView } from "@/contracts";
-import { useOp } from "@/engine";
+import { useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, StateLabel, Time, cx } from "@/kit";
 import { show } from "@/kit/view";
 import { canOpen, openPanel } from "@/shell/panel";
+import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
 import { Settle } from "@/features/activity/settle";
 import { shape } from "@/features/dashboards/shape";
@@ -37,6 +38,7 @@ function Frame({
   kind,
   open,
   title,
+  label,
   state,
   children,
 }: {
@@ -44,6 +46,7 @@ function Frame({
   /** Where Open goes. None where there is nowhere to see more. */
   open?: () => void;
   title?: ReactNode;
+  label?: string;
   state?: ReactNode;
   children?: ReactNode;
 }) {
@@ -54,7 +57,7 @@ function Frame({
     >
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-mute">{t(cap(thing[kind] ?? kind))}</p>
+          <p className="text-xs text-mute">{label ?? t(cap(thing[kind] ?? kind))}</p>
           {title && <p className="font-medium wrap-anywhere">{title}</p>}
         </div>
         {state}
@@ -209,14 +212,29 @@ function inOrder(w: WorkflowView): Step[] {
 
 /** A picture to look at or a video to play, with approve and make again where those exist. */
 const ChatAsset = lazy(() => import("@/features/content/chat-asset"));
-function AssetCard({ id }: { id: string }) {
-  const a = useOp("content.asset_get", { id }, { topics: ["content"] });
+export function AssetCard({ id }: { id: string }) {
+  const workspace = useWorkspace();
+  const may = useMay("content.asset_get");
+  const supported = useHas("content.asset_get");
+  const a = useOp("content.asset_get", { id }, { enabled: may, topics: ["content"] });
+  if (!may || !supported || (a.data && a.data.asset.id !== id))
+    return <Unready q={{ isPending: false, error: { code: may ? "unavailable" : "denied" } }} kind="asset" />;
   if (!a.data || a.error) return <Unready q={a} kind="asset" />;
   const asset = a.data.asset;
+  const label = asset.kind === "video" ? t("Video") : asset.kind === "image" ? t("Picture") : undefined;
   return (
-    <Frame kind="asset" title={asset.name}>
+    <Frame kind="asset" title={asset.name} label={label}>
       <Suspense fallback={<p className="text-sm text-mute">{t("Loading…")}</p>}>
-        <ChatAsset key={asset.id + asset.state} asset={asset} />
+        <ChatAsset
+          key={JSON.stringify([
+            workspace.id,
+            asset.id,
+            asset.state,
+            asset.sha256,
+            asset.provenance.generation_id,
+          ])}
+          asset={asset}
+        />
       </Suspense>
     </Frame>
   );

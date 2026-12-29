@@ -1,4 +1,16 @@
 export const paidMediaHi = {
+  "The saved result is unavailable.": "सहेजा गया नतीजा उपलब्ध नहीं है।",
+  "Show saved result": "सहेजा गया नतीजा दिखाएँ",
+  "Hide saved result": "सहेजा गया नतीजा छिपाएँ",
+  "Open saved result": "सहेजा गया नतीजा खोलें",
+  "This link belongs to another workspace or is incomplete.": "यह लिंक दूसरे कार्यक्षेत्र का है या अधूरा है।",
+  "Save in Content": "कॉन्टेंट में सहेजें",
+  "Saved in Content": "कॉन्टेंट में सहेजा गया",
+  "Save {name} in Content": "{name} को कॉन्टेंट में सहेजें",
+  "Check the original message and file before saving this version.":
+    "यह संस्करण सहेजने से पहले मूल संदेश और फ़ाइल जाँचें।",
+  "Opening this copy is free. You’ll review the cost before making another.":
+    "यह कॉपी खोलने का कोई शुल्क नहीं है। दूसरी बनाने से पहले आप ख़र्च देख सकेंगे।",
   "Still pending": "अभी बाकी है",
   Delivered: "मिल गया",
   "Never sent": "कभी भेजा नहीं गया",

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { Asset } from "@/contracts";
-import { useAction, useHas, useOp } from "@/engine";
+import { useAction, useHas, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, bytes } from "@/kit";
+import { Button, ErrorNote, bytes, useStore } from "@/kit";
+import { previews } from "@/kit/privacy";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { AssetActions, Download, Player } from "./assets";
@@ -14,22 +15,46 @@ import { CopyGeneration } from "./generate";
 export default function ChatAsset({ asset }: { asset: Asset }) {
   const { project_id, generation_id, model, render_id } = asset.provenance;
   const can = useCan();
-  const [preview, show] = useState(asset.size <= 3 * 1024 * 1024);
+  const pictures = useStore(previews, (p) => p.pictures);
+  const link = useHas("content.asset_link") && can("content.asset_link");
+  const thumb = useHas("content.thumbnail") && can("content.thumbnail");
+  const restore = useHas("content.asset_restore");
+  const owner = useOwner();
+  const generate =
+    useHasAll([
+      "content.generation_draft",
+      "content.providers",
+      "content.generate_quote",
+      "content.generate",
+    ]) &&
+    owner &&
+    !!generation_id;
+  const [requested, show] = useState(false);
+  const preview = requested || ((pictures || asset.kind === "audio") && asset.size <= 3 * 1024 * 1024);
+  const [attempt, retry] = useState(0);
   const [seen, ready] = useState(false);
   if (asset.state !== "active")
     return (
       <div className="flex items-center gap-2 text-sm">
-        {t("Archived")} <AssetActions asset={asset} />
+        {t("Archived")} {restore && <AssetActions asset={asset} />}
       </div>
     );
-  const playable = can("content.asset_link") && ["image", "audio", "video"].includes(asset.kind);
+  const playable = link && ["image", "audio", "video"].includes(asset.kind);
   return (
     <div className="flex flex-col gap-2">
       {playable && preview ? (
-        <Player asset={asset} onReady={() => ready(true)} />
+        <Player
+          key={attempt}
+          asset={asset}
+          onReady={() => ready(true)}
+          onRetry={() => {
+            ready(false);
+            retry(attempt + 1);
+          }}
+        />
       ) : (
         <div className="flex items-center gap-2">
-          <Thumb small asset={asset} />
+          {pictures && thumb && <Thumb small asset={asset} />}
           {playable && (
             <Button size="sm" onClick={() => show(true)}>
               {t("Preview")}
@@ -38,12 +63,18 @@ export default function ChatAsset({ asset }: { asset: Asset }) {
         </div>
       )}
       <p className="text-xs text-fg2 wrap-anywhere">
-        {[asset.mime, bytes(asset.size), model].filter(Boolean).join(" · ")}
+        {[
+          asset.width && asset.height ? asset.width + " × " + asset.height : asset.mime,
+          bytes(asset.size),
+          model,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </p>
       <div className="flex flex-wrap gap-2">
         <AssetActions asset={asset} />
-        <Download id={asset.id} name={asset.name} />
-        {generation_id && <CopyGeneration id={generation_id} assetId={asset.id} />}
+        {link && <Download id={asset.id} name={asset.name} />}
+        {generation_id && generate && <CopyGeneration id={generation_id} assetId={asset.id} />}
         {generation_id && <ChatAssetPortrait asset={asset} />}
         {project_id && can("content.project_get") && (
           <Button size="sm" onClick={() => go("/content/projects/" + project_id)}>
@@ -51,6 +82,11 @@ export default function ChatAsset({ asset }: { asset: Asset }) {
           </Button>
         )}
       </div>
+      {generate && (
+        <p className="text-xs text-fg2">
+          {t("Opening this copy is free. You’ll review the cost before making another.")}
+        </p>
+      )}
       {project_id &&
         render_id &&
         playable &&

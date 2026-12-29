@@ -1,5 +1,7 @@
 import { type MouseEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import { useCurrentServer, useWorkspace } from "@/engine";
+import { linkedAsset } from "@/features/content/asset-link";
+import { AssetCard } from "./attached";
 import { PrivateViewer, usePrivateTab } from "@/features/browser/private-tab";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, cx } from "@/kit";
@@ -17,6 +19,7 @@ export function renderChatWebLink(href: string, children: ReactNode) {
   const path = href.split("?", 1)[0] ?? "";
   // Keep links to app screens inside the router. Other relative addresses
   // could refer to engine endpoints and never become browser navigation.
+  if (path.startsWith("/files/ast_")) return <ChatWebLink href={href}>{children}</ChatWebLink>;
   if (/^\/(?!\/)[\w/-]*(?:\?[^#\\\p{Cc}\p{Cf}]*)?$/u.test(href) && screenFor(path))
     return (
       <button type="button" className={linkLook} onClick={() => go(href)}>
@@ -29,6 +32,16 @@ export function renderChatWebLink(href: string, children: ReactNode) {
 export function ChatWebLink({ href, children }: { href: string; children: ReactNode }) {
   const server = useCurrentServer();
   const workspace = useWorkspace();
+  const path = href.startsWith(server.url + "/") ? href.slice(server.url.length) : href;
+  if (path.startsWith("/files/ast_")) {
+    // Never route or display a signed URL, even in auto-linked text.
+    const id = linkedAsset(path, workspace.id);
+    return id ? (
+      <SavedLink key={JSON.stringify([workspace.id, id])} id={id} />
+    ) : (
+      <span className="text-fg2">{t("This link belongs to another workspace or is incomplete.")}</span>
+    );
+  }
   const dest = chatLinkDestination(href, [new URL(server.url).hostname, window.location.hostname]);
   if (!dest)
     return (
@@ -40,6 +53,22 @@ export function ChatWebLink({ href, children }: { href: string; children: ReactN
     <WebLink key={JSON.stringify([server.url, workspace.id, dest.href])} dest={dest}>
       {children}
     </WebLink>
+  );
+}
+
+export function SavedLink({ id }: { id: string }) {
+  const [open, show] = useState(false);
+  return (
+    <>
+      <button type="button" className={linkLook} onClick={() => show(true)}>
+        {t("Open saved result")}
+      </button>
+      {open && (
+        <Dialog open title={t("Open saved result")} onOpenChange={show}>
+          <AssetCard id={id} />
+        </Dialog>
+      )}
+    </>
   );
 }
 

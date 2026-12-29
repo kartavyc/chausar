@@ -36,6 +36,8 @@ import { type Step, Steps, ToolActivity } from "./steps";
 import { activityTools, displayParts, isActivityTool } from "./tool-progress";
 import { ChatTasks } from "../t3-code/card";
 import { ToolTable } from "./tool-table";
+import { SaveMedia } from "./save-media";
+import { GeneratedMedia } from "./generated-media";
 import { PaidOrder } from "./paid-media";
 import { useMay } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
@@ -137,6 +139,10 @@ export function Parts({
     : -1;
   const rendered = blocks.map((b, i) => {
     const part = b.kind === "one" ? b.part : null;
+    if (part?.type === "paid_media") {
+      const shown = new Set(parts.flatMap((p) => (p.type === "card" && p.kind === "asset" ? [p.id] : [])));
+      return <PaidOrder key={part.media.generation_id} media={part.media} shown={shown} />;
+    }
     if (part?.type === "error") {
       const target = mcpReconnectFailure(part);
       if (
@@ -208,7 +214,13 @@ export function Parts({
           )}
       </Fragment>
     ) : b.kind === "files" ? (
-      <Files key={i} files={b.files} parts={parts} authored={authored} />
+      <Files
+        key={i}
+        files={b.files}
+        parts={parts}
+        authored={authored}
+        reply={visual ? activityMessage : undefined}
+      />
     ) : isSideResult(b.part) ? (
       messageId ? (
         <SideResult key={i} id={messageId} />
@@ -247,6 +259,7 @@ export function Parts({
   return (
     <MarkdownWebLinks value={renderChatWebLink}>
       {rendered}
+      {visual && activityMessage && <GeneratedMedia key={activityMessage.id} message={activityMessage} />}
       {visual && activityMessage && <ChatTasks message={activityMessage} />}
     </MarkdownWebLinks>
   );
@@ -316,8 +329,6 @@ function One({
           {grokProgress(p.text) ?? said(p.text)}
         </p>
       );
-    case "paid_media":
-      return <PaidOrder media={p.media} />;
     case "error":
       return <Trouble error={p.error} />;
     default:
@@ -417,7 +428,17 @@ export function FileGlyph({ mime }: { mime: string }) {
   if (/pdf|word|text|document/.test(mime)) return <FileText {...look} />;
   return <FileIcon {...look} />;
 }
-function Files({ files, parts, authored }: { files: FilePart[]; parts: Part[]; authored?: Message }) {
+function Files({
+  files,
+  parts,
+  authored,
+  reply,
+}: {
+  files: FilePart[];
+  parts: Part[];
+  authored?: Message;
+  reply?: Message;
+}) {
   const available = useHasAll(["messages.exclude_image"]);
   const may = useMay("messages.exclude_image");
   const exclude = useAction("messages.exclude_image");
@@ -486,6 +507,7 @@ function Files({ files, parts, authored }: { files: FilePart[]; parts: Part[]; a
                 <Explore file={f} />
               </div>
             )}
+            {reply && <SaveMedia message={reply} file={f} part={part} />}
             {image &&
               (f.excluded_at != null ? (
                 <span role="status" className="text-xs text-fg2">
@@ -507,7 +529,14 @@ function Files({ files, parts, authored }: { files: FilePart[]; parts: Part[]; a
           </div>
         );
       })}
-      {showing && <AttachmentPreview file={showing} close={() => show(null)} />}
+      {showing &&
+        files.some(
+          (f) =>
+            f.file_id === showing.file_id &&
+            f.version === showing.version &&
+            f.sha256 === showing.sha256 &&
+            f.name === showing.name,
+        ) && <AttachmentPreview file={showing} close={() => show(null)} />}
     </div>
   );
 }

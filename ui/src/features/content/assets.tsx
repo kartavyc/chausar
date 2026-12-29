@@ -1,11 +1,12 @@
 import { engineFetch } from "@/engine/network";
 import { useEffect, useState, type RefObject } from "react";
 import type { Asset } from "@/contracts";
-import { asError, useAction, useCall, useCurrentServer, useOp } from "@/engine";
+import { asError, useAction, useCall, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Waiting, toast } from "@/kit";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
+import { linkedAsset } from "./asset-link";
 import { rightsHi } from "./rights-hi";
 import { Thumb, TOPICS } from "./common";
 
@@ -13,10 +14,10 @@ import { Thumb, TOPICS } from "./common";
 export function useAssetFile() {
   const call = useCall();
   const server = useCurrentServer();
+  const workspace = useWorkspace().id;
   return async (id: string, download: boolean, signal?: AbortSignal) => {
     const link = await call("content.asset_link", { id, minutes: 2, download }, signal);
-    if (!link.url.startsWith("/files/" + encodeURIComponent(id) + "?"))
-      throw new Error(t("Could not open the file"));
+    if (linkedAsset(link.url, workspace) !== id) throw new Error(t("Could not open the file"));
     const result = await engineFetch(server.url, link.url, {
       cache: "no-store",
       credentials: "omit",
@@ -57,11 +58,13 @@ export function Download({ id, name, label }: { id: string; name?: string; label
 export function Player({
   asset,
   onReady,
+  onRetry,
   videoRef,
   linked = false,
 }: {
   asset: Asset;
   onReady?: () => void;
+  onRetry?: () => void;
   videoRef?: RefObject<HTMLVideoElement | null>;
   /** The comparison transport coordinates both videos. */
   linked?: boolean;
@@ -90,7 +93,8 @@ export function Player({
     };
   }, [asset.id, read]);
   const failed = () => fail(new Error(t("Could not open the file")));
-  if (failure && (!url || asset.kind === "image")) return <ErrorNote error={asError(failure)} />;
+  if (failure && (onRetry || !url || asset.kind === "image"))
+    return <ErrorNote error={asError(failure)} onRetry={onRetry} />;
   if (!url) return <Waiting />;
   if (asset.kind === "audio" || asset.kind === "video")
     return (
