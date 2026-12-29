@@ -86,14 +86,35 @@ fn began(pid: u32) -> Option<String> {
 }
 #[cfg(all(unix, not(target_os = "linux")))]
 fn began(pid: u32) -> Option<String> {
-    let out = std::process::Command::new("/bin/ps")
+    use std::process::{Command, Stdio};
+
+    // One PID and one fixed-width field fit in the pipe. Wait for ps itself,
+    // never for EOF: on macOS a concurrent program launch can inherit a writer
+    // and keep every other provider waiting on RECORD for its entire lifetime.
+    let mut ps = Command::new("/bin/ps")
         .args(["-o", "lstart=", "-p", &pid.to_string()])
         .env_clear()
         .env("LC_ALL", "C")
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .ok()?;
-    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !t.is_empty()).then_some(t)
+    if !ps.wait().ok()?.success() {
+        return None;
+    }
+    start_line(ps.stdout?)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn start_line(mut output: impl std::io::Read + std::os::fd::AsFd) -> Option<String> {
+    use rustix::fs::{OFlags, fcntl_setfl};
+
+    fcntl_setfl(&output, OFlags::NONBLOCK).ok()?;
+    let mut line = [0; 128];
+    let n = output.read(&mut line).ok()?;
+    let value = std::str::from_utf8(&line[..n]).ok()?.strip_suffix('\n')?.trim();
+    (!value.is_empty() && !value.contains('\n')).then(|| value.to_owned())
 }
 #[cfg(not(unix))]
 fn began(_: u32) -> Option<String> {
@@ -111,3 +132,30 @@ fn end(pid: u32) {
 }
 #[cfg(not(unix))]
 fn end(_: u32) {}
+
+#[cfg(all(test, unix, not(target_os = "linux")))]
+mod tests {
+    use super::*;
+    use std::io::{Write, pipe};
+
+    #[test]
+    fn a_second_writer_cannot_hold_up_the_start_time_lookup() {
+        let (read, mut write) = pipe().unwrap();
+        let other = write.try_clone().unwrap();
+        writeln!(write, " Wed Dec 30 04:00:01 2026").unwrap();
+        drop(write);
+        assert_eq!(start_line(read).as_deref(), Some("Wed Dec 30 04:00:01 2026"));
+        drop(other);
+    }
+
+    #[test]
+    fn no_start_time_is_better_than_an_empty_or_incomplete_record() {
+        for value in ["", "  \n", "incomplete", "one\ntwo\n"] {
+            let (read, mut write) = pipe().unwrap();
+            write.write_all(value.as_bytes()).unwrap();
+            assert!(start_line(read).is_none());
+            drop(write);
+        }
+        assert!(began(std::process::id()).is_some());
+    }
+}
