@@ -315,6 +315,7 @@ test("a named reviewer edits the selected list until the owner removes that acce
     await access.click();
     await page.getByRole("option", { name: "Delivery steps (steps), Step (parcel.step)" }).click();
     await expect(dialog).toContainText("Changes affect the original records");
+    await choose(dialog, page, "Values this device can set", "Only “Waiting”");
     await dialog.getByRole("button", { name: "Save list access" }).click();
     await expect(dialog.getByRole("status")).toHaveText("List access updated");
     await expect(access).toContainText("Delivery steps (steps), Step (parcel.step)");
@@ -333,9 +334,22 @@ test("a named reviewer edits the selected list until the owner removes that acce
         fields: { step: "Waiting", notes: "Owner note" },
       });
     await recipient.reload();
-    await expect(edit).toContainText("Waiting");
+    await expect(edit).toHaveCount(0);
+    await expect(recipient.getByText("Waiting", { exact: true })).toBeVisible();
     const review = (await reviewed.call("dashboards.page_review", target, ws)) as { edit: PageListGrant };
-    expect(review.edit).toMatchObject({ widget: "steps", field: "step" });
+    expect(review.edit).toMatchObject({ widget: "steps", field: "step", edit_value: "Waiting" });
+    await expect(
+      reviewed.call(
+        "dashboards.page_update_record",
+        {
+          grant: review.edit,
+          record_id: row.id,
+          record_version: row.version + 1,
+          value: "Open",
+        },
+        ws,
+      ),
+    ).rejects.toThrow();
 
     await access.click();
     await page.getByRole("option", { name: "Read only" }).click();

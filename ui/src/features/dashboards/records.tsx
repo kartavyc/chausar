@@ -67,6 +67,7 @@ export function Cells({
   editable,
   action,
   change,
+  only,
 }: {
   kind: TypeDef;
   rows: RecordRow[];
@@ -74,6 +75,7 @@ export function Cells({
   editable?: boolean;
   action?: FieldDef;
   change?: (row: RecordRow) => void;
+  only?: unknown;
 }) {
   if (!rows.length) return <p className="text-sm text-mute">{t("No matching records")}</p>;
   return (
@@ -92,7 +94,7 @@ export function Cells({
           id: "field-" + f.key,
           title: f.title,
           cell: (r: RecordRow) =>
-            action === f && change ? (
+            action === f && change && (only == null || only !== r.fields[f.key]) ? (
               <Button
                 kind="ghost"
                 size="sm"
@@ -251,6 +253,7 @@ export function LiveTable({
           fields={fields}
           editable={editable}
           action={action}
+          only={(grant as (PageListGrant & { edit_value?: unknown }) | undefined)?.edit_value}
           change={action ? (row) => review(row) : undefined}
         />
       )}

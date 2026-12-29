@@ -255,3 +255,70 @@ async fn membership_grant_and_query_window_are_rechecked_inside_the_record_write
     }
     ok(&member, UPDATE, input).await;
 }
+
+#[tokio::test]
+async fn one_destination_survives_restart_and_cannot_be_widened_by_omission_or_a_stale_editor() {
+    let (k, me, member, d, row) = setup(Autonomy::Prepare).await;
+    let other = pair(&k, "tablet", Role::Member);
+    ok(&me, SET, edit(&me, &d, "tablet", Some(1)).await).await;
+    ok(&me, SET, grant(&me, &d, "phone", "steps").await).await;
+    let open = change(&member, &d, &row, json!("Waiting")).await;
+    let mut limit = grant(&me, &d, "phone", "steps").await;
+    let mut no_choice = limit.clone();
+    no_choice["all_values"] = json!(false);
+    assert!(me.call(SET, no_choice).await.is_err());
+    for invalid in [json!(null), json!("Closed"), json!(true), json!(["Waiting"])] {
+        limit["edit_value"] = invalid;
+        assert!(me.call(SET, limit.clone()).await.is_err());
+    }
+    limit["edit_value"] = json!("Waiting");
+    assert!(me.clone().with_local_script().call(SET, limit.clone()).await.is_err());
+    let result = ok(&me, SET, limit).await;
+    assert_eq!(result["lists"][0]["values"], json!(["Open", "Waiting"]));
+    assert_eq!(result["lists"][1]["values"], json!([true, false]));
+    assert!(member.call(UPDATE, open).await.is_err());
+    let home = k.home().clone();
+    k.shutdown().await;
+    drop((other, member, me, k));
+
+    let k = testkit::open(
+        home,
+        chausar_kernel::Clock::manual(testkit::START),
+        vec![
+            Box::new(Business),
+            Box::new(Dashboards),
+            Box::new(ServerModule::default()),
+            Box::new(Level(Autonomy::Prepare)),
+        ],
+    );
+    k.start().await.unwrap();
+    let me = owner(&k);
+    let reader = |id: &str| {
+        k.ctx(Actor::Person { device_id: id.into(), role: Role::Member }, Some(&first_workspace(&k)))
+            .with_device(Some(id), true)
+    };
+    let member = reader("phone");
+    let other = reader("tablet");
+    let input = change(&member, &d, &row, json!("Waiting")).await;
+    assert_eq!(input["grant"]["edit_value"], "Waiting");
+    assert!(other.call(UPDATE, input.clone()).await.is_err());
+    assert!(ok(&other, READ, target(&d)).await["edit"].is_null());
+    ok(&member, UPDATE, input).await;
+    let saved = get(&me, &row).await;
+    let mut back = change(&member, &d, &saved, json!("Open")).await;
+    assert!(member.call(UPDATE, back.clone()).await.is_err());
+    back["grant"].as_object_mut().unwrap().remove("edit_value");
+    assert!(member.call(UPDATE, back).await.is_err());
+    let mut widen = grant(&me, &d, "phone", "steps").await;
+    assert!(me.call(SET, widen.clone()).await.is_err());
+    widen["all_values"] = json!(true);
+    ok(&me, SET, widen).await;
+    ok(&member, UPDATE, change(&member, &d, &saved, json!("Open")).await).await;
+    let mut limit = grant(&me, &d, "phone", "boxes").await;
+    limit["edit_value"] = json!(false);
+    ok(&me, SET, limit).await;
+    let input = change(&member, &d, &get(&me, &row).await, json!(true)).await;
+    assert_eq!(input["grant"]["edit_value"], false);
+    assert!(member.call(UPDATE, input).await.is_err());
+    assert_eq!(get(&me, &row).await["fields"]["packed"], false);
+}

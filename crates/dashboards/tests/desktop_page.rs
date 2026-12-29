@@ -381,3 +381,64 @@ async fn launchers_bind_the_author_and_room_and_reject_missing_origins() {
     after["target"] = target;
     assert_eq!(c.call("dashboards.desktop_ask", after).await.unwrap_err().code, Code::NotFound);
 }
+
+#[tokio::test]
+async fn identical_copies_have_separate_abilities_and_revoking_one_preserves_the_page() {
+    let (k, c, mut target) = start().await;
+    host_login(&k, "first-owner", "first-session");
+    grant(&c, &mut target).await;
+    let folder = k.home().dir("desktop-pages").unwrap();
+    let ask = "pageapp_00000000000000000000000000000001";
+    let notify = "pageapp_00000000000000000000000000000002";
+    let view_only = "pageapp_00000000000000000000000000000003";
+    let path = |id: &str| folder.join(format!("{id}.json"));
+    let save = |id: &str, approved: Value| {
+        std::fs::write(
+            path(id),
+            json!({
+                "id":id,"workspace":c.workspace().unwrap(),"scope":target["scope"],"approved":approved,
+                "target":{"id":target["id"],"page":"first","version":target["version"]}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    save(ask, json!(["ask"]));
+    save(notify, json!(["notify"]));
+    save(view_only, json!([]));
+    let op = "dashboards.desktop_launcher_access";
+    let input = json!({"targets":[],"launchers":[ask,notify,view_only,"../missing"]});
+    let permissions = || c.call(op, input.clone());
+    let before = permissions().await.unwrap();
+    assert_eq!(
+        before["permissions"],
+        json!([
+            {"launcher":ask,"version":1,"current":true,"ask":true,"notify":false},
+            {"launcher":notify,"version":1,"current":true,"ask":false,"notify":true},
+            {"launcher":view_only,"version":1,"current":true,"ask":false,"notify":false}
+        ])
+    );
+    for caller in [
+        c.clone().with_local_script(),
+        c.clone().with_paired(true),
+        c.clone().with_remote_origin(true),
+        agent(&k, "test"),
+    ] {
+        assert!(caller.call(op, input.clone()).await.is_err());
+    }
+    let question = |id: &str| {
+        c.call("dashboards.desktop_ask",json!({"target":target,"question":"Collect boxes","key":format!("{id}:00000000000000000000000000000001")}))
+    };
+    assert!(question(notify).await.is_err());
+    assert!(question(view_only).await.is_err());
+    question(ask).await.unwrap();
+    // The native registry removes the copy. Neither a cached target nor another grant can revive it.
+    std::fs::remove_file(path(ask)).unwrap();
+    assert!(question(ask).await.is_err());
+    assert_eq!(permissions().await.unwrap()["permissions"].as_array().unwrap().len(), 2);
+    assert_eq!(view(&c, &target, true).await.unwrap()["title"], "First page");
+    host_login(&k, "first-owner", "second-session");
+    assert_eq!(permissions().await.unwrap()["permissions"][0]["current"], false);
+    host_login(&k, "second-owner", "third-session");
+    assert!(permissions().await.unwrap().get("permissions").is_none());
+}

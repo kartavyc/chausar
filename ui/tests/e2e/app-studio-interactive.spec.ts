@@ -20,6 +20,8 @@ test("fix a JSON draft, review and interact privately, then restore, republish a
   draft.initialState.customer_note = "Private unsent field";
   draft.initialState.filter = "open";
   draft.initialState.internal = "Private marker";
+  draft.blocks.find((b: { id: string }) => b.id === "boxes_counter").max = 12;
+  draft.blocks.find((b: { id: string }) => b.id === "rush_toggle").label = "Express order";
   draft.checks[0].name = "Private test";
   await editor.fill(JSON.stringify(draft));
   await editor.fill("{");
@@ -111,7 +113,13 @@ test("fix a JSON draft, review and interact privately, then restore, republish a
     await button("Review interactive version 3").click();
     const update = page.getByRole("dialog", { name: "Update the interactive link?" });
     await update.getByRole("checkbox", { name: /I reviewed/ }).click();
-    await update.getByRole("button", { name: "Update interactive link" }).click();
+    const apply = update.getByRole("button", { name: "Update interactive link" });
+    await expect(apply).toBeDisabled();
+    await update.getByRole("checkbox", { name: "Turn “Same-day rush” on or off" }).click();
+    await expect(apply).toBeDisabled();
+    expect(await (await read()).text()).toContain("Express order");
+    await update.getByRole("checkbox", { name: "Change the count in “Order boxes”" }).click();
+    await apply.click();
     await expect(page.getByText("The interactive link matches the saved app.")).toBeVisible();
     const changed = await (await read()).text();
     expect(changed).toContain("Indigo Orders");

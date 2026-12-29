@@ -19,7 +19,7 @@ pub(super) struct DesktopQuestion {
     text: Option<String>,
 }
 
-fn target(grant: &Grant) -> Page {
+pub(super) fn target(grant: &Grant) -> Page {
     Page {
         id: grant.target.id.clone(),
         page: grant.target.page.clone(),

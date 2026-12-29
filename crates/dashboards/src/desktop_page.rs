@@ -43,12 +43,26 @@ struct ViewResult {
 #[serde(deny_unknown_fields)]
 struct LauncherAccess {
     targets: Vec<Page>,
+    /// Inspect individual installed copies without reading or running the page.
+    #[serde(default)]
+    launchers: Vec<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct LauncherAccessResult {
     account: String,
     current: Vec<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    permissions: Vec<LauncherPermissions>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct LauncherPermissions {
+    launcher: String,
+    version: u32,
+    current: bool,
+    ask: bool,
+    notify: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -64,7 +78,7 @@ fn unavailable() -> Error {
 }
 
 fn host(c: &Ctx) -> Result<&str> {
-    if !c.is_host_owner() {
+    if !c.is_host_owner() || c.is_local_script() || c.model_request().is_some() || c.approval().is_some() {
         return Err(Error::new(Code::Denied, "Open this page on the computer that installed it."));
     }
     c.workspace()
@@ -139,6 +153,15 @@ impl PageAccess {
 
 async fn launcher_access(c: Ctx, i: LauncherAccess) -> Result<LauncherAccessResult> {
     let ws = host(&c)?;
+    if i.launchers.len() > 100 {
+        return Err(unavailable());
+    }
+    let installed = i
+        .launchers
+        .iter()
+        .filter_map(|id| desktop::Grant::installed(&c.k, id).ok())
+        .filter(|g| g.workspace == ws)
+        .collect::<Vec<_>>();
     c.read(|db| {
         let snapshot = db.unchecked_transaction()?;
         let access = PageAccess::read(&snapshot, c.k.now())?;
@@ -156,7 +179,24 @@ async fn launcher_access(c: Ctx, i: LauncherAccess) -> Result<LauncherAccessResu
             };
             current.push(available);
         }
-        Ok(LauncherAccessResult { account: access.account, current })
+        let mut permissions = Vec::new();
+        for grant in installed {
+            let page = questions::target(&grant);
+            let valid = access.check(&snapshot, ws, &page).is_ok();
+            // Same ownership rule as native revocation. A legacy copy with no
+            // known owner must still match this session and exact page.
+            let account = grant.scope.split_once(':').map(|(id, _)| id).or(grant.owner.as_deref());
+            if account.map_or(valid, |id| id == access.account) {
+                permissions.push(LauncherPermissions {
+                    version: page.version,
+                    current: valid,
+                    ask: grant.can_ask(),
+                    notify: grant.can_notify(),
+                    launcher: grant.id,
+                });
+            }
+        }
+        Ok(LauncherAccessResult { account: access.account, current, permissions })
     })
 }
 

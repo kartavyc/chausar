@@ -64,6 +64,8 @@ pub struct Grant {
     pub workspace: String,
     pub scope: String,
     approved: Vec<Ability>,
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -75,13 +77,36 @@ enum Ability {
 
 impl Grant {
     pub fn read(k: &Kernel, id: &str) -> Result<Self> {
+        let grant = Self::installed(k, id)?;
+        if !grant.can_ask() {
+            return Err(unavailable());
+        }
+        Ok(grant)
+    }
+
+    pub fn can_ask(&self) -> bool {
+        self.approved.contains(&Ability::Ask)
+    }
+
+    pub fn can_notify(&self) -> bool {
+        self.approved.contains(&Ability::Notify)
+    }
+
+    /// For owner inspection only. Question execution must use read().
+    pub fn installed(k: &Kernel, id: &str) -> Result<Self> {
         if !launcher_id(id) {
             return Err(unavailable());
         }
-        let file = k.home().root().join("desktop-pages").join(format!("{id}.json"));
+        let root = k.home().root().join("desktop-pages");
+        let file = root.join(format!("{id}.json"));
+        if !std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir())
+            || !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file())
+        {
+            return Err(unavailable());
+        }
         let bytes = std::fs::read(file).map_err(|_| unavailable())?;
         let grant: Self = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
-        if grant.id != id || !grant.approved.contains(&Ability::Ask) {
+        if grant.id != id {
             return Err(unavailable());
         }
         Ok(grant)

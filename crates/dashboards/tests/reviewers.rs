@@ -445,3 +445,26 @@ async fn revocation_during_live_reads_and_agent_attempts_fail_closed_at_every_au
 
 #[path = "reviewers/list_edits.rs"]
 mod list_edits;
+
+#[tokio::test]
+async fn narrowing_one_of_two_reviewers_keeps_the_other_history_and_rejects_open_confirmations() {
+    let k = kernel().await;
+    let me = owner(&k);
+    let phone = pair(&k, "phone", Role::Viewer);
+    let tablet = pair(&k, "tablet", Role::Viewer);
+    let first = save(&me, None, "First copy").await;
+    let second = save(&me, Some(&first), "Second copy").await;
+    for id in ["phone", "tablet"] {
+        ok(&me, SET, edit(&me, &second, id, Some(1)).await).await;
+    }
+    let pending = edit(&me, &second, "phone", Some(2)).await;
+    let latest = save(&me, Some(&second), "Third copy").await;
+    assert!(me.call(SET, pending).await.is_err());
+    ok(&me, SET, edit(&me, &latest, "phone", Some(2)).await).await;
+    assert!(phone.call(READ, target(&first)).await.is_err());
+    assert_eq!(ok(&phone, READ, target(&second)).await["page"], second["pages"][0]);
+    ok(&me, SET, edit(&me, &latest, "phone", None).await).await;
+    assert!(phone.call(READ, target(&latest)).await.is_err());
+    assert_eq!(ok(&tablet, READ, target(&first)).await["page"], first["pages"][0]);
+    assert_eq!(ok(&tablet, READ, target(&latest)).await["page"], latest["pages"][0]);
+}

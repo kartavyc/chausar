@@ -17,8 +17,35 @@ pub(super) struct PageListChoice {
     field: String,
     label: String,
     schema: u32,
+    /// Each value can be granted on its own. The schema fixes both type and order.
+    values: Vec<Value>,
     #[serde(skip)]
     pub binding: String,
+}
+
+impl PageListChoice {
+    // A bare binding is an existing whole-field grant. A suffix can only narrow it.
+    pub(super) fn bind(&self, value: Option<&Value>) -> Result<String> {
+        let Some(value) = value else { return Ok(self.binding.clone()) };
+        let index = self.values.iter().position(|v| v == value).ok_or_else(super::changed)?;
+        Ok(format!("{}:{index}", self.binding))
+    }
+}
+
+pub(super) fn resolve<'a>(
+    lists: &'a [PageListChoice],
+    binding: &str,
+) -> Option<(&'a PageListChoice, Option<Value>)> {
+    let (key, index) = match binding.split_once(':') {
+        Some((key, suffix)) => (key, Some(suffix.parse::<usize>().ok()?)),
+        None => (binding, None),
+    };
+    let list = lists.iter().find(|l| l.binding == key)?;
+    let value = match index {
+        Some(i) => Some(list.values.get(i)?.clone()),
+        None => None,
+    };
+    Some((list, value))
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -31,6 +58,8 @@ pub(super) struct PageListGrant {
     field: String,
     schema: u32,
     revision: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit_value: Option<Value>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -65,6 +94,16 @@ pub(super) fn choices(db: &Connection, ws: &str, d: &Dashboard, page: &str) -> V
                 field: key.to_owned(),
                 label: field.title.clone(),
                 schema: kind.version,
+                values: match field.kind {
+                    types::FieldKind::Boolean => vec![json!(true), json!(false)],
+                    types::FieldKind::Select => field
+                        .options
+                        .iter()
+                        .filter(|v| !v.is_empty() && v.trim() == *v)
+                        .map(|v| json!(v))
+                        .collect(),
+                    _ => return None,
+                },
                 binding: hash(&json!([ws, d.id, d.version, page, w, kind]).to_string()),
             })
         })
@@ -80,7 +119,8 @@ pub(super) fn current(c: &Ctx, db: &Connection, d: &Dashboard, page: &str) -> Re
         params![d.id, page, device_id], |r| r.get(0),
     )?;
     let Some(binding) = binding else { return Ok(None) };
-    let Some(choice) = choices(db, ws, d, page).into_iter().find(|l| l.binding == binding) else {
+    let lists = choices(db, ws, d, page);
+    let Some((choice, edit_value)) = resolve(&lists, &binding) else {
         return Ok(None);
     };
     // Regranting identical access or resuming a locked workspace needs a fresh cell review.
@@ -96,8 +136,9 @@ pub(super) fn current(c: &Ctx, db: &Connection, d: &Dashboard, page: &str) -> Re
         id: d.id.clone(),
         page: page.into(),
         version: d.version,
-        widget: choice.widget,
-        field: choice.field,
+        widget: choice.widget.clone(),
+        field: choice.field.clone(),
+        edit_value,
         schema: choice.schema,
         revision: hash(&json!([binding, device_id, d.reviewer_revision, last_change]).to_string()),
     }))
@@ -110,7 +151,7 @@ fn stale() -> Error {
 fn checked(c: &Ctx, db: &Connection, i: &PageRecordChange) -> Result<Widget> {
     let g = &i.grant;
     let page = review(c, db, PageReviewIn { id: g.id.clone(), page: g.page.clone(), version: None })?;
-    if page.edit.as_ref() != Some(g) {
+    if page.edit.as_ref() != Some(g) || g.edit_value.as_ref().is_some_and(|v| v != &i.value) {
         return Err(stale());
     }
     let w = page.page.widgets.into_iter().find(|w| w.id == g.widget).ok_or_else(stale)?;

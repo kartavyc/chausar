@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { AppWindow } from "lucide-react";
-import { useCurrentServer, useEvents, useOp } from "@/engine";
+import { useCurrentServer, useEngine, useEvents, useOp } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { language, t } from "@/i18n";
 import { Button, Dialog, IconButton, Waiting } from "@/kit";
@@ -70,6 +71,57 @@ export function DesktopPages({
         />
       )}
     </>
+  );
+}
+
+type Permission = { launcher: string; version: number; current: boolean; ask: boolean; notify: boolean };
+
+function CopyDetails({ copy }: { copy: Copy }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm text-fg2">{t("Saved permissions")}</summary>
+      {expanded && <CopyAccess copy={copy} />}
+    </details>
+  );
+}
+
+function CopyAccess({ copy }: { copy: Copy }) {
+  const engine = useEngine();
+  const input = { targets: [], launchers: [copy.id] };
+  const query = useQuery({
+    queryKey: ["dashboards.desktop_launcher_access", copy.workspace, input],
+    queryFn: async ({ signal }) => {
+      const result = await engine.call("dashboards.desktop_launcher_access", input, {
+        workspace: copy.workspace,
+        signal,
+      });
+      return (
+        (result as { permissions?: Permission[] }).permissions?.find((row) => row.launcher === copy.id) ??
+        null
+      );
+    },
+    meta: { topics: ["account", "dashboards", "workspaces", "holds"] },
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: 10_000,
+  });
+  if (query.isPending) return <Waiting rows={1} />;
+  if (query.error || !query.data)
+    return (
+      <p className="text-sm text-fg2">
+        {t("Saved permissions are unavailable. You can still revoke this launcher.")}
+      </p>
+    );
+  const grant = query.data;
+  return (
+    <div className="space-y-1 text-sm text-fg2">
+      <p>{t("Version {n}", { n: grant.version })}</p>
+      {!grant.current && <p>{t("Page access changed")}</p>}
+      <p>{grant.ask ? t("AI questions allowed") : t("AI questions not allowed")}</p>
+      <p>{grant.notify ? t("Answer notifications allowed") : t("Answer notifications not allowed")}</p>
+    </div>
   );
 }
 
@@ -190,6 +242,13 @@ function Launchers({
         )
       }
     >
+      {selection && !picked && (
+        <p className="text-sm text-fg2">
+          {t(
+            "A new launcher starts without AI questions or answer notifications. You can allow each separately when you open it.",
+          )}
+        </p>
+      )}
       {selection && !picked && review && review.conversation_id && (
         <p className="text-sm text-fg2 wrap-anywhere">
           {review.group
@@ -214,11 +273,15 @@ function Launchers({
         </p>
       )}
       {picked ? (
-        <p>
-          {t("Revoke access for “{title}”?", {
-            title: picked.title,
-          })}
-        </p>
+        <div className="space-y-3 wrap-anywhere">
+          <p>{t("Revoke access for “{title}”?", { title: picked.title })}</p>
+          <CopyAccess copy={picked} />
+          <p>
+            {t(
+              "This closes only this launcher and removes its permissions. The page and other launchers stay available.",
+            )}
+          </p>
+        </div>
       ) : !copies && !error ? (
         <Waiting />
       ) : copies?.length === 0 ? (
@@ -239,6 +302,7 @@ function Launchers({
                     </p>
                   )}
                   {!copy.current && <p className="text-sm text-mute">{t("Page access changed")}</p>}
+                  <CopyDetails copy={copy} />
                 </div>
                 {selection && (
                   <Button

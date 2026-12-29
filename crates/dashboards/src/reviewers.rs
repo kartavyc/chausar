@@ -42,6 +42,19 @@ struct SetPageReviewer {
     first_version: Option<u32>,
     /// Only for an existing member reviewer. Omission keeps page access read-only.
     edit_widget: Option<String>,
+    /// Restrict this list edit to a single choice or checkbox value.
+    #[serde(default, deserialize_with = "present_value")]
+    edit_value: Option<serde_json::Value>,
+    /// Required to widen an existing single-value grant.
+    all_values: Option<bool>,
+}
+
+// Explicit null is not a choice. Treat it as an invalid value instead of silently
+// dropping the restriction on a new grant. Legacy clients omit the field.
+fn present_value<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -53,6 +66,8 @@ struct PageReviewer {
     first_version: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit_widget: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit_value: Option<serde_json::Value>,
     #[serde(skip)]
     device_revision: i64,
 }
@@ -112,7 +127,7 @@ fn versions(db: &Connection, d: &Dashboard, page: &str) -> Result<Vec<u32>> {
 }
 
 fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageReviewers> {
-    if !c.is_host_owner() {
+    if !c.is_host_owner() || c.is_local_script() || c.model_request().is_some() || c.approval().is_some() {
         return Err(Error::new(Code::Denied, "Only the owner on this computer can change page access."));
     }
     let ws = c.workspace()?;
@@ -149,8 +164,11 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
             continue;
         }
         let binding: Option<String> = row.get(2)?;
-        let edit_widget =
-            lists.iter().find(|l| Some(&l.binding) == binding.as_ref()).map(|l| l.widget.clone());
+        let (edit_widget, edit_value) = binding
+            .as_deref()
+            .and_then(|b| edits::resolve(&lists, b))
+            .map(|(list, value)| (Some(list.widget.clone()), value))
+            .unwrap_or_default();
         generations.push(device_revision);
         devices.push(PageReviewer {
             device_id: person.device_id,
@@ -158,6 +176,7 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
             role: person.role,
             first_version,
             edit_widget,
+            edit_value,
             device_revision,
         });
     }
@@ -215,17 +234,30 @@ fn change(c: &Ctx, tx: &Tx, i: SetPageReviewer) -> Result<PageReviewers> {
         || i.first_version.is_some_and(|v| !before.versions.contains(&v))
         || (i.first_version.is_some() && tx.agent_scope(&i.device_id, c.workspace()?)?.is_some())
         || (i.first_version.is_none() && reviewer.first_version.is_none())
+        || (i.all_values == Some(false) && i.edit_value.is_none())
+        || (i.all_values == Some(true) && (i.edit_value.is_some() || i.edit_widget.is_none()))
+        || (reviewer.edit_value.is_some()
+            && i.edit_widget.is_some()
+            && i.edit_value.is_none()
+            && i.all_values != Some(true))
     {
         return Err(changed());
     }
     let binding = match i.edit_widget {
-        None => None,
+        None if i.edit_value.is_none() => None,
         Some(widget)
             if reviewer.role == Role::Member
                 && i.first_version.is_some()
                 && i.first_version == reviewer.first_version =>
         {
-            Some(&before.lists.iter().find(|l| l.widget == widget).ok_or_else(changed)?.binding)
+            Some(
+                before
+                    .lists
+                    .iter()
+                    .find(|l| l.widget == widget)
+                    .ok_or_else(changed)?
+                    .bind(i.edit_value.as_ref())?,
+            )
         }
         _ => return Err(changed()),
     };

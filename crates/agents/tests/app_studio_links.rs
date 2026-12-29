@@ -18,6 +18,7 @@ async fn open(home: Home) -> Kernel {
             Box::new(chausar_providers::testkit::module(Scripted::new([]))),
             Box::new(chausar_files::FilesModule::default()),
             Box::new(chausar_agents::Agents),
+            Box::new(chausar_server::ServerModule::default()),
         ],
     );
     k.start().await.unwrap();
@@ -243,4 +244,53 @@ async fn pinned_link_survives_restart_update_revert_and_revocation() {
     assert_eq!(reopen().await.unwrap().status(), 404);
     assert_eq!(c.call(LINKS, json!({})).await.unwrap(), json!([]));
     task.abort();
+}
+
+#[tokio::test]
+async fn updates_require_each_new_control_since_the_shared_snapshot_and_the_same_owner_session() {
+    let k = open(testkit::temp_home()).await;
+    let c = testkit::owner(&k);
+    let (mut source, _) = seed(&c).await;
+    let initial = reviewed(&c, &source).await;
+    let link = c.call(SHARE, initial).await.unwrap();
+    let first = revoke(&c).await;
+    let mut doc = blueprint("More options");
+    doc["blocks"][0]["max"] = json!(12);
+    doc["initialState"]["urgent"] = json!(false);
+    doc["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"local_toggle","type":"toggle","label":"Urgent","stateKey":"urgent"}));
+    write(&c, "app", doc.clone()).await;
+    doc["title"] = json!("Third draft");
+    source["app"] = write(&c, "app", doc.clone()).await;
+    let preview = c.call(REVIEW, source.clone()).await.unwrap();
+    assert_eq!(preview["previous_version"], 1);
+    assert_eq!(preview["generation"], first["generation"]);
+    assert_eq!(preview["added_controls"], json!(["b0", "b5"]));
+    assert!(!preview.to_string().contains("local_toggle"));
+    let mut share = json!({"source":source,"content":preview["content"]});
+    assert!(c.call(SHARE, share.clone()).await.is_err());
+    for wrong in [json!(["b0"]), json!(["b5", "b5"]), json!(["b0", "b5", "b1"])] {
+        share["approved_controls"] = wrong;
+        assert!(c.call(SHARE, share.clone()).await.is_err());
+    }
+    share["approved_controls"] = preview["added_controls"].clone();
+    k.db()
+        .write(|tx| chausar_kernel::base::set_setting(tx, "account:desktop_revision", &json!("new-session")))
+        .unwrap();
+    assert!(c.call(SHARE, share.clone()).await.is_err());
+    assert!(c.call(CLOSE, first).await.is_err());
+    let first = revoke(&c).await;
+    share["content"] = c.call(REVIEW, source.clone()).await.unwrap()["content"].clone();
+    doc["blocks"][5]["label"] = json!("New label");
+    source["app"] = write(&c, "app", doc).await;
+    assert!(c.call(SHARE, share.clone()).await.is_err());
+    assert_eq!(first, revoke(&c).await);
+    share["source"] = source.clone();
+    share["content"] = c.call(REVIEW, source.clone()).await.unwrap()["content"].clone();
+    assert_eq!(c.call(SHARE, share).await.unwrap()["expires_at"], link["expires_at"]);
+    assert_eq!(c.call(REVIEW, source).await.unwrap()["added_controls"], json!([]));
+    assert!(c.call(CLOSE, first).await.is_err());
+    c.call(CLOSE, revoke(&c).await).await.unwrap();
 }

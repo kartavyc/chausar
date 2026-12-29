@@ -39,13 +39,17 @@ export function ReviewCell({
   const { row, field } = selection;
   const was = row.fields[field.key];
   const flag = field.kind === "boolean";
-  const [next, choose] = useState(selection.to ?? (flag ? String(!was) : String(was ?? "")));
-  const options = flag
+  const only = (selection.grant as (PageListGrant & { edit_value?: unknown }) | undefined)?.edit_value;
+  const [next, choose] = useState(
+    only != null ? String(only) : (selection.to ?? (flag ? String(!was) : String(was ?? ""))),
+  );
+  const available = flag
     ? [
         { value: "true", label: t("Yes") },
         { value: "false", label: t("No") },
       ]
     : (field.options ?? []).map((v) => ({ value: v, label: v }));
+  const options = only == null ? available : available.filter((option) => option.value === String(only));
   const value = flag ? next === "true" : next;
   const direct = useAction("objects.update", {
     quiet: true,

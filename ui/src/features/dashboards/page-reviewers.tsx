@@ -13,10 +13,13 @@ import {
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, List, Row, Select, Waiting } from "@/kit";
 
-type Device = Output<"dashboards.page_reviewers">["devices"][number];
-type Change = Input<"dashboards.set_page_reviewer">;
-type Choice = Output<"dashboards.page_reviewers">["lists"][number];
+type Device = Output<"dashboards.page_reviewers">["devices"][number] & { edit_value?: unknown };
+type Change = Input<"dashboards.set_page_reviewer"> & { edit_value?: unknown; all_values?: boolean };
+type Choice = Output<"dashboards.page_reviewers">["lists"][number] & { values?: unknown[] };
 type Review = { input: Change; device: Device; page: string; restrict: boolean; list?: Choice | null };
+
+const valueLabel = (value: unknown) =>
+  value === true ? t("Yes") : value === false ? t("No") : String(value);
 
 const listLabel = (item: Choice) =>
   t("{table} ({widget}), {label} ({type}.{field})", {
@@ -80,6 +83,9 @@ export function PageReviewers({
       review.input.revision !== info?.revision);
   const removing = review?.input.first_version === null;
   const editing = review?.list !== undefined;
+  const needsValue =
+    !!review?.list?.values?.length && review.input.edit_value == null && !review.input.all_values;
+  const narrowing = !editing && !removing && review?.device.first_version != null;
   const checked = (device: Device, first_version: number | null, list?: Choice | null) => {
     if (!info || busy) return;
     setError(undefined);
@@ -91,6 +97,9 @@ export function PageReviewers({
         device_id: device.device_id,
         first_version,
         ...(list !== undefined && { edit_widget: list?.widget ?? null }),
+        ...(list &&
+          list.widget === device.edit_widget &&
+          device.edit_value != null && { edit_value: device.edit_value }),
       },
       list,
       device,
@@ -99,7 +108,7 @@ export function PageReviewers({
     });
   };
   async function apply() {
-    if (!review || changed || busy) return;
+    if (!review || changed || needsValue || busy) return;
     setBusy(true);
     try {
       await call("dashboards.set_page_reviewer", review.input);
@@ -108,7 +117,13 @@ export function PageReviewers({
         setStart(undefined);
       }
       setNotice(
-        editing ? t("List access updated") : removing ? t("Page access removed") : t("Page access granted"),
+        narrowing
+          ? t("Version access updated")
+          : editing
+            ? t("List access updated")
+            : removing
+              ? t("Page access removed")
+              : t("Page access granted"),
       );
     } catch (e) {
       setError(asError(e));
@@ -134,11 +149,17 @@ export function PageReviewers({
             </Button>
             <Button
               kind={removing ? "danger" : "primary"}
-              disabled={Boolean(changed)}
+              disabled={Boolean(changed) || needsValue}
               busy={busy}
               onClick={() => void apply()}
             >
-              {editing ? t("Save list access") : removing ? t("Remove page access") : t("Grant page access")}
+              {narrowing
+                ? t("Limit version access")
+                : editing
+                  ? t("Save list access")
+                  : removing
+                    ? t("Remove page access")
+                    : t("Grant page access")}
             </Button>
           </>
         ) : (
@@ -153,7 +174,22 @@ export function PageReviewers({
         {error && <ErrorNote error={error} />}
         {review ? (
           <>
-            {editing ? (
+            {narrowing ? (
+              <>
+                <p className="wrap-anywhere">
+                  {t("Limit {device} to version {n} of “{page}” and later versions?", {
+                    device: deviceLabel(review.device),
+                    n: review.input.first_version!,
+                    page: t(review.page),
+                  })}
+                </p>
+                <p className="text-sm text-fg2">
+                  {t(
+                    "Earlier versions will no longer open. List edits will also stop. Copies already saved cannot be recalled.",
+                  )}
+                </p>
+              </>
+            ) : editing ? (
               <>
                 <p className="wrap-anywhere">
                   {review.list
@@ -168,6 +204,34 @@ export function PageReviewers({
                         device: deviceLabel(review.device),
                       })}
                 </p>
+                {!!review.list?.values?.length && (
+                  <Field label={t("Values this device can set")}>
+                    <Select
+                      className="w-full"
+                      disabled={busy || !!changed}
+                      value={needsValue ? undefined : JSON.stringify(review.input.edit_value ?? null)}
+                      options={[
+                        { value: "null", label: t("Any available value") },
+                        ...review.list.values.map((value) => ({
+                          value: JSON.stringify(value),
+                          label: t("Only “{value}”", { value: valueLabel(value) }),
+                        })),
+                      ]}
+                      onChange={(selected) => {
+                        const value = review.list?.values?.find((v) => JSON.stringify(v) === selected);
+                        if (value !== undefined || selected === "null")
+                          setReview({
+                            ...review,
+                            input: {
+                              ...review.input,
+                              edit_value: value,
+                              all_values: selected === "null" || undefined,
+                            },
+                          });
+                      }}
+                    />
+                  </Field>
+                )}
                 <p className="text-sm text-fg2">
                   {review.list
                     ? t(
@@ -282,7 +346,7 @@ export function PageReviewers({
                 <List>
                   {info.devices
                     .filter((device) => device.first_version != null)
-                    .map((device) => (
+                    .map((device: Device) => (
                       <Row
                         key={device.device_id}
                         title={deviceLabel(device)}
@@ -298,6 +362,24 @@ export function PageReviewers({
                           </Button>
                         }
                       >
+                        {device.first_version! < target.version && (
+                          <Field label={t("Limit history for {device}", { device: deviceLabel(device) })}>
+                            <Select
+                              className="mb-3 w-full"
+                              disabled={busy}
+                              value={String(device.first_version)}
+                              options={info.versions
+                                .filter((v) => v >= device.first_version!)
+                                .map((v) => ({
+                                  value: String(v),
+                                  label: t("Version {n} onward", { n: v }),
+                                }))}
+                              onChange={(v) =>
+                                Number(v) > device.first_version! && checked(device, Number(v))
+                              }
+                            />
+                          </Field>
+                        )}
                         {device.role === "member" && !!info.lists?.length && (
                           <Field label={t("List access for {device}", { device: deviceLabel(device) })}>
                             <Select
@@ -319,6 +401,21 @@ export function PageReviewers({
                             />
                           </Field>
                         )}
+                        {device.role === "member" &&
+                          info.lists
+                            .filter((l) => l.widget === device.edit_widget)
+                            .map((item) => (
+                              <Button
+                                key={item.widget}
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => checked(device, device.first_version!, item)}
+                              >
+                                {device.edit_value == null
+                                  ? t("Any available value")
+                                  : t("Only “{value}”", { value: valueLabel(device.edit_value) })}
+                              </Button>
+                            ))}
                       </Row>
                     ))}
                 </List>

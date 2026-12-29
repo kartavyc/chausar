@@ -1,4 +1,25 @@
 export const pageReviewersHi = {
+  "Saved permissions": "सहेजी हुई अनुमतियाँ",
+  "Saved permissions are unavailable. You can still revoke this launcher.":
+    "सहेजी हुई अनुमतियाँ उपलब्ध नहीं हैं। आप अब भी इस लॉन्चर की पहुँच हटा सकते हैं।",
+  "AI questions allowed": "एआई से सवाल पूछने की अनुमति है",
+  "AI questions not allowed": "एआई से सवाल पूछने की अनुमति नहीं है",
+  "Answer notifications allowed": "जवाब की सूचना की अनुमति है",
+  "Answer notifications not allowed": "जवाब की सूचना की अनुमति नहीं है",
+  "A new launcher starts without AI questions or answer notifications. You can allow each separately when you open it.":
+    "नए लॉन्चर में एआई से सवाल और जवाब की सूचनाएँ शुरू में बंद रहती हैं। इसे खोलते समय दोनों की अनुमति अलग-अलग दे सकते हैं।",
+  "This closes only this launcher and removes its permissions. The page and other launchers stay available.":
+    "सिर्फ़ यह लॉन्चर बंद होगा और इसकी अनुमतियाँ हटेंगी। पेज और दूसरे लॉन्चर उपलब्ध रहेंगे।",
+  "Values this device can set": "इस डिवाइस पर कौन से मान चुने जा सकते हैं",
+  "Any available value": "कोई भी उपलब्ध मान",
+  "Only “{value}”": "सिर्फ़ “{value}”",
+  "Limit history for {device}": "{device} के लिए पुराने संस्करणों की पहुँच सीमित करें",
+  "Limit {device} to version {n} of “{page}” and later versions?":
+    "{device} पर “{page}” के संस्करण {n} और इसके बाद के संस्करण ही दिखाएँ?",
+  "Earlier versions will no longer open. List edits will also stop. Copies already saved cannot be recalled.":
+    "पुराने संस्करण अब नहीं खुलेंगे। सूची में बदलाव भी बंद होंगे। पहले से सहेजी गई प्रतियाँ वापस नहीं ली जा सकतीं।",
+  "Limit version access": "संस्करणों की पहुँच सीमित करें",
+  "Version access updated": "संस्करणों की पहुँच बदल गई है",
   "Team member": "टीम का सदस्य",
   "{name} ({role}, {id})": "{name} ({role}, {id})",
   "Page reviewers": "पेज की समीक्षा करने वाले",

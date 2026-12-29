@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   revision: "initial",
   granted: false,
   editing: false,
+  limited: false,
   viewer: false,
 }));
 vi.mock("@/engine", () => ({
@@ -29,12 +30,21 @@ vi.mock("@tanstack/react-query", () => ({
         name: "reader@example.test",
         role: state.viewer ? "viewer" : "member",
         edit_widget: state.editing ? "jobs" : undefined,
+        edit_value: state.limited ? "Waiting" : undefined,
         device_id,
         first_version: state.granted && device_id === "phone" ? 2 : undefined,
       })),
       versions: [3, 2, 1],
       lists: [
-        { widget: "jobs", table: "Orders", label: "Status", field: "step", record_type: "order", schema: 1 },
+        {
+          widget: "jobs",
+          table: "Orders",
+          label: "Status",
+          field: "step",
+          record_type: "order",
+          schema: 1,
+          values: ["Waiting", "Ready"],
+        },
       ],
     },
   }),
@@ -109,6 +119,7 @@ beforeEach(() => {
   state.revision = "initial";
   state.granted = false;
   state.editing = false;
+  state.limited = false;
   state.viewer = false;
   state.call.mockReset();
 });
@@ -187,12 +198,15 @@ it("reviews one existing member’s field and refuses a stale list choice", asyn
   expect(host.textContent).toContain(label);
   expect(host.textContent).toContain("version 3");
   expect(host.textContent).toContain("original records");
+  await click("Only “Ready”");
   state.revision = "schema changed";
   await render();
   expect(button("Save list access").attributes.has("disabled")).toBe(true);
   expect(state.call).not.toHaveBeenCalled();
   await click("Back");
   await click(label);
+  expect(button("Save list access").attributes.has("disabled")).toBe(true);
+  await click("Any available value");
   await click("Save list access");
   expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_reviewer", {
     ...target,
@@ -200,6 +214,7 @@ it("reviews one existing member’s field and refuses a stale list choice", asyn
     revision: state.revision,
     first_version: 2,
     edit_widget: "jobs",
+    all_values: true,
   });
 });
 
@@ -217,4 +232,44 @@ it("removes the edit grant in Hindi without changing the page history grant", as
     first_version: 2,
     edit_widget: null,
   });
+});
+
+it("narrows history in place and warns that the list grant will end", async () => {
+  state.granted = state.editing = true;
+  await render();
+  expect(host.textContent).not.toContain("Version 1 onward");
+  await click("Version 3 onward");
+  expect(host.textContent).toContain("List edits will also stop");
+  await click("Limit version access");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_reviewer", {
+    ...target,
+    device_id: "phone",
+    revision: state.revision,
+    first_version: 3,
+  });
+});
+
+it("limits the reviewed field to one destination and requires an explicit choice to widen it", async () => {
+  state.granted = true;
+  await render();
+  await click("Orders (jobs), Status (order.step)");
+  await click("Only “Waiting”");
+  await click("Save list access");
+  const grant = {
+    ...target,
+    device_id: "phone",
+    revision: state.revision,
+    first_version: 2,
+    edit_widget: "jobs",
+  };
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_reviewer", {
+    ...grant,
+    edit_value: "Waiting",
+  });
+  state.editing = state.limited = true;
+  await render();
+  await click("Only “Waiting”");
+  await click("Any available value");
+  await click("Save list access");
+  expect(state.call).toHaveBeenLastCalledWith("dashboards.set_page_reviewer", { ...grant, all_values: true });
 });

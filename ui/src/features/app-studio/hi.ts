@@ -1,4 +1,18 @@
 export const hi = {
+  "New or changed controls since shared version {n}": "साझा संस्करण {n} के बाद नए या बदले हुए नियंत्रण",
+  "Check each change to update the link. Cancel to keep the previous version. Changes stay in each reader’s tab.":
+    "लिंक अपडेट करने के लिए हर बदलाव को मंज़ूरी दें। पिछला संस्करण रखने के लिए रद्द करें। बदलाव हर पाठक के अपने टैब में रहते हैं।",
+  "Change the count in “{label}”": "“{label}” में गिनती बदलें",
+  "Choose an option in “{label}”": "“{label}” में विकल्प चुनें",
+  "Turn “{label}” on or off": "“{label}” चालू या बंद करें",
+  "Check items in “{label}”": "“{label}” में आइटम पर निशान लगाएँ",
+  "Use “{label}” to add items to “{list}”": "“{label}” से “{list}” में आइटम जोड़ें",
+  "Type in “{label}”": "“{label}” में लिखें",
+  "Change the count in “{label}” from {min} to {max}": "“{label}” में गिनती {min} से {max} तक बदलें",
+  "Use “{label}” to reset this copy": "“{label}” से इस प्रति को शुरुआती स्थिति में लाएँ",
+  "Use “{label}” to remove completed items from “{target}”": "“{label}” से “{target}” के पूरे हो चुके आइटम हटाएँ",
+  "Use “{label}” to change “{target}” by {amount}": "“{label}” से “{target}” की गिनती में {amount} जोड़ें",
+  "Use “{label}” to set “{target}” to “{value}”": "“{label}” से “{target}” का मान “{value}” करें",
   "Block {id}": "ब्लॉक {id}",
   "Looks like a saved secret ({kind}). Remove keys and tokens from app files.":
     "सहेजी हुई गोपनीय जानकारी ({kind}) जैसी लगती है। ऐप की फ़ाइलों से कुंजियाँ और टोकन हटाएँ।",
