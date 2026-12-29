@@ -18,7 +18,8 @@ vi.mock("@/engine", () => ({
   useWorkspace: () => ({ id: "fixture" }),
   useOp: () => ({ data: { role: "owner" } }),
 }));
-vi.mock("@/kit", () => ({
+vi.mock("@/kit", async () => ({
+  ...(await import("@/kit/store")),
   IconButton: () => null,
   Field: ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
     <fieldset>
