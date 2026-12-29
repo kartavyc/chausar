@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, Field, Input } from "@/kit";
 
 import { MailLookup, outsideDomain, ServerWarning, type Lookup } from "./mail-lookup";
+import { MailHelp, mailHost, serverAndPort } from "./mail-manual";
 
 type Form = Extract<ConnectStep, { step: "form" }>;
 type Servers = { imap_host: string; imap_port: string; smtp_host: string; smtp_port: string };
@@ -56,13 +57,21 @@ export function MailFields({ form, busy, repair }: { form: Form; busy: boolean; 
   const supported = useHasAll(["connections.mail_autoconfig"]);
   const query = useOp("connections.get", { id: form.connection_id }, { topics: ["connections"] });
   const row = query.data;
+  if (query.error)
+    return (
+      <div className="space-y-2">
+        <p role="alert">{t("Couldn’t load the mailbox settings.")}</p>
+        <Button busy={query.isFetching} onClick={() => void query.refetch()}>
+          {t("Try again")}
+        </Button>
+      </div>
+    );
   if (
-    query.error ||
-    (row &&
-      (row.id !== form.connection_id ||
-        row.workspace_id !== ws.id ||
-        row.connector !== "mail" ||
-        !["signing_in", "needs_attention", "expired"].includes(row.state)))
+    row &&
+    (row.id !== form.connection_id ||
+      row.workspace_id !== ws.id ||
+      row.connector !== "mail" ||
+      !["signing_in", "needs_attention", "expired"].includes(row.state))
   )
     return (
       <p role="alert">
@@ -72,9 +81,14 @@ export function MailFields({ form, busy, repair }: { form: Form; busy: boolean; 
   if (!row) return <p role="status">{t("Loading mailbox settings…")}</p>;
   if (row.state !== "signing_in")
     return (
-      <Button type="button" busy={busy} onClick={repair}>
-        {t("Review mailbox settings")}
-      </Button>
+      <>
+        <p className="text-sm text-fg2">
+          {t("Check the incoming server, user name and app password. You can keep the other settings.")}
+        </p>
+        <Button type="button" busy={busy} onClick={repair}>
+          {t("Review mailbox settings")}
+        </Button>
+      </>
     );
   const review = row.removal_review;
   const lookup: Lookup | undefined =
@@ -93,7 +107,10 @@ export function MailFields({ form, busy, repair }: { form: Form; busy: boolean; 
 }
 
 export function MailForm({ account, busy, lookup }: { account: Connection; busy: boolean; lookup?: Lookup }) {
-  const [values, set] = useState(() => mailDefaults(account));
+  const saved = mailDefaults(account);
+  const [values, set] = useState(saved);
+  const plain = (account.config as { plain?: boolean } | null)?.plain === true;
+  const [beforeSuggestion, remember] = useState<Servers>();
   const password = useRef<HTMLInputElement>(null);
   const preset = mailPreset(values.address);
   const name = domain(values.address);
@@ -102,14 +119,42 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
     if (password.current) password.current.value = "";
     set({ ...values, ...patch });
   }
+  function suggest(servers: Servers) {
+    const { imap_host, imap_port, smtp_host, smtp_port } = values;
+    remember({ imap_host, imap_port, smtp_host, smtp_port });
+    change(servers);
+  }
   const host = (key: "imap_host" | "smtp_host", label: string) => (
-    <Field label={label} className="min-w-0">
+    <Field
+      label={label}
+      className="min-w-0"
+      error={
+        values[key] && !mailHost(values[key]) && !/^[a-f0-9:]+$/i.test(values[key])
+          ? t("Enter just the server name, without a link or email address.")
+          : undefined
+      }
+    >
       <Input
         name={key}
         autoComplete="off"
         required
         value={values[key]}
         disabled={busy}
+        pattern="(?:[A-Za-z0-9.\-]+|[A-Fa-f0-9:]+)"
+        spellCheck={false}
+        autoCapitalize="none"
+        onPaste={(e) => {
+          const input = e.currentTarget;
+          if (input.selectionStart !== 0 || input.selectionEnd !== input.value.length) return;
+          const pair = serverAndPort(e.clipboardData.getData("text/plain"));
+          if (!pair) return;
+          e.preventDefault();
+          change(
+            key === "imap_host"
+              ? { imap_host: pair.host, imap_port: pair.port }
+              : { smtp_host: pair.host, smtp_port: pair.port },
+          );
+        }}
         onChange={(e) => change({ [key]: e.target.value })}
       />
     </Field>
@@ -141,6 +186,7 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
           disabled={busy}
           onChange={(e) => {
             const address = e.target.value;
+            remember(undefined);
             const changed = domain(values.address) && domain(values.address) !== domain(address);
             change(
               changed
@@ -151,7 +197,13 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
         />
       </Field>
       {preset && (
-        <Button type="button" size="sm" className="self-start" disabled={busy} onClick={() => change(preset)}>
+        <Button
+          type="button"
+          size="sm"
+          className="self-start"
+          disabled={busy}
+          onClick={() => suggest(preset)}
+        >
           {t("Use suggested servers for {domain}", { domain: domain(values.address)! })}
         </Button>
       )}
@@ -160,13 +212,14 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
         !preset &&
         !outlook &&
         name &&
-        /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/.test(name) && (
+        mailHost(name) &&
+        /\.[a-z][a-z0-9-]*$/.test(name) && (
           <MailLookup
             key={JSON.stringify(values)}
             domain={name}
             lookup={lookup}
             apply={(found) =>
-              change({
+              suggest({
                 imap_host: found.imap_host,
                 imap_port: String(found.imap_port),
                 smtp_host: found.smtp_host,
@@ -180,15 +233,52 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
           {t("Use the Outlook connection for Microsoft sign-in.")}
         </p>
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
-        {host("imap_host", t("IMAP server"))}
-        {port("imap_port", t("IMAP port"))}
-        {host("smtp_host", t("SMTP server"))}
-        {port("smtp_port", t("SMTP port"))}
+      <MailHelp busy={busy} plain={plain} change={change} />
+      <div className="space-y-2">
+        <p className="text-sm text-fg2">
+          {t("You can paste a server name and port together, like mail.example:993.")}
+        </p>
+        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-2">
+          {host("imap_host", t("IMAP server"))}
+          {port("imap_port", t("IMAP port"))}
+          {host("smtp_host", t("SMTP server"))}
+          {port("smtp_port", t("SMTP port"))}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {mailHost(values.imap_host) && !values.smtp_host && (
+            <Button size="sm" disabled={busy} onClick={() => change({ smtp_host: values.imap_host })}>
+              {t("Use the same server for SMTP")}
+            </Button>
+          )}
+          {beforeSuggestion && (
+            <Button
+              kind="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                change(beforeSuggestion);
+                remember(undefined);
+              }}
+            >
+              {t("Undo suggested settings")}
+            </Button>
+          )}
+          {(saved.imap_host || saved.smtp_host) && JSON.stringify(saved) !== JSON.stringify(values) && (
+            <Button
+              kind="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                change(saved);
+                remember(undefined);
+              }}
+            >
+              {t("Restore saved settings")}
+            </Button>
+          )}
+        </div>
       </div>
-      {!preset && name && outsideDomain(name, values.imap_host, values.smtp_host) && (
-        <ServerWarning domain={name} />
-      )}
+      {name && outsideDomain(name, values.imap_host, values.smtp_host) && <ServerWarning domain={name} />}
       <p className="text-sm text-fg2">
         {t(
           "Confirm both servers with your provider. Setup checks incoming mail. Use Check IMAP and SMTP after connecting to test both without sending email.",
@@ -200,7 +290,7 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
           value={values.username}
           placeholder={values.address}
           autoComplete="off"
-          required={!!mailDefaults(account).username}
+          required={!!saved.username}
           disabled={busy}
           onChange={(e) => change({ username: e.target.value })}
         />

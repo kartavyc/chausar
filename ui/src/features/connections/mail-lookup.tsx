@@ -2,9 +2,25 @@ import { useEffect, useRef, useState } from "react";
 import type { Output } from "@/engine";
 import { t } from "@/i18n";
 import { Button } from "@/kit";
+import { mailHost } from "./mail-manual";
 
 type Suggestion = NonNullable<Output<"connections.mail_autoconfig">>;
 export type Lookup = (domain: string, signal: AbortSignal) => Promise<Suggestion | null>;
+
+export function usableSuggestion(domain: string, found: Suggestion) {
+  return (
+    [domain, "autoconfig." + domain, "autoconfig.thunderbird.net"].includes(found.source) &&
+    [found.imap_host, found.smtp_host].every(
+      (host) =>
+        typeof host === "string" &&
+        mailHost(host) &&
+        /\.[a-z][a-z0-9-]*$/i.test(host) &&
+        !/\.(localhost|local|internal|lan|onion|home|home\.arpa)$/i.test(host),
+    ) &&
+    [993, 143].includes(found.imap_port) &&
+    [465, 587].includes(found.smtp_port)
+  );
+}
 
 export function outsideDomain(domain: string, ...hosts: string[]) {
   return hosts.some((host) => {
@@ -74,7 +90,7 @@ export function MailLookup({
     setResult("pending");
     try {
       const found = await lookup(domain, request.signal);
-      if (!request.signal.aborted) setResult(found ?? "failed");
+      if (!request.signal.aborted) setResult(found && usableSuggestion(domain, found) ? found : "failed");
     } catch {
       if (!request.signal.aborted) setResult("failed");
     } finally {

@@ -1,4 +1,44 @@
 export const mailFoldersHi = {
+  "Where do I find these settings?": "ये सेटिंग कहाँ मिलेंगी?",
+  "Open your mail provider’s help from your account. Look for incoming mail (IMAP) and outgoing mail (SMTP).":
+    "अपने ईमेल खाते में सहायता पेज खोलें। आने वाले मेल (IMAP) और जाने वाले मेल (SMTP) की सेटिंग देखें।",
+  "Choose a port only if it matches your provider’s instructions.": "वही पोर्ट चुनें जो आपकी ईमेल सेवा ने बताया है।",
+  "Use {service} port {port}": "{service} के लिए पोर्ट {port} भरें",
+  "If you need help, copy this question for your provider. Keep your password private.":
+    "मदद चाहिए तो अपनी ईमेल सेवा से पूछने के लिए यह सवाल कॉपी करें। पासवर्ड किसी को न बताएँ।",
+  "Question for your mail provider": "ईमेल सेवा से पूछने का सवाल",
+  "Which incoming and outgoing servers, ports and security settings should I use for IMAP and SMTP? What is my sign-in name and how do I create an app password?":
+    "IMAP और SMTP के लिए आने और जाने वाले मेल के कौन से सर्वर, पोर्ट और सुरक्षा सेटिंग इस्तेमाल करूँ? साइन इन करने का नाम क्या है और ऐप पासवर्ड कैसे बनाऊँ?",
+  "Couldn’t load the mailbox settings.": "ईमेल खाते की सेटिंग नहीं खुल सकीं।",
+  "Check the incoming server, user name and app password. You can keep the other settings.":
+    "आने वाले मेल का सर्वर, उपयोगकर्ता नाम और ऐप पासवर्ड जाँचें। बाकी सेटिंग वैसी ही रख सकते हैं।",
+  "Enter just the server name, without a link or email address.":
+    "सिर्फ़ सर्वर का नाम डालें। लिंक या ईमेल पता न डालें।",
+  "You can paste a server name and port together, like mail.example:993.":
+    "सर्वर का नाम और पोर्ट साथ पेस्ट कर सकते हैं, जैसे mail.example:993।",
+  "Use the same server for SMTP": "SMTP के लिए भी यही सर्वर भरें",
+  "Undo suggested settings": "सुझाई गई सेटिंग हटाकर पिछली वापस लाएँ",
+  "Restore saved settings": "सहेजी गई सेटिंग वापस लाएँ",
+  "No preview for this file": "यह फ़ाइल यहाँ नहीं देख सकते",
+  "Preview image": "तस्वीर देखें",
+  "Preview table": "तालिका देखें",
+  "Preview text": "टेक्स्ट देखें",
+  "Reading attachment…": "संलग्न फ़ाइल पढ़ रहे हैं…",
+  "The sender is unverified. Check unexpected requests with them another way.":
+    "भेजने वाले की पहचान की पुष्टि नहीं हुई है। अनपेक्षित अनुरोध की पुष्टि उनसे किसी दूसरे तरीके से करें।",
+  "The sender is unverified. Only open downloads you were expecting from someone you trust.":
+    "भेजने वाले की पहचान की पुष्टि नहीं हुई है। सिर्फ़ वही डाउनलोड खोलें जिनकी आपको किसी भरोसेमंद व्यक्ति से आने की उम्मीद थी।",
+  "This attachment is too large. Ask the sender for a smaller copy.":
+    "संलग्न फ़ाइल बहुत बड़ी है। भेजने वाले से छोटी कॉपी माँगें।",
+  "This file is too large to preview. Ask the sender for a smaller copy.":
+    "फ़ाइल यहाँ दिखाने के लिए बहुत बड़ी है। भेजने वाले से छोटी कॉपी माँगें।",
+  "This file is damaged or in an unsupported format. Ask the sender for another copy.":
+    "फ़ाइल खराब है या इसका फ़ॉर्मैट यहाँ नहीं खुलता। भेजने वाले से दूसरी कॉपी माँगें।",
+  "Find in table": "तालिका में खोजें",
+  "Rows {first} to {last} of {total}": "कुल {total} में से पंक्तियाँ {first} से {last}",
+  "No matching rows": "कोई पंक्ति नहीं मिली",
+  "Cells show the original text. Formulas and links stay inactive.":
+    "खानों में मूल टेक्स्ट दिखता है। फ़ॉर्मूले और लिंक काम नहीं करते।",
   "Find mail servers": "मेल सर्वर खोजें",
   "Check {domain}, then Mozilla if needed. Only the domain is shared. Your email address and password stay private.":
     "पहले {domain} पर और ज़रूरत पड़ने पर Mozilla पर जाँचें। सिर्फ़ डोमेन साझा होगा। आपका ईमेल पता और पासवर्ड निजी रहेंगे।",

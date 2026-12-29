@@ -5,14 +5,36 @@ import { asError, useCall, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, bytes } from "@/kit";
+import {
+  attachmentBytes,
+  mailContent,
+  type MailContent,
+  MailPreviewError,
+  UnverifiedAttachment,
+  previewKind,
+} from "./mail-preview";
+import { MailPreviewImage, MailPreviewView } from "./mail-preview-view";
 
 type Choice = MailAttachment & { pdf_preview?: boolean | null; wire_bytes?: number | null };
 type Page = { page: number; pages: number; png: string };
 type Download = DownloadedMailAttachment & { pdf_preview?: Page | null };
-type Preview = { pick: Choice; file: Download; page: Page };
+type Preview = { pick: Choice; file: Download; page: Page } | { pick: Choice; content: MailContent };
+
+function previewLabel(choice: Choice) {
+  switch (previewKind(choice)) {
+    case "pdf":
+      return t("Preview PDF");
+    case "image":
+      return t("Preview image");
+    case "table":
+      return t("Preview table");
+    case "text":
+      return t("Preview text");
+  }
+}
 
 export function mailPdfPage(pick: Choice, file: Download, requested: number, previous?: Download): Page {
-  mailAttachmentBlob(pick, file);
+  attachmentBytes(pick, file);
   const page = file.pdf_preview;
   if (
     !pick.available ||
@@ -28,38 +50,27 @@ export function mailPdfPage(pick: Choice, file: Download, requested: number, pre
     !/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/u.test(page.png) ||
     (previous && (previous.base64 !== file.base64 || previous.pdf_preview?.pages !== page.pages))
   ) {
-    throw new Error(t("The selected attachment could not be verified."));
+    throw new UnverifiedAttachment(t("The selected attachment could not be verified."));
   }
   return page;
 }
 
 const listOp = "inbox.mail_attachments";
 const downloadOp = "inbox.download_mail_attachment";
-const maxBytes = 4 * 1024 * 1024;
-
 export function mailAttachmentBlob(pick: MailAttachment, result: DownloadedMailAttachment): Blob {
-  if (
-    result.section !== pick.section ||
-    result.reference !== pick.reference ||
-    result.name !== pick.name ||
-    typeof result.base64 !== "string" ||
-    result.base64.length > 4 * Math.ceil(maxBytes / 3)
-  ) {
-    throw new Error(t("The selected attachment could not be verified."));
-  }
-  const bytes = Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0));
-  if (bytes.length > maxBytes) throw new Error(t("The selected attachment could not be verified."));
-  return new Blob([bytes], { type: "application/octet-stream" });
+  return new Blob([attachmentBytes(pick, result)], { type: "application/octet-stream" });
 }
 
 export function AttachmentChoices({
   choices,
   busy,
+  previewing,
   choose,
   preview,
 }: {
   choices: Choice[];
   busy?: string;
+  previewing?: boolean;
   choose: (choice: Choice) => void;
   preview?: (choice: Choice) => void;
 }) {
@@ -74,7 +85,7 @@ export function AttachmentChoices({
               {t("{size} encoded", { size: bytes(choice.wire_bytes) })}
             </span>
           )}
-          {preview && choice.available && choice.pdf_preview && (
+          {preview && previewKind(choice) && (
             <Button
               size="sm"
               kind="ghost"
@@ -82,8 +93,11 @@ export function AttachmentChoices({
               disabled={busy !== undefined}
               onClick={() => preview(choice)}
             >
-              {t("Preview PDF")}
+              {previewLabel(choice)}
             </Button>
+          )}
+          {choice.available && !previewKind(choice) && (
+            <span className="text-xs text-mute">{t("No preview for this file")}</span>
           )}
           {choice.available ? (
             <Button
@@ -94,10 +108,14 @@ export function AttachmentChoices({
               aria-label={t("Download {file}, MIME part {part}", { file: choice.name, part: choice.section })}
               onClick={() => choose(choice)}
             >
-              {busy === choice.section ? t("Downloading attachment") : t("Download")}
+              {!previewing && busy === choice.section ? t("Downloading attachment") : t("Download")}
             </Button>
           ) : (
-            <span className="text-xs text-mute">{t("Unavailable for download here")}</span>
+            <span className="text-xs text-mute">
+              {(choice.wire_bytes ?? 0) > 6 * 1024 * 1024
+                ? t("This attachment is too large. Ask the sender for a smaller copy.")
+                : t("Unavailable for download here")}
+            </span>
           )}
         </li>
       ))}
@@ -147,6 +165,7 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
   const action = useRef<AbortController | undefined>(undefined);
   const [choices, setChoices] = useState<MailAttachment[]>();
   const [busy, setBusy] = useState<string>();
+  const [opening, setOpening] = useState<Choice>();
   const [error, setError] = useState<string>();
   const [preview, setPreview] = useState<Preview>();
   useLayoutEffect(
@@ -163,6 +182,7 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
     action.current = request;
     setBusy(pick?.section ?? "list");
     setError(undefined);
+    if (page != null) setOpening(pick);
     try {
       if (!pick) {
         setChoices(undefined);
@@ -170,11 +190,20 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
         if (!request.signal.aborted) setChoices(listed);
         return;
       }
-      const input = { ...target, section: pick.section, reference: pick.reference, pdf_page: page };
+      const input = {
+        ...target,
+        section: pick.section,
+        reference: pick.reference,
+        pdf_page: pick.pdf_preview ? page : undefined,
+      };
       const file = await call(downloadOp, input, request.signal);
       if (request.signal.aborted) return;
       if (page != null) {
-        setPreview({ pick, file, page: mailPdfPage(pick, file, page, preview?.file) });
+        if (pick.pdf_preview) {
+          const previous = preview && "file" in preview ? preview.file : undefined;
+          setPreview({ pick, file, page: mailPdfPage(pick, file, page, previous) });
+        } else setPreview({ pick, content: mailContent(pick, file) });
+
         return;
       }
       const url = URL.createObjectURL(mailAttachmentBlob(pick, file));
@@ -182,8 +211,13 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
       Object.assign(document.createElement("a"), { href: url, download: pick.name }).click();
     } catch (err) {
       if (!request.signal.aborted) {
-        const failure = asError(err);
         setPreview(undefined);
+        if (err instanceof MailPreviewError) {
+          if (err instanceof UnverifiedAttachment) setChoices(undefined);
+          setError(err.message);
+          return;
+        }
+        const failure = asError(err);
         if (
           failure.code === "conflict" ||
           failure.code === "auth_required" ||
@@ -196,6 +230,7 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
       if (action.current === request) {
         action.current = undefined;
         setBusy(undefined);
+        setOpening(undefined);
       }
     }
   };
@@ -206,52 +241,68 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
         {busy === "list" ? t("Looking up mail attachments") : t("Look up downloadable attachments")}
       </Button>
       {!!choices?.length && (
-        <AttachmentChoices
-          choices={choices}
-          busy={busy}
-          choose={(pick) => void act(pick)}
-          preview={(pick) => void act(pick, 1)}
-        />
+        <>
+          <p className="text-xs text-fg2">
+            {t("The sender is unverified. Only open downloads you were expecting from someone you trust.")}
+          </p>
+          <AttachmentChoices
+            choices={choices}
+            busy={busy}
+            previewing={!!opening}
+            choose={(pick) => void act(pick)}
+            preview={(pick) => void act(pick, 1)}
+          />
+        </>
       )}
       {choices?.length === 0 && <p role="status">{t("No downloadable attachments were found.")}</p>}
-      {preview && (
+      {(opening || preview) && (
         <Dialog
           open
           width="lg"
-          title={preview.pick.name}
+          title={opening?.name ?? preview?.pick.name ?? ""}
+          about={t("The sender is unverified. Check unexpected requests with them another way.")}
           onOpenChange={(open) => {
             if (!open) {
               action.current?.abort();
               action.current = undefined;
               setBusy(undefined);
+              setOpening(undefined);
               setPreview(undefined);
             }
           }}
         >
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <Button
-              size="sm"
-              disabled={!!busy || preview.page.page <= 1}
-              onClick={() => void act(preview.pick, preview.page.page - 1)}
-            >
-              {t("Previous")}
-            </Button>
-            <span role="status" className="text-sm">
-              {t("Page {page} of {pages}", { page: preview.page.page, pages: preview.page.pages })}
-            </span>
-            <Button
-              size="sm"
-              disabled={!!busy || preview.page.page >= preview.page.pages}
-              onClick={() => void act(preview.pick, preview.page.page + 1)}
-            >
-              {t("Next")}
-            </Button>
-          </div>
-          <img
-            className="mx-auto max-h-[65vh] max-w-full object-contain"
-            alt={t("Page {n}", { n: preview.page.page })}
-            src={"data:image/png;base64," + preview.page.png}
-          />
+          {!preview ? (
+            <p role="status">{t("Reading attachment…")}</p>
+          ) : "content" in preview ? (
+            <MailPreviewView content={preview.content} name={preview.pick.name} />
+          ) : (
+            <>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  size="sm"
+                  disabled={!!busy || preview.page.page <= 1}
+                  onClick={() => void act(preview.pick, preview.page.page - 1)}
+                >
+                  {t("Previous")}
+                </Button>
+                <span role="status" className="text-sm">
+                  {t("Page {page} of {pages}", { page: preview.page.page, pages: preview.page.pages })}
+                </span>
+                <Button
+                  size="sm"
+                  disabled={!!busy || preview.page.page >= preview.page.pages}
+                  onClick={() => void act(preview.pick, preview.page.page + 1)}
+                >
+                  {t("Next")}
+                </Button>
+              </div>
+              <MailPreviewImage
+                key={preview.page.page}
+                alt={t("Page {n}", { n: preview.page.page })}
+                src={"data:image/png;base64," + preview.page.png}
+              />
+            </>
+          )}
         </Dialog>
       )}
       {error && (
