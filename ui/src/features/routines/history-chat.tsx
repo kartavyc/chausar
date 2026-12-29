@@ -1,6 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { Message, RoutineLog, Run, WorkflowRunView } from "@/contracts";
-import { useCall, useHasAll, useOp } from "@/engine";
+import { useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, toastError } from "@/kit";
 import { useCan } from "@/shell/role";
@@ -104,7 +105,7 @@ export async function firstRoutineReply(call: Call, log: RoutineLog, signal: Abo
   const authors: Authors = new Map();
   let beforeRun: string | undefined;
   do {
-    const runs = await call(
+    const runs: Run[] = await call(
       "runs.list",
       {
         conversation_id: destination,
@@ -201,6 +202,8 @@ export function WebhookReply({ run }: { run: WorkflowRunView }) {
       </span>
       <OpenReply
         key={destination}
+        chat={destination}
+        occurrence={run.id}
         find={(call, signal) => firstWebhookReply(call, run, destination, signal)}
       />
     </>
@@ -214,7 +217,12 @@ export function HistoryChat({ log }: { log: RoutineLog }) {
   return (
     <>
       {allowed && log.agent_step && log.outcome !== "nothing_new" && log.outcome !== "completed" && (
-        <OpenReply key={chat.id} find={(call, signal) => firstRoutineReply(call, log, signal)} />
+        <OpenReply
+          key={chat.id}
+          chat={chat.id}
+          occurrence={log.run_id}
+          find={(call, signal) => firstRoutineReply(call, log, signal)}
+        />
       )}
       {log.thread_id && (
         <Link className="text-sm text-link hover:underline" to={`/chat/${encodeURIComponent(chat.id)}`}>
@@ -225,8 +233,27 @@ export function HistoryChat({ log }: { log: RoutineLog }) {
   );
 }
 
-function OpenReply({ find }: { find: (call: Call, signal: AbortSignal) => Promise<Message | undefined> }) {
+function OpenReply({
+  find,
+  chat,
+  occurrence,
+}: {
+  chat: string;
+  occurrence?: string | null;
+  find: (call: Call, signal: AbortSignal) => Promise<Message | undefined>;
+}) {
   const call = useCall();
+  const cache = useQueryClient();
+  const workspace = useWorkspace().id;
+  function unavailable() {
+    // The change that revoked access may itself be private. Discard the
+    // cached title, note and run result before asking for them again.
+    void cache.resetQueries({ queryKey: ["conversations.get", workspace, { id: chat }] });
+    if (occurrence)
+      void cache.resetQueries({ queryKey: ["workflows.run_get", workspace, { id: occurrence }] });
+    toastError({ message: t("Could not reach that message.") });
+  }
+
   const pending = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => () => pending.current?.abort(), [call]);
@@ -240,10 +267,10 @@ function OpenReply({ find }: { find: (call: Call, signal: AbortSignal) => Promis
     try {
       const reply = await find(call, signal);
       if (signal.aborted) return;
-      if (!reply) return toastError({ message: t("Could not reach that message.") });
+      if (!reply) return unavailable();
       go(`/chat/${encodeURIComponent(reply.conversation_id)}?message=${encodeURIComponent(reply.id)}`);
     } catch {
-      if (!signal.aborted) toastError({ message: t("Could not reach that message.") });
+      if (!signal.aborted) unavailable();
     } finally {
       pending.current = null;
       setBusy(false);

@@ -281,6 +281,10 @@ test("an earlier routine reply cannot be reopened after the original chat become
   const refused = page.getByText("Could not reach that message.", { exact: true });
   await open.click();
   await expect(refused).toBeVisible();
+  await expect(open).toHaveCount(0);
+  const history = page.getByRole("list", { name: "History", exact: true });
+  await expect(history).not.toContainText("Chat · Proofs");
+  await expect(history).not.toContainText("The proof run is complete.");
   await expect(page).toHaveURL(
     (url) => url.pathname === "/routines" && url.searchParams.get("panel") === "routine:" + reply.saved.id,
   );

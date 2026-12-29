@@ -1,5 +1,6 @@
 import type { Conversation, RoutineAction, RoutineLog } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
+import { useCheckingPrivateAccess } from "@/features/chat/member-memory";
 import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
 
@@ -31,7 +32,8 @@ export function useReportChat(id?: string | null) {
       topics: ["conversations", "devices", "workspaces", "agents"],
     },
   );
-  return enabled && !chat.error && chat.data && readableChat(chat.data, id, workspace.id)
+  const checking = useCheckingPrivateAccess(enabled, chat);
+  return enabled && !checking && !chat.error && chat.data && readableChat(chat.data, id, workspace.id)
     ? chat.data
     : undefined;
 }
