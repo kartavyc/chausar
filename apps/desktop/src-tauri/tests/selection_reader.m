@@ -100,7 +100,10 @@ static void check_selection(void) {
 @end
 
 static unsigned completions;
-static void mark_finished(void) { completions++; }
+static void mark_finished(ReaderResult result) {
+    assert(result == ReaderStarted);
+    completions++;
+}
 
 static void check_controls(void) {
     NSMutableDictionary *session = [@{(__bridge NSString *)kCGSessionUserIDKey: @501,
@@ -111,6 +114,10 @@ static void check_controls(void) {
     assert(!chausar_ax_session(session, 501));
     session[@"CGSSessionScreenIsLocked"] = @"unknown";
     assert(!chausar_ax_session(session, 501));
+    NSString *home = NSProcessInfo.processInfo.environment[@"CHAUSAR_HOME"];
+    assert(home.length);
+    NSString *file = [home stringByAppendingPathComponent:@"selection-reader-v1.plist"];
+    chausar_selection_reader_install(file.fileSystemRepresentation, mark_finished);
     float normal = reading_rate();
     chausar_selection_reader_slow(true);
     assert(reading_rate() < normal);
@@ -135,7 +142,7 @@ static void check_controls(void) {
     speaker = (id)fake;
     reading = (id)[NSObject new];
     playback = ReaderPlaying;
-    finished = mark_finished;
+    completions = 0;
     complete(speaker, old);
     assert(chausar_selection_reader_playback() == ReaderPlaying && completions == 0);
     complete(speaker, reading);
@@ -146,6 +153,7 @@ int main(void) {
     @autoreleasepool {
         check_selection();
         check_controls();
+        chausar_selection_reader_shutdown();
     }
     puts("Synthetic selection and playback checks passed.");
 }

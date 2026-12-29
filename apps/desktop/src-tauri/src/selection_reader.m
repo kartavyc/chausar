@@ -6,10 +6,7 @@
 #include <stdbool.h>
 #import "selection_access.h"
 
-typedef NS_ENUM(int, ReaderResult) {
-    ReaderStarted, ReaderPermission, ReaderSecure, ReaderNoSelection,
-    ReaderTooLong, ReaderChanged, ReaderNoVoice
-};
+#import "selection_reader.h"
 
 typedef struct {
     __strong id element;
@@ -180,39 +177,108 @@ static NSString *speech_language(NSString *text) {
 }
 @end
 
-static AVSpeechSynthesisVoice *installed_voice(NSString *language) {
-    NSString *prefix = [language stringByAppendingString:@"-"];
-    for (AVSpeechSynthesisVoice *voice in AVSpeechSynthesisVoice.speechVoices) {
-        NSString *identifier = voice.identifier;
-        if (([identifier hasPrefix:@"com.apple.voice."] || [identifier hasPrefix:@"com.apple.ttsbundle."])
-            && ([voice.language isEqualToString:language] || [voice.language hasPrefix:prefix])) {
-            // An identifier is available through this API only when its voice is installed.
-            AVSpeechSynthesisVoice *installed = [AVSpeechSynthesisVoice voiceWithIdentifier:identifier];
-            if (installed) return installed;
-        }
-    }
-    return nil;
+static BOOL apple_voice(NSString *identifier) {
+    return [identifier isKindOfClass:NSString.class] && identifier.length <= 256
+        && ([identifier hasPrefix:@"com.apple.voice."] || [identifier hasPrefix:@"com.apple.ttsbundle."]);
 }
 
-typedef NS_ENUM(int, ReaderPlayback) { ReaderIdle, ReaderPlaying, ReaderPaused };
+static BOOL matches_voice(AVSpeechSynthesisVoice *voice, NSString *language) {
+    return apple_voice(voice.identifier) && ([voice.language isEqualToString:language]
+        || [voice.language hasPrefix:[language stringByAppendingString:@"-"]]);
+}
 
-// The shell calls these entry points on the main thread, as do the dispatched delegate updates.
+static AVSpeechSynthesisVoice *choose_voice(NSString *language, NSString *preferred,
+        NSArray<AVSpeechSynthesisVoice *> *voices, AVSpeechSynthesisVoice *(^resolve)(NSString *)) {
+    // Only resolve IDs advertised by the system, never arbitrary IDs from disk.
+    AVSpeechSynthesisVoice *fallback = nil;
+    for (AVSpeechSynthesisVoice *candidate in voices) {
+        if (!matches_voice(candidate, language)) continue;
+        BOOL selected = [candidate.identifier isEqualToString:preferred];
+        if (fallback && !selected) continue;
+        AVSpeechSynthesisVoice *voice = resolve(candidate.identifier);
+        if (![voice.identifier isEqualToString:candidate.identifier] || !matches_voice(voice, language)) continue;
+        if (!preferred || selected) return voice;
+        fallback = voice;
+    }
+    return fallback;
+}
+
+NSArray<AVSpeechSynthesisVoice *> *chausar_reader_voices(NSString *language) {
+    NSMutableArray *installed = [NSMutableArray array];
+    for (AVSpeechSynthesisVoice *voice in AVSpeechSynthesisVoice.speechVoices) {
+        if (!matches_voice(voice, language)) continue;
+        AVSpeechSynthesisVoice *resolved = [AVSpeechSynthesisVoice voiceWithIdentifier:voice.identifier];
+        if ([resolved.identifier isEqualToString:voice.identifier] && matches_voice(resolved, language))
+            [installed addObject:resolved];
+    }
+    return installed;
+}
+
+@implementation ChausarReaderPreferences {
+    NSString *_path;
+    NSMutableDictionary *_values;
+}
+
+- (instancetype)initWithPath:(NSString *)path {
+    if (!(self = [super init])) return nil;
+    _path = [path copy];
+    _values = [NSMutableDictionary dictionary];
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (![attrs.fileType isEqual:NSFileTypeRegular] || attrs.fileSize > 4096
+        || attrs.fileOwnerAccountID.unsignedIntValue != getuid()) return self;
+    NSDictionary *stored = [NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:path] error:nil];
+    for (NSString *key in @[@"en", @"hi"]) {
+        if (apple_voice(stored[key])) _values[key] = stored[key];
+    }
+    if ([@[@60, @80, @100, @120, @140] containsObject:stored[@"speed"]]) _values[@"speed"] = stored[@"speed"];
+    return self;
+}
+
+- (NSString *)voiceFor:(NSString *)language { return _values[language]; }
+- (NSInteger)speed { return [_values[@"speed"] integerValue] ?: 100; }
+
+- (BOOL)choose:(NSString *)key value:(id)value {
+    if ([key isEqual:@"speed"]) {
+        if (![@[@60, @80, @100, @120, @140] containsObject:value]) return NO;
+    } else if (!([key isEqual:@"en"] || [key isEqual:@"hi"]) || (value && !apple_voice(value))) {
+        return NO;
+    }
+    _values[key] = value;
+    // The engine's local home already exists. A failed save still works for this session.
+    return [_values writeToURL:[NSURL fileURLWithPath:_path] error:nil];
+}
+@end
+
+// Main thread only. Install once for the local desktop, independently of chat and its accounts.
+static ChausarReaderPreferences *preferences;
+static void (*changed)(ReaderResult);
 static AVSpeechSynthesizer *speaker;
 static AVSpeechUtterance *reading;
 static ReaderPlayback playback;
-static bool slower;
-void chausar_selection_reader_slow(bool enabled) { slower = enabled; }
-static float reading_rate(void) {
-    return AVSpeechUtteranceDefaultSpeechRate * (slower ? 0.8f : 1.0f);
+
+void chausar_selection_reader_install(const char *path, void (*callback)(ReaderResult)) {
+    NSString *file = [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)];
+    preferences = [[ChausarReaderPreferences alloc] initWithPath:file];
+    changed = callback;
 }
-static void (*finished)(void);
+
+ChausarReaderPreferences *chausar_reader_preferences(void) { return preferences; }
+void chausar_reader_changed(ReaderResult result) { if (changed) changed(result); }
+bool chausar_selection_reader_is_slow(void) { return preferences.speed < 100; }
+void chausar_selection_reader_slow(bool enabled) {
+    chausar_reader_changed([preferences choose:@"speed" value:enabled ? @80 : @100] ? ReaderStarted : ReaderNotSaved);
+}
+
+static float reading_rate(void) {
+    return AVSpeechUtteranceDefaultSpeechRate * preferences.speed / 100.0f;
+}
 
 static void complete(AVSpeechSynthesizer *source, AVSpeechUtterance *utterance) {
     if (source != speaker || utterance != reading) return;
     reading = nil;
     speaker = nil;
     playback = ReaderIdle;
-    if (finished) finished();
+    chausar_reader_changed(ReaderStarted);
 }
 
 @interface ChausarSelectionSpeechDelegate : NSObject <AVSpeechSynthesizerDelegate>
@@ -229,7 +295,7 @@ static void complete(AVSpeechSynthesizer *source, AVSpeechUtterance *utterance) 
 
 bool chausar_selection_reader_allowed(void) { return AXIsProcessTrusted(); }
 
-ReaderResult chausar_selection_reader_start(void (*on_finished)(void)) {
+static ReaderResult start_reading(void) {
     @autoreleasepool {
         if (playback != ReaderIdle) return ReaderStarted;
         if (!chausar_selection_reader_allowed()) return ReaderPermission;
@@ -245,7 +311,11 @@ ReaderResult chausar_selection_reader_start(void (*on_finished)(void)) {
         return read_checked(^ReaderResult(Selection *selection) { return [attempt snapshot:selection]; },
             ^NSString *(id field) { return [attempt textFrom:field]; },
             ^bool(NSString *text) {
-                voice = installed_voice(speech_language(text));
+                NSString *language = speech_language(text);
+                voice = choose_voice(language, [preferences voiceFor:language], AVSpeechSynthesisVoice.speechVoices,
+                    ^AVSpeechSynthesisVoice *(NSString *identifier) {
+                        return [AVSpeechSynthesisVoice voiceWithIdentifier:identifier];
+                    });
                 if (voice) prepared = [AVSpeechSynthesizer new];
                 return prepared != nil;
             },
@@ -258,7 +328,6 @@ ReaderResult chausar_selection_reader_start(void (*on_finished)(void)) {
                 reading = [AVSpeechUtterance speechUtteranceWithString:text];
                 reading.voice = voice;
                 reading.rate = reading_rate();
-                finished = on_finished;
                 playback = ReaderPlaying;
                 [speaker speakUtterance:reading];
             });
@@ -276,8 +345,26 @@ void chausar_selection_reader_pause_or_resume(void) {
 }
 
 void chausar_selection_reader_stop(void) {
-    [speaker stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+    AVSpeechSynthesizer *previous = speaker;
     reading = nil;
     speaker = nil;
     playback = ReaderIdle;
+    [previous stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+}
+
+void chausar_selection_reader_toggle(void) {
+    if (!changed) return;
+    if (playback == ReaderIdle) {
+        chausar_reader_changed(start_reading());
+    } else {
+        chausar_selection_reader_stop();
+        chausar_reader_changed(ReaderStarted);
+    }
+}
+
+void chausar_selection_reader_shutdown(void) {
+    changed = NULL;
+    chausar_selection_reader_stop();
+    chausar_selection_reader_panel(false);
+    preferences = nil;
 }
