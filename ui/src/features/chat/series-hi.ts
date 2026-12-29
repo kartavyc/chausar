@@ -1,4 +1,5 @@
 export const seriesHi = {
+  "Scroll right to see more": "और देखने के लिए दाईं ओर स्क्रॉल करें",
   "Task timeline": "काम की समयरेखा",
   "Flow amounts": "प्रवाह की मात्रा",
   "Daily prices": "हर दिन का भाव",

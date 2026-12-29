@@ -123,7 +123,7 @@ async function activate(item: Locator, phone: boolean) {
   else await item.click();
 }
 
-async function plot(card: Locator, chart: Example, hi: boolean, phone: boolean) {
+async function plot(card: Locator, chart: Example, hi: boolean, phone: boolean, chat: boolean) {
   const { kind, cells, title } = chart;
   const figure = card.getByRole("figure", { name: title, exact: true });
   if (kind === "line" || kind === "area") {
@@ -200,6 +200,23 @@ async function plot(card: Locator, chart: Example, hi: boolean, phone: boolean) 
       await expect(image.locator("g title")).toHaveText([/2026-12-01.*84$/, /2026-12-02.*80$/]);
     if (kind === "gantt")
       await expect(image.locator("g title")).toHaveText(cells.slice(1).map((r) => r.join(" · ")));
+    const text = hi ? "और देखने के लिए दाईं ओर स्क्रॉल करें" : "Scroll right to see more";
+    const hint = card.getByText(text, { exact: true });
+    const overflow = await frame.evaluate((el) => el.scrollWidth - el.clientWidth);
+    // The same chart fits a wide reply but may overflow a half-width dashboard card.
+    if (!phone && chat && kind === "gantt") expect(overflow).toBe(0);
+    if (overflow > 0) {
+      await expect(frame).toHaveAccessibleDescription(text);
+      await reachable(hint);
+      if (phone && kind === "gantt") {
+        await card
+          .page()
+          .screenshot({ path: test.info().outputPath(chat ? "chat-hint.png" : "dashboard-hint.png") });
+      }
+    } else {
+      await expect(hint).toHaveCount(0);
+      await expect(frame).toHaveAccessibleDescription("");
+    }
     // Only the labelled frame should pan on phones. Both ends must be reachable.
     if (phone) {
       expect(
@@ -215,6 +232,17 @@ async function plot(card: Locator, chart: Example, hi: boolean, phone: boolean) 
       await expect(end).toBeInViewport({ ratio: 0.99 });
       expect(await frame.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
     }
+    if (overflow > 0) {
+      const height = await card.evaluate((el) => el.clientHeight);
+      await frame.evaluate((el) => el.scrollTo(el.scrollWidth, 0));
+      await expect(hint).toBeHidden();
+      await expect(frame).toHaveAccessibleDescription("");
+      expect(await frame.evaluate((el) => el.scrollLeft)).toBeCloseTo(overflow, 0);
+      expect(await card.evaluate((el) => el.clientHeight)).toBe(height);
+      await frame.evaluate((el) => el.scrollTo(0, 0));
+      await expect(hint).toBeVisible();
+      await expect(frame).toHaveAccessibleDescription(text);
+    }
   }
 }
 
@@ -225,7 +253,7 @@ async function inspect(card: Locator, chart: Example, hi: boolean, phone: boolea
     ? card.getByRole("button", { name: hi ? "डैशबोर्ड पर पिन करें" : "Pin to dashboard" })
     : card.getByRole("button", { name: hi ? title + " के बारे में" : "About " + title });
   await reachable(action);
-  await plot(card, chart, hi, phone);
+  await plot(card, chart, hi, phone, chat);
   // A responsive outer box can fit even when a tick or a label is lost inside the SVG.
   const clippedLabels = await card.locator("svg text").evaluateAll((labels) =>
     labels

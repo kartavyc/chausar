@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { ArrowRight } from "lucide-react";
 import { locale, t } from "@/i18n";
 import { numberCell } from "./chart-data";
 
@@ -21,26 +22,60 @@ function Frame({
   label: string;
   children: ReactNode;
 }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const hint = useId();
+  const [position, setPosition] = useState<"fits" | "more" | "end">("fits");
+  useLayoutEffect(() => {
+    const el = frame.current!;
+    const measure = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      setPosition(max <= 1 ? "fits" : el.scrollLeft >= max - 1 ? "end" : "more");
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => {
+      resize.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, [width]);
+
   return (
-    <div
-      className="max-h-96 max-w-full overflow-auto rounded-sm"
-      tabIndex={0}
-      role="region"
-      aria-label={label}
-    >
-      <svg
-        role="img"
+    <>
+      <div
+        ref={frame}
+        aria-describedby={position === "more" ? hint : undefined}
+        className="max-h-96 max-w-full overflow-auto rounded-sm"
+        tabIndex={0}
+        role="region"
         aria-label={label}
-        width={width}
-        height={height}
-        fill="var(--chart-ink)"
-        fontSize={12}
-        className="mx-auto block shrink-0 tabular-nums"
-        style={{ minWidth: width }}
       >
-        {children}
-      </svg>
-    </div>
+        <svg
+          role="img"
+          aria-label={label}
+          width={width}
+          height={height}
+          fill="var(--chart-ink)"
+          fontSize={12}
+          className="mx-auto block shrink-0 tabular-nums"
+          style={{ minWidth: width }}
+        >
+          {children}
+        </svg>
+      </div>
+      {/* Keep the row in place at the end so panning never moves the controls below. */}
+      {position !== "fits" && (
+        <div
+          id={hint}
+          className="flex items-center justify-end gap-1 text-xs text-mute print:hidden"
+          style={{ visibility: position === "end" ? "hidden" : undefined }}
+        >
+          {t("Scroll right to see more")}
+          <ArrowRight size={14} aria-hidden />
+        </div>
+      )}
+    </>
   );
 }
 
