@@ -120,7 +120,9 @@ export class Engine {
     network()?.removeEventListener("change", this.nudge);
     document.removeEventListener("visibilitychange", this.nudge);
     const ws = this.socket;
-    this.socket = null;
+    // A remount can reopen the engine before the deferred cleanup. Settle
+    // already-sent actions now and let reads wait for the new handshake.
+    this.dropped(false);
     ws?.close();
     this.status = { state: "connecting", since: null, attempt: 0 };
     // React may close and reopen in the same breath; calls only fail if it stays closed.
@@ -264,7 +266,16 @@ export class Engine {
         ws.send(JSON.stringify({ token: this.link.token, protocol: offer }));
     };
     ws.onmessage = (m) => {
-      if (this.socket === ws) this.receive(JSON.parse(m.data as string) as Frame);
+      if (this.socket !== ws) return;
+      let frame: Frame;
+      try {
+        frame = JSON.parse(m.data as string) as Frame;
+      } catch {
+        this.expire(ws);
+        return;
+      }
+      if (!frame || typeof frame !== "object") return this.expire(ws);
+      this.receive(frame);
     };
     ws.onclose = () => {
       if (this.socket === ws) this.dropped();
@@ -310,6 +321,14 @@ export class Engine {
   }
 
   private receive(f: Frame) {
+    if (this.status.state !== "online") {
+      // No replies, signals or replay cursors belong to this connection yet.
+      if (f.error) {
+        const error = new EngineError(f.error);
+        this.refused(error.message, error.code === "conflict" && error.get("reason") === "protocol");
+      } else if (f.hello) this.welcome(f.hello);
+      return;
+    }
     if (f.event) {
       if (this.lastSeq !== null && f.event.seq <= this.lastSeq) return;
       this.lastSeq = f.event.seq;
@@ -323,11 +342,10 @@ export class Engine {
       this.pending.delete(f.id);
       if (f.error) p.reject(new EngineError(f.error));
       else p.resolve(f.ok);
-    } else if (f.hello) {
-      this.welcome(f.hello);
-    } else if (f.error && this.status.state !== "online") {
-      const error = new EngineError(f.error);
-      this.refused(error.message, error.code === "conflict" && error.get("reason") === "protocol");
+    } else if (f.error?.code === "auth_required" && this.socket) {
+      // The host ends a live session for both a role edit and a revocation.
+      // Drop cached access immediately. Only a new handshake can tell which.
+      this.expire(this.socket);
     }
   }
 
@@ -347,6 +365,10 @@ export class Engine {
     if (this.status.state !== "connecting") return;
     // A host that predates negotiation ignores the offer. New hosts must
     // explicitly select an offered revision before any pending read is sent.
+    if (typeof hello.version !== "string" || !Number.isSafeInteger(hello.seq) || hello.seq < 0) {
+      this.refused("", true);
+      return;
+    }
     const choice = hello.protocol;
     if (
       choice !== undefined &&

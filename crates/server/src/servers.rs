@@ -3,6 +3,8 @@
 //! of that engine through the same operations, so each engine stays independent: one can be
 //! upgraded, stopped or moved without the others.
 
+mod reconnect;
+
 use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{
     Actor, ById, Code, Ctx, DONE, Done, Effect, Empty, Error, Op, Result, Secret, Setup, new_id,
@@ -117,7 +119,7 @@ fn said(mut s: Server) -> Server {
         },
         ServerState::Refused => Told {
             problem: Some("It no longer accepts this computer.".into()),
-            next_step: Some("Make a new pairing code there (chausar pair on that computer), remove it here and add it again.".into()),
+            next_step: Some("On the server, run chausar pair --role owner. Reconnect here with the new code.".into()),
         },
     };
     s.problem = told.problem;
@@ -137,7 +139,17 @@ pub(crate) enum Heard {
 }
 /// Write down what was heard, changing its state through its machine only when it changed.
 pub(crate) fn heard(k: &chausar_kernel::Kernel, id: &str, h: Heard) {
+    heard_for(k, id, h, None);
+}
+
+// A late reply from a replaced login must not mark the new one refused.
+fn heard_for(k: &chausar_kernel::Kernel, id: &str, h: Heard, revision: Option<&str>) {
     let r = k.db().write(|tx| {
+        if revision.is_some()
+            && k.vault().revision_in(tx, &format!("server:{id}:token"))?.as_deref() != revision
+        {
+            return Ok(());
+        }
         let Some((state, version)): Option<(String, Option<String>)> = tx
             .query_row("SELECT state, version FROM servers WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?
@@ -211,10 +223,13 @@ pub async fn remote_call(c: &Ctx, id: &str, op: &str, input: Value, ws: Option<&
             .ok_or_else(|| Error::not_found("server", id))
     })?;
     chausar_net::secret::may_carry_text(&s.url)?;
-    let token = c.k.vault().get(&format!("server:{id}:token"))?.ok_or_else(|| {
-        Error::new(Code::AuthRequired, format!("Chausar has no way to sign in to {}.", s.name))
-            .recovery("Remove it and add it again with a new code.")
-    })?;
+    let Some((token, revision)) = c.read(|db| c.k.vault().versioned_in(db, &format!("server:{id}:token")))?
+    else {
+        heard(&c.k, id, Heard::Refused);
+        return Err(Error::new(Code::AuthRequired, format!("Chausar has no way to sign in to {}.", s.name))
+            .recovery("On the server, run chausar pair --role owner. Reconnect here with the new code."));
+    };
+    let record = |h| heard_for(&c.k, id, h, Some(&revision));
     // Even when the other engine is on loopback an engine relay is never
     // the person at its screen. Paired device authority still applies.
     let mut req = client()
@@ -230,28 +245,24 @@ pub async fn remote_call(c: &Ctx, id: &str, op: &str, input: Value, ws: Option<&
         Ok(r) => match r.json().await {
             Ok(v) => v,
             Err(e) => {
-                heard(
-                    &c.k,
-                    id,
-                    Heard::NoAnswer(
-                        Told {
-                            problem: Some("It answered with something that is not Chausar.".into()),
-                            next_step: None,
-                        }
-                        .problem
-                        .unwrap_or_default(),
-                    ),
-                );
+                record(Heard::NoAnswer(
+                    Told {
+                        problem: Some("It answered with something that is not Chausar.".into()),
+                        next_step: None,
+                    }
+                    .problem
+                    .unwrap_or_default(),
+                ));
                 return Err(unreachable(&s.url, e));
             }
         },
         Err(e) => {
-            heard(&c.k, id, Heard::NoAnswer(why_not(&e)));
+            record(Heard::NoAnswer(why_not(&e)));
             return Err(unreachable(&s.url, e));
         }
     };
     if let Some(ok) = body.get("ok") {
-        heard(&c.k, id, Heard::Answered);
+        record(Heard::Answered);
         return Ok(ok.clone());
     }
     let e: Error = body
@@ -259,12 +270,30 @@ pub async fn remote_call(c: &Ctx, id: &str, op: &str, input: Value, ws: Option<&
         .cloned()
         .and_then(|e| serde_json::from_value(e).ok())
         .unwrap_or_else(|| Error::internal(body.to_string()));
-    // Its own refusal of this computer, not of the request.
-    heard(&c.k, id, if e.code == Code::AuthRequired { Heard::Refused } else { Heard::Answered });
+    // A connector that needs sign-in can also return auth_required. Only
+    // authentication checks establish that the saved login itself was refused.
+    record(
+        if e.code == Code::AuthRequired
+            && matches!(op, "system.health" | "system.resources" | "people.me" | "workspaces.list")
+        {
+            Heard::Refused
+        } else {
+            Heard::Answered
+        },
+    );
     Err(e)
 }
 
+/// The local owner may hold only a member login on the other engine.
+/// Always ask that engine again before showing or starting owner work.
+pub(super) async fn remote_role(c: &Ctx, id: &str) -> Result<chausar_kernel::Role> {
+    let me = remote_call(c, id, "people.me", json!({}), None).await?;
+    serde_json::from_value(me["role"].clone())
+        .map_err(|_| Error::unavailable("Check your access on the server and update Chausar there."))
+}
+
 pub fn register(s: &mut Setup) {
+    reconnect::register(s);
     s.machine::<ServerMachine>();
     s.machine::<crate::moving::MoveMachine>();
     s.machine::<crate::workers::WorkerMachine>();
@@ -280,27 +309,34 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::invalid("The address must start with http:// or https://."));
             }
             // The pairing code and the token that comes back open the whole engine.
-            chausar_net::secret::may_carry_text(&url)?;
-            let health: Value = client()
+            reconnect::origin(&url)?;
+            let pairing = reconnect::pairing_client()?;
+            let health: Value = pairing
                 .get(format!("{url}/health"))
                 .send()
                 .await
+                .and_then(reqwest::Response::error_for_status)
                 .map_err(|e| unreachable(&url, e))?
                 .json()
                 .await
                 .map_err(|e| unreachable(&url, e))?;
+            if health["ok"] != true || !health["version"].is_string() {
+                return Err(Error::unavailable("It answered with something that is not Chausar.")
+                    .recovery("Check the server address or tunnel before entering another code."));
+            }
+            let issued = i.token.is_none();
             let token = match (i.token, i.code) {
                 (Some(t), _) => t,
                 (None, Some(code)) => {
-                    let r: Value = client()
+                    let r: Value = pairing
                         .post(format!("{url}/api/pair"))
                         .json(&json!({ "code": code, "name": "Chausar on another computer", "platform": "engine" }))
                         .send()
                         .await
-                        .map_err(|e| unreachable(&url, e))?
+                        .map_err(|_| reconnect::uncertain())?
                         .json()
                         .await
-                        .map_err(|e| unreachable(&url, e))?;
+                        .map_err(|_| reconnect::uncertain())?;
                     match r.pointer("/ok/token").and_then(Value::as_str) {
                         Some(t) => t.to_string(),
                         None => {
@@ -322,17 +358,20 @@ pub fn register(s: &mut Setup) {
                 if version.as_deref().is_some_and(differs) {
                     tx.advance::<ServerMachine>(&id, ServerEvent::VersionDiffers, None)?;
                 }
-                Ok(())
-            })?;
-            c.read(|db| Ok(db.query_row("SELECT * FROM servers WHERE id=?", [&id], load)?))
+                Ok(tx.query_row("SELECT * FROM servers WHERE id=?", [&id], load)?)
+            }).map_err(|e| if issued { reconnect::uncertain() } else {e})
         },
     );
-    o.add(Op::read("servers.list", "List other engines").ui_only(), |c: Ctx, _: Empty| async move {
-        c.read(|db| {
-            let mut q = db.prepare("SELECT * FROM servers ORDER BY added_at")?;
-            Ok(q.query_map([], load)?.collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?)
-        })
-    });
+    o.add(
+        Op::read("servers.list", "List other engines").ui_only().owner_only(),
+        |c: Ctx, _: Empty| async move {
+            owner(&c)?;
+            c.read(|db| {
+                let mut q = db.prepare("SELECT * FROM servers ORDER BY added_at")?;
+                Ok(q.query_map([], load)?.collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?)
+            })
+        },
+    );
     o.add(
         Op::new(Effect::Admin, "servers.remove", "Forget another engine").ui_only(),
         |c: Ctx, i: ById| async move {
@@ -361,22 +400,33 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::read("servers.health", "Check another engine")
             .describe("Whether another engine answers, its version and health, and its CPU, memory and disk.")
-            .ui_only(),
+            .ui_only()
+            .owner_only(),
         |c: Ctx, i: ById| async move {
+            owner(&c)?;
+            let role = remote_role(&c, &i.id).await?;
+            if role != chausar_kernel::Role::Owner {
+                return Ok(json!({"role":role,"health":null,"resources":null}));
+            }
             let health = remote_call(&c, &i.id, "system.health", json!({}), None).await?;
-            let resources = remote_call(&c, &i.id, "system.resources", json!({}), None).await.ok();
             if let Some(v) = health.get("version").and_then(Value::as_str) {
                 let v = v.to_string();
                 let _ = c
                     .write(|tx| Ok(tx.execute("UPDATE servers SET version=? WHERE id=?", params![v, i.id])?));
                 heard(&c.k, &i.id, Heard::Answered);
             }
-            Ok(json!({ "health": health, "resources": resources }))
+            let resources = match remote_call(&c, &i.id, "system.resources", json!({}), None).await {
+                Ok(v) => Some(v),
+                Err(e) if matches!(e.code, Code::Unavailable | Code::AuthRequired) => return Err(e),
+                Err(_) => None,
+            };
+            Ok(json!({ "role":role, "health": health, "resources": resources }))
         },
     );
     o.add(
-        Op::read("servers.logs", "Recent log lines of another engine").ui_only(),
+        Op::read("servers.logs", "Recent log lines of another engine").ui_only().owner_only(),
         |c: Ctx, i: ServerLogs| async move {
+            owner(&c)?;
             remote_call(&c, &i.id, "system.logs", json!({ "lines": i.lines }), None).await
         },
     );

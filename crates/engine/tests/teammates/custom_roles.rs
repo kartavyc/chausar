@@ -412,3 +412,81 @@ fn role_set_migration_preserves_legacy_grants_and_closed_assignments() {
     assert_eq!(count("device_custom_role_grants"), 0);
     assert_eq!(count("device_custom_role_assignments"), 3);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn additional_team_device_inherits_both_scopes_and_later_role_edits() {
+    let k = testkit::kernel(modules()).await;
+    let host = testkit::owner(&k);
+    let team = host
+        .call(
+            "devices.team_create",
+            json!({
+                "id":"sample-team", "shared":{"name":"Workshop"},
+                "first_name":"Lee", "first":{"name":"Lee notes"},
+                "second_name":"Mira","second":{"name":"Mira notes"}
+            }),
+        )
+        .await
+        .unwrap();
+    let ws = team["shared_id"].as_str().unwrap();
+    let personal = team["first_id"].as_str().unwrap();
+    let shared = k.ctx(Actor::Owner, Some(ws));
+    let shown = shared.call("agents.create", json!({"name":"Reader"})).await.unwrap();
+    let hidden = shared.call("agents.create", json!({"name":"Archivist"})).await.unwrap();
+    let agent = shown["id"].as_str().unwrap();
+    let (url, owner) = served(&k).await;
+    let mut invite = json!({"name":"Lee","role":"member","team_id":team["id"],"workspaces":[ws,personal]});
+    let (_, id) = pair_for_real(&url, &owner, invite.clone()).await;
+    invite["additional_device_for"] = json!(id);
+    let first = create_role(&host, ws, "Readers", json!({(agent):"view"})).await;
+    let second = create_role(&host, ws, "Helpers", json!({(agent):"manage"})).await;
+    host.call(
+        "devices.set_agents",
+        json!({"id":id,"workspace_id":ws,
+        "agents":{(agent):"chat",(hidden["id"].as_str().unwrap()):"manage"}}),
+    )
+    .await
+    .unwrap();
+    host.call(
+        "devices.apply_custom_roles",
+        json!({"workspace_id":ws, "device_id":id,
+        "roles":[first,second],"reviewed_agents":{(agent):"chat"}}),
+    )
+    .await
+    .unwrap();
+    host.call(
+        "devices.apply_custom_roles",
+        json!({"workspace_id":personal, "device_id":id,
+        "roles":[],"reviewed_agents":{}}),
+    )
+    .await
+    .unwrap();
+    let prior = role_review(&host, ws, "Helpers").await;
+    let (token, linked) = pair_for_real(&url, &owner, invite).await;
+    let check = async |room: &str| http(&url, &token, "people.me", Some(room), json!({})).await;
+    assert_eq!(check(ws).await.1["ok"]["agents"], json!({(agent):"chat"}));
+    assert_eq!(check(personal).await.1["ok"]["agents"], json!({}));
+    assert_eq!(check(team["second_id"].as_str().unwrap()).await.0, 404);
+    assert_eq!(http(&url, &token, "agents.get", Some(ws), json!({"id":hidden["id"]})).await.0, 404);
+    let edit = |review: Value| {
+        host.call(
+            "devices.save_custom_role",
+            json!({"workspace_id":ws,
+        "name":"Helpers","review":review,"agents":{}}),
+        )
+    };
+    assert_eq!(edit(prior).await.unwrap_err().code, Code::Conflict);
+    let mut live = socket(&url, &token).await;
+    edit(role_review(&host, ws, "Helpers").await).await.unwrap();
+    assert!(heard(&mut live).await.iter().any(|v| v.to_string().contains("disconnected")));
+    assert_eq!(check(ws).await.1["ok"]["agents"], json!({(agent):"view"}));
+    assert_eq!(
+        person(&k, &linked, Role::Member, Some(ws))
+            .call("agents.update", json!({"id":agent,"pinned":true}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::Denied
+    );
+    k.shutdown().await;
+}

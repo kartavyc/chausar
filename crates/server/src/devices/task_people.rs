@@ -56,25 +56,22 @@ pub(super) fn restrict(tx: &Tx, id: &str, raw: &str) -> Result<()> {
 /// checked. The shared task identity travels to the additional device, and so does the owner's choice
 /// of agents: a second device is no way around it.
 pub(super) fn additional(tx: &Tx, invite: &str, id: &str) -> Result<()> {
-    let source: Option<(String, String, String)> = tx
+    let source: Option<(String, String, String, String)> = tx
         .query_row(
-            "SELECT d.id,d.task_keys,t.shared_id FROM pairings p
+            "SELECT d.id,d.task_keys,t.shared_id,d.team_room FROM pairings p
          JOIN devices d ON d.id=p.team_source AND d.team_room=p.team_room
          JOIN device_teams t ON d.team_room IN (t.first_id,t.second_id)
          WHERE p.id=? AND p.device_id=? AND d.role='member' AND d.revoked_at IS NULL",
             [invite, id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    if let Some((device, keys, ws)) = source {
+    if let Some((device, keys, ws, personal)) = source {
         let before: Keys = serde_json::from_str(&keys)?;
         let mut after = Keys::default();
         after.rooms.insert(ws.clone(), before.seed(&ws, &device).into());
         after.keep(tx, id)?;
-        tx.execute(
-            "UPDATE devices SET agent_access=(SELECT agent_access FROM devices WHERE id=?) WHERE id=?",
-            [device.as_str(), id],
-        )?;
+        super::agent_access::inherit(tx, &device, id, [&ws, &personal])?;
     }
     Ok(())
 }

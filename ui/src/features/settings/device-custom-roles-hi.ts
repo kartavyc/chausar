@@ -1,4 +1,15 @@
 export const deviceCustomRolesHi = {
+  "Give {name} owner access?": "क्या {name} को मालिक की पहुँच दें?",
+  "This device will see all personal and shared workspaces, use every agent and be able to add other owners.":
+    "यह डिवाइस सभी निजी और साझा कार्यक्षेत्र देख सकेगा, हर एजेंट का इस्तेमाल कर सकेगा और दूसरे मालिक जोड़ सकेगा।",
+  "Give owner access": "मालिक की पहुँच दें",
+  "This copies the custom roles and agent limits of {device} for these two workspaces.":
+    "इन दोनों कार्यक्षेत्रों के लिए {device} की कस्टम भूमिकाएँ और एजेंट की सीमाएँ कॉपी होंगी।",
+  "Device access changed. Close this window and check the member’s devices.":
+    "डिवाइस की पहुँच बदल गई है। इस विंडो को बंद करके सदस्य के डिवाइस जाँचें।",
+  "Close agent access": "एजेंट की पहुँच बंद करें",
+  "Leave all roles unchecked to hide every agent, including new ones.":
+    "नए और मौजूदा सभी एजेंट छिपाने के लिए कोई भी भूमिका न चुनें।",
   "Unavailable role": "भूमिका उपलब्ध नहीं है",
   "Unavailable agent": "एजेंट उपलब्ध नहीं है",
   "(previously {level})": "(पहले {level})",

@@ -1,4 +1,5 @@
 import { ChatDeliverySetting } from "./chat-delivery";
+import { ReconnectServer } from "./server-reconnect";
 import { ServerStorage } from "./server-storage";
 import { workspaceName } from "@/engine/workspace-name";
 import { Ellipsis, Plus, RefreshCw } from "lucide-react";
@@ -84,6 +85,7 @@ export function Servers() {
                 <ServerCard
                   key={s.id}
                   s={s}
+                  refresh={() => void servers.refetch()}
                   workers={(workers.data ?? []).filter((w) => w.server_id === s.id)}
                 />
               ))}
@@ -102,12 +104,19 @@ export function Servers() {
       </SettingTarget>
       <AgentStartedChats />
       <Experiments />
-      {adding && <AddServer onClose={() => setAdding(false)} />}
+      {adding && (
+        <AddServer
+          onClose={() => {
+            setAdding(false);
+            void servers.refetch();
+          }}
+        />
+      )}
     </>
   );
 }
 
-function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
+function ServerCard({ s, workers, refresh }: { s: Server; workers: Worker[]; refresh: () => void }) {
   const check = useAction("servers.health", {
     quiet: true,
     onSuccess: () => toast(t("{name} answers", { name: s.name })),
@@ -119,6 +128,8 @@ function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
   const [taking, setTaking] = useState<Worker | null>(null);
   const answering = s.state === "answering" || s.state === "other_version";
   const there = useOp("servers.work", { id: s.id }, { enabled: answering });
+  const role = (there.data as { role?: string } | undefined)?.role;
+  const canMove = answering && there.isSuccess && !there.isFetching && role === "owner";
   const busy = workers.filter((w) => !["working", "back", "not_given"].includes(w.state));
   const ask = async () => {
     const yes = await confirm({
@@ -127,7 +138,7 @@ function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
       action: t("Remove"),
       danger: true,
     });
-    if (yes) remove.mutate({ id: s.id });
+    if (yes) remove.mutate({ id: s.id }, { onSettled: refresh });
   };
   return (
     <li className="rounded-lg border border-line p-4">
@@ -158,12 +169,25 @@ function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button icon={RefreshCw} busy={check.isPending} onClick={() => check.mutate({ id: s.id })}>
+        <Button
+          icon={RefreshCw}
+          busy={check.isPending}
+          onClick={() =>
+            check.mutate({ id: s.id }, { onSettled: refresh, onSuccess: () => void there.refetch() })
+          }
+        >
           {t("Check now")}
         </Button>
-        <Button disabled={!answering} onClick={() => setGiving(true)}>
-          {t("Give work to it")}
-        </Button>
+        {s.state === "refused" && (
+          <ReconnectServer
+            server={s}
+            refresh={() => {
+              check.reset();
+              refresh();
+            }}
+          />
+        )}
+        {canMove && <Button onClick={() => setGiving(true)}>{t("Give work to it")}</Button>}
       </div>
       {check.error && <ErrorNote className="mt-3" error={check.error} />}
       {busy.map((w) => (
@@ -175,7 +199,15 @@ function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
       ))}
       {answering && (
         <div className="mt-4">
-          <h4 className="mb-1 font-medium">{t("What runs there")}</h4>
+          {role === "member" || role === "viewer" ? (
+            <p className="mb-1 text-sm text-fg2">
+              {t("Connected as {role}. Only an owner on this server can move workspaces.", {
+                role: role === "member" ? t("Member") : t("Viewer"),
+              })}
+            </p>
+          ) : (
+            <h4 className="mb-1 font-medium">{t("What runs there")}</h4>
+          )}
           <Load query={there} rows={2}>
             {(n) =>
               n.workspaces.length === 0 ? (
@@ -191,20 +223,24 @@ function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
                             {w.name}
                             {w.from_here && <span className="text-fg2"> · {t("given from here")}</span>}
                           </p>
-                          <p className="text-sm text-fg2">
-                            {[
-                              tn(w.agents, "1 agent", "{n} agents"),
-                              tn(w.workflows, "1 workflow", "{n} workflows"),
-                              w.running.length
-                                ? tn(w.running.length, "1 at work now", "{n} at work now")
-                                : t("nothing at work now"),
-                            ].join(" · ")}
-                          </p>
+                          {role === "owner" && (
+                            <p className="text-sm text-fg2">
+                              {[
+                                tn(w.agents, "1 agent", "{n} agents"),
+                                tn(w.workflows, "1 workflow", "{n} workflows"),
+                                w.running.length
+                                  ? tn(w.running.length, "1 at work now", "{n} at work now")
+                                  : t("nothing at work now"),
+                              ].join(" · ")}
+                            </p>
+                          )}
                           {w.running.length > 0 && (
                             <p className="truncate text-sm text-fg2">{w.running.join(", ")}</p>
                           )}
                         </div>
-                        {mine && <Button onClick={() => setTaking(mine)}>{t("Take it back")}</Button>}
+                        {mine && canMove && (
+                          <Button onClick={() => setTaking(mine)}>{t("Take it back")}</Button>
+                        )}
                       </li>
                     );
                   })}
@@ -214,8 +250,8 @@ function ServerCard({ s, workers }: { s: Server; workers: Worker[] }) {
           </Load>
         </div>
       )}
-      {giving && <Give server={s} onClose={() => setGiving(false)} />}
-      {taking && <TakeBack worker={taking} server={s} onClose={() => setTaking(null)} />}
+      {giving && role === "owner" && <Give server={s} onClose={() => setGiving(false)} />}
+      {taking && role === "owner" && <TakeBack worker={taking} server={s} onClose={() => setTaking(null)} />}
     </li>
   );
 }
@@ -234,11 +270,17 @@ function AddServer({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !add.isPending && onClose()}
       title={t("Add a server")}
       width="sm"
       actions={
-        <Button kind="primary" type="submit" form="add-server" busy={add.isPending}>
+        <Button
+          kind="primary"
+          type="submit"
+          form="add-server"
+          busy={add.isPending}
+          disabled={!code.trim() || !url.trim()}
+        >
           {t("Add")}
         </Button>
       }
@@ -248,7 +290,9 @@ function AddServer({ onClose }: { onClose: () => void }) {
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
+          if (add.isPending || !url.trim() || !code.trim()) return;
           add.mutate({ name: name.trim() || url.trim(), url: url.trim(), code: code.trim() });
+          setCode("");
         }}
       >
         <Field label={t("Name")}>
@@ -264,7 +308,13 @@ function AddServer({ onClose }: { onClose: () => void }) {
           label={t("Pairing code")}
           hint={t("The code chausar deploy printed, or a new one from chausar pair on the server.")}
         >
-          <Input value={code} required autoComplete="off" onChange={(e) => setCode(e.target.value)} />
+          <Input
+            type="password"
+            value={code}
+            required
+            autoComplete="off"
+            onChange={(e) => setCode(e.target.value)}
+          />
         </Field>
         {add.error && <ErrorNote error={add.error} />}
       </form>

@@ -138,6 +138,22 @@ pub(super) fn by_hash(db: &Connection, digest: &str, now: i64) -> Result<Option<
     Ok(Some(Offer { id, name, role, workspaces, team_room, review, chrome }))
 }
 
+/// A role or workspace change can be undone, but must never revive a previously
+/// issued code. Retire it in the same transaction, including its live UI event.
+pub(crate) fn cancel_sponsored(tx: &chausar_kernel::Tx, device: &str) -> Result<()> {
+    let mut q = tx.prepare(
+        "UPDATE pairings SET expires_at=?1 WHERE team_source=?2 AND used_at IS NULL AND expires_at>?1
+         RETURNING id",
+    )?;
+    let ids = q
+        .query_map(params![tx.now, device], |r| r.get::<_, String>(0))?
+        .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        super::teams::changed(tx, "cancelled", &id)?;
+    }
+    Ok(())
+}
+
 pub(super) fn invalid() -> ApiError {
     ApiError(
         Error::new(Code::NotFound, "That code is not valid. It may have expired or been used already.")

@@ -238,7 +238,9 @@ function WorkspaceRoles({
                             !ready ||
                             missing ||
                             (supportsSets && !data?.assignment_sets) ||
-                            (device.role === "member" ? !roles.length : !assigned.length)
+                            (device.role === "member"
+                              ? !roles.length && (!supportsSets || ids !== undefined)
+                              : !assigned.length)
                           }
                           onClick={() => setEditing({ kind: "assign", device })}
                         >

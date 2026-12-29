@@ -120,6 +120,26 @@ function DeviceRow({ d }: { d: Device }) {
   const all = useOp("workspaces.list", {}).data?.filter((w) => w.state === "active") ?? [];
   const rename = useAction("devices.rename", { onSuccess: () => setNaming(null) });
   const role = useAction("devices.set_role");
+  const changeRole = async (next: Role) => {
+    if (next === d.role) return;
+    if (next === "owner") {
+      if (
+        !(await confirm({
+          title: t("Give {name} owner access?", { name: d.name }),
+          about: t(
+            "This device will see all personal and shared workspaces, use every agent and be able to add other owners.",
+          ),
+          action: t("Give owner access"),
+          danger: true,
+        }))
+      )
+        return;
+    } else if (d.role === "owner" || d.before_choosing) {
+      setDemoting(next);
+      return;
+    }
+    role.mutate({ id: d.id, role: next });
+  };
   const revoke = useAction("devices.revoke", {
     onSuccess: () => toast(t("{name} was removed", { name: d.name })),
   });
@@ -169,10 +189,7 @@ function DeviceRow({ d }: { d: Device }) {
                       label: t(roles[r].label),
                       hint: t(roles[r].hint),
                       checked: d.role === r,
-                      onSelect: () =>
-                        r !== "owner" && r !== d.role && (d.role === "owner" || d.before_choosing)
-                          ? setDemoting(r)
-                          : role.mutate({ id: d.id, role: r }),
+                      onSelect: () => void changeRole(r),
                     })),
                   ]),
               ...(canChooseAgents && d.role !== "owner"
@@ -227,6 +244,17 @@ function Pair({ known, onClose, extra }: { known: Device[]; onClose: () => void;
   const [seeing, setSeeing] = useState<Seeing>(useFirstSeeing());
   const all = useOp("workspaces.list", {}).data?.filter((w) => w.state === "active") ?? [];
   const origin = useCurrentServer().url;
+  const source =
+    extra &&
+    known.find(
+      (d) =>
+        d.id === extra.source &&
+        d.role === "member" &&
+        !d.revoked_at &&
+        d.team_room === extra.personal &&
+        d.workspaces?.includes(extra.shared) &&
+        d.workspaces.includes(extra.personal),
+    );
   const ask = () =>
     start.mutate(
       extra
@@ -295,7 +323,7 @@ function Pair({ known, onClose, extra }: { known: Device[]; onClose: () => void;
           <Button
             kind="primary"
             busy={start.isPending}
-            disabled={!extra && role !== "owner" && !seeing.every && seeing.workspaces.length === 0}
+            disabled={extra ? !source : role !== "owner" && !seeing.every && seeing.workspaces.length === 0}
             onClick={ask}
           >
             {t("Make a code")}
@@ -315,6 +343,18 @@ function Pair({ known, onClose, extra }: { known: Device[]; onClose: () => void;
       ) : extra ? (
         <div className="space-y-3">
           <p>{t("Share this code only with {name}. Both devices will keep access.", { name: extra.name })}</p>
+          {source ? (
+            <p className="text-fg2 wrap-anywhere">
+              {t("This copies the custom roles and agent limits of {device} for these two workspaces.", {
+                device: source.name,
+              })}{" "}
+              {source.platform} · <Time at={source.created_at} />
+            </p>
+          ) : (
+            <p role="alert">
+              {t("Device access changed. Close this window and check the member’s devices.")}
+            </p>
+          )}
           <p>{seesSentence("member", { every: false, workspaces: [extra.shared, extra.personal] }, all)}</p>
         </div>
       ) : (

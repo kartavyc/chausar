@@ -664,3 +664,49 @@ async fn compatible_peers_negotiate_before_any_calls_and_keep_the_legacy_shape()
 
 #[path = "devices/scim.rs"]
 mod scim;
+
+#[tokio::test]
+async fn sponsored_codes_do_not_revive_and_cancellation_reports_a_racing_join() {
+    let (k, url, _) = engine().await;
+    let c = testkit::owner(&k);
+    let t = c.call("devices.team_create", team_request()).await.unwrap();
+    let mut invite = json!({"team_id":t["id"], "name":"Mina", "role":"member",
+        "workspaces":[t["first_id"], t["shared_id"]]});
+    let first = c.call("devices.pair_start", invite.clone()).await.unwrap();
+    let (_, d) = pair(&url, first["code"].as_str().unwrap()).await;
+    let id = &d["ok"]["device_id"];
+    let conflict = c.call("devices.pair_cancel", json!({"id":first["id"]})).await.unwrap_err();
+    assert_eq!(conflict.code, chausar_kernel::Code::Conflict);
+    assert!(conflict.recovery.is_some());
+    invite["additional_device_for"] = id.clone();
+    let pending = || c.call("devices.pair_start", invite.clone());
+    let old = pending().await.unwrap();
+    assert_eq!(preview(&url, &old).await.0, 200);
+    for role in ["viewer", "member"] {
+        c.call("devices.set_role", json!({"id":id,"role":role})).await.unwrap();
+    }
+    assert_eq!(pair(&url, old["code"].as_str().unwrap()).await.0, 404);
+    let old = pending().await.unwrap();
+    c.call("devices.set_workspaces", json!({"id":id,"workspaces":[t["first_id"]]})).await.unwrap();
+    c.call("devices.set_workspaces", json!({"id":id,"workspaces":invite["workspaces"]})).await.unwrap();
+    assert_eq!(preview(&url, &old).await.0, 404);
+    let old = pending().await.unwrap();
+    c.call(
+        "devices.apply_custom_roles",
+        json!({"device_id":id, "workspace_id":t["shared_id"],
+        "roles":[], "reviewed_agents":{}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(c.call("devices.pairings", json!({})).await.unwrap(), json!([]));
+    assert_eq!(pair(&url, old["code"].as_str().unwrap()).await.0, 404);
+    let valid = pending().await.unwrap();
+    let (_, d) = pair(&url, valid["code"].as_str().unwrap()).await;
+    let second = d["ok"]["device_id"].as_str().unwrap();
+    let roles = c.call("devices.custom_roles", json!({"workspace_id": t["shared_id"]})).await.unwrap();
+    assert_eq!(roles["assignment_sets"][second], json!([]));
+    let rooms = call(&url, d["ok"]["token"].as_str().unwrap(), "workspaces.list", json!({})).await.1;
+    assert_eq!(rooms["ok"].as_array().unwrap().len(), 2);
+    assert!(!rooms.to_string().contains("Hari"));
+    k.shutdown().await;
+}

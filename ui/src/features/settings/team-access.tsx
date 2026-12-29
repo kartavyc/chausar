@@ -67,9 +67,6 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
               waiting.some(
                 (p) => p.role === "member" && p.team_room === id && p.workspaces?.includes(shared.id),
               ));
-          const sponsor = readers.find(
-            (d) => d.role === "member" && d.team_room === id && grant(d, team.shared_id),
-          );
           const earlier = waiting.some((p) => p.team_room !== id);
           if (!readers.length && !earlier && !removable) return null;
           return (
@@ -84,16 +81,6 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
                   <p className="text-sm text-fg2">{shared?.name}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {sponsor && shared && personal && !legacy.length && !waiting.length && (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        add({ team: team.id, name, personal: id, shared: team.shared_id, source: sponsor.id })
-                      }
-                    >
-                      {t("Add another device for {name}", { name })}
-                    </Button>
-                  )}
                   {removable && (
                     <Button
                       size="sm"
@@ -154,6 +141,22 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
                         {known ? t("Confirmed") : t("Needs review")}
                       </span>
                     </div>
+                    {known &&
+                      d.role === "member" &&
+                      shared &&
+                      personal &&
+                      grant(d, shared.id) &&
+                      !legacy.length &&
+                      !waiting.length && (
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            add({ team: team.id, name, personal: id, shared: shared.id, source: d.id })
+                          }
+                        >
+                          {t("Add another device for {name}", { name })}
+                        </Button>
+                      )}
                     {!known && (
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" onClick={() => set(d)}>

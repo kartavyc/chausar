@@ -1,4 +1,14 @@
 export const serverProvisioningHi = {
+  "Connected as {role}. Only an owner on this server can move workspaces.":
+    "{role} के तौर पर जुड़े हैं। सिर्फ़ इस सर्वर का मालिक कार्यक्षेत्र दूसरी जगह ले जा सकता है।",
+  "Reconnect server": "सर्वर फिर से जोड़ें",
+  "Owner pairing code": "मालिक का पेयरिंग कोड",
+  "Check that this is the same server. This computer will have owner access to every workspace there.":
+    "जाँचें कि यह वही सर्वर है। इस कंप्यूटर को वहाँ के हर कार्यक्षेत्र में मालिक की पहुँच मिलेगी।",
+  "Work already on the server stays there. Make a new code on that server with this command.":
+    "सर्वर पर मौजूद काम वहीं रहेगा। उसी सर्वर पर इस कमांड से नया कोड बनाएँ।",
+  "Use Check now before trying again. Check the server for an unused new device, too.":
+    "दोबारा कोशिश से पहले अभी जाँचें दबाएँ। सर्वर पर भी देखें कि कोई नया डिवाइस जुड़कर बेकार तो नहीं पड़ा है।",
   "New workspace defaults and limits": "नए कार्यक्षेत्रों की डिफ़ॉल्ट सेटिंग और सीमाएँ",
   "These defaults apply to new workspaces on this server. Archived workspaces count toward the workspace limit. The email account limit applies when a new account is verified.":
     "ये डिफ़ॉल्ट सेटिंग इस सर्वर पर नए कार्यक्षेत्रों पर लागू होती हैं। संग्रह में रखे कार्यक्षेत्र भी कार्यक्षेत्रों की सीमा में गिने जाते हैं। नए ईमेल खाते के सत्यापन के समय खाते की सीमा लागू होती है।",

@@ -149,7 +149,7 @@ function Setup({
     if (team && !completed && validCodes) {
       setProgress({ stage: "closing", team });
       try {
-        await team.cancel();
+        await team.cancel(devices);
       } catch (e) {
         setProgress({ stage: "cancel-failed", team, error: message(e) });
         return;

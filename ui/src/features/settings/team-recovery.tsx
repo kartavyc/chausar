@@ -74,12 +74,12 @@ export function SavedTeams({
       {teams.map((team) => {
         const rooms = savedRooms(team, workspaces);
         const missing = !rooms.shared || !rooms.first || !rooms.second;
-        const joined = (name: string, id: string) =>
+        const joined = (id: string) =>
           devices.some(
             (d) =>
               d.role === "member" &&
               !d.revoked_at &&
-              (d.team_room ? d.team_room === id : d.name === name) &&
+              d.team_room === id &&
               sameAccess(d.workspaces, team.shared_id, id),
           );
         const waiting = pending.some(
@@ -87,7 +87,7 @@ export function SavedTeams({
             p.expires_at > now &&
             (!p.workspaces || p.workspaces.includes(team.first_id) || p.workspaces.includes(team.second_id)),
         );
-        const both = joined(team.first_name, team.first_id) && joined(team.second_name, team.second_id);
+        const both = joined(team.first_id) && joined(team.second_id);
         return (
           <Row
             key={team.id}

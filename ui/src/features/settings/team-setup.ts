@@ -90,11 +90,8 @@ export class TeamSetup {
       own &&
       devices.some(
         (d) =>
-          (person.invite && d.pairing_id
-            ? d.pairing_id === person.invite.id
-            : d.team_room
-              ? d.team_room === own
-              : d.name === person.name) &&
+          d.team_room === own &&
+          (!person.invite || d.pairing_id === person.invite.id) &&
           d.role === "member" &&
           !d.revoked_at &&
           sameAccess(d.workspaces, shared, own),
@@ -192,12 +189,15 @@ export class TeamSetup {
     if (navigator.locks) await navigator.locks.request("chausar-team-setup", prepare);
     else await prepare();
   }
-  async cancel() {
-    for (const person of this.members) {
-      if (person.invite) {
+  async cancel(devices: Device[]) {
+    // A racing join on one code must not leave the other invitation open.
+    const results = await Promise.allSettled(
+      this.members.map(async (person) => {
+        if (!person.invite || this.joined(person, devices)) return;
         await this.client.call("devices.pair_cancel", { id: person.invite.id });
         person.invite = undefined;
-      }
-    }
+      }),
+    );
+    for (const result of results) if (result.status === "rejected") throw result.reason;
   }
 }

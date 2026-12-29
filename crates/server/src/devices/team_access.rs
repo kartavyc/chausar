@@ -49,6 +49,9 @@ pub(crate) fn change(tx: &Tx, id: &str, role: Role, raw: &str) -> Result<()> {
     if role != Role::Owner {
         protect(tx, raw, old.as_deref())?;
     }
+    if old.is_some() {
+        super::invites::cancel_sponsored(tx, id)?;
+    }
     super::task_people::restrict(tx, id, raw)?;
     if let Some(room) = old
         && (role == Role::Owner || !teammates::seen(Some(raw)).workspaces.is_some_and(|w| w.contains(&room)))

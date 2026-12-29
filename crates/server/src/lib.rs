@@ -473,7 +473,12 @@ async fn one_call(
                 "This device was disconnected by the owner."))),
             result = call => result?,
         },
-        _ => call.await?,
+        // Sign-out rechecks its own grant inside the write. Its HTTP request
+        // must be able to return the result and is not a session it closed.
+        other => {
+            drop(other);
+            call.await?
+        }
     };
     // A reply can include a one-use window picture, including inside a
     // servers.call reply. Never let an HTTP cache retain an operation result.

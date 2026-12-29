@@ -2,6 +2,28 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the server address or tunnel before entering another code.":
+    "दूसरा कोड डालने से पहले सर्वर का पता या टनल जाँचें।",
+  "Check your access on the server and update Chausar there.": "सर्वर पर अपनी पहुँच जाँचें और वहाँ चौसर अपडेट करें।",
+  "Only an owner on that server can receive a workspace.": "सिर्फ़ उस सर्वर का मालिक कार्यक्षेत्र प्राप्त कर सकता है।",
+  "Check the login on the other server before giving it work.": "दूसरे सर्वर को काम देने से पहले वहाँ का लॉगिन जाँचें।",
+  "A device already joined with this code.": "इस कोड से एक डिवाइस पहले ही जुड़ चुका है।",
+  "Check Phones and computers and remove the device if needed.":
+    "फ़ोन और कंप्यूटर में जाकर जाँचें और ज़रूरत हो तो डिवाइस हटाएँ।",
+  "Reconnect a saved server": "सहेजा गया सर्वर फिर से जोड़ें",
+  "This server connection changed. Check it again before pairing.":
+    "इस सर्वर का कनेक्शन बदल गया है। पेयर करने से पहले दोबारा जाँचें।",
+  "Chausar could not confirm the new server login.": "चौसर नए सर्वर लॉगिन की पुष्टि नहीं कर पाया।",
+  "Check the connection here. On the server, remove any unused new device before making another code.":
+    "यहाँ कनेक्शन जाँचें। नया कोड बनाने से पहले सर्वर से ऐसे नए डिवाइस हटाएँ जिनका इस्तेमाल नहीं हो रहा है।",
+  "Enter just the server address, without a login, path or invitation link.":
+    "सिर्फ़ सर्वर का पता डालें। लॉगिन, पाथ या आमंत्रण लिंक शामिल न करें।",
+  "Only the owner on this computer can reconnect a server.": "सिर्फ़ इस कंप्यूटर का मालिक सर्वर फिर से जोड़ सकता है।",
+  "Use a fresh owner code from this server. Member and viewer codes cannot reconnect it.":
+    "इसी सर्वर के मालिक का नया कोड डालें। सदस्य या दर्शक के कोड से सर्वर फिर से नहीं जुड़ सकता।",
+  "On the server, run chausar pair --role owner.": "सर्वर पर chausar pair --role owner चलाएँ।",
+  "On the server, run chausar pair --role owner. Reconnect here with the new code.":
+    "सर्वर पर chausar pair --role owner चलाएँ। नए कोड से यहाँ फिर से जुड़ें।",
   "Wait a minute and try again.": "एक मिनट रुकें और फिर कोशिश करें।",
   "Read the task again before replying.": "जवाब देने से पहले टास्क फिर से पढ़ें।",
   "This server has reached its email account limit.": "इस सर्वर पर ईमेल खातों की सीमा पूरी हो गई है।",

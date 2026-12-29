@@ -335,3 +335,6 @@ async fn a_server_gone_quiet_after_packing_wakes_it_there_again_when_it_answers(
     }
     assert!(a.is_held(&ws), "awake there only");
 }
+
+#[path = "servers/reconnect.rs"]
+mod reconnect;

@@ -72,7 +72,7 @@ export function AssignRoleSet({
     !refsMatch(data.roles, priorRoles.map(roleRef)) ||
     (review !== undefined &&
       (!refsMatch(data.roles, review.input.roles) || review.agents !== agentIdentity(agents)));
-  const changed = JSON.stringify(chosen) !== JSON.stringify(prior ?? []);
+  const changed = !prior || JSON.stringify(chosen) !== JSON.stringify(prior);
   const viewer = device.role === "viewer";
   const revoke = (viewer ? [] : chosen).length === 0;
 
@@ -122,7 +122,7 @@ export function AssignRoleSet({
               disabled={!ready || stale || save.isError}
               onClick={() => save.mutate(review.input)}
             >
-              {revoke ? t("Revoke custom role") : t("Apply custom roles")}
+              {revoke ? (prior ? t("Revoke custom role") : t("Close agent access")) : t("Apply custom roles")}
             </Button>
           </>
         ) : (
@@ -169,6 +169,11 @@ export function AssignRoleSet({
                 <p className="text-sm text-fg2">
                   {t("Each agent gets the highest level from these roles, up to the device limit.")}
                 </p>
+                {!prior && chosen.length === 0 && (
+                  <p className="text-sm text-fg2">
+                    {t("Leave all roles unchecked to hide every agent, including new ones.")}
+                  </p>
+                )}
                 <div className="grid gap-2">
                   {data.roles.map(({ id, name }) => (
                     <Checkbox

@@ -246,3 +246,53 @@ it("closes a live public channel on opt-in without replaying a write, leaving pr
   next.greet();
   expect(engine.status.state).toBe("online");
 });
+
+it("ends live access on a role change even if the close frame is lost", async () => {
+  const socket = sockets[0]!;
+  socket.greet();
+  const write = engine.call("devices.pair_cancel", { id: "old" });
+  const read = engine.call("people.me", {}, { repeatable: true });
+  const event = vi.fn();
+  engine.onEvent(event);
+  socket.receive({ error: { code: "auth_required", message: "Access changed" } });
+  expect(engine.status.state).toBe("connecting");
+  await expect(write).rejects.toMatchObject({ code: "uncertain" });
+  engine.retryNow();
+  const next = sockets[1]!;
+  const id = JSON.parse(socket.sent[1]!).id;
+  socket.receive({ id, ok: { role: "owner" } });
+  next.receive({ id, ok: { role: "owner" } });
+  next.receive({ event: { seq: 90 } });
+  next.greet();
+  expect(next.sent.map((raw) => JSON.parse(raw).op)).toEqual(["people.me"]);
+  next.receive({ id, ok: { role: "viewer" } });
+  await expect(read).resolves.toEqual({ role: "viewer" });
+  expect(event).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(JSON.parse(next.sent[1]!).subscribe.from).toEqual(1);
+});
+
+it("settles a sent change on an immediate remount and resumes only the read", async () => {
+  sockets[0]!.greet();
+  const action = engine.call("devices.revoke", { id: "old" });
+  const read = engine.call("devices.list", {}, { repeatable: true });
+  engine.close();
+  engine.open();
+  await expect(action).rejects.toMatchObject({ code: "uncertain" });
+  const next = sockets[1]!;
+  next.greet();
+  expect(next.sent.map((raw) => JSON.parse(raw).op)).toEqual(["devices.list"]);
+  next.receive({ id: JSON.parse(next.sent[0]!).id, ok: [] });
+  await expect(read).resolves.toEqual([]);
+});
+
+it("never sends a pending read after a broken greeting or a refused login", async () => {
+  const read = engine.call("workspaces.list", {}, { repeatable: true });
+  sockets[0]!.onmessage?.({ data: "{" });
+  engine.retryNow();
+  sockets[1]!.receive({ error: { code: "auth_required", message: "Removed" } });
+  await expect(read).rejects.toMatchObject({ code: "auth_required" });
+  vi.advanceTimersByTime(30000);
+  expect(sockets).toHaveLength(2);
+  expect(sockets.flatMap((s) => s.sent)).toEqual([]);
+});

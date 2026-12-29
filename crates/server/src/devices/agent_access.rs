@@ -89,6 +89,42 @@ pub(super) fn validate(c: &Ctx, tx: &Tx, ws: &str, chosen: &Levels) -> Result<()
     Ok(())
 }
 
+/// Pairing another device can only copy settings for the two rooms being granted.
+/// Copy the restriction even if there are zero roles. Otherwise removing the last
+/// role on the first device would open every agent on the next one.
+pub(super) fn inherit(tx: &Tx, source: &str, id: &str, rooms: [&str; 2]) -> Result<()> {
+    let raw: Option<String> =
+        tx.query_row("SELECT agent_access FROM devices WHERE id=?", [source], |r| r.get(0))?;
+    if let Some(raw) = raw {
+        let mut access: Access = serde_json::from_str(&raw)
+            .unwrap_or_else(|_| rooms.into_iter().map(|ws| (ws.to_owned(), Levels::new())).collect());
+        access.retain(|ws, _| rooms.contains(&ws.as_str()));
+        tx.execute(
+            "UPDATE devices SET agent_access=? WHERE id=?",
+            params![serde_json::to_string(&access)?, id],
+        )?;
+    }
+    for ws in rooms {
+        tx.execute(
+            "INSERT INTO device_custom_role_assignments(device_id,workspace_id)
+             SELECT ?,workspace_id FROM device_custom_role_assignments WHERE device_id=? AND workspace_id=?",
+            params![id, source, ws],
+        )?;
+        tx.execute(
+            "INSERT INTO device_custom_role_grants(device_id,workspace_id,role_id)
+             SELECT ?,workspace_id,role_id FROM device_custom_role_grants WHERE device_id=? AND workspace_id=?",
+            params![id, source, ws],
+        )?;
+        // An owner reviewing a role edit must see the new device before saving it.
+        tx.execute(
+            "UPDATE device_custom_roles SET revision=revision+1 WHERE workspace_id=?1 AND id IN
+             (SELECT role_id FROM device_custom_role_grants WHERE device_id=?2 AND workspace_id=?1)",
+            params![ws, id],
+        )?;
+    }
+    Ok(())
+}
+
 /// How the choice is shown to the owner.
 pub(super) fn shown(raw: &str) -> Access {
     serde_json::from_str(raw).unwrap_or_default()
@@ -108,6 +144,7 @@ pub(super) fn changed(c: &Ctx, tx: &Tx, id: &str, ws: &str, prior: Option<&Agent
     {
         end_work(tx, id, ws)?;
     }
+    super::invites::cancel_sponsored(tx, id)?;
     history::record(history::agents(tx, c, id));
     tx.emit(NewEvent {
         workspace_id: None,

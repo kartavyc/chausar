@@ -134,6 +134,8 @@ pub struct ReleasedInput {
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ThereNow {
+    /// Current authority of the saved login on the other server.
+    pub role: Option<chausar_kernel::Role>,
     pub server: Option<Server>,
     /// Every workspace on that engine, with its work.
     pub workspaces: Vec<WorkThere>,
@@ -159,6 +161,10 @@ fn owner(c: &Ctx) -> Result<()> {
 
 /// Give a workspace's work to another engine: move it there.
 async fn give(c: &Ctx, i: GiveInput) -> Result<Worker> {
+    if crate::servers::remote_role(c, &i.server_id).await? != chausar_kernel::Role::Owner {
+        return Err(Error::new(Code::Denied, "Only an owner on that server can receive a workspace.")
+            .recovery("Check the login on the other server before giving it work."));
+    }
     let _busy = moving::Busy::take(&i.workspace_id).ok_or_else(moving::already_moving)?;
     let id = c.write(|tx| {
         let busy: Option<String> = tx
@@ -587,6 +593,7 @@ pub(crate) async fn settle_once(k: &Kernel) -> usize {
 
 /// What the other engine is doing now.
 async fn there_now(c: &Ctx, id: &str) -> Result<ThereNow> {
+    let role = crate::servers::remote_role(c, id).await?;
     let all = remote_call(c, id, "workspaces.list", json!({}), None).await?;
     let ours: Vec<String> = c.read(|db| {
         let mut q = db.prepare("SELECT workspace_id FROM workers WHERE server_id=? AND state='working'")?;
@@ -620,7 +627,7 @@ async fn there_now(c: &Ctx, id: &str) -> Result<ThereNow> {
     }
     let server =
         c.read(|db| Ok(db.query_row("SELECT * FROM servers WHERE id=?", [id], load).optional()?))?;
-    Ok(ThereNow { server, workspaces: out })
+    Ok(ThereNow { server, role: Some(role), workspaces: out })
 }
 
 pub fn register(o: &mut chausar_kernel::op::Registry) {

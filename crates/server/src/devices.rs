@@ -462,6 +462,14 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                 )? > 0
                 {
                     teams::changed(tx, "cancelled", &i.id)?;
+                } else if tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pairings p JOIN devices d ON d.id=p.device_id
+                     WHERE p.id=? AND p.used_at IS NOT NULL AND d.revoked_at IS NULL)",
+                    [&i.id],
+                    |r| r.get::<_, bool>(0),
+                )? {
+                    return Err(Error::conflict("A device already joined with this code.")
+                        .recovery("Check Phones and computers and remove the device if needed."));
                 }
                 Ok(())
             })?;
@@ -539,6 +547,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                             crate::account::disconnect(tx, &i.id)?;
                         }
                         if i.role != Role::Member {
+                            invites::cancel_sponsored(tx, &i.id)?;
                             task_people::reset(tx, &i.id)?;
                         }
                     }
