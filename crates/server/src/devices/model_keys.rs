@@ -341,6 +341,24 @@ pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Resul
             .is_none_or(|s| s.level(agent) >= AgentLevel::Chat))
 }
 
+pub(super) fn revoke(c: &Ctx, tx: &Tx, id: &str, audience: &str, workspace: Option<&str>) -> Result<bool> {
+    let count = tx.execute(
+        "UPDATE model_client_keys SET revoked_at=?1 WHERE id=?2 AND revoked_at IS NULL AND audience=?3
+                         AND (?4 IS NULL OR workspace_id=?4)",
+        params![tx.now, id, audience, workspace],
+    )?;
+    if count > 0 {
+        if audience == "mcp" {
+            crate::mcp_client::callback::revoke(tx, id)?;
+            if let Some(work) = c.k.ext::<crate::McpTaskWork>() {
+                (work.revoke)(tx, id)?;
+            }
+        }
+        changed(tx, "revoked", id)?;
+    }
+    Ok(count > 0)
+}
+
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     s.provide(Arc::new(key_requests::KeyRequests::default()));
     s.ops.add(
@@ -383,23 +401,8 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>
                 {
                     return Err(Error::new(Code::NotFound, "That is not in this workspace."));
                 }
-                let revoked = c.write(|tx| {
-                    let count = tx.execute(
-                        "UPDATE model_client_keys SET revoked_at=?1 WHERE id=?2 AND revoked_at IS NULL AND audience=?3
-                         AND (?4 IS NULL OR workspace_id=?4)",
-                        params![tx.now, i.id, audience.name(), i.workspace_id],
-                    )?;
-                    if count > 0 {
-                        if matches!(audience, Audience::Mcp) {
-                            crate::mcp_client::callback::revoke(tx, &i.id)?;
-                            if let Some(work) = c.k.ext::<crate::McpTaskWork>() {
-                                (work.revoke)(tx, &i.id)?;
-                            }
-                        }
-                        changed(tx, "revoked", &i.id)?;
-                    }
-                    Ok(count > 0)
-                })?;
+                let revoked =
+                    c.write(|tx| revoke(&c, tx, &i.id, audience.name(), i.workspace_id.as_deref()))?;
                 if revoked {
                     sessions.drop_device(&i.id);
                 }

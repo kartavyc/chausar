@@ -20,6 +20,7 @@ mod owner_access;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
 pub use chat_colours::own_reader as workspace_reader;
+mod leave_server;
 pub mod page_reader;
 pub(crate) mod scim;
 mod sign_out;
@@ -387,6 +388,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     history::register(s);
     scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());
+    leave_server::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
     model_keys::register(s, sessions.clone(), reach.clone());
     crate::client_requests::register(s);

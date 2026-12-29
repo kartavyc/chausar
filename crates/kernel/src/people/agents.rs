@@ -211,6 +211,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("team_names.accept", Records),
         ("team_names.decline", Records),
         ("team_names.rename", Records),
+        ("devices.preview_leave_server", Agents(View)),
+        ("devices.leave_server", Agents(View)),
         ("devices.sign_out", Agents(View)),
         ("workspaces.list", Records),
         ("workspaces.get", Records),

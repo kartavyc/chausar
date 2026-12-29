@@ -248,9 +248,9 @@ impl Role {
         self.may_call_with_effect(op, op.spec.effect)
     }
     fn may_call_with_effect(self, op: &crate::op::Operation, effect: Effect) -> bool {
-        // Viewers can give up their own session or update their own reader state.
+        // Viewers can give up their own session or membership or update their own reader state.
         // Dynamic tools keep their ordinary checks.
-        let sign_out = op.spec.name == "devices.sign_out"
+        let sign_out = matches!(op.spec.name.as_str(), "devices.sign_out" | "devices.leave_server")
             && !op.spec.agent
             && op.spec.effect == Effect::Admin
             && effect == Effect::Admin;

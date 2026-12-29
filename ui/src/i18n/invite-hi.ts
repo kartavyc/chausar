@@ -1,4 +1,25 @@
 export const inviteHi = {
+  "Leave server": "सर्वर छोड़ें",
+  "Leave this server?": "यह सर्वर छोड़ें?",
+  "Your server access changed. Review it again before leaving.":
+    "सर्वर का आपका एक्सेस बदल गया है। छोड़ने से पहले इसे फिर जाँचें।",
+  "Leaving was not confirmed. Review again if connected, or ask the owner to check your access.":
+    "सर्वर छोड़ने की पुष्टि नहीं हुई। अगर आप जुड़े हैं तो फिर से जाँचें या मालिक से अपना एक्सेस जाँचने को कहें।",
+  "Could not check your membership. Check the connection and try again.":
+    "आपकी सदस्यता जाँची नहीं जा सकी। कनेक्शन जाँचें और फिर कोशिश करें।",
+  "Your membership ends on 1 linked device.": "आपकी सदस्यता एक जुड़े हुए डिवाइस पर खत्म हो जाएगी।",
+  "Your membership ends on all {n} linked devices.": "आपकी सदस्यता सभी {n} जुड़े हुए डिवाइस पर खत्म हो जाएगी।",
+  "Your membership ends for this login and all its copies. Separate logins stay connected.":
+    "इस लॉगिन और इसकी सभी प्रतियों की सदस्यता खत्म हो जाएगी। अलग लॉगिन जुड़े रहेंगे।",
+  "You lose access to every workspace on this server, including personal chats. Your work stays on the server. You need a new invitation to return.":
+    "इस सर्वर के सभी कार्यस्थानों और निजी चैट का एक्सेस खत्म हो जाएगा। आपका काम सर्वर पर रहेगा। वापस जुड़ने के लिए नया निमंत्रण चाहिए होगा।",
+  "1 unused invitation will stop working.": "एक अप्रयुक्त निमंत्रण काम करना बंद कर देगा।",
+  "{n} unused invitations will stop working.": "{n} अप्रयुक्त निमंत्रण काम करना बंद कर देंगे।",
+  "1 app key using your access will stop working.": "आपका एक्सेस इस्तेमाल करने वाली एक ऐप कुंजी काम करना बंद कर देगी।",
+  "{n} app keys using your access will stop working.":
+    "आपका एक्सेस इस्तेमाल करने वाली {n} ऐप कुंजियाँ काम करना बंद कर देंगी।",
+  "To disconnect only this login, cancel and choose Sign out.":
+    "सिर्फ़ इस लॉगिन को हटाने के लिए रद्द करें और साइन आउट चुनें।",
   "Private addresses only": "सिर्फ़ निजी पते",
   "Use private addresses only?": "सिर्फ़ निजी पतों से जुड़ें?",
   "Use private addresses": "निजी पते इस्तेमाल करें",

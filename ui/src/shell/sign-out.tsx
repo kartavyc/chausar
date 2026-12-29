@@ -1,9 +1,10 @@
 import { engineFetch } from "@/engine/network";
 import { useState } from "react";
-import { useCurrentServer, useHas, useOp, useStatus } from "@/engine";
+import { useCurrentServer, useHas, useHasAll, useOp, useStatus } from "@/engine";
 import { currentServer, removeServer, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { Button } from "@/kit/button";
+import { LeaveServer } from "./leave-server";
 import { confirm } from "@/kit/overlay";
 
 /** Available even when the owner archived the last workspace this device could see. */
@@ -11,6 +12,7 @@ export function DeviceSignOut() {
   const server = useCurrentServer();
   const me = useOp("people.me", {}).data;
   const supported = useHas("devices.sign_out");
+  const canLeave = useHasAll(["devices.preview_leave_server", "devices.leave_server"]);
   const connected = useStatus().state === "online";
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -70,6 +72,7 @@ export function DeviceSignOut() {
           {t("Sign out")}
         </Button>
       )}
+      {canLeave && connected && <LeaveServer server={server} device={me.device_id} disabled={busy} />}
       {(!supported || !connected || failed) && (
         <Button disabled={busy} onClick={() => void leave(true)}>
           {t("Forget login")}

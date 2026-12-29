@@ -710,3 +710,6 @@ async fn sponsored_codes_do_not_revive_and_cancellation_reports_a_racing_join() 
     assert!(!rooms.to_string().contains("Hari"));
     k.shutdown().await;
 }
+
+#[path = "devices/leave_server.rs"]
+mod leave_server;

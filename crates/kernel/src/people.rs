@@ -119,6 +119,8 @@ pub const WITHOUT_A_WORKSPACE: &[(&str, Without, &str)] = &[
     ("audit.forwarding_status", Without::Refused, "the owner's audit destination and delivery state"),
     ("audit.forwarding_enable", Without::Refused, "only the owner can set the audit destination"),
     ("audit.forwarding_disable", Without::Refused, "only the owner can stop forwarding the audit log"),
+    ("devices.preview_leave_server", Without::Limits, "reviews only the caller’s membership"),
+    ("devices.leave_server", Without::Limits, "ends only the caller’s membership"),
     ("devices.sign_out", Without::Limits, "disconnects only the calling device"),
     ("devices.*", Without::Refused, "the owner's devices"),
     ("servers.*", Without::Refused, "the owner's other engines, with every workspace"),
@@ -539,7 +541,7 @@ impl Door {
 /// decided in `WITHOUT_A_WORKSPACE` answers nothing to someone limited to some workspaces: it could
 /// be about any of them.
 pub(crate) fn answer(run: &Ctx, name: &str, door: &Door, out: Result<Value>) -> Result<Value> {
-    if name != "devices.sign_out" {
+    if !matches!(name, "devices.sign_out" | "devices.leave_server") {
         run.read(|db| agents::check_grant(run, db, door.chosen.as_ref()))?;
     }
     let theirs = &door.theirs;

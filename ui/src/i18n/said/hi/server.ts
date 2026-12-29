@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review leaving this server": "यह सर्वर छोड़ने से पहले जाँचें",
+  "Leave this server": "यह सर्वर छोड़ें",
+  "Only a member or viewer can leave this server.": "सिर्फ़ सदस्य या दर्शक ही यह सर्वर छोड़ सकते हैं।",
+  "Your server access changed. Review it again before leaving.":
+    "सर्वर का आपका एक्सेस बदल गया है। छोड़ने से पहले इसे फिर जाँचें।",
   "Private post results stay on this engine.": "पोस्ट के निजी नतीजे इसी इंजन पर रहते हैं।",
   "Check the server address or tunnel before entering another code.":
     "दूसरा कोड डालने से पहले सर्वर का पता या टनल जाँचें।",

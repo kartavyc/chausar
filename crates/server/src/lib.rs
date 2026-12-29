@@ -467,13 +467,15 @@ async fn one_call(
     };
     let call = ctx.call(&name, body.map_or(Value::Null, |b| b.0));
     let out = match connection {
-        Some(connection) if name != "devices.sign_out" => tokio::select! {
-            biased;
-            _ = connection.cancelled() => return Err(ApiError(Error::new(Code::AuthRequired,
-                "This device was disconnected by the owner."))),
-            result = call => result?,
-        },
-        // Sign-out rechecks its own grant inside the write. Its HTTP request
+        Some(connection) if !matches!(name.as_str(), "devices.sign_out" | "devices.leave_server") => {
+            tokio::select! {
+                biased;
+                _ = connection.cancelled() => return Err(ApiError(Error::new(Code::AuthRequired,
+                    "This device was disconnected by the owner."))),
+                result = call => result?,
+            }
+        }
+        // Signing out or leaving rechecks the grant inside the write. Its HTTP request
         // must be able to return the result and is not a session it closed.
         other => {
             drop(other);
