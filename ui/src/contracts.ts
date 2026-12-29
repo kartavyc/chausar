@@ -367,7 +367,7 @@ export type Agent = {
   dir?: string;
   /** Ask the AI to show a short plan at the start of longer work. Does not grant permission. */
   brief_plan?: boolean;
-  /** Flag possible gaps after a tool reply. Local checks only, with no retries. */
+  /** Flag possible gaps after a tool reply. AI checks also need background review consent. No retries. */
   finish_check?: boolean;
   /** The owner's choice waiting for work already in progress to finish. */
   next_ai?: Choice | null;
@@ -465,7 +465,7 @@ export type AgentCreate = {
   origin?: string | null;
   /** Ask for a brief opening plan in longer work. The stricter plan_first still takes priority. */
   brief_plan?: boolean;
-  /** Flag possible gaps after a tool reply. Local checks only, with no retries. */
+  /** Flag possible gaps after a tool reply. AI checks also need background review consent. No retries. */
   finish_check?: boolean;
 };
 
@@ -4769,6 +4769,47 @@ export type Disable = {
   key_id: string;
 };
 
+export type DiscordAccess = {
+  id: string;
+  scope: DiscordScope;
+  agent_id?: string | null;
+};
+
+export type DiscordBot = {
+  connection_id: string;
+  label: string;
+  enabled: boolean;
+  revision: string;
+  grants: DiscordAccess[];
+};
+
+export type DiscordDecide = {
+  connection_id: string;
+  grant_id: string;
+  scope: DiscordScope;
+  decision: DiscordDecision;
+};
+
+export type DiscordDecision = {
+  action: "approve";
+  agent_id: string;
+} | {
+  action: "revoke";
+};
+
+export type DiscordMode = {
+  connection_id: string;
+  revision: string;
+  enabled: boolean;
+};
+
+/** A grant covers one provider-authenticated person in one place on one bot connection. */
+export type DiscordScope = {
+  guild_id?: string | null;
+  channel_id: string;
+  sender_id: string;
+};
+
 export type DiscoverProjectFolders = Record<string, unknown>;
 
 export type Dismiss = {
@@ -5914,7 +5955,7 @@ export type FinishDepartingClientErasure = {
   archived_at?: number | null;
 };
 
-export type FinishReview = "open_plan" | "action_failed" | "action_uncertain" | "file_missing" | "repeat_reply";
+export type FinishReview = "open_plan" | "action_failed" | "action_uncertain" | "file_missing" | "repeat_reply" | "incomplete";
 
 export type FinishTodo = {
   id: string;
@@ -6437,6 +6478,9 @@ export type GenerationSpend = {
   /** In progress or interrupted, without a confirmed charge. */
   outstanding: number;
   limit: number;
+  /** Extra owner review of all paid generation by agents and workflows. */
+  always_ask: boolean;
+  revision: string;
 };
 
 export type GenerationState = "queued" | "dispatching" | "stopping" | "submitted" | "paused" | "done" | "failed" | "uncertain" | "cancelled";
@@ -11347,6 +11391,10 @@ export type Paid = "once" | "monthly";
 export type PaidGenerationLimit = {
   /** Paid pictures and videos combined per agent or workflow run. Zero blocks them. */
   units: number;
+  /** Omit to change only the picture and video limit. */
+  always_ask?: boolean | null;
+  /** Required with always_ask. Use the revision shown by content.spend. */
+  revision?: string | null;
 };
 
 /** One paid order, in words and figures a person can check against the provider's bill. */
@@ -15989,7 +16037,7 @@ export type Run = {
   /** Result of checking the goal. */
   report?: Report | null;
   plan: PlanStep[];
-  /** An optional local warning on runs.get. Never changes completion, goals or permissions. */
+  /** An optional warning on runs.get. Never changes completion, goals or permissions. */
   finish_review?: FinishReview | null;
   /** Where its plan stands, when nothing may change before the owner's yes to it (`plan`). */
   plan_gate?: PlanGate | null;
@@ -22852,7 +22900,7 @@ export interface Ops {
   "content.generations": { input: Empty; output: Generation[] };
   /** Edit a picture (write) */
   "content.image_edit": { input: ImageEdit; output: Edited };
-  /** Set the paid picture and video limit per run (admin) */
+  /** Set paid media limits and approvals (admin) */
   "content.paid_limit": { input: PaidGenerationLimit; output: PaidGenerationLimit };
   /** Copy an exact picture version to Content (write) */
   "content.picture_copy": { input: PictureCopy; output: Imported4 };
@@ -23362,6 +23410,12 @@ export interface Ops {
   "inbox.close": { input: ThreadRef; output: Thread };
   /** Throw away a draft (write) */
   "inbox.discard": { input: ById; output: Done };
+  /** Review Discord access (read) */
+  "inbox.discord_access": { input: Empty; output: DiscordBot[] };
+  /** Approve or revoke Discord access (admin) */
+  "inbox.discord_access_decide": { input: DiscordDecide; output: Done };
+  /** Change Discord listening (admin) */
+  "inbox.discord_access_mode": { input: DiscordMode; output: Done };
   /** Download one mail attachment (fetch) */
   "inbox.download_mail_attachment": { input: AttachmentDownload; output: DownloadedMailAttachment };
   /** Draft a message (write) */

@@ -10,6 +10,7 @@ mod assist;
 pub mod bot_mail;
 pub(crate) mod completion;
 pub mod direct_email;
+pub(crate) mod discord;
 mod facts;
 mod gmail;
 mod guard;
@@ -343,6 +344,7 @@ pub fn register(s: &mut Setup) {
     imported::register(s);
     bot_mail::register(s);
     pairing::register(s);
+    discord::register(s);
     slack::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::inbox_files::InboxFiles(workflow_files::read)));
     whatsapp::register(s);

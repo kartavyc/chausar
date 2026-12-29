@@ -1325,6 +1325,14 @@
       "crate": "content"
     },
     {
+      "text": "After deletion, Chausar will recheck one folder and remove it only if it is empty. Files and local copies stay. If cleanup fails, retry from Home.",
+      "crate": "agents"
+    },
+    {
+      "text": "After deletion, Chausar will recheck {n} folders and remove only empty ones. Files and local copies stay. If cleanup fails, retry from Home.",
+      "crate": "agents"
+    },
+    {
       "text": "After the first check, only new or updated items that meet these conditions count. {settings}",
       "crate": "workflows"
     },
@@ -1761,10 +1769,6 @@
       "crate": "connect"
     },
     {
-      "text": "Answer messages in your Discord server's channels and post updates.",
-      "crate": "connect"
-    },
-    {
       "text": "Answer somebody who is not a candidate yet",
       "crate": "careers"
     },
@@ -1866,6 +1870,10 @@
     },
     {
       "text": "Approve only if you created this folder and want to delete it permanently.",
+      "crate": "connect"
+    },
+    {
+      "text": "Approve or revoke Discord access",
       "crate": "connect"
     },
     {
@@ -2787,6 +2795,14 @@
     {
       "text": "Change AI after this chat finishes its work",
       "crate": "agents"
+    },
+    {
+      "text": "Change Discord listening",
+      "crate": "connect"
+    },
+    {
+      "text": "Change Discord listening from Discord access in the inbox.",
+      "crate": "connect"
     },
     {
       "text": "Change Git commit credit",
@@ -5885,6 +5901,10 @@
       "crate": "content"
     },
     {
+      "text": "Could not listen for Discord messages.",
+      "crate": "connect"
+    },
+    {
       "text": "Could not load this product photo.",
       "crate": "server"
     },
@@ -6298,6 +6318,14 @@
     },
     {
       "text": "Disconnect this bot before changing its service, app or personal account.",
+      "crate": "connect"
+    },
+    {
+      "text": "Discord access changed. Check it again before continuing.",
+      "crate": "connect"
+    },
+    {
+      "text": "Discord no longer accepts this bot token.",
       "crate": "connect"
     },
     {
@@ -12293,6 +12321,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner on this server can manage Discord access.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner or a member can use personal follow-ups.",
       "crate": "server"
     },
@@ -12862,6 +12894,10 @@
     },
     {
       "text": "Paid from your Higgsfield balance; per-model prices are not published.",
+      "crate": "content"
+    },
+    {
+      "text": "Paid media settings changed. Check the current settings and try again.",
       "crate": "content"
     },
     {
@@ -14637,6 +14673,10 @@
       "crate": "market"
     },
     {
+      "text": "Repair the Discord connection with a new token.",
+      "crate": "connect"
+    },
+    {
       "text": "Repair the Slack connection with a new token.",
       "crate": "connect"
     },
@@ -14865,6 +14905,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review Discord access",
+      "crate": "connect"
+    },
+    {
       "text": "Review Telegram groups",
       "crate": "connect"
     },
@@ -14990,6 +15034,10 @@
     },
     {
       "text": "Review and send one-to-one Teams replies from Inbox.",
+      "crate": "connect"
+    },
+    {
+      "text": "Review approved Discord mentions and direct messages, and post updates.",
       "crate": "connect"
     },
     {
@@ -16789,6 +16837,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Set paid media limits and approvals",
+      "crate": "content"
+    },
+    {
       "text": "Set places to leave alone for a customer",
       "crate": "outreach"
     },
@@ -16807,10 +16859,6 @@
     {
       "text": "Set the monthly money goal",
       "crate": "business"
-    },
-    {
-      "text": "Set the paid picture and video limit per run",
-      "crate": "content"
     },
     {
       "text": "Set the wording of a service message",
@@ -17091,6 +17139,10 @@
     {
       "text": "Sign in before checking this connection.",
       "crate": "connect"
+    },
+    {
+      "text": "Sign in to Antigravity CLI on the computer running Chausar.",
+      "crate": "providers"
     },
     {
       "text": "Sign in to a remote MCP server",
@@ -18195,6 +18247,10 @@
     {
       "text": "Templates checked. Next: test the alert numbers.",
       "crate": "careers"
+    },
+    {
+      "text": "Temporary AI folders",
+      "crate": "agents"
     },
     {
       "text": "Temporary folders",
@@ -24081,6 +24137,10 @@
       "crate": "agents"
     },
     {
+      "text": "This request now needs owner approval. Nothing was sent. Ask again.",
+      "crate": "content"
+    },
+    {
       "text": "This request was not allowed because it could reach outside the work folder.",
       "crate": "providers"
     },
@@ -27091,6 +27151,10 @@
     {
       "text": "no wording yet",
       "crate": "careers"
+    },
+    {
+      "text": "nonempty",
+      "crate": "agents"
     },
     {
       "text": "not found",

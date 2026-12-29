@@ -39,6 +39,7 @@ import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
 import { SlackChannelSettings } from "./slack-channel";
+import { DiscordAccessEntry } from "./discord-access";
 import { SenderPairing } from "./sender-pairing";
 import { TelegramGroupsEntry } from "./telegram-groups";
 import { Follow } from "./follow";
@@ -145,6 +146,7 @@ export default function InboxScreen() {
       actions={
         <>
           <TelegramGroupsEntry key={ws} account={account} narrow={narrow} />
+          <DiscordAccessEntry key={`discord-${ws}`} narrow={narrow} />
           <PhoneEntry />
           <PhoneMediaEntry />
           {narrow ? (

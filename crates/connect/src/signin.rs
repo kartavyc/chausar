@@ -159,6 +159,9 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
     // Secret-looking keys never go into the database, even by mistake.
     if let Some(o) = config.as_object_mut() {
         o.retain(|k, _| !how.fields.iter().any(|f| f.secret && &f.name == k));
+        if m.id == "discord" {
+            o.remove(crate::adapters::chat::discord::MODE);
+        }
     }
     crate::hub::carries_secrets(&config, how.kind, None)?;
     // The ordinary Gmail setup is reachable from Inbox and Connections.
@@ -555,6 +558,9 @@ pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
         let secret = |k: &str| m.sign_in.iter().flat_map(|s| &s.fields).any(|f| f.secret && f.name == k);
         let mut config = c.config.clone();
         for (k, v) in i.config {
+            if c.connector == "discord" && k == crate::adapters::chat::discord::MODE {
+                return Err(Error::invalid("Change Discord listening from Discord access in the inbox."));
+            }
             if secret(&k) {
                 return Err(Error::invalid(format!("\"{k}\" is a secret. Use repair to change it.")));
             }

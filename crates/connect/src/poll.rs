@@ -98,6 +98,8 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
         };
         let bot_revision = if row.connector == "telegram" {
             crate::adapters::telegram::revision(ctx, db, id)?
+        } else if row.connector == "discord" {
+            crate::adapters::chat::discord::revision(ctx, db, id)?
         } else {
             None
         };
@@ -140,6 +142,8 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
             || connection::cursor(tx, &row.id)? != cursor
             || (row.connector == "telegram"
                 && crate::adapters::telegram::revision(ctx, tx, id)? != bot_revision)
+            || (row.connector == "discord"
+                && crate::adapters::chat::discord::revision(ctx, tx, id)? != bot_revision)
         {
             return Ok(Pass::Changed);
         }
@@ -176,6 +180,8 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
         }
         let filed = if current.connector == "telegram" {
             ingest::file_telegram(ctx, tx, &current, &batch.items)?
+        } else if current.connector == "discord" {
+            ingest::file_discord(ctx, tx, &current, &batch.items)?
         } else {
             ingest::file_poll(tx, &current, &batch.items)?
         };

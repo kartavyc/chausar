@@ -1,6 +1,7 @@
 //! Slack (Web API to send, Socket Mode to receive, so no public address is needed) and Discord
-//! (REST: send, and read the channels the owner picks).
+//! (REST to send, with opt-in Gateway access for incoming messages).
 
+pub(crate) mod discord;
 mod files;
 
 use super::*;
@@ -210,14 +211,14 @@ impl Connector for Slack {
 
 // ---------- Discord ----------
 
-pub struct Discord(Manifest);
+pub struct Discord(Manifest, discord::Gateway);
 
 impl Discord {
     pub fn new() -> Self {
         Discord(Manifest {
             id: "discord".into(),
             name: "Discord".into(),
-            enables: "Answer messages in your Discord server's channels and post updates.".into(),
+            enables: "Review approved Discord mentions and direct messages, and post updates.".into(),
             category: "messaging".into(),
             sign_in: vec![key_sign_in(
                 SignInKind::BotToken,
@@ -231,20 +232,20 @@ impl Discord {
             cost: "Free.".into(),
             setup: strings(&[
                 "Open discord.com/developers/applications and create an application.",
-                "Under Bot, reset the token and copy it. Turn on Message Content Intent.",
+                "Under Bot, reset the token and copy it.",
                 "Under OAuth2, URL Generator, choose bot with Send Messages and Read Message History, open the link and add the bot to your server.",
-                "Paste the token here and list the channel ids to watch.",
+                "Paste the token here, then open Discord access in the inbox to enable scoped listening.",
             ]),
             capabilities: strings(&["post to discord", "answer discord messages", "community chat"]),
             triggers: strings(&["message received"]),
             alternatives: strings(&["slack", "telegram"]),
             keywords: strings(&["discord", "community", "server", "channel", "chat"]),
             verification: Verification::Documented,
-            verification_note: Some("Reads channels by polling rather than through the gateway, so replies arrive within the polling interval.".into()),
+            verification_note: Some("Scoped listening uses Discord's Gateway and does not need Message Content Intent.".into()),
             docs_url: "https://discord.com/developers/docs/resources/message".into(),
             base_url: "https://discord.com/api/v10".into(),
             verbs: vec![verb::<Send>("send", "Post in Discord", Effect::Send, "Post a message in a channel, or reply to a message.").recipient("to").words("text")],
-        })
+        }, discord::Gateway::default())
     }
 }
 
@@ -285,6 +286,14 @@ impl Connector for Discord {
         Ok(json!({ "id": v["id"], "thread": v["channel_id"] }))
     }
     async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Option<Batch>> {
+        match c.row.config[discord::MODE].as_str() {
+            Some("scoped") => return self.1.poll(c, cursor).await.map(Some),
+            Some("off") => {
+                self.1.forget(&c.row.id);
+                return Ok(None);
+            }
+            _ => {}
+        }
         let channels: Vec<String> = c
             .config_str("channels")
             .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
@@ -329,7 +338,7 @@ impl Connector for Discord {
                         .map(str::to_string),
                     text: m["content"].as_str().unwrap_or_default().into(),
                     sent_at: m["timestamp"].as_str().and_then(rfc3339).unwrap_or(0),
-                    group: m["guild_id"].is_string() || true,
+                    group: true,
                     mentioned: m["mentions"]
                         .as_array()
                         .is_some_and(|a| a.iter().any(|u| u["id"].as_str() == Some(&me))),
@@ -338,5 +347,9 @@ impl Connector for Discord {
             }
         }
         Ok(Some(Batch { items, cursor: Some(cur), more: false }))
+    }
+    async fn revoke(&self, c: &Conn) -> Result<()> {
+        self.1.forget(&c.row.id);
+        Ok(())
     }
 }

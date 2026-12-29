@@ -778,8 +778,20 @@ export const hi: Words = {
     "भत्ता शून्य से ज़्यादा होना चाहिए। हटाने के लिए इसे खाली छोड़ें।",
   "Answer messages and mentions in your Slack workspace, and post updates.":
     "अपने Slack वर्कस्पेस में संदेशों और उल्लेखों का जवाब दें, और अपडेट पोस्ट करें।",
-  "Answer messages in your Discord server's channels and post updates.":
-    "अपने Discord सर्वर के चैनलों में संदेशों का जवाब दें और अपडेट पोस्ट करें।",
+  "Review approved Discord mentions and direct messages, and post updates.":
+    "मंज़ूर किए गए Discord उल्लेख और सीधे संदेश देखें और अपडेट पोस्ट करें।",
+  "Only the owner on this server can manage Discord access.":
+    "इस सर्वर पर सिर्फ़ मालिक Discord की पहुँच सँभाल सकते हैं।",
+  "Discord access changed. Check it again before continuing.":
+    "Discord की पहुँच बदल गई है। आगे बढ़ने से पहले फिर से जाँचें।",
+  "Change Discord listening from Discord access in the inbox.":
+    "Discord से संदेश लेने की सेटिंग इनबॉक्स में Discord की पहुँच से बदलें।",
+  "Review Discord access": "Discord की पहुँच की समीक्षा करें",
+  "Change Discord listening": "Discord से संदेश लेने की सेटिंग बदलें",
+  "Approve or revoke Discord access": "Discord की पहुँच मंज़ूर करें या वापस लें",
+  "Could not listen for Discord messages.": "Discord से संदेश नहीं लिए जा सके।",
+  "Discord no longer accepts this bot token.": "Discord अब यह बॉट टोकन स्वीकार नहीं करता।",
+  "Repair the Discord connection with a new token.": "नए टोकन से Discord कनेक्शन ठीक करें।",
   "Ask the owner to do it in Connections.": "मालिक से कहें कि इसे कनेक्शन में कर दें।",
   "Ask the owner to repair this account in Connections. Nothing was sent from another account.":
     "मालिक से कहें कि कनेक्शन में इस खाते को ठीक करें। किसी दूसरे खाते से कुछ नहीं भेजा गया।",

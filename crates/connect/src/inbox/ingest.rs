@@ -54,6 +54,10 @@ pub(crate) fn file_telegram(ctx: &Ctx, tx: &Tx, c: &Connection, items: &[Inbound
     file_items(tx, c, items, Some(ctx), Source { polled: true, verified: true })
 }
 
+pub(crate) fn file_discord(ctx: &Ctx, tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
+    file_items(tx, c, items, Some(ctx), Source { polled: true, verified: true })
+}
+
 /// How the items came to us. An import is neither.
 #[derive(Clone, Copy)]
 struct Source {
@@ -75,8 +79,23 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
     let src = source(c);
     let mailbox = polled.then(|| super::direct_email::mailbox_hash(c)).flatten();
     let mode = c.config.get("group_mode").and_then(Value::as_str).unwrap_or("mentions").to_string();
+    let discord_mode =
+        (c.connector == "discord").then(|| c.config[crate::adapters::chat::discord::MODE].as_str()).flatten();
+    if discord_mode == Some("off") {
+        return Ok(Filed::default());
+    }
+    let discord_scoped = discord_mode == Some("scoped");
     let mut out = Filed::default();
     for it in items {
+        let discord_grant = if discord_scoped {
+            let Some(ctx) = poll.filter(|_| polled && verified && tx.actor() == "system:connect.poll") else {
+                continue;
+            };
+            let Some(grant) = super::discord::admit(ctx, tx, c, it)? else { continue };
+            Some(grant)
+        } else {
+            None
+        };
         // First of all, so a pairing code reaches no message, name, event or address memory.
         let (it, pairing) = super::pairing::take_out(it);
         let it = &*it;
@@ -174,7 +193,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             params![id, ws, thread_id, author, identity_id, it.text, it.subject, serde_json::to_string(&it.attachments)?, it.external_id, it.sent_at, tx.now, meta.to_string()],
         )?;
         // Addresses people wrote to us are ones Chausar saw (see `chausar_net::seen`).
-        chausar_net::seen::remember_text(tx, ws, &it.text, tx.now)?;
+        if !discord_scoped {
+            chausar_net::seen::remember_text(tx, ws, &it.text, tx.now)?;
+        }
         tx.execute(
             "UPDATE inbox_seen SET message_id=? WHERE workspace_id=? AND source=? AND external_id=?",
             params![id, ws, src, it.external_id],
@@ -193,7 +214,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
         // Any inbound message still cancels a scheduled send, even when a watch ignores it.
         stop_follow_ups(tx, &thread_id, "They replied.")?;
         // A personal text alone does not create a business contact.
-        if new_person && c.connector != crate::adapters::linq::ID {
+        if new_person && c.connector != crate::adapters::linq::ID && !discord_scoped {
             tx.enqueue(
                 NewJob::new(ws, RESOLVE_JOB, json!({ "person_id": person_id }))
                     .dedupe(format!("resolve:{person_id}")),
@@ -229,6 +250,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
                     }),
                 ))?;
             }
+        } else if let Some(grant) = discord_grant {
+            tx.emit(NewEvent::new(ws, "inbox", "discord_message", &thread_id, json!({"message_id":id})))?;
+            super::discord::enqueue(tx, c, grant, &thread_id, &id, &person_id)?;
         } else if addressed && !written_first && !telegram_group {
             let h = |k: &str| it.meta.get(k).cloned().unwrap_or(Value::Null);
             // Bind account-specific workflow starts to this exact route. No mailbox address

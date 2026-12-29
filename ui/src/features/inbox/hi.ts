@@ -1,3 +1,4 @@
+import { discordAccessHi } from "./discord-access-hi";
 import { phoneAbandonHi } from "./phone-abandon-hi";
 import { phoneConversationHi } from "./phone-conversation-hi";
 import { phoneMediaHi } from "./phone-media-hi";
@@ -6,6 +7,7 @@ import { telegramGroupsHi } from "./telegram-groups-hi";
 import { voiceNoteHi } from "./voice-note-hi";
 
 export const hi = {
+  ...discordAccessHi,
   ...phoneAbandonHi,
   ...phoneMediaHi,
   ...phoneConversationHi,

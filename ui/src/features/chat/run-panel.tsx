@@ -180,6 +180,7 @@ function FinishReview({ reason }: { reason: NonNullable<Run["finish_review"]> })
     action_failed: t("The last change failed."),
     action_uncertain: t("Check whether a change went through before trying again."),
     file_missing: t("A file could not be attached. Check Files for the latest version."),
+    incomplete: t("The reply may have missed part of your request."),
     repeat_reply: t("The reply repeats the previous answer to a different question."),
   };
   return (

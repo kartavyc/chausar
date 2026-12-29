@@ -213,6 +213,7 @@ export const hi = {
   "Cut short, outcome unknown": "बीच में रुक गया, नतीजा पता नहीं",
   "Some criteria are not met.": "कुछ शर्तें पूरी नहीं हुईं।",
   "A plan step is still marked open.": "योजना का एक चरण अभी भी अधूरा दिख रहा है।",
+  "The reply may have missed part of your request.": "जवाब में आपके अनुरोध का कुछ हिस्सा छूट गया होगा।",
   "The last change failed.": "आखिरी बदलाव विफल रहा।",
   "Check whether a change went through before trying again.":
     "दोबारा प्रयास करने से पहले जाँचें कि बदलाव हुआ या नहीं।",
