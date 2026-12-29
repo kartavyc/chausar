@@ -24,7 +24,8 @@ import { previews } from "@/kit/privacy";
 import { Picture } from "@/kit/view";
 import { ChatApp, Explore, AttachmentPreview } from "./apps";
 import { canOpen, openPanel } from "@/shell/panel";
-import { go } from "@/shell/router";
+import { ProviderRecovery } from "./provider-recovery";
+import { providerIssue } from "./provider-status";
 import { ChartOrigin, VisualReply } from "./visual-reply";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { Attached, drawn } from "./attached";
@@ -364,11 +365,10 @@ function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }
   const data = (error.data ?? {}) as Record<string, unknown>;
   const mayOpen = useMay("runs.get");
   const mayCheck = useMay("receipts.get");
-  const mayConnect = useMay("providers.connect");
   const uncertain = error.code === "uncertain";
   const receipt = typeof data.receipt_id === "string" ? data.receipt_id : undefined;
   const run = typeof data.review_run === "string" ? data.review_run : undefined;
-  const provider = typeof data.provider === "string" || data.need === "provider" || data.need === "model";
+  const issue = providerIssue(error);
   const action =
     uncertain && receipt && mayCheck && canOpen("receipt") ? (
       <Button size="sm" onClick={() => openPanel("receipt", receipt)}>
@@ -386,10 +386,8 @@ function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }
             : data.connector
         }
       />
-    ) : provider && mayConnect ? (
-      <Button size="sm" onClick={() => go("/settings/ai")}>
-        {t("AI settings")}
-      </Button>
+    ) : issue ? (
+      <ProviderRecovery issue={issue} id={typeof data.provider === "string" ? data.provider : undefined} />
     ) : null;
   const recovery = uncertain
     ? t("Check whether this happened before trying anything else.")

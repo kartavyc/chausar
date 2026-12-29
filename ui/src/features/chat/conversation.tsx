@@ -240,7 +240,7 @@ export function ConversationView({
         />
       )}
       {!beside && <ChatHelpers key={"helpers:" + c.id} conversation={c} />}
-      <WorkingLine conversation={c} asleep={asleep} steps={steps} />
+      <WorkingLine conversation={c} asleep={asleep} steps={steps} messages={data.messages} />
       <div className="mx-auto w-full max-w-[47rem] px-6 pb-4 narrow:px-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
         {!docked && !asleep && c.state === "open" && c.channel_state !== "archived" && (

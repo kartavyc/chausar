@@ -1,4 +1,27 @@
 export const workingHi = {
+  "This device is offline. Check Wi-Fi or mobile data.": "यह डिवाइस ऑफ़लाइन है। वाई-फ़ाई या मोबाइल डेटा जाँचें।",
+  "No update for a minute. You can wait or check progress.":
+    "एक मिनट से कोई ख़बर नहीं मिली। आप इंतज़ार कर सकते हैं या काम की प्रगति देख सकते हैं।",
+  "Testing the AI sends a short message and may cost money.":
+    "AI जाँचने के लिए एक छोटा संदेश भेजा जाएगा। इसका शुल्क लग सकता है।",
+  "Update Claude Code to continue.": "आगे बढ़ने के लिए Claude Code अपडेट करें।",
+  "This chat needs access to AI.": "इस चैट के लिए AI का एक्सेस चाहिए।",
+  "AI limit reached. Work resumes after {when}.": "AI की सीमा पूरी हो गई है। काम {when} के बाद फिर शुरू होगा।",
+  "AI limit reached. Chausar will check again automatically.":
+    "AI की सीमा पूरी हो गई है। चौसर अपने आप फिर जाँचेगा।",
+  "Check the internet on the computer running Chausar. It will try again.":
+    "जिस कंप्यूटर पर चौसर चल रहा है, उसका इंटरनेट जाँचें। चौसर फिर कोशिश करेगा।",
+  "Start the AI program on the computer running Chausar. It will try again.":
+    "जिस कंप्यूटर पर चौसर चल रहा है, उस पर AI प्रोग्राम चालू करें। चौसर फिर कोशिश करेगा।",
+  "Check for updates to the AI program and Chausar.": "AI प्रोग्राम और चौसर के अपडेट जाँचें।",
+  "AI is unavailable. Trying again soon.": "अभी AI उपलब्ध नहीं है। चौसर जल्द फिर कोशिश करेगा।",
+  "Ask the owner to check the AI plan.": "मालिक से AI प्लान जाँचने को कहें।",
+  "Ask the owner to update the AI program.": "मालिक से AI प्रोग्राम अपडेट करने को कहें।",
+  "Review AI plan": "AI प्लान देखें",
+  "Check the AI server address. Chausar will try again.": "AI सर्वर का पता जाँचें। चौसर फिर कोशिश करेगा।",
+  "Check AI setup": "AI सेटअप जाँचें",
+  "Check the account, plan and charges with your AI provider. Opening this page makes no purchase.":
+    "अपनी AI सेवा में खाता, प्लान और शुल्क जाँचें। यह पेज खोलने से कोई खरीदारी नहीं होती।",
   "Lead agent": "मुख्य एजेंट",
   "Open a web page": "वेब पेज खोलें",
   "Read a web page": "वेब पेज पढ़ें",

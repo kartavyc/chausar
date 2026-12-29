@@ -110,8 +110,8 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   };
   return (
     <section aria-label={t("Waiting in line")} className="mb-2">
-      {providerHolds.map(({ id }) => (
-        <QueueProviderHold key={id} id={id} chat={conversation} owner={owner} />
+      {providerHolds.map((active) => (
+        <QueueProviderHold key={active.id} active={active} chat={chat} />
       ))}
       {error && (
         <ErrorNote

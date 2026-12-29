@@ -6,7 +6,21 @@ import { prefs, TipProvider } from "@/kit";
 
 const state = vi.hoisted(() => ({
   queue: [] as QueuedMessage[],
-  runs: new Map<string, Pick<Run, "id" | "conversation_id" | "kind" | "state" | "waiting">>(),
+  runs: new Map<
+    string,
+    Pick<
+      Run,
+      | "id"
+      | "conversation_id"
+      | "kind"
+      | "state"
+      | "waiting"
+      | "workspace_id"
+      | "agent_id"
+      | "turn"
+      | "choice"
+    >
+  >(),
   owner: true,
 }));
 vi.mock("@/engine", async (load) => ({
@@ -14,11 +28,16 @@ vi.mock("@/engine", async (load) => ({
   useAction: () => ({}),
   useCurrentServer: () => ({ id: "local" }),
   useWorkspace: () => ({ id: "studio" }),
-  useHas: () => false,
+  useHas: (op: string) => op === "providers.list" || op === "providers.connect",
   useEvents: () => {},
   usePatch: () => vi.fn(),
   useOp: (op: string, input: { id: string }) => ({
-    data: op === "messages.queue" ? state.queue : state.runs.get(input.id),
+    data:
+      op === "messages.queue"
+        ? state.queue
+        : op === "providers.list"
+          ? [{ id: "selected-fixture" }]
+          : state.runs.get(input.id),
   }),
 }));
 vi.mock("@/features/agents/use-agents", () => ({
@@ -30,6 +49,8 @@ vi.mock("@/features/agents/use-agents", () => ({
   }),
 }));
 vi.mock("@/shell/role", () => ({
+  useOwner: () => state.owner,
+  useMay: (op: string) => state.owner || op === "runs.get",
   useCan: () => (op: string) => state.owner || op === "runs.get",
 }));
 
@@ -44,7 +65,7 @@ afterEach(() => {
 const signIn = "The AI for this chat needs sign-in or an updated key.";
 const reconnect = "The AI connection was interrupted. Chausar will try again automatically.";
 
-function render(waits: Wait[] = []) {
+function render(waits: Wait[] = [], primary = false) {
   const chat: Conversation = {
     id: "proofs",
     workspace_id: "studio",
@@ -73,10 +94,16 @@ function render(waits: Wait[] = []) {
     updated_at: 1,
     last_at: 1,
   };
+  if (waits.length && !primary)
+    chat.active.unshift({ id: "main", agent_id: "other", state: "working", turn: 1, waiting_for: [] });
   if (waits.length) {
     state.runs.set("run", {
       id: "run",
       conversation_id: chat.id,
+      workspace_id: chat.workspace_id,
+      agent_id: "lead",
+      turn: 1,
+      choice: {},
       state: "waiting",
       kind: "chat",
       waiting: waits,
@@ -105,7 +132,8 @@ it.each([
   prefs.set({ ...original, language });
   const auth = render([wait(signIn)]);
   expect(auth).toContain(signInCopy);
-  expect(auth).toContain('href="/settings/ai?provider=selected-fixture"');
+  expect(auth).toContain('aria-haspopup="dialog"');
+  expect(render([wait(signIn)], true)).toBe("");
   expect(auth).not.toContain(reconnectCopy);
   expect(auth).not.toContain(channelCopy);
 

@@ -10,10 +10,12 @@ const { readRun, mayRead } = vi.hoisted(() => ({ readRun: vi.fn(), mayRead: vi.f
 vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
   useOp: readRun,
+  useHas: () => true,
 }));
 vi.mock("@/shell/role", async (load) => ({
   ...(await load<typeof import("@/shell/role")>()),
   useMay: mayRead,
+  useOwner: () => true,
 }));
 vi.mock("@/features/approvals/by-id", () => ({
   ApprovalById: () => <button type="button">Review the sample order</button>,
@@ -265,4 +267,19 @@ it("offers the matching recovery only and keeps uncertain actions away from retr
   );
   expect(dom.body.textContent).toContain("Check whether this happened");
   expect(dom.body.textContent).not.toMatch(/AI settings|Try again|Check the receipt/);
+});
+
+it("never turns a credit error into a purchase or a link supplied by the error", async () => {
+  readRun.mockReturnValue({ data: [] });
+  const error = {
+    code: "budget_exceeded" as const,
+    message: "Limit reached",
+    recovery: "Check https://outside.invalid/buy",
+    data: { provider: "https://outside.invalid", url: "https://outside.invalid/buy" },
+  };
+  await render([{ type: "error", error }], "failed");
+  expect(dom.body.find((e) => e.tagName === "A").map((e) => e.getAttribute("href"))).toEqual([
+    "/settings/ai?show=ai-accounts",
+  ]);
+  expect(dom.body.textContent).not.toMatch(/Buy credits|Review AI plan/);
 });
