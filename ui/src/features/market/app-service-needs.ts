@@ -26,6 +26,12 @@ export function serviceNeeds(id: string) {
       );
     case "service-customer-io":
       return t("An admin must enable MCP. This address is for accounts outside the EU.");
+    case "service-customer-io-eu":
+      return t("Use this address only for an EU account. Ask your admin to enable MCP.");
+    case "service-paper-cloud":
+      return t(
+        "Sign in to Paper Cloud in your browser. For a file open in Paper Desktop, choose Paper instead.",
+      );
     case "service-datadog-eu":
     case "service-sonarqube-cloud":
       return t("Use this address only for an EU account.");
@@ -113,6 +119,6 @@ export function unsupportedReason(id: string) {
     case "service-excalidraw":
       return t("This integration needs an interactive drawing view that chat cannot display.");
     case "service-heyreach":
-      return t("HeyReach requires prior app approval. Chausar has no confirmed sign-in route.");
+      return t("Chausar has no confirmed sign-in address for HeyReach.");
   }
 }

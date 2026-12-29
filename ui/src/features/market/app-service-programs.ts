@@ -36,7 +36,7 @@ export type LocalTransport = Extract<Transport, { kind: "stdio" }>;
 // These identify older installations only. Never use a manifest as a launch configuration.
 export const localPrograms: readonly LocalProgramSpec[] = [
   ["Airtable", "npx", ["-y", "airtable-mcp-server"], {}, [{ env: "AIRTABLE_API_KEY", label: "api_key" }]],
-  ["Apple apps", "npx", ["-y", "mcp-icloud@2.1.4"], {}, [], { macOnly: true }],
+  ["Apple apps", "npx", ["-y", "mcp-icloud@2.2.1"], {}, [], { macOnly: true }],
   [
     "Brave Search",
     "npx",

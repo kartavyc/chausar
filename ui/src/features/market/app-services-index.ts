@@ -29,7 +29,14 @@ export const services: Service[] = categories
     })),
   )
   .sort((a, b) => collator.compare(a.name, b.name));
-export const serviceById = new Map(services.map((s) => [s.id, s]));
+
+// Keep old links and name searches working without treating these as current
+// providers or letting an unavailable name acquire a setup by coincidence.
+export const manualServices: Service[] = [
+  { id: "service-excalidraw", name: "Excalidraw", category: "design" },
+  { id: "service-heyreach", name: "HeyReach", category: "automation" },
+];
+export const serviceById = new Map([...services, ...manualServices].map((s) => [s.id, s]));
 export const serviceByName = new Map(services.map((s) => [s.name, s]));
 
 export function serviceLink(item: Pick<Service, "id">, setup = "all") {
@@ -38,18 +45,63 @@ export function serviceLink(item: Pick<Service, "id">, setup = "all") {
   return "/market?" + query;
 }
 
+// Search hints only. Never infer a region, a program or a destination from them.
+export function variantLabel(name: string) {
+  switch (name) {
+    case "Customer.io":
+      return t("Outside the EU");
+    case "Customer.io EU":
+    case "Datadog EU":
+      return t("European Union");
+    case "Datadog":
+      return t("US1 region");
+    case "Paper":
+      return t("Desktop app");
+    case "Paper Cloud":
+      return t("Cloud app");
+  }
+}
+
+const aliases = new Map<string, string>([
+  ["Customer.io", "customerio कस्टमर कस्टमर.आईओ outside बाहर"],
+  ["Customer.io EU", "customerio कस्टमर कस्टमर.आईओ europe european union ईयू यूरोप यूरोपीय संघ"],
+  ["Datadog", "us1 डेटाडॉग यूएस1"],
+  ["Datadog EU", "europe european union ईयू यूरोप यूरोपीय संघ डेटाडॉग"],
+  ["Paper", "desktop local पेपर डेस्कटॉप स्थानीय"],
+  ["Paper Cloud", "पेपर क्लाउड"],
+  ["Monid", "मोनिड"],
+  ["Plugent", "प्लगेंट प्लजेंट"],
+] satisfies [(typeof serviceNames)[Category][number], string][]);
+
+export function serviceWords(name: string) {
+  const alias = aliases.get(name);
+  return alias ? taskWords(name) + " " + alias : taskWords(name);
+}
+
+// "EU" alone must never match the outside-EU label.
+export function serviceQuery(query: string) {
+  return normalize(query)
+    .trim()
+    .replace(/outside (?:the )?eu|non[- ]eu|यूरोपीय संघ से बाहर/gu, "outside");
+}
+
 export function searchServices(
   query: string,
   category: Category | "all",
   guides?: ReadonlyMap<string, AppGuide>,
+  showManual = false,
 ) {
-  const term = normalize(query).trim();
+  const term = serviceQuery(query);
   const words = term ? term.split(/\s+/) : [];
   const labels = new Map(
     categories.map((c) => [c, normalize(categoryNames[c] + " " + t(categoryNames[c]) + " " + c)]),
   );
   const direct: Service[] = [];
   const related: Service[] = [];
+  for (const item of manualServices) {
+    if (category !== "all" && category !== item.category) continue;
+    if (term ? normalize(item.name).includes(term) : showManual) related.push(item);
+  }
   for (const item of services) {
     if (category !== "all" && category !== item.category) continue;
     const name = normalize(item.name);
@@ -58,7 +110,7 @@ export function searchServices(
       continue;
     }
     const guide = guides?.get(item.name);
-    const haystack = [name, labels.get(item.category), normalize(taskWords(item.name))].join(" ");
+    const haystack = [name, labels.get(item.category), normalize(serviceWords(item.name))].join(" ");
     if (words.every((word) => haystack.includes(word)) || (guide && matchesApp(guide, term))) {
       related.push(item);
     }

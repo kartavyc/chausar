@@ -1,5 +1,5 @@
 // Factual names and categories from the OpenBot marketplace manifests at
-// 56f00971b57bd8621c9ea2740609082e0387057d. Connection details live separately.
+// 686e46b3b180e8599d558ef58b52c6fbd9721053. Connection details live separately.
 export const serviceNames = {
   automation: [
     "AgentMail",
@@ -10,10 +10,11 @@ export const serviceNames = {
     "BulkPublish",
     "Composio",
     "Customer.io",
-    "HeyReach",
+    "Customer.io EU",
     "IFTTT",
     "Make",
     "Omnisend",
+    "Plugent",
     "Postiz",
     "Resend",
     "Smartlead",
@@ -116,7 +117,6 @@ export const serviceNames = {
     "Cartesia",
     "Cloudinary",
     "ElevenLabs",
-    "Excalidraw",
     "fal",
     "Figma",
     "Higgsfield",
@@ -130,6 +130,7 @@ export const serviceNames = {
     "OpenArt",
     "OpusClip",
     "Paper",
+    "Paper Cloud",
     "Picsart",
     "Refero",
     "Riverside",
@@ -249,6 +250,7 @@ export const serviceNames = {
     "Harmonic",
     "Hugging Face",
     "Lusha",
+    "Monid",
     "Parallel",
     "Readwise",
     "Scrape Creators",

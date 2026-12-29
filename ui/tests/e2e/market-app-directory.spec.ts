@@ -52,10 +52,10 @@ test("browse all services, filter the pinned categories and open a service with 
   const { calls, outside } = await offline(page, app.url);
   await app.open(page, "/market?view=apps", ws);
   const results = page.getByRole("region", { name: "Included services" });
-  await expect(results.getByRole("heading")).toHaveText("Services 1–18 of 267");
+  await expect(results.getByRole("heading")).toHaveText("Services 1–18 of 269");
   await expect(results.getByRole("link")).toHaveCount(18);
   await results.getByRole("button", { name: "Next page" }).press("Enter");
-  await expect(results.getByRole("heading")).toHaveText("Services 19–36 of 267");
+  await expect(results.getByRole("heading")).toHaveText("Services 19–36 of 269");
   await expect(results.getByRole("heading")).toBeFocused();
   await page.getByRole("combobox", { name: "App category" }).click();
   await page.getByRole("option", { name: "Documents", exact: true }).click();
@@ -78,6 +78,116 @@ test("browse all services, filter the pinned categories and open a service with 
   expect(outside).toEqual([]);
 });
 
+test("choose the Customer.io account region before saving, even with a misleading saved title", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Letter shop");
+  const outsideEU = "https://mcp.customer.io/mcp";
+  const eu = "https://mcp-eu.customer.io/mcp";
+  const { calls, outside } = await offline(page, app.url, [
+    {
+      id: "old-account",
+      name: "old",
+      title: "Customer.io EU",
+      workspace_id: ws,
+      transport: { kind: "http", url: outsideEU },
+      state: "added",
+      enabled: true,
+      signed_in: false,
+      own_client: false,
+      origin: "owner",
+      tools: [],
+      created_at: 1,
+      updated_at: 1,
+    },
+  ]);
+  await app.open(page, "/market?view=apps", ws);
+  const results = page.getByRole("region", { name: "Included services" });
+  const search = page.getByRole("searchbox", { name: "Search apps, tasks or websites" });
+  await search.fill("Customer.io");
+  await expect(results.getByRole("link")).toHaveCount(2);
+  await expect(results.getByRole("link", { name: /Outside the EU.*Saved in this workspace/ })).toBeVisible();
+  const saved = page.getByRole("region", { name: "Saved in this workspace" });
+  await expect(saved.getByRole("button")).toContainText("Outside the EU");
+  await search.fill("customer io eu");
+  await expect(results.getByRole("link")).toHaveCount(1);
+  await results.getByRole("link", { name: /Customer.io EU.*European Union.*Browser sign-in/ }).press("Enter");
+  const review = page.getByRole("dialog", { name: "Customer.io EU" });
+  await expect(review).toContainText(eu);
+  await expect(review).not.toContainText(outsideEU);
+  await expect(review).toContainText("only for an EU account");
+  await expect(review.getByRole("combobox")).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await review.getByRole("button", { name: "Add to workspace" }).click();
+  await expect
+    .poll(() => calls)
+    .toEqual([
+      {
+        op: "mcp.add",
+        input: {
+          name: "Customer.io EU",
+          origin: "import:plugin",
+          transport: { kind: "http", url: eu, headers: {} },
+        },
+      },
+    ]);
+  expect(outside).toEqual([]);
+});
+
+test("Hindi search distinguishes Paper Desktop from web sign-in and reuses the Monid guide", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("कागज़ की दुकान");
+  const { calls, outside } = await offline(page, app.url);
+  await page.addInitScript(() =>
+    localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
+  );
+  await page.setViewportSize({ width: 390, height: 820 });
+  await app.open(page, "/market?view=apps", ws);
+  const results = page.getByRole("region", { name: "सूची में शामिल सेवाएँ" });
+  const search = page.getByRole("searchbox", { name: "ऐप, काम या वेबसाइट खोजें" });
+  await search.fill("पेपर");
+  await expect(results.getByRole("link")).toHaveCount(2);
+  await expect(results.getByRole("link", { name: /Paper.*डेस्कटॉप ऐप.*स्थानीय प्रोग्राम/ })).toBeVisible();
+  for (const [term, name, url] of [
+    ["पेपर क्लाउड", "Paper Cloud", "https://mcp.paper.design/"],
+    ["कस्टमर ईयू", "Customer.io EU", "https://mcp-eu.customer.io/mcp"],
+    ["मोनिड", "Monid", "https://mcp.monid.ai/v1"],
+    ["प्लगेंट", "Plugent", "https://app.plugent.eu/mcp"],
+  ] as const) {
+    await search.fill(term);
+    await expect(results.getByRole("link")).toHaveCount(1);
+    const link = results.getByRole("link", { name: /ब्राउज़र में साइन इन/ });
+    await link.click();
+    const review = page.getByRole("dialog", { name, exact: true });
+    await expect(review).toContainText(url);
+    await expect(review.getByRole("button", { name: "कार्यस्थल में जोड़ें" })).toBeEnabled();
+    await expect(review.locator("input")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(link).toBeFocused();
+  }
+  expect(calls).toEqual([]);
+  expect(outside).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a Hindi marketplace search opens the original Monid setup once", async ({ app, page }) => {
+  const ws = await app.workspace("स्थानीय खोज");
+  const { calls, outside } = await offline(page, app.url);
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await app.open(page, "/market", ws);
+  await page.getByRole("searchbox", { name: "बाज़ार में खोजें" }).fill("मोनिड");
+  const link = page.getByRole("link", { name: /Monid/ });
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute("href", "/market?view=apps&app=monid");
+  await link.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Monid" })).toContainText("https://mcp.monid.ai/v1");
+  expect(calls).toEqual([]);
+  expect(outside).toEqual([]);
+});
+
 test("a discovery result uses the existing plugin file review and offers no inferred endpoint", async ({
   app,
   page,
@@ -89,9 +199,14 @@ test("a discovery result uses the existing plugin file review and offers no infe
   await page.getByRole("link", { name: /HeyReach.*No built-in setup/ }).click();
   const service = page.getByRole("dialog", { name: "HeyReach" });
   await expect(service).toBeVisible();
-  await expect(service).toContainText("requires prior app approval");
+  await expect(service).toContainText("no confirmed sign-in address");
   await expect(service.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
   await expect(service).not.toContainText(/https?:\/\//);
+  await service.getByRole("button", { name: "Set up manually" }).click();
+  const manual = page.getByRole("dialog", { name: "Add a tool server" });
+  await expect(manual.getByLabel("Name", { exact: true })).toHaveValue("");
+  await expect(manual.getByLabel("Address", { exact: true })).toHaveValue("");
+  await page.keyboard.press("Escape");
   await service.getByRole("button", { name: "Import plugin", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Import plugin" });
   const file = picker.getByLabel("Plugin file", { exact: true });

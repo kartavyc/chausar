@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 it("offers a reviewed add for all new web routes in a personal workspace without contacting the service", () => {
-  expect(web).toHaveLength(228);
+  expect(web).toHaveLength(231);
   for (const guide of web) {
     const html = review(guide);
     expect(html, guide.name).toContain(guide.url);
@@ -112,6 +112,25 @@ it("requires an explicit choice for the same address even when only one saved ac
   expect(review(guide, [{ ...account, transport: { kind: "http", url: guide.url + "/other" } }])).toContain(
     "Add to workspace",
   );
+});
+
+it("never offers a non-EU account as the EU login, including after a saved address changes", () => {
+  const eu = web.find((g) => g.name === "Customer.io EU")!;
+  const outside = web.find((g) => g.name === "Customer.io")!;
+  const renamed = {
+    id: "account",
+    workspace_id: "here",
+    title: eu.name,
+    transport: { kind: "http", url: outside.url },
+  } as WebAccount;
+  const html = review(eu, [renamed]);
+  expect(html).toContain(eu.url);
+  expect(html).toContain("Add to workspace");
+  expect(html).not.toContain(outside.url);
+  expect(html).not.toContain("Choose an account");
+  const changed = review(eu, [renamed], renamed.id);
+  expect(changed).toContain("The account changed");
+  expect(changed).not.toMatch(/Add to workspace|>Sign in<|>Check tools</);
 });
 
 it("keeps client registration, missing headers and stale accounts out of tool checks", () => {

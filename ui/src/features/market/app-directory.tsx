@@ -37,6 +37,7 @@ import {
   serviceById,
   serviceByName,
   serviceLink,
+  variantLabel,
   type Category,
   type Service,
 } from "./app-services-index";
@@ -67,13 +68,14 @@ function Directory() {
   const canSearch = useHas("mcp.directory");
   const local = guides();
   const aliases = serviceMcpGuides(local);
-  const allGuides = [...local, ...aliases];
+  const allGuides = [...aliases, ...local];
   const byName = new Map(allGuides.map((g) => [g.name, g]));
+  const guideFor = (s: Service) => (serviceByName.has(s.name) ? byName.get(s.name) : undefined);
   const listing = app ? serviceById.get(app) : savedListing?.service;
   const direct = listing && directService(listing);
   const program = listing && serviceProgram(listing);
   const preset = listing && serviceMcp(listing);
-  const preview = listing ? byName.get(listing.name) : local.find((g) => g.id === app);
+  const preview = listing ? guideFor(listing) : local.find((g) => g.id === app);
   // Bookmarks can only open something included in the UI. Account and server
   // selection always come from this workspace, never from the address bar.
   const selected =
@@ -119,10 +121,10 @@ function Directory() {
   const listings =
     filter === "added"
       ? []
-      : searchServices(query, category, byName).filter((s) => {
+      : searchServices(query, category, byName, filter === "unsupported").filter((s) => {
           if (filter === "direct") return !!directService(s);
           if (filter === "local") return !!serviceProgram(s);
-          const guide = byName.get(s.name);
+          const guide = guideFor(s);
           if (filter === "unsupported") return !directService(s) && !serviceProgram(s) && !guide;
           if (filter === "key") return !!guide?.web?.fields.length;
           if (filter === "login") return !!guide?.login;
@@ -220,7 +222,7 @@ function Directory() {
           {listings.length > 0 && (
             <ServiceResults key={JSON.stringify([query, category, filter])} listings={listings}>
               {(s) => {
-                const guide = byName.get(s.name);
+                const guide = guideFor(s);
                 const localProgram = serviceProgram(s);
                 return guide && !guide.web && !serviceMcp(s) ? (
                   <Link className={row} to={serviceLink(guide, filter)}>
@@ -378,7 +380,8 @@ function ServiceResults({
 function setupLabel(service: Service) {
   if (directService(service)) return t("Direct setup");
   if (serviceProgram(service)) return t("Local program");
-  if (serviceMcp(service)) return t("Review setup");
+  const preset = serviceMcp(service);
+  if (preset) return preset.authorize ? t("Browser sign-in") : t("Check first");
   const plan = serviceWeb(service);
   if (!plan) return t("No built-in setup");
   if (plan.login && plan.fields.length) return t("Sign in or use a key");
@@ -401,11 +404,12 @@ export function ServiceLink({
       <span className="min-w-0 flex-1">
         <bdi className="font-medium wrap-anywhere">{service.name}</bdi>
         <span className="block text-xs text-fg2">
-          {task ? t(task.label) : t(categoryNames[service.category])}
+          {variantLabel(service.name) ?? (task ? t(task.label) : t(categoryNames[service.category]))}
         </span>
       </span>
       <span className="max-w-[45%] text-right text-xs text-fg2">
-        {added ? t("Saved in this workspace") : setupLabel(service)}
+        {setupLabel(service)}
+        {added && <span className="block">{t("Saved in this workspace")}</span>}
       </span>
       <ChevronRight aria-hidden className="shrink-0 text-mute" size={16} />
     </Link>

@@ -12,8 +12,7 @@ import { accountLabel } from "./app-account-actions";
 import type { AppGuide, LocalAccount, WebAccount } from "./app-catalog";
 import type { ReviewTarget } from "./app-review";
 import { directService, directServiceAccounts, matchesProgram, serviceProgram } from "./app-service-routes";
-import { services, type Service } from "./app-services-index";
-import { taskWords } from "./app-tasks";
+import { serviceQuery, serviceWords, services, variantLabel, type Service } from "./app-services-index";
 import { packageLauncher, type LocalProgramPlan } from "./app-service-programs";
 
 export type SavedListing = { service: Service; account: Connection | LocalAccount };
@@ -85,7 +84,7 @@ export function SavedApps({
   const ws = useWorkspace();
   const canRead = useHas("connections.list");
   const direct = useOp("connections.list", {}, { enabled: canRead, topics: ["connections"] });
-  const words = query.normalize("NFKC").split(/\s+/).filter(Boolean);
+  const words = serviceQuery(query).split(/\s+/).filter(Boolean);
   const rows = [...web, ...local].flatMap((account) => {
     const http = account.transport.kind === "http" ? account.transport.url : undefined;
     const guide = http ? guides.find((g) => sameAddress(g.url, http)) : undefined;
@@ -94,10 +93,12 @@ export function SavedApps({
         ? programs.find((p) => matchesProgram(p.program, account as LocalAccount))
         : undefined;
     const name = guide?.name ?? (program ? program.service.name : "");
-    const address = account.transport.kind === "http" ? account.transport.url : account.transport.command;
+    const destination = account.transport.kind === "http" ? account.transport.url : account.transport.command;
+    const variant = variantLabel(name);
+    const address = variant ? variant + " · " + destination : destination;
     const label = accountLabel(account);
     const status = accountStatus(account, guide, program?.program);
-    const fields = [label, name, taskWords(name), guide?.task ?? "", guide?.keywords ?? "", address];
+    const fields = [label, name, serviceWords(name), guide?.task ?? "", guide?.keywords ?? "", destination];
     // Do not index descriptions, blocked tools, private parameters or launch arguments.
     const tool =
       !status && query
@@ -121,7 +122,7 @@ export function SavedApps({
   });
   const connected = connectors.flatMap((service) =>
     directServiceAccounts(directService(service)!, ws.id, canRead && !direct.error ? (direct.data ?? []) : [])
-      .filter((a) => matches(words, service.name, accountLabel(a), taskWords(service.name)))
+      .filter((a) => matches(words, service.name, accountLabel(a), serviceWords(service.name)))
       .map((account) => ({
         id: account.id,
         label: accountLabel(account),

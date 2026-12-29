@@ -68,6 +68,15 @@ export const appHi = {
   "Review ad costs": "विज्ञापन का खर्च जाँचें",
   "Ask which campaign to review, then compare recorded costs by week. Do not change the budget.":
     "पहले अभियान पूछें। दर्ज खर्च की हफ़्ते के हिसाब से तुलना करें। बजट न बदलें।",
+  "Outside the EU": "यूरोपीय संघ से बाहर",
+  "European Union": "यूरोपीय संघ",
+  "Desktop app": "डेस्कटॉप ऐप",
+  "Cloud app": "क्लाउड ऐप",
+  "US1 region": "यूएस1 क्षेत्र",
+  "Use this address only for an EU account. Ask your admin to enable MCP.":
+    "यह पता सिर्फ़ यूरोपीय संघ के खाते के लिए इस्तेमाल करें। व्यवस्थापक से MCP चालू करने को कहें।",
+  "Sign in to Paper Cloud in your browser. For a file open in Paper Desktop, choose Paper instead.":
+    "ब्राउज़र में Paper Cloud में साइन इन करें। Paper डेस्कटॉप में खुली फ़ाइल के लिए Paper चुनें।",
   "Datadog US1": "Datadog यूएस1",
   "Browse app directory": "ऐप सूची देखें",
   "Browse services by name or category. Open a service to see its setup and account options.":
@@ -83,7 +92,7 @@ export const appHi = {
   Other: "अन्य",
   "Included services": "सूची में शामिल सेवाएँ",
   "Services {first}–{last} of {total}": "{total} में से {first}–{last} सेवाएँ",
-  "No built-in setup": "सेटअप उपलब्ध नहीं है",
+  "No built-in setup": "पहले से तय सेटअप नहीं है",
   "Sign in or use a key": "साइन इन करें या कुंजी इस्तेमाल करें",
   "Check this address with the provider before sharing access. Availability and sign-in depend on the provider.":
     "पहुँच देने से पहले सेवा देने वाले से इस पते की पुष्टि करें। उपलब्धता और साइन इन उसी पर निर्भर हैं।",
@@ -134,8 +143,8 @@ export const appHi = {
     "डेवलपर का एक्सेस टोकन टूल को आपके वाहनों का नियंत्रण दे सकता है।",
   "This integration needs an interactive drawing view that chat cannot display.":
     "इसके लिए ऐसा चित्रपट चाहिए जिस पर आप काम कर सकें। चैट में यह सुविधा उपलब्ध नहीं है।",
-  "HeyReach requires prior app approval. Chausar has no confirmed sign-in route.":
-    "HeyReach के लिए ऐप की पहले से मंज़ूरी चाहिए। चौसर में साइन इन का कोई पक्का तरीका नहीं है।",
+  "Chausar has no confirmed sign-in address for HeyReach.":
+    "चौसर के पास HeyReach में साइन इन करने का कोई पक्का पता नहीं है।",
   "Needs an Airtable API key.": "इसके लिए Airtable API कुंजी चाहिए।",
   "Works on Mac only. Uses the community mcp-icloud server and needs macOS Automation permission for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari. Review writes before approving.":
     "यह सिर्फ़ Mac पर काम करता है। यह सामुदायिक mcp-icloud सर्वर इस्तेमाल करता है और इसके लिए Mail, Calendar, Contacts, Reminders, Notes, Messages और Safari की macOS Automation अनुमति चाहिए। मंज़ूरी देने से पहले हर बदलाव जाँचें।",

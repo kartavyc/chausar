@@ -47,7 +47,7 @@ export function useAppChoices(query: string, packages: Listing[], allowed: boole
       if (
         !covered(guide.url) &&
         !matchedPresets.has(guide.url) &&
-        matchesApp(guide, query) &&
+        (matchesApp(guide, query) || matched.some((s) => s.name === guide.name)) &&
         !list.some((item) => item.url === guide.url)
       ) {
         list.push({ name: guide.name, url: guide.url, guide });

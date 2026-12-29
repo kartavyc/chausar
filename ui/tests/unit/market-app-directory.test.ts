@@ -24,12 +24,14 @@ import {
 import {
   categories,
   categoryNames,
+  manualServices,
   searchServices,
   serviceById,
   serviceLink,
   serviceByName,
   services,
   taskSuggestion,
+  variantLabel,
 } from "@/features/market/app-services-index";
 import { t } from "@/i18n";
 import { prefs } from "@/kit/prefs";
@@ -41,17 +43,17 @@ describe("included Marketplace services", () => {
   afterEach(() => prefs.set({ ...prefs.get(), language: "en" }));
 
   it("covers the pinned directory with distinct local listing links and factual metadata", () => {
-    expect(services).toHaveLength(267);
-    expect(serviceById.size).toBe(267);
-    expect(serviceByName.size).toBe(267);
-    expect(categories.map((c) => search("", c).length)).toEqual([19, 44, 41, 25, 12, 78, 27, 21]);
+    expect(services).toHaveLength(269);
+    expect(serviceById.size).toBe(services.length + manualServices.length);
+    expect(serviceByName.size).toBe(services.length);
+    expect(categories.map((c) => search("", c).length)).toEqual([20, 44, 41, 25, 12, 78, 28, 21]);
     for (const service of services) {
       expect(Object.keys(service).sort()).toEqual(["category", "id", "name"]);
       expect(serviceLink(service)).toMatch(/^\/market\?view=apps&app=service-[a-z0-9-]+$/);
     }
     expect(guides()).toHaveLength(27);
     expect(new Set(guides().map((g) => g.task)).size).toBe(11);
-    expect(guides().filter((g) => serviceByName.has(g.name))).toHaveLength(18);
+    expect(guides().filter((g) => serviceByName.has(g.name))).toHaveLength(19);
   });
 
   it("finds names, categories and reviewed tasks without authority from a search match", () => {
@@ -78,6 +80,45 @@ describe("included Marketplace services", () => {
       expect(serviceWeb(service)?.login, name).toBe(true);
       expect(serviceWeb({ ...service, id: "service-gmail" })).toBeUndefined();
     }
+  });
+
+  it("keeps names, websites and regional searches tied to the reviewed setup in either language", () => {
+    const local = guides();
+    const byName = new Map([...local, ...serviceMcpGuides(local)].map((g) => [g.name, g]));
+    const results = (query: string) => searchServices(query, "all", byName).map((s) => s.name);
+    for (const s of services) {
+      expect(results(s.name), s.name).toContain(s.name);
+      const guide = byName.get(s.name);
+      if (guide) expect(results(guide.url), s.name).toContain(s.name);
+    }
+    for (const [name, url] of [
+      ["Customer.io", "https://mcp.customer.io/mcp"],
+      ["Customer.io EU", "https://mcp-eu.customer.io/mcp"],
+      ["Monid", "https://mcp.monid.ai/v1"],
+      ["Paper Cloud", "https://mcp.paper.design/"],
+      ["Plugent", "https://app.plugent.eu/mcp"],
+    ] as const) {
+      expect(byName.get(name)).toMatchObject({ url, login: true });
+      expect(results(url)).toEqual([name]);
+    }
+    expect(results("customer.io")).toEqual(["Customer.io", "Customer.io EU"]);
+    expect(results("customer io eu")).toEqual(["Customer.io EU"]);
+    expect(results("customerio non-eu")).toEqual(["Customer.io"]);
+    expect(results("Customer.io outside the EU")).toEqual(["Customer.io"]);
+    expect(results("Datadog US1")).toEqual(["Datadog"]);
+    expect(results("Paper")).toEqual(["Paper", "Paper Cloud"]);
+    expect(results("paper desktop")).toEqual(["Paper"]);
+    expect(results("monid")).toEqual(["Monid"]);
+    expect(variantLabel("Customer.io")).toBe("Outside the EU");
+    prefs.set({ ...prefs.get(), language: "hi" });
+    expect(variantLabel("Customer.io EU")).toBe("यूरोपीय संघ");
+    expect(results("कस्टमर ईयू")).toEqual(["Customer.io EU"]);
+    expect(results("कस्टमर यूरोपीय संघ से बाहर")).toEqual(["Customer.io"]);
+    expect(results("डेटाडॉग यूरोप")).toEqual(["Datadog EU"]);
+    expect(results("पेपर डेस्कटॉप")).toEqual(["Paper"]);
+    expect(results("पेपर क्लाउड")).toEqual(["Paper Cloud"]);
+    expect(results("मोनिड")).toEqual(["Monid"]);
+    expect(results("प्लगेंट")).toEqual(["Plugent"]);
   });
 
   it("finds owner tasks in both languages and translates the editable examples", () => {
@@ -134,14 +175,14 @@ describe("included Marketplace services", () => {
     const existing = guides();
     const aliases = serviceMcpGuides(existing);
     const named = [...existing, ...aliases].filter((g) => serviceByName.has(g.name));
-    expect(named).toHaveLength(250);
+    expect(named).toHaveLength(254);
     expect(new Set(named.map((g) => g.name)).size).toBe(named.length);
     expect(new Set(named.map((g) => g.url)).size).toBe(named.length);
-    expect(named.filter((g) => g.login)).toHaveLength(230);
+    expect(named.filter((g) => g.login)).toHaveLength(234);
     expect(named.filter((g) => !g.login && !g.web?.fields.length)).toHaveLength(13);
     expect(named.filter((g) => !g.login && g.web?.fields.length)).toHaveLength(7);
     const web = named.filter((g) => g.web);
-    expect(web).toHaveLength(228);
+    expect(web).toHaveLength(231);
     expect(endpoints).toHaveLength(web.length);
     expect(web.filter((g) => g.login && g.web?.fields.length).map((g) => g.name)).toEqual([
       "CoinMarketCap",
@@ -193,10 +234,18 @@ describe("included Marketplace services", () => {
       "https://mcp.firecrawl.dev/v2/mcp-oauth",
     );
     const routes = [...direct, ...named, ...programs].map((entry) => entry.name);
-    expect(routes).toHaveLength(265);
-    expect(new Set(routes).size).toBe(265);
-    expect(unsupported.map((s) => s.name)).toEqual(["Excalidraw", "HeyReach"]);
-    expect(unsupported.every((s) => unsupportedReason(s.id))).toBe(true);
+    expect(routes.sort()).toEqual(services.map((s) => s.name).sort());
+    expect(unsupported).toEqual([]);
+    expect(manualServices.map((s) => s.name)).toEqual(["Excalidraw", "HeyReach"]);
+    for (const service of manualServices) {
+      expect(serviceById.get(service.id)).toBe(service);
+      expect(serviceByName.has(service.name)).toBe(false);
+      expect(search(service.name)).toEqual([service]);
+      expect(unsupportedReason(service.id)).toBeTruthy();
+      expect(
+        directService(service) ?? serviceProgram(service) ?? serviceWeb(service) ?? serviceMcp(service),
+      ).toBeUndefined();
+    }
     const byName = new Map(named.map((g) => [g.name, g]));
     expect(searchServices("mcp.datadoghq.eu", "all", byName).map((s) => s.name)).toEqual(["Datadog EU"]);
     expect(byName.get("Datadog EU")?.url).toBe("https://mcp.datadoghq.eu/v1/mcp");
@@ -237,7 +286,7 @@ describe("included Marketplace services", () => {
     });
     expect(plan("Apple apps")).toMatchObject({
       command: "npx",
-      args: ["-y", "mcp-icloud@2.1.4"],
+      args: ["-y", "mcp-icloud@2.2.1"],
       env: {},
       fields: [],
       macOnly: true,
@@ -295,6 +344,12 @@ describe("included Marketplace services", () => {
       expect(buildLocalTransport(program, { ...config, command: "/Tools/My server" }, values)).toMatchObject({
         transport: { command: "/Tools/My server", args: [], env: program.env },
       });
+    }
+    for (const version of ["2.1.4", "2.2.1"]) {
+      const saved = {
+        transport: { kind: "stdio", command: "npx", args: ["-y", "mcp-icloud@" + version] },
+      } as Parameters<typeof matchesProgram>[1];
+      expect(matchesProgram(plan("Apple apps"), saved)).toBe(true);
     }
     const obsidian = plan("Obsidian");
     const config = { command: "/Tools/My server", args: '["--folder","/a b",""]', cwd: "/local notes" };
@@ -420,11 +475,14 @@ describe("included Marketplace services", () => {
   });
 
   it("keeps exact service requirements and limitations in both languages", () => {
-    const notes = () => services.map((s) => serviceNeeds(s.id) ?? unsupportedReason(s.id)).filter(Boolean);
+    const notes = () =>
+      [...services, ...manualServices]
+        .map((s) => serviceNeeds(s.id) ?? unsupportedReason(s.id))
+        .filter(Boolean);
     const english = notes();
     expect(serviceNeeds("service-google-drive")).toContain("OAuth");
     expect(serviceNeeds("service-tessie")).toContain("vehicles");
-    expect(unsupportedReason("service-heyreach")).toContain("approval");
+    expect(unsupportedReason("service-heyreach")).toContain("no confirmed sign-in address");
     prefs.set({ ...prefs.get(), language: "hi" });
     const hindi = notes();
     expect(hindi.length).toBe(english.length);
