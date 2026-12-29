@@ -334,3 +334,34 @@ async fn restored_directory_credentials_and_pairings_are_retired() {
     assert!(owner.call("devices.list", json!({})).await.unwrap()[0]["revoked_at"].is_number());
     restored.shutdown().await;
 }
+
+#[tokio::test]
+async fn leave_server_scopes_linked_devices_to_one_directory_record() {
+    let (k, url, _) = engine().await;
+    let owner = testkit::owner(&k);
+    let room = room(&owner).await;
+    let a = add(&owner, &room, "Paper").await;
+    let b = add(&owner, &room, "Glass").await;
+    let first = create(&url, a["token"].as_str().unwrap()).await;
+    let other = create(&url, b["token"].as_str().unwrap()).await;
+    let grant = invite(&owner, &first).await;
+    let phone = device(&url, &owner, &grant).await;
+    let tablet = device(&url, &owner, &grant).await;
+    let peer = device(&url, &owner, &invite(&owner, &other).await).await;
+    let ticket = owner.call(PAIR, grant).await.unwrap();
+    let token = phone["token"].as_str().unwrap();
+    let (status, answer) = call(&url, token, "devices.preview_leave_server", json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(answer["ok"]["devices"], 2);
+    assert_eq!(answer["ok"]["invitations"], 1);
+    assert!(!answer.to_string().contains(NAME));
+    assert_eq!(
+        call(&url, token, "devices.leave_server", json!({"revision":answer["ok"]["revision"]})).await.0,
+        200
+    );
+    assert_eq!(call(&url, tablet["token"].as_str().unwrap(), "people.me", json!({})).await.0, 401);
+    assert_eq!(pair(&url, ticket["code"].as_str().unwrap()).await.0, 404);
+    assert_eq!(call(&url, peer["token"].as_str().unwrap(), "people.me", json!({})).await.0, 200);
+    assert_eq!(invite(&owner, &first).await["member"], first);
+    k.shutdown().await;
+}

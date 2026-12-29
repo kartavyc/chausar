@@ -406,6 +406,27 @@ fn end_offer(tx: &Tx, id: &str, event: OfferEvent) -> Result<()> {
     codes::close_naming(tx, id)
 }
 
+/// A departed member cannot answer a naming offer. Release it immediately
+/// so the host can offer the workspace to somebody else.
+pub(crate) fn leave_device(tx: &Tx, device: &str) -> Result<()> {
+    let offers = tx
+        .prepare("SELECT id,shared_id FROM team_name_offers WHERE device_id=? AND state='pending'")?
+        .query_map([device], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for (id, ws) in offers {
+        end_offer(tx, &id, OfferEvent::Decline)?;
+        changed(tx, &ws)?;
+    }
+    let grants = tx
+        .prepare("DELETE FROM team_name_grants WHERE device_id=? RETURNING workspace_id")?
+        .query_map([device], |r| r.get::<_, String>(0))?
+        .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for ws in grants {
+        changed(tx, &ws)?;
+    }
+    Ok(())
+}
+
 pub(super) fn forget_account(tx: &Tx, account: &str) -> Result<()> {
     let offers = tx
         .prepare(

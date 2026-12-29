@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Output } from "@/engine";
 import { engineFetch } from "@/engine/network";
 import { type Server, currentServer, removeServer, savedUnchanged, servers } from "@/engine/servers";
 import { t, tn } from "@/i18n";
 import { Button } from "@/kit/button";
 import { Dialog } from "@/kit/overlay";
+import { toast } from "@/kit/toast";
 import { serverLabel } from "./server-choice";
 
 type Review = Output<"devices.preview_leave_server">;
@@ -87,6 +88,13 @@ export function LeaveServer({
   const [plan, setPlan] = useState<Reviewed>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   async function run() {
     setBusy(true);
     setError("");
@@ -99,11 +107,13 @@ export function LeaveServer({
       if (result === "changed") setError(t("Your server access changed. Review it again before leaving."));
       if (result === "unconfirmed") throw new Error("unconfirmed");
     } catch {
-      setError(
-        plan
-          ? t("Leaving was not confirmed. Review again if connected, or ask the owner to check your access.")
-          : t("Could not check your membership. Check the connection and try again."),
-      );
+      const message = plan
+        ? t("Leaving was not confirmed. Review again if connected, or ask the owner to check your access.")
+        : t("Could not check your membership. Check the connection and try again.");
+      // The server may have closed our socket before the HTTP reply was lost.
+      // In that case the access screen is already gone.
+      if (mounted.current) setError(message);
+      else if (plan && current(server)) toast({ title: message, tone: "trouble", stay: true });
     } finally {
       if (plan) setPlan(undefined);
       setBusy(false);

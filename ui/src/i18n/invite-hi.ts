@@ -1,4 +1,5 @@
 export const inviteHi = {
+  "Left server": "सर्वर छोड़ा",
   "Leave server": "सर्वर छोड़ें",
   "Leave this server?": "यह सर्वर छोड़ें?",
   "Your server access changed. Review it again before leaving.":

@@ -125,6 +125,13 @@ async fn damaged_history_does_not_block_revocation() {
     }).unwrap();
     assert_eq!(call(&url, &owner, "devices.revoke", json!({"id":d["ok"]["device_id"]})).await.0, 200);
     assert_ne!(call(&url, token, "people.me", json!({})).await.0, 200);
+    let p = c.call("devices.pair_start", json!({"role":"member"})).await.unwrap();
+    let (_, d) = pair(&url, p["code"].as_str().unwrap()).await;
+    let token = d["ok"]["token"].as_str().unwrap();
+    let (_, review) = call(&url, token, "devices.preview_leave_server", json!({})).await;
+    let request = json!({"revision":review["ok"]["revision"]});
+    assert_eq!(call(&url, token, "devices.leave_server", request).await.0, 200);
+    assert_eq!(call(&url, token, "people.me", json!({})).await.0, 401);
     k.shutdown().await;
 }
 

@@ -527,3 +527,24 @@ async fn automation_cannot_offer_or_accept_naming_at_any_autonomy() {
         k.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn leaving_closes_only_the_departing_members_naming_offer_or_grant() {
+    let t = team().await;
+    let prior = t.first.call("devices.preview_leave_server", json!({})).await.unwrap();
+    let offer_id = offer(&t, "first", RECIPIENT).await;
+    let pending = proof(&t, &t.first, &offer_id).await;
+    assert!(t.first.call("devices.leave_server", json!({"revision":prior["revision"]})).await.is_err());
+    let review = t.first.call("devices.preview_leave_server", json!({})).await.unwrap();
+    t.first.call("devices.leave_server", json!({"revision":review["revision"]})).await.unwrap();
+    assert_eq!(code_state(&t.host, &pending["request_id"]), "closed");
+    assert!(t.host.call(STATE, json!({})).await.unwrap()["offer"].is_null());
+    let next = offer(&t, "second", NEXT).await;
+    let answer = proof(&t, &t.second, &next).await;
+    t.second.call("team_names.accept", answer).await.unwrap();
+    assert_eq!(t.host.call(STATE, json!({})).await.unwrap()["grant"]["id"], next);
+    let review = t.second.call("devices.preview_leave_server", json!({})).await.unwrap();
+    t.second.call("devices.leave_server", json!({"revision":review["revision"]})).await.unwrap();
+    assert!(t.host.call(STATE, json!({})).await.unwrap()["grant"].is_null());
+    t.host.k.shutdown().await;
+}

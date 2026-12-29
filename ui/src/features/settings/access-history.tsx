@@ -84,6 +84,7 @@ function History({ close }: { close: () => void }) {
     ["agents", t("Agent access changed")],
     ["confirmed", t("Team member confirmed")],
     ["left", t("Signed out")],
+    ["left_server", t("Left server")],
     ["removed", t("Access removed")],
     ["chrome", t("Chrome access ended")],
     ["directory_added", t("Directory connected")],
@@ -154,6 +155,7 @@ export function HistoryEntries({
       item.changed_by ??
       ([
         "joined",
+        "left_server",
         "chrome",
         "directory_active",
         "directory_inactive",

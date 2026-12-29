@@ -4,6 +4,7 @@ mod codes;
 mod deletion;
 mod delivery;
 mod handoff;
+pub(super) use handoff::leave_device;
 mod organization;
 mod passkey;
 #[cfg(test)]
