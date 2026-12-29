@@ -258,6 +258,10 @@ async fn an_approved_sibling_finishes_after_failure_and_its_result_carries_forwa
     let failed = b.until(&old, &["failed"]).await;
     assert_eq!(failed["error"]["iter"], "each:1");
     assert_eq!(failed["receipts"][0]["state"], "sending");
+    // The dispatch has reached the service, but there is no receipt wait yet.
+    let early = b.owner().call("workflows.run_retry", json!({"id":old})).await.unwrap_err();
+    assert_eq!(early.code, Code::Conflict);
+    assert_eq!(b.view(&old).await, failed);
     publish(&b, &wf, definition("fixed")).await;
     let error = b.owner().call("workflows.run_retry_review", json!({"id": old})).await.unwrap_err();
     assert_eq!(error.code, Code::Conflict);

@@ -343,6 +343,17 @@ pub fn step(c: &Connection, id: &str) -> Result<Step> {
         .optional()?
         .ok_or_else(|| Error::not_found("step", id))
 }
+/// The receipt may arrive before its wait is recorded, or be settled before
+/// the workflow has recorded the answer. A retry must not race either handoff.
+pub fn receipt_pending(c: &Connection, run: &Run) -> Result<bool> {
+    Ok(c.prepare_cached(
+        "SELECT 1 FROM workflow_steps WHERE run_id=?1 AND workspace_id=?2 AND state='waiting' AND wait_kind='receipt'
+         UNION ALL
+         SELECT 1 FROM receipts WHERE run_id=?1 AND workspace_id=?2 AND state IN ('sending','uncertain')
+         LIMIT 1",
+    )?.exists(params![run.id, run.workspace_id])?)
+}
+
 pub fn steps(c: &Connection, run_id: &str) -> Result<Vec<Step>> {
     let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? ORDER BY created_at, rowid")?;
     Ok(q.query_map([run_id], load_step)?.collect::<chausar_kernel::rusqlite::Result<_>>()?)

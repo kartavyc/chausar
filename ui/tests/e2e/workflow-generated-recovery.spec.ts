@@ -228,3 +228,73 @@ test("check a lost reply after restart and retry only the failed pass of a gener
     await closeLocal(service);
   }
 });
+
+test("a failed run still leads to the lost order receipt before any retry", async ({ fresh: app, page }) => {
+  test.setTimeout(90_000);
+  const ws = await app.workspace("Order checks");
+  const call = <Op extends keyof Ops>(op: Op, value: Ops[Op]["input"]) =>
+    app.call(op, value, ws) as Promise<Ops[Op]["output"]>;
+  await app.call("settings.set", { key: "workflows.http_private_hosts", value: ["127.0.0.1"] });
+  const paths: string[] = [];
+  const service = createServer(async (req, res) => {
+    for await (const chunk of req) void chunk;
+    paths.push(req.url!);
+    if (req.url === "/orders") return res.destroy();
+    res.writeHead(400).end();
+  });
+  const base = "http://127.0.0.1:" + (await listenLocal(service, 0));
+  try {
+    const definition = proposal(base);
+    definition.nodes!.push({
+      id: "check",
+      title: "Request a check",
+      kind: "http",
+      config: { method: "POST", url: base + "/check", body: { region: "South" } },
+    });
+    definition.edges!.push({ from: "start", to: "check" });
+    const title = "Review orders and checks";
+    const saved = await call("workflows.save", { title, definition });
+    await call("workflows.publish", { id: saved.id, hash: saved.hash });
+    const { id } = await call("workflows.run", { id: saved.id });
+    const run = () => call("workflows.run_get", { id });
+    await expect.poll(async () => (await run()).waits.filter((w) => w.kind === "approval")).toHaveLength(2);
+    const approve = async (node: string) => {
+      const wait = (await run()).waits.find((w) => w.kind === "approval" && w.node_id === node)!;
+      const request = await call("approvals.get", { id: wait.key.slice("approval:".length) });
+      await call("approvals.answer", { id: request.id, approve: true, seen: request.facts.bound });
+    };
+    await approve("write");
+    await expect.poll(async () => (await run()).waits.some((w) => w.kind === "receipt")).toBe(true);
+    await approve("check");
+    await expect.poll(run).toMatchObject({ state: "failed", error: { node_id: "check" } });
+    const lost = (await run()).receipts.find((r) => r.state === "uncertain")!;
+    expect(lost.step).toBe("write@outer:0/inner:1");
+    await app.kill();
+    await app.restart();
+    await app.open(page, "/workflows", ws);
+    const list = page.getByRole("list", { name: "Waiting for you" });
+    await list.getByRole("link", { name: title }).click();
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await expect(
+      page.getByText("Check this action before continuing the run.", { exact: false }),
+    ).toBeVisible();
+    await expect(button("Go on from there")).toHaveCount(0);
+    await expect(button("Retry with published settings")).toHaveCount(0);
+    await button("Check what happened").click();
+    await expect(page.getByText("Did this happen?", { exact: true })).toBeVisible();
+    await button("No, it did not").click();
+    await expect.poll(run).toMatchObject({ state: "failed", waits: [] });
+    expect((await run()).receipts.find((r) => r.id === lost.id)).toMatchObject({
+      state: "not_done",
+      attempts: 1,
+    });
+    expect(paths).toEqual(["/orders", "/check"]);
+    await page.keyboard.press("Escape");
+    await button("Go on from there").click();
+    await expect.poll(async () => (await run()).waits.filter((w) => w.kind === "approval")).toHaveLength(2);
+    expect(paths).toEqual(["/orders", "/check"]);
+    await call("workflows.run_cancel", { id });
+  } finally {
+    await closeLocal(service);
+  }
+});

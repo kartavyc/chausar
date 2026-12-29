@@ -102,6 +102,20 @@ async fn generate(b: &Bench, url: &str) -> Value {
     written["draft"]["definition"].clone()
 }
 
+async fn approve_orders(b: &Bench, run: &str, order: [&str; 4]) -> Value {
+    let first = b.until(run, &["waiting", "failed"]).await;
+    assert_eq!(first["waits"].as_array().unwrap().len(), 4, "{first}");
+    let mut stale = Value::Null;
+    for (index, iter) in order.iter().enumerate() {
+        let view = b.op("workflows.run_get", json!({"id":run, "iter":iter})).await;
+        stale = approve(b, step(&view, &format!("write@{iter}"))).await;
+        testkit::eventually("each approved request settles on its own pass", || {
+            b.sql("SELECT count(*) FROM workflow_steps WHERE node_id='write' AND (state='done' OR wait_kind='receipt')") == [(index+1).to_string()]
+        }).await;
+    }
+    stale
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_generated_batch_keeps_the_confirmed_write_in_its_pass_and_reviews_only_new_work() {
     let b = setup().await;
@@ -111,18 +125,12 @@ async fn a_generated_batch_keeps_the_confirmed_write_in_its_pass_and_reviews_onl
     assert!(desk.requests.lock().unwrap().is_empty());
     let wf = b.live(definition.clone()).await;
     let run = b.run(&wf, json!({})).await;
-    let first = b.until(&run, &["waiting", "failed"]).await;
-    assert_eq!(first["waits"].as_array().unwrap().len(), 4, "{first}");
-    let mut stale = Value::Null;
-    for (index, iter) in
-        ["outer:1/inner:1", "outer:0/inner:0", "outer:1/inner:0", "outer:0/inner:1"].iter().enumerate()
-    {
-        let view = b.op("workflows.run_get", json!({"id":run, "iter":iter})).await;
-        stale = approve(&b, step(&view, &format!("write@{iter}"))).await;
-        testkit::eventually("each approved request settles on its own pass", || {
-            b.sql("SELECT count(*) FROM workflow_steps WHERE node_id='write' AND (state='done' OR wait_kind='receipt')") == [(index+1).to_string()]
-        }).await;
-    }
+    let stale = approve_orders(
+        &b,
+        &run,
+        ["outer:1/inner:1", "outer:0/inner:0", "outer:1/inner:0", "outer:0/inner:1"],
+    )
+    .await;
     let target = "write@outer:0/inner:1";
     let waiting = b.view(&run).await;
     let write = step(&waiting, target);
@@ -225,6 +233,18 @@ async fn a_negative_answer_after_sibling_failure_waits_for_explicit_retry_and_fr
     assert_eq!(failed["error"]["node_id"], "check");
     let receipt = &failed["receipts"][0];
     let b = restart(b).await;
+    // Continuing before the check used to reactivate the run. A later negative
+    // answer would then be taken as permission to start the retry.
+    let early = b.owner().call("workflows.run_retry", json!({"id":run})).await.unwrap_err();
+    assert_eq!(early.code, Code::Conflict);
+    assert_eq!(b.view(&run).await, failed);
+    assert_eq!(failed["waits"].as_array().unwrap().len(), 1);
+    assert_eq!(failed["waits"][0]["key"], format!("receipt:{}", receipt["id"].as_str().unwrap()));
+    let diagnosis = b.op("workflows.diagnose", json!({"id":run})).await;
+    assert_eq!(diagnosis["fixes"], json!([]));
+    let history = b.op("workflows.runs", json!({"states":["failed"]})).await;
+    assert_eq!(history["runs"][0]["waits"], failed["waits"]);
+    assert_eq!(b.op("workflows.list", json!({})).await["workflows"][0]["needs_you"], 1);
     let settle = |attempt| json!({"id":receipt["id"],"attempt":attempt,"happened":false});
     assert!(b.owner().call("receipts.settle", settle(2)).await.is_err());
     b.op("receipts.settle", settle(1)).await;
@@ -235,6 +255,10 @@ async fn a_negative_answer_after_sibling_failure_waits_for_explicit_retry_and_fr
     assert_eq!(b.sql("SELECT count(*) FROM approvals"), ["1"]);
     assert_eq!(desk.requests.lock().unwrap().len(), 1);
     assert!(desk.accepted.lock().unwrap().is_empty());
+    assert_eq!(b.view(&run).await["waits"], json!([]));
+    assert_eq!(b.op("workflows.list", json!({})).await["workflows"][0]["needs_you"], 0);
+    let diagnosis = b.op("workflows.diagnose", json!({"id":run})).await;
+    assert!(diagnosis["fixes"].as_array().unwrap().iter().any(|fix| fix["kind"] == "retry"));
 
     b.op("workflows.run_retry", json!({"id":run})).await;
     let ask = b.until(&run, &["waiting", "failed", "done"]).await;
@@ -332,5 +356,50 @@ async fn interrupted_worker(approved: bool) {
     assert_eq!(step(&done, "write")["output"], Value::Null);
     assert_eq!(desk.requests.lock().unwrap().len(), 1);
     assert_eq!(b.sql("SELECT count(*) FROM approvals"), [if approved { "1" } else { "0" }]);
+    b.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_parallel_pass_keeps_the_other_pass_receipt_visible_until_checked() {
+    let b = setup().await;
+    let desk = Arc::new(Desk::default());
+    let mut definition = generate(&b, &desk.listen(true).await).await;
+    // The owner adds a check to the generated workflow. Only South B fails the check.
+    let keep = definition["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "keep").unwrap();
+    keep["config"]["value"] = json!(
+        "{{ item | money if loops.outer.index == 1 and index == 1 else nodes.write.output.body.record }}"
+    );
+    let wf = b.live(definition).await;
+    let run = b.run(&wf, json!({})).await;
+    approve_orders(&b, &run, ["outer:0/inner:1", "outer:0/inner:0", "outer:1/inner:0", "outer:1/inner:1"])
+        .await;
+    let failed = b.until(&run, &["failed"]).await;
+    assert_eq!(failed["error"]["iter"], "outer:1/inner:1");
+    assert_eq!(failed["error"]["node_id"], "keep");
+    assert_eq!(step(&failed, "write@outer:1/inner:1")["output"]["body"]["record"], "South B");
+    let b = restart(b).await;
+    let view = b.view(&run).await;
+    let receipt = view["receipts"].as_array().unwrap().iter().find(|r| r["state"] == "uncertain").unwrap();
+    assert_eq!(receipt["step"], "write@outer:0/inner:1");
+    assert_eq!(view["waits"].as_array().unwrap().len(), 1);
+    assert_eq!(view["waits"][0]["key"], format!("receipt:{}", receipt["id"].as_str().unwrap()));
+    let write = b.op("workflows.step_get", json!({"id":view["waits"][0]["step_id"]})).await;
+    assert_eq!(write["input"]["body"]["order"], "North B");
+    assert_eq!(
+        b.owner().call("workflows.run_retry", json!({"id":run})).await.unwrap_err().code,
+        Code::Conflict
+    );
+    b.op("receipts.settle", json!({"id":receipt["id"],"attempt":1,"happened":true})).await;
+    testkit::eventually("all four orders are recorded", || {
+        b.sql("SELECT count(*) FROM workflow_steps WHERE node_id='write' AND state='done'") == ["4"]
+    })
+    .await;
+    let settled = b.view(&run).await;
+    assert_eq!(settled["state"], "failed");
+    assert_eq!(settled["waits"], json!([]));
+    assert_eq!(settled["error"], failed["error"]);
+    assert_eq!(b.sql("SELECT count(*) FROM receipts WHERE state='confirmed' AND attempts=1"), ["4"]);
+    assert_eq!(b.sql("SELECT count(*) FROM approvals"), ["4"]);
+    assert_eq!(desk.requests.lock().unwrap().len(), 4);
     b.k.shutdown().await;
 }

@@ -482,9 +482,29 @@ const ROW: &str = "SELECT r.*, coalesce((SELECT sum(cost_micros) FROM workflow_s
 
 /// What a run waits for, those that need a person first.
 pub(super) fn waits(c: &Connection, run_id: &str, work: &mut AgentWork) -> Result<Vec<RunWait>> {
-    let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND state='waiting' AND wait_kind<>'loop'
+    step_waits(c, run_id, work, false)
+}
+
+fn run_waits(c: &Connection, run_id: &str, state: RunState, work: &mut AgentWork) -> Result<Vec<RunWait>> {
+    // Failure stops new work but a sibling may still have an unanswered receipt.
+    // Expose only those checks, never a stale approval or another paused wait.
+    match state {
+        RunState::Running | RunState::Waiting => waits(c, run_id, work),
+        RunState::Failed => step_waits(c, run_id, work, true),
+        _ => Ok(vec![]),
+    }
+}
+
+fn step_waits(
+    c: &Connection,
+    run_id: &str,
+    work: &mut AgentWork,
+    receipts_only: bool,
+) -> Result<Vec<RunWait>> {
+    let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND state='waiting' AND wait_kind<>'loop' AND (NOT ? OR wait_kind='receipt')
         ORDER BY (wait_kind IN ('person','approval','connection','receipt','check') OR json_extract(wait,'$.asks') IS NOT NULL) DESC, rowid LIMIT 50")?;
-    let mut steps: Vec<Step> = q.query_map([run_id], store::load_step)?.collect::<rusqlite::Result<_>>()?;
+    let mut steps: Vec<Step> =
+        q.query_map(params![run_id, receipts_only], store::load_step)?.collect::<rusqlite::Result<_>>()?;
     for step in &mut steps {
         work.explain(step)?;
     }
@@ -517,7 +537,7 @@ fn person(k: WaitKind) -> bool {
 pub fn needing_you(c: &Connection, ws: &str) -> Result<HashMap<String, u32>> {
     let mut q = c.prepare_cached(
         "SELECT r.workflow_id, count(DISTINCT r.id) FROM workflow_steps s JOIN workflow_runs r ON r.id=s.run_id
-         WHERE s.workspace_id=? AND s.state='waiting' AND (s.wait_kind IN ('person','approval','connection','receipt','check') OR json_extract(s.wait,'$.asks') IS NOT NULL) AND r.workflow_id IS NOT NULL AND r.mode='live' AND r.state IN ('running','waiting') GROUP BY 1",
+         WHERE s.workspace_id=? AND s.state='waiting' AND (s.wait_kind IN ('person','approval','connection','receipt','check') OR json_extract(s.wait,'$.asks') IS NOT NULL) AND r.workflow_id IS NOT NULL AND r.mode='live' AND (r.state IN ('running','waiting') OR (r.state='failed' AND s.wait_kind='receipt')) GROUP BY 1",
     )?;
     Ok(q.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }
@@ -570,8 +590,8 @@ fn runs(ctx: &Ctx, i: WorkflowRunsQuery) -> Result<WorkflowRunsPage> {
             .query_map(params![ws, i.workflow_id, i.routine_id, states, i.trials, i.before, limit, at, rowid], row)?
             .collect::<rusqlite::Result<_>>()?;
         let mut work = AgentWork::new(ctx, c);
-        for r in runs.iter_mut().filter(|r| matches!(r.state, RunState::Running | RunState::Waiting)) {
-            r.waits = waits(c, &r.id, &mut work)?;
+        for r in &mut runs {
+            r.waits = run_waits(c, &r.id, r.state, &mut work)?;
         }
         let next = runs.last().filter(|_| runs.len() as u32 == limit).map(|r| r.created_at);
         let skipped = if let Some(id) = &i.workflow_id
@@ -626,7 +646,7 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let mut q = c.prepare_cached("SELECT * FROM workflow_steps WHERE run_id=? AND iter=? ORDER BY created_at, rowid")?;
         let mut steps = vec![];
         let mut work = AgentWork::new(ctx, c);
-        let waits = if run.finished_at.is_none() { waits(c, &run.id, &mut work)? } else { vec![] };
+        let waits = run_waits(c, &run.id, run.state, &mut work)?;
         let attention: Option<String> = match waits.first().filter(|w| person(w.kind) || w.asks.is_some()) {
             Some(w) => Some(c.query_row("SELECT iter FROM workflow_steps WHERE run_id=? AND id=?",
                 params![run.id, w.step_id], |row| row.get(0))?),

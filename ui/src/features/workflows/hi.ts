@@ -743,6 +743,10 @@ export const hi = {
   "Show exactly": "जैसा है वैसा दिखाएँ",
   "An agent is working on it.": "एक एजेंट इस पर काम कर रहा है।",
   "Until {time}": "{time} तक",
+  "Check this action before continuing the run.": "रन आगे बढ़ाने से पहले जाँचें कि यह काम हुआ या नहीं।",
+  "Ask the owner to check this action before continuing the run.":
+    "रन आगे बढ़ाने से पहले मालिक से जाँचने को कहें कि यह काम हुआ या नहीं।",
+  "Wait for the action to finish before continuing the run.": "रन आगे बढ़ाने से पहले इस काम का नतीजा आने दें।",
   "Check what happened": "देखें क्या हुआ",
   "1 item": "1 चीज़",
   "{n} items": "{n} चीज़ें",

@@ -9,23 +9,30 @@ export function Waits() {
   const topics = ["workflow_runs", "workflow_steps"];
   const questions = useOp("workflows.questions", {}, { topics });
   const runs = useOp("workflows.runs", { states: ["waiting"], limit: 50 }, { topics });
+  // Keep separate limits so old failures cannot crowd out active requests.
+  const failed = useOp("workflows.runs", { states: ["failed"], limit: 50 }, { topics });
   const asked = new Set(questions.data?.map((q) => q.run_id));
   const rest = (runs.data?.runs ?? []).filter((r) => !asked.has(r.id) && r.waits.some(needsYou));
-  if (!questions.data?.length && !rest.length) return null;
+  const checks = (failed.data?.runs ?? []).filter((r) => r.waits.some((w) => w.kind === "receipt"));
+  if (!questions.data?.length && !rest.length && !checks.length) return null;
   return (
     <Section title={t("Waiting for you")}>
       <div className="flex flex-col gap-3">
         {questions.data?.map((q) => (
           <QuestionCard key={q.id} question={q} titled />
         ))}
-        {rest.length > 0 && (
+        {(rest.length > 0 || checks.length > 0) && (
           <List aria-label={t("Waiting for you")}>
-            {rest.map((r) => (
+            {[...checks, ...rest].map((r) => (
               <Row
                 key={r.id}
                 to={`/workflows/runs/${r.id}`}
                 title={r.title}
-                sub={inTheWay(r.waits.find(needsYou))}
+                sub={
+                  r.state === "failed"
+                    ? t("Check this action before continuing the run.")
+                    : inTheWay(r.waits.find(needsYou))
+                }
                 meta={
                   <>
                     <Time at={r.created_at} />

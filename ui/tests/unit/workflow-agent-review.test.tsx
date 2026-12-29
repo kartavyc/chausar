@@ -4,14 +4,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import { RunStrip } from "@/features/workflows/run-strip";
 import { prefs } from "@/kit/prefs";
 
-const ops = vi.hoisted(() => ({ read: vi.fn() }));
+const ops = vi.hoisted(() => ({ read: vi.fn(), receipts: true }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useOp: ops.read,
   useAction: () => ({ mutate: vi.fn() }),
   useHas: () => true,
 }));
-vi.mock("@/shell/role", () => ({ useMay: () => true }));
+vi.mock("@/shell/role", () => ({ useMay: (op: string) => op !== "receipts.get" || ops.receipts }));
 vi.mock("@/shell/panel", () => ({ canOpen: () => true, openPanel: vi.fn() }));
 vi.mock("@/kit/time", async (original) => ({
   ...(await original<typeof import("@/kit/time")>()),
@@ -25,6 +25,7 @@ const initial = prefs.get();
 afterEach(() => {
   prefs.set(initial);
   ops.read.mockReset();
+  ops.receipts = true;
 });
 
 function strip(recovered: boolean, canReadRun = true) {
@@ -56,6 +57,7 @@ function strip(recovered: boolean, canReadRun = true) {
       id: "workflow_a",
       workspace_id: "ws_a",
       state: "failed",
+      receipts: [],
       waits: [],
       hands: [],
       cause: { source: "manual", by: "owner" },
@@ -108,4 +110,54 @@ it("offers false and zero outputs, distinguishes trials and hides missing result
   prefs.set({ ...initial, language: "hi" });
   expect(completed([])).toContain("रन का नतीजा");
   expect(completed({ count: 0 }, "dry")).toContain("आज़माइश का नतीजा");
+});
+
+it("puts the uncertain pass ahead of stale retry advice on a failed run", () => {
+  ops.read.mockReturnValue({
+    data: { what: "A separate check failed.", fixes: [{ kind: "retry", text: "Try again now." }] },
+  });
+  const render = (state: string, waiting: boolean) => {
+    const query = {
+      data: {
+        id: "workflow_a",
+        workspace_id: "ws_a",
+        state: "failed",
+        hands: [],
+        cause: { source: "manual", by: "owner" },
+        created_at: 1,
+        definition: {
+          nodes: [
+            { id: "outer", title: "Regions", kind: "each" },
+            { id: "inner", title: "Orders", kind: "each" },
+            { id: "write", title: "File order", kind: "http" },
+          ],
+        },
+        waits: waiting ? [{ kind: "receipt", key: "receipt:lost", node_id: "write" }] : [],
+        receipts: [
+          { id: "old", state: "confirmed", step: "write@outer:1/inner:1" },
+          { id: "lost", state, step: "write@outer:0/inner:1" },
+        ],
+      },
+    } as unknown as ComponentProps<typeof RunStrip>["query"];
+    return renderToStaticMarkup(<RunStrip query={query} onStep={vi.fn()} />);
+  };
+  const pending = render("uncertain", true);
+  expect(pending).toContain("Check what happened");
+  expect(pending).toContain("File order (pass 1 of Regions and pass 2 of Orders)");
+  expect(pending).not.toContain("Go on from there");
+  expect(pending).not.toContain("Try again now.");
+  expect(render("uncertain", false)).toContain("Check what happened");
+  ops.receipts = false;
+  const restricted = render("uncertain", true);
+  expect(restricted).toContain("Ask the owner to check this action");
+  expect(restricted).not.toContain("Check what happened");
+  expect(restricted).not.toContain("Go on from there");
+  ops.receipts = true;
+  expect(render("sending", false)).not.toContain("Go on from there");
+  expect(render("confirmed", true)).not.toContain("Go on from there");
+  expect(render("confirmed", false)).toContain("Go on from there");
+  prefs.set({ ...initial, language: "hi" });
+  expect(render("uncertain", true)).toContain("देखें क्या हुआ");
+  expect(render("uncertain", true)).toContain("File order (Regions का चक्र 1 और Orders का चक्र 2)");
+  expect(render("not_done", false)).toContain("वहीं से आगे बढ़ाएँ");
 });

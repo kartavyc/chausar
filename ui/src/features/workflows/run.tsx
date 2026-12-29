@@ -55,7 +55,10 @@ function Run({
   const chosen = useStore(viewing, (s) => s.view);
   const as = narrow ? "list" : chosen;
   const waiting = run.steps.find((s) => s.id === run.waits.find(needsYou)?.step_id) ?? run.steps.find(asks);
-  const [picked, setPicked] = useState<string | null>(waiting?.node_id ?? null);
+  // A failed run offers receipt review on the strip, even for a different pass.
+  const [picked, setPicked] = useState<string | null>(
+    run.state === "failed" ? null : (waiting?.node_id ?? null),
+  );
   const step = find(def, picked);
   const result = step && look?.steps.get(step.id);
   const own = run.workflow_id;

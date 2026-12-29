@@ -23,7 +23,7 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { go, Link } from "@/shell/router";
 import { AnotherTrial } from "./another-trial";
-import { CurrentRetry } from "./current-retry";
+import { CurrentRetry, passName } from "./current-retry";
 import { handsLine } from "./hands";
 import { useNames } from "./names";
 import { over } from "./overlay";
@@ -129,13 +129,26 @@ function Fixes({
   const why = useOp(
     "workflows.diagnose",
     { id: run.id },
-    { topics: ["runs", "workflow_runs", "workflow_steps"] },
+    { topics: ["runs", "workflow_runs", "workflow_steps", "receipts"] },
   );
   const retry = useAction("workflows.run_retry", {
     quiet: true,
     onSuccess: () => toast(t("Going on from where it stopped.")),
   });
-  const d = why.data;
+  // A sibling can still be waiting for a receipt after the run has failed.
+  // Use the whole run, since the visible pass may be the one that failed.
+  const uncertain = run.receipts.find((r) => r.state === "uncertain");
+  const wait = run.waits.find((w) => w.kind === "receipt");
+  const linked = wait?.key.startsWith("receipt:") ? wait.key.slice("receipt:".length) : undefined;
+  // A shared action may have its original receipt in another run. If this
+  // run has it, trust its latest state over a wait that is still clearing.
+  const receipt =
+    uncertain?.id ?? (linked && !run.receipts.some((r) => r.id === linked) ? linked : undefined);
+  const pending = !!wait || !!uncertain || run.receipts.some((r) => r.state === "sending");
+  const mayRead = useMay("receipts.get");
+  const read = useHas("receipts.get") && mayRead && canOpen("receipt");
+  const tag = uncertain ? uncertain.step : wait?.node_id;
+  const d = pending ? undefined : why.data;
   const has = (kind: string) => d?.fixes.find((f) => f.kind === kind);
   const connect = has("connect");
   const review = has("answer")?.target;
@@ -145,6 +158,23 @@ function Fixes({
   const agent = useOp("runs.get", { id: review ?? "" }, { enabled: Boolean(review && canReview) });
   return (
     <>
+      {pending && (
+        <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            {tag && <span className="font-medium">{passName(run, tag)} · </span>}
+            {receipt
+              ? read
+                ? t("Check this action before continuing the run.")
+                : t("Ask the owner to check this action before continuing the run.")
+              : t("Wait for the action to finish before continuing the run.")}
+          </span>
+          {receipt && read && (
+            <Button size="sm" kind="primary" onClick={() => openPanel("receipt", receipt)}>
+              {t("Check what happened")}
+            </Button>
+          )}
+        </div>
+      )}
       {review && canReview && agent.data?.id === review && agent.data.workspace_id === run.workspace_id && (
         <Button size="sm" onClick={() => openPanel("run", review)}>
           {t("Review the agent's work")}
@@ -162,7 +192,7 @@ function Fixes({
         >
           {t("Open the new attempt")}
         </Link>
-      ) : (
+      ) : pending ? null : (
         <CurrentRetry key={run.id} run={run} />
       )}
       {connect?.target && (

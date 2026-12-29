@@ -180,6 +180,11 @@ impl Flow<'_, '_> {
     }
     /// Continue a failed run: everything finished stays, everything else is put back to work.
     pub fn retry(&mut self) -> Result<()> {
+        // Otherwise a later "did not happen" answer could dispatch the stopped
+        // branch without a fresh decision to continue the failed run.
+        if store::receipt_pending(self.tx, &self.run)? {
+            return Err(Error::conflict("Work from the earlier run still needs to settle."));
+        }
         if let agent_review::Review::Pending(pending) = agent_review::status(self.tx, &self.run)? {
             return Err(pending.error());
         }

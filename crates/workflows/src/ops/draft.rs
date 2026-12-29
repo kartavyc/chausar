@@ -572,6 +572,15 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
                     )],
                 });
             }
+            if store::receipt_pending(c, &run)? {
+                return Ok(WorkflowDiagnosis {
+                    run_id: id.into(),
+                    step,
+                    node,
+                    what: "Work from the earlier run still needs to settle.".into(),
+                    fixes: vec![],
+                });
+            }
             let action = match agent_review::status(c, &run)? {
                 Review::Pending(pending) => {
                     let error = pending.error();
