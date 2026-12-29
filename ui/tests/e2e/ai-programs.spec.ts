@@ -211,7 +211,11 @@ for (const language of ["en", "hi"] as const)
           // The first start lists them too, with the same rows.
           await page.goto(`${app.url}/#token=${app.token}`);
           await expect(page.locator("main").first()).toBeVisible();
-          const row = (name: string) => page.getByRole("listitem").filter({ hasText: name });
+          const row = (name: string) =>
+            page.getByRole("listitem").filter({
+              hasText: name,
+              ...(name === "OpenCode" ? { hasNotText: "OpenCode Go" } : {}),
+            });
           const shoot = async (what: string) => {
             expect
               .soft(await page.evaluate(() => document.body.scrollWidth), what)
@@ -790,10 +794,9 @@ for (const language of ["en", "hi"] as const)
         await goDialog.getByRole("button", { name: cancelLabel }).click();
         expect(startCount()).toBe(1);
         expect(existsSync(prompts)).toBe(false);
-        const goSection = models;
         // Simulating `opencode auth login` outside Chausar still requires another access review before rechecking.
         writeFileSync(goKey, "yes");
-        await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
+        await models.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toContainText(
           /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
         );
@@ -804,7 +807,7 @@ for (const language of ["en", "hi"] as const)
         expect(existsSync(prompts)).toBe(false);
 
         await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
-        await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
+        await models.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toBeVisible();
         await review.getByRole("button", { name: agreeLabel, exact: true }).click();
 
@@ -836,7 +839,7 @@ for (const language of ["en", "hi"] as const)
         await expect(page.getByRole("combobox").filter({ hasText: addedModel })).toBeVisible();
         rmSync(goKey);
         await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
-        await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
+        await models.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toBeVisible();
         await review.getByRole("button", { name: agreeLabel, exact: true }).click();
         await expect(otherGroup.getByRole("radio")).toHaveCount(1);

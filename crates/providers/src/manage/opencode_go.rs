@@ -51,8 +51,15 @@ impl Desk {
     pub(super) fn go_revision(&self, db: &Connection, c: &Ctx, p: &Provider) -> Result<String> {
         let review = self.continuity(db, p, c)?;
         let usual = store::list(db)?.into_iter().find(|p| p.default).map(|p| (p.id, p.reach.client_id));
-        let scope =
-            (review.revision, store::granted(db, ID, c.workspace()?)?, usual, store::choices(db)?.default);
+        // A replacement resets every other grant. A grant made elsewhere since opening
+        // the dialog needs a fresh review, even when the current business did not change.
+        c.workspace()?;
+        let mut query = db
+            .prepare("SELECT workspace_id FROM provider_allowed WHERE provider_id=? ORDER BY workspace_id")?;
+        let grants = query
+            .query_map([ID], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let scope = (review.revision, grants, usual, store::choices(db)?.default);
         Ok(hex::encode(Sha256::digest(serde_json::to_vec(&scope)?)))
     }
 

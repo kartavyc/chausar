@@ -47,9 +47,12 @@ async fn only_the_direct_owner_can_enter_a_credential() {
         let user = owner(&k);
         let p = shown(&user).await;
         let request = connect(&p, "fictional-denied");
-        for caller in
-            [agent(&k, "fiction"), user.clone().with_remote_origin(true), user.clone().with_local_script()]
-        {
+        for caller in [
+            agent(&k, "fiction"),
+            user.clone().with_remote_origin(true),
+            user.clone().with_paired(true),
+            user.clone().with_local_script(),
+        ] {
             assert!(caller.call(OP, request.clone()).await.is_err());
         }
         let mut refused = request.clone();
@@ -101,9 +104,13 @@ async fn verified_only_rotates_sessions_and_fails_closed_on_replacement_and_disc
     let reflect = echo.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/inference/go/openai/v1", listener.local_addr().unwrap());
+    let waiting = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let hold = (waiting.clone(), release.clone());
     let respond = move |headers: HeaderMap, Json(body): Json<Value>| {
         let seen = seen.clone();
         let reflect = reflect.clone();
+        let hold = hold.clone();
         async move {
             assert!(headers["user-agent"].to_str().unwrap().starts_with("Chausar/"));
             let key = headers["authorization"].to_str().unwrap().strip_prefix("Bearer ").unwrap();
@@ -114,9 +121,16 @@ async fn verified_only_rotates_sessions_and_fails_closed_on_replacement_and_disc
             if key == "fictional-key-declined" {
                 return (StatusCode::UNAUTHORIZED, key.to_owned());
             }
+            if key == "fictional-key-delayed" {
+                hold.0.notify_one();
+                hold.1.notified().await;
+            }
             assert!(matches!(
                 key,
-                "fictional-key-first" | "fictional-key-next" | "fictional-key-wrong-model"
+                "fictional-key-first"
+                    | "fictional-key-next"
+                    | "fictional-key-wrong-model"
+                    | "fictional-key-delayed"
             ));
             let model = if key.ends_with("wrong-model") { "other" } else { "kimi-k3" };
             let answer = if reflect.load(std::sync::atomic::Ordering::SeqCst) { key } else { "ready" };
@@ -194,7 +208,28 @@ async fn verified_only_rotates_sessions_and_fails_closed_on_replacement_and_disc
     let stop = |p: &Value| json!({"id":ID,"reviewed_connection":p["continuity"]["revision"]});
     assert!(user.call("providers.disconnect", stop(&now)).await.is_err());
     let slot = roster::credential_name(ID, &saved().reach);
-    user.call("providers.disconnect", stop(&new)).await.unwrap();
+    let grant =
+        |account: &Value, allowed| json!({"id":ID,"allowed":allowed,"reviewed":account["work_revision"]});
+    let off = user.call("providers.allow_work", grant(&new, false)).await.unwrap();
+    assert!(ask(&k, &*runtime, "one").await.is_err());
+    assert!(user.call("providers.allow_work", grant(&new, true)).await.is_err());
+    let restored = user.call("providers.allow_work", grant(&off, true)).await.unwrap();
+    let prior_session = sessions.lock().unwrap().last().unwrap().clone();
+    assert_eq!(ask(&k, &*runtime, "one").await.unwrap(), "ready");
+    assert_ne!(sessions.lock().unwrap().last().unwrap(), &prior_session);
+    let mut retry = connect(&restored, "");
+    retry.as_object_mut().unwrap().remove("key");
+    let checked = user.call(OP, retry).await.unwrap();
+    assert_eq!(slot, roster::credential_name(ID, &saved().reach));
+    // Disconnect wins against an in-flight answer, including one that confirms the exact model.
+    let still_testing = user.call(OP, connect(&checked, "fictional-key-delayed"));
+    let disconnect = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), waiting.notified()).await.unwrap();
+        user.call("providers.disconnect", stop(&checked)).await.unwrap();
+        release.notify_one();
+    };
+    let (late, ()) = tokio::join!(still_testing, disconnect);
+    assert!(late.is_err());
     assert!(k.vault().get(&slot).unwrap().is_none());
     assert!(ask(&k, &*runtime, "one").await.is_err());
     assert!(!saved().connected);
