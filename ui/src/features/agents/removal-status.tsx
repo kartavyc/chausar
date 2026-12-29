@@ -1,38 +1,11 @@
 import { useId, useState } from "react";
-import type { CleanupOutcome } from "@/contracts";
+import type { CleanupOutcome, ProviderDisposition as History, RemovedAgent as Entry } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Time, Waiting } from "@/kit";
 import { agentName, cleanText } from "./names";
 
 const operation = "agents.removal_status";
-type History = {
-  provider_id: string;
-  provider: string;
-  account: string | null;
-  previous_account: boolean;
-  outcome: CleanupOutcome;
-  requests: number;
-};
-type Entry = {
-  name: string;
-  seq: number;
-  at: number;
-  deleted_chats: number | null;
-  kept_chats: number | null;
-  stopping: boolean;
-  folders: { retained: number; pending: number; failed: number; removed_or_absent: number; retry: string[] };
-  history: History[];
-};
-type RemovalOps = {
-  [operation]: {
-    input: { before?: number | null; id?: string | null; reviewed?: string | null };
-    output: { removed: Entry[]; chat_history: History[]; before: number | null };
-  };
-};
-declare module "@/contracts" {
-  interface Ops extends RemovalOps {}
-}
 
 function HistoryResults({ rows }: { rows: History[] }) {
   if (!rows.length) return null;

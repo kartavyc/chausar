@@ -26,6 +26,7 @@ describe("tool call limits", () => {
     expect(callProgress(3)).toBe("3");
   });
   it("distinguishes missing, partial and known zero prices", () => {
+    expect(workCost({ cost_complete: true })).toBe("cost not known");
     expect(workCost({ cost_micros: 0 })).toBe("cost not known");
     expect(workCost({ cost_micros: 0, cost_complete: false })).toBe("cost not known");
     expect(workCost({ cost_micros: 0, cost_complete: true })).toContain("0.00");

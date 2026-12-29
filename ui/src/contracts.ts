@@ -555,6 +555,12 @@ export type AgentRemovalReview = {
   shown: Shown[];
 };
 
+export type AgentRemovalStatus = {
+  removed: RemovedAgent[];
+  before?: number | null;
+  chat_history: ProviderDisposition[];
+};
+
 export type AgentStartedChats = {
   /** Null explicitly targets the server. */
   agent_id?: string | null;
@@ -2122,6 +2128,8 @@ export type Budget = {
   seconds?: number | null;
   /** Times the agent may be sent back to work. */
   turns?: number | null;
+  /** Chausar tool attempts across this run and its descendants, including failed calls. */
+  tool_calls?: number | null;
 };
 
 export type Build = {
@@ -3979,6 +3987,7 @@ export type ContextUse = {
   percent?: number | null;
   reported: boolean;
   compact_next: boolean;
+  summary_limit?: string | null;
   session: boolean;
   input_tokens?: number | null;
   cached_tokens?: number | null;
@@ -4106,6 +4115,15 @@ export type ConversationRead = {
   unread?: boolean;
   /** Auto-read an exact visible message without undoing progress made in another window. */
   advance_only?: boolean;
+};
+
+export type ConversationRemovalReview = {
+  revision: string;
+  title: string;
+  messages: number;
+  active: number;
+  queued: number;
+  provider_copies: number;
 };
 
 export type ConversationState = "open" | "paused" | "archived";
@@ -6062,6 +6080,14 @@ export type FolderChoice = {
   can_create_inside: boolean;
   can_rename: boolean;
   can_delete: boolean;
+};
+
+export type FolderDisposition = {
+  pending: number;
+  retained: number;
+  removed_or_absent: number;
+  failed: number;
+  retry: string[];
 };
 
 export type FolderResult = {
@@ -13988,6 +14014,15 @@ export type Provider = {
   answered_at?: number | null;
 };
 
+export type ProviderDisposition = {
+  provider_id: string;
+  provider: string;
+  account?: string | null;
+  previous_account: boolean;
+  outcome: CleanupOutcome;
+  requests: number;
+};
+
 export type ProviderKind = "program" | "api" | "local";
 
 export type ProviderState = "not_installed" | "off" | "needs_sign_in" | "unhealthy" | "ready";
@@ -14763,6 +14798,12 @@ export type ReminderCalendar = {
   issue?: Issue3 | null;
 };
 
+export type RemovalLookup = {
+  before?: number | null;
+  id?: string | null;
+  reviewed?: string | null;
+};
+
 export type RemovalPreview = {
   role: DeviceCustomRole;
   members: MemberImpact[];
@@ -14770,7 +14811,12 @@ export type RemovalPreview = {
 
 export type RemoveAgent = {
   id: string;
-  /** The exact review read on the desktop. Older callers can still delete by ID. */
+  /** The exact review read on the desktop. Required for paired owners and destructive screen actions. */
+  reviewed?: string | null;
+};
+
+export type RemoveConversation = {
+  id: string;
   reviewed?: string | null;
 };
 
@@ -14793,6 +14839,17 @@ export type RemoveTeamMember = {
 export type Removed = {
   /** Files now in the trash. */
   trashed: number;
+};
+
+export type RemovedAgent = {
+  seq: number;
+  name: string;
+  at: number;
+  deleted_chats?: number | null;
+  kept_chats?: number | null;
+  stopping: boolean;
+  folders: FolderDisposition;
+  history: ProviderDisposition[];
 };
 
 export type Rename = {
@@ -16141,6 +16198,8 @@ export type Run = {
   checks: number;
   budget: Budget;
   used: Used;
+  /** Including delegated work. Available to the owner on runs.get. */
+  family_tool_calls?: number | null;
   /** What it was asked to run on. `tried` lists providers that failed on the way. */
   choice: Choice;
   tried: string[];
@@ -19995,7 +20054,8 @@ export type Used = {
   input_tokens?: number;
   cached_tokens?: number;
   output_tokens?: number;
-  /** Zero when the provider does not report cost. */
+  /** Sum of reported prices. Missing prices never establish that a turn was free. */
+  cost_complete?: boolean | null;
   cost_micros?: number;
   ms?: number;
   turns?: number;
@@ -22087,6 +22147,8 @@ export interface Ops {
   "agents.portrait": { input: GetPortrait; output: string };
   /** Review agent profile changes (admin) */
   "agents.propose_profile": { input: ProfileProposal; output: Done };
+  /** Check deletion details (read) */
+  "agents.removal_status": { input: RemovalLookup; output: AgentRemovalStatus };
   /** Delete an agent (delete) */
   "agents.remove": { input: RemoveAgent; output: Done };
   /** Review what deleting an agent does (read) */
@@ -23172,7 +23234,9 @@ export interface Ops {
   /** Review your activity across agents (read) */
   "conversations.recap": { input: RecapPeriod; output: Recap };
   /** Delete a conversation (delete) */
-  "conversations.remove": { input: ById; output: Done };
+  "conversations.remove": { input: RemoveConversation; output: Done };
+  /** Review deleting a conversation (read) */
+  "conversations.remove_preview": { input: ById; output: ConversationRemovalReview };
   /** Request a fresh chat after this reply (write) */
   "conversations.request_fresh_context": { input: Empty; output: Done };
   /** Start fresh in a conversation (write) */

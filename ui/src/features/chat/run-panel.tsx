@@ -86,7 +86,7 @@ function CarryOn({ run }: { run: Run }) {
   const num = (x: string) => (x.trim() && Number.isFinite(Number(x)) ? Number(x) : null);
   const [dollarPart = "", fraction = ""] = dollars.trim().split(".");
   const micros = dollars.trim() ? Number(dollarPart + fraction.padEnd(6, "0")) : null;
-  const charged = run.family_tool_calls ?? run.used.tool_calls;
+  const charged = run.family_tool_calls ?? run.used.tool_calls ?? 0;
   const atCallLimit = run.budget.tool_calls != null && charged >= run.budget.tool_calls;
   const over = run.state === "over_budget" || atCallLimit;
   const invalidCalls = over && (atCallLimit || !!calls.trim()) && !validCallLimit(calls, charged);
@@ -344,11 +344,11 @@ function RunDetails({ run: r, title, selected }: { run: Run; title: string; sele
           [t("Tokens"), tokens > 0 ? count(tokens) : null],
           [
             t("Uncached input"),
-            tokens > 0 ? count(Math.max(0, used.input_tokens - used.cached_tokens)) : null,
+            tokens > 0 ? count(Math.max(0, (used.input_tokens ?? 0) - (used.cached_tokens ?? 0))) : null,
           ],
-          [t("Cached input"), tokens > 0 ? count(used.cached_tokens) : null],
-          [t("Output tokens"), tokens > 0 ? count(used.output_tokens) : null],
-          [t("Tool calls"), count(used.tool_calls)],
+          [t("Cached input"), tokens > 0 ? count(used.cached_tokens ?? 0) : null],
+          [t("Output tokens"), tokens > 0 ? count(used.output_tokens ?? 0) : null],
+          [t("Tool calls"), count(used.tool_calls ?? 0)],
           [
             t("Calls including delegated work"),
             r.family_tool_calls != null ? callProgress(r.family_tool_calls, r.budget.tool_calls) : null,
