@@ -98,7 +98,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.conflict_ask", "Ask a candidate which of two things to go by")
             .describe("When an employer asks for one thing and the candidate said another. Both are quoted from their own messages and the candidate is asked. Never pick one yourself: until they answer, nothing can be written for this role."),
         |c: Ctx, i: Raise| async move {
-            let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+            let o = c.read(|db| opportunities::get_in(db, c.workspace()?, &i.opportunity_id))?;
             access::check(&c, &o.candidate_id, "careers.conflict_ask")?;
             employer_said(&c, &o, &i).await?;
             heard::verify(&c, &o.candidate_id, &i.words, &i.heard).await?;

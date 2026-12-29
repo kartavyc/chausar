@@ -146,6 +146,23 @@ async fn an_inaccessible_record_has_the_same_error_as_a_missing_one_even_in_deta
         ("careers.document_file", json!({"id":d})),
         ("careers.document_approve", json!({"id":d,"fingerprint":"version"})),
         ("careers.opportunity", json!({"id":o})),
+        ("careers.contact_find", json!({"opportunity_id":o})),
+        ("careers.reply_read", json!({"opportunity_id":o,"intent":"interested"})),
+        (
+            "careers.approach_start",
+            json!({
+                "opportunity_id":o,"email":"ravi@orbitlabs.example",
+                "emails":[{"subject":"Role","text":"I would like to discuss this role."}]
+            }),
+        ),
+        (
+            "careers.conflict_ask",
+            json!({
+                "opportunity_id":o,"their_words":"Bengaluru","words":"Pune",
+                "their_message":{"thread_id":"employer","message_id":"one"},
+                "heard":{"thread_id":"applicant","message_id":"two"}
+            }),
+        ),
         ("careers.shortlist_answer", json!({"opportunity_id":o,"answer":"accept"})),
         ("careers.application_prepare", json!({"opportunity_id":o,"cv_id":d})),
         ("careers.interview_propose", json!({"opportunity_id":o,"slots":[slot]})),

@@ -153,7 +153,7 @@ async fn find(c: &Ctx, i: &Find) -> Result<Found> {
     let ws = c.workspace()?.to_string();
     let now = c.k.now();
     let (o, domain, stop) = c.read(|db| {
-        let o = opportunities::get(db, &i.opportunity_id)?;
+        let o = opportunities::get_in(db, &ws, &i.opportunity_id)?;
         let domain = match &o.role_id {
             Some(r) => crate::roles::get(db, r)?.domain,
             None => String::new(),
@@ -243,7 +243,7 @@ pub fn register(s: &mut Setup) {
             .describe("Asks the connected search services in turn for public addresses at the employer of a role, each with the page it stands on. An empty answer never means that there is nobody: `says` is what may be told. Answers are kept, so asking again costs nothing.")
             .timeout(180),
         |c: Ctx, i: Find| async move {
-            let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+            let o = c.read(|db| opportunities::get_in(db, c.workspace()?, &i.opportunity_id))?;
             access::check(&c, &o.candidate_id, "careers.contact_find")?;
             find(&c, &i).await
         },

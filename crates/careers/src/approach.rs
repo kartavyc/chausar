@@ -204,7 +204,7 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     let now = c.k.now();
     let (o, who, stop) = c.read(|db| {
         crate::openers::allowed(db, &ws, i.style.as_deref())?;
-        let o = opportunities::get(db, &i.opportunity_id)?;
+        let o = opportunities::get_in(db, &ws, &i.opportunity_id)?;
         crate::conflicts::clear_of(db, &o.id)?;
         if let Some(id) = &o.role_id
             && crate::filter::Judge::load(db, &o.candidate_id)?
@@ -318,7 +318,7 @@ fn check_review(c: &Ctx, sequence: &str, op: &str) -> Result<opportunities::Oppo
             )
         })?
         .ok_or_else(|| Error::not_found("email sequence", sequence))?;
-    let o = c.read(|db| opportunities::get(db, &oid))?;
+    let o = c.read(|db| opportunities::get_in(db, ws, &oid))?;
     access::check(c, &o.candidate_id, op)?;
     c.read(|db| crate::conflicts::clear_of(db, &o.id))?;
     if let Some(b) = c.read(|db| guard::sending(db, &o.candidate_id, &to, Some(&o.company)))? {
@@ -534,7 +534,7 @@ fn sent(tx: &Tx, h: &Heard) -> Result<()> {
         "INSERT INTO careers_sends(id,workspace_id,candidate_id,opportunity_id,recipient,kind,step,origin,sequence_id,provider_id,sent_at) VALUES(?,?,?,?,?,?,?,'chausar',?,?,?)",
         params![new_id("send"), h.ws, h.candidate, h.opportunity, h.to, if step <= 1 { "first" } else { "follow_up" }, step, h.seq, h.e.data["message_id"].as_str(), h.e.at],
     )?;
-    if opportunities::get(tx, &h.opportunity)?.state == OpportunityState::Accepted {
+    if opportunities::get_in(tx, h.ws, &h.opportunity)?.state == OpportunityState::Accepted {
         opportunities::advance(
             tx,
             &h.opportunity,
@@ -576,7 +576,7 @@ fn ended(tx: &Tx, h: &Heard) -> Result<()> {
     if n == 0 {
         return Ok(());
     }
-    let o = opportunities::get(tx, &h.opportunity)?;
+    let o = opportunities::get_in(tx, h.ws, &h.opportunity)?;
     if kind != "reply" {
         if OpportunityMachine::could(o.state, OpportunityEvent::Close) {
             opportunities::close(tx, h.ws, &o.id, "they asked not to be contacted")?;
@@ -647,7 +647,7 @@ pub fn register(s: &mut Setup) {
         move |c: Ctx, i: Start| {
             let claims = claims.clone();
             async move {
-                let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+                let o = c.read(|db| opportunities::get_in(db, c.workspace()?, &i.opportunity_id))?;
                 access::check(&c, &o.candidate_id, "careers.approach_start")?;
                 start(&c, i, &claims).await
             }
@@ -667,7 +667,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.reply_read", "Record what an employer's reply means")
             .describe("Interested, not now, no, or wrong person. Use only after reading the reply."),
         |c: Ctx, i: ReplyRead| async move {
-            let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+            let o = c.read(|db| opportunities::get_in(db, c.workspace()?, &i.opportunity_id))?;
             access::check(&c, &o.candidate_id, "careers.reply_read")?;
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
@@ -712,7 +712,7 @@ pub fn register(s: &mut Setup) {
                     let why = "that one came to nothing, others may still answer";
                     stages::fire(tx, &ws, &o.candidate_id, StageEvent::CarryOn, why)?;
                 }
-                opportunities::get(tx, &o.id)
+                opportunities::get_in(tx, &ws, &o.id)
             })
         },
     );
