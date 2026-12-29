@@ -13456,6 +13456,8 @@ export type PreflightInput = {
   /** `email`, `whatsapp`, `sms`... or the connected service, such as `gmail`. */
   channel: string;
   to: string;
+  /** Inbox only. The visible copies on one reviewed IMAP letter. */
+  copies?: string[];
   /** The account it goes out from, by `connection_id` or `whose`. Required when it is about someone. */
   from?: SendingFrom | null;
   subject?: string | null;
