@@ -3849,6 +3849,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check the connected app for missed events before resuming this routine.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the connection and refresh billing.",
       "crate": "billing"
     },
@@ -17733,8 +17737,16 @@
       "crate": "business"
     },
     {
+      "text": "Some MCP events may have been missed.",
+      "crate": "workflows"
+    },
+    {
       "text": "Some draft preview bytes on disk",
       "crate": "files"
+    },
+    {
+      "text": "Some events may be missing. Check the connected app for any work left to do.",
+      "crate": "workflows"
     },
     {
       "text": "Some files could not be attached. Check the latest versions in Files before using them.",
@@ -20178,6 +20190,10 @@
     },
     {
       "text": "The MCP event response is too large.",
+      "crate": "connect"
+    },
+    {
+      "text": "The MCP server could not continue from the last check.",
       "crate": "connect"
     },
     {
