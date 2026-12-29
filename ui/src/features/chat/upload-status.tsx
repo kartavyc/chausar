@@ -31,14 +31,14 @@ export function UploadStatus({ transfer }: { transfer: Pick<FileTransfer, "sourc
   if (loaded === null) return <>{bytes(size)}</>;
   const done = loaded >= size;
   return (
-    <span className="flex items-center gap-2 text-xs tabular-nums text-fg2">
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg2">
       <progress
         aria-label={t("Uploading {name}", { name })}
         max={size || 1}
         value={done ? undefined : loaded}
-        className="h-1.5 w-12 shrink-0 accent-current"
+        className="h-1.5 w-12 max-w-full accent-current"
       />
-      <span className="truncate">
+      <span className="min-w-0 wrap-anywhere">
         {done
           ? t("Finishing upload")
           : `${Math.floor((loaded * 100) / size)}% · ${bytes(loaded)} / ${bytes(size)}`}

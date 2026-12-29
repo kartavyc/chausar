@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Lightbulb, X } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useId, useState } from "react";
 import type { ChatSuggestion, Conversation, Message, ReviewStatus } from "@/contracts";
 import {
   asError,
@@ -17,14 +17,14 @@ import { useAgents } from "@/features/agents/use-agents";
 import { backgroundReviewOps } from "@/features/settings/experiments";
 import { goToSetting } from "@/features/settings/target";
 import { t } from "@/i18n";
-import { Button, Checkbox, IconButton, Spinner, store, useStore } from "@/kit";
+import { Button, IconButton, Popover, Spinner, store, useStore } from "@/kit";
 import { useOwner } from "@/shell/role";
-import type { DraftStore } from "./drafts";
+import { hasContents, type DraftStore } from "./drafts";
 import { isReviewSuggestion } from "./parts";
 
 // A previous local opt-in never authorises paid work with the app closed.
 // Remember dismissals on this device, never the words of an offer.
-type Preference = { enabled?: boolean; last?: string };
+type Preference = { last?: string };
 const preferences = store<Record<string, Preference>>("chausar.next-question", {});
 
 type Props = {
@@ -114,7 +114,7 @@ function Offer({
     (!chat.choice?.model || chat.choice.model === profile?.model) &&
     (!chat.choice?.effort || chat.choice.effort === profile?.effort);
   const sameAI = profile?.required_ai ? profile.required_ai.provider_id === reply.provenance?.provider : own;
-  const canEnable = !reviewSupported || (reviewAllowed && sameAI);
+  const canEnable = !reviewSupported || (reviews.isSuccess && reviewAllowed && sameAI);
   const reviewBlocked = reviewSupported && reviews.isSuccess && !canEnable;
   const request = { conversation_id: chat.id, question_id: question.id, reply_id: reply.id };
   // A read can only collect a finished offer for this exact pair. A reconnect,
@@ -133,27 +133,36 @@ function Offer({
     gcTime: 0,
     refetchOnMount: "always",
   });
-  const change = useAction("conversations.set_suggestions");
+  const change = useAction("conversations.set_suggestions", {
+    onSuccess: () => offer.refetch(),
+  });
+  const [open, show] = useState(false);
+  const cost = useId();
+  const automaticCost = useId();
+  const localHint = useId();
+  const stateId = useId();
   // Older engines cannot distinguish a local preference from a paid one.
-  const settings = offer.data as (ChatSuggestion & { local_only?: boolean }) | undefined;
+  const settings = (offer.error ? undefined : offer.data) as
+    (ChatSuggestion & { local_only?: boolean }) | undefined;
   const enabled = !!settings?.enabled;
   const local = settings?.local_only === true;
-  const showLocal = !offer.error && settings?.local_only !== undefined && (!enabled || local);
+  const showLocal = settings?.local_only !== undefined && (!enabled || local);
   const [manual, set] = useState<string>();
   const [problem, report] = useState<string>();
   const [busy, pending] = useState(false);
   const hide = pref?.last === reply.id;
-  const suggestion =
-    hide || posted
-      ? undefined
-      : (manual ?? (!offer.error && !change.isPending && enabled ? offer.data?.text : undefined));
+  const suggestion = posted
+    ? undefined
+    : (manual ?? (!hide && !offer.error && enabled ? settings?.text : undefined));
   const close = () => {
-    preferences.set((s) => ({ ...s, [identity]: { last: reply.id } }));
+    if (suggestion) preferences.set((s) => ({ ...s, [identity]: { last: reply.id } }));
     set(undefined);
     report(undefined);
   };
   const ask = async () => {
-    if (source.get().text || source.get().files.length || busy) return;
+    if (hasContents(source.get()) || busy || change.isPending) return;
+    show(false);
+    report(undefined);
     pending(true);
     try {
       const text = await call("conversations.suggest", request);
@@ -166,26 +175,27 @@ function Offer({
     }
   };
   const acceptQuestion = () => {
-    if (!suggestion || source.get().text || source.get().files.length) return;
-    source.set((d) => (d.text || d.files.length ? d : { ...d, text: suggestion }));
+    if (!suggestion || hasContents(source.get())) return;
+    source.set((d) => (hasContents(d) ? d : { ...d, text: suggestion }));
     close();
     input.current?.focus();
   };
   useEffect(() => {
     const el = input.current;
-    if (!el || !suggestion || hide) return;
+    if (!el || !suggestion || open) return;
     const key = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
         event.isComposing ||
+        event.keyCode === 229 ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
         event.shiftKey ||
         event.repeat ||
         el.getAttribute("aria-expanded") === "true" ||
-        source.get().text ||
-        source.get().files.length
+        el.hasAttribute("aria-activedescendant") ||
+        hasContents(source.get())
       )
         return;
       if (event.key !== "Tab" && event.key !== "Escape") return;
@@ -197,89 +207,194 @@ function Offer({
     el.addEventListener("keydown", key);
     return () => el.removeEventListener("keydown", key);
   });
-  if ((!posted && hide && !enabled) || (automatic && offer.isPending)) return null;
-  const display = !!(suggestion || problem || busy);
+  if (automatic && offer.isPending) return null;
+  const mayAsk = !hide && !posted && !suggestion && !local && (!enabled || reviewBlocked);
+  const configure = (value: boolean, localOnly: boolean) => {
+    change.mutate(
+      { conversation_id: chat.id, enabled: value, ...(localOnly && { local_only: true }) },
+      {
+        onSuccess: () => {
+          if (!value) {
+            close();
+            show(false);
+          }
+        },
+      },
+    );
+  };
+  const state = local
+    ? t("Local suggestions on")
+    : enabled
+      ? reviewBlocked
+        ? t("Automatic AI suggestions paused")
+        : t("Automatic AI suggestions on")
+      : t("Suggest a follow-up");
   return (
-    <div
-      className={
-        display || enabled || posted
-          ? "flex basis-full flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1 text-sm text-mute"
-          : "contents text-sm text-mute"
-      }
-    >
-      {busy ? (
-        <Spinner label={t("Thinking of a question")} />
-      ) : suggestion ? (
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-inner px-2 py-1.5 text-left text-fg2 hover:bg-hover"
-          onClick={acceptQuestion}
-          title={t("Add to your draft")}
-        >
-          <Lightbulb size={15} className="shrink-0" />
-          <span className="flex-1 wrap-anywhere">{suggestion}</span>
-          <kbd className="rounded border bg-surface px-1 text-xs narrow:hidden">{t("Tab")}</kbd>
-        </button>
-      ) : problem ? (
-        <span role="status">{problem}</span>
-      ) : (
-        !hide &&
-        !posted &&
-        !local &&
-        (!enabled || reviewBlocked) && (
-          <Button kind="ghost" size="sm" className="ml-auto px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
-            <Lightbulb size={14} aria-hidden className="hidden @min-[34rem]:inline" />
-            {t("Suggest a follow-up")}
-          </Button>
-        )
-      )}
-      {!display && !hide && !posted && !local && (!enabled || reviewBlocked) && (
-        <span className="text-xs">{t("One AI request may cost extra.")}</span>
-      )}
-      {display && <IconButton size="sm" icon={X} label={t("Dismiss suggestion")} onClick={close} />}
-      {!busy && automatic && showLocal && (
-        <Checkbox
-          label={t("Suggest from prices, times and comparisons here without another AI request")}
-          checked={local}
-          disabled={change.isPending}
-          onChange={(value) => {
-            if (!value) close();
-            const input = { conversation_id: chat.id, enabled: value, local_only: true };
-            change.mutate(input);
-          }}
-        />
-      )}
-      {!busy && automatic && !local && (display || enabled || pref?.enabled || posted || canEnable) && (
-        <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          {(canEnable || enabled) && (
-            <Checkbox
-              label={t("Suggest after each reply here")}
-              checked={enabled}
-              disabled={change.isPending}
-              onChange={(value) => {
-                if (!value) close();
-                change.mutate({ conversation_id: chat.id, enabled: value });
-              }}
-            />
-          )}
-          {canEnable ? (
-            <span>
-              {settings?.local_only !== undefined && t("Skipped if it could cost more than one US cent.")}{" "}
-              {review?.suggest_in_chat
-                ? t(
-                    "Uses one extra AI request even when this chat is closed. Suggestions appear here as agent messages.",
-                  )
-                : t("Uses one extra AI request even when this chat is closed. Nothing sends automatically.")}
-            </span>
-          ) : reviews.isSuccess && !reviewAllowed ? (
-            <Button kind="ghost" size="sm" onClick={() => goToSetting("experiments")}>
-              {t("Set up background reviews for automatic suggestions")}
+    <>
+      {(automatic || mayAsk) && (
+        <Popover
+          side="top"
+          align="end"
+          label={t("Follow-up suggestion")}
+          open={open}
+          onOpenChange={show}
+          className="w-80 max-w-[calc(100vw-1rem)] space-y-3 rounded-xl! p-4! text-sm wrap-anywhere"
+          trigger={
+            <Button
+              kind="ghost"
+              size="sm"
+              aria-label={t("Suggest a follow-up")}
+              aria-describedby={enabled ? stateId : undefined}
+              title={state}
+              className="ml-auto w-8 px-0! text-xs! aria-expanded:bg-hover touch:w-10 @min-[36rem]:w-auto! @min-[36rem]:px-2!"
+            >
+              <Lightbulb size={15} strokeWidth={1.75} aria-hidden fill={enabled ? "currentColor" : "none"} />
+              <span className="hidden @min-[36rem]:inline">{t("Suggest a follow-up")}</span>
+              {enabled && (
+                <span id={stateId} className="sr-only">
+                  {state}
+                </span>
+              )}
             </Button>
-          ) : reviews.isSuccess && !sameAI ? (
-            <span>{t("Automatic suggestions use the same AI as background reviews.")}</span>
-          ) : null}
+          }
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">{enabled ? state : t("Follow-up suggestion")}</h3>
+            <IconButton icon={X} label={t("Close")} size="sm" onClick={() => show(false)} />
+          </div>
+          {automatic && offer.error ? (
+            <div className="space-y-2">
+              <p role="alert">{asError(offer.error).message}</p>
+              <Button size="sm" busy={offer.isFetching} onClick={() => void offer.refetch()}>
+                {t("Try again")}
+              </Button>
+            </div>
+          ) : (
+            <>
+              {automatic && showLocal && (
+                <div className="space-y-1">
+                  <label className="flex min-h-6 items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 accent-accent-strong"
+                      aria-describedby={localHint}
+                      checked={local}
+                      disabled={busy || change.isPending}
+                      onChange={(e) => configure(e.currentTarget.checked, true)}
+                    />
+                    {t("Local follow-ups")}
+                  </label>
+                  <p id={localHint} className="pl-6 text-xs text-fg2">
+                    {t("Use prices, times and comparisons in future replies without another AI request.")}
+                  </p>
+                </div>
+              )}
+              {mayAsk && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                  <p id={cost} className="min-w-[min(8rem,100%)] flex-1 text-xs text-fg2">
+                    {t("One AI request may cost extra.")}
+                  </p>
+                  <Button size="sm" aria-describedby={cost} disabled={busy || change.isPending} onClick={ask}>
+                    {t("Ask AI once")}
+                  </Button>
+                </div>
+              )}
+              {automatic && !local && (
+                <div className="space-y-2 border-t border-line pt-3">
+                  {canEnable && (
+                    <p id={automaticCost} className="text-xs text-fg2">
+                      {review?.suggest_in_chat
+                        ? t(
+                            "Uses one extra AI request even when this chat is closed. Suggestions appear here as agent messages.",
+                          )
+                        : t(
+                            "Uses one extra AI request even when this chat is closed. Nothing sends automatically.",
+                          )}{" "}
+                      {settings?.local_only !== undefined &&
+                        t("Skipped if it could cost more than one US cent.")}
+                    </p>
+                  )}
+                  {(canEnable || enabled) && (
+                    <label className="flex min-h-6 items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-accent-strong"
+                        aria-describedby={canEnable ? automaticCost : undefined}
+                        checked={enabled}
+                        disabled={busy || change.isPending}
+                        onChange={(e) => configure(e.currentTarget.checked, false)}
+                      />
+                      {t("Suggest after each reply here")}
+                    </label>
+                  )}
+                  {reviews.isSuccess && !reviewAllowed && reviewSupported ? (
+                    <button
+                      type="button"
+                      className="text-left text-xs font-medium text-accent-text hover:underline"
+                      onClick={() => goToSetting("experiments")}
+                    >
+                      {t("Set up background reviews for automatic suggestions")}
+                    </button>
+                  ) : reviewBlocked ? (
+                    <p className="text-fg2">
+                      {t("Automatic suggestions use the same AI as background reviews.")}
+                    </p>
+                  ) : reviews.error ? (
+                    <>
+                      <p role="alert">{asError(reviews.error).message}</p>
+                      <Button size="sm" busy={reviews.isFetching} onClick={() => void reviews.refetch()}>
+                        {t("Try again")}
+                      </Button>
+                    </>
+                  ) : reviewSupported && reviews.isPending ? (
+                    <Spinner label={t("Loading")} />
+                  ) : null}
+                </div>
+              )}
+            </>
+          )}
+        </Popover>
+      )}
+      {(busy || suggestion || problem) && (
+        <div className="flex min-w-0 basis-full items-center gap-2 py-1 text-sm text-fg2">
+          {busy ? (
+            <span role="status" className="flex items-center gap-2">
+              <Spinner /> {t("Thinking of a question")}
+            </span>
+          ) : (
+            <>
+              {suggestion ? (
+                <button
+                  type="button"
+                  className="anim-rise flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-inner px-3 py-2 text-left transition-colors hover:bg-hover"
+                  onClick={acceptQuestion}
+                  title={t("Add to your draft")}
+                  aria-keyshortcuts="Tab"
+                >
+                  <Lightbulb size={15} aria-hidden className="shrink-0" />
+                  <span className="min-w-0 flex-1 wrap-anywhere" aria-live="polite">
+                    {suggestion}
+                  </span>
+                  <kbd className="rounded border bg-surface px-1 text-xs narrow:hidden">{t("Tab")}</kbd>
+                </button>
+              ) : (
+                <span role="status" className="min-w-0 flex-1 wrap-anywhere">
+                  {problem}
+                </span>
+              )}
+              <IconButton
+                size="sm"
+                icon={X}
+                label={t("Dismiss suggestion")}
+                onClick={() => {
+                  close();
+                  input.current?.focus();
+                }}
+              />
+            </>
+          )}
         </div>
       )}
-    </div>
+    </>
   );
 }

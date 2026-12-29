@@ -141,3 +141,36 @@ test("retry keeps an unsent attachment on this device if workspace access change
   expect(requests).toBe(1);
   await expect(app.call("files.get", { path: "Attachments/prices.txt" }, ws)).rejects.toThrow();
 });
+
+test("long attachment names and retry details wrap without covering actions in a small composer", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Upload review");
+  await page.setViewportSize({ width: 320, height: 710 });
+  await app.open(page, "/chat/new", ws);
+  await expect(page.getByRole("button", { name: "Who can read this chat?" })).toContainText(
+    "Owner devices only",
+  );
+  await page.route("**/files?**", (route) => route.abort());
+  const name = "project" + "revision".repeat(11) + ".txt";
+  await input(page).fill("Review only");
+  await choose(page, name);
+  const item = tray(page).getByRole("listitem");
+  const retry = button(page, "Retry upload of " + name);
+  const remove = button(page, "Remove " + name);
+  await expect(retry).toBeVisible();
+  await expect(remove).toBeVisible();
+  await expect(item).toContainText("Upload interrupted");
+  await expect(item.getByText(name, { exact: true })).toBeVisible();
+  expect(
+    await item.evaluate((el) =>
+      [el, ...el.querySelectorAll("bdi,span")].every((child) => child.scrollWidth <= child.clientWidth + 1),
+    ),
+  ).toBe(true);
+  await expect(button(page, "Send")).toBeDisabled();
+  await remove.click();
+  await expect(tray(page)).toHaveCount(0);
+  await expect(input(page)).toHaveValue("Review only");
+  await expect(button(page, "Send")).toBeEnabled();
+});

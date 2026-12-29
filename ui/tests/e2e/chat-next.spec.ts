@@ -1,6 +1,18 @@
+import type { Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, reviewModel, reviewProvider, type Stage } from "./fixtures";
 import type { Conversation, Message, ReviewStatus } from "../../src/contracts";
+
+const followUp = (page: Page) => page.getByRole("button", { name: "Suggest a follow-up", exact: true });
+const options = (page: Page) => page.getByRole("dialog", { name: "Follow-up suggestion" });
+
+async function askOnce(page: Page) {
+  const ask = options(page).getByRole("button", { name: "Ask AI once" });
+  await expect(options(page).getByText("One AI request may cost extra.")).toBeVisible();
+  await expect(ask).toHaveAccessibleDescription("One AI request may cost extra.");
+  await ask.press("Enter");
+  await expect(options(page)).toBeHidden();
+}
 
 async function allowReviews(app: Stage, ws: string, agent_id: string) {
   await app.call("agents.update", { id: agent_id, provider_id: reviewProvider, model: reviewModel }, ws);
@@ -47,16 +59,26 @@ test("a suggested question is optional, can be accepted with Tab and never sends
     .poll(async () => (await list()).some((m) => m.sender.kind === "agent" && m.state === "complete"))
     .toBe(true);
   await app.open(page, "/chat/" + id, ws);
-  const ask = page.getByRole("button", { name: "Suggest a follow-up", exact: true });
+  const ask = followUp(page);
   await expect(ask).toBeVisible();
   expect(samples).toBe(0);
+  await expect(page.getByText("One AI request may cost extra.")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Local follow-ups" })).toHaveCount(0);
+  await ask.press("Enter");
+  await expect(options(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ask).toBeFocused();
   await ask.click();
+  expect(samples).toBe(0);
+  await askOnce(page);
   const proposed = page.getByRole("button", { name: new RegExp("What would a smaller box") });
   await expect(proposed).toBeVisible();
+  await ask.click();
   await expect(
     page.getByRole("button", { name: "Set up background reviews for automatic suggestions" }),
   ).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Suggest after each reply here" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.screenshot({ path: info.outputPath("suggestion.png") });
   const box = page.getByRole("textbox", { name: /Message Chausar/ });
   await expect(box).toHaveValue("");
@@ -99,12 +121,13 @@ test("a saved chat opt-in still allows manual suggestions when background review
   });
   await app.call("messages.send", { conversation_id: chat.id, text: "I need some boxes." }, ws);
   await app.open(page, "/chat/" + chat.id, ws);
+  await followUp(page).click();
   await expect(page.getByRole("checkbox", { name: "Suggest after each reply here" })).toBeChecked();
   await expect(
     page.getByRole("button", { name: "Set up background reviews for automatic suggestions" }),
   ).toBeVisible();
   expect(samples).toBe(0);
-  await page.getByRole("button", { name: "Suggest a follow-up", exact: true }).click();
+  await askOnce(page);
   await expect(page.getByRole("button", { name: /What size fits the shelf/ })).toBeVisible();
   expect(samples).toBe(1);
 });
@@ -124,9 +147,13 @@ test("suggestions wait for opt-in and a dismissed suggestion stays dismissed aft
   const send = (text: string) => app.call("messages.send", { conversation_id: chat.id, text }, ws);
   await send("I have a large order.");
   await app.open(page, "/chat/" + chat.id, ws);
-  const ask = page.getByRole("button", { name: "Suggest a follow-up", exact: true });
+  const ask = followUp(page);
   await ask.click();
+  await askOnce(page);
   await expect(page.getByRole("button", { name: /What are our options/ })).toBeVisible();
+  await ask.click();
+  await expect(options(page)).toContainText("Uses one extra AI request even when this chat is closed.");
+  await expect(options(page)).toContainText("Skipped if it could cost more than one US cent.");
   await page.getByText("Suggest after each reply here", { exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Suggest after each reply here" })).toBeChecked();
   const box = page.getByRole("textbox", { name: /Message Chausar/ });
@@ -169,7 +196,10 @@ test("an opted-in chat prepares its question while the owner is away", async ({ 
   });
   await app.call("messages.send", { conversation_id: id, text: "I need some boxes." }, ws);
   await app.open(page, "/chat/" + id, ws);
-  await page.getByRole("button", { name: "Suggest a follow-up", exact: true }).click();
+  await followUp(page).click();
+  await askOnce(page);
+  await expect(page.getByRole("button", { name: /Which size fits the shelf/ })).toBeVisible();
+  await followUp(page).click();
   const toggle = page.getByRole("checkbox", { name: "Suggest after each reply here" });
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -186,8 +216,14 @@ test("an opted-in chat prepares its question while the owner is away", async ({ 
   await page.reload();
   await expect(offer).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(suggestion);
+  await followUp(page).click();
+  await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).toHaveCount(0);
+  await expect(followUp(page)).toHaveAttribute("aria-expanded", "false");
+  await followUp(page).click();
+  await expect(toggle).not.toBeChecked();
+  await page.keyboard.press("Escape");
   await expect(offer).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("textbox", { name: /Message Chausar/ })).toBeVisible();
@@ -213,10 +249,19 @@ test("local follow-ups work without review permission and never make an extra re
   const { id } = (await app.call("conversations.create", { title: "Delivery" }, ws)) as Conversation;
   await app.call("messages.send", { conversation_id: id, text: "Compare delivery options." }, ws);
   await app.open(page, "/chat/" + id, ws);
-  const local = page.getByRole("checkbox", { name: /without another AI request/ });
+  await page.setViewportSize({ width: 320, height: 670 });
+  await followUp(page).click();
+  await expect(options(page)).toBeVisible();
+  expect(await options(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const local = page.getByRole("checkbox", { name: "Local follow-ups" });
+  await expect(local).toHaveAccessibleDescription(/future replies without another AI request/);
   await expect(local).not.toBeChecked();
   await local.click();
   await expect(local).toBeChecked();
+  await expect(options(page).getByRole("button", { name: "Ask AI once" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(followUp(page)).toHaveAccessibleDescription("Local suggestions on");
+  await page.setViewportSize({ width: 1280, height: 720 });
   const text = "How long does the small box take?";
   app.ai.turns.push({ when: text, steps: [() => ({ text: "Delivery takes 3 days." })] });
   app.ai.asked = [];

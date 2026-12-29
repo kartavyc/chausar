@@ -369,7 +369,7 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
   const progress =
     sending && !files.some((f) => f.transfer === sending) ? (
       <div role="status" className="px-3 pt-2 text-sm">
-        <p className="truncate">{sending.source.name}</p>
+        <p className="wrap-anywhere">{sending.source.name}</p>
         <UploadStatus transfer={sending} />
       </div>
     ) : null;
@@ -377,7 +377,7 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
   const staged = files.some((f) => f.local && !f.local.screen);
   const stored = files.some((f) => f.file);
   return (
-    <div className="space-y-2 px-3 pt-3">
+    <div className="space-y-1.5 px-2 pt-2 wrap-anywhere">
       {progress}
       {!allowed && (
         <p role="status" className="text-sm text-wait-strong">
@@ -393,29 +393,32 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
           </p>
         )
       )}
-      <ul className="flex max-h-40 flex-wrap gap-2 overflow-y-auto p-1" aria-label={t("Attached files")}>
+      <ul
+        className="flex max-h-[min(10rem,24dvh)] flex-wrap gap-1.5 overflow-y-auto overscroll-contain p-0.5"
+        aria-label={t("Attached files")}
+      >
         {files.map((f) => (
           <li
             key={f.key}
-            className="flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-line-strong pl-2 pr-1"
+            className="flex min-h-11 max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-inner py-1 pl-2 pr-1"
           >
             {f.preview || f.file || f.failed || f.local ? (
               <Thumb file={f.preview} mime={f.mime} />
             ) : (
               <Spinner label={t("Adding")} />
             )}
-            <span className="min-w-0 max-w-56 flex-1 text-sm">
-              <span className="block truncate" title={f.name}>
-                {f.name}
-              </span>
-              <span
-                className={f.failed ? "block truncate text-xs text-fail" : "block text-xs text-mute"}
-                title={f.failed}
-              >
+            <span className="min-w-0 max-w-64 text-sm">
+              <bdi className="block wrap-anywhere">{f.name}</bdi>
+              <span className={f.failed ? "block text-xs text-fail" : "block text-xs text-fg2"}>
                 {f.failed ?? (f.transfer ? <UploadStatus transfer={f.transfer} /> : bytes(f.size))}
+                {f.local && (
+                  <>
+                    {" "}
+                    · <span>{t("On device")}</span>
+                  </>
+                )}
               </span>
             </span>
-            {f.local && <span className="text-xs text-fg2">{t("On device")}</span>}
             {allowed && f.failed && f.transfer && (
               <Button
                 size="sm"
@@ -440,7 +443,7 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
       </ul>
       {allowed && staged && (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-44 flex-1 text-xs text-fg2" role="status">
+          <p className="min-w-[min(11rem,100%)] flex-1 text-xs text-fg2" role="status">
             {t(
               "Only here until you send or save. Both add files to {name} for everyone with access. Reloading clears unsaved files.",
               { name: workspace.name },

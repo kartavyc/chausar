@@ -26,13 +26,15 @@ test("a Mac element reaches chat only after preview, attachment and Send", async
     });
   });
   await app.open(page, "/chat/new", workspace);
-  const start = page.getByRole("button", { name: "Pick a Mac element" });
+  const tools = page.getByRole("button", { name: "Tools", exact: true });
+  const start = page.getByRole("menuitem", { name: "Pick a Mac element" });
   const dialog = page.getByRole("dialog", { name: "Pick a Mac element" });
   const choose = dialog.getByRole("button", { name: "Choose element" });
   const attach = dialog.getByRole("button", { name: "Add to message" });
   const remove = page.getByRole("button", { name: "Remove Mac element" });
 
-  await start.click();
+  await tools.press("Enter");
+  await start.press("Enter");
   await choose.click();
   await expect(dialog.getByRole("status")).toContainText("Nothing was attached.");
   await expect(page.getByText("Protected fixture")).toHaveCount(0);
@@ -44,6 +46,7 @@ test("a Mac element reaches chat only after preview, attachment and Send", async
   await expect(remove).toHaveCount(0);
   await attach.click();
   await expect(remove).toBeVisible();
+  await expect(page.locator("textarea[data-message]")).toBeFocused();
   await expect(page.locator("[data-screen-composer]")).toContainText("Nearby text: Milestone actions");
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(
     "Milestone actions",
@@ -52,7 +55,8 @@ test("a Mac element reaches chat only after preview, attachment and Send", async
   await expect(remove).toHaveCount(0);
   await expect(page.getByText("Nearby text: Milestone actions")).toHaveCount(0);
 
-  await start.click();
+  await tools.press("Enter");
+  await start.press("Enter");
   await choose.click();
   await attach.click();
   await page.locator("textarea[data-message]").fill("What does this do?");

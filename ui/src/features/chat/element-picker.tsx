@@ -1,5 +1,5 @@
-import { MousePointer2, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, isMac } from "@/kit";
 
@@ -79,15 +79,26 @@ export function ElementPreview({
 
 type Shell = { core?: { invoke: (name: string) => Promise<unknown> } };
 
+export function canPickElement() {
+  return !!(
+    isMac &&
+    window.__CHAUSAR_ELEMENT_PICKER__ &&
+    (window.__TAURI__ as Shell | undefined)?.core?.invoke
+  );
+}
+
 export function ElementPicker({
+  close: dismiss,
+  returnTo,
   disabled,
   attach,
 }: {
+  close: () => void;
+  returnTo: RefObject<HTMLElement | null>;
   disabled: boolean;
   attach: (lines: string[]) => void;
 }) {
   const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
-  const [open, setOpen] = useState(false);
   const [result, setResult] = useState<Result>();
   const pending = useRef(false);
   const ticket = useRef(0);
@@ -99,12 +110,11 @@ export function ElementPicker({
     [],
   );
 
-  if (!invoke || !isMac || !window.__CHAUSAR_ELEMENT_PICKER__) return null;
+  if (!canPickElement()) return null;
 
   const close = () => {
     if (pending.current) return;
-    setOpen(false);
-    setResult(undefined);
+    dismiss();
   };
   async function choose() {
     if (!invoke || pending.current || disabled) return;
@@ -131,61 +141,57 @@ export function ElementPicker({
       : undefined;
   const title = t("Pick a Mac element");
   return (
-    <>
-      <IconButton icon={MousePointer2} label={title} disabled={disabled} onClick={() => setOpen(true)} />
-      {open && (
-        <Dialog
-          open
-          title={title}
-          about={
-            lines
-              ? t("These words will go with your message when you send it.")
-              : t("Click an element in a supported Mac app, such as Finder or TextEdit. Press Esc to cancel.")
-          }
-          onOpenChange={(next) => {
-            if (!next) close();
-          }}
-          actions={
-            <>
-              <Button onClick={close} disabled={busy}>
-                {t("Discard")}
-              </Button>
-              {lines ? (
-                <Button
-                  kind="primary"
-                  disabled={disabled}
-                  onClick={() => {
-                    attach(lines);
-                    close();
-                  }}
-                >
-                  {t("Add to message")}
-                </Button>
-              ) : (
-                <Button kind="primary" disabled={disabled || busy} busy={busy} onClick={() => void choose()}>
-                  {t("Choose element")}
-                </Button>
-              )}
-            </>
-          }
-        >
+    <Dialog
+      open
+      title={title}
+      returnTo={returnTo}
+      about={
+        lines
+          ? t("These words will go with your message when you send it.")
+          : t("Click an element in a supported Mac app, such as Finder or TextEdit. Press Esc to cancel.")
+      }
+      onOpenChange={(next) => {
+        if (!next) close();
+      }}
+      actions={
+        <>
+          <Button onClick={close} disabled={busy}>
+            {t("Discard")}
+          </Button>
           {lines ? (
-            <blockquote className="space-y-1 break-words whitespace-pre-wrap text-sm">
-              {lines.map((line, index) => (
-                <p key={index}>{line}</p>
-              ))}
-            </blockquote>
-          ) : result ? (
-            <p role="status" className="text-sm">
-              {result.status === "private"
-                ? t("This surface may be private or protected. Nothing was attached.")
-                : result.status === "permission"
-                  ? t("Mac Accessibility access is needed to read an element.")
-                  : t("Could not read an element here. Choose a visible control or a short piece of text.")}
-            </p>
-          ) : null}
-        </Dialog>
-      )}
-    </>
+            <Button
+              kind="primary"
+              disabled={disabled}
+              onClick={() => {
+                attach(lines);
+                close();
+              }}
+            >
+              {t("Add to message")}
+            </Button>
+          ) : (
+            <Button kind="primary" disabled={disabled || busy} busy={busy} onClick={() => void choose()}>
+              {t("Choose element")}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {lines ? (
+        <blockquote className="space-y-1 break-words whitespace-pre-wrap text-sm">
+          {lines.map((line, index) => (
+            <p key={index}>{line}</p>
+          ))}
+        </blockquote>
+      ) : result ? (
+        <p role="status" className="text-sm">
+          {result.status === "private"
+            ? t("This surface may be private or protected. Nothing was attached.")
+            : result.status === "permission"
+              ? t("Mac Accessibility access is needed to read an element.")
+              : t("Could not read an element here. Choose a visible control or a short piece of text.")}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }

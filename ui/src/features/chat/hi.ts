@@ -389,11 +389,16 @@ export const hi = {
   "No new question for this reply.": "इस जवाब के लिए कोई नया सवाल नहीं है।",
   "Thinking of a question": "सवाल सोच रहे हैं",
   "Add to your draft": "अपने मसौदे में जोड़ें",
+  "Local suggestions on": "स्थानीय सुझाव चालू हैं",
+  "Automatic AI suggestions paused": "एआई के अपने आप मिलने वाले सुझाव रुके हैं",
+  "Automatic AI suggestions on": "एआई के अपने आप मिलने वाले सुझाव चालू हैं",
+  "Local follow-ups": "स्थानीय सुझाव",
+  "Ask AI once": "एआई से एक बार पूछें",
   "Suggest a follow-up": "अगला सवाल सुझाएँ",
   "Dismiss suggestion": "सुझाव हटाएँ",
   "One AI request may cost extra.": "एआई से एक और अनुरोध करने पर खर्च हो सकता है।",
-  "Suggest from prices, times and comparisons here without another AI request":
-    "एआई से दोबारा पूछे बिना यहाँ कीमत, समय और तुलना के आधार पर सवाल सुझाएँ",
+  "Use prices, times and comparisons in future replies without another AI request.":
+    "एआई से दोबारा पूछे बिना अगले जवाबों में कीमत, समय और तुलना के आधार पर सवाल सुझाएँ।",
   "Skipped if it could cost more than one US cent.":
     "एक अमेरिकी सेंट से ज़्यादा खर्च हो सकता है तो इसे छोड़ दिया जाएगा।",
   "Suggest after each reply here": "यहाँ हर जवाब के बाद सुझाव दें",
@@ -763,6 +768,7 @@ export const hi = {
   "Attach files": "फ़ाइलें जोड़ें",
   "Bring someone in": "किसी को बुलाएँ",
   "The microphone is not allowed": "माइक्रोफ़ोन की अनुमति नहीं है",
+  "Stop listening before sending.": "भेजने से पहले सुनना बंद करें।",
   "Stop listening": "सुनना बंद करें",
   "Speak instead of typing": "लिखने की जगह बोलें",
   "When to deliver it": "कब पहुँचाएँ",

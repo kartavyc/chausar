@@ -58,14 +58,13 @@ export function VoiceMode({
       <D.Trigger asChild>
         <Button
           kind="ghost"
-          size="sm"
-          disabled={disabled || slot.busy}
-          icon={AudioLines}
           aria-label={t("Voice mode")}
           title={t("Voice mode")}
-          className="rounded-full! bg-accent-soft! text-accent-text! hover:not-disabled:border-accent-text active:not-disabled:border-accent-text @max-[24rem]/controls:px-2! [&>svg]:size-4"
+          disabled={disabled || slot.busy}
+          className="w-8 rounded-full! bg-inner px-0! text-sm touch:h-10 touch:w-10 @min-[38rem]/controls:w-auto! @min-[38rem]/controls:px-3!"
         >
-          <span className="hidden @min-[24rem]/controls:inline">{t("Voice mode")}</span>
+          <AudioLines size={17} strokeWidth={1.75} aria-hidden />
+          <span className="hidden @min-[38rem]/controls:inline">{t("Voice mode")}</span>
         </Button>
       </D.Trigger>
     </VoiceDialog>
@@ -193,6 +192,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
         e.repeat ||
         e.defaultPrevented ||
         e.isComposing ||
+        e.keyCode === 229 ||
         e.key === "Dead" ||
         e.key === "Process" ||
         !e.altKey ||

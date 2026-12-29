@@ -95,8 +95,7 @@ export const voiceHi = {
   "Type and listen": "लिखें और सुनें",
   "Only new messages will appear here.": "यहाँ सिर्फ़ नए संदेश दिखेंगे।",
   "Type a message": "अपना संदेश लिखें",
-  "Enter sends to this chat. Unsent words go to Saved drafts when you leave.":
-    "Enter से इस चैट में भेजें। बाहर निकलने पर आपके अनभेजे शब्द सहेजे गए ड्राफ़्ट में रहेंगे।",
+  "Unsent words go to Saved drafts when you leave.": "बाहर निकलने पर आपके अनभेजे शब्द सहेजे गए ड्राफ़्ट में रहेंगे।",
   "Microphone off. Only device voices can read replies.": "माइक बंद है। जवाब सिर्फ़ डिवाइस की आवाज़ में पढ़े जाएँगे।",
   "{name} is waiting. Check the chat.": "{name} इंतज़ार में हैं। चैट देखें।",
   "{name} is next": "अब {name} की बारी है",

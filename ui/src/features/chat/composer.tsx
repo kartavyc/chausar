@@ -1,7 +1,8 @@
 /** Where the person writes. Used in every conversation and on Home. */
+import { sendKey } from "./composer-keys";
 import { focusList } from "./shortcuts";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, Paperclip, UsersRound, Square as StopIcon, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Paperclip, UsersRound, Square as StopIcon, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -27,7 +28,19 @@ import {
 } from "@/engine";
 import { t } from "@/i18n";
 import { usePeople } from "@/features/agents/use-agents";
-import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toast, toastError, useStore } from "@/kit";
+import {
+  Button,
+  IconButton,
+  Keys,
+  Menu,
+  Spinner,
+  Tip,
+  isMac,
+  prefs,
+  toast,
+  toastError,
+  useStore,
+} from "@/kit";
 import { comboOf } from "@/kit/keys";
 import { useNarrow } from "@/shell/layout";
 import { reviewTabMention, type TabRef } from "./tab-reference";
@@ -35,6 +48,7 @@ import { useSuggest } from "./suggest";
 import { textOf } from "./parts";
 import { VoiceButtons, VoiceLine, useVoice } from "./talk";
 import { NextQuestion } from "./next-question";
+import { useLatest } from "./voice";
 import { VoiceMode } from "./voice-mode";
 import { ComposerTools } from "./composer-tools";
 import { useCan, useConversationAccess, useOwner } from "@/shell/role";
@@ -42,7 +56,7 @@ import type { Choice, Conversation, MessageSend } from "@/contracts";
 import { Audience } from "./audience";
 import { ChatModel } from "./chat-model";
 import { AskScreen } from "./ask-screen";
-import { ElementPicker, ElementPreview, quoteElement } from "./element-picker";
+import { ElementPreview, quoteElement } from "./element-picker";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { chatMatchesRecipient } from "./connection-review";
@@ -305,14 +319,29 @@ export function Composer({
   }, []);
   // On a phone Enter is a new line, whatever the setting: there is a button to send.
   const enterSends = useStore(prefs, (p) => p.enterSends) && !narrow;
+  const editor = useLatest({ draftKey, side });
   const voice = useVoice({
     draftKey,
     add: (said) => {
-      const now = draftSource.get().text ?? "";
-      setText(now + (now && !/\s$/.test(now) ? " " : "") + said);
-      area.current?.focus();
+      const append = (now: string) => now + (now && !/\s$/.test(now) ? " " : "") + said;
+      // A /btw question typed while dictating must stay in this window.
+      const current = editor.current.draftKey === draftKey;
+      if (current && editor.current.side) {
+        setTemporary((prior) => (prior?.key === draftKey ? { ...prior, text: append(prior.text) } : prior));
+      } else if (current) {
+        setText(append(draftSource.get().text));
+      } else {
+        // Late words still belong to the original store. Leave the new editor alone.
+        draftSource.set((d) => {
+          const words = append(d.text);
+          return isSide(words) ? d : { ...d, text: words };
+        });
+      }
+      if (current && area.current?.closest("[data-screen-composer]")?.contains(document.activeElement))
+        area.current.focus();
     },
   });
+  const dictating = voice.stage !== "off";
   // A skill or tool binds to the one reviewed agent for this chat.
   const targets =
     conversation && conversation.kind !== "group" && conversation.agent_ids.length === 1
@@ -458,9 +487,21 @@ export function Composer({
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
-  }, [text]);
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    };
+    fit();
+    // A panel, window resize or language change can reflow an unchanged draft.
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, placeholder, recovering]);
 
   function attachSelection(image: File, question: string) {
     if (!add([image], true)) return;
@@ -518,6 +559,7 @@ export function Composer({
     !uploading &&
     !sending &&
     !hasLocal &&
+    !dictating &&
     !element &&
     hasContents({ ...draft, text: text.trim() })
       ? () => {
@@ -539,6 +581,7 @@ export function Composer({
       quoting ||
       !!element);
   const waiting =
+    dictating ||
     (!side && checkingRecipient) ||
     privateSideBusy ||
     privateSideUnavailable ||
@@ -723,10 +766,22 @@ export function Composer({
     }
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (suggest.composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (e.defaultPrevented || suggest.composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+      return;
     if (privateSide && comboOf(e.nativeEvent) === "mod+.") {
       e.preventDefault();
-      if (!stopping) onStop?.();
+      if (!stopping && !e.repeat) onStop?.();
+      return;
+    }
+    if (voice.mode && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) voice.dictate();
+      return;
+    }
+    const action = sendKey(e.nativeEvent, enterSends);
+    if (action === "ignore") {
+      e.preventDefault();
       return;
     }
     if (!side && !compact && suggest.onKeyDown(e)) return;
@@ -736,9 +791,9 @@ export function Composer({
       save();
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && (enterSends || held)) {
+    if (action) {
       e.preventDefault();
-      void send(!privateSide && enterSends && held);
+      void send(!privateSide && action === "alternate");
     } else if (e.key === "Escape" && replying) {
       e.stopPropagation();
       clearReply();
@@ -752,7 +807,7 @@ export function Composer({
     }
   };
   // Hand the editor to the other mode only when no operation needs this one.
-  const modeBusy = sending || talking || !!voice.mode || voice.stage !== "off" || uploading;
+  const modeBusy = sending || talking || dictating || uploading;
   useLayoutEffect(() => {
     onModeBusy?.(modeBusy);
     return () => onModeBusy?.(false);
@@ -829,7 +884,9 @@ export function Composer({
           className="block w-full resize-none bg-transparent px-3.5 pt-3 text-read outline-none"
         />
         {draft.files.length > 0 && (
-          <p className="truncate px-3 text-sm text-fg2">{draft.files.map(({ name }) => name).join(", ")}</p>
+          <p className="px-3 text-sm wrap-anywhere text-fg2">
+            {draft.files.map(({ name }) => name).join(", ")}
+          </p>
         )}
         {conversationId && <DraftQuoteList quotes={quotes} chat={conversationId} />}
         <DraftTools source={draftSource} save={save} busy={sending} focus={() => area.current?.focus()} />
@@ -847,7 +904,7 @@ export function Composer({
     );
 
   return (
-    <div data-screen-composer="" className="relative">
+    <div data-screen-composer="" className="relative min-w-0">
       {suggest.dialog}
       {suggest.list}
       <div
@@ -866,7 +923,7 @@ export function Composer({
           readOnly={isMemberChat(conversation) || !!conversation?.channel_id}
           team={conversationId ? team : (recipients ?? team.filter((a) => a.lead))}
           choice={choice}
-          disabled={sending || !!voice.mode}
+          disabled={sending || dictating}
           onChoose={(v) => draftSource.set((d) => ({ ...d, choice: v }))}
         />
         {recent}
@@ -874,18 +931,13 @@ export function Composer({
           conversation &&
           !privateSide &&
           owner &&
-          !text &&
-          !mentioned.length &&
-          !hasReferences &&
-          !files.length &&
-          !quoting &&
+          !side &&
+          !hasContents(draft) &&
           !element &&
           !sending &&
           !working &&
           !talking &&
-          !replying &&
-          !voice.mode &&
-          voice.stage === "off" && (
+          !dictating && (
             <NextQuestion
               chat={conversation}
               messages={messages}
@@ -895,7 +947,7 @@ export function Composer({
             />
           )}
       </div>
-      <div className="rounded-xl border border-field/60 bg-surface shadow-[0_3px_14px_var(--line-soft)] transition-colors focus-within:border-accent-strong hover:border-field focus-within:hover:border-accent-strong">
+      <div className="rounded-[1.125rem] border border-field/55 bg-surface shadow-[0_1px_2px_var(--line-soft),0_7px_24px_-10px_var(--scrim)] transition-[border-color,box-shadow] duration-150 hover:border-field/80 focus-within:border-accent-strong focus-within:ring-2 focus-within:ring-accent/10 focus-within:hover:border-accent-strong motion-reduce:transition-none">
         {homeSource}
         {suggest.agents.chips}
         {suggest.references.chips}
@@ -914,7 +966,7 @@ export function Composer({
         )}
         {replying && (
           <p className="flex items-center gap-2 border-b border-line py-1 pl-3.5 pr-1 text-sm text-fg2">
-            <span className="min-w-0 flex-1 truncate">
+            <span className="max-h-20 min-w-0 flex-1 overflow-y-auto wrap-anywhere">
               {reply && !removed ? (
                 <>
                   <span className="text-mute">{t("Replying to")}</span> {textOf(reply.parts) || t("Message")}
@@ -977,7 +1029,7 @@ export function Composer({
           autoComplete="off"
           spellCheck={side ? false : undefined}
           data-draft-busy={sending ? "" : undefined}
-          data-chat-recording={talking || voice.mode ? "" : undefined}
+          data-chat-recording={talking || dictating ? "" : undefined}
           rows={1}
           value={text}
           placeholder={placeholder}
@@ -995,22 +1047,13 @@ export function Composer({
             suggest.setComposing(false);
           }}
           onPaste={onPaste}
-          className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-read outline-none"
+          className="block max-h-[min(260px,32dvh)] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-read outline-none touch:text-[16px]"
           {...suggest.aria}
         />
-        {owner && !scratch && !side && !sending && !talking && !voice.mode && (
+        {owner && !scratch && !side && !sending && !talking && !dictating && (
           <ChatMeeting key={"meeting" + draftKey} text={text} />
         )}
-        <VoiceLine v={voice} />
-        {!side && !scratch && (
-          <DraftTools
-            key={draftKey}
-            source={draftSource}
-            save={save}
-            busy={sending || !!element}
-            focus={() => area.current?.focus()}
-          />
-        )}
+        <VoiceLine v={voice} composer />
         {compact && (
           <p id={compactHint} role="status" className="px-3 py-1 text-sm text-fg2">
             {compactError ?? t("Shorten chat history when this chat is idle. This can use AI credits.")}
@@ -1058,14 +1101,14 @@ export function Composer({
           <Button
             kind="ghost"
             size="sm"
-            className="mx-2 mt-1 self-start"
+            className="mx-2 mt-1 h-auto! max-w-[calc(100%-1rem)] self-start py-1 whitespace-normal!"
             disabled={waiting || blocked || failed || uploading || sending}
             onClick={() => void send(false, undefined, true)}
           >
             {t("Send and post result in main chat")}
           </Button>
         )}
-        <div className="@container/controls flex flex-wrap items-center gap-0.5 p-1.5">
+        <div className="@container/controls flex min-w-0 flex-wrap items-center gap-y-1 px-2 pb-2 pt-1">
           <input
             ref={pick}
             type="file"
@@ -1100,7 +1143,16 @@ export function Composer({
                 suggest={suggest}
                 group={team.length > 1}
                 sending={sending}
-                voiceActive={voice.mode !== null || talking}
+                voiceActive={dictating || talking}
+                element={
+                  owner && !scratch
+                    ? {
+                        disabled: compact || sending || quoting || !!element || dictating || talking,
+                        attach: (lines) => setPickedElement({ key: draftKey, lines }),
+                        returnTo: area,
+                      }
+                    : undefined
+                }
                 addNotes={(words) => {
                   setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
                   area.current?.focus();
@@ -1130,7 +1182,7 @@ export function Composer({
                     conversation={conversation}
                     agent={target}
                     disabled={
-                      compact || sending || quoting || hasReferences || !!element || !!voice.mode || talking
+                      compact || sending || quoting || hasReferences || !!element || dictating || talking
                     }
                     send={(selection, id) => send(false, { selection, id })}
                   />
@@ -1143,11 +1195,14 @@ export function Composer({
                 disabled={sending}
                 attach={attachSelection}
               />
-              {owner && !scratch && (
-                <ElementPicker
-                  key={"element" + draftKey}
-                  disabled={compact || sending || quoting || !!element || !!voice.mode || talking}
-                  attach={(lines) => setPickedElement({ key: draftKey, lines })}
+              {!scratch && (
+                <DraftTools
+                  key={"drafts" + draftKey}
+                  inline
+                  source={draftSource}
+                  save={save}
+                  busy={sending || !!element}
+                  focus={() => area.current?.focus()}
                 />
               )}
               <ChatConnections
@@ -1155,9 +1210,17 @@ export function Composer({
                 text={text}
                 recipient={connectRecipient}
               />
-              <VoiceButtons v={voice} />
-              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
-              {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (
+              {under && <div className="flex min-w-0 flex-wrap items-center gap-1">{under}</div>}
+            </>
+          )}
+          <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-0.5 gap-y-1">
+            {!privateSide && (!side || voice.mode) && (
+              <VoiceButtons v={voice} disabled={sending || talking} />
+            )}
+            {!privateSide &&
+              !side &&
+              !scratch &&
+              (conversationId || areaKey === "home" || areaKey === "new") && (
                 <VoiceMode
                   key={"talk-" + draftKey}
                   home={areaKey === "home" && owner && target ? { agent: target.id } : undefined}
@@ -1176,100 +1239,113 @@ export function Composer({
                     quoting ||
                     hasReferences ||
                     !!element ||
-                    voice.mode !== null ||
+                    dictating ||
                     (areaKey === "home" && recipients?.length === 0)
                   }
                 />
               )}
-            </>
-          )}
-          {otherRequest && !empty && !side && !compact && (
-            <span
-              className="whitespace-nowrap px-1 text-xs text-mute"
-              title={t("After the work in progress")}
-            >
-              {t("After this")}
-            </span>
-          )}
-          {canSteer && !empty && (
-            <Menu
-              label={t("When to deliver it")}
-              items={[
-                {
-                  label: t("Into the work in progress"),
-                  hint: t("They read it now and adjust"),
-                  checked: mode === "steer",
-                  onSelect: () => setMode("steer"),
-                },
-                {
-                  label: t("After the work in progress"),
-                  hint: t("It waits in line"),
-                  checked: mode === "queue",
-                  onSelect: () => setMode("queue"),
-                },
-              ]}
-              trigger={
-                <Button kind="ghost" size="sm" className="touch:h-10">
-                  {mode === "steer" ? t("Now") : t("After this")}
-                </Button>
-              }
-            />
-          )}
-          {onStop && (
-            <IconButton
-              icon={StopIcon}
-              label={t("Stop")}
-              shortcut="mod+."
-              kind="plain"
-              onClick={onStop}
-              aria-busy={stopping || undefined}
-              disabled={stopping}
-            />
-          )}
-          {onRoute &&
-            !compact &&
-            !side &&
-            !replying &&
-            !quoting &&
-            !mentioned.length &&
-            !hasReferences &&
-            text.trim() &&
-            !tab &&
-            !element &&
-            !suggest.pin &&
-            !suggest.tool &&
-            !voice.mode &&
-            !talking && (
-              <IconButton
-                icon={UsersRound}
-                label={t("Review who will answer")}
-                disabled={sending || waiting || replyBlocked || blocked || failed || uploading || sideBlocked}
-                onClick={() => void send(false, undefined, false, true)}
+            {otherRequest && !empty && !side && !compact && (
+              <span
+                className="whitespace-nowrap px-1 text-xs text-mute"
+                title={t("After the work in progress")}
+              >
+                {t("After this")}
+              </span>
+            )}
+            {canSteer && !empty && (
+              <Menu
+                label={t("When to deliver it")}
+                items={[
+                  {
+                    label: t("Into the work in progress"),
+                    hint: t("They read it now and adjust"),
+                    checked: mode === "steer",
+                    onSelect: () => setMode("steer"),
+                  },
+                  {
+                    label: t("After the work in progress"),
+                    hint: t("It waits in line"),
+                    checked: mode === "queue",
+                    onSelect: () => setMode("queue"),
+                  },
+                ]}
+                trigger={
+                  <Button kind="ghost" size="sm" className="gap-1 rounded-full! bg-inner px-2! touch:h-10">
+                    {mode === "steer" ? t("Now") : t("After this")}
+                    <ChevronDown size={13} aria-hidden />
+                  </Button>
+                }
               />
             )}
-          {(privateSide || !onStop || !empty) && (
-            <button
-              type="button"
-              aria-label={t("Send")}
-              aria-describedby={compact ? compactHint : sideStatus ? sideStatusId : undefined}
-              aria-disabled={
-                waiting ||
-                empty ||
-                replyBlocked ||
-                blocked ||
-                suggest.composing ||
-                failed ||
-                uploading ||
-                sending ||
-                sideBlocked ||
-                undefined
-              }
-              onClick={() => void send()}
-              className="ml-auto grid size-8 shrink-0 place-items-center rounded-md bg-accent text-accent-ink transition-colors hover:bg-accent-strong aria-disabled:bg-press aria-disabled:text-mute touch:size-10"
-            >
-              {sending ? <Spinner /> : <ArrowUp size={18} aria-hidden />}
-            </button>
-          )}
+            {onStop && (
+              <IconButton
+                icon={StopIcon}
+                label={t("Stop")}
+                shortcut="mod+."
+                kind="plain"
+                className="rounded-full! [&>svg]:size-3.5 [&>svg]:fill-current"
+                onClick={onStop}
+                aria-busy={stopping || undefined}
+                disabled={stopping}
+              />
+            )}
+            {onRoute &&
+              !compact &&
+              !side &&
+              !replying &&
+              !quoting &&
+              !mentioned.length &&
+              !hasReferences &&
+              text.trim() &&
+              !tab &&
+              !element &&
+              !suggest.pin &&
+              !suggest.tool &&
+              !voice.mode &&
+              !talking && (
+                <IconButton
+                  icon={UsersRound}
+                  label={t("Review who will answer")}
+                  disabled={
+                    sending || waiting || replyBlocked || blocked || failed || uploading || sideBlocked
+                  }
+                  onClick={() => void send(false, undefined, false, true)}
+                />
+              )}
+            {(privateSide || !onStop || !empty) && (
+              <Tip
+                text={
+                  <span className="flex items-center gap-2">
+                    {t("Send")} <Keys combo={enterSends ? "enter" : "mod+enter"} />
+                  </span>
+                }
+              >
+                <button
+                  type="button"
+                  aria-label={t("Send")}
+                  aria-busy={sending || undefined}
+                  aria-keyshortcuts={enterSends ? "Enter" : isMac ? "Meta+Enter" : "Control+Enter"}
+                  aria-describedby={compact ? compactHint : sideStatus ? sideStatusId : undefined}
+                  aria-disabled={
+                    waiting ||
+                    empty ||
+                    replyBlocked ||
+                    blocked ||
+                    suggest.composing ||
+                    failed ||
+                    uploading ||
+                    sending ||
+                    sideBlocked ||
+                    undefined
+                  }
+                  onClick={() => void send()}
+                  className="ml-1 grid size-8 shrink-0 place-items-center rounded-full bg-accent text-accent-ink transition-[background-color,scale] duration-150 hover:not-aria-disabled:bg-accent-strong active:not-aria-disabled:scale-95 aria-disabled:bg-wash aria-disabled:text-mute motion-reduce:transition-none motion-reduce:active:scale-100 touch:size-10"
+                >
+                  {sending ? <Spinner /> : <ArrowUp size={18} strokeWidth={2.25} aria-hidden />}
+                </button>
+              </Tip>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { SavedTool } from "./use-tool-choice";
-import { Archive, Trash2 } from "lucide-react";
+import { Archive, Files, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, preserveMovedFocus, useStore } from "@/kit";
@@ -11,7 +11,9 @@ export function DraftTools({
   save,
   busy,
   focus,
+  inline,
 }: {
+  inline?: boolean;
   source: DraftStore;
   save?: () => void;
   busy: boolean;
@@ -27,27 +29,50 @@ export function DraftTools({
   const full = hasContents(draft);
   if (busy || (!save && !saved.length && !unsaved)) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm text-fg2">
+    <div
+      className={
+        inline ? "contents text-sm text-fg2" : "flex flex-wrap items-center gap-2 px-3 pt-2 text-sm text-fg2"
+      }
+    >
       {unsaved && (
-        <p role="alert" className="w-full text-fail">
+        <p role="alert" className="order-first w-full px-1 py-1 text-fail">
           {t("This device could not save the draft. Copy your text before leaving.")}
         </p>
       )}
       {doubtful && (
-        <p role="status" className="w-full">
+        <p role="status" className="order-first w-full px-1 py-1">
           {recovering
             ? t("Delivery was not confirmed. Retry with the original team or set this draft aside.")
             : t("Delivery was not confirmed. Check the conversation before sending again.")}
         </p>
       )}
-      {save && !unsaved && (
-        <Button kind="ghost" size="sm" icon={Archive} onClick={save} title={t("Set aside this draft")}>
-          {t("Set aside")}
-        </Button>
-      )}
+      {save &&
+        !unsaved &&
+        (inline ? (
+          <IconButton icon={Archive} label={t("Set aside")} shortcut="mod+s" onClick={save} />
+        ) : (
+          <Button kind="ghost" size="sm" icon={Archive} onClick={save} title={t("Set aside this draft")}>
+            {t("Set aside")}
+          </Button>
+        ))}
       {saved.length > 0 && (
-        <Button size="sm" onClick={() => show(true)}>
-          {t("Saved drafts ({n})", { n: saved.length })}
+        <Button
+          size="sm"
+          kind={inline ? "ghost" : "plain"}
+          onClick={() => show(true)}
+          aria-label={t("Saved drafts ({n})", { n: saved.length })}
+          title={t("Saved drafts ({n})", { n: saved.length })}
+          className={inline ? "gap-1 px-1.5! touch:h-10" : undefined}
+        >
+          {inline && <Files size={16} aria-hidden />}
+          <span className={inline ? "hidden @min-[38rem]/controls:inline" : undefined}>
+            {t("Saved drafts ({n})", { n: saved.length })}
+          </span>
+          {inline && (
+            <span aria-hidden className="text-xs tabular-nums @min-[38rem]/controls:hidden">
+              {saved.length}
+            </span>
+          )}
         </Button>
       )}
       {open && (
@@ -107,7 +132,9 @@ export function DraftTools({
                 )}
                 {entry.text && <p className="line-clamp-4 whitespace-pre-wrap wrap-anywhere">{entry.text}</p>}
                 {!!entry.files.length && (
-                  <p className="truncate text-sm text-mute">{entry.files.map((f) => f.name).join(", ")}</p>
+                  <p className="text-sm wrap-anywhere text-mute">
+                    {entry.files.map((f) => f.name).join(", ")}
+                  </p>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   {deleting === entry.id ? (

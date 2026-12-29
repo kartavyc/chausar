@@ -209,7 +209,13 @@ test("said words land in the box, to correct before sending", async ({ page, fre
   );
   // Nothing was sent: the person corrects it first.
   await expect(page.getByRole("article")).toHaveCount(0);
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeDisabled();
+  await box.press("Enter");
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.getByText("Stop listening before sending.")).toBeVisible();
   await page.getByRole("button", { name: "Stop listening" }).click();
+  await expect(send).toBeEnabled();
   const times = await page.evaluate(
     () => (window as { chausarVoiceTimes?: { heard: number[] } }).chausarVoiceTimes,
   );

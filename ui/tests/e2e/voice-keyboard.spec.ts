@@ -94,6 +94,9 @@ test("type and listen never asks for a mic, separates unsent drafts and stops on
   });
   await page.setViewportSize({ width: 390, height: 760 });
   await type.fill("Follow-up for later");
+  await type.press("Enter");
+  await expect(type).toHaveValue("Follow-up for later\n");
+  expect(sends).toEqual(["What should I prepare?"]);
   await page.screenshot({ path: info.outputPath("narrow.png"), animations: "disabled" });
   expect(await d.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const violations = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze())

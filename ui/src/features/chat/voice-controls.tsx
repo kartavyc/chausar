@@ -3,12 +3,14 @@ import { Send, Square, Volume2 } from "lucide-react";
 import { type EngineError, asError, useAction, useOp, useWorkspace } from "@/engine";
 import { useMay } from "@/shell/role";
 import { t, tn } from "@/i18n";
-import { Button, ErrorNote, Textarea } from "@/kit";
+import { Button, ErrorNote, Keys, Textarea, prefs, useStore } from "@/kit";
 import { useAgents } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
 import { type VoiceTarget } from "./voice-call";
 import { languageOf, speak, stopSpeaking, voiceFor } from "./voice";
 import { useVoiceChoice } from "./voice-choices";
+import { useNarrow } from "@/shell/layout";
+import { sendKey } from "./composer-keys";
 import { removeSaved } from "./drafts";
 
 /** A sample uses an installed voice only. Stopping or leaving interrupts
@@ -174,6 +176,8 @@ export function TypedTurn({
   const [error, failed] = useState<EngineError>();
   const input = useRef<HTMLTextAreaElement>(null);
   const hint = useId();
+  const narrow = useNarrow() && window.__CHAUSAR__?.platform !== "desktop";
+  const enterSends = useStore(prefs, (p) => p.enterSends) && !narrow;
   useLayoutEffect(() => {
     input.current?.focus();
     const leave = () => {
@@ -192,7 +196,8 @@ export function TypedTurn({
     };
   }, [source, home]);
   const submit = async () => {
-    const text = words.current.trim();
+    const draft = words.current;
+    const text = draft.trim();
     if (!may || !online || !text || lock.current || document.hidden) return;
     lock.current = true;
     words.current = "";
@@ -201,7 +206,7 @@ export function TypedTurn({
     // Park independently until acknowledged, including when the dialog is
     // closed during a send. Never silently retry an uncertain delivery.
     const id = crypto.randomUUID();
-    source.set((d) => ({ ...d, saved: [{ id, text, files: [], home, uncertain: true }, ...d.saved] }));
+    source.set((d) => ({ ...d, saved: [{ id, text: draft, files: [], home, uncertain: true }, ...d.saved] }));
     try {
       await send(text);
       removeSaved(source, id);
@@ -210,7 +215,7 @@ export function TypedTurn({
       const problem = asError(e);
       if (problem.code !== "uncertain" && input.current) {
         removeSaved(source, id);
-        words.current = text;
+        words.current = draft;
       } else set("");
       failed(problem);
     } finally {
@@ -224,6 +229,7 @@ export function TypedTurn({
       {error && <ErrorNote error={error} />}
       <div className="flex items-end gap-2">
         <Textarea
+          className="min-w-0 flex-1"
           ref={input}
           aria-label={t("Type a message")}
           rows={1}
@@ -238,10 +244,10 @@ export function TypedTurn({
             failed(undefined);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (!e.repeat) void submit();
-            }
+            const action = sendKey(e.nativeEvent, enterSends);
+            if (!action) return;
+            e.preventDefault();
+            if (action !== "ignore") void submit();
           }}
         />
         <Button
@@ -255,7 +261,8 @@ export function TypedTurn({
         </Button>
       </div>
       <p id={hint} className="text-xs text-fg2">
-        {t("Enter sends to this chat. Unsent words go to Saved drafts when you leave.")}
+        <Keys combo={enterSends ? "enter" : "mod+enter"} /> {t("sends")} ·{" "}
+        {t("Unsent words go to Saved drafts when you leave.")}
       </p>
     </div>
   );
