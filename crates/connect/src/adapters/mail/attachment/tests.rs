@@ -2,6 +2,8 @@ use super::*;
 use crate::connection::{self, ConnectionEvent, ConnectionMachine};
 use chausar_kernel::{Kernel, Role, Secret, rusqlite::params, testkit};
 
+mod preview;
+
 const HEADER: &str = "Message-ID: <plans@example.test>\r\n\r\n";
 const FIRST: &[u8] = b"%PDF-1.4\nfirst\n%%EOF";
 const SECOND: &[u8] = b"%PDF-1.4\nsecond\n%%EOF";
@@ -126,17 +128,30 @@ async fn partial_replies_wrong_sections_deleted_flags_and_oversized_literals_are
 }
 
 fn account(k: &Kernel, ws: &str, address: &str) -> connection::Connection {
-    k.db().write(|tx| {
-        let config = json!({"address": address, "imap_host": "imap.example.test", "smtp_host": "smtp.example.test"});
-        let row = connection::create(tx, ws, "mail", address, crate::manifest::SignInKind::Password, &config)?;
-        tx.advance::<ConnectionMachine>(&row.id, ConnectionEvent::Start, None)?;
-        let row = connection::get(tx, ws, &row.id)?;
-        let identity = Identity { id: address.into(), name: address.into(), email: Some(address.into()), handle: None };
-        let row = connection::ready(tx, &row, &identity, None)?;
-        tx.execute("DELETE FROM jobs WHERE kind='connect.poll'", [])?;
-        k.vault().put(tx, &connection::secret_name(&row.id, "password"), &Secret::new("fixture"))?;
-        Ok(row)
-    }).unwrap()
+    let config =
+        json!({"address": address, "imap_host": "imap.example.test", "smtp_host": "smtp.example.test"});
+    configured(k, ws, address, config)
+}
+
+fn configured(k: &Kernel, ws: &str, address: &str, config: Value) -> connection::Connection {
+    k.db()
+        .write(|tx| {
+            let row =
+                connection::create(tx, ws, "mail", address, crate::manifest::SignInKind::Password, &config)?;
+            tx.advance::<ConnectionMachine>(&row.id, ConnectionEvent::Start, None)?;
+            let row = connection::get(tx, ws, &row.id)?;
+            let identity = Identity {
+                id: address.into(),
+                name: address.into(),
+                email: Some(address.into()),
+                handle: None,
+            };
+            let row = connection::ready(tx, &row, &identity, None)?;
+            tx.execute("DELETE FROM jobs WHERE kind='connect.poll'", [])?;
+            k.vault().put(tx, &connection::secret_name(&row.id, "password"), &Secret::new("fixture"))?;
+            Ok(row)
+        })
+        .unwrap()
 }
 
 #[tokio::test]

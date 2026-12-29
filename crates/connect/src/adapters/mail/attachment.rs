@@ -10,6 +10,8 @@ use chausar_kernel::{Actor, Ctx, Op, Setup};
 use serde::Serialize;
 use std::{future::Future, time::Duration};
 
+mod formatted;
+
 const DECODED_LIMIT: usize = 4 * 1024 * 1024;
 const WIRE_LIMIT: usize = 6 * 1024 * 1024;
 const METADATA_LIMIT: usize = 512 * 1024;
@@ -65,6 +67,12 @@ struct MailPdfPage {
 
 pub(crate) fn register(s: &mut Setup) {
     s.ops.add(
+        Op::new(Effect::Fetch, "inbox.formatted_mail", "Read formatted email from the original mailbox")
+            .ui_only()
+            .owner_only(),
+        |ctx: Ctx, i: AttachmentMessage| async move { bounded(&ctx, formatted::read(&ctx, i)).await },
+    );
+    s.ops.add(
         Op::new(Effect::Fetch, "inbox.mail_attachments", "Find attachments in the original email")
             .ui_only()
             .owner_only(),
@@ -99,29 +107,34 @@ struct Target<'a> {
     conn: Conn,
     source: Source,
     request: &'a AttachmentMessage,
+    require_attachment: bool,
     cfg: Cfg,
     credential_revision: String,
 }
 
 impl<'a> Target<'a> {
     fn load(ctx: &Ctx, request: &'a AttachmentMessage) -> Result<Self> {
+        Self::for_message(ctx, request, true)
+    }
+
+    fn for_message(ctx: &Ctx, request: &'a AttachmentMessage, require_attachment: bool) -> Result<Self> {
         if !matches!(ctx.actor, Actor::Owner) {
             return Err(Error::new(Code::Denied, "Only the owner can download mail attachments."));
         }
         let (row, source, revision) = ctx.read(|db| {
-            let (row, source) = original(db, ctx.workspace()?, request)?;
+            let (row, source) = original(db, ctx.workspace()?, request, require_attachment)?;
             let revision = credential_revision(ctx, db, &row.id)?;
             Ok((row, source, revision))
         })?;
         let conn = crate::poll::hub(ctx)?.conn(ctx, row)?;
         let cfg = cfg(&conn)?;
-        Ok(Self { conn, source, request, cfg, credential_revision: revision })
+        Ok(Self { conn, source, request, require_attachment, cfg, credential_revision: revision })
     }
 
     fn recheck(&self) -> Result<()> {
         let ctx = &self.conn.ctx;
         ctx.read(|db| {
-            let (now, source) = original(db, ctx.workspace()?, self.request)?;
+            let (now, source) = original(db, ctx.workspace()?, self.request, self.require_attachment)?;
             if now.state != self.conn.row.state
                 || now.updated_at != self.conn.row.updated_at
                 || now.config != self.conn.row.config
@@ -189,6 +202,7 @@ fn original(
     db: &chausar_kernel::rusqlite::Connection,
     ws: &str,
     request: &AttachmentMessage,
+    require_attachment: bool,
 ) -> Result<(crate::connection::Connection, Source)> {
     let thread = crate::inbox::thread(db, ws, &request.thread_id).map_err(|_| stale())?;
     let msg = crate::inbox::message(db, ws, &request.message_id).map_err(|_| stale())?;
@@ -197,7 +211,7 @@ fn original(
     // Only a polled message has an original login witness. Never use a replacement account
     // or resolve through a MOVE receipt: the chosen part belongs to these original coordinates.
     if msg.thread_id != thread.id
-        || msg.attachments.is_empty()
+        || (require_attachment && msg.attachments.is_empty())
         || msg.meta["approval_mailbox"].as_str().is_none()
         || msg.meta["approval_mailbox"].as_str() != crate::inbox::direct_email::mailbox_hash(&row).as_deref()
     {
@@ -215,7 +229,11 @@ async fn inspect(m: &mut Imap, source: &Source) -> Result<Part> {
     }
     let want = format!("UID FLAGS BODY.PEEK[{MESSAGE_ID}]<0.8193> BODYSTRUCTURE");
     let row = inbound::fetch_one(m, source.uid, &want, METADATA_LIMIT).await?;
-    readable(&row)?;
+    verified_tree(&row, source)
+}
+
+fn verified_tree(row: &Row, source: &Source) -> Result<Part> {
+    readable(row)?;
     let Some(Item::Text(header)) = row.partial_from_start(&format!("BODY[{MESSAGE_ID}]")) else {
         return Err(stale());
     };
@@ -302,12 +320,35 @@ fn part_limit(part: &Leaf) -> Option<(usize, mail_parser::Encoding)> {
 }
 
 async fn read_part(m: &mut Imap, uid: u32, part: &Leaf) -> Result<Vec<u8>> {
+    fetch_part(m, uid, part, None).await
+}
+
+// A formatted view combines multiple sections. Bind each response to the same MIME tree and
+// original Message-ID, including the Content-ID mapping, before using its bytes.
+async fn fetch_part(
+    m: &mut Imap,
+    uid: u32,
+    part: &Leaf,
+    expected: Option<(&Source, &Part)>,
+) -> Result<Vec<u8>> {
     let unavailable =
         || Error::invalid("This mail attachment exceeds the download limit or cannot be decoded.");
     let (size, encoding) = part_limit(part).ok_or_else(unavailable)?;
-    let want = format!("UID FLAGS BODY.PEEK[{}]<0.{}>", part.path, size + 1);
-    let row = inbound::fetch_one(m, uid, &want, size + 1 + 4096).await?;
-    readable(&row)?;
+    let mut want = format!("UID FLAGS BODY.PEEK[{}]<0.{}>", part.path, size + 1);
+    let overhead = if expected.is_some() {
+        want.push_str(&format!(" BODY.PEEK[{MESSAGE_ID}]<0.8193> BODYSTRUCTURE"));
+        METADATA_LIMIT
+    } else {
+        4096
+    };
+    let row = inbound::fetch_one(m, uid, &want, size + 1 + overhead).await?;
+    if let Some((source, tree)) = expected {
+        if &verified_tree(&row, source)? != tree {
+            return Err(stale());
+        }
+    } else {
+        readable(&row)?;
+    }
     let Some(Item::Text(bytes)) = row.partial_from_start(&format!("BODY[{}]", part.path)) else {
         return Err(stale());
     };

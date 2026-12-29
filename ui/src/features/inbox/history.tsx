@@ -11,6 +11,7 @@ import { CheckSent, mailChannel } from "./check-sent";
 import { Incomplete } from "./incomplete";
 import { ImportedReplyReview, needsImportedReview } from "./imported-reply";
 import { MailControls } from "./mail-controls";
+import { FormattedMail } from "./formatted-mail";
 import { MailAttachments } from "./mail-attachments";
 import { AgentMailState, QueuedAgentMail, isAgentMail } from "./agent-mail";
 import { VoiceNote } from "./voice-note";
@@ -76,8 +77,11 @@ export function History({
             channel={v.thread.channel}
             refreshAgentMail={mayDiscard && isAgentMail(v.thread.channel, m) ? refresh : undefined}
             attachments={
-              owner && v.thread.channel === "mail" && m.direction === "in" && m.attachments.length > 0 ? (
-                <MailAttachments threadId={v.thread.id} message={m} />
+              owner && v.thread.channel === "mail" && m.direction === "in" ? (
+                <>
+                  <FormattedMail thread={v.thread} message={m} account={connection} />
+                  {m.attachments.length > 0 && <MailAttachments threadId={v.thread.id} message={m} />}
+                </>
               ) : undefined
             }
             voiceNote={<VoiceNote message={m} connectionId={v.thread.connection_id} />}

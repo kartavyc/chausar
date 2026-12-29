@@ -19,6 +19,15 @@ export const hi = {
   "Clear Cc": "प्रतिलिपि (Cc) के पते हटाएँ",
   "Review email with Cc": "प्रतिलिपि (Cc) के साथ ईमेल जाँचें",
   "Use at most 50 addresses, including To.": "मुख्य प्राप्तकर्ता सहित अधिकतम 50 पते डालें।",
+  "View formatted email": "ईमेल फ़ॉर्मैट के साथ देखें",
+  "Formatted email": "फ़ॉर्मैट के साथ ईमेल",
+  "Links are inactive. Only pictures included in this email can appear.":
+    "लिंक नहीं खुलेंगे। सिर्फ़ इस ईमेल के साथ आई तस्वीरें दिख सकती हैं।",
+  "Reading the original email": "मूल ईमेल पढ़ रहे हैं",
+  "Couldn’t read the original email. Check the mailbox connection and try again.":
+    "मूल ईमेल नहीं पढ़ सके। ईमेल खाते का कनेक्शन जाँचें और फिर कोशिश करें।",
+  "No formatted view is available. Read the plain text in the conversation.":
+    "फ़ॉर्मैट के साथ ईमेल उपलब्ध नहीं है। बातचीत में सादा टेक्स्ट पढ़ें।",
   "Add Cc": "प्रतिलिपि (Cc) जोड़ें",
   "Separate addresses with commas. Everyone will see all addresses.": "पते कॉमा से अलग करें। सभी को सारे पते दिखेंगे।",
   "Check each Cc address.": "प्रतिलिपि (Cc) के सभी पते जाँचें।",

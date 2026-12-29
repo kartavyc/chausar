@@ -187,14 +187,15 @@ pub(super) struct Leaf {
     /// Such as `text/plain`.
     pub mime: String,
     pub charset: Option<String>,
+    pub content_id: Option<String>,
     pub encoding: String,
     /// Bytes as sent, before decoding.
     pub size: Option<u64>,
-    attached: bool,
+    pub attached: bool,
     name: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(super) enum Part {
     Many { kind: String, parts: Vec<Part> },
     One(Leaf),
@@ -334,7 +335,7 @@ fn token(s: &str) -> bool {
 }
 
 fn leaf(list: &[Item], path: &str) -> Option<Leaf> {
-    let [kind, sub, about, _id, _description, encoding, size, more @ ..] = list else { return None };
+    let [kind, sub, about, id, _description, encoding, size, more @ ..] = list else { return None };
     let (kind, sub) = (kind.word()?, sub.word()?);
     let mime =
         if token(&kind) && token(&sub) { format!("{kind}/{sub}") } else { "application/octet-stream".into() };
@@ -352,6 +353,10 @@ fn leaf(list: &[Item], path: &str) -> Option<Leaf> {
     Some(Leaf {
         path: path.into(),
         mime,
+        content_id: match id {
+            Item::Text(raw) => std::str::from_utf8(raw).ok().map(|s| s.trim().to_owned()),
+            _ => None,
+        },
         charset: about
             .iter()
             .find(|(k, _)| k == "charset")
