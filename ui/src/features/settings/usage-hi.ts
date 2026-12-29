@@ -41,8 +41,15 @@ export const usageHi = {
   "AI turns by day": "हर दिन के एआई जवाब",
   "Daily chart": "दिन के हिसाब से चार्ट",
   "The provider gave no prices for these turns.": "सेवा ने इन जवाबों की कीमत नहीं बताई।",
-  "Prices are reported in US dollars. Unpriced turns, plan fees and external services are excluded.":
-    "कीमतें अमेरिकी डॉलर में हैं। बिना कीमत वाले जवाब, प्लान की फ़ीस और बाहरी सेवाएँ शामिल नहीं हैं।",
+  "Recorded use can include earlier sign-ins on this connection.":
+    "दर्ज इस्तेमाल में इस कनेक्शन पर पहले जुड़े खातों का काम भी शामिल हो सकता है।",
+  "The provider gave no token counts for these turns.": "सेवा ने इन जवाबों की टोकन गिनती नहीं बताई।",
+  "Recorded costs are in US dollars. They exclude unpriced turns, plan fees and outside services. Check your provider’s invoice for the amount billed.":
+    "दर्ज खर्च अमेरिकी डॉलर में है। इसमें बिना कीमत वाले जवाब, प्लान की फ़ीस और बाहरी सेवाएँ शामिल नहीं हैं। सही रकम के लिए सेवा का बिल देखें।",
+  "Last reported limits for accounts in {workspace}. They may include work outside Chausar. Dates filter recorded use only.":
+    "{workspace} के खातों की सीमाओं की आखिरी जानकारी। इसमें Chausar के बाहर का काम भी शामिल हो सकता है। तारीखें सिर्फ़ दर्ज इस्तेमाल पर लागू होती हैं।",
+  "No plan details are available for this AI account.": "इस एआई खाते के प्लान की जानकारी उपलब्ध नहीं है।",
+  "Plan limits are unavailable on this server.": "इस सर्वर पर प्लान की सीमाएँ उपलब्ध नहीं हैं।",
   Cost: "खर्च",
   Day: "दिन",
 } as const;

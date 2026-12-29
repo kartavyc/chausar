@@ -1,15 +1,16 @@
 import { SettingTarget } from "./target";
 import { ArrowDownToLine, ChevronRight, SlidersHorizontal, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { UsageRow, Span, Workspace } from "@/contracts";
 import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
-import { t, tn, locale } from "@/i18n";
+import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Load, Segmented, Select, Waiting, count, useNow } from "@/kit";
 import { useQueryValue } from "@/shell/router";
-import { Chart } from "@/kit/chart";
+import { Trend, tokens } from "./usage-trend";
 import { csv } from "@/kit/view/cells";
 import { useAgents } from "@/features/agents/use-agents";
 import { dayReader, shift } from "@/features/routines/week-days";
+import { UsagePlans } from "./usage-plans";
 import { usageAccounts } from "./usage-accounts";
 import { isoDay, periodOf, dollars, dayLabel, type Period, type Window } from "./usage-dates";
 
@@ -18,7 +19,6 @@ type Focus = { by: Exclude<Group, "day">; key: string; name: string; label?: str
 const options = { topics: ["usage"] };
 const category = (by: Group | "workspace") =>
   ({ provider: t("AI"), agent: t("Agent"), model: t("Model"), day: t("Day"), workspace: t("Workspace") })[by];
-const tokens = (r: UsageRow) => (r.turns_without_tokens === r.turns ? null : r.tokens_in + r.tokens_out);
 const missing = (r: UsageRow) =>
   [
     r.turns_without_cost > 0 &&
@@ -38,11 +38,11 @@ function Report({ ws }: { ws: Workspace }) {
   const [period, setPeriod] = useState<Period>("last30");
   const [provider, setProvider] = useQueryValue("provider");
   const available = useHas("providers.list");
-  const accounts = useOp("providers.list", {}, { enabled: provider !== null && available });
-  const account =
-    provider !== null && available && !accounts.error
-      ? usageAccounts(accounts.data ?? []).find((a) => a.provider.id === provider)
-      : undefined;
+  // Account checks can change without an event. Read saved windows at most
+  // once every five minutes between events, never run detection on a timer.
+  const accounts = useOp("providers.list", {}, { enabled: available, every: 300_000 });
+  const allowed = available && !accounts.error ? usageAccounts(accounts.data ?? []) : [];
+  const account = allowed.find((a) => a.provider.id === provider);
   // Opening a different sign-in starts a workspace report. Removing its filter
   // keeps the owner's dates and any narrower model or agent selection.
   const [selection, select] = useState({ provider, all: false, filters: [] as Focus[] });
@@ -84,6 +84,20 @@ function Report({ ws }: { ws: Workspace }) {
       </div>
     );
   }
+  const selected = focus.find((f) => f.by === "provider")?.key;
+  function openAccount(id: string) {
+    select({ provider: id, all: false, filters: filters.filter((f) => f.by !== "provider") });
+    setProvider(id);
+  }
+  const plans = !available ? (
+    <p className="text-sm text-fg2">{t("Plan limits are unavailable on this server.")}</p>
+  ) : accounts.error ? (
+    <ErrorNote error={accounts.error} onRetry={() => void accounts.refetch()} />
+  ) : accounts.isPending ? (
+    <Waiting rows={1} />
+  ) : (
+    <UsagePlans ws={ws} accounts={allowed} selected={selected} onSelect={all ? undefined : openAccount} />
+  );
   return (
     <div className="space-y-4">
       <div className="flex gap-3 flex-wrap justify-between items-center">
@@ -147,6 +161,11 @@ function Report({ ws }: { ws: Workspace }) {
           </p>
         )}
       </div>
+      {account && (
+        <p className="text-sm text-fg2">
+          {t("Recorded use can include earlier sign-ins on this connection.")}
+        </p>
+      )}
       {!!focus.length && (
         <div className="flex items-center gap-2 flex-wrap">
           <SlidersHorizontal size={16} aria-hidden />
@@ -171,12 +190,20 @@ function Report({ ws }: { ws: Workspace }) {
           range={range}
           all={all}
           filters={focus}
-          onFocus={(f) => change([...focus.filter((o) => o.by !== f.by), f])}
+          plans={plans}
+          accounts={allowed}
+          onFocus={(f) => {
+            if (f.by === "provider" && allowed.some((a) => a.provider.id === f.key)) openAccount(f.key);
+            else change([...focus.filter((o) => o.by !== f.by), f]);
+          }}
         />
       ) : (
-        <p role="alert" className="text-sm text-fail">
-          {t("Choose up to 90 days ending today or earlier.")}
-        </p>
+        <>
+          <p role="alert" className="text-sm text-fail">
+            {t("Choose up to 90 days ending today or earlier.")}
+          </p>
+          {plans}
+        </>
       )}
     </div>
   );
@@ -187,17 +214,23 @@ function Totals({
   range,
   all,
   filters,
+  plans,
+  accounts,
   onFocus,
 }: {
   ws: Workspace;
   range: Window;
   all: boolean;
   filters: Focus[];
+  plans: ReactNode;
+  accounts: ReturnType<typeof usageAccounts>;
   onFocus: (f: Focus) => void;
 }) {
-  const [split, show] = useState<Group | "workspace">(
-    all ? "workspace" : filters.some((f) => f.by === "provider") ? "model" : "provider",
-  );
+  const nextGroup = (exclude?: Group) =>
+    (["provider", "model", "agent"] as const).find(
+      (b) => b !== exclude && !filters.some((f) => f.by === b),
+    ) ?? "day";
+  const [split, show] = useState<Group | "workspace">(all ? "workspace" : nextGroup());
   const { byId } = useAgents();
   const span: Span = {
     from: range.from,
@@ -263,7 +296,11 @@ function Totals({
           {data.map((r) => {
             const filterable =
               !all && split !== "workspace" && split !== "day" && !filters.some((f) => f.by === split);
-            const label = name(r);
+            // Show the sign-in only on screen. Exports use provider names.
+            const label =
+              split === "provider"
+                ? (accounts.find((a) => a.provider.id === r.key)?.label ?? name(r))
+                : name(r);
             return (
               <div key={r.key} className="flex flex-wrap gap-3 py-3 items-start">
                 <div className="min-w-0 flex-1">
@@ -272,12 +309,8 @@ function Totals({
                       className="group inline-flex text-left items-center gap-1 font-medium hover:underline max-w-full text-accent-text"
                       aria-label={t("Filter by {name}", { name: label })}
                       onClick={() => {
-                        onFocus({ by: split, key: r.key, name: label });
-                        show(
-                          (["provider", "model", "agent"] as const).find(
-                            (b) => b !== split && !filters.some((f) => f.by === b),
-                          ) ?? "day",
-                        );
+                        onFocus({ by: split, key: r.key, name: name(r) });
+                        show(nextGroup(split));
                       }}
                     >
                       <span className="wrap-anywhere">{label}</span>
@@ -306,35 +339,44 @@ function Totals({
     );
   };
   return (
-    <Load
-      query={total}
-      empty={
-        <div className="rounded-xl bg-wash p-6">
-          <h3 className="font-medium">{t("No recorded AI use in this period")}</h3>
-          <p className="mt-1 text-sm text-fg2">
-            {t("Try different dates or clear a filter. Requests appear here after a provider reports back.")}
-          </p>
-        </div>
-      }
-    >
-      {(rows) => (
+    <>
+      <Load
+        query={total}
+        empty={
+          <div className="rounded-xl bg-wash p-6">
+            <h3 className="font-medium">{t("No recorded AI use in this period")}</h3>
+            <p className="mt-1 text-sm text-fg2">
+              {t(
+                "Try different dates or clear a filter. Requests appear here after a provider reports back.",
+              )}
+            </p>
+          </div>
+        }
+      >
+        {(rows) => (
+          <>
+            {!all && rows[0] && (
+              <Summary now={rows[0]} previous={prior.error ? undefined : prior.data?.[0]} range={range} />
+            )}
+            {prior.error && !all && <ErrorNote error={prior.error} onRetry={() => void prior.refetch()} />}
+            <p className="text-sm text-fg2">
+              {t(
+                "Recorded costs are in US dollars. They exclude unpriced turns, plan fees and outside services. Check your provider’s invoice for the amount billed.",
+              )}
+            </p>
+          </>
+        )}
+      </Load>
+      {plans}
+      {!!total.data?.length && (
         <>
-          {!all && rows[0] && (
-            <Summary now={rows[0]} previous={prior.error ? undefined : prior.data?.[0]} range={range} />
-          )}
-          {prior.error && !all && <ErrorNote error={prior.error} onRetry={() => void prior.refetch()} />}
           {!all && range.days > 1 && (
             <Load query={days}>{(history) => <Trend history={history} range={range} />}</Load>
           )}
-          <p className="text-sm text-fg2">
-            {t(
-              "Prices are reported in US dollars. Unpriced turns, plan fees and external services are excluded.",
-            )}
-          </p>
           <Load query={detail}>{breakdown}</Load>
         </>
       )}
-    </Load>
+    </>
   );
 }
 
@@ -379,47 +421,6 @@ function Summary({ now, previous, range }: { now: UsageRow; previous?: UsageRow;
   );
 }
 
-function Trend({ history, range }: { history: UsageRow[]; range: Window }) {
-  const [metric, set] = useState<"turns" | "cost">("turns");
-  const byDate = new Map(history.map((r) => [r.key, r]));
-  const days = Array.from({ length: range.days }, (_, i) => shift(range.first, i));
-  const dates = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", timeZone: "UTC" });
-  const paid = metric === "cost";
-  const title = paid ? t("Recorded cost by day") : t("AI turns by day");
-  const values = days.map((day) => {
-    const r = byDate.get(isoDay(day));
-    return paid ? (r?.cost_micros ?? null) : (r?.turns ?? 0);
-  });
-  return (
-    <section>
-      <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-        <h3 className="font-semibold">{title}</h3>
-        <Segmented
-          label={t("Daily chart")}
-          value={metric}
-          onChange={set}
-          options={[
-            { value: "turns", label: t("AI turns") },
-            { value: "cost", label: t("Cost") },
-          ]}
-        />
-      </div>
-      {paid && values.every((n) => n == null) ? (
-        <p className="p-4 text-fg2 text-sm">{t("The provider gave no prices for these turns.")}</p>
-      ) : (
-        <Chart
-          label={title}
-          height={160}
-          kind="bar"
-          labels={days.map((day) => dates.format(day))}
-          format={paid ? (n) => dollars(n)! : undefined}
-          tick={paid ? (n) => dollars(n)! : undefined}
-          series={[{ name: title, values }]}
-        />
-      )}
-    </section>
-  );
-}
 function download(
   rows: UsageRow[],
   name: (r: UsageRow) => string,
