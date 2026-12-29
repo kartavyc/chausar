@@ -132,17 +132,19 @@ export function Ai() {
               </span>
             )}
           </div>
-          {may && account && setup && <AddAccount key={workspace.id} close={() => requestAccount(false)} />}
+          {may && account && setup && (
+            <AddAccount key={`add-account:${workspace.id}`} close={() => requestAccount(false)} />
+          )}
           {may && adding && (
             <AddOwn
-              key={workspace.id}
+              key={`add-own:${workspace.id}`}
               initial={adding === true ? undefined : adding}
               onClose={() => setAdding(undefined)}
             />
           )}
           {may && discover && finding && (
             <LocalServerDiscovery
-              key={workspace.id}
+              key={`local-server-discovery:${workspace.id}`}
               close={() => setFinding(false)}
               manual={(server) => {
                 setFinding(false);

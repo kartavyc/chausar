@@ -51,9 +51,9 @@ export default function ActivityScreen() {
       }
     >
       {view === "runs" && <AgentRuns key={ws} />}
-      {view === "recap" && <PersonalRecap key={ws} />}
+      {view === "recap" && <PersonalRecap key={`personal-recap:${ws}`} />}
       {view === "outside" && <Outside />}
-      {view === "all" && <Timeline key={ws} />}
+      {view === "all" && <Timeline key={`timeline:${ws}`} />}
       {!view && (!role || !operations ? <Waiting /> : <Empty title={t("Activity is unavailable here")} />)}
     </Page>
   );

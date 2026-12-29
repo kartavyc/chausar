@@ -101,7 +101,7 @@ function projectContents(p: ContentProject, blocked: string | null, editor: Reac
       </div>
       {editor}
       {p.kind !== "campaign" && <Files key={p.id} p={p} dirty={!!blocked} />}
-      <History key={p.id} p={p} dirty={!!blocked} />
+      <History key={`history:${p.id}`} p={p} dirty={!!blocked} />
     </>
   );
 }

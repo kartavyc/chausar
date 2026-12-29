@@ -143,7 +143,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           {page && <Present d={d} start={page} show={presenting} setShow={present} />}
           {page && (
             <PrintPage
-              key={JSON.stringify([page.id, d.version])}
+              key={`print-page:${JSON.stringify([page.id, d.version])}`}
               dashboard={d}
               page={page}
               data={online && !data.error ? data.data : undefined}
@@ -258,7 +258,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
       {page?.id && <PageRoutines key={page.id} d={d} page={page.id} />}
       {report && page ? (
         !data.error && (
-          <ReportView key={page.id} d={d} page={page} data={data.data}>
+          <ReportView key={`report-view:${page.id}`} d={d} page={page} data={data.data}>
             <ReportActions d={d} page={page} edit={() => edit({ base: d, page })} done={saved} />
           </ReportView>
         )

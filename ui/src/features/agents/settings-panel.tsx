@@ -98,7 +98,9 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
           )}
         </>
       )}
-      {manage && !unavailable && tab === "manage" && <Manage key={key} agent={a} profile={profile} />}
+      {manage && !unavailable && tab === "manage" && (
+        <Manage key={`manage:${key}`} agent={a} profile={profile} />
+      )}
     </Panel>
   );
 }

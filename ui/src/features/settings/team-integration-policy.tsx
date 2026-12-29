@@ -1,14 +1,16 @@
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { ErrorNote, Section, Switch, Waiting } from "@/kit";
+import { useNarrow } from "@/shell/layout";
 import { SettingTarget } from "./target";
 
 export function TeamIntegrationPolicy() {
   const query = useOp("devices.team_integration_policy", {}, { topics: ["devices", "mcp_servers"] });
   const save = useAction("devices.set_team_integration_policy", { onSuccess: () => void query.refetch() });
   const policy = query.data;
+  const narrow = useNarrow();
   return (
-    <Section title={t("Team integration settings")}>
+    <Section title={narrow ? undefined : t("Team integration settings")}>
       {query.error ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
       ) : policy === undefined ? (

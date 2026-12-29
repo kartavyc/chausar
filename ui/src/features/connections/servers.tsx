@@ -159,7 +159,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
         />
       )}
       {owner && !restricted && adding && (
-        <Add key={workspace.id} initial={adding} onClose={() => setAdding(null)} />
+        <Add key={`add:${workspace.id}`} initial={adding} onClose={() => setAdding(null)} />
       )}
     </Section>
   );

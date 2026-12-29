@@ -96,7 +96,10 @@ test("active helpers and pinned drafts can be reopened from another page without
     .analyze();
   expect(scan.violations).toEqual([]);
   await expect(page.getByRole("main").getByRole("heading", { name: "Working now" })).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link", { name: /Spring brief/ })).toBeVisible();
+  // Today shows the newest conversation. Pinned drafts stay in Quick switch.
+  const recent = page.getByRole("region", { name: "Recent chats" });
+  await expect(recent.getByRole("link", { name: /Launch notes/ })).toBeVisible();
+  await expect(recent).not.toContainText("Keep these edits");
   await page.screenshot({ path: info.outputPath("home.png") });
   const bar = page.getByRole("separator", { name: "Sidebar width" });
   await bar.focus();

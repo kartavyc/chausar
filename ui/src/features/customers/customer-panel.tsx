@@ -130,7 +130,7 @@ export default function CustomerPanel({ id }: PanelProps) {
                   ]}
                 />
                 {canQuery && <Invoices key={o.id} customer={o.id} />}
-                {owner && <CustomerRecords key={o.id} customer={o} />}
+                {owner && <CustomerRecords key={`customer-records:${o.id}`} customer={o} />}
               </div>
             )
           }

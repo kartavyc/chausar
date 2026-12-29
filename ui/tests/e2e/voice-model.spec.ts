@@ -294,20 +294,14 @@ for (const [width, theme] of [
       await page.keyboard.press("Escape");
       const composer = page.getByRole("textbox").first();
       await composer.fill(draft);
-      const mode = button(page, "वॉइस मोड");
-      await expect(mode).toBeInViewport({ ratio: 1 });
-      const accent = await mode.evaluate((el) => {
-        const sample = document.createElement("span");
-        sample.style.cssText = "color:var(--accent-text);background:var(--accent-soft)";
-        el.append(sample);
-        const { color, backgroundColor } = getComputedStyle(sample);
-        sample.remove();
-        return { color, backgroundColor };
-      });
-      await expect(mode).toHaveCSS("color", accent.color);
-      await expect(mode).toHaveCSS("background-color", accent.backgroundColor);
-      await expect(button(page, "बोलकर लिखें")).not.toHaveCSS("color", accent.color);
+      const more = button(page, "और विकल्प");
+      await expect(more).toBeInViewport({ ratio: 1 });
+      await expect(button(page, "बोलकर लिखें")).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: info.outputPath("composer-hi.png") });
+      await more.click();
+      const mode = page.getByRole("menuitem", { name: /^वॉइस मोड / });
+      await expect(mode).toBeInViewport({ ratio: 1 });
+      await expect(mode).toBeEnabled();
       await mode.click();
       await checkDraft();
       await button(page, "ऑडियो सेटिंग").click();

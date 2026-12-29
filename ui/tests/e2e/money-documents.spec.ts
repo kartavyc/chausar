@@ -1,5 +1,6 @@
 /** The money screen's own flows: write an invoice, offers and orders, repeating bills, expenses, the bank file, what is expected, what customers cost. */
 import type { Page } from "@playwright/test";
+import { desktopComputers } from "./computers";
 import { expect, test } from "./fixtures";
 
 type Obj = { id: string; state: string | null; title: string; fields: Record<string, unknown> };
@@ -438,8 +439,10 @@ test("a recorded payment is never called a draft", async ({ page, app }) => {
 test("Money keeps unmatched credits outside collections and opens only the selected buyer's receipt", async ({
   app,
   page,
-}) => {
-  const ws = await app.workspace("Fixture pottery");
+}, info) => {
+  const ws = await app.workspace("Sona Pottery");
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await desktopComputers(page, app, ws, []);
   const call = (op: string, input: unknown = {}) => app.call(op, input, ws);
   const issue = async (name: string, unit_minor: number) => {
     const who = await customer(app.call, ws, name);
@@ -458,7 +461,14 @@ test("Money keeps unmatched credits outside collections and opens only the selec
     reference: "Fixture UPI",
   })) as Obj;
   const before = (await call("money.summary")) as { to: string };
-  await app.open(page, "/money", ws);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+  });
+  await page.goto("http://tauri.localhost/");
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Money", exact: true })
+    .click();
   const group = page.getByRole("radiogroup", { name: "What to look at" });
   await expect(group.getByRole("radio")).toHaveText(["Overview", "Invoices", "Expenses", "Payments"]);
   await group.getByRole("radio", { name: "Overview" }).press("ArrowRight");
@@ -473,6 +483,7 @@ test("Money keeps unmatched credits outside collections and opens only the selec
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /Cash received: ₹7,500\./ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Net billed before tax: ₹15,500\./ })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("money-mac.png"), animations: "disabled" });
   await page.getByRole("button", { name: /Still owed: ₹8,000\./ }).click();
   const sources = page.getByRole("dialog");
   await expect(sources.getByRole("row").filter({ hasText: "Meera" })).toContainText("₹4,500");

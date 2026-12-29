@@ -392,14 +392,19 @@ export function ConversationMenu({
         <ResultsPicker key={id} chat={c} close={() => setResultsFor(undefined)} />
       )}
       {review && reviewFor === id && agent && (
-        <LearningReview key={id} id={id} agent={agent} close={() => setReviewFor(undefined)} />
+        <LearningReview
+          key={`learning-review:${id}`}
+          id={id}
+          agent={agent}
+          close={() => setReviewFor(undefined)}
+        />
       )}
       {mayShareMemory && memoryFor === id && (
-        <MemoryService key={id} id={id} close={() => setMemoryFor(undefined)} />
+        <MemoryService key={`memory-service:${id}`} id={id} close={() => setMemoryFor(undefined)} />
       )}
       {mayDelete && deleting?.id === id && deleting.workspace === ws && (
         <DeleteChat
-          key={id}
+          key={`delete-chat:${id}`}
           chat={c}
           cancel={() => setDeleting(undefined)}
           done={() => {
@@ -410,17 +415,22 @@ export function ConversationMenu({
       )}
       {clearHistory && mayShareMemory && clearing === id && (
         <ClearConversation
-          key={id}
+          key={`clear-conversation:${id}`}
           id={id}
           reviewer={review ? agent : undefined}
           close={() => setClearing(undefined)}
         />
       )}
       {mayClearChannel && clearFor?.id === id && clearFor.workspace === ws && (
-        <ClearChannel key={id} id={id} initial={clearFor.review} close={() => setClearFor(undefined)} />
+        <ClearChannel
+          key={`clear-channel:${id}`}
+          id={id}
+          initial={clearFor.review}
+          close={() => setClearFor(undefined)}
+        />
       )}
       {mayStart && newTaskFor === id && (
-        <NewTask key={id} conversation={c} onClose={() => setNewTaskFor(undefined)} />
+        <NewTask key={`new-task:${id}`} conversation={c} onClose={() => setNewTaskFor(undefined)} />
       )}
       {follows && <FollowUps c={c} close={() => setFollows(false)} />}
       {mayWait && waitFor === id && <WaitForRoutine chat={id} close={() => setWaitFor(undefined)} />}
@@ -441,7 +451,12 @@ export function ConversationMenu({
         <PrivateRoomChat chat={c} agents={available} close={() => choosePrivate(undefined)} />
       )}
       {mayStartSide && sideFor === id && (
-        <NewSideChat key={id} chat={c} agents={available} close={() => startSide(undefined)} />
+        <NewSideChat
+          key={`new-side-chat:${id}`}
+          chat={c}
+          agents={available}
+          close={() => startSide(undefined)}
+        />
       )}
       {renaming && <Rename c={c} onClose={() => setRenaming(false)} />}
     </>

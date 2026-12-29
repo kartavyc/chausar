@@ -78,9 +78,9 @@ export function RunStrip({
         </Button>
       )}
       {r.state === "done" && r.output != null && <RunOutput key={r.id} run={r} />}
-      {over(r.state) ? <AnotherTrial key={r.id} run={r} /> : <Stop id={r.id} />}
+      {over(r.state) ? <AnotherTrial key={`another-trial:${r.id}`} run={r} /> : <Stop id={r.id} />}
       <RunOrigin run={r} names={names} />
-      {r.state === "failed" && <Fixes key={r.id} run={r} onStep={onStep} onFix={onFix} />}
+      {r.state === "failed" && <Fixes key={`fixes:${r.id}`} run={r} onStep={onStep} onFix={onFix} />}
       {onClose && <IconButton icon={X} size="sm" label={t("Stop looking at this run")} onClick={onClose} />}
     </div>
   );

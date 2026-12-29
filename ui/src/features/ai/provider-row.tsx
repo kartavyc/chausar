@@ -532,7 +532,7 @@ export function ProviderRow({
       )}
       {may && open && (
         <ConnectDialog
-          key={p.id}
+          key={`connect-dialog:${p.id}`}
           p={p}
           step={open}
           opener={opener}

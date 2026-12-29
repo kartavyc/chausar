@@ -294,7 +294,9 @@ for (const language of ["en", "hi"] as const) {
     const output = (await run(next)).output;
     expect(output).toEqual([ids[0], "Reviewed Ravi", ids[2]]);
     const result = hindi ? "रन का नतीजा" : "Run result";
-    await page.getByRole("button", { name: result, exact: true }).click();
+    const showResult = page.getByRole("button", { name: result, exact: true });
+    await expect(showResult).toHaveCount(1);
+    await showResult.click();
     const shown = page.getByRole("dialog", { name: result, exact: true }).locator("pre");
     expect(JSON.parse(await shown.innerText())).toEqual(output);
     await page.keyboard.press("Escape");
