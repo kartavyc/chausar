@@ -188,10 +188,12 @@ export const hi = {
   "Automatic AI backups": "AI का अपने आप बदलना",
   "Use configured backups": "चुने हुए वैकल्पिक खातों का इस्तेमाल करें",
   "Whose account and limits apply?": "किसके खाते और सीमाएँ लागू होंगी?",
-  "A program uses its sign-in on the computer running Chausar. A named account uses the key you added. Teammates and background jobs may use that account too.":
-    "प्रोग्राम उस कंप्यूटर पर अपना साइन इन इस्तेमाल करता है जिस पर Chausar चलता है। नाम वाला खाता आपकी जोड़ी हुई कुंजी इस्तेमाल करता है। टीम और पीछे चलने वाले काम भी इस खाते को इस्तेमाल कर सकते हैं।",
-  "Check the provider’s rules for shared and automated work. A successful sign-in does not confirm permission. For a custom server, ask its operator about data use and charges.":
-    "टीम और अपने आप चलने वाले कामों के लिए सेवा के नियम देखें। साइन इन होने का मतलब अनुमति मिलना नहीं है। निजी सर्वर के संचालक से डेटा के इस्तेमाल और शुल्क की जानकारी लें।",
+  "Use your own sign-in for Codex or Claude Code. Keep personal logins private. For team work, use a connection your provider allows everyone involved to use.":
+    "Codex या Claude Code के लिए अपने खाते से साइन इन करें। अपना निजी खाता साझा न करें। टीम के काम के लिए वही कनेक्शन चुनें जिसे इस्तेमाल करने की अनुमति सेवा ने टीम के सभी संबंधित लोगों को दी है।",
+  "A program uses the account on the computer running Chausar. Anyone with access to that connection, including a scheduled task, can use its allowance.":
+    "प्रोग्राम उस कंप्यूटर का खाता इस्तेमाल करता है जिस पर Chausar चलता है। जिस किसी को यह कनेक्शन इस्तेमाल करने की अनुमति है, उसके काम में इस खाते का कोटा खर्च हो सकता है। तय समय पर चलने वाले कामों पर भी यह लागू है।",
+  "An API key can have its own bill. Before connecting one, check who can use it, what the provider charges and where customer details go.":
+    "किसी API कुंजी का बिल अलग से आ सकता है। उसे जोड़ने से पहले जाँच लें कि उसे कौन इस्तेमाल कर सकता है, कितना शुल्क लगेगा और ग्राहकों की जानकारी कहाँ जाएगी।",
   "Skipped here": "यहाँ इस्तेमाल नहीं होगा",
   "Shared backups with more quota left may go first.":
     "जिन साझा वैकल्पिक खातों में ज़्यादा कोटा बचा है, उन्हें पहले आज़माया जा सकता है।",

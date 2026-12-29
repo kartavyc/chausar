@@ -295,3 +295,35 @@ test("a full Codex plan warns before sending and a stale check withdraws the war
     db.close();
   }
 });
+
+for (const language of ["en", "hi"] as const) {
+  test(`the account guide explains who can use an AI plan before a key is entered (${language})`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace("Paper shop");
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.addInitScript((language) => {
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language }));
+    }, language);
+    await app.open(page, "/settings/ai", ws);
+    const label = language === "hi" ? "किसके खाते और सीमाएँ लागू होंगी?" : "Whose account and limits apply?";
+    const guide = page.locator("details").filter({ has: page.getByText(label, { exact: true }) });
+    await expect(guide).not.toHaveAttribute("open", "");
+    await guide.getByText(label, { exact: true }).click();
+    await expect(guide).toContainText(
+      language === "hi" ? "अपना निजी खाता साझा न करें" : "Keep personal logins private",
+    );
+    await expect(guide).toContainText(language === "hi" ? "बिल अलग" : "its own bill");
+    for (const [name, link] of [
+      ["Codex", "https://developers.openai.com/codex/auth/"],
+      ["Claude Code", "https://code.claude.com/docs/en/legal-and-compliance"],
+      ["OpenCode Go", "https://opencode.ai/docs/console/go/"],
+    ] as const) {
+      const rule = guide.getByRole("link", { name, exact: true });
+      await expect(rule).toHaveAttribute("href", link);
+      await expect(rule).toHaveAttribute("rel", "noreferrer");
+    }
+    expect(await guide.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
+}

@@ -2,6 +2,8 @@
 
 The [desktop comparison](../../ledger/status/desktop-comparison.json) pins Rakazo at `a5cee543e76b173e84361d05d2f375f5ed712b5d`. RZ-174 covers refreshing subscription allowances and reset times (`apps/web/src/pages/settings/UsageSettingsPanel.tsx`, `docs/models.md`). RZ-175 covers warning active users before a model sign-in expires (`packages/adapters/src/models/model-sign-in-expiry-notice.ts`). These are the recorded scope and paths. The upstream checkout was unavailable for a fresh offline comparison.
 
+For sign-ins, shared work and billing, see [Choose an AI account for your business](../guides/ai-accounts.md).
+
 ## What the installed adapters can read
 
 - [Codex](../../crates/providers/src/codex/health.rs) checks the Chausar login with `account/read`. For a ChatGPT login it requests `account/rateLimits/read`. Real refreshes can contact OpenAI. An empty result leaves usage unknown. Only an explicit account credit flag on a full, current window supports a credit warning.

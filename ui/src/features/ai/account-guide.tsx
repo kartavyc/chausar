@@ -1,11 +1,14 @@
 import { t } from "@/i18n";
 
 const sources = [
+  ["Codex", "https://developers.openai.com/codex/auth/"],
   ["OpenAI", "https://openai.com/policies/terms-of-use/"],
   ["OpenAI API", "https://openai.com/policies/services-agreement/"],
+  ["Claude Code", "https://code.claude.com/docs/en/legal-and-compliance"],
   ["Claude", "https://www.anthropic.com/legal/consumer-terms"],
   ["Anthropic API", "https://www.anthropic.com/legal/commercial-terms"],
   ["Gemini API", "https://ai.google.dev/gemini-api/terms"],
+  ["OpenCode Go", "https://opencode.ai/docs/console/go/"],
   ["OpenRouter", "https://openrouter.ai/terms"],
 ];
 export function AccountGuide() {
@@ -15,12 +18,17 @@ export function AccountGuide() {
       <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line p-3">
         <p>
           {t(
-            "A program uses its sign-in on the computer running Chausar. A named account uses the key you added. Teammates and background jobs may use that account too.",
+            "Use your own sign-in for Codex or Claude Code. Keep personal logins private. For team work, use a connection your provider allows everyone involved to use.",
           )}
         </p>
         <p>
           {t(
-            "Check the provider’s rules for shared and automated work. A successful sign-in does not confirm permission. For a custom server, ask its operator about data use and charges.",
+            "A program uses the account on the computer running Chausar. Anyone with access to that connection, including a scheduled task, can use its allowance.",
+          )}
+        </p>
+        <p>
+          {t(
+            "An API key can have its own bill. Before connecting one, check who can use it, what the provider charges and where customer details go.",
           )}
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
