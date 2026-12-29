@@ -307,7 +307,19 @@ export const hi = {
   "Check the connected account before asking for a draft.": "मसौदा माँगने से पहले जुड़ा खाता जाँचें।",
   "This person cannot be contacted.": "इस व्यक्ति से संपर्क नहीं किया जा सकता।",
   "Draft help needs an incoming message to answer.": "जवाब का मसौदा बनाने के लिए कोई संदेश आना ज़रूरी है।",
-  "Choose an active agent above for draft help.": "मसौदे में मदद के लिए ऊपर कोई सक्रिय एजेंट चुनें।",
+  "Choose an active agent in conversation details for draft help.":
+    "मसौदे में मदद के लिए बातचीत के विवरण में कोई सक्रिय एजेंट चुनें।",
+  "Channels & settings": "चैनल और सेटिंग",
+  "Conversation details": "बातचीत का विवरण",
+  "Review unconfirmed send": "जिस संदेश की पुष्टि नहीं हुई, उसे देखें",
+  "Check this reply in {channel} before writing again.": "फिर लिखने से पहले {channel} पर यह जवाब जाँचें।",
+  "This reply may have been sent. Check the original conversation before writing again.":
+    "शायद यह जवाब भेजा जा चुका है। फिर लिखने से पहले मूल बातचीत जाँचें।",
+  "No confirmation yet. Check the original account before sending again.":
+    "अभी पुष्टि नहीं हुई है। दोबारा भेजने से पहले मूल खाता जाँचें।",
+  "Refresh conversation": "बातचीत फिर से लोड करें",
+  "Edit a copy": "कॉपी में बदलाव करें",
+  "No attachments": "कोई फ़ाइल संलग्न नहीं है",
   "Ask for a draft": "मसौदा माँगें",
   "Draft help": "मसौदे में मदद",
   "The conversation or agent changed. Check the messages and ask again.":

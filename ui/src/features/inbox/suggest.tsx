@@ -79,7 +79,11 @@ export function Suggest({
       return notice && <p className="text-sm text-mute">{notice}</p>;
     }
     if (!ready)
-      return <p className="text-sm text-mute">{t("Choose an active agent above for draft help.")}</p>;
+      return (
+        <p className="text-sm text-mute">
+          {t("Choose an active agent in conversation details for draft help.")}
+        </p>
+      );
     return (
       <div>
         <Button

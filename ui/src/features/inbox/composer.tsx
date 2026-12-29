@@ -1,0 +1,311 @@
+import { useRef } from "react";
+import type { ThreadView, InboxMessage } from "@/contracts";
+import { useAction } from "@/engine";
+import { t } from "@/i18n";
+import { useMay } from "@/shell/role";
+import { Button, List, Textarea, ErrorNote } from "@/kit";
+import { useVoice, VoiceButtons, VoiceLine } from "@/features/chat/talk";
+import { Suggest } from "./suggest";
+import { SavedDraft } from "./saved-draft";
+import { Attach, FileList, useSelection, selections, type Picked } from "./files";
+import { SavedReplies } from "./library";
+import { mailChannel } from "./check-sent";
+import { canOpen, openPanel } from "@/shell/panel";
+import { deliveryReview, checkBeforeRepeating } from "./delivery";
+
+export type Draft = {
+  files?: Picked[];
+  subject?: string;
+  text: string;
+  key: string;
+  revision?: string;
+  before?: { text: string; revision?: string; saved?: boolean };
+};
+export type Drafts = Record<string, Draft>;
+export type EditorProps = {
+  drafts: Drafts;
+  append: (scope: string, words: string, revision: string) => void;
+  put: (id: string, d: Draft) => void;
+  clear: (id: string, key: string) => void;
+};
+export function Composer({
+  append,
+  view,
+  route,
+  recipient,
+  sender,
+  thread,
+  scope,
+  saved,
+  refresh,
+  drafts,
+  put,
+  clear,
+}: EditorProps & {
+  view: ThreadView;
+  route: string;
+  recipient: string;
+  sender?: string;
+  thread: string;
+  scope: string;
+  saved: InboxMessage[];
+  refresh: () => void;
+}) {
+  const { text, key, revision, before, subject, files = [] } = drafts[scope] ?? { text: "", key: "" };
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const selection = useSelection(files, view.can_attach_files);
+  const pick = (next: Picked[]) =>
+    put(scope, {
+      text,
+      key: crypto.randomUUID(),
+      files: next,
+      revision: next.length || text ? (revision ?? view.reply_revision) : undefined,
+    });
+  const linq = view.thread.channel === "linq";
+  const reply = {
+    route,
+    thread_id: thread,
+    subject,
+    text,
+    key,
+    reply_revision: revision ?? view.reply_revision,
+    ...selections(files),
+  };
+  const email = mailChannel(view.thread.channel);
+  const account = sender ?? view.thread.connection_id;
+  const why =
+    selection.blocked ??
+    (linq && text.length > 670
+      ? t("Shorten this Linq reply to 670 characters. Some emoji count as two.")
+      : undefined) ??
+    (text.trim() ? undefined : t("Write something first"));
+  const send = useAction("inbox.send", {
+    onSuccess: (out, input) => {
+      if (!input.draft_id && ["sent", "queued", "delivered", "read"].includes(out.state))
+        clear(scope, input.key);
+    },
+  });
+  const { uncertain, matches, missing, receipt, failure } = deliveryReview(
+    view.messages,
+    send.variables,
+    send.data,
+    send.error,
+  );
+  const repeated = matches(text);
+  const occupied = !!text || !!files.length;
+  const noConfirmation = t("No confirmation yet. Check the original account before sending again.");
+  const draft = useAction("inbox.draft", { onSuccess: (_out, input) => clear(scope, input.key) });
+  const voice = useVoice({ draftKey: scope, add: (words) => append(scope, words, view.reply_revision) });
+  const busy = send.isPending || draft.isPending;
+  const listening = !!voice.mode || voice.stage === "writing";
+  const stale = !!revision && revision !== view.reply_revision;
+  const maySpeak = useMay("voice.hear");
+  const mayDraft = useMay("inbox.draft");
+  return (
+    <div className="flex min-w-0 flex-col gap-2 border-t border-line pt-3">
+      {missing && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-fg2">
+          <p>{noConfirmation}</p>
+          {receipt && canOpen("receipt") && (
+            <Button size="sm" onClick={() => openPanel("receipt", receipt)}>
+              {t("View receipt")}
+            </Button>
+          )}
+          <Button size="sm" onClick={refresh}>
+            {t("Refresh conversation")}
+          </Button>
+        </div>
+      )}
+      {failure && (
+        <ErrorNote
+          error={failure}
+          action={
+            <Button
+              size="sm"
+              onClick={() => {
+                send.reset();
+                refresh();
+              }}
+            >
+              {t("Refresh conversation")}
+            </Button>
+          }
+        />
+      )}
+      {saved.length > 0 && (
+        <List className="max-h-[22dvh] overflow-y-auto px-1">
+          {saved.map((d, index) => (
+            <SavedDraft
+              key={d.id}
+              draft={d}
+              sender={sender}
+              recipient={recipient}
+              route={route}
+              view={view}
+              primary={!uncertain && index === 0 && !occupied}
+              busy={busy || listening}
+              occupied={occupied}
+              blocked={matches(d.text) ? (missing ? noConfirmation : checkBeforeRepeating(email)) : undefined}
+              send={(picked) =>
+                send.mutate(
+                  {
+                    route,
+                    draft_id: d.id,
+                    thread_id: thread,
+                    key: `draft:${d.id}`,
+                    text: d.text,
+                    subject: d.subject,
+                    reply_revision: view.reply_revision,
+                    ...selections(picked),
+                  },
+                  { onSettled: refresh },
+                )
+              }
+              reuse={(rev, picked, keepSubject) =>
+                put(scope, {
+                  key: crypto.randomUUID(),
+                  text: d.text,
+                  revision: rev,
+                  files: picked,
+                  subject: keepSubject && email ? (d.subject ?? undefined) : undefined,
+                })
+              }
+              focusEditor={() => editor.current?.focus()}
+            />
+          ))}
+        </List>
+      )}
+      <p className="text-sm font-medium wrap-anywhere">
+        {account
+          ? t("From {account} to {person}", { account, person: recipient })
+          : t("Reply to {recipient}", { recipient })}
+      </p>
+      {subject != null && (
+        <p className="text-sm text-fg2 wrap-anywhere">
+          {t("Subject")} · <bdi>{subject || t("No subject")}</bdi>
+        </p>
+      )}
+      {!account && (
+        <p role="status" className="text-sm text-fg2">
+          {t("Check the recipient and account before replying.")}
+        </p>
+      )}
+      {uncertain ? (
+        !missing && (
+          <p role="status" className="text-sm text-fg2">
+            {repeated || !email
+              ? checkBeforeRepeating(email)
+              : t("The earlier email may have been sent. Review it before sending a different reply.")}
+          </p>
+        )
+      ) : (
+        <Suggest
+          view={view}
+          currentKey={key}
+          hasText={!!text}
+          busy={busy || listening || stale}
+          insert={(reply, rev) =>
+            put(scope, { key: crypto.randomUUID(), text: reply, revision: rev, before: { text, revision } })
+          }
+        />
+      )}
+      {stale && (
+        <div role="status" className="flex flex-col items-start gap-2 text-sm">
+          <p>
+            {t(
+              "This reply was based on an earlier conversation. Read the latest messages before continuing.",
+            )}
+          </p>
+          <Button
+            size="sm"
+            disabled={
+              busy ||
+              listening ||
+              (view.draft_block != null &&
+                !["no_incoming", "automatic", "group", "not_open"].includes(view.draft_block))
+            }
+            onClick={() => put(scope, { key: crypto.randomUUID(), text, revision: view.reply_revision })}
+          >
+            {t("I reviewed the changes")}
+          </Button>
+        </div>
+      )}
+      <Textarea
+        ref={editor}
+        maxRows={7}
+        aria-label={t("Reply")}
+        placeholder={t("Write a reply")}
+        value={text}
+        disabled={busy}
+        onChange={(e) =>
+          put(scope, {
+            key: crypto.randomUUID(),
+            text: e.target.value,
+            revision: e.target.value || files.length ? (revision ?? view.reply_revision) : undefined,
+          })
+        }
+      />
+      <FileList
+        selection={selection}
+        disabled={busy || listening}
+        remove={(p) => pick(files.filter((f) => f.id !== p.id))}
+      />
+      {maySpeak && <VoiceLine v={voice} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          kind={uncertain || (saved.length && !occupied) ? "plain" : "primary"}
+          busy={busy}
+          disabled={listening || stale || repeated || !account}
+          why={why}
+          onClick={() => send.mutate(reply, { onSettled: refresh })}
+        >
+          {uncertain ? t("Send new reply") : t("Send")}
+        </Button>
+        {mayDraft && (
+          <Button busy={busy} disabled={listening || stale} why={why} onClick={() => draft.mutate(reply)}>
+            {t("Save as draft")}
+          </Button>
+        )}
+        <Attach
+          selection={selection}
+          recipient={recipient}
+          disabled={busy || listening || stale}
+          add={(p) => pick([...files, p])}
+        />
+        {mayDraft && (
+          <SavedReplies
+            route={route}
+            thread={thread}
+            recipient={
+              view.person?.name && !view.thread.group_chat && view.person.name !== recipient
+                ? view.person.name + " (" + recipient + ")"
+                : recipient
+            }
+            text={text}
+            busy={busy || listening || stale}
+            insert={(copy) =>
+              put(scope, {
+                key: crypto.randomUUID(),
+                text: copy,
+                revision: revision ?? view.reply_revision,
+                before: { text, revision, saved: true },
+              })
+            }
+          />
+        )}
+        {maySpeak && (!busy || voice.mode) && <VoiceButtons v={voice} />}
+        {before && (
+          <Button
+            size="sm"
+            disabled={busy || listening}
+            onClick={() =>
+              put(scope, { text: before.text, revision: before.revision, key: crypto.randomUUID() })
+            }
+          >
+            {before.saved ? t("Undo saved reply") : t("Undo suggestion")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

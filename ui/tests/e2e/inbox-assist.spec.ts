@@ -245,3 +245,45 @@ test("saved replies and a shared signature stay with the account, allow undo and
     stand.server.close();
   }
 });
+
+test("review a waiting reply from the conversation and edit a copy without sending", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Fictional appointment desk");
+  const stand = await standIn();
+  try {
+    await mailbox(app, ws, stand.url);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await app.open(page, "/inbox", ws);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Meera Iyer").click();
+    const reply = page.getByRole("textbox", { name: "Reply", exact: true });
+    await reply.fill("I have a place at eleven.");
+    await button("Save as draft").click();
+    const action = button("Review draft");
+    await expect(action).toBeInViewport();
+    await action.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Review draft" });
+    await expect(dialog).toContainText("5001");
+    await expect(dialog).toContainText("I have a place at eleven.");
+    await expect(dialog.getByRole("button", { name: "Send this reply" })).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 780 });
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await button("Edit a copy").click();
+    await expect(reply).toBeFocused();
+    await expect(reply).toHaveValue("I have a place at eleven.");
+    await reply.fill("Would noon work?");
+    await button("All conversations").click();
+    await button("Meera Iyer").click();
+    await expect(reply).toHaveValue("Would noon work?");
+    await action.click();
+    await expect(dialog).toContainText("I have a place at eleven.");
+    await expect(button("Edit a copy")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(action).toBeFocused();
+    expect(stand.sent).toEqual([]);
+  } finally {
+    stand.server.close();
+  }
+});

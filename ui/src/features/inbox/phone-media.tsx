@@ -1,10 +1,9 @@
 import { AudioLines } from "lucide-react";
-import { useNarrow } from "@/shell/layout";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { PhoneMediaCall, PhoneMediaReview, PhoneMediaTurn, Phrase } from "@/contracts";
 import { EngineError, asError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, Dialog, ErrorNote, IconButton, Load } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Load } from "@/kit";
 import { useOwner } from "@/shell/role";
 
 const ops = {
@@ -32,16 +31,13 @@ export function PhoneMediaEntry() {
 }
 
 function PhoneMediaControl() {
-  const narrow = useNarrow();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
     <>
-      {narrow ? (
-        <IconButton icon={AudioLines} label={t("Two-way call test")} onClick={() => setOpen(true)} />
-      ) : (
-        <Button onClick={() => setOpen(true)}>{t("Two-way call test")}</Button>
-      )}
+      <Button icon={AudioLines} onClick={() => setOpen(true)}>
+        {t("Two-way call test")}
+      </Button>
       {open && <PhoneMediaDialog close={close} />}
     </>
   );

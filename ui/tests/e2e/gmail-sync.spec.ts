@@ -71,7 +71,7 @@ test("an incomplete setup is continued from inbox settings instead of starting o
   await app.call("connections.start", { connector: "gmail" }, ws);
   await page.setViewportSize({ width: 390, height: 844 });
   await app.open(page, "/inbox", ws);
-  await page.getByRole("button", { name: "Inbox settings" }).click();
+  await page.getByRole("button", { name: "Channels & settings" }).click();
   const settings = page.getByRole("dialog", { name: "Inbox settings" });
   await expect(settings.getByText("Finish Google sign-in to start sync.")).toBeVisible();
   await expect(settings.getByRole("button", { name: "Set up Gmail sync" })).toHaveCount(0);

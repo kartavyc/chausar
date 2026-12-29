@@ -137,6 +137,7 @@ test("review a single call, change it, approve once and stop it from Inbox", asy
     }
   });
   await app.open(page, "/inbox", ws);
+  await page.getByRole("button", { name: "Channels & settings" }).click();
   await page.getByRole("button", { name: "Phone calls", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Phone calls" });
   const button = (name: string) => dialog.getByRole("button", { name, exact: true });
@@ -272,6 +273,7 @@ test("a live reply stays on its incoming call and a stale review cannot dial bac
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await app.open(page, "/inbox", ws);
+  await page.getByRole("button", { name: "Channels & settings" }).click();
   await page.getByRole("button", { name: "Phone calls", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Phone calls" });
   const button = (name: string) => dialog.getByRole("button", { name, exact: true });
@@ -441,6 +443,7 @@ test("the owner can abandon an uncertain call in Hindi without redialing or reus
     }
   });
   await app.open(page, "/inbox", ws);
+  await page.getByRole("button", { name: "चैनल और सेटिंग" }).click();
   const open = page.getByRole("button", { name: "फ़ोन कॉल", exact: true });
   const dialog = page.getByRole("dialog", { name: "फ़ोन कॉल", exact: true });
   const button = (name: string) => dialog.getByRole("button", { name, exact: true });

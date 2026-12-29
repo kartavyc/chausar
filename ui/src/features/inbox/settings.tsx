@@ -14,10 +14,11 @@ const hours = Array.from({ length: 24 }, (_, h) => ({
 }));
 
 /** When the inbox does not send, and how long someone counts as here after they wrote. */
-export function InboxSettings({ onClose }: { onClose: () => void }) {
+export function InboxSettings({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const now = useOp("inbox.settings", {}, { topics: ["inbox"] });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t("Inbox settings")}>
+      <div className="mb-3 flex flex-wrap gap-2 empty:hidden">{children}</div>
       <div className="mb-4">
         <GmailEntry close={onClose} />
       </div>

@@ -60,7 +60,7 @@ test("only new voice notes after consent go through local Opus decoding and Whis
     expect((await view()).messages).toHaveLength(1);
     expect(tg.downloads).toBe(0);
     await app.open(page, "/inbox?t=" + id, ws);
-    const settings = page.getByRole("button", { name: "Inbox settings" });
+    const settings = page.getByRole("button", { name: "Channels & settings" });
     const optIn = page.getByRole("switch", { name: /Write down voice notes for/ });
     await settings.click();
     await expect(optIn).not.toBeChecked();

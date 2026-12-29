@@ -46,6 +46,7 @@ test("Slack channel guidance follows the channel while only followers change bot
   };
   const account = "Default bot for this Slack account";
   await app.open(page, "/inbox?t=" + follower, ws);
+  await page.getByRole("button", { name: "Conversation details" }).click();
   await settings.click();
   await choose(account, "Workshop");
   await choose("Listen to", "Mentions only");
@@ -56,6 +57,7 @@ test("Slack channel guidance follows the channel while only followers change bot
   await expect(review).toBeChecked();
 
   await page.goto(app.url + "/inbox?t=" + pinned);
+  await page.getByRole("button", { name: "Conversation details" }).click();
   await settings.click();
   await expect(guidance).toHaveValue("");
   await choose("Bot for this channel", "Workshop");
@@ -76,6 +78,7 @@ test("Slack channel guidance follows the channel while only followers change bot
   }
 
   await page.goto(app.url + "/inbox?t=" + sibling);
+  await page.getByRole("button", { name: "Conversation details" }).click();
   await settings.click();
   await expect(guidance).toHaveValue("Use workshop hours");
   await choose(account, "No default bot");

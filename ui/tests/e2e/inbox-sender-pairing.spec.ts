@@ -193,8 +193,10 @@ test("owner pairs a direct WhatsApp sender once, cancels pending codes, and keep
       app.call("inbox.pairing", { thread_id: asha!.id }, ws) as Promise<PairingStatus>;
 
     await app.open(page, `/inbox?t=${asha!.id}`, ws);
+    await page.getByRole("button", { name: "Conversation details" }).click();
     await expect(page.getByRole("combobox", { name: "Handled by" })).toContainText("First desk");
 
+    await page.getByRole("button", { name: "Conversation details" }).click();
     const pairBtn = page.getByRole("button", { name: "Pair with an agent", exact: true });
     await expect(pairBtn).toBeVisible();
     await pairBtn.focus();
@@ -326,6 +328,7 @@ test("owner pairs a direct WhatsApp sender once, cancels pending codes, and keep
     await expect(dialog.getByText(code4)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "Conversation details" }).click();
     await expect(page.getByRole("combobox", { name: "Handled by" })).toContainText("Second desk");
 
     const after = await threadView();

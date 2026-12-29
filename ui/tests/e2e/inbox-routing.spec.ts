@@ -45,6 +45,7 @@ test("a conversation is given to an agent and taken back", async ({ page, app })
   try {
     const helper = (await app.call("agents.create", { name: "Helper" }, ws)) as { id: string };
     await app.open(page, `/inbox?t=${stand.meera}`, ws);
+    await page.getByRole("button", { name: "Conversation details" }).click();
     const pick = page.getByRole("combobox", { name: "Handled by" });
     await expect(pick).toContainText("Nobody");
     await pick.click();
@@ -77,6 +78,7 @@ test("two entries for one person are joined, and a customer is linked", async ({
       id: string;
     };
     await app.open(page, `/inbox?t=${stand.meera}`, ws);
+    await page.getByRole("button", { name: "Conversation details" }).click();
     await page.getByRole("button", { name: /Link to a customer|Change customer record/ }).click();
     const link = page.getByRole("dialog", { name: /Which customer is Meera Iyer/ });
     await link.getByRole("searchbox", { name: "Search customers" }).fill("Studio");
@@ -112,7 +114,7 @@ test("two entries for one person are joined, and a customer is linked", async ({
 test("quiet hours are set from the inbox, by keyboard", async ({ page, app }) => {
   const ws = await app.workspace("Routing c");
   await app.open(page, "/inbox", ws);
-  await page.getByRole("button", { name: "Inbox settings" }).click();
+  await page.getByRole("button", { name: "Channels & settings" }).click();
   const w = page.getByRole("dialog", { name: "Inbox settings" });
   await expect(w).toBeVisible();
   await clean(page);
@@ -131,10 +133,10 @@ test("quiet hours are set from the inbox, by keyboard", async ({ page, app }) =>
   };
   expect(s).toMatchObject({ quiet_from: 22, quiet_to: 7, active_minutes: 45 });
   // Escape closes it without a change, and focus goes back to the button.
-  await page.getByRole("button", { name: "Inbox settings" }).click();
+  await page.getByRole("button", { name: "Channels & settings" }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Inbox settings" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Channels & settings" })).toBeFocused();
 });
 
 test("free time is found and booked, and an event is moved", async ({ page, app }) => {

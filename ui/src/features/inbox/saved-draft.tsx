@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { mailChannel, repeatsPendingEmail } from "./check-sent";
+import { useRef, useState } from "react";
 import type { InboxMessage, ThreadView } from "@/contracts";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, Row } from "@/kit";
+import { Button, Dialog, Facts } from "@/kit";
+import { mailChannel } from "./check-sent";
+import { channelName } from "./channel";
 import { FileList, savedFiles, useSelection, type Picked } from "./files";
 
 export function SavedDraft({
@@ -14,8 +15,11 @@ export function SavedDraft({
   sender,
   busy,
   occupied,
+  primary,
+  blocked,
   send,
   reuse,
+  focusEditor,
 }: {
   draft: InboxMessage;
   view: ThreadView;
@@ -24,125 +28,186 @@ export function SavedDraft({
   sender?: string;
   busy: boolean;
   occupied: boolean;
+  primary?: boolean;
+  blocked?: string;
   send: (files: Picked[]) => void;
-  reuse: (revision?: string) => void;
+  reuse: (revision: string, files: Picked[] | undefined, keepSubject: boolean) => void;
+  focusEditor?: () => void;
 }) {
-  const [review, show] = useState(false);
+  const [review, show] = useState<string>();
+  const editing = useRef(false);
   const m = (draft.meta ?? {}) as Record<string, unknown>;
   const files = savedFiles(draft);
   const revision = typeof m.reply_revision === "string" ? m.reply_revision : undefined;
   const current =
     m.reply_route === route && (m.reply_revision === undefined || revision === view.reply_revision);
-  const by = draft.error
-    ? said(draft.error)
-    : draft.author === "owner"
-      ? t("Your draft")
-      : t("Draft by {who}", { who: draft.author });
-  const copy = (
+  const by = draft.author === "owner" ? t("Your draft") : t("Draft by {who}", { who: draft.author });
+  // A live refresh must never replace the decision under the owner's pointer.
+  const snapshot = () =>
+    JSON.stringify([
+      route,
+      sender,
+      recipient,
+      view.reply_revision,
+      view.thread.connection_id,
+      view.thread.channel,
+      draft.id,
+      draft.text,
+      draft.subject,
+      draft.author,
+      draft.error,
+      m.reply_route,
+      m.reply_revision,
+      files,
+    ]);
+  const changed = review !== undefined && review !== snapshot();
+  const label = files ? t("Review files") : t("Review draft");
+  const copy = (withFiles?: Picked[]) => (
     <Button
       size="sm"
       disabled={busy}
       why={occupied ? t("Finish your reply first") : undefined}
       onClick={() => {
-        reuse(revision);
-        show(false);
+        reuse(revision ?? view.reply_revision, withFiles, current && (!files || !!withFiles));
+        editing.current = true;
+        show(undefined);
+        if (review === undefined) focusEditor?.();
       }}
     >
-      {files ? t("Copy text only") : t("Use text in new reply")}
+      {files && !withFiles ? t("Copy text only") : current ? t("Edit a copy") : t("Use text in new reply")}
     </Button>
-  );
-  const rowAction = files ? (
-    <Button size="sm" onClick={() => show(true)}>
-      {t("Review files")}
-    </Button>
-  ) : current ? (
-    <Button
-      size="sm"
-      disabled={busy}
-      why={
-        repeatsPendingEmail(view, draft.text) &&
-        t("This matches the email above. Check Sent before repeating it.")
-      }
-      onClick={() => send([])}
-    >
-      {t("Send")}
-    </Button>
-  ) : (
-    copy
   );
   return (
-    <Row
-      stack
-      title={draft.text}
-      sub={
-        mailChannel(view.thread.channel) && sender ? (
-          <span className="whitespace-normal wrap-anywhere">
-            {by} · {t("From {account} to {person}", { account: sender, person: recipient })} ·{" "}
-            {draft.subject || t("No subject")}
-          </span>
-        ) : (
-          by
-        )
-      }
-      showActions
-      actions={rowAction}
-    >
-      {files && review && (
-        <Dialog open onOpenChange={show} title={t("Review files")}>
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-fg2 wrap-anywhere">
-              {sender
-                ? t("From {account} to {person}", { account: sender, person: recipient })
-                : t("Reply to {recipient}", { recipient })}
-            </p>
-            <p className="whitespace-pre-wrap wrap-anywhere">{draft.text}</p>
-            {files === "review" || !revision || !current ? (
-              <>
-                <p role="status" className="text-sm text-fg2">
-                  {t(
-                    "This draft needs a fresh review. Copy the text, check the recipient and attach each file again.",
-                  )}
-                </p>
-                {copy}
-              </>
-            ) : (
-              <Review
-                files={files}
-                allowed={view.can_attach_files}
-                busy={busy}
-                send={() => send(files)}
-                copy={copy}
+    <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-2">
+      <div className="min-w-0 flex-1 basis-40">
+        <p className="text-xs font-medium text-fg2 wrap-anywhere">{by}</p>
+        <p className="line-clamp-2 whitespace-pre-wrap wrap-anywhere" dir="auto">
+          {draft.text}
+        </p>
+        {draft.error && <p className="text-sm text-fail wrap-anywhere">{said(draft.error)}</p>}
+        {!current && (
+          <p className="text-sm text-fg2">{t("Check the recipient and account before replying.")}</p>
+        )}
+      </div>
+      {!current && !files ? (
+        copy()
+      ) : (
+        <Button
+          size="sm"
+          kind={primary && current ? "primary" : "plain"}
+          aria-haspopup="dialog"
+          onClick={() => {
+            editing.current = false;
+            show(snapshot());
+          }}
+        >
+          {label}
+        </Button>
+      )}
+      {review !== undefined && (
+        <Dialog
+          open
+          onOpenChange={() => show(undefined)}
+          title={label}
+          onCloseAutoFocus={(event) => {
+            if (editing.current && focusEditor) {
+              event.preventDefault();
+              focusEditor();
+            }
+          }}
+        >
+          {changed ? (
+            <p role="status">{t("The conversation changed. Check it and review the reply again.")}</p>
+          ) : (
+            <div className="flex min-w-0 flex-col gap-3">
+              <Facts
+                className="text-sm"
+                rows={[
+                  [t("Channel"), channelName(view.thread.channel)],
+                  [t("From"), sender ?? view.thread.connection_id ?? t("Account unavailable")],
+                  [t("To"), <bdi key="recipient">{recipient}</bdi>],
+                  [t("Subject"), mailChannel(view.thread.channel) ? draft.subject || t("No subject") : null],
+                ]}
               />
-            )}
-          </div>
+              <p className="whitespace-pre-wrap wrap-anywhere" dir="auto">
+                {draft.text}
+              </p>
+              {draft.error && <p className="text-sm text-fail wrap-anywhere">{said(draft.error)}</p>}
+              {files && (files === "review" || !revision || !current) ? (
+                <>
+                  <p role="status" className="text-sm text-fg2">
+                    {t(
+                      "This draft needs a fresh review. Copy the text, check the recipient and attach each file again.",
+                    )}
+                  </p>
+                  {copy()}
+                </>
+              ) : files ? (
+                <ReviewFiles
+                  files={files}
+                  allowed={view.can_attach_files}
+                  copy={copy}
+                  sendButton={(why) => sendButton(files, why)}
+                />
+              ) : (
+                <>
+                  <p className="text-sm text-mute">{t("No attachments")}</p>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {copy()}
+                    {sendButton([])}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </Dialog>
       )}
-    </Row>
+    </li>
   );
+
+  function sendButton(picked: Picked[], warning?: string) {
+    if (blocked)
+      return (
+        <p role="status" className="text-sm text-fg2">
+          {blocked}
+        </p>
+      );
+    return (
+      <Button
+        kind="primary"
+        busy={busy}
+        why={warning}
+        disabled={!current || (!sender && !view.thread.connection_id)}
+        onClick={() => {
+          send(picked);
+          show(undefined);
+        }}
+      >
+        {picked.length ? t("Send with files") : t("Send this reply")}
+      </Button>
+    );
+  }
 }
 
-function Review({
+function ReviewFiles({
   files,
   allowed,
-  busy,
-  send,
+  sendButton,
   copy,
 }: {
   files: Picked[];
   allowed: boolean;
-  busy: boolean;
-  send: () => void;
-  copy: React.ReactNode;
+  sendButton: (warning?: string) => React.ReactNode;
+  copy: (files?: Picked[]) => React.ReactNode;
 }) {
   const selection = useSelection(files, allowed, true);
   return (
     <>
       <FileList selection={selection} />
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {copy}
-        <Button kind="primary" busy={busy} why={selection.blocked} onClick={send}>
-          {t("Send with files")}
-        </Button>
+        {copy()}
+        {!selection.blocked && copy(files)}
+        {sendButton(selection.blocked)}
       </div>
     </>
   );

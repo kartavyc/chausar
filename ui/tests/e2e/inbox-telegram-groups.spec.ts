@@ -97,6 +97,7 @@ test("owner decisions control each paired Telegram member’s group access", asy
     const initial = await threads();
     const room = initial.find((thread) => thread.group_chat)!;
     await app.open(page, `/inbox?t=${room.id}`, ws);
+    await page.getByRole("button", { name: "Channels & settings" }).click();
     await page.getByRole("button", { name: "Telegram groups", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "Telegram groups", exact: true });
     await expect(panel.getByText("No Telegram group requests")).toBeVisible();
@@ -152,6 +153,8 @@ test("owner decisions control each paired Telegram member’s group access", asy
       await expect(
         memberPage.getByText("@studio_bot Pending message from Ravi.", { exact: true }),
       ).toBeVisible();
+      await memberPage.getByRole("button", { name: "Channels & settings" }).click();
+      await expect(memberPage.getByRole("dialog", { name: "Inbox settings" })).toBeVisible();
       await expect(memberPage.getByRole("button", { name: "Telegram groups" })).toHaveCount(0);
     } finally {
       await memberPage.context().close();
@@ -191,6 +194,7 @@ test("owner decisions control each paired Telegram member’s group access", asy
 
     await page.evaluate(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
     await page.reload();
+    await page.getByRole("button", { name: "चैनल और सेटिंग" }).click();
     await page.getByRole("button", { name: "Telegram समूह", exact: true }).click();
     const hindi = page.getByRole("dialog", { name: "Telegram समूह", exact: true });
     const mine = (name: string) => hindi.getByRole("listitem").filter({ hasText: name });
