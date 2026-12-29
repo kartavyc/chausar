@@ -122,7 +122,10 @@ pub(super) fn prepare(
         .ok_or_else(|| Error::internal("missing engine home"))?
         .to_path_buf();
     let Ok(loc) = destination(&home, f) else { return Ok(None) };
-    if loc.disk.try_exists()? || loc.rel.as_str() != f.path {
+    if loc.disk.try_exists()?
+        || loc.rel.as_str() != f.path
+        || crate::terminals::busy::blocks_delivery(tx, &f.workspace_id, &loc.disk)?
+    {
         return Ok(None);
     }
     let mut p = Prepared { file: f.clone(), home, tmp: None, blobs: Vec::new() };

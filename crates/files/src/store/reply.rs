@@ -183,15 +183,7 @@ pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) 
         return Ok(None);
     };
     let ws = &f.workspace_id;
-    if last != call
-        || occupied(tx, ws, &rel)?
-        || tx
-            .prepare_cached(
-                "SELECT 1 FROM terminals WHERE workspace_id=? AND state='running'
-         AND by<>'owner' AND confinement<>'confined'",
-            )?
-            .exists([ws])?
-    {
+    if last != call || occupied(tx, ws, &rel)? {
         return Ok(Some(false));
     }
     let mut query = tx.prepare_cached(

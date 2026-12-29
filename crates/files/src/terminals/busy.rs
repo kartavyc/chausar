@@ -79,22 +79,39 @@ struct Row {
 }
 
 fn running(k: &Kernel, ws: &str) -> Result<Vec<Row>> {
-    k.db().read(|db| {
-        let mut q = db.prepare_cached(
+    k.db().read(|db| running_in(db, ws))
+}
+
+fn running_in(db: &rusqlite::Connection, ws: &str) -> Result<Vec<Row>> {
+    let mut q = db.prepare_cached(
             "SELECT id, cwd, title, confinement FROM terminals WHERE workspace_id=? AND state='running' AND by <> 'owner'",
         )?;
-        Ok(q.query_map([ws], |r| {
-            let how: String = r.get(3)?;
-            Ok(Row { id: r.get(0)?, cwd: r.get(1)?, title: r.get(2)?, reach: how != "confined" })
-        })?
-        .collect::<rusqlite::Result<_>>()?)
-    })
+    Ok(q.query_map([ws], |r| {
+        let how: String = r.get(3)?;
+        Ok(Row { id: r.get(0)?, cwd: r.get(1)?, title: r.get(2)?, reach: how != "confined" })
+    })?
+    .collect::<rusqlite::Result<_>>()?)
+}
+
+fn held_places(row: &Row) -> Option<Vec<PathBuf>> {
+    HOLDS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&row.id).cloned())
+}
+
+/// Delivery already holds the write transaction. Use that same snapshot and
+/// the actual places reviewed at launch. Until registration is complete we
+/// cannot know whether the command also saw files outside its working folder.
+pub(crate) fn blocks_delivery(db: &rusqlite::Connection, ws: &str, path: &Path) -> Result<bool> {
+    Ok(running_in(db, ws)?.iter().filter(|row| row.reach).any(|row| {
+        held_places(row).is_none_or(|places| {
+            places.is_empty() || places.iter().any(|p| touches(path, p) || touches(p, path))
+        })
+    }))
 }
 
 /// Where a running command was shown things: what it was started with, or else its folder.
 fn places_of(s: &Store, ws: &str, row: &Row) -> Vec<PathBuf> {
-    let held = HOLDS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&row.id).cloned());
-    held.unwrap_or_else(|| s.locate(ws, &row.cwd).map(|l| vec![l.disk]).into_iter().flatten().collect())
+    held_places(row)
+        .unwrap_or_else(|| s.locate(ws, &row.cwd).map(|l| vec![l.disk]).into_iter().flatten().collect())
 }
 
 fn close(a: &[PathBuf], b: &[PathBuf]) -> bool {
@@ -179,4 +196,39 @@ pub(super) fn admit(k: &Kernel, s: &Spawn) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delivery_respects_only_the_places_shown_to_an_unconfined_agent() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let work = root.path().join("work");
+        let other = root.path().join("other");
+        std::fs::create_dir(&work)?;
+        std::fs::create_dir(&other)?;
+        let file = other.join("invoice.pdf");
+        let mut db = rusqlite::Connection::open_in_memory()?;
+        let tx = db.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE terminals(id, workspace_id, cwd, title, confinement, state, by);
+             INSERT INTO terminals VALUES
+             ('delivery-test', 'ws','work','Review','unconfined','running','agent'),
+             ('owner-test','ws','','Owner','unconfined','running','owner'),
+             ('local-test','ws','','Local','confined','running','agent'),
+             ('done-test','ws','','Done','unconfined','exited','agent'),
+             ('elsewhere-test','another','','Other','unconfined','running','agent');",
+        )?;
+        // No registration yet. The working directory alone is insufficient.
+        assert!(blocks_delivery(&tx, "ws", &file)?);
+        register("delivery-test", vec![work.clone()]);
+        assert!(!blocks_delivery(&tx, "ws", &file)?);
+        assert!(blocks_delivery(&tx, "ws", &work.join("nested/new.txt"))?);
+        register("delivery-test", vec![work, other]);
+        assert!(blocks_delivery(&tx, "ws", &file)?);
+        release("delivery-test");
+        Ok(())
+    }
 }
