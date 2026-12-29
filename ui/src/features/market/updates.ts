@@ -1,7 +1,25 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
 import { store, useStore } from "@/kit/store";
 import { useMay, useOwner } from "@/shell/role";
+
+// A local folder edit or a change from another client can reach a review
+// before a refresh event. Refresh reads in this workspace only.
+export function useRefreshCatalog() {
+  const cache = useQueryClient();
+  const ws = useWorkspace();
+  return () => {
+    for (const op of [
+      "market.get",
+      "market.installation",
+      "market.installed",
+      "market.search",
+      "market.suggest",
+    ])
+      void cache.invalidateQueries({ queryKey: [op, ws.id] });
+  };
+}
 
 // Only the ids the owner chose on this device and when we last tried. No addresses,
 // credentials or package data. Each workspace on each server has its own choices.

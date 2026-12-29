@@ -11,7 +11,7 @@ import { go } from "@/shell/router";
 import { type Installed, type Listing } from "./words";
 
 /** Resolve the object the engine created, never a similarly named object or the catalogue id.
- * Resolve only on click in the list. The open detail already has its installation. */
+ * Recheck on click even in an open detail, which may be behind another client. */
 export function Launch({ x, known, leave }: { x: Listing; known?: Installed; leave?: () => void }) {
   const [skill, setSkill] = useState<string | null>(null);
   const can = useCan();
@@ -59,6 +59,7 @@ export function Launch({ x, known, leave }: { x: Listing; known?: Installed; lea
       data.id !== x.id ||
       data.kind !== x.kind ||
       data.installation !== installed.installation ||
+      data.version !== installed.version ||
       (x.kind === "agent" &&
         (!access([item.id], chat ? "chat" : "view") || (chat && data.health.state !== "working"))) ||
       data.health.state === "broken"
@@ -76,8 +77,7 @@ export function Launch({ x, known, leave }: { x: Listing; known?: Installed; lea
         aria-label={destination.label + " · " + name}
         busy={read.isPending}
         onClick={() => {
-          if (known && x.kind !== "agent") launch(known);
-          else read.mutate({ installation: installed.installation }, { onSuccess: launch });
+          read.mutate({ installation: installed.installation }, { onSuccess: launch });
         }}
       >
         {destination.label}

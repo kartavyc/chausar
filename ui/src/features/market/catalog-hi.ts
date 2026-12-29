@@ -7,6 +7,22 @@ import { language } from "@/i18n";
 import { said } from "@/i18n/said";
 
 const hi: Record<string, string> = {
+  "The agent is archived, not deleted: its conversations and files stay, and you can bring it back from Agents.":
+    "एजेंट संग्रह में चला जाएगा। उसकी बातचीत और फ़ाइलें रहेंगी। आप उसे एजेंट वाले पन्ने से वापस ला सकते हैं।",
+  "The agent is archived. Its conversations and files stay. Skills and routines installed with this template are removed.":
+    "एजेंट संग्रह में चला जाएगा। उसकी बातचीत और फ़ाइलें रहेंगी। इस टेम्पलेट के साथ इंस्टॉल हुए कौशल और नियमित काम हट जाएँगे।",
+  "The skill is deleted, and agents that used it no longer have it. Work they did with it stays.":
+    "कौशल मिट जाएगा। एजेंट अब इसका इस्तेमाल नहीं कर पाएँगे। इससे किया हुआ काम रहेगा।",
+  "The workflow is put away and stops. Its past runs stay in the history.":
+    "वर्कफ़्लो रुक जाएगा और संग्रह में चला जाएगा। पहले के काम का इतिहास रहेगा।",
+  "The dashboard is put away. Your records are not touched.":
+    "डैशबोर्ड संग्रह में चला जाएगा। आपके रिकॉर्ड वैसे ही रहेंगे।",
+  "The server and its sign-in are removed. A program it downloaded stays in that program's own cache.":
+    "सर्वर और उसका साइन इन हट जाएँगे। डाउनलोड किया गया प्रोग्राम उसके अपने कैश में रहेगा।",
+  "Disconnecting deletes the sign-in from Chausar. The account itself is not touched.":
+    "कनेक्शन हटाने पर चौसर से साइन इन मिट जाएगा। खाते पर कोई असर नहीं होगा।",
+  "The downloaded file is deleted from Chausar's tools folder.":
+    "डाउनलोड की गई फ़ाइल चौसर के टूल फ़ोल्डर से मिट जाएगी।",
   "Bug triage": "गड़बड़ी की जाँच",
   "Turns a defect report into repeatable steps and an impact assessment.":
     "गड़बड़ी की रिपोर्ट से दोहराने के चरण और असर की जानकारी बनाता है।",

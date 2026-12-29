@@ -1,5 +1,7 @@
+import { useRefreshCatalog } from "./updates";
 import { useLayoutEffect, useRef, useState } from "react";
 import { SkillWindow } from "@/features/agents/skills";
+import { ours } from "./catalog-hi";
 import { Assignment } from "./assignment";
 import { portraitFile, TemplatePortrait, useTemplatePortrait } from "./template-portrait";
 import { TemplateAppSetup } from "./template-app-setup";
@@ -7,7 +9,7 @@ import { PackageReview, PowerDetails } from "./package-review";
 import { Launch } from "./launch";
 import { prompt } from "./examples";
 import { saveTemplateRoutine, templateSchedule } from "./template-routine";
-import { useCan, useOwner } from "@/shell/role";
+import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { asError, useAction, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -24,6 +26,7 @@ import type { Detail, Health, Installed } from "./words";
  */
 export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const call = useCall();
+  const refresh = useRefreshCatalog();
   const owner = useOwner();
   const can = useCan();
   const ws = useWorkspace();
@@ -54,12 +57,19 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
   const powers = d.total ?? d.powers;
   const [values, setValues] = useState<Record<string, string>>({});
   const [made, setMade] = useState<Installed | null>(null);
+  // Once the listing has acknowledged a copy, do not turn its receipt
+  // back into an install form or silently follow a later reinstall.
+  const [seen, setSeen] = useState(d.installed);
+  if (!seen && d.installed) setSeen(d.installed);
+  const replaced =
+    !!seen && (seen.installation !== d.installed?.installation || seen.version !== d.installed.version);
   // Private fields must never be retained in the mutation cache or retried.
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<ReturnType<typeof asError>>();
   const add = async () => {
     if (
       pending.current ||
+      seen ||
       d.installed ||
       portrait === null ||
       reviewed !== d.content ||
@@ -91,7 +101,10 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
         }
       }
     } catch (e) {
-      if (!active.signal.aborted) setError(asError(e));
+      if (active.signal.aborted) return;
+      const failure = asError(e);
+      setError(failure);
+      if (failure.code === "conflict" || failure.code === "not_found") refresh();
     } finally {
       if (pending.current === active) {
         setValues({});
@@ -103,9 +116,9 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
   // Opened again after it was installed (the window changed size, or the address was kept): show the result.
   const again = useOp(
     "market.installation",
-    { installation: made?.installation ?? d.installed?.installation ?? "" },
+    { installation: made?.installation ?? seen?.installation ?? "" },
     {
-      enabled: !!made || !!d.installed,
+      enabled: !replaced && !!(made || seen),
       topics: [
         "connections",
         "mcp_servers",
@@ -119,13 +132,34 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     },
   );
   const done = again.data ?? made;
+  const title = ours(d.identity.kind === "built_in", done?.title ?? d.title);
+  const changed =
+    replaced ||
+    again.error?.code === "not_found" ||
+    (made && seen && made.installation !== seen.installation);
+  const outdated = !done && !seen && !adding && (reviewed !== d.content || !!error?.get("content"));
+  if (changed || outdated)
+    return (
+      <Dialog
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={title}
+        actions={<Button onClick={onClose}>{t("Done")}</Button>}
+      >
+        <p role="status">
+          {outdated
+            ? t("This package changed. Close it and review the new version.")
+            : t("This installation changed. Close and review it again.")}
+        </p>
+      </Dialog>
+    );
   const saving = adding || routine === "saving";
   const missing = d.values.filter((v) => !Object.hasOwn(values, v.name) || !values[v.name]?.trim());
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && !saving && onClose()}
-      title={done ? t("{title} is installed", { title: d.title }) : t("Install {title}?", { title: d.title })}
+      title={done ? t("{title} is installed", { title }) : t("Install {title}?", { title })}
       actions={
         done ? (
           <Button kind="primary" disabled={saving} onClick={onClose}>
@@ -161,6 +195,9 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
         <ErrorNote error={again.error} onRetry={() => void again.refetch()} />
       ) : done ? (
         <div className="flex flex-col gap-4">
+          <p className="text-sm text-fg2 wrap-anywhere">
+            {t("Workspace · {name}", { name: ws.name })} · {t("Version {version}", { version: done.version })}
+          </p>
           {done.with.length > 0 && (
             <p className="text-fg2">{t("Also installed: {names}", { names: done.with.join(", ") })}</p>
           )}
@@ -255,8 +292,11 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               <ul className="list-disc space-y-2 pl-5">
                 {d.parts.map((part) => (
                   <li key={part.kind + "/" + part.id}>
-                    {part.title} · {part.version} · {part.publisher} · {part.source}
-                    <p className="text-sm text-fg2">{part.summary}</p>
+                    {ours(part.identity.kind === "built_in", part.title)} · {part.version} · {part.publisher}{" "}
+                    · {part.source}
+                    <p className="text-sm text-fg2">
+                      {ours(part.identity.kind === "built_in", part.summary)}
+                    </p>
                   </li>
                 ))}
               </ul>
@@ -379,6 +419,7 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
     open();
   }
   const test = useAction("mcp.test");
+  const access = useAgentAccess();
   const owner = useOwner();
   const target = next.target ?? "";
   const label = said(next.label);
@@ -412,6 +453,8 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
       );
     case "publish":
     case "open": {
+      if (target.startsWith("agt_") && (!can("agents.get") || !access([target], "view"))) return null;
+      if (target.startsWith("skl_") && !can("skills.get")) return null;
       if (target.startsWith("mcp_") && !can("mcp.list")) return null;
       if (target.startsWith("skl_"))
         return (

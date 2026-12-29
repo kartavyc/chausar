@@ -8,7 +8,7 @@ import { Face, useAgents } from "@/features/agents/use-agents";
 import { useDraftKey } from "@/features/chat/drafts";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Select, Waiting, store, useStore } from "@/kit";
-import { useCan, useOwner } from "@/shell/role";
+import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { Task, target, type SkillJob } from "./assignment";
 import { ours } from "./catalog-hi";
 import type { Detail } from "./words";
@@ -91,6 +91,7 @@ function ReviewSet({ setId, partial, items, example, open, close }: Props) {
   const call = useCall();
   const ws = useWorkspace();
   const { team, query } = useAgents();
+  const mayUse = useAgentAccess();
   const owner = useOwner();
   const [inspected, show] = useState<string | null>(null);
   const [review, set] = useState<{ items: Item[]; rows: Review[] }>();
@@ -114,7 +115,7 @@ function ReviewSet({ setId, partial, items, example, open, close }: Props) {
   const jobs = checked.flatMap((r) => ("job" in r ? [r.job] : []));
   const [first, ...rest] = jobs;
   const agents = team.filter((a) => a.workspace_id === ws.id && a.state === "active" && !a.hidden);
-  const allowed = agents.filter((a) => jobs.every((j) => hasSkill(a, j.skill)));
+  const allowed = agents.filter((a) => mayUse([a.id], "chat") && jobs.every((j) => hasSkill(a, j.skill)));
   const agent = chosen ? allowed.find((a) => a.id === chosen) : (allowed.find((a) => a.lead) ?? allowed[0]);
   const label = (a: (typeof agents)[number]) => {
     const name = agentName(a);

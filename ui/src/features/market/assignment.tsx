@@ -58,6 +58,7 @@ export function Assignment(props: Props) {
 
 function Choose({ item, ...props }: Props & { item: string }) {
   const { team, query } = useAgents();
+  const access = useAgentAccess();
   const ws = useWorkspace();
   const skill = props.x.kind === "skill";
   const q = useOp("skills.get", { id: item }, { enabled: skill, topics: ["skills", "skill_versions"] });
@@ -70,6 +71,7 @@ function Choose({ item, ...props }: Props & { item: string }) {
     (a) =>
       a.workspace_id === ws.id &&
       a.state === "active" &&
+      access([a.id], "chat") &&
       (s ? s.id === item && s.workspace_id === ws.id && hasSkill(a, s) : a.id === item),
   );
   const agent = chosen ? agents.find((a) => a.id === chosen) : (agents.find((a) => a.lead) ?? agents[0]);

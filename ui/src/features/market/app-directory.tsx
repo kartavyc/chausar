@@ -41,7 +41,8 @@ import {
   type Service,
 } from "./app-services-index";
 
-type Filter = "all" | "direct" | "local" | "check" | "login" | "key" | "unsupported" | "added";
+const filters = ["all", "direct", "local", "check", "login", "key", "unsupported", "added"] as const;
+type Filter = (typeof filters)[number];
 
 export function AppDirectory() {
   const ws = useWorkspace();
@@ -55,7 +56,9 @@ function Directory() {
   const [term, search] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const query = term.trim().toLowerCase();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [setup, setSetup] = useQueryValue("setup");
+  const filter = filters.find((value) => value === setup) ?? "all";
+  const setFilter = (next: Filter) => setSetup(next === "all" ? null : next);
   const [category, setCategory] = useState<Category | "all">("all");
   const [app, select] = useQueryValue("app");
   const [panel] = useQueryValue("panel");

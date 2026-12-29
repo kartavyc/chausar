@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -31,7 +32,12 @@ vi.mock("@tanstack/react-query", async (load) => ({
   ...(await load<typeof import("@tanstack/react-query")>()),
   useQuery: () => ({ data: fixture.page, isFetchedAfterMount: true }),
 }));
-vi.mock("@/shell/role", () => ({ useCan: () => () => true, useOwner: () => true, useMay: () => true }));
+vi.mock("@/shell/role", () => ({
+  useAgentAccess: () => () => true,
+  useCan: () => () => true,
+  useOwner: () => true,
+  useMay: () => true,
+}));
 vi.mock("@/shell/asleep", () => ({ useAsleep: () => false }));
 // The address still carries the flag a link might have tried to set.
 vi.mock("@/shell/router", async (load) => ({
@@ -88,6 +94,7 @@ const installed = {
 };
 
 let root: ReturnType<typeof createRoot>;
+let cache: QueryClient;
 let host: Element;
 const initial = prefs.get();
 beforeEach(() => {
@@ -105,6 +112,7 @@ beforeEach(() => {
   host = doc.createElement("div");
   doc.body.appendChild(host);
   root = createRoot(host as unknown as HTMLElement);
+  cache = new QueryClient();
   fixture.page = plugin;
   fixture.install.mockResolvedValue(installed);
 });
@@ -118,9 +126,11 @@ afterEach(async () => {
 const render = () =>
   act(async () =>
     root.render(
-      <TipProvider>
-        <PackagePanel id="plugin/notion" />
-      </TipProvider>,
+      <QueryClientProvider client={cache}>
+        <TipProvider>
+          <PackagePanel id="plugin/notion" />
+        </TipProvider>
+      </QueryClientProvider>,
     ),
   );
 const press = (el?: Element) =>
@@ -172,9 +182,10 @@ it("does not install a package that changed after its dialog opened", async () =
   await press(button("Install"));
   fixture.page = { ...plugin, content: "sha_changed" };
   await render();
-  const confirm = button("Install", dialog());
-  expect(confirm?.getAttribute("aria-disabled")).toBe("true");
-  await press(confirm);
+  expect(dialog()?.textContent).toContain("This package changed. Close it and review the new version.");
+  expect(button("Install", dialog())).toBeUndefined();
+  await press(button("Done", dialog()));
+  expect(dialog()).toBeUndefined();
   expect(fixture.install).not.toHaveBeenCalled();
 });
 

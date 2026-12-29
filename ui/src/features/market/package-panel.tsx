@@ -7,7 +7,7 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, ErrorNote, Facts, List, Load, Row, Section, Status, confirm, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel, closePanel, openPanel } from "@/shell/panel";
+import { Panel, openPanel } from "@/shell/panel";
 import { useCan, useMay } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { effectWords } from "@/features/connections/words";
@@ -20,6 +20,7 @@ import { SkillText } from "./skill-sets";
 import { Example, Mark, matches } from "./examples";
 import { ToolDownload } from "./tool-download";
 import { ServicePreview } from "./gallery";
+import { RemovePackage, type Removal } from "./remove-package";
 import { InstallDialog, NextButton, Steps, hasStep } from "./install";
 import { PlaybookDialog } from "./playbook";
 import { PlaybookUpdate } from "./playbook-update";
@@ -63,6 +64,13 @@ function CatalogPackage({ id }: PanelProps) {
     { kind: ref.kind, id: ref.id, source: ref.source ?? null },
     { topics: [...around, "object_types"] },
   );
+  // A refused refresh can leave a previous success in the query cache.
+  if (page.error)
+    return (
+      <Panel title={kindName(ref.kind)}>
+        <ErrorNote error={page.error} onRetry={() => void page.refetch()} />
+      </Panel>
+    );
   return (
     <Panel title={kindName(ref.kind)}>
       <Load query={page} rows={6}>
@@ -94,6 +102,7 @@ function PinnedPage({
   d: Detail;
 }) {
   const status = useOp("market.suggest", { kind: pinned.kind, id: pinned.id }, { topics: around });
+  if (status.error) return <ErrorNote error={status.error} onRetry={() => void status.refetch()} />;
   return (
     <Load query={status} rows={3}>
       {(x) =>
@@ -118,6 +127,7 @@ function PinnedPage({
 function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boolean }) {
   const can = useCan();
   const installKey = useDraftKey(["install", d.kind, d.id, d.source.id].join("/"));
+  const [removal, setRemoval] = useState<Removal>();
   const [making, make] = useState(false);
   const missingType = d.needs.some((n) => n.kind === "record_type" && !n.ready);
   const missingField = d.needs.find((n) => n.kind === "records" && !n.ready);
@@ -218,7 +228,7 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
           {d.update && <PlaybookUpdate detail={d} installation={installed.installation} version={d.update} />}
         </>
       ) : installed ? (
-        <Mine d={d} installation={installed.installation} />
+        <Mine d={d} installation={installed.installation} review={setRemoval} />
       ) : (
         d.blocked.length === 0 &&
         allowed && (
@@ -304,7 +314,7 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
               </a>
             ) : null,
           ],
-          [t("If you remove it"), said(d.stays)],
+          [t("If you remove it"), ours(true, d.stays)],
         ]}
       />
 
@@ -350,6 +360,9 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
         </details>
       )}
 
+      {removal && can("market.remove") && can("market.installation") && (
+        <RemovePackage review={removal} d={d} close={() => setRemoval(undefined)} />
+      )}
       {installing && allowed && !d.blocked.length && d.install_via === "market" && (
         <InstallDialog key={installKey} d={d} onClose={() => setInstalling(false)} />
       )}
@@ -403,7 +416,15 @@ function InstallButton({ d, onInstall }: { d: Detail; onInstall: () => void }) {
 }
 
 /** An installed package from the marketplace: its health, the steps left, and what can be done with it. */
-function Mine({ d, installation }: { d: Detail; installation: string }) {
+function Mine({
+  d,
+  installation,
+  review,
+}: {
+  d: Detail;
+  installation: string;
+  review: (r: Removal) => void;
+}) {
   const can = useCan();
   const health = d.installed?.health;
   const ours = d.install_via === "market";
@@ -415,12 +436,10 @@ function Mine({ d, installation }: { d: Detail; installation: string }) {
   const back = useAction("market.rollback", {
     onSuccess: (v) => toast(t("Back to version {version}", { version: v.version })),
   });
-  const remove = useAction("market.remove", {
-    onSuccess: (v) => {
-      toast(said(v.stays));
-      closePanel();
-    },
-  });
+  const copy =
+    ours && can("market.installation") && !view.error && view.data?.version === d.installed?.version
+      ? view.data
+      : undefined;
   const share = useAction("market.export", { onSuccess: (f) => save(f.filename, f.text) });
   return (
     <div className="flex flex-col gap-4">
@@ -428,31 +447,31 @@ function Mine({ d, installation }: { d: Detail; installation: string }) {
         <div className="flex flex-wrap items-center gap-3">
           <Status tone={healthTone(health)}>{healthWord(health)}</Status>
           <span className="text-fg2">{said(health.words)}</span>
-          {!["open", "publish"].includes(health.next?.action ?? "") && <Launch x={d} known={view.data} />}
-          {health.next && d.kind !== "connection" && !hasStep(view.data, health.next) && (
+          {!["open", "publish"].includes(health.next?.action ?? "") && <Launch x={d} known={copy} />}
+          {health.next && d.kind !== "connection" && !hasStep(copy, health.next) && (
             <NextButton next={health.next} />
           )}
         </div>
       )}
       {ours && view.error && <ErrorNote error={view.error} onRetry={() => void view.refetch()} />}
-      {ours && view.data && !view.error && <Assignment d={d} x={view.data} />}
-      {ours && view.data && !view.error && <Steps x={view.data} />}
-      {ours && view.data && view.data.notes.length > 0 && (
+      {copy && <Assignment d={d} x={copy} />}
+      {copy && <Steps x={copy} />}
+      {copy && copy.notes.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm text-fg2">
-          {view.data.notes.map((n) => (
+          {copy.notes.map((n) => (
             <li key={n}>{said(n)}</li>
           ))}
         </ul>
       )}
       {ours && (
         <div className="flex flex-wrap gap-2">
-          {view.data?.previous && can("market.rollback") && (
+          {copy?.previous && can("market.rollback") && (
             <Button
               busy={back.isPending}
               onClick={async () => {
                 if (
                   await confirm({
-                    title: t("Go back to version {version}?", { version: view.data?.previous ?? "" }),
+                    title: t("Go back to version {version}?", { version: copy?.previous ?? "" }),
                     about: t("What you changed yourself since is kept where it can be."),
                     action: t("Go back"),
                   })
@@ -460,7 +479,7 @@ function Mine({ d, installation }: { d: Detail; installation: string }) {
                   back.mutate({ installation });
               }}
             >
-              {t("Go back to {version}", { version: view.data.previous })}
+              {t("Go back to {version}", { version: copy.previous })}
             </Button>
           )}
           {can("market.export") && (
@@ -468,27 +487,18 @@ function Mine({ d, installation }: { d: Detail; installation: string }) {
               {t("Share as a file")}
             </Button>
           )}
-          {can("market.remove") && (
+          {can("market.remove") && copy && (
             <Button
               kind="ghost"
-              busy={remove.isPending}
-              onClick={async () => {
-                if (
-                  await confirm({
-                    title: t("Remove {title}?", { title: d.title }),
-                    about: [
-                      said(d.stays),
-                      view.data?.with.length &&
-                        t("These packages stay installed · {names}", { names: view.data.with.join(", ") }),
-                    ]
-                      .filter(Boolean)
-                      .join(" "),
-                    action: t("Remove"),
-                    danger: true,
-                  })
-                )
-                  remove.mutate({ installation });
-              }}
+              onClick={(event) =>
+                review({
+                  copy,
+                  stays: d.stays,
+                  source: d.source.id,
+                  builtIn: d.identity.kind === "built_in",
+                  opener: event.currentTarget,
+                })
+              }
             >
               {t("Remove")}
             </Button>

@@ -2,7 +2,7 @@ import { CreativeStarts } from "./creative-starts";
 import { FileSkills, ImportSkill, useFileSkills } from "./import-skill";
 import { ArrowUpRight, BookOpen, SlidersHorizontal } from "lucide-react";
 import { useDeferredValue, useEffect } from "react";
-import { useHasAll, useOp } from "@/engine";
+import { useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
@@ -20,7 +20,7 @@ import {
   cx,
 } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
-import { go, useQueryValue } from "@/shell/router";
+import { go, Link, useQueryValue } from "@/shell/router";
 import { AppDirectory } from "./app-directory";
 import { AppChoices, useAppChoices } from "./apps";
 import { SkillSets, setNames } from "./skill-sets";
@@ -52,6 +52,7 @@ const order: Kind[] = ["agent", "workflow", "skill", "dashboard", "connection", 
 
 export default function MarketScreen() {
   const [view] = useQueryValue("view");
+  const ws = useWorkspace();
   const [q, setQ] = useQueryValue("q");
   const [kind] = useQueryValue("kind");
   const [app] = useQueryValue("app");
@@ -110,6 +111,16 @@ export default function MarketScreen() {
         </div>
       }
     >
+      {shown === "installed" && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-fg2 wrap-anywhere">{t("Workspace · {name}", { name: ws.name })}</span>
+          {apps && (
+            <Link className="font-medium text-accent-text hover:underline" to="/market?view=apps&setup=added">
+              {t("View saved apps")}
+            </Link>
+          )}
+        </div>
+      )}
       {view === "apps" && app && owner !== undefined && !apps && (
         <p role="status">{t("App review is unavailable in this workspace.")}</p>
       )}
@@ -136,6 +147,7 @@ function Results({ installed, query, kind }: { installed: boolean; query: string
   // the example outputs, and avoids rescanning packages on every keystroke.
   const found = useOp(installed ? "market.installed" : "market.search", {}, { topics: around });
   const words = useDeferredValue(query).toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (found.error) return <ErrorNote error={found.error} onRetry={() => void found.refetch()} />;
   return (
     <Load query={found}>
       {(data) => <Browse data={data} words={words} installed={installed} kind={kind} />}
