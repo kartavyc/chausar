@@ -8560,6 +8560,12 @@ export type MailAttachment = {
   wire_bytes?: number | null;
 };
 
+export type MailBlock = {
+  heading: boolean;
+  quote: boolean;
+  spans: MailSpan[];
+};
+
 /** One provider folder eligible for new-mail checks. */
 export type MailFolder = {
   id: string;
@@ -8586,6 +8592,13 @@ export type MailPdfPage = {
   page: number;
   pages: number;
   png: string;
+};
+
+export type MailSpan = {
+  text: string;
+  strong: boolean;
+  emphasis: boolean;
+  png?: string | null;
 };
 
 export type MailSuggestion = {
@@ -24055,6 +24068,8 @@ export interface Ops {
   "inbox.follow_up_cancel": { input: ById; output: Done };
   /** Remove conversations (delete) */
   "inbox.forget_threads": { input: ForgetThreads; output: unknown };
+  /** Read formatted email from the original mailbox (fetch) */
+  "inbox.formatted_mail": { input: AttachmentMessage; output: MailBlock[] };
   /** Send one reviewed Feishu or Lark reply (send) */
   "inbox.lark_reply": { input: LarkReview; output: InboxMessage };
   /** Review a direct Feishu or Lark reply (read) */
