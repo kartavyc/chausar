@@ -1331,9 +1331,9 @@
       },
       {
         "id": "OB-dashboards-002",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-shop-report.spec.ts",
-        "note": "An agent can correct a numbered style error and save HTML and Markdown tabs. A sandboxed report supports responsive styles, static SVG charts and searchable tables. Rejected edits preserve the saved version. Unchanged HTML retains the selection. Full custom HTML remains limited to approved markup and styles, excluding scripts, forms, links and external media."
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-report-tabs.spec.ts",
+        "note": "A scripted agent sees why a report failed and corrects HTML and Markdown tabs. The reader keeps the same protected frame and scroll position through unchanged edits and live updates. Changed content replaces it. Revocation removes it. Only static markup and approved styles are supported. Scripts, external media and arbitrary embedded pages remain blocked."
       },
       {
         "id": "OB-dashboards-003",
@@ -1603,13 +1603,13 @@
         "id": "OB-onboarding-001",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "The welcome screen offers a language switch, this computer, saved servers, invitation review and guided Linux setup. The expanded AI list survives reload. Cancelling clears the key. A local test returns to the requested document without sending its contents or starting a chat. The guided plan and consent sequence and remote provisioning remain open."
+        "note": "Choose a language, this computer, a saved host, an invitation or guided setup. Review the plan or continue without one. The choice, Back and the intended document survive reload without sending anything. Provisioning a real remote computer is unverified."
       },
       {
         "id": "OB-onboarding-002",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "Setup resumes the usual or sole saved account without guessing between sign-ins. Otherwise it can lead with a local model or installed program. An OpenCode fixture shows access review, keyless Zen choices and separate test and save steps. Mac Codex has download progress. A hosted free option listed first, animated guidance and downloads for each provider remain open."
+        "note": "The picker distinguishes an existing plan, local model and keyless OpenCode choices. An interrupted Mac Codex download retains its progress. Connection tests and saving are separate. A hosted free service, animated guidance and downloads for every program remain unavailable."
       },
       {
         "id": "OB-onboarding-003",
@@ -1639,7 +1639,7 @@
         "id": "OB-onboarding-007",
         "status": "partial",
         "file": "ui/tests/e2e/try-example.spec.ts",
-        "note": "Explore an interview schedule before connecting an AI. Compare conflicting times, then use your own draft once an AI has replied. The interactive example runs inside Chausar. There is no separate hosted demo."
+        "note": "Try a sample schedule, compare conflicts and preview an unsent reply before choosing an AI. A real request opens as a draft for the selected business without replacing existing work. The demo is in the app. A standalone hosted demo remains unavailable."
       },
       {
         "id": "OB-onboarding-008",
