@@ -132,12 +132,17 @@ export function TypedToolInput({ root, field, value, path, problems, drafts, dep
     setMode({ raw: false });
     put(next);
   }
-  const focusField = () =>
+  function focusField() {
+    const owner = document.activeElement;
     requestAnimationFrame(() => {
+      // Removing the action can leave focus on the body. Respect a newer choice of field.
+      const active = document.activeElement;
+      if (active && active !== owner && active !== document.body) return;
       const el = container.current;
       const input = el?.querySelector<HTMLElement>('[role="textbox"],[role="combobox"],textarea');
       (input?.closest("[data-workflow-input]") === el ? input : el)?.focus();
     });
+  }
   const more = t("Advanced options for {field}", { field: field.label });
   const actions = (
     <>

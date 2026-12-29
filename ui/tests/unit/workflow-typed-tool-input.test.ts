@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { act, createElement, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Tooltip } from "radix-ui";
 import type { ToolField, WorkflowProblem } from "@/contracts";
@@ -15,6 +16,7 @@ import {
 import { problemWords } from "@/features/workflows/tool-input-words";
 import { TypedToolInput } from "@/features/workflows/typed-tool-input";
 import { prefs } from "@/kit/prefs";
+import { dispatch, Document } from "./fake-dom";
 
 describe("typed workflow tool inputs", () => {
   it("discovers a nested list item through local references and a nullable schema", () => {
@@ -104,6 +106,58 @@ describe("typed workflow tool inputs", () => {
     expect(numberInput("1.25", "integer")).toBe("1.25");
     expect(numberInput("9223372036854775807", "integer")).toBe("9223372036854775807");
     expect(numberInput(ref, "integer")).toBe(ref);
+  });
+
+  it.each(["Count", "Model"])("keeps focus on %s when the Clear count frame runs", async (target) => {
+    const doc = new Document();
+    doc.defaultView = { document: doc, HTMLIFrameElement: class {}, clearTimeout, setTimeout };
+    const make = doc.createElement.bind(doc);
+    doc.createElement = (tag) => {
+      const el = make(tag);
+      return Object.assign(el, { append: (text: string) => el.appendChild(doc.createTextNode(text)) });
+    };
+    const frames: Array<() => void> = [];
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", doc.defaultView);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => frames.push(run));
+    const host = doc.createElement("div");
+    doc.body.appendChild(host);
+    const root = createRoot(host as unknown as HTMLElement);
+    function Count() {
+      const [value, setValue] = useState<unknown>(3);
+      return createElement(TypedToolInput, {
+        root: {},
+        field: { name: "count", label: "Count", schema: { type: "integer" }, required: false },
+        value,
+        path: "input.count",
+        drafts: new Map(),
+        problems: [],
+        onChange: setValue,
+      });
+    }
+    try {
+      await act(() => root.render(createElement(Tooltip.Provider, null, createElement(Count))));
+      const field = host.find((el) => el.getAttribute("data-workflow-input") === "input.count")[0]!;
+      const count = field.find((el) => el.getAttribute("role") === "textbox")[0]!;
+      Object.assign(field, { querySelector: () => count });
+      Object.assign(count, { closest: () => field });
+      const model = doc.createElement("input");
+      doc.body.appendChild(model);
+      const clear = field.find((el) => el.getAttribute("aria-label") === "Clear Count")[0]!;
+      clear.focus();
+      await act(() => {
+        dispatch(host, clear, "click");
+      });
+      expect(count.textContent).toBe("");
+      expect(doc.activeElement).toBe(doc.body);
+      if (target === "Model") model.focus();
+      for (const frame of frames) frame();
+      expect(doc.activeElement).toBe(target === "Model" ? model : count);
+    } finally {
+      await act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 
   it("renders nested controls and a Hindi type error beside the affected list item", () => {
