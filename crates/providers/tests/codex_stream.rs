@@ -96,6 +96,16 @@ fn first(role: &str, io: &mut Line, log: &mut std::fs::File) {
         done(io, turn, json!({ "type": "userMessage", "id": "asked", "content": [] }));
     }
     if role.starts_with("steer") {
+        let check = io.hear().unwrap();
+        writeln!(log, "{check}").unwrap();
+        assert_eq!(check["method"], "account/read");
+        assert_eq!(check["params"]["refreshToken"], false);
+        let who = if role == "steer_changed" { "other" } else { "asha" };
+        io.say(json!({"id":check["id"],"result":{"requiresOpenaiAuth":true,"account":{
+            "type":"chatgpt","email":format!("{who}@example.com"),"planType":"plus"}}}));
+        if role == "steer_changed" {
+            return;
+        }
         let m = io.hear().unwrap();
         writeln!(log, "{m}").unwrap();
         assert_eq!((&m["method"], &m["params"]["expectedTurnId"]), (&json!("turn/steer"), &json!("u1")));
@@ -245,7 +255,6 @@ async fn anything_in_doubt_is_not_continued() {
         "unknown_words",
         "status",
         "other_kind",
-        "switched",
         "seat",
     ] {
         let p = run(role).await;
@@ -299,4 +308,43 @@ async fn a_correction_keeps_its_receipt_and_must_be_in_the_conversation() {
         assert_eq!(asked(dir.path(), "turn/steer").len(), 1, "{role}");
         assert_eq!(asked(dir.path(), "turn/start").len(), starts, "{role}");
     }
+}
+
+#[tokio::test]
+async fn changed_login_neither_continues_nor_retries_on_a_backup() {
+    let p = run("switched").await;
+    let error = p.end.unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    assert!(!chausar_providers::ProviderHub::worth_falling_back(&error));
+    assert!(!recovery::lost(&error) && !recovery::reopen_timeout(&error));
+    assert_eq!(p.starts.len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_login_keeps_the_correction_pending_and_interrupts_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (req, steer) = request(PROMPT, dir.path(), Tools::none());
+    steer.send(vec![Input::Text { text: "Private correction".into() }]).await.unwrap();
+    let mut receipts = None;
+    let runtime = codex("steer_changed", dir.path());
+    let error = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        runtime.turn_tracked(req, collect().0, &mut receipts),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    assert_eq!(error.data.unwrap()["reason"], "account_changed");
+    assert!(!receipts.unwrap().confirmed(0));
+    until("unsubscribe", 5, || {
+        std::fs::read_to_string(dir.path().join("log")).unwrap().lines().any(|line| {
+            serde_json::from_str::<Value>(line).is_ok_and(|m| m["method"] == "thread/unsubscribe")
+        })
+    })
+    .await;
+    assert_eq!(asked(dir.path(), "turn/start").len(), 1);
+    assert_eq!(asked(dir.path(), "turn/interrupt").len(), 1);
+    assert!(asked(dir.path(), "turn/steer").is_empty());
+    assert!(!std::fs::read_to_string(dir.path().join("log")).unwrap().contains("Private correction"));
 }

@@ -1,17 +1,15 @@
 //! Local, read-only evidence for one accepted turn. No discovery, login, model
 //! request, thread resume or fallback. Never return the history or an RPC error.
 //! Also the rules for going on once after Codex's connection to its model dropped.
-use super::server::Server;
 use super::{Codex, health, ours, split};
 use crate::ProviderHub;
 use crate::manage::{ProviderKind, ProviderState, store};
-use crate::runtime::{DispatchGuard, Input, TurnEvent, TurnRequest};
+use crate::runtime::{Input, TurnEvent, TurnRequest};
 use chausar_kernel::{Code, Error, HOUR, Kernel, Ms, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -281,29 +279,13 @@ pub struct Reply {
     pub commentary: HashSet<String>,
 }
 
-impl Codex {
-    /// Permission to go on in the conversation that `account` started the turn in. Only an
-    /// identifiable login that is still the same one gets it, and it is checked again on writing.
-    pub(super) async fn same_login(
-        &self,
-        server: &Arc<Server>,
-        revision: u64,
-        account: &Value,
-        dispatch: DispatchGuard,
-    ) -> Option<DispatchGuard> {
-        let (owner, _) = identity(account)?;
-        let (changed, s) = (self.changed.subscribe(), server.clone());
-        let current = move || !s.signing_in() && *changed.borrow() == revision;
-        if !current() {
-            return None;
-        }
-        let live = server.call("account/read", json!({"refreshToken":false})).await.ok()?;
-        if identity(&live)?.0 != owner || !current() {
-            return None;
-        }
-        Some(Arc::new(move |write| if current() { dispatch(write) } else { Err(crate::fault::stopped()) }))
-    }
+/// Automatic continuation needs a personal login as well as the live turn's
+/// account check. An opaque key or organisation seat is never enough.
+pub(super) fn can_continue(account: &Value) -> bool {
+    identity(account).is_some()
+}
 
+impl Codex {
     async fn read_reply(&self, accepted: &Accepted, allowed: impl Fn() -> bool) -> Option<Reply> {
         let server = self.server().await.ok()?;
         let revision = *self.changed.borrow();

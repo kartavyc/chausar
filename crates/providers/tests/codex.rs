@@ -14,6 +14,14 @@ use support::*;
 fn fixture() {
     play(|role, io| {
         let signed_out = role == "signed_out";
+        let login = json!({ "account": { "type": "chatgpt", "email": "asha@example.com", "planType": "plus" }, "requiresOpenaiAuth": true });
+        let correction = |io: &mut Line| {
+            let read = io.hear().unwrap();
+            assert_eq!(read["method"], "account/read");
+            assert_eq!(read["params"]["refreshToken"], false);
+            io.say(json!({"id":read["id"], "result":login}));
+            io.hear().unwrap()
+        };
         // Each start written down, for tests of how long it lives.
         if let Ok(log) = std::env::var("FIXTURE_STARTS") {
             use std::io::Write;
@@ -53,7 +61,7 @@ fn fixture() {
                 }
                 "config/read" => ok(io, json!({ "config": { "mcp_servers": { "theirs": {} } } })),
                 "account/read" if signed_out => ok(io, json!({ "account": null, "requiresOpenaiAuth": true })),
-                "account/read" => ok(io, json!({ "account": { "type": "chatgpt", "email": "asha@example.com", "planType": "plus" }, "requiresOpenaiAuth": true })),
+                "account/read" => ok(io, login.clone()),
                 "account/rateLimits/read" => {
                     let full = json!({"usedPercent":100,"windowDurationMins":300,"resetsAt":1_800_000_000});
                     let credits = json!({"hasCredits":true, "unlimited":false, "balance":"private-amount"});
@@ -141,7 +149,7 @@ fn fixture() {
                         }
                     }
                     if role == "interrupt" {
-                        let steer = io.hear().unwrap();
+                        let steer = correction(io);
                         assert_eq!(steer["method"], "turn/steer");
                         std::fs::write(std::env::var_os("STEER_SEEN").unwrap(), "").unwrap();
                         let stop = io.hear().unwrap();
@@ -154,7 +162,7 @@ fn fixture() {
                     }
                     if role == "duplicates" {
                         for n in 0..3 {
-                            let request = io.hear().unwrap();
+                            let request = correction(io);
                             assert_eq!(request["method"], "turn/steer");
                             assert_eq!(request["params"], json!({
                                 "threadId": "t1", "expectedTurnId": "u1",

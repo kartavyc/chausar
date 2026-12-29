@@ -4,6 +4,8 @@ export const hi = {
   "Show 1 more key provider": "कुंजी वाली 1 और सेवा दिखाएँ",
   "Show {n} more key providers": "कुंजी वाली {n} और सेवाएँ दिखाएँ",
   "Saved choice · {name} · {model}": "सहेजा गया चुनाव · {name} · {model}",
+  "Check the usual model for {name} in AI settings before starting a chat.":
+    "बातचीत शुरू करने से पहले AI सेटिंग में {name} का डिफ़ॉल्ट मॉडल जाँचें।",
   "Choose a model for {name} before starting a chat.": "बातचीत शुरू करने से पहले {name} के लिए मॉडल चुनें।",
   "Choose which account agents use by default across workspaces. This won’t send another test.":
     "सभी वर्कस्पेस में एजेंटों के लिए डिफ़ॉल्ट खाता चुनें। जाँच संदेश दोबारा नहीं जाएगा।",
@@ -111,6 +113,8 @@ export const hi = {
   "To add a key, run this in a terminal on the computer where Chausar runs.":
     "कुंजी जोड़ने के लिए, जिस कंप्यूटर पर Chausar चलता है उसके टर्मिनल में यह कमांड चलाएँ।",
   "To remove it, run this instead.": "इसे हटाने के लिए, इसकी जगह यह कमांड चलाएँ।",
+  "The account or model list changed. Choose a model and test it again.":
+    "खाता या मॉडल की सूची बदल गई है। मॉडल चुनें और उसकी फिर से जाँच करें।",
   "Save as usual model": "डिफ़ॉल्ट मॉडल के रूप में सहेजें",
   "Look around first": "पहले देख लें",
   "Choose an AI": "AI चुनें",

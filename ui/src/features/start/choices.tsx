@@ -10,7 +10,8 @@ import { useComputer } from "@/features/ai/where";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
-import { offersAcpModels, offersZenFree } from "./opencode";
+import { listedModel, offersAcpModels, offersZenFree } from "./opencode";
+import { hasRoute } from "./route";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({
@@ -177,25 +178,31 @@ function FinishChoice({ list }: { list: Provider[] }) {
   const hasDefault = useHas("providers.set_default");
   const may = useMay("providers.set_default");
   const usual = list.find((p) => p.default);
-  const catalog = usual && offersAcpModels(usual) && usual.state === "ready" && !!usual.answered_at;
-  const choices = useOp("providers.choices", {}, { enabled: !!catalog });
+  const check = usual && usual.connected && usual.state === "ready" && !!usual.answered_at;
+  const choices = useOp("providers.choices", {}, { enabled: !!check });
   const saved = choices.data?.default;
   const alternatives = list.filter(
-    (p) => works(p) && !p.default && !offersAcpModels(p) && (p.custom || p.kind !== "local"),
+    (p) => works(p) && !p.default && hasRoute(p) && (p.custom || p.kind !== "local"),
   );
   if (!hasDefault || !may) return null;
-  if (catalog && choices.error)
+  if (check && choices.error)
     return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
-  const model =
-    catalog && saved?.provider_id === usual.id && usual.models.find((entry) => entry.id === saved.model);
-  if (!catalog && !alternatives.length) return null;
+  const confirmed = check && !choices.isPending && !choices.isFetching;
+  const catalog = confirmed && offersAcpModels(usual);
+  const missing = confirmed && !hasRoute(usual, saved);
+  const model = catalog && !missing && listedModel(usual, saved?.model);
+  if (!missing && !model && !alternatives.length) return null;
   return (
     <div className="grid gap-2 text-sm text-fg2">
-      {catalog && !choices.isPending && (
+      {usual && (model || missing) && (
         <p role="status" className="wrap-anywhere">
           {model
             ? t("Saved choice · {name} · {model}", { name: usual.name, model: model.id })
-            : t("Choose a model for {name} before starting a chat.", { name: usual.name })}
+            : catalog
+              ? t("Choose a model for {name} before starting a chat.", { name: usual.name })
+              : t("Check the usual model for {name} in AI settings before starting a chat.", {
+                  name: usual.name,
+                })}
         </p>
       )}
       {alternatives.length > 0 && (

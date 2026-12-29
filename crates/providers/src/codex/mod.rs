@@ -13,6 +13,7 @@
 mod answers;
 mod health;
 mod items;
+mod login;
 pub(crate) mod managed;
 mod reach;
 pub mod recovery;
@@ -27,6 +28,7 @@ use async_trait::async_trait;
 use chausar_kernel::{Error, Ms, Result};
 use health::limits;
 use items::{Finish, Mapper};
+use login::Login;
 use serde_json::{Value, json};
 use server::{Note, Server, failed};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -203,12 +205,13 @@ impl Codex {
     /// the model in use.
     async fn open(
         &self,
-        s: &Server,
+        login: &Login,
         req: &TurnRequest,
         private: &Path,
         context: &DispatchGuard,
         reopen: Option<&recovery::Reopen>,
     ) -> Result<(String, bool, Option<String>)> {
+        let s = &login.server;
         let mut config = s.settings(req.mcp.as_ref(), req.network, req.own_tools);
         if let (Some(all), Value::Object(rules)) = (config.as_object_mut(), reach::rules(req, private)) {
             all.extend(rules);
@@ -249,7 +252,8 @@ impl Codex {
                 Err(e) if reopen.is_some_and(|r| r.retry) => return Err(failed(e, &s.peer)),
                 // Deleted, archived or from another computer: carry on in a new one.
                 Err(CallError::Refused(e)) => {
-                    tracing::info!(error = %e.message, "Codex session could not be resumed")
+                    tracing::info!(error = %e.message, "Codex session could not be resumed");
+                    login.verify(&req.cancel).await?;
                 }
                 Err(e) => return Err(failed(e, &s.peer)),
             }
@@ -342,6 +346,7 @@ fn message(role: &str, text: &str) -> Value {
 fn dispatch_guard(
     req: &TurnRequest,
     reopen: Option<Arc<recovery::Reopen>>,
+    login: Arc<Login>,
     turn_input: bool,
 ) -> Result<DispatchGuard> {
     // Setup and injection carry private context but cannot start native work.
@@ -355,6 +360,7 @@ fn dispatch_guard(
         if let Some(check) = &private {
             check()?;
         }
+        login.current()?;
         if let Some(check) = &native {
             return check(write);
         }
@@ -436,13 +442,10 @@ impl Runtime for Codex {
             );
         }
         let s = self.server().await?;
-        let revision = *self.changed.borrow();
-        let account = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
-        if account["account"].is_null() && account["requiresOpenaiAuth"] == true {
-            return Err(fault::auth(ID, NAME));
-        }
+        let login = Login::read(s.clone(), self.changed.subscribe()).await?;
+        let account = &login.account;
         let reopen = match req.reopen.take() {
-            Some(check) => match check.verified(&account) {
+            Some(check) => match check.verified(account) {
                 Some(true) if req.session.as_deref().is_some_and(ours) => Some(Arc::new(check)),
                 Some(false) => return Err(fault::stopped()),
                 _ if check.retry => return Err(fault::stopped()),
@@ -452,10 +455,10 @@ impl Runtime for Codex {
             },
             None => None,
         };
-        let context = dispatch_guard(&req, reopen.clone(), false)?;
+        let context = dispatch_guard(&req, reopen.clone(), login.clone(), false)?;
         let private = Private::new()?;
         let (thread, fresh, model) = tokio::select! {
-            r = self.open(&s, &req, private.path(), &context, reopen.as_deref()) => r?,
+            r = self.open(&login, &req, private.path(), &context, reopen.as_deref()) => r?,
             _ = req.cancel.cancelled() => return Err(fault::stopped()),
         };
         let Some(mut news) = s.follow(&thread) else {
@@ -477,6 +480,7 @@ impl Runtime for Codex {
             ));
         }
         if !add.is_empty() {
+            login.verify(&req.cancel).await?;
             s.call_guarded("thread/inject_items", json!({ "threadId": thread, "items": add }), &context)
                 .await
                 .map_err(|e| failed(e, &s.peer))?;
@@ -511,19 +515,14 @@ impl Runtime for Codex {
             }
             _ => {}
         }
-        if let Some(check) = reopen.as_ref().filter(|check| check.retry) {
-            let live = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
-            if check.verified(&live) != Some(true) || req.cancel.is_cancelled() {
-                return Err(fault::stopped());
-            }
-        }
-        let dispatch = dispatch_guard(&req, reopen, true)?;
+        let dispatch = dispatch_guard(&req, reopen, login.clone(), true)?;
         let mut next = p.clone();
+        login.verify(&req.cancel).await?;
         let started = s.call_guarded("turn/start", p, &dispatch).await.map_err(|e| failed(e, &s.peer))?;
         let turn =
             text(&started["turn"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "turn without an id"))?;
         guard.turn = Some(turn.clone());
-        if let Some(receipt) = recovery::accepted(&account, &req, &session, &turn, fresh, model.clone()) {
+        if let Some(receipt) = recovery::accepted(account, &req, &session, &turn, fresh, model.clone()) {
             let _ = events.send(TurnEvent::CodexAccepted(receipt)).await;
         }
         let mut map = Mapper::of(&turn);
@@ -531,24 +530,20 @@ impl Runtime for Codex {
         let mut late = vec![];
         let mut end = self
             .follow(
-                &s, &mut req, &events, &mut news, &mut map, &mut guard, &turn, &mut late, receipts, &dispatch,
+                &login, &mut req, &events, &mut news, &mut map, &mut guard, &turn, &mut late, receipts,
+                &dispatch,
             )
             .await;
         let mut continued = false;
         if matches!(&end, Ok(Finish::Failed(e)) if recovery::dropped(e)) && map.resumable() && late.is_empty()
         {
-            let ready = async {
-                if !recovery::heard(&events).await {
-                    return None;
-                }
-                self.same_login(&s, revision, &account, dispatch.clone()).await
-            };
-            let ready = tokio::select! {
+            let heard = tokio::select! {
                 biased;
                 _ = req.cancel.cancelled() => return Err(fault::stopped()),
-                r = ready => r,
+                r = recovery::heard(&events) => r,
             };
-            if let Some(allowed) = ready {
+            if heard && recovery::can_continue(account) {
+                login.verify(&req.cancel).await?;
                 tracing::info!(
                     "the connection to Codex's model dropped; continuing once in the same conversation"
                 );
@@ -559,7 +554,7 @@ impl Runtime for Codex {
                 next["input"] = again.into();
                 guard.turn = None; // it has ended
                 let started = s
-                    .call_guarded("turn/start", next, &allowed)
+                    .call_guarded("turn/start", next, &dispatch)
                     .await
                     .map_err(|e| recovery::unsure(failed(e, &s.peer)))?;
                 let turn = text(&started["turn"]["id"]).filter(|t| *t != turn).ok_or_else(|| {
@@ -569,8 +564,8 @@ impl Runtime for Codex {
                 map.resume(&turn);
                 end = self
                     .follow(
-                        &s, &mut req, &events, &mut news, &mut map, &mut guard, &turn, &mut late, receipts,
-                        &dispatch,
+                        &login, &mut req, &events, &mut news, &mut map, &mut guard, &turn, &mut late,
+                        receipts, &dispatch,
                     )
                     .await;
             }
@@ -687,7 +682,7 @@ impl Codex {
     #[allow(clippy::too_many_arguments)]
     async fn follow(
         &self,
-        s: &Server,
+        login: &Login,
         req: &mut TurnRequest,
         events: &mpsc::Sender<TurnEvent>,
         news: &mut mpsc::UnboundedReceiver<Note>,
@@ -698,6 +693,7 @@ impl Codex {
         receipts: &mut Steering,
         dispatch: &DispatchGuard,
     ) -> Result<Finish> {
+        let s = &login.server;
         let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
         let thread = &guard.thread;
         let interrupt = s.call("turn/interrupt", json!({ "threadId": thread, "turnId": turn }));
@@ -768,11 +764,15 @@ impl Codex {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let p = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&parts) });
+                        login.verify(&req.cancel).await?;
                         let reply = tokio::select! {
                             biased;
                             _ = req.cancel.cancelled() => continue,
                             r = s.call_guarded("turn/steer", p, dispatch) => r,
                         };
+                        if let Err(CallError::Blocked(error)) = reply {
+                            return Err(error);
+                        }
                         if reply.is_ok_and(|r| r["turnId"] == turn) {
                             receipts.confirm(ticket);
                             map.steered();

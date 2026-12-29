@@ -428,14 +428,17 @@ it("ignores a late successful test after leaving the workspace that requested it
   expect(session.call).toHaveBeenCalledTimes(3);
 });
 
-it("asks for review when a reply does not establish that the selected model can be used", async () => {
-  session.call.mockResolvedValueOnce([studio]).mockResolvedValueOnce({ ...saved, works_here: false });
-  await render();
-  await click("Check local addresses");
-  await settle();
-  await select(studio);
-  await submit();
-  await settle();
-  expect(button("Review AI settings")).toBeDefined();
-  expect(ready).not.toHaveBeenCalled();
-});
+it.each([{ works_here: false }, { models: [model, model] }, { models: [otherModel] }])(
+  "asks for review when a reply does not establish that the selected model can be used, %j",
+  async (change) => {
+    session.call.mockResolvedValueOnce([studio]).mockResolvedValueOnce({ ...saved, ...change });
+    await render();
+    await click("Check local addresses");
+    await settle();
+    await select(studio);
+    await submit();
+    await settle();
+    expect(button("Review AI settings")).toBeDefined();
+    expect(ready).not.toHaveBeenCalled();
+  },
+);

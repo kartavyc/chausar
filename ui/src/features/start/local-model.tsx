@@ -9,6 +9,7 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, ErrorNote, Field, Input, toast } from "@/kit";
 import { useMay } from "@/shell/role";
+import { listedModel } from "./opencode";
 import { beginLocalTest, finishLocalTest, useLocalSetup } from "./local-review";
 
 type Next = { onReady: () => void; onReview: () => void };
@@ -82,7 +83,7 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
     };
     try {
       const saved = await add.mutateAsync(input);
-      if (!works(saved) || !saved.models.some((entry) => entry.id === model)) {
+      if (!works(saved) || !listedModel(saved, model)) {
         finishLocalTest(scope, attemptId, "connection");
         return;
       }

@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-q
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ModelInfo, Provider } from "@/contracts";
+import type { Choice, ModelInfo, Provider } from "@/contracts";
 import { EngineError } from "@/engine";
+import { antigravityWarning, hermesWarning } from "@/features/ai/said";
 import { Choices } from "@/features/start/choices";
 import { useFirstStart } from "@/features/start/first";
 import { prefs } from "@/kit/prefs";
@@ -15,15 +16,18 @@ const session = vi.hoisted(() => ({
   path: "/",
   workspace: "fixture-workspace",
   list: [] as Provider[],
-  saved: {} as { default?: { provider_id: string; model: string } },
+  saved: {} as { default?: Choice },
+  refreshing: false,
+  hasChoices: true,
 }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
-  useHas: () => true,
+  useHas: (op: string) => op !== "providers.choices" || session.hasChoices,
   useStatus: () => ({ state: "online" }),
   useOp: (name: string) => ({
     data: name === "providers.list" ? session.list : name === "providers.choices" ? session.saved : {},
     isPending: false,
+    isFetching: name === "providers.choices" && session.refreshing,
   }),
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: () => void }) =>
@@ -119,6 +123,8 @@ beforeEach(() => {
   session.path = "/";
   session.workspace = "fixture-workspace";
   session.saved = {};
+  session.refreshing = false;
+  session.hasChoices = true;
   session.list = [installed];
   session.call.mockReset().mockImplementation(async (name: string) => {
     if (name === "providers.list") return session.list;
@@ -347,6 +353,11 @@ it("does not finish setup with an implicit, removed or stale catalogue choice", 
   session.list = [{ ...answered, default: true, works_here: true }];
   for (const saved of [
     undefined,
+    { provider_id: answered.id },
+    { provider_id: answered.id, model: null },
+    { provider_id: answered.id, model: "" },
+    { provider_id: answered.id, model: "   " },
+    { provider_id: answered.id, model: "default" },
     { provider_id: "another", model: chosen.id },
     { provider_id: answered.id, model: "removed" },
   ]) {
@@ -481,3 +492,140 @@ it.each(["/settings/ai", "/chat/new"])(
     expect(session.call).not.toHaveBeenCalled();
   },
 );
+
+it.each(["en", "hi"] as const)(
+  "keeps incomplete catalogue defaults in setup after reopening in %s",
+  async (language) => {
+    prefs.set({ ...prefs.get(), language });
+    for (const [id, before_connect] of [
+      ["opencode", warning],
+      ["hermes", hermesWarning],
+      ["antigravity", antigravityWarning],
+    ] as const) {
+      const usual = { ...answered, id, name: id, before_connect, default: true, works_here: true };
+      session.list = [usual];
+      session.saved = { default: { provider_id: id } };
+      await render();
+      const prompt = language === "en" ? "Choose a model for " + id : id + " के लिए मॉडल चुनें";
+      expect(container.textContent).toContain(prompt);
+      session.list = [{ ...usual, models: [chosen, chosen] }];
+      session.saved = { default: { provider_id: id, model: chosen.id } };
+      await render();
+      expect(container.textContent).toContain(prompt);
+      session.list = [usual];
+      session.hasChoices = false;
+      await render();
+      expect(prefs.get().lookedAround).toEqual([]);
+      session.hasChoices = true;
+      session.refreshing = true;
+      await render();
+      expect(prefs.get().lookedAround).toEqual([]);
+      session.refreshing = false;
+    }
+    await render();
+    expect(container.textContent).toBe("Home");
+    expect(session.call).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { id: "codex", kind: "program", models: [] },
+  { id: "claude", kind: "program", models: [chosen] },
+  { id: "opencode", kind: "program", models: [] },
+  { id: "openai", kind: "api", models: [paid, chosen] },
+  { id: "ollama", kind: "local", models: [chosen, paid] },
+] as const)("accepts a tested automatic route for $id without asking again", async ({ id, kind, models }) => {
+  session.list = [{ ...answered, id, kind, models: [...models], default: true, works_here: true }];
+  session.saved = { default: { provider_id: id } };
+  await render();
+  expect(container.textContent).toBe("Home");
+  expect(session.call).not.toHaveBeenCalled();
+});
+
+it("requires a usable named or automatic API model and lets the owner repair a stale one", async () => {
+  const usual: Provider = {
+    ...answered,
+    id: "studio",
+    name: "Studio",
+    kind: "api",
+    default: true,
+    works_here: true,
+    before_connect: null,
+    models: [chosen],
+  };
+  session.list = [usual];
+  session.saved = { default: { provider_id: usual.id } };
+  await render();
+  expect(container.textContent).toContain("Check the usual model for Studio in AI settings");
+  session.list = [{ ...usual, models: [chosen, paid] }];
+  session.saved = { default: { provider_id: usual.id, model: "removed" } };
+  await render();
+  expect(container.textContent).not.toBe("Home");
+  session.path = "/settings/ai";
+  await render();
+  expect(container.textContent).toBe("Home");
+  expect(prefs.get().lookedAround).toEqual([]);
+  session.path = "/";
+  session.saved = { default: { provider_id: usual.id, model: chosen.id } };
+  await render();
+  expect(container.textContent).toBe("Home");
+  expect(session.call).not.toHaveBeenCalled();
+});
+
+it("never saves a reply from a changed account or a catalogue missing the selected model", async () => {
+  session.list = [connected];
+  session.call
+    .mockResolvedValueOnce({ ok: true, provider: { ...answered, account: "other" } })
+    .mockResolvedValueOnce({ ok: true, provider: { ...answered, models: [paid] } })
+    .mockResolvedValueOnce({ ok: true, provider: { ...answered, models: [chosen, chosen] } });
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  for (let i = 0; i < 3; i++) {
+    await click("Test and use by default");
+    await tick();
+    expect(container.textContent).toContain("The account or model list changed");
+  }
+  expect(session.call.mock.calls.map(([method]) => method)).toEqual(Array(3).fill("providers.test"));
+  expect(ready).not.toHaveBeenCalled();
+});
+
+it("drops a pending model test when its workspace changes", async () => {
+  session.list = [connected];
+  const test = Promise.withResolvers();
+  session.call.mockReturnValueOnce(test.promise);
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  await click("Test and use by default");
+  await tick();
+  session.workspace = "other";
+  await render();
+  await act(() => test.resolve({ ok: true, provider: answered }));
+  await tick();
+  expect(session.call).toHaveBeenCalledTimes(1);
+  expect(session.call.mock.calls[0]?.[2].aborted).toBe(true);
+  expect(ready).not.toHaveBeenCalled();
+});
+
+it("retires a save-only retry after the tested program's access changes", async () => {
+  session.list = [connected];
+  const verified = { ...answered, work_revision: "tested" };
+  session.call
+    .mockResolvedValueOnce({ ok: true, provider: verified })
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Could not save." }));
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  await click("Test and use by default");
+  await tick();
+  session.list = [verified];
+  await render();
+  expect(button("Save as usual model")).toBeDefined();
+  session.list = [{ ...verified, work_revision: "changed" }];
+  await render();
+  expect(button("Save as usual model")).toBeUndefined();
+  expect(button("Test and use by default")).toBeDefined();
+  expect(session.call).toHaveBeenCalledTimes(2);
+  expect(ready).not.toHaveBeenCalled();
+});

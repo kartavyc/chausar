@@ -436,6 +436,8 @@ it("connects a program that requires no access agreement without sending consent
   expect(confirm).not.toHaveBeenCalled();
   expect(call).toHaveBeenCalledExactlyOnceWith("providers.connect", { id: program.id });
   expect(go).toHaveBeenCalledExactlyOnceWith("/");
+  // The callback may navigate, but only the refreshed default can finish setup.
+  expect(prefs.get().lookedAround).toEqual([]);
 });
 
 it("describes native tools when an owner raises autonomy and keeps the save behind confirmation", async () => {

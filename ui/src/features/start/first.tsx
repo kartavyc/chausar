@@ -11,7 +11,8 @@ import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
-import { offersAcpModels, useChoosingAcpModel } from "./opencode";
+import { useChoosingAcpModel } from "./opencode";
+import { hasRoute } from "./route";
 import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
@@ -47,15 +48,13 @@ export function useFirstStart(): boolean | undefined {
   // A single connection is implicitly the default. For a program with a catalogue
   // that isn't proof the tested model was saved before the app closed.
   const hasChoices = useHas("providers.choices");
-  const verify = !!usual && hasChoices && offersAcpModels(usual) && may && !started;
+  const verify = !!usual && hasChoices && may && !started;
   const choice = useOp("providers.choices", {}, { enabled: verify });
-  const saved = choice.data?.default;
   const answered =
     !!usual &&
-    (!verify ||
-      (!choice.error &&
-        saved?.provider_id === usual.id &&
-        (!saved.model || usual.models.some((model) => model.id === saved.model))));
+    !query.isFetching &&
+    (!verify || (!!choice.data && !choice.error && !choice.isFetching)) &&
+    hasRoute(usual, verify ? choice.data?.default : undefined);
   // A new device can join a server that already has a working program. Remember
   // that here too, so checking or disconnecting the last program keeps Settings open.
   useEffect(() => {
@@ -75,6 +74,7 @@ export function useFirstStart(): boolean | undefined {
   // A returning owner may have working accounts but no usable default.
   // Let them open a specific screen to review costs or repair the choice.
   // Home still requires an answer from the default. Never select a substitute.
+  if (path === "/settings/ai" && usual && !answered) return false;
   if (path !== "/" && !usual && list.some((p) => works(p) && !asking[p.id])) return false;
   return !answered;
 }
@@ -180,8 +180,10 @@ export function First() {
                 </p>
               </details>
             </section>
-            <LocalModelOffer onReady={() => start()} onReview={() => start("/settings/ai?show=default-ai")} />
-            <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => start()} />
+            {/* A row can finish before the new default and workspace access reach the list.
+                Only useFirstStart marks the server ready after both reads agree. */}
+            <LocalModelOffer onReady={() => go("/")} onReview={() => start("/settings/ai?show=default-ai")} />
+            <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => go("/")} />
             <MoreConnections key={JSON.stringify(["more", url, ws])} />
           </div>
           <div className="col-start-1 row-start-2 min-w-0 border-r border-line bg-inner px-7 pb-7 narrow:row-auto narrow:border-r-0 narrow:bg-surface narrow:px-5 narrow:pb-5">

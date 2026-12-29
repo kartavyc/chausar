@@ -20,6 +20,13 @@ export const isHermes = (p: Provider) =>
 export const isAntigravity = (p: Provider) =>
   p.id === "antigravity" && p.kind === "program" && !p.custom && p.before_connect === antigravityWarning;
 
+/** Only a single, real entry can identify the model that answered. */
+export function listedModel(p: Provider, id?: string | null) {
+  if (!id || id.trim() !== id) return undefined;
+  const matches = p.models.filter((m) => m.id === id);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function advertised(p: Provider) {
   if (
     (!isOpenCode(p) && !isHermes(p) && !isAntigravity(p)) ||
@@ -50,19 +57,35 @@ export function useChoosingAcpModel() {
   return useStore(choosing, (all) => Boolean(all[scope]));
 }
 
-export function AcpModels({
-  p,
-  close,
-  check,
-  ready,
-}: {
+type ModelPicker = {
   p: Provider;
   close: () => void;
   /** Ask for its models again, after the person reviewed its access. */
   check: () => void;
   ready: (p: Provider) => void;
-}) {
+};
+
+// A test can change the connection state and time of the last answer. A
+// different account, disclosure or model list needs a new selection instead.
+function catalogue(p: Provider) {
+  return JSON.stringify([
+    p.id,
+    p.kind,
+    p.custom,
+    p.account,
+    p.version,
+    p.before_connect,
+    p.note,
+    p.models.map((m) => m.id),
+  ]);
+}
+
+export function AcpModels(props: ModelPicker) {
   const scope = useScope();
+  return <ModelDialog key={JSON.stringify([scope, catalogue(props.p)])} scope={scope} {...props} />;
+}
+
+function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: string }) {
   const name = useId();
   const call = useCall();
   const client = useQueryClient();
@@ -70,6 +93,7 @@ export function AcpModels({
   const [selected, select] = useState("");
   const [tested, rememberTest] = useState<{ model: string; provider: Provider }>();
   const [query, search] = useState("");
+  const proof = tested?.provider.work_revision === p.work_revision ? tested : undefined;
   const listed = advertised(p);
   const filter = query.trim().toLowerCase();
   const models = filter
@@ -96,18 +120,23 @@ export function AcpModels({
       const signal = active.current?.signal;
       if (!signal || signal.aborted) return;
       try {
-        let verified = tested?.model === model ? tested : undefined;
+        let verified = proof?.model === model ? proof : undefined;
         if (!verified) {
           const result = await call("providers.test", { id: p.id, model }, signal);
           signal.throwIfAborted();
           if (
             !result.ok ||
-            result.provider.id !== p.id ||
             !result.provider.answered_at ||
             !result.provider.connected ||
             result.provider.state !== "ready"
           ) {
             throw new EngineError({ code: "unavailable", message: result.message ?? t("It did not answer") });
+          }
+          if (catalogue(result.provider) !== catalogue(p) || !listedModel(result.provider, model)) {
+            throw new EngineError({
+              code: "conflict",
+              message: t("The account or model list changed. Choose a model and test it again."),
+            });
           }
           verified = { model, provider: result.provider };
           rememberTest(verified);
@@ -168,7 +197,7 @@ export function AcpModels({
             disabled={!found}
             onClick={() => choose.mutate(selected)}
           >
-            {tested?.model === selected ? t("Save as usual model") : t("Test and use by default")}
+            {proof?.model === selected ? t("Save as usual model") : t("Test and use by default")}
           </Button>
         </>
       }
