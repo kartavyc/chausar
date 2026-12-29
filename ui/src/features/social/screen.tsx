@@ -6,6 +6,7 @@ import { locale, t } from "@/i18n";
 import { Button, Empty, IconButton, List, Load, Page, Row, Section, StateLabel, dayLabel } from "@/kit";
 import { useMay } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
+import { PostReview } from "./review";
 import { Channels } from "./channels";
 import { ByHand } from "./hand";
 import { PostDialog } from "./post";
@@ -95,6 +96,9 @@ export function Posts() {
           </div>
         }
       >
+        {posts.isSuccess && !posts.isPlaceholderData && posts.data.month === month && (
+          <PostReview key={month} month={posts.data} previous={[1, 2, 3, 4].map((n) => shift(month, -n))} />
+        )}
         <Load
           query={posts}
           rows={3}

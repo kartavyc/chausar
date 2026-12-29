@@ -1,4 +1,95 @@
 export const hi = {
+  "Counts and sources for {n} posts": "{n} पोस्ट के आँकड़े और स्रोत",
+  "1 post": "1 पोस्ट",
+  "{n} posts": "{n} पोस्ट",
+  "Tracked enquiries": "टैग से जुड़ी पूछताछ",
+  "Tagged visits": "टैग से दर्ज विज़िट",
+  Saves: "सेव",
+  Shares: "शेयर",
+  Replies: "जवाब",
+  "Accounts reached": "जिन खातों तक पोस्ट पहुँची",
+  Unpaid: "बिना भुगतान",
+  "Paid or boosted": "भुगतान या बूस्ट",
+  "Combined or unknown": "मिले-जुले या अज्ञात",
+  "First 24 hours": "पहले 24 घंटे",
+  "First 7 days": "पहले 7 दिन",
+  "Use whole numbers from zero up, or leave the count blank.": "शून्य या उससे बड़ी पूरी संख्या लिखें या जगह खाली छोड़ें।",
+  "Give the post tag used to track these visits or enquiries.":
+    "इन विज़िट या पूछताछ को दर्ज करने वाला पोस्ट का टैग दें।",
+  "Check the publication time, account, format, offer and source. Add at least one count for a complete window.":
+    "प्रकाशन का समय, खाता, प्रारूप, ऑफ़र और स्रोत जाँचें। पूरी अवधि का कम से कम एक आँकड़ा दें।",
+  "This tab could not store your changes. Check browser storage and try again.":
+    "इस टैब में बदलाव सहेजे नहीं जा सके। ब्राउज़र का स्टोरेज जाँचकर फिर कोशिश करें।",
+  "Remove these results?": "ये नतीजे हटाएँ?",
+  "Edit results": "नतीजे बदलें",
+  "Add results": "नतीजे जोड़ें",
+  "Remove results": "नतीजे हटाएँ",
+  "Keep in this tab": "इसी टैब में रखें",
+  "Only the counts and notes for this post in this tab will be cleared.":
+    "इस टैब से सिर्फ़ इस पोस्ट के आँकड़े और नोट हटेंगे।",
+  "Copy counts from your reports for the same period. Leave unknowns blank. Use 0 only if the report shows zero.":
+    "अपनी रिपोर्ट से एक ही अवधि के आँकड़े लिखें। जो मालूम न हो उसे खाली छोड़ें। रिपोर्ट में शून्य हो तभी 0 लिखें।",
+  "Published at": "प्रकाशन का समय",
+  "Measurement window": "मापने की अवधि",
+  Distribution: "पोस्ट कैसे दिखाई गई",
+  "Placement and format": "जगह और प्रारूप",
+  "For example, a feed photo": "जैसे फ़ीड में तस्वीर",
+  "For example, a uniform fitting": "जैसे यूनिफ़ॉर्म की फ़िटिंग",
+  "Still measuring. Check the report on {date}.": "अवधि अभी पूरी नहीं हुई। {date} को रिपोर्ट जाँचें।",
+  "Source of the counts": "आँकड़ों का स्रोत",
+  "Name the reports or records. Leave out customer details.":
+    "रिपोर्ट या रिकॉर्ड के नाम दें। ग्राहकों की निजी जानकारी न लिखें।",
+  "Unique post tag": "इस पोस्ट का अलग टैग",
+  "For visits and enquiries, use a link or form tag unique to this post. Count each customer request once. Leave uncertain sources out.":
+    "विज़िट और पूछताछ के लिए सिर्फ़ इसी पोस्ट के लिंक या फ़ॉर्म का टैग दें। हर ग्राहक की एक माँग एक ही बार गिनें। अनिश्चित स्रोत छोड़ दें।",
+  "Review post results": "पोस्ट के नतीजे देखें",
+  "Choose a month with published posts to review their results.":
+    "नतीजे देखने के लिए ऐसा महीना चुनें जिसमें पोस्ट प्रकाशित हुई हों।",
+  "Published post": "प्रकाशित पोस्ट",
+  "Results added": "नतीजे जोड़े गए",
+  "Results for {n} of {total} published posts this month. Your entries stay in this tab until you close it.":
+    "इस महीने की {total} प्रकाशित पोस्ट में से {n} के नतीजे हैं। आपके आँकड़े टैब बंद होने तक यहीं रहेंगे।",
+  "Add the counts you have from post analytics or tagged enquiries. No account connection is needed.":
+    "पोस्ट की रिपोर्ट या टैग से मिली पूछताछ के आँकड़े जोड़ें। खाता जोड़ने की ज़रूरत नहीं है।",
+  "Read the post": "पोस्ट पढ़ें",
+  "Less than 0.01%": "0.01% से कम",
+  "Use a different form tag for each of two similar posts. Count distinct requests for a price or appointment over the same period.":
+    "दो मिलती-जुलती पोस्ट के फ़ॉर्म में अलग-अलग टैग लगाएँ। एक जैसी अवधि में दाम या अपॉइंटमेंट की अलग-अलग पूछताछ गिनें।",
+  "Check the link first. Next time, change only the last line to say what happens after a click. Compare tagged visits per 100 accounts reached.":
+    "पहले लिंक जाँचें। अगली बार सिर्फ़ आखिरी पंक्ति में बताएँ कि क्लिक करने पर क्या होगा। हर 100 खातों पर टैग से दर्ज विज़िट की तुलना करें।",
+  "Turn the same advice into a three-step checklist. Keep the offer and closing line fixed and compare saves per 100 accounts reached.":
+    "उसी सलाह को तीन चरणों की जाँच सूची में लिखें। ऑफ़र और आखिरी पंक्ति वही रखें। हर 100 खातों पर सेव की तुलना करें।",
+  "Try opening with a customer’s question instead of the product name. Keep the offer, format and closing line fixed. Compare tracked enquiries after the same interval.":
+    "शुरुआत उत्पाद के नाम की जगह ग्राहक के सवाल से करें। ऑफ़र, प्रारूप और आखिरी पंक्ति वही रखें। उतने ही समय बाद टैग से जुड़ी पूछताछ की तुलना करें।",
+  "Several posts use this tag. Visits and enquiries cannot be assigned to one post.":
+    "कई पोस्ट का टैग एक ही है। विज़िट और पूछताछ को किसी एक पोस्ट से नहीं जोड़ा जा सकता।",
+  "Source unclear": "स्रोत स्पष्ट नहीं",
+  "Entered from {source}": "स्रोत · {source}",
+  "Tag {tag}": "टैग {tag}",
+  "Views and impressions can include repeats. Enquiries are entered by hand. Sales are not measured here.":
+    "व्यू और इम्प्रेशन में एक ही व्यक्ति बार-बार गिना जा सकता है। पूछताछ की गिनती हाथ से दर्ज की गई है। यहाँ बिक्री नहीं मापी जाती।",
+  "Record two unpaid posts separately. Use the same offer and a different form tag for each. Compare enquiries over the same period.":
+    "बिना भुगतान वाली दो पोस्ट अलग-अलग दर्ज करें। ऑफ़र एक ही रखें और दोनों फ़ॉर्म में अलग टैग लगाएँ। बराबर समय में आई पूछताछ की तुलना करें।",
+  "What to try next": "आगे क्या आज़माएँ",
+  "Separate paid and unpaid results before comparing posts.":
+    "तुलना से पहले भुगतान वाले और बिना भुगतान वाले नतीजे अलग करें।",
+  "Earlier posts could not be checked. Reopen the review to try again.":
+    "पिछली पोस्ट जाँची नहीं जा सकीं। दोबारा कोशिश के लिए नतीजे फिर खोलें।",
+  "Checking earlier posts…": "पिछली पोस्ट जाँच रहे हैं…",
+  "Up to five earlier posts in 90 days with the same account, platform, client, offer, format, distribution and window.":
+    "पिछले 90 दिनों की अधिकतम पाँच पोस्ट जिनका खाता, प्लैटफ़ॉर्म, ग्राहक, ऑफ़र, प्रारूप, वितरण और अवधि समान हैं।",
+  Post: "पोस्ट",
+  "{metric} per account reached · {n} / {total} ({rate})": "हर पहुँचे खाते पर {metric} · {n} / {total} ({rate})",
+  "Median of five earlier posts {rate}": "पिछली पाँच पोस्ट की बीच वाली दर {rate}",
+  "Too early to compare a rate without five earlier counts and at least 200 accounts reached on each post. These are review guidelines.":
+    "दर की तुलना के लिए पिछली पाँच पोस्ट के आँकड़े चाहिए और हर पोस्ट कम से कम 200 खातों तक पहुँची हो। यह समीक्षा का एक सुझाव है।",
+  "1 comparable earlier post": "तुलना के लिए पिछली 1 पोस्ट",
+  "{n} comparable earlier posts": "तुलना के लिए पिछली {n} पोस्ट",
+  "Post views": "पोस्ट के व्यू",
+  "Compare with the latest match": "सबसे नई मिलती-जुलती पोस्ट से तुलना करें",
+  "Highest reported counts": "सबसे बड़ी दर्ज संख्याएँ",
+  "{metric} · {n} for “{post}”": "{metric} · “{post}” पर {n}",
+  "I checked these counts against the new details.": "मैंने नए विवरण के अनुसार इन आँकड़ों की जाँच कर ली है।",
   "Could not copy. Select and copy the words above.": "कॉपी नहीं हुआ। ऊपर लिखे शब्द चुनें और कॉपी करें।",
   "The original file changed or is unavailable. Review it in Files before posting.":
     "मूल फ़ाइल बदल गई है या उपलब्ध नहीं है। पोस्ट करने से पहले फ़ाइलों में जाँच लें।",
