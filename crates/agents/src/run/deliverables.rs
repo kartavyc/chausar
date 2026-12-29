@@ -5,9 +5,8 @@
 use super::{Run, RunKind};
 use crate::{agent, message, only, types::Part};
 use chausar_files::{model::File, store::sendable_revision};
-use chausar_kernel::{Actor, NewEvent, Result, Role, Tx};
+use chausar_kernel::{Actor, Result, Role, Tx};
 use rusqlite::{OptionalExtension, params};
-use serde_json::json;
 use std::collections::HashSet;
 
 const MAX_FILES: usize = 20;
@@ -56,8 +55,26 @@ fn permits(tx: &Tx, run: &Run) -> Result<bool> {
         }))
 }
 
+/// A request can precede an approval wait. Only the release query decides
+/// which receipts actually authorize a file in the final reply.
+pub(super) fn requested(tx: &Tx, run: &str) -> Result<bool> {
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM run_calls a JOIN runs r ON r.id=a.run_id
+         WHERE r.id=? AND r.kind='chat' AND r.parent_run_id IS NULL AND r.task_id IS NULL
+         AND a.name='files.write' AND json_valid(a.input) AND json_type(a.input,'$.attach_to_reply')='true'",
+        )?
+        .exists([run])?)
+}
+
 pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
-    release_files(tx, run)?;
+    if tx
+        .prepare_cached("SELECT 1 FROM messages WHERE run_id=? AND turn=? AND state='writing'")?
+        .exists(params![run.id, run.turn])?
+    {
+        release_files(tx, run)?;
+        super::write::settle(tx, &run.id, Some(run.turn), message::MessageEvent::Finish, None)?;
+    }
     chausar_files::store::reply::discard(tx, &run.id)
 }
 
@@ -89,13 +106,22 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
             Err(e) => Some(Err(e)),
         })
         .collect::<rusqlite::Result<_>>()?;
-    if requested.is_empty() || !permits(tx, run)? {
+    // A lost receipt cannot authorize delivery. Make the omission visible
+    // even if another file was successfully attached in the same reply.
+    let mut skipped = tx
+        .prepare_cached(
+            "SELECT 1 FROM run_calls WHERE run_id=? AND workspace_id=? AND turn=?
+         AND name='files.write' AND (state='lost' OR (state='done' AND output IS NULL))
+         AND json_valid(input) AND json_type(input,'$.attach_to_reply')='true'",
+        )?
+        .exists(params![run.id, run.workspace_id, run.turn])?;
+    if requested.is_empty() && !skipped {
         return Ok(());
     }
     let id: Option<String> = tx
         .query_row(
             "SELECT id FROM messages WHERE run_id=?1 AND workspace_id=?2 AND conversation_id=?3
-         AND turn=?4 AND sender='agent' AND agent_id=?5 AND state='complete'
+         AND turn=?4 AND sender='agent' AND agent_id=?5 AND state='writing'
          AND edited_at IS NULL
          AND seq=(SELECT max(seq) FROM messages WHERE run_id=?1 AND turn=?4 AND sender='agent')
          AND seq>(SELECT max(m.seq) FROM run_inputs i JOIN messages m ON m.id=i.ref
@@ -109,6 +135,10 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
     if !existing.iter().any(|p| matches!(p, Part::Text { text } if !text.trim().is_empty())) {
         return Ok(());
     }
+    if !permits(tx, run)? {
+        message::append(tx, &id, None, &Part::note(DELIVERY_WARNING))?;
+        return Ok(());
+    }
     let mut seen: HashSet<String> = existing
         .into_iter()
         .filter_map(|p| match p {
@@ -117,7 +147,6 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
         })
         .collect();
     let mut parts = Vec::new();
-    let mut skipped = false;
     for (f, at, call) in requested {
         if seen.contains(&f.id) {
             continue;
@@ -154,21 +183,11 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
             size: f.size,
         });
     }
-    if skipped || !parts.is_empty() {
-        for part in parts.iter().rev() {
-            message::append(tx, &id, None, part)?;
-        }
-        if skipped {
-            message::append(tx, &id, None, &Part::note(DELIVERY_WARNING))?;
-        }
-        message::index(tx, &id)?;
-        tx.emit(NewEvent::new(
-            &run.workspace_id,
-            "messages",
-            "updated",
-            &id,
-            json!({"conversation_id":run.conversation_id}),
-        ))?;
+    for part in parts.iter().rev() {
+        message::append(tx, &id, None, part)?;
+    }
+    if skipped {
+        message::append(tx, &id, None, &Part::note(DELIVERY_WARNING))?;
     }
     Ok(())
 }

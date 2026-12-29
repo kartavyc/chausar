@@ -461,6 +461,7 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
                 "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,?,NULL,?,?)",
                 params![run.id, kind::CHECK, format!("Your work was checked and is not finished. Not met yet:\n{}\nFix these, then answer again with the result. If one cannot be met, call runs.report and say why.", note("the check", &unmet.join("\n"))), tx.now],
             )?;
+            super::write::close_broken(tx, &run.id, "Not met yet")?;
             tx.advance::<RunMachine>(&run.id, RunEvent::SendBack, Some("Not met yet"))?;
             return get(tx, &run.id);
         }

@@ -148,7 +148,8 @@ pub(super) fn remember(
 }
 
 fn candidate(k: &Kernel, tx: &Tx, run: &Run, provider: &str) -> Result<Option<Receipt>> {
-    if !holds(tx, &run.id, run.turn)? {
+    // Transcript repair cannot recover a private draft or authorize publication.
+    if !holds(tx, &run.id, run.turn)? || super::deliverables::requested(tx, &run.id)? {
         return Ok(None);
     }
     let now = get(tx, &run.id)?;

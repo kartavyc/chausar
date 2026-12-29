@@ -343,16 +343,26 @@ impl Writer {
 
     /// Close only this writer's turn. A replacement may already be streaming on the same run.
     pub fn close(&self, e: MessageEvent, reason: Option<&str>) -> Result<()> {
+        self.seal(e, reason).map(drop)
+    }
+
+    /// Freeze the stream under the usual writer lock. Keep the last bubble writable
+    /// for the run transaction if its files still have to be decided there.
+    pub(super) fn seal(&self, e: MessageEvent, reason: Option<&str>) -> Result<Option<String>> {
         let mut i = self.lock();
         i.closed = true;
         self.k.db().write(|tx| {
             if !super::holds(tx, &self.run, self.turn)? {
-                return Ok(());
+                return Ok(None);
             }
             if let Some(id) = &i.message {
                 checkpoint(tx, &i, id)?;
+                if e == MessageEvent::Finish && super::deliverables::requested(tx, &self.run)? {
+                    return Ok(Some(id.clone()));
+                }
             }
-            settle(tx, &self.run, Some(self.turn), e, reason)
+            settle(tx, &self.run, Some(self.turn), e, reason)?;
+            Ok(None)
         })
     }
 }
@@ -416,7 +426,13 @@ fn updated(tx: &Tx, id: &str) -> Result<()> {
 
 /// Settling a turn is not evidence that all its calls succeeded. Only change unanswered
 /// observations. The tool host and external receipts have their own completion rules.
-fn settle(tx: &Tx, run: &str, turn: Option<u32>, event: MessageEvent, why: Option<&str>) -> Result<()> {
+pub(super) fn settle(
+    tx: &Tx,
+    run: &str,
+    turn: Option<u32>,
+    event: MessageEvent,
+    why: Option<&str>,
+) -> Result<()> {
     let mut q = tx.prepare_cached(
         "SELECT m.id,m.state='writing' FROM messages m WHERE m.run_id=?1 AND (?2 IS NULL OR m.turn=?2)
          AND (m.state='writing' OR EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id

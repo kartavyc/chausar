@@ -1079,7 +1079,7 @@ impl Turn<'_> {
             self.writer.add(None, Part::text(text.clone()))?;
         }
         self.writer.model(e.model.clone())?;
-        self.writer.close(MessageEvent::Finish, None)?;
+        let pending = self.writer.seal(MessageEvent::Finish, None)?;
         let run = self.k.db().write_as(&self.ctx.actor.to_string(), |tx| {
             if !super::holds(tx, &self.run.id, self.run.turn)? {
                 return Err(Error::new(Code::Cancelled, "This work was stopped."));
@@ -1094,6 +1094,11 @@ impl Turn<'_> {
             let uncertain = crate::queue::correction::finish(tx, &self.run, delivered, unread)?;
             deliver(tx, &self.run, delivered)?;
             let run = get(tx, &self.run.id)?;
+            if let Some(id) = &pending {
+                // Make the final text available to run hooks without declaring
+                // success. A goal check can keep the message open across jobs.
+                message::index(tx, id)?;
+            }
             super::model_route::answered(tx, hub, &run, &self.r, self.began_at)?;
             let seen = seen_upto(tx, &run, &self.agent.id, told.upto)?;
             let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);
@@ -1117,6 +1122,11 @@ impl Turn<'_> {
                 )?;
             }
             let decided = self.decide(tx, &get(tx, &run.id)?, e, &text, silent)?;
+            if pending.is_some() && matches!(decided.state, RunState::Working | RunState::Waiting) {
+                // More input or a wait makes this a progress message. The next
+                // turn has its own writer and cannot deliver this turn's drafts.
+                super::write::settle(tx, &run.id, Some(run.turn), MessageEvent::Finish, None)?;
+            }
             if decided.state == RunState::Done
                 && !crate::queue::openai::private_chat(tx, &run.conversation_id)?
             {

@@ -150,14 +150,21 @@ fn load(c: &Connection, r: &Row) -> Result<Message> {
     if state == MessageState::Writing
         || parts.iter().any(|p| matches!(p, Part::Tool { state: ToolState::Running, .. }))
     {
-        let active = match (&run_id, r.get::<_, Option<u32>>("turn")?) {
+        let turn = r.get::<_, Option<u32>>("turn")?;
+        let active = match (&run_id, turn) {
             (Some(run), Some(turn)) if matches!(state, MessageState::Writing | MessageState::Complete) => {
                 crate::run::holds(c, run, turn)?
             }
             _ => false,
         };
         if !active {
-            if state == MessageState::Writing {
+            // The provider is finished during a goal check, but a pending file
+            // reply is still open. This grants no further writes to the provider.
+            if state == MessageState::Writing
+                && !c
+                    .prepare_cached("SELECT 1 FROM runs WHERE id=? AND turn=? AND state='checking'")?
+                    .exists(params![run_id, turn])?
+            {
                 state = MessageState::Stopped;
             }
             for p in &mut parts {

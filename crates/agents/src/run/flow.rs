@@ -298,8 +298,9 @@ pub fn set_json(tx: &Tx, run: &str, column: &str, v: &impl serde::Serialize) -> 
 /// Close a run with `event` and do everything that follows: tell whoever asked for it, settle its
 /// task, free the conversation, and leave learning to the background.
 pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<Run> {
-    if event == RunEvent::Stop {
-        // Stop is durable even if the provider never acknowledges cancellation.
+    if event != RunEvent::Finish {
+        // Stop cannot wait for the provider. A failed goal check can also
+        // leave a file reply open after the provider has already returned.
         super::write::close_broken(tx, id, reason.unwrap_or("This work was stopped."))?;
     }
     tx.advance::<RunMachine>(id, event, reason)?;
@@ -309,6 +310,9 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
     if run.state != RunState::Blocked {
         waits::drop_all(tx, id, &[])?;
         waits::withdraw(tx, id, reason.unwrap_or("The work has ended"))?;
+    }
+    if run.state == RunState::Done {
+        super::deliverables::release(tx, &run)?;
     }
     crate::task::run_ended(tx, &run)?;
     if run.side_approval.is_none() {
@@ -320,7 +324,6 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
     }
     if run.state == RunState::Done {
         crate::message::side_result::post(tx, &run)?;
-        super::deliverables::release(tx, &run)?;
         crate::queue::pass_floor(tx, &run)?;
     }
     // A question asked on its own is not continued: the program keeps nothing of it. Asked again in
