@@ -1428,8 +1428,8 @@
       {
         "id": "OB-automation-004",
         "status": "partial",
-        "file": "crates/workflows/tests/routine_history.rs",
-        "note": "A clock correction re-arms the same job across restart. Rewinds, quiet hours, late skips, edits and retries preserve the occurrence and actor. Host sleep and reboot on each supported operating system still need verification."
+        "file": "ui/tests/e2e/routine-downtime-proof.spec.ts",
+        "note": "After two minutes offline, restarting twice kept the schedule without duplicate writes. Local checks cover a deadline, one catch-up or a skip after three missed slots, edits and an early wake that schedules the same job again. Host sleep and reboot still need testing on each supported operating system."
       },
       {
         "id": "OB-automation-005",
