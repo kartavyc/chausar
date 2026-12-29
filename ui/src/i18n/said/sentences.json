@@ -11109,6 +11109,10 @@
       "crate": "business"
     },
     {
+      "text": "New reply title",
+      "crate": "connect"
+    },
+    {
       "text": "New spending on {cat}",
       "crate": "business"
     },
@@ -12667,6 +12671,10 @@
     {
       "text": "Only the server owner can transfer agents and settings.",
       "crate": "server"
+    },
+    {
+      "text": "Only the title changes for your team. The reply stays the same. Nothing is sent.",
+      "crate": "connect"
     },
     {
       "text": "Only the workspace owner can finish a past candidate erasure.",
@@ -15106,6 +15114,10 @@
     },
     {
       "text": "Reply to everyone in the meeting",
+      "crate": "connect"
+    },
+    {
+      "text": "Reply to remove",
       "crate": "connect"
     },
     {
@@ -22561,6 +22573,10 @@
       "crate": "agents"
     },
     {
+      "text": "The shared signature will be removed from this account. Nothing is sent.",
+      "crate": "connect"
+    },
+    {
       "text": "The side chat must be open and idle to send a result back.",
       "crate": "agents"
     },
@@ -24979,6 +24995,10 @@
     {
       "text": "This run is working for a different candidate, so it cannot see this one.",
       "crate": "careers"
+    },
+    {
+      "text": "This saved reply will be removed for your team. Nothing is sent.",
+      "crate": "connect"
     },
     {
       "text": "This saved sign-in changed, or is no longer available in this profile.",
