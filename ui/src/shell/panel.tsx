@@ -2,6 +2,7 @@
  * The right-hand panel: opened things beside the work instead of replacing it. It is part of the
  * address (`?panel=task:tsk_1`), so it survives reload and opens in other windows.
  */
+import { createPortal } from "react-dom";
 import { Maximize2, PanelRightOpen, X } from "lucide-react";
 import {
   Component,
@@ -54,11 +55,13 @@ function resolve(value: string | null) {
 }
 
 export function WindowPanels({
+  restoreTarget,
   me,
   memory,
   temporary,
   chat,
 }: {
+  restoreTarget?: HTMLSpanElement | null;
   me?: Me;
   memory: PanelMemory;
   temporary: TemporaryPanes;
@@ -151,21 +154,28 @@ export function WindowPanels({
     },
   );
   useFocusBack(visible);
-  if (!visible)
-    return layout.last ? (
-      <div className={cx("shrink-0 self-start", roomy ? "p-1" : "absolute right-2 top-12 z-10")}>
-        <IconButton
-          ref={reopen}
-          icon={PanelRightOpen}
-          size="sm"
-          label={t("Show side panel")}
-          onClick={() => {
-            layout.select(layout.last!);
-            focus(layout.last!);
-          }}
-        />
-      </div>
-    ) : null;
+  if (!visible) {
+    if (!layout.last) return null;
+    const restore = (
+      <IconButton
+        ref={reopen}
+        icon={PanelRightOpen}
+        size="sm"
+        label={t("Show side panel")}
+        onClick={() => {
+          layout.select(layout.last!);
+          focus(layout.last!);
+        }}
+      />
+    );
+    // Place the control beside page actions, never over a message. The
+    // dock and screens without a PageBar still get a separate control.
+    return restoreTarget ? (
+      createPortal(restore, restoreTarget)
+    ) : (
+      <div className="shrink-0 self-start p-1">{restore}</div>
+    );
+  }
 
   const panel = (tab: PanelTab, name: string, group: number, index: number, row?: number, hidden = false) => (
     <div

@@ -14,6 +14,7 @@ function media(query: string) {
 }
 /** A phone, or a window squeezed beside another. */
 export const useNarrow = media("(width < 48rem)");
+export const useCompactDesktop = media("(width < 64rem)");
 /** Room for a side panel next to the content. */
 export const useRoomy = media("(width >= 75rem)");
 

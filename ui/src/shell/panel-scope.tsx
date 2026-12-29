@@ -2,10 +2,12 @@ import { createContext, type ReactNode, use, useLayoutEffect, useMemo, useRef, u
 import { useCurrentServer, useWorkspace, useOp, useStatus } from "@/engine";
 import { type PanelMemory, panelMemory } from "./panel-layout";
 import { WindowPanels, closePanel, openPanel } from "./panel";
-import { may } from "./role";
-import { go, usePlace } from "./router";
+import { usePlace } from "./router";
 
 type TemporaryPane = { title: string; content: ReactNode; opener?: HTMLElement | null };
+export const PanelRestoreTarget = createContext<((element: HTMLSpanElement | null) => void) | undefined>(
+  undefined,
+);
 const OpenTemporaryPane = createContext<((id: string, pane: TemporaryPane) => void) | null>(null);
 export const useOpenTemporaryPane = () => use(OpenTemporaryPane);
 
@@ -38,6 +40,7 @@ function temporaryPanes(room: PanelMemory) {
 }
 
 export function PanelSlot({ children, room: dockRoom }: { children: ReactNode; room?: string }) {
+  const [restoreTarget, setRestoreTarget] = useState<HTMLSpanElement | null>(null);
   const server = useCurrentServer();
   const ws = useWorkspace();
   const online = useStatus().state === "online";
@@ -60,25 +63,19 @@ export function PanelSlot({ children, room: dockRoom }: { children: ReactNode; r
   const [temporary, setTemporary] = useState(() => temporaryPanes(memory));
   if (temporary.room !== memory) setTemporary(temporaryPanes(memory));
   const [, redraw] = useState(0);
-  const previous = useRef<{ rooms: typeof rooms; room: string; open: boolean }>(undefined);
+  const previous = useRef<{ rooms: typeof rooms; room: string }>(undefined);
   const panel = query.get("panel");
   const compact = query.get("compact") === "1";
   const chat = !compact ? chatRoom(path) : undefined;
   useLayoutEffect(() => {
     const last = previous.current;
-    previous.current = { rooms, room, open: !!panel };
+    previous.current = { rooms, room };
     if (!last || last.rooms !== rooms || last.room === room) return;
-    if (compact && panel) {
-      closePanel();
-    } else if (chat && chatRoom(last.room) && !panel && last.open && may(me, "conversations.get")) {
-      const saved = memory.load();
-      const key = (saved?.groups.find((group) => group.id === saved.beside) ?? saved?.groups[0])?.active;
-      const value = key ?? "chat-panes:" + chat;
-      const next = new URLSearchParams(window.location.search);
-      next.set("panel", value);
-      go(path + "?" + next, { replace: true });
-    }
-  }, [chat, compact, me, memory, panel, path, room, rooms]);
+    // A normal chat visit opens only an explicitly addressed panel. The
+    // destination's tabs remain available from Show side panel. A dock
+    // reuses the same URL as its selection changes, so drop the old panel.
+    if (compact && panel) closePanel();
+  }, [compact, panel, room, rooms]);
   const open = me
     ? (id: string, pane: TemporaryPane) => {
         temporary.open("side-question:" + id, pane);
@@ -88,8 +85,9 @@ export function PanelSlot({ children, room: dockRoom }: { children: ReactNode; r
     : null;
   return (
     <OpenTemporaryPane value={open}>
-      {children}
+      <PanelRestoreTarget value={setRestoreTarget}>{children}</PanelRestoreTarget>
       <WindowPanels
+        restoreTarget={restoreTarget}
         key={JSON.stringify([rooms.identity, room])}
         me={me}
         memory={memory}

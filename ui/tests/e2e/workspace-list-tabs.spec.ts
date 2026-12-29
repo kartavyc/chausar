@@ -70,10 +70,12 @@ test("browse real workspace files and side threads, keeping the originating chat
 
   await fileTab.click();
   await visitChat(next.id);
-  await expect(details.getByRole("heading", { name: "Add a side tab" })).toBeVisible();
+  await expect(details).toHaveCount(0);
   await expect(fileTab).toHaveCount(0);
   await expect(threadTab).toHaveCount(0);
   await visitChat(chat.id);
+  await expect(details).toHaveCount(0);
+  await main.getByRole("button", { name: "Show side panel" }).click();
   await expect(fileTab).toHaveAttribute("aria-selected", "true");
   await expect(details.getByRole("button", { name: "stock.txt", exact: true })).toBeVisible();
   await expect(threadTab).toBeVisible();

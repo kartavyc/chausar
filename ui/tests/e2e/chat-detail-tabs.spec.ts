@@ -111,13 +111,16 @@ test("channel settings edit the main channel from a discussion and reopen in its
     .toMatchObject({ purpose: "Review kiln samples", active_limit: 2, quiet: true });
 
   await main.getByRole("button", { name: "Back to Workshop planning" }).click();
-  await expect(panel.getByRole("heading", { name: "Add a side tab" })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show side panel" })).toHaveCount(0);
   await expect(purpose).toHaveCount(0);
   await main.getByRole("button", { name: "Discussions", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Discussions" })
     .getByRole("button", { name: "Glaze samples", exact: true })
     .click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "Show side panel" }).press("Enter");
   await expect(purpose).toHaveValue("Review kiln samples");
   await expect(panel.getByRole("tab", { name: "Workspace files" })).toBeVisible();
   await panel.getByRole("tab", { name: "Team chat settings" }).press("Delete");

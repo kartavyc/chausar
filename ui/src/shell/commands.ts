@@ -9,9 +9,10 @@ import { bindCommands, editingKey } from "./shortcuts";
 import { useCan } from "./role";
 import { features } from "./features";
 import { openSearch, showActivity, ui } from "./layout";
+import { useSidebarMode } from "./sidebar-mode";
 import { back, forward, go } from "./router";
 
-const own: Command[] = [
+const own = (toggle: () => void): Command[] => [
   {
     id: "search",
     title: "Search",
@@ -26,12 +27,7 @@ const own: Command[] = [
     shortcut: "mod+/",
     run: () => ui.set((v) => ({ ...v, keys: true })),
   },
-  {
-    id: "sidebar",
-    title: "Show or hide the sidebar",
-    shortcut: "mod+b",
-    run: () => prefs.set((p) => ({ ...p, sidebar: p.sidebar === "rail" ? "open" : "rail" })),
-  },
+  { id: "sidebar", title: "Show or hide the sidebar", shortcut: "mod+b", run: toggle },
   {
     id: "activity",
     title: "Quick switch",
@@ -77,8 +73,9 @@ export function useCommands() {
   const { data: ops } = useOperations();
   const custom = useStore(prefs, (p) => p.shortcuts);
   const can = useCan();
-  const all = [
-    ...own,
+  const { toggle } = useSidebarMode();
+  const all: Command[] = [
+    ...own(toggle),
     ...features.filter((f) => f.needs.every((n) => ops?.has(n))).flatMap((f) => f.commands ?? []),
   ];
   return bindCommands(

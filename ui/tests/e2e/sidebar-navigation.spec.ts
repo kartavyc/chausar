@@ -22,6 +22,10 @@ for (const { language, sidebar, nav, labels } of layouts) {
     const main = page.getByRole("navigation", { name: nav, exact: true });
     const pages = ["usage", "billing", "servers"];
     const first = main.getByRole("link", { name: labels[0], exact: true });
+    const more = main.getByRole("button", { name: language === "en" ? "More pages" : "और पेज", exact: true });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(first).toHaveCount(0);
+    await more.press("Enter");
     await first.focus();
     for (const [index, label] of labels.entries()) {
       const link = main.getByRole("link", { name: label, exact: true });
@@ -34,6 +38,10 @@ for (const { language, sidebar, nav, labels } of layouts) {
       await expect(link).toHaveAttribute("aria-current", "page");
       if (index < labels.length - 1) await page.keyboard.press("Tab");
     }
+    await main.getByRole("link", { name: labels[2], exact: true }).press("Escape");
+    await expect(more).toBeFocused();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(first).toHaveCount(0);
     await page.goBack();
     await expect(main.getByRole("link", { name: labels[1], exact: true })).toHaveAttribute(
       "aria-current",
@@ -46,10 +54,10 @@ for (const { language, sidebar, nav, labels } of layouts) {
 // work areas. Credits and Pricing both use the existing provider-backed billing page.
 const destinations = [
   { path: "/work", en: "Work", hi: "काम" },
-  { path: "/routines", en: "Routines", hi: "नियमित काम", more: true },
+  { path: "/routines", en: "Routines", hi: "नियमित काम" },
   { path: "/workflows", en: "Workflows", hi: "वर्कफ़्लो" },
   { path: "/files", en: "Files", hi: "फ़ाइलें" },
-  { path: "/customers", en: "Customers", hi: "ग्राहक", more: true },
+  { path: "/customers", en: "Customers", hi: "ग्राहक" },
   { path: "/inbox", en: "Inbox", hi: "इनबॉक्स" },
   { path: "/dashboards", en: "Dashboards", hi: "डैशबोर्ड" },
   { path: "/market", en: "Marketplace", hi: "बाज़ार" },
@@ -71,7 +79,7 @@ for (const layout of [
     thisComputer: "This computer",
     unread: "unread messages",
     workspace: "Workspace",
-    more: "More in Run",
+    more: "More pages",
     billingSetup: "Billing provider address",
   },
   {
@@ -83,7 +91,7 @@ for (const layout of [
     thisComputer: "यह कंप्यूटर",
     unread: "बिना पढ़े संदेश",
     workspace: "कार्यक्षेत्र",
-    more: "और",
+    more: "और पेज",
     billingSetup: "बिलिंग प्रदाता का पता",
   },
 ] as const) {
@@ -130,25 +138,22 @@ for (const layout of [
     const workspaceButton = (name: string) =>
       nav.getByRole("button", { name: `${workspace}: ${name}`, exact: true });
     const overflow = nav.getByRole("button", { name: layout.more, exact: true });
-    const more = page.getByRole("menu", { name: layout.more, exact: true });
     const workspaceChoice = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
     await workspaceButton(otherName).press("Enter");
     await workspaceChoice(localName).press("Enter");
     await expect(workspaceButton(localName)).toBeVisible();
 
+    await overflow.press("Space");
+    await expect(overflow).toHaveAttribute("aria-expanded", "true");
     for (const route of destinations) {
       const label = route[language];
       await test.step(`Open ${route.path} from the sidebar`, async () => {
-        if (route.more) {
-          await overflow.press("Enter");
-          await more.getByRole("menuitem", { name: label, exact: true }).press("Enter");
-        } else {
-          await expect(link(label)).toHaveAttribute("href", route.path);
-          await link(label).press("Enter");
-        }
+        const destination = link(route.path === "/work" && language === "en" ? "Tasks" : label);
+        await expect(destination).toHaveAttribute("href", route.path);
+        await destination.press("Enter");
         await expect(page).toHaveURL(desktop + route.path);
         await expect(heading(label)).toBeVisible();
-        await expect(link(label)).toHaveAttribute("aria-current", "page");
+        await expect(destination).toHaveAttribute("aria-current", "page");
         await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
         await expect(workspaceButton(localName)).toBeVisible();
         if (route.path === "/files") {
@@ -186,11 +191,9 @@ for (const layout of [
     await page.keyboard.press("Escape");
     for (const name of [usage, plans, servers]) await expect(link(name)).toHaveCount(0);
     if (role === "viewer") {
-      await overflow.press("Enter");
-      await expect(more).toBeVisible();
+      if (await overflow.count()) await expect(overflow).toHaveAttribute("aria-expanded", "true");
       for (const name of ["काम", "नियमित काम", "वर्कफ़्लो", "फ़ाइलें", "इनबॉक्स", "डैशबोर्ड", "बाज़ार"]) {
         await expect(link(name)).toHaveCount(0);
-        await expect(more.getByRole("menuitem", { name, exact: true })).toHaveCount(0);
       }
       await page.keyboard.press("Escape");
     } else {
@@ -213,3 +216,135 @@ for (const layout of [
     await expect(main.getByText(`${localName} ·`, { exact: false })).toBeVisible();
   });
 }
+
+test("a small Mac keeps the traffic lights clear and restores the user's desktop navigation", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Paper and print studio");
+  const port = Number(new URL(app.url).port);
+  const start = port >= 49001 && port <= 49021 ? 49101 : 49001;
+  const saved = Array.from({ length: 21 }, (_, i) => {
+    const id = "127.0.0.1:" + (start + i);
+    return { id, url: "http://" + id, name: "This computer", token: i % 2 ? app.token : "previous-" + i };
+  });
+  await desktopComputers(page, app, ws, saved);
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  const probes: string[] = [];
+  // Block any accidental contact with a program now occupying an old port.
+  await page.route(
+    (url) => saved.some((s) => s.id === url.host),
+    (route) => {
+      probes.push(new URL(route.request().url()).host);
+      return route.abort();
+    },
+  );
+  await page.setViewportSize({ width: 910, height: 610 });
+  await page.goto(desktop + "/chat/new");
+  const nav = page.getByRole("navigation", { name: "Main", exact: true });
+  const toggle = page.getByRole("button", { name: "Show sidebar", exact: true });
+  const workspace = page.getByRole("button", { name: "Workspace: Paper and print studio" });
+  const more = page.getByRole("button", { name: "More pages", exact: true });
+  const verifyClearance = async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          // Hit-test the reserved strip. Scrolled-out links can have
+          // overlapping bounding boxes while clipped by the sidebar.
+          const controls = new Set<Element>();
+          for (let y = 0; y < 40; y += 2)
+            for (let x = 0; x < 108; x += 2) {
+              const control = document
+                .elementFromPoint(x, y)
+                ?.closest("button, a, input, [role=separator], [tabindex='0']");
+              if (control) controls.add(control);
+            }
+          return Array.from(controls, (el) => el.getAttribute("aria-label") ?? el.tagName);
+        }),
+      )
+      .toEqual([]);
+  };
+  await expect(toggle).toBeVisible();
+  await expect(workspace).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Computers" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /All computers|Add a computer/ })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Tasks", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Files", exact: true })).toHaveCount(0);
+  await verifyClearance();
+  await toggle.press("Enter");
+  await expect(nav.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
+  await verifyClearance();
+  await page.getByRole("separator", { name: "Sidebar width" }).press("Home");
+  await verifyClearance();
+  await more.press("Enter");
+  await nav.getByRole("button", { name: "Pin Files", exact: true }).press("Enter");
+  await nav.getByRole("link", { name: "Income plans", exact: true }).press("Enter");
+  await nav.getByRole("link", { name: "Income plans", exact: true }).press("Escape");
+  await expect(more).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Income plans" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Files", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(nav.getByRole("button", { name: "Hide sidebar" })).toBeVisible();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("link", { name: "Files", exact: true })).toBeVisible();
+  await workspace.click();
+  await page.getByRole("menuitem", { name: "Server", exact: true }).press("ArrowRight");
+  await expect(page.getByRole("menuitemcheckbox", { name: "This computer", exact: true })).toHaveCount(1);
+  await page.getByRole("menuitem", { name: "Previous addresses", exact: true }).press("ArrowRight");
+  await expect(page.getByRole("menuitemcheckbox", { name: saved[1]!.id, exact: true })).toBeDisabled();
+  await expect(page.getByRole("menuitemcheckbox", { name: saved[0]!.id, exact: true })).toBeEnabled();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 610 });
+  await toggle.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Main" })).toBeVisible();
+  await verifyClearance();
+  await page.keyboard.press("Escape");
+  await expect(workspace).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(workspace).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Computers" })).toHaveCount(0);
+  await verifyClearance();
+  await page.screenshot({ path: info.outputPath("desktop-navigation.png") });
+  expect(probes).toEqual([]);
+  // Compare only addresses. Never include credentials in a failure report.
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("chausar.servers")!).servers.map((s: { id: string }) => s.id),
+    ),
+  ).toEqual([...saved.map((s) => s.id), new URL(app.url).host]);
+});
+
+test("a paired local server remains second after old desktop launches, even without the rail", async ({
+  app,
+  second,
+  page,
+}) => {
+  const ws = await app.workspace("Workshop");
+  const paired = await linkComputer(second, await second.workspace("Warehouse"), "member");
+  const id = "localhost:49002";
+  const old = { id, url: "http://" + id, token: app.token, name: "This computer" };
+  await desktopComputers(page, app, ws, [old, paired]);
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  await page.setViewportSize({ width: 1320, height: 650 });
+  await page.goto(desktop + "/chat/new");
+  const rail = page.getByRole("navigation", { name: "Computers", exact: true });
+  await expect(rail.getByRole("button")).toHaveCount(2);
+  await expect(rail.getByRole("button").nth(1)).toHaveAttribute("aria-keyshortcuts", "Control+Meta+2");
+  expect((await rail.getByRole("button").first().boundingBox())!.y).toBeGreaterThanOrEqual(40);
+  const switcher = page.getByRole("button", { name: /All computers/ });
+  await expect(switcher).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("button", { name: /All computers/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 900, height: 620 });
+  await expect(rail).toHaveCount(0);
+  await switcher.press("Enter");
+  const chooser = page.getByRole("dialog", { name: "Agents on all computers" });
+  await expect(chooser.getByRole("region", { name: paired.id, exact: true })).toBeVisible();
+  await expect(chooser).not.toContainText(old.id);
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
+  await page.keyboard.press("Control+Meta+2");
+  await expect(page.getByRole("button", { name: "Workspace: Warehouse" })).toBeVisible();
+  await expect(switcher).toContainText(paired.id);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Workspace: Workshop" })).toBeVisible();
+});

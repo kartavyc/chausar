@@ -312,6 +312,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
         {agent ? (
           <button
             type="button"
+            aria-current={selected || undefined}
             aria-busy={busy || undefined}
             aria-describedby={
               [pinned && pinStatus, muted && muteStatus].filter(Boolean).join(" ") || undefined
@@ -365,7 +366,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
             className={openLook}
             title={name}
             onClick={() => onOpen(entry)}
-            aria-current={selected ? "page" : undefined}
+            aria-current={selected || undefined}
           >
             <Hash size={16} aria-hidden className="shrink-0 text-mute" />
             <bdi className="min-w-0 flex-1 truncate">{name}</bdi>
@@ -455,6 +456,7 @@ export function RailAgentRow({
             aria-describedby={
               [unread > 0 && row.description, muted && muteStatus].filter(Boolean).join(" ") || undefined
             }
+            aria-current={active || undefined}
             aria-busy={busy || undefined}
             onClick={onOpen}
             data-sidebar-row={entry.id}

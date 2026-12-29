@@ -1,13 +1,12 @@
 import { ComputerSession } from "@/features/computer/session";
-import { ArrowLeft, ArrowRight, ChevronLeft, PanelLeft } from "lucide-react";
-import type { ReactNode } from "react";
-import { useCommands } from "./commands";
-import { t } from "@/i18n";
+import { ChevronLeft } from "lucide-react";
+import { use, type ReactNode } from "react";
+import { WindowNavigation } from "./window-navigation";
+import { PanelRestoreTarget } from "./panel-scope";
+import { macWindow } from "./sidebar-mode";
 import { IconButton } from "@/kit/button";
-import { prefs } from "@/kit/prefs";
-import { useStore } from "@/kit/store";
 import { useNarrow } from "./layout";
-import { back, forward, go, usePlace } from "./router";
+import { go } from "./router";
 
 /** The one bar at the top of every screen: where you are, how to go back, what you can do here. */
 export function PageBar({
@@ -22,15 +21,12 @@ export function PageBar({
   up?: { to: string; label: string };
 }) {
   const narrow = useNarrow();
-  const commands = useCommands();
-  const shortcut = (id: string) => commands.find((c) => c.id === id)?.shortcut;
-  const { index, length } = usePlace();
-  const rail = useStore(prefs, (p) => p.sidebar === "rail");
+  const restore = use(PanelRestoreTarget);
   return (
     <>
       <header
         data-tauri-drag-region
-        className="flex h-12 shrink-0 items-center gap-1 border-b border-line pl-2 pr-3 narrow:pl-3"
+        className="@container flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1 narrow:gap-0 narrow:px-1.5"
       >
         <title>{`${title} · Chausar`}</title>
         {narrow ? (
@@ -39,39 +35,24 @@ export function PageBar({
               icon={ChevronLeft}
               label={up.label}
               onClick={() => go(up.to)}
-              className="-ml-2"
+              className="-ml-1"
               plainTip
             />
           )
         ) : (
           <>
-            <IconButton
-              icon={PanelLeft}
-              label={rail ? t("Show sidebar") : t("Hide sidebar")}
-              shortcut={shortcut("sidebar")}
-              onClick={() => prefs.set((p) => ({ ...p, sidebar: rail ? "open" : "rail" }))}
-            />
-            <IconButton
-              icon={ArrowLeft}
-              label={t("Back")}
-              shortcut={shortcut("back")}
-              disabled={index === 0}
-              onClick={back}
-            />
-            <IconButton
-              icon={ArrowRight}
-              label={t("Forward")}
-              shortcut={shortcut("forward")}
-              disabled={index >= length}
-              onClick={forward}
-            />
-            <span className="mx-1.5 h-4 w-px bg-line-strong" aria-hidden />
+            {!macWindow() && (
+              <>
+                <WindowNavigation />
+                <span className="mx-1.5 h-4 w-px bg-line-strong" aria-hidden />
+              </>
+            )}
             {up && (
               <>
                 <button
                   type="button"
                   onClick={() => go(up.to)}
-                  className="rounded-sm px-1 text-mute hover:text-fg"
+                  className="max-w-36 truncate rounded-sm px-1 text-mute hover:text-fg"
                 >
                   {up.label}
                 </button>
@@ -83,9 +64,16 @@ export function PageBar({
           </>
         )}
         {lead && <span className="ml-1 flex shrink-0 items-center">{lead}</span>}
-        <h1 className="min-w-0 flex-1 truncate px-1 text-base font-semibold narrow:text-lg">{title}</h1>
+        <h1 title={title} className="min-w-20 flex-1 truncate px-1 text-base font-semibold">
+          {title}
+        </h1>
         {!narrow && <ComputerSession />}
-        {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+        {actions && (
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5 @max-[40rem]:gap-0.5">
+            {actions}
+          </div>
+        )}
+        {restore && <span ref={restore} className="flex shrink-0 empty:hidden" />}
       </header>
       {narrow && <ComputerSession separate />}
     </>

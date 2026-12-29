@@ -115,10 +115,7 @@ test("kept chat tabs disappear when an already connected device loses its agent 
   await expect(details.getByText("Workshop pricing")).toHaveCount(0);
 });
 
-test("switching chats keeps the panel open or collapsed and restores that chat’s tabs", async ({
-  app,
-  page,
-}) => {
+test("switching chats waits for an explicit request to restore that chat’s tabs", async ({ app, page }) => {
   const ws = await app.workspace("Local shop");
   const agent = (await app.call("agents.create", { name: "Anita" }, ws)) as Agent;
   const makeChat = (title: string) =>
@@ -141,9 +138,13 @@ test("switching chats keeps the panel open or collapsed and restores that chat�
   await page.getByRole("menuitem", { name: "Agent settings", exact: true }).click();
   await details.getByRole("button", { name: "Keep this tab" }).click();
   await switchTo(next.id);
-  await expect(details.getByRole("heading", { name: "Add a side tab" })).toBeVisible();
-  await expect(settings).toHaveCount(0);
+  await expect(details).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show side panel" })).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has("panel")).toBe(false);
   await switchTo(first.id);
+  await expect(details).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.has("panel")).toBe(false);
+  await page.getByRole("button", { name: "Show side panel" }).press("Enter");
   await expect(settings).toHaveAttribute("aria-selected", "true");
 
   await details.getByRole("button", { name: "Side tab options" }).click();

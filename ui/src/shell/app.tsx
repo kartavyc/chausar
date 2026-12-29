@@ -57,6 +57,9 @@ import { PanelSlot } from "./panel-scope";
 import { Link, go, usePlace } from "./router";
 import { SearchDialog } from "./search";
 import { ActivitySwitcher } from "./activity-switcher";
+import { macWindow, useSidebarMode } from "./sidebar-mode";
+import { WindowNavigation } from "./window-navigation";
+import { ComputerSwitcher } from "@/features/agents/computers";
 import { NavContent, Sidebar } from "./sidebar";
 import { ChatLinkGate } from "./chat-link-gate";
 
@@ -221,7 +224,12 @@ function Shell() {
 
 function Desk({ shared = false }: { shared?: boolean }) {
   const narrow = useNarrow();
-  const { sidebar, sidebarWidth } = useStore(prefs);
+  const { sidebarWidth } = useStore(prefs);
+  const { rail } = useSidebarMode();
+  const mac = macWindow();
+  // The full Mac sidebar fits navigation alongside the native buttons.
+  // With only an icon strip or a drawer, let the controls span the window.
+  const toolbar = (mac && rail) || (narrow && window.__CHAUSAR__?.platform === "desktop");
   const navOpen = useStore(ui, (v) => v.nav);
   const commands = useCommands();
   useEffect(listenToDesktopHistory, []);
@@ -248,58 +256,70 @@ function Desk({ shared = false }: { shared?: boolean }) {
     <>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-surface focus:p-2"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-12 focus:z-50 focus:rounded-md focus:bg-surface focus:p-2"
       >
         {t("Skip to content")}
       </a>
-      <div className="flex h-dvh min-h-0 narrow:flex-col">
-        {!narrow && (
-          <>
-            <Sidebar rail={sidebar === "rail"} width={sidebarWidth} />
-            {sidebar === "rail" ? (
-              <div className="w-px shrink-0 bg-line" />
-            ) : (
-              <Resizer
-                side="left"
-                label={t("Sidebar width")}
-                value={sidebarWidth}
-                min={184}
-                max={340}
-                initial={224}
-                onChange={(w) => prefs.set((p) => ({ ...p, sidebarWidth: w }))}
-              />
-            )}
-          </>
-        )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Offline />
-          <Asleep />
-          {!shared && !narrow && online && path !== "/settings/billing" && <PlanNotice />}
-          <div className="flex min-h-0 flex-1 has-[>[data-panel-maximized]]:[&>main]:hidden">
-            {result && (!result.valid || !online) ? (
-              <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
-                {result.valid ? (
-                  <Waiting className="mx-auto max-w-[47rem] px-6 pt-16" />
-                ) : (
-                  <Empty
-                    className="pt-[20vh]"
-                    title={t("This workspace result is unavailable")}
-                    action={<Button onClick={() => go("/")}>{t("Go to Home")}</Button>}
-                  >
-                    {t("Open Search to find it again.")}
-                  </Empty>
-                )}
-              </main>
-            ) : (
-              <PanelSlot>
-                <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
-                  <Screen path={path} />
-                </main>
-              </PanelSlot>
-            )}
+      <div className="flex h-full min-h-0 flex-col">
+        {toolbar && (
+          <div
+            data-tauri-drag-region
+            className={cx("flex min-h-[40px] shrink-0 items-center bg-inner pr-2", mac && "pl-[112px]")}
+          >
+            <WindowNavigation />
+            <div className="min-w-2 flex-1 self-stretch" data-tauri-drag-region />
+            {narrow && <ComputerSwitcher rail={false} />}
           </div>
+        )}
+        <div className="flex min-h-0 flex-1 narrow:flex-col">
+          {!narrow && (
+            <>
+              <Sidebar rail={rail} width={sidebarWidth} />
+              {rail ? (
+                <div className="w-px shrink-0 bg-line" />
+              ) : (
+                <Resizer
+                  side="left"
+                  label={t("Sidebar width")}
+                  value={sidebarWidth}
+                  min={184}
+                  max={340}
+                  initial={224}
+                  onChange={(w) => prefs.set((p) => ({ ...p, sidebarWidth: w }))}
+                />
+              )}
+            </>
+          )}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <Offline />
+            <Asleep />
+            {!shared && !narrow && online && path !== "/settings/billing" && <PlanNotice />}
+            <div className="flex min-h-0 flex-1 has-[>[data-panel-maximized]]:[&>main]:hidden">
+              {result && (!result.valid || !online) ? (
+                <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+                  {result.valid ? (
+                    <Waiting className="mx-auto max-w-[47rem] px-6 pt-16" />
+                  ) : (
+                    <Empty
+                      className="pt-[20vh]"
+                      title={t("This workspace result is unavailable")}
+                      action={<Button onClick={() => go("/")}>{t("Go to Home")}</Button>}
+                    >
+                      {t("Open Search to find it again.")}
+                    </Empty>
+                  )}
+                </main>
+              ) : (
+                <PanelSlot>
+                  <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+                    <Screen path={path} />
+                  </main>
+                </PanelSlot>
+              )}
+            </div>
+          </div>
+          {narrow && !toolbar && <BottomBar />}
         </div>
-        {narrow && <BottomBar />}
       </div>
       {narrow && (
         <Sheet
@@ -307,9 +327,9 @@ function Desk({ shared = false }: { shared?: boolean }) {
           open={navOpen}
           onOpenChange={(nav) => ui.set((v) => ({ ...v, nav }))}
           title={t("Main")}
-          className="w-72! bg-inner!"
+          className={cx("w-[min(18rem,92vw)]! bg-inner!", mac && "pt-[40px]")}
         >
-          <NavContent />
+          <NavContent desktop={!!window.__CHAUSAR__} sheet />
         </Sheet>
       )}
       <ActivitySwitcher />

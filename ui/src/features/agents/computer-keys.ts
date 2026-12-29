@@ -1,43 +1,23 @@
 import { useEffect, useEffectEvent, useMemo } from "react";
 import { workspaceHere } from "@/engine";
-import { privateOnly, privateOrigin, usePrivateOnly } from "@/engine/network";
+import { privateOnly, usePrivateOnly } from "@/engine/network";
 import { type Server, savedUnchanged, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { isMac } from "@/kit/format";
+import { toast } from "@/kit/toast";
 import { typing } from "@/kit/keys";
 import { computerPrefix } from "@/shell/shortcuts";
 import { useStore } from "@/kit/store";
+import { availableComputers, localComputer } from "./computer-list";
 import { openComputerAgents } from "./open-computer";
 
-export const local = (s: Server) => window.__CHAUSAR__?.url === s.url;
+export const local = (s: Server) => !!window.__CHAUSAR__ && localComputer(s, window.__CHAUSAR__);
 export function locationName(s: Server) {
   return local(s) ? t("This computer") : new URL(s.url).host;
 }
 
-/** No tokens in the labels or the destination URL. Only saved, canonical
- * machine addresses from the desktop can be expanded. */
-function known(s: Server) {
-  try {
-    const u = new URL(s.url);
-    return (
-      // A host with separate logins requires an explicit choice. Never poll its other accounts.
-      !s.login &&
-      !!s.token &&
-      s.url === u.origin &&
-      u.host === s.id &&
-      (u.protocol === "https:" ||
-        (u.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(u.hostname)))
-    );
-  } catch {
-    return false;
-  }
-}
-
 const modifiers = computerPrefix(isMac);
 export type ComputerBinding = { server: Server; combo?: string };
-
-const available = (list: Server[], privateMode: boolean) =>
-  list.filter((s) => known(s) && (!privateMode || privateOrigin(s.url)));
 
 // Keep one order for the chooser, keyboard help and switching. Resolving
 // these labels never pings another computer or opens a connection.
@@ -46,19 +26,19 @@ export function useComputerBindings(): ComputerBinding[] {
   const privateMode = usePrivateOnly();
   return useMemo(() => {
     if (typeof window === "undefined" || !window.__CHAUSAR__) return [];
-    const visible = available(list, privateMode);
+    const visible = availableComputers(list, window.__CHAUSAR__, privateMode);
     if (visible.length < 2) return [];
-    return visible
-      .sort((a, b) => Number(local(b)) - Number(local(a)))
-      .map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }));
+    return visible.map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }));
   }, [list, privateMode]);
 }
 
 /** Move within the linked slots, keeping This computer first and leaving blocked entries in place. */
 export function moveComputer(id: string, beside: string) {
   const saved = servers.get();
-  if (!savedUnchanged(saved)) return false;
-  const linked = available(saved.servers, privateOnly()).filter((s) => !local(s));
+  if (!window.__CHAUSAR__ || !savedUnchanged(saved)) return false;
+  const linked = availableComputers(saved.servers, window.__CHAUSAR__, privateOnly()).filter(
+    (s) => !local(s),
+  );
   const from = linked.findIndex((s) => s.id === id);
   const to = linked.findIndex((s) => s.id === beside);
   if (from < 0 || to < 0 || from === to) return false;
@@ -71,7 +51,10 @@ export function moveComputer(id: string, beside: string) {
 }
 
 export function switchComputer(here: Server, to: Server) {
-  return here.url === to.url || openComputerAgents({ server: here, workspace: workspaceHere(here.id) }, to);
+  if (here.url === to.url || openComputerAgents({ server: here, workspace: workspaceHere(here.id) }, to))
+    return true;
+  toast(t("Could not save this choice. Check storage on this device and try again."));
+  return false;
 }
 
 /** Only a desktop's main window. A free-form input, file editor, prompt,

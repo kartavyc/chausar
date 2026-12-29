@@ -1,17 +1,20 @@
+import { Bot } from "lucide-react";
+import type { Area } from "@/shell/areas";
 import type { Me } from "@/contracts";
 import { prefs } from "@/kit/prefs";
 import { TipProvider } from "@/kit/overlay";
-import { NavContent, Sidebar } from "@/shell/sidebar";
+import { NavContent, Sidebar, pages } from "@/shell/sidebar";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const workspace = { id: "ws_paper", name: "Paper studio", state: "active" };
 const host = { id: "localhost", url: "http://localhost:4680", name: "This computer" };
 const all = ["usage.summary", "billing.connection", "servers.list"];
-let ops: ReadonlySet<string> | undefined;
+let ops: ReadonlySet<string> | ReadonlyMap<string, { effect: string }> | undefined;
 let me: Me | undefined;
 let online: boolean;
 let path: string;
+let areas: Area[];
 
 vi.mock("@/engine", () => ({
   useChosenWorkspace: () => [workspace.id, vi.fn()],
@@ -23,7 +26,7 @@ vi.mock("@/engine", () => ({
   useWorkspace: () => workspace,
 }));
 
-vi.mock("@/shell/areas", () => ({ useAreas: () => [] }));
+vi.mock("@/shell/areas", () => ({ useAreas: () => areas }));
 vi.mock("@/shell/commands", () => ({ useCommands: () => [] }));
 vi.mock("@/shell/activity-switcher", () => ({ ActivityButton: () => null }));
 vi.mock("@/shell/sidebar-agents", () => ({ SidebarAgents: () => null }));
@@ -31,7 +34,7 @@ vi.mock("@/shell/join", () => ({ Join: () => null }));
 vi.mock("@/shell/workspace-dialog", () => ({ WorkspaceDialog: () => null }));
 vi.mock("@/shell/router", async (original) => ({
   ...(await original<typeof import("@/shell/router")>()),
-  usePlace: () => ({ path }),
+  usePlace: () => ({ path, query: new URLSearchParams() }),
 }));
 
 const render = (rail = false) =>
@@ -51,10 +54,13 @@ beforeEach(() => {
   me = { role: "owner" };
   ops = new Set(all);
   online = true;
+  areas = [];
   path = "/";
+  pages.set({ expanded: true });
 });
 
 afterEach(() => {
+  pages.set({ expanded: false });
   vi.unstubAllGlobals();
   prefs.set((p) => ({ ...p, language: "en" }));
 });
@@ -114,5 +120,83 @@ describe("desktop settings shortcuts", () => {
       expect(html).toContain('href="/settings"');
       for (const to of destinations) expect(html).not.toContain(`href="${to}"`);
     }
+  });
+});
+
+describe("desktop page disclosure", () => {
+  const area = (id: string, change: Partial<Area> = {}): Area => ({
+    id,
+    title: id,
+    path: "/" + id,
+    group: "run",
+    icon: Bot,
+    needs: [],
+    routes: {},
+    active: false,
+    pinned: false,
+    shown: true,
+    ...change,
+  });
+
+  it.each([false, true])("keeps the active page, pins and live badges when folded (rail %s)", (rail) => {
+    let alerts = 3;
+    areas = [
+      area("work", { group: "top" }),
+      area("agents", { group: "setup" }),
+      area("files", { pinned: true }),
+      area("plans", { active: true }),
+      area("browser", { useBadge: () => alerts }),
+      area("workflows"),
+      area("customers", { shown: false }),
+      area("internal", { group: undefined }),
+    ];
+    pages.set({ expanded: false });
+    const html = render(rail);
+    expect(html).toMatch(/aria-label="More pages"[^>]*aria-expanded="false"/);
+    for (const to of ["work", "agents", "plans", "files", "browser"])
+      expect(html).toContain('href="/' + to + '"');
+    expect(activeLinks(html)).toEqual(["/plans"]);
+    expect(html).toContain("Tasks");
+    expect(html).toContain("Income plans");
+    expect(html).toContain("3 need you");
+    for (const to of ["workflows", "customers", "internal", "settings/usage"])
+      expect(html).not.toContain('href="/' + to + '"');
+    alerts = 0;
+    expect(render(rail)).not.toContain('href="/browser"');
+    pages.set({ expanded: true });
+    const expanded = render(rail);
+    for (const to of ["workflows", "customers", "browser", "settings/usage"])
+      expect(expanded).toContain('href="/' + to + '"');
+    expect(expanded).not.toContain('href="/internal"');
+  });
+
+  it("updates pinned pages as the current device gains and loses read access", () => {
+    areas = [
+      area("agents", { group: "setup", needs: ["agents.list", "agents.create"] }),
+      area("workflows", { needs: ["workflows.list"], pinned: true }),
+    ];
+    ops = new Map([
+      ["agents.list", { effect: "read" }],
+      ["agents.create", { effect: "write" }],
+      ["workflows.list", { effect: "read" }],
+    ]);
+    me = { role: "viewer", may: ["agents.list"] };
+    expect(render()).toContain('href="/agents"');
+    expect(render()).not.toContain('href="/workflows"');
+    pages.set({ expanded: false });
+    me = { role: "member", may: ["workflows.list"] };
+    expect(render(true)).toContain('href="/workflows"');
+    online = false;
+    expect(render(true)).not.toContain('href="/workflows"');
+  });
+
+  it("keeps an active owner shortcut alone and falls back to Settings on revocation", () => {
+    pages.set({ expanded: false });
+    path = "/settings/billing";
+    expect(activeLinks(render())).toEqual([path]);
+    expect(render()).not.toContain('href="/settings/usage"');
+    me = { role: "viewer" };
+    expect(render()).not.toContain('href="/settings/billing"');
+    expect(activeLinks(render())).toEqual(["/settings"]);
   });
 });

@@ -135,7 +135,7 @@ it("guides a first setup and copies only fixed instructions without contacting a
 
 it("hands off to the ordinary join review before redeeming an owner code", async () => {
   await render(<p>Saved computer</p>);
-  await click("This computer·All computers");
+  await click("This computer · All computers");
   expect(host.textContent).toContain("Saved computer");
   await click("Set up a Linux server");
   await click("Join by invitation");

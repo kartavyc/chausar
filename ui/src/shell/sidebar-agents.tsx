@@ -252,7 +252,11 @@ function WorkspaceAgents({
     direct && !directory.error && directory.isFetchedAfterMount ? directory.data : undefined,
   );
   const { tree } = org;
-  const title = tree.entries.some((e) => e.kind !== "agents") ? t("Your team") : t("Your agents");
+  const title = tree.entries.some((e) => e.kind !== "agents")
+    ? t("Your team")
+    : window.__CHAUSAR__
+      ? t("Chat shortcuts")
+      : t("Your agents");
   const closed = org.closed("all") && !rail;
   const overflow = useRef<HTMLButtonElement>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);

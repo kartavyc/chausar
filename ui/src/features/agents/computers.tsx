@@ -16,12 +16,13 @@ import { type Server, servers } from "@/engine/servers";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import { usePlace } from "@/shell/router";
-import { Avatar, Button, Spinner, Waiting, Keys, cx } from "@/kit";
+import { Avatar, Button, Spinner, Waiting, Keys, cx, toast } from "@/kit";
+import { ComputerBadges } from "./computer-rail";
 import { ComputerPicker } from "./computer-picker";
 import { agentName, cleanName } from "./names";
 import { identityColour } from "./use-agents";
 import { useComputerBindings, locationName, local, type ComputerBinding } from "./computer-keys";
-import { openComputerChat, openComputerAgents } from "./open-computer";
+import { openComputerChat, openComputerAgents, useCorrectComputer } from "./open-computer";
 
 const Source = createContext<{ server: Server; workspace: string } | null>(null);
 const chatOps = [
@@ -34,23 +35,42 @@ const chatOps = [
 const access = (me: Me, op: string) => me.role === "owner" || !me.may || me.may.includes(op);
 const valid = (w: Workspace, me: Me) =>
   w.state === "active" && (!me.workspaces || me.workspaces.includes(w.id));
+// Only an expired chat needs a picker in the page. All other desktop
+// pages share the same switcher, including setup from the Agents screen.
 export function useComputers({ chat = false, onlyWhenLinked = false } = {}) {
-  const list = useComputerBindings();
-  const { query, path } = usePlace();
-  return typeof window !== "undefined" && window.__CHAUSAR__ && (!onlyWhenLinked || list.length > 1) ? (
-    <Computers key={path + "?" + query.get("computer")} chat={chat} all={list} />
-  ) : null;
+  const all = useComputerBindings();
+  const desktop = typeof window !== "undefined" && window.__CHAUSAR__;
+  return desktop && chat && onlyWhenLinked && all.length > 1 ? <Computers all={all} /> : null;
 }
-function Computers({ chat, all }: { chat: boolean; all: ComputerBinding[] }) {
+
+export function ComputerSwitcher({ rail }: { rail: boolean }) {
+  const all = useComputerBindings();
+  const { path, query } = usePlace();
+  const correct = useCorrectComputer();
+  // An expired address offers the chooser inside the recovery page.
+  if (
+    !correct &&
+    (path === "/chat" || path.startsWith("/chat/")) &&
+    !query.get("computer")?.startsWith("result-")
+  )
+    return null;
+  if (all.length < 2 && path !== "/agents") return null;
+  return <Computers key={path + "?" + query.get("computer")} rail={rail} all={all} />;
+}
+
+function Computers({ rail = false, all }: { rail?: boolean; all: ComputerBinding[] }) {
   const here = useCurrentServer();
   const current = useWorkspace();
   const [busy, pending] = useState(false);
   const name = locationName(here);
+  const unread = use(ComputerBadges);
   return (
     <ComputerPicker
       busy={busy}
       local={local(here)}
-      name={chat && !local(here) ? t("Chat on {host}", { host: name }) : name}
+      name={name}
+      rail={rail}
+      unread={all.some(({ server }) => unread.has(server))}
     >
       {all.length > 1 && (
         <Source value={{ server: here, workspace: current.id }}>
@@ -83,6 +103,7 @@ function Host({
   const from = use(Source);
   const [chosen, expand] = useState(current ? server : null);
   const open = chosen === server;
+  const unread = use(ComputerBadges).has(server);
   const Device = local(server) ? Laptop : ServerIcon;
   const Arrow = open ? ChevronDown : ChevronRight;
   const contents = <Computer current={current} busy={busy} pending={pending} />;
@@ -102,6 +123,11 @@ function Host({
             {locationName(server)}
           </bdi>
         </button>
+        {unread && (
+          <span className="size-2 shrink-0 rounded-full bg-accent-text" title={t("Unread messages")}>
+            <span className="sr-only">{t("Unread messages")}</span>
+          </span>
+        )}
         {current || !from ? (
           combo && <Keys className="shrink-0 px-2" combo={combo} />
         ) : (
@@ -110,7 +136,10 @@ function Host({
             size="sm"
             aria-label={t("Switch to {host}", { host: locationName(server) })}
             disabled={busy}
-            onClick={() => openComputerAgents(from, server)}
+            onClick={() => {
+              if (!openComputerAgents(from, server))
+                toast(t("Could not save this choice. Check storage on this device and try again."));
+            }}
           >
             {t("Switch")}
             {combo && <Keys className="touch:hidden" combo={combo} />}

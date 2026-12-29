@@ -1,7 +1,7 @@
-import { Laptop, Link2, Plus, Server } from "lucide-react";
+import { ChevronsUpDown, Laptop, Link2, Plus, Server } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
-import { Button, Dialog } from "@/kit";
+import { Button, Dialog, cx } from "@/kit";
 import { Join } from "@/shell/join";
 import { LinuxServerSetup } from "./linux-server-setup";
 
@@ -11,9 +11,27 @@ export function ComputerPicker({
   busy = false,
   setupOnly,
   children,
+  rail = false,
+  unread = false,
 }:
-  | { setupOnly: true; name?: never; local?: never; busy?: never; children?: never }
-  | { setupOnly?: false; name: string; local: boolean; busy: boolean; children?: ReactNode }) {
+  | {
+      setupOnly: true;
+      rail?: never;
+      unread?: never;
+      name?: never;
+      local?: never;
+      busy?: never;
+      children?: never;
+    }
+  | {
+      setupOnly?: false;
+      rail?: boolean;
+      unread?: boolean;
+      name: string;
+      local: boolean;
+      busy: boolean;
+      children?: ReactNode;
+    }) {
   const [view, show] = useState<"pick" | "setup" | "join" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const setup = useRef<HTMLButtonElement>(null);
@@ -37,19 +55,32 @@ export function ComputerPicker({
           show(setupOnly ? "setup" : "pick");
         }}
         aria-haspopup="dialog"
-        className="flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg"
-        title={children ? name : undefined}
-      >
-        <Icon aria-hidden size={15} className="shrink-0" />
-        {children && (
-          <>
-            <bdi className="truncate">{name}</bdi>
-            <span aria-hidden>·</span>
-          </>
+        aria-label={
+          children
+            ? [name, t("All computers"), unread && t("Unread messages")].filter(Boolean).join(" · ")
+            : undefined
+        }
+        className={cx(
+          "relative flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 text-sm text-fg2 hover:bg-hover hover:text-fg",
+          children || rail ? "h-9 w-full justify-center narrow:w-auto" : "h-9 py-1",
         )}
-        <span className="shrink-0 font-medium text-accent-text">
-          {setupOnly ? t("Set up a Linux server") : children ? t("All computers") : t("Add a computer")}
-        </span>
+        title={children ? name + " · " + t("All computers") : rail ? t("Add a computer") : undefined}
+      >
+        <Icon aria-hidden size={16} className="shrink-0" />
+        {children ? (
+          <>
+            <bdi className={rail ? "sr-only" : "flex-1 truncate text-left"}>{name}</bdi>
+
+            {!rail && <ChevronsUpDown aria-hidden size={14} className="shrink-0 text-mute" />}
+            {unread && (
+              <span className="absolute top-1 left-5 size-2 rounded-full bg-accent-text" aria-hidden />
+            )}
+          </>
+        ) : (
+          <span className={rail ? "sr-only" : "truncate font-medium"}>
+            {setupOnly ? t("Set up a Linux server") : t("Add a computer")}
+          </span>
+        )}
       </button>
       {(view === "pick" || view === "setup") && (
         <Dialog

@@ -1,4 +1,10 @@
 export const computerHi = {
+  "Previous addresses": "पिछले पते",
+  "More pages": "और पेज",
+  "Income plans": "कमाई की योजनाएँ",
+  "Pin {page}": "{page} पिन करें",
+  "Unpin {page}": "{page} का पिन हटाएँ",
+  "Chat shortcuts": "चैट के शॉर्टकट",
   "This computer link expired. Choose a computer again or open the current team.":
     "इस कंप्यूटर का लिंक समाप्त हो गया। फिर से कोई कंप्यूटर चुनें या मौजूदा टीम खोलें।",
   "Open current team": "मौजूदा टीम खोलें",

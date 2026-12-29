@@ -1,12 +1,13 @@
 import { Laptop, Server as ServerIcon } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Server } from "@/engine/servers";
 import { t } from "@/i18n";
 import { cx } from "@/kit/cx";
 import { isMac } from "@/kit/format";
 import { Keys } from "@/kit/keys";
 import { Tip } from "@/kit/overlay";
-import { useNarrow } from "@/shell/layout";
+import { macWindow } from "@/shell/sidebar-mode";
+import { useCompactDesktop } from "@/shell/layout";
 import { usePlace } from "@/shell/router";
 import {
   type ComputerBinding,
@@ -21,17 +22,47 @@ import { useComputerUnread } from "./computer-unread";
 
 export function ComputerFrame({ server, children }: { server: Server | null; children: ReactNode }) {
   const bindings = useComputerBindings();
-  const narrow = useNarrow();
+  const compact = useCompactDesktop();
   const { query } = usePlace();
   const enabled = !!server && bindings.length > 1 && query.get("compact") !== "1";
-  const show = enabled && !narrow;
+  const show = enabled && !compact;
+  const [unread, setUnread] = useState(new Set<Server>());
   useComputerKeys(server, bindings, enabled);
+  // Keep the same wrapper when resizing. Remounting a desk would discard
+  // unsaved drafts and the open side tabs. Only the rail changes shape.
   return (
-    <div className={show ? "flex h-dvh min-h-0" : "contents"}>
-      {show && server && <ComputerRail here={server} bindings={bindings} />}
-      <div className={show ? "min-w-0 flex-1" : "contents"}>{children}</div>
-    </div>
+    <ComputerBadges value={unread}>
+      {enabled &&
+        bindings.map(({ server }) => <ReadBadge key={server.id} server={server} update={setUnread} />)}
+      <div className="flex h-dvh min-h-0">
+        {show && server && <ComputerRail here={server} bindings={bindings} />}
+        <div className="h-full min-w-0 flex-1">{children}</div>
+      </div>
+    </ComputerBadges>
   );
+}
+
+export const ComputerBadges = createContext<ReadonlySet<Server>>(new Set());
+
+function ReadBadge({
+  server,
+  update,
+}: {
+  server: Server;
+  update: (change: (before: Set<Server>) => Set<Server>) => void;
+}) {
+  const unread = useComputerUnread(server);
+  useEffect(() => {
+    if (!unread) return;
+    update((before) => new Set(before).add(server));
+    return () =>
+      update((before) => {
+        const next = new Set(before);
+        next.delete(server);
+        return next;
+      });
+  }, [server, unread, update]);
+  return null;
 }
 
 function ComputerRail({ here, bindings }: { here: Server; bindings: ComputerBinding[] }) {
@@ -63,11 +94,9 @@ function ComputerRail({ here, bindings }: { here: Server; bindings: ComputerBind
   };
 
   return (
-    <nav
-      aria-label={t("Computers")}
-      className="w-14 shrink-0 overflow-y-auto border-r border-line bg-inner pt-2"
-    >
-      <ul className="flex flex-col gap-1 px-1.5">
+    <nav aria-label={t("Computers")} className="flex w-12 shrink-0 flex-col border-r border-line bg-inner">
+      {macWindow() && <div className="h-[40px] shrink-0" data-tauri-drag-region />}
+      <ul className="flex min-h-0 flex-col gap-1 overflow-y-auto px-1 py-2">
         {bindings.map((binding) => {
           const { server } = binding;
           const canMove = movable && !local(server);
@@ -131,7 +160,7 @@ function ComputerButton({
   select: () => void;
   move?: (by: -1 | 1, button: HTMLButtonElement) => void;
 }) {
-  const unread = useComputerUnread(server);
+  const unread = use(ComputerBadges).has(server);
   const name = locationName(server);
   const Icon = local(server) ? Laptop : ServerIcon;
   const number = combo?.at(-1);

@@ -59,10 +59,20 @@ test("reselecting the visible agent despite another filter prefers an unseen que
   await app.open(page, `/chat/${main.id}?panel=conversation:${visible.id}`, ws);
   const primary = page.locator("[data-chat-main] textarea[data-message]");
   const beside = page.locator("[data-panel] textarea[data-message]");
-  const list = page.getByRole("complementary", { name: "Conversations" });
+  await expect(beside).toBeVisible();
+  const aside = page.getByRole("complementary", { name: "Conversations", exact: true });
+  const drawer = page.getByRole("dialog", { name: "Conversations", exact: true });
+  if (!(await aside.isVisible()))
+    await page.getByRole("main").getByRole("button", { name: "Conversations", exact: true }).click();
+  const list = aside.or(drawer).filter({ visible: true });
+  await expect(list).toBeVisible();
   await list.getByRole("button", { name: "Filter by agent", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "Dev", exact: true }).click();
   await expect(list.getByRole("button", { name: "Filtered by Dev" })).toBeVisible();
+  if (await drawer.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+  }
   await primary.fill("Unsent main draft");
   await beside.fill("Keep this only on the side");
   await expect.poll(() => unread(visible)).toBe(0);
@@ -71,16 +81,14 @@ test("reselecting the visible agent despite another filter prefers an unseen que
   await app.call("conversations.read", { id: visible.id, unread: true }, ws);
   const agent = page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Mira/ });
   await agent.press("Enter");
-  // An open panel follows navigation. It must belong to the chosen conversation,
-  // never to the side draft or to another waiting conversation.
-  const expectNewPanel = async (id: string) => {
-    const target = new URL("/chat/" + id, app.url);
-    target.searchParams.set("panel", "chat-panes:" + id);
-    await expect(page).toHaveURL(target.href);
-    await expect(page.locator("[data-panel]").getByRole("heading", { name: "Add a side tab" })).toBeVisible();
+  // A new conversation starts on its own. Back still follows the original
+  // explicit panel address and restores the unrelated side draft.
+  const expectChatOnly = async (id: string) => {
+    await expect(page).toHaveURL(app.url + "/chat/" + id);
+    await expect(page.locator("[data-panel]")).toHaveCount(0);
     await expect(beside).toHaveCount(0);
   };
-  await expectNewPanel(question.id);
+  await expectChatOnly(question.id);
   // The transient status notice can repeat this text. Verify the actual message.
   await expect(
     page
@@ -97,7 +105,7 @@ test("reselecting the visible agent despite another filter prefers an unseen que
   await expect(primary).toHaveValue("Unsent main draft");
   await expect(beside).toHaveValue("Keep this only on the side");
   await agent.click();
-  await expectNewPanel(newer.id);
+  await expectChatOnly(newer.id);
   await expect.poll(() => unread(newer)).toBe(0);
   expect(await unread(older)).toBe(1);
 });
