@@ -157,3 +157,6 @@ pub(crate) fn register(s: &mut Setup) {
         },
     );
 }
+
+#[cfg(test)]
+mod tests;
