@@ -3,7 +3,7 @@
 use super::{Desk, Look};
 use crate::codex::{
     ID,
-    managed::{CodexAction, CodexProgram, denied},
+    managed::{CodexAction, CodexProgram, busy, denied},
 };
 use chausar_kernel::{Ctx, Effect, Empty, Kernel, Op, Result, Setup};
 
@@ -23,7 +23,11 @@ pub(super) fn register(s: &mut Setup, desk: Desk) {
             async move {
                 local(&c)?;
                 let b = d.backend(ID)?;
-                b.codex().and_then(|x| x.copies.as_ref()).map(|m| m.status(c.k.now())).transpose()
+                let Some(codex) = b.codex() else { return Ok(None) };
+                let Some(manager) = &codex.copies else { return Ok(None) };
+                let mut status = manager.status(c.k.now())?;
+                status.switch_busy = Some(codex.switch_busy() || d.hub.entry(ID).is_some_and(|e| e.in_use()));
+                Ok::<_, chausar_kernel::Error>(Some(status))
             }
         },
     );
@@ -53,7 +57,14 @@ async fn run(desk: Desk, c: Ctx, i: CodexAction) -> Result<CodexProgram> {
     let codex = b.codex().ok_or_else(denied)?;
     let manager = codex.copies.as_ref().ok_or_else(denied)?;
     let switching = matches!(i, CodexAction::Use { .. } | CodexAction::UseSystem { .. });
-    let out = manager.apply(codex, c.k.clock(), i).await?;
+    let out = manager
+        .apply(codex, c.k.clock(), i, |reviewed| {
+            if desk.hub.entry(ID).is_some_and(|e| e.in_use()) {
+                return Err(busy());
+            }
+            c.read(|db| desk.reviewed_connection(db, ID, reviewed, &c))
+        })
+        .await?;
     if switching {
         // Refresh the program label without signing in, querying an account,
         // picking a model or sending a paid test.

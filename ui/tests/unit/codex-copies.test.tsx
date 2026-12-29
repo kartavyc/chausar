@@ -187,3 +187,56 @@ it("asks for a new release check if the offer is stale and labels a replacement 
   expect(page.body.textContent).not.toContain("Retry download");
   expect(page.body.textContent).toContain("Download 0.182.0");
 });
+
+it.each(["en", "hi"] as const)(
+  "keeps the current copy during work and binds a later switch to the saved login in %s",
+  async (language) => {
+    const hi = language === "hi";
+    prefs.set({ ...oldPrefs, language });
+    const p = {
+      ...profile,
+      account: "Mira · Studio",
+      continuity: {
+        revision: "studio-only",
+        expires_soon: false,
+        in_use: false,
+        waiting: true,
+        backup: false,
+      },
+    };
+    const draw = () => act(() => root.render(<CodexCopies p={p} />));
+    const use = hi ? "0.182.0 इस्तेमाल करें" : "Use 0.182.0";
+    const system = hi ? "सिस्टम की प्रति इस्तेमाल करें" : "Use system copy";
+    program = { ...initial, copies: [pinned, latest], switch_busy: true };
+    await draw();
+    await click(hi ? "Codex सँभालें" : "Manage Codex");
+    expect(page.body.textContent).toContain(hi ? "Codex व्यस्त है" : "Codex is busy");
+    for (const name of [use, system]) {
+      const button = page.body.find((e) => e.tagName === "BUTTON" && e.textContent === name)[0];
+      expect(button).toBeDefined();
+      expect(button!.getAttribute("disabled")).not.toBeNull();
+    }
+    expect(mutate).not.toHaveBeenCalled();
+    program = { ...initial, copies: [pinned, latest], switch_busy: false };
+    await draw();
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    await click(use);
+    const words = confirm.mock.calls[0]![0].about;
+    expect(words).toContain("Mira · Studio");
+    expect(words).toContain(hi ? "इस कनेक्शन के लिए काम रुका है" : "Work is waiting for this connection");
+    expect(mutate).not.toHaveBeenCalled();
+    await click(use);
+    expect(mutate.mock.calls[0]![0]).toEqual({
+      action: "use",
+      sha256: latest.sha256,
+      revision: "fixture",
+      reviewed_connection: "studio-only",
+    });
+    await click(system);
+    expect(mutate.mock.calls[1]![0]).toEqual({
+      action: "use_system",
+      revision: "fixture",
+      reviewed_connection: "studio-only",
+    });
+  },
+);

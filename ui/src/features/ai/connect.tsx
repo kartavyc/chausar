@@ -23,6 +23,7 @@ import { said as engine } from "@/i18n/said";
 import { said } from "./said";
 import { defaultProtocol, keyFormat, protocolLine } from "./server-protocol";
 import { connectionAgreement, useProviderAccess } from "./access-review";
+import { continuity, impact, reviewedConnection, savedAccount } from "./continuity";
 import { useMayConnectAI } from "./where";
 
 type Props = {
@@ -83,6 +84,9 @@ const Out = ({ to, children, main }: { to: string; children: string; main?: bool
 );
 
 export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
+  // Do not submit a key typed for one account to a replacement shown by a live refresh.
+  const [opened] = useState(() => continuity(p)?.revision);
+  const stale = opened !== continuity(p)?.revision;
   const field = useRef<HTMLInputElement>(null);
   const [entered, setEntered] = useState(false);
   const [error, failed] = useState<EngineError>();
@@ -105,7 +109,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const key = field.current?.value.trim();
-    if (pending || (!own && !key)) return;
+    if (stale || pending || (!own && !key)) return;
     // Never leave the key in query history or the field after submitting.
     clear();
     failed(undefined);
@@ -117,6 +121,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
           talk.connect({
             id: p.id,
             key: key || undefined,
+            ...reviewedConnection(p),
             base_url: moved ? address.trim() : undefined,
             manual_model:
               setup && server && (moved || model.trim() !== (p.manual_model ?? ""))
@@ -146,6 +151,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
               type="submit"
               form="key"
               busy={pending}
+              disabled={stale}
               why={!own && !entered && t("Paste the key first")}
             >
               {isModelServer(p)
@@ -158,6 +164,16 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
         }
       >
         <form id="key" onSubmit={submit} className="flex flex-col gap-4">
+          {stale ? (
+            <p role="alert">{t("This connection changed. Close this window and open the account again.")}</p>
+          ) : (
+            continuity(p) && (
+              <div className="text-sm text-fg2">
+                {savedAccount(p) && <p className="font-medium wrap-anywhere">{savedAccount(p)}</p>}
+                <p>{impact(p, "login")}</p>
+              </div>
+            )
+          )}
           {server && (
             <div className="text-sm text-fg2">
               <p className="font-medium">{protocolLine(protocol)}</p>
@@ -311,12 +327,18 @@ function SignInDialog({
   const [opening, setOpening] = useState(false);
   const mounted = useRef(false);
   const cancel = useAction("providers.sign_in_cancel");
+  const [renewing] = useState(() => continuity(p)?.expires_soon && continuity(p)?.expires_at);
+  // A connection that already worked when this dialog opened is not evidence of renewal.
+  const renewed = (now: Provider) => {
+    const review = continuity(now);
+    return !!renewing && !!review?.expires_at && now.state === "ready" && review.expires_at > renewing;
+  };
   const check = useAction("providers.detect", {
     quiet: true,
     onSuccess: (list) => {
       if (!mounted.current) return;
       const now = list.find((x) => x.id === p.id);
-      if (now && nextFor(now) !== "sign_in") onFound(now);
+      if (now && (renewing ? renewed(now) : nextFor(now) !== "sign_in")) onFound(now);
     },
   });
   const begin = async () => {
@@ -328,7 +350,7 @@ function SignInDialog({
           setOpening(true);
           setError(undefined);
           const review = warning ? { reviewed_access: warning } : {};
-          return call("providers.sign_in", { id: p.id, way, ...review }, signal);
+          return call("providers.sign_in", { id: p.id, way, ...review, ...reviewedConnection(p) }, signal);
         },
         opener,
       );
@@ -354,10 +376,11 @@ function SignInDialog({
     };
   }, []);
   const found = useEffectEvent(() => onFound(p));
-  useEffect(() => {
-    if (step && ready) found();
-  }, [step, ready]);
   const waits = step?.step === "open_url" || step?.step === "code";
+  const complete = renewing ? waits && renewed(p) : ready;
+  useEffect(() => {
+    if (step && complete) found();
+  }, [step, complete]);
   const close = () => {
     if (waits || opening) cancel.mutate({ id: p.id });
     onClose();
@@ -392,7 +415,10 @@ function SignInDialog({
       }
     >
       {error ? (
-        <ErrorNote error={error} onRetry={() => void begin()} />
+        <ErrorNote
+          error={error}
+          onRetry={error.get("need") === "connection_review" ? undefined : () => void begin()}
+        />
       ) : step ? (
         <Step step={step} name={p.name} />
       ) : (

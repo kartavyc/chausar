@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type Provider, asError, useAction, useHas } from "@/engine";
@@ -32,6 +33,7 @@ import { type Next, costWords, nextFor, nextWords } from "./next";
 import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
 import { defaultProtocol, protocolLine } from "./server-protocol";
+import { continuity, deadline, impact, reviewedConnection, savedAccount } from "./continuity";
 import { removeWords, stopWords } from "./stopping";
 import {
   isOpenCode,
@@ -77,8 +79,10 @@ export function ProviderRow({
   const may = useMayConnectAI();
   const row = useRef<HTMLLIElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const renewal = renew && may && p.connected && p.kind === "program";
-  const highlighted = renewal || focus;
+  const due = may && p.kind === "program" ? deadline(p) : undefined;
+  // A stale notification link cannot ask for a second renewal after the login changed.
+  const renewal = may && p.connected && p.kind === "program" && (!!due || (renew && !continuity(p)));
+  const highlighted = (renew && renewal) || focus;
   useEffect(() => {
     if (highlighted) {
       row.current?.focus({ preventScroll: true });
@@ -109,6 +113,8 @@ export function ProviderRow({
   const talk = useAsk();
   const detect = useAction("providers.detect");
   const choose = useAction("providers.set_default");
+  const cache = useQueryClient();
+  const refreshAccount = () => cache.invalidateQueries({ queryKey: ["providers.list"] });
   const off = useAction("providers.disconnect");
   const remove = useAction("providers.remove");
   const allow = useAction("providers.allow_work", { quiet: true });
@@ -163,7 +169,7 @@ export function ProviderRow({
       const now = await access.attempt(
         x,
         "connect",
-        (warning) => talk.connect({ id: x.id, ...connectionAgreement(warning) }),
+        (warning) => talk.connect({ id: x.id, ...connectionAgreement(warning), ...reviewedConnection(x) }),
         opener,
       );
       if (now) settled(now);
@@ -227,11 +233,11 @@ export function ProviderRow({
       onSelect: async () => {
         const yes = await confirm({
           title: t("Stop using {name}?", { name: p.name }),
-          about: stopWords(p),
+          about: [savedAccount(p), impact(p, "stop"), stopWords(p)].filter(Boolean).join(" "),
           action: t("Stop using it"),
           danger: true,
         });
-        if (yes) off.mutate({ id: p.id });
+        if (yes) off.mutate({ id: p.id, ...reviewedConnection(p) }, { onError: refreshAccount });
       },
     },
     p.custom && {
@@ -241,12 +247,12 @@ export function ProviderRow({
         if (
           await confirm({
             title: t("Remove {name}?", { name: p.name }),
-            about: removeWords(),
+            about: [savedAccount(p), impact(p, "stop"), removeWords()].filter(Boolean).join(" "),
             action: t("Remove it"),
             danger: true,
           })
         )
-          remove.mutate({ id: p.id });
+          remove.mutate({ id: p.id, ...reviewedConnection(p) }, { onError: refreshAccount });
       },
     },
   ];
@@ -394,9 +400,10 @@ export function ProviderRow({
         )}
         {renewal && (
           <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">
-            {t(
-              "Renew this program’s sign-in to keep scheduled work running. Check the account before continuing.",
-            )}
+            {due ??
+              t(
+                "Renew this program’s sign-in to keep scheduled work running. Check the account before continuing.",
+              )}
           </p>
         )}
         {connectionError && <ErrorNote error={connectionError} />}

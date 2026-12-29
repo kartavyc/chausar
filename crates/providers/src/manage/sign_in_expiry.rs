@@ -93,6 +93,9 @@ pub(super) fn observe(tx: &Tx, p: &Provider, h: &Health, how: Look) -> Result<()
         }
         return Ok(());
     }
+    // Renewal may change only the deadline. Refresh an open settings row even
+    // when the account, model list and connection state are otherwise identical.
+    store::told(tx, &p.id)?;
     save(
         tx,
         &p.id,
@@ -108,6 +111,10 @@ pub(super) fn observe(tx: &Tx, p: &Provider, h: &Health, how: Look) -> Result<()
 }
 
 pub(crate) fn warning(db: &Connection, p: &Provider, now: Ms) -> Result<Option<Warning>> {
+    Ok(current(db, p, now)?.filter(|w| now >= w.from))
+}
+
+pub(super) fn current(db: &Connection, p: &Provider, now: Ms) -> Result<Option<Warning>> {
     if p.kind != ProviderKind::Program
         || !p.connected
         || p.disabled
@@ -117,7 +124,7 @@ pub(crate) fn warning(db: &Connection, p: &Provider, now: Ms) -> Result<Option<W
     }
     Ok(reading(db, &p.id)?.and_then(|r| {
         let from = r.stamp.expires_at.saturating_sub(ADVANCE);
-        (r.current && r.client == p.reach.client_id && r.stamp.is_current(now) && now >= from)
+        (r.current && r.client == p.reach.client_id && r.account == p.known_as && r.stamp.is_current(now))
             .then_some(Warning { revision: r.revision, expires_at: r.stamp.expires_at, from })
     }))
 }

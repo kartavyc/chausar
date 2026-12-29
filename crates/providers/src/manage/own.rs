@@ -158,6 +158,7 @@ impl Desk {
         let connect = Connect {
             id: id.clone(),
             key: i.key,
+            reviewed_connection: None,
             base_url: None,
             manual_model: None,
             agreed: i.agreed,
@@ -165,7 +166,7 @@ impl Desk {
         };
         let done = self.connect_with_model(c, connect, test_model, i.use_as_first_default).await;
         if done.is_err() {
-            self.forget(c, &id).await?; // half added helps nobody
+            self.forget(c, &id, None).await?; // half added helps nobody
         }
         done
     }
@@ -229,8 +230,9 @@ impl Desk {
             (Ok(_), None) => Err(Error::internal("model test receipt has no outcome")),
         }
     }
-    pub async fn forget(&self, c: &Ctx, id: &str) -> Result<()> {
+    pub async fn forget(&self, c: &Ctx, id: &str, reviewed: Option<&str>) -> Result<()> {
         c.write(|tx| {
+            self.reviewed_connection(tx, id, reviewed, c)?;
             c.k.vault().remove_prefix(tx, &roster::key_name(id))?;
             super::sign_in_expiry::forget(tx, id)?;
             store::retire_backup(tx, id)?;

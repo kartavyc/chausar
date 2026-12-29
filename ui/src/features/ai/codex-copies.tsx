@@ -5,6 +5,7 @@ import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/eng
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Progress, confirm, toast } from "@/kit";
 import { CodexReleaseChecks, releaseCheck } from "./codex-copies-check";
+import { continuity, impact, reviewedConnection, savedAccount } from "./continuity";
 import { CodexDownloadRecovery } from "./codex-copies-recovery";
 
 const mb = (n: number) => (n / 1000000).toFixed(1);
@@ -52,6 +53,11 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   const schedule = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
   const data = q.data;
   const checks = data && releaseCheck(data);
+  const switchingBlocked = !!data && "switch_busy" in data && data.switch_busy === true;
+  const refreshWhenIdle = open && continuity(p)?.in_use && !!data && !switchingBlocked;
+  useEffect(() => {
+    if (refreshWhenIdle) void cache.invalidateQueries({ queryKey: ["providers.list"] });
+  }, [refreshWhenIdle, cache]);
   const pending = change.isPending ? change.variables?.action : undefined;
   const checking = pending === "check" || checks?.outcome === "checking";
   // Closing the panel leaves work running. Keep reading live host status.
@@ -86,6 +92,38 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
         ? t("System copy · {version}", { version: p.version })
         : t("System copy")
       : t("No system copy found");
+  const select = async (copy?: { version: string; sha256: string }) => {
+    const missing = !copy && !data.system_found;
+    const action = copy
+      ? t("Use {version}", { version: copy.version })
+      : missing
+        ? t("Use system settings")
+        : t("Use system copy");
+    if (missing || continuity(p)) {
+      const yes = await confirm({
+        title: missing ? t("Return to system settings?") : t("Switch Codex for all workspaces?"),
+        about: [
+          currentLabel,
+          savedAccount(p),
+          impact(p, "copy"),
+          missing
+            ? t("No other Codex copy was found. Codex work will wait until a copy is available.")
+            : t(
+                "The next chat or task will use this copy with the same sign-in. If it fails, choose the previous copy here.",
+              ),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        action,
+      });
+      if (!yes) return;
+    }
+    const review = { revision: data.revision, ...reviewedConnection(p) };
+    change.mutate(
+      copy ? { action: "use", sha256: copy.sha256, ...review } : { action: "use_system", ...review },
+      { onError: refresh },
+    );
+  };
   const verifying = progress && progress.received === progress.total;
   const stage = checking
     ? t("Checking the official release…")
@@ -158,28 +196,18 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
                 </p>
               </div>
               {current && (
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (
-                      !data.system_found &&
-                      !(await confirm({
-                        title: t("Return to system settings?"),
-                        about: t(
-                          "No other Codex copy was found. Codex work will wait until a copy is available.",
-                        ),
-                        action: t("Use system settings"),
-                      }))
-                    )
-                      return;
-                    change.mutate({ action: "use_system", revision: data.revision }, { onError: refresh });
-                  }}
-                >
+                <Button size="sm" disabled={busy || switchingBlocked} onClick={() => void select()}>
                   {data.system_found ? t("Use system copy") : t("Use system settings")}
                 </Button>
               )}
             </div>
+            {switchingBlocked && (
+              <p role="status" className="text-fg2">
+                {t(
+                  "Codex is busy. Finish the current chat, check or sign-in before switching. You can still download a copy.",
+                )}
+              </p>
+            )}
             <p className="text-fg2">
               {t(
                 "Download a separate copy from OpenAI on GitHub. Chausar checks the files and starts the program in a temporary folder to test it. Your other apps and sign-in stay as they are.",
@@ -296,18 +324,13 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
                       <>
                         <Button
                           size="sm"
-                          disabled={busy}
+                          disabled={busy || switchingBlocked}
                           busy={
                             change.isPending &&
                             change.variables?.action === "use" &&
                             change.variables.sha256 === copy.sha256
                           }
-                          onClick={() =>
-                            change.mutate(
-                              { action: "use", revision: data.revision, sha256: copy.sha256 },
-                              { onError: refresh },
-                            )
-                          }
+                          onClick={() => void select(copy)}
                         >
                           {t("Use {version}", { version: copy.version })}
                         </Button>

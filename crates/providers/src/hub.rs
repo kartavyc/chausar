@@ -32,6 +32,8 @@ pub struct Resolved {
     pub effort: Option<Effort>,
     pub runtime: Arc<dyn Runtime>,
     base_runtime: Arc<dyn Runtime>,
+    // Lifetime of a resolution, including preparation before the first prompt.
+    _using: std::sync::Weak<()>,
     workspace: String,
     /// The client doing the work, including while a replacement is being tested.
     pub client_id: String,
@@ -58,6 +60,8 @@ pub(crate) struct Entry {
     pub client_id: String,
     /// Missing for runtimes added by hand, which are simply there.
     pub backend: Option<Arc<dyn Backend>>,
+    // Only resolved work takes a weak reference. Roster reads and health checks do not.
+    activity: Arc<()>,
     /// One check at a time.
     pub looking: Arc<tokio::sync::Mutex<()>>,
     /// Most recent installation scan, shared by lists and named requests.
@@ -68,6 +72,10 @@ pub(crate) struct Entry {
     pub signing_in: Arc<std::sync::Mutex<Option<String>>>,
 }
 impl Entry {
+    pub(crate) fn in_use(&self) -> bool {
+        Arc::weak_count(&self.activity) != 0
+    }
+
     fn resolve(self, id: String, workspace: &str, choice: Choice) -> Resolved {
         let runtime = self
             .backend
@@ -81,6 +89,7 @@ impl Entry {
             effort: choice.effort,
             runtime,
             base_runtime: self.runtime,
+            _using: Arc::downgrade(&self.activity),
             workspace: workspace.into(),
             client_id: self.client_id,
         }
@@ -113,6 +122,7 @@ impl ProviderHub {
                 runtime,
                 client_id,
                 backend: None,
+                activity: Arc::default(),
                 looking: Arc::default(),
                 presence_checked: Arc::default(),
                 trying: Arc::default(),
@@ -127,6 +137,11 @@ impl ProviderHub {
             runtime: b.clone(),
             client_id: client_id.into(),
             backend: Some(b),
+            activity: old
+                .as_ref()
+                .filter(|e| e.client_id == client_id)
+                .map(|e| e.activity.clone())
+                .unwrap_or_default(),
             looking: old.as_ref().map(|e| e.looking.clone()).unwrap_or_default(),
             presence_checked: Arc::default(),
             trying: old.as_ref().map(|e| e.trying.clone()).unwrap_or_default(),

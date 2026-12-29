@@ -141,6 +141,9 @@ pub struct Provider {
     /// Who is signed in. Hidden from agents.
     pub account: Option<String>,
     pub base_url: Option<String>,
+    /// Impact of changing this saved connection, shown only to the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) continuity: Option<super::continuity::ConnectionReview>,
     /// Owner-only review of this account for automatic backups in the current workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_revision: Option<String>,
@@ -219,6 +222,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
         version: r.get("version")?,
         account: r.get("account")?,
         base_url: Some(reach.base_url.clone()).filter(|u| !u.is_empty()),
+        continuity: None,
         backup_revision: None,
         work_revision: None,
         models: json_col(r, "models")?,
@@ -277,7 +281,7 @@ fn go(tx: &Tx, p: &Provider, to: ProviderState, reason: Option<&str>) -> Result<
     }
     Ok(())
 }
-fn told(tx: &Tx, id: &str) -> Result<()> {
+pub(super) fn told(tx: &Tx, id: &str) -> Result<()> {
     tx.emit(NewEvent {
         workspace_id: None,
         topic: "providers".into(),
@@ -362,8 +366,19 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     // These programs do not identify the signed-in accounts. A different inventory
     // cannot inherit a previous successful answer or its backup approval.
     let changed_catalog = catalog && before.answered_at.is_some() && h.models != before.models;
-    let other =
-        changed_catalog || (now_as.is_some() && before.known_as.is_some() && now_as != before.known_as);
+    let different_login = now_as.is_some() && before.known_as.is_some() && now_as != before.known_as;
+    let other = changed_catalog || different_login;
+    if different_login && before.kind == ProviderKind::Program {
+        // A business approved the previous account. Use the ordinary revocation
+        // path so work on that account and open access reviews are retired too.
+        let workspaces = tx
+            .prepare_cached("SELECT workspace_id FROM provider_allowed WHERE provider_id=?")?
+            .query_map([id], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for workspace in workspaces {
+            allow(tx, id, &workspace, false)?;
+        }
+    }
     if changed_catalog
         || (now_as.is_some() && now_as != before.known_as)
         || (h.found == Found::NeedsSignIn && before.state != ProviderState::NeedsSignIn)

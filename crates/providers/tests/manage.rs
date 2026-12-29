@@ -812,3 +812,112 @@ async fn workflow_model_usage_keeps_the_account_binding_and_filters_every_breakd
         }
     }
 }
+
+#[tokio::test]
+async fn continuity_follows_the_exact_saved_client_and_rejects_stale_reviews() {
+    let mut login = found(Found::Proven);
+    login.sign_in_expiry = Some(SignInExpiry { signed_in_at: START - HOUR, expires_at: START + HOUR });
+    let a = Account::new(Scripted::echo(), login.clone());
+    let b = Account::new(Scripted::echo(), found(Found::Proven));
+    let k = with(&[&a, &b]).await;
+    for id in ["a", "b"] {
+        op(&k, "providers.connect", json!({"id":id})).await.unwrap();
+    }
+    let original = one(&k, "a").await["continuity"].clone();
+    assert_eq!(original["expires_at"], START + HOUR);
+    assert_eq!(original["expires_soon"], true);
+    assert_eq!(original["in_use"], false);
+    assert_eq!(original["waiting"], false);
+    let other = one(&k, "b").await["continuity"].clone();
+    assert!(other["expires_at"].is_null());
+    assert_ne!(original["revision"], other["revision"]);
+    let hidden = agent(&k, "helper").call("providers.list", json!({})).await.unwrap();
+    assert!(hidden.as_array().unwrap().iter().all(|p| p.get("continuity").is_none()));
+    let current = hub(&k).resolve(&k, &first_workspace(&k), &with_id("a")).unwrap();
+    let held = current.clone();
+    drop(current);
+    assert_eq!(one(&k, "a").await["continuity"]["in_use"], true);
+    assert_eq!(one(&k, "b").await["continuity"], other);
+    let input = json!({"id":"a","reviewed_connection":original["revision"]});
+    let refused = op(&k, "providers.sign_in", input.clone()).await.unwrap_err();
+    assert_eq!(refused.code, Code::Conflict);
+    assert_eq!(a.sign_ins(), 0);
+    drop(held);
+    assert_eq!(one(&k, "a").await["continuity"], original);
+    let job = wait_for(&k, "provider:a").await;
+    let waiting = one(&k, "a").await["continuity"].clone();
+    assert_eq!(waiting["waiting"], true);
+    assert_eq!(one(&k, "b").await["continuity"], other);
+    for name in ["providers.disconnect", "providers.connect", "providers.sign_in"] {
+        assert_eq!(op(&k, name, input.clone()).await.unwrap_err().code, Code::Conflict);
+        let wrong = json!({"id":"a","reviewed_connection":other["revision"]});
+        assert_eq!(op(&k, name, wrong).await.unwrap_err().code, Code::Conflict);
+    }
+    assert_eq!(job_state(&k, &job), "waiting");
+    assert_eq!(one(&k, "a").await["connected"], true);
+    assert_eq!(a.sign_ins(), 0);
+    let next = json!({"id":"a","reviewed_connection":waiting["revision"]});
+    op(&k, "providers.sign_in", next.clone()).await.unwrap();
+    assert_eq!((a.sign_ins(), b.sign_ins()), (1, 0));
+    // The same account, now renewed. The old reminder must not start another login.
+    login.sign_in_expiry.as_mut().unwrap().expires_at = START + 10 * 24 * HOUR;
+    k.clock().advance(1);
+    a.becomes(login);
+    a.tells();
+    eventually("the renewed login", || {
+        k.db()
+            .read(|db| {
+                Ok(db.query_row("SELECT checked_at=? FROM providers WHERE id='a'", [k.now()], |r| r.get(0))?)
+            })
+            .unwrap()
+    })
+    .await;
+    assert_eq!(one(&k, "a").await["continuity"]["expires_soon"], false);
+    assert_eq!(one(&k, "a").await["continuity"]["expires_at"], START + 10 * 24 * HOUR);
+    assert_eq!(op(&k, "providers.sign_in", next).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(a.sign_ins(), 1);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn changing_one_program_login_retires_only_its_grants_backups_and_old_reviews() {
+    let account = || Account::beyond(Scripted::echo(), found(Found::Proven), Some("Own tools."), None);
+    let (a, b) = (account(), account());
+    let k = with(&[&a, &b]).await;
+    let workspace = op(&k, "workspaces.create", json!({"name":"Studio","kind":"business"})).await.unwrap();
+    let id = workspace["id"].as_str().unwrap();
+    let business = k.ctx(Actor::Owner, Some(id));
+    for provider in ["a", "b"] {
+        op(&k, "providers.connect", json!({"id":provider})).await.unwrap();
+        business.call("providers.allow_work", json!({"id":provider,"allowed":true})).await.unwrap();
+    }
+    business.call("providers.set_fallback", json!({"providers":[{"id":"a"},{"id":"b"}]})).await.unwrap();
+    let previous = one(&k, "a").await["continuity"].clone();
+    assert_eq!(previous["backup"], true);
+    let stale = json!({"id":"a","reviewed_connection":previous["revision"]});
+    assert_eq!(business.call("providers.disconnect", stale.clone()).await.unwrap_err().code, Code::Conflict);
+    let mut replacement = found(Found::Proven);
+    replacement.account = Some("other@example.test".into());
+    a.becomes(replacement);
+    a.tells();
+    eventually("changed subscription", || {
+        k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT account='other@example.test' FROM providers WHERE id='a'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    assert_eq!(op(&k, "providers.sign_in", stale).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(a.sign_ins(), 0);
+    assert_eq!(one(&k, "a").await["continuity"]["backup"], false);
+    assert_eq!(one(&k, "b").await["continuity"]["backup"], true);
+    op(&k, "providers.test", json!({"id":"a"})).await.unwrap();
+    assert_eq!(refused(hub(&k).resolve(&k, id, &with_id("a"))).code, Code::Missing);
+    assert!(hub(&k).resolve(&k, id, &with_id("b")).is_ok());
+    k.shutdown().await;
+}

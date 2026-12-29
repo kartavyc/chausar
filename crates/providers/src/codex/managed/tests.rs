@@ -266,3 +266,29 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
     clock.advance(2 * chausar_kernel::HOUR);
     restarted.hourly_check(&clock, no_fetch).await.unwrap();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn switching_checks_activity_and_the_review_again_after_verification() {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex = Codex::at(None, tmp.path().join("isolated"));
+    let m = Copies::new(tmp.path().join("library"));
+    let (one, bytes) = bundle("0.181.0", release::TARGET, "0.181.0", "");
+    fake(&m, &one, &bytes).await.unwrap();
+    let before = m.library().unwrap().revision;
+    let held = codex.live.lock().await;
+    assert!(codex.switch_busy());
+    let result = m.select_checked(&codex, &before, Some(one.sha256.clone()), || panic!("busy")).await;
+    assert_eq!(result.unwrap_err().code, Code::Conflict);
+    drop(held);
+    assert!(!codex.switch_busy());
+    let checked = std::cell::Cell::new(false);
+    let result = m
+        .select_checked(&codex, &before, Some(one.sha256), || {
+            if checked.replace(true) { Err(stale()) } else { Ok(()) }
+        })
+        .await;
+    assert_eq!(result.unwrap_err().code, Code::Conflict);
+    assert_eq!(m.library().unwrap().revision, before);
+    assert!(m.selected().await.unwrap().is_none());
+}

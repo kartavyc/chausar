@@ -1,6 +1,25 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "A chat or other work is using this AI. Let it finish before making a change.":
+    "यह AI अभी किसी चैट या दूसरे काम में इस्तेमाल हो रहा है। बदलाव करने से पहले उसे पूरा होने दें।",
+  "Work is waiting for this connection. It may resume as soon as the AI is ready.":
+    "इस कनेक्शन के लिए काम रुका है। AI तैयार होते ही काम फिर शुरू हो सकता है।",
+  "This is the usual AI. You can choose another ready account in AI settings.":
+    "यह डिफ़ॉल्ट AI है। AI सेटिंग में आप कोई दूसरा तैयार खाता चुन सकते हैं।",
+  "This is a backup. If you replace or remove it, review your backup list.":
+    "यह बैकअप है। इसे बदलने या हटाने पर बैकअप की सूची जाँच लें।",
+  "Use the same account to continue existing work. For a different account, check workspace access before resuming.":
+    "चल रहा काम जारी रखने के लिए वही खाता इस्तेमाल करें। दूसरे खाते से काम फिर शुरू करने से पहले वर्कस्पेस की अनुमतियाँ जाँच लें।",
+  "Sign in again by {when} to keep chats and scheduled work running.":
+    "चैट और तय समय के काम जारी रखने के लिए {when} तक फिर साइन इन करें।",
+  "This connection changed. Close this window and open the account again.":
+    "यह कनेक्शन बदल गया है। यह विंडो बंद करके खाता फिर खोलें।",
+  "Switch Codex for all workspaces?": "सभी वर्कस्पेस के लिए Codex की प्रति बदलें?",
+  "The next chat or task will use this copy with the same sign-in. If it fails, choose the previous copy here.":
+    "अगली चैट या काम इसी साइन इन के साथ इस प्रति पर चलेगा। अगर यह न चले तो यहाँ पिछली प्रति चुनें।",
+  "Codex is busy. Finish the current chat, check or sign-in before switching. You can still download a copy.":
+    "Codex व्यस्त है। प्रति बदलने से पहले मौजूदा चैट, जाँच या साइन इन पूरा होने दें। आप अभी भी प्रति डाउनलोड कर सकते हैं।",
   "Allow {name} in {workspace}?": "{workspace} में {name} को अनुमति दें?",
   "Allow for this business": "इस कारोबार के लिए अनुमति दें",
   "Agents here can send work to this program and use its account. Waiting work may resume immediately. You can turn access off in AI settings.":

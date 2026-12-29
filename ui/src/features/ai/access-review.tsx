@@ -3,11 +3,13 @@ import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { asError, EngineError, type Provider, useCall, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog } from "@/kit";
+import { continuity, impact } from "./continuity";
 import { said } from "./said";
 
 type Disclosure = {
   name: string;
   warning: string;
+  impact?: string;
   note?: string | null;
   account?: string | null;
   action: "connect" | "sign_in" | "allow";
@@ -20,7 +22,7 @@ type Attempt = {
   submit: <T>(send: () => Promise<T>) => Promise<T>;
 };
 
-function AccessReview({ name, warning, note, account, action, opener, answer }: Decision) {
+function AccessReview({ name, warning, note, account, action, opener, answer, impact }: Decision) {
   const cancel = useRef<HTMLButtonElement>(null);
   const workspace = useWorkspace();
   const grant = action === "allow";
@@ -41,7 +43,7 @@ function AccessReview({ name, warning, note, account, action, opener, answer }: 
             ? t("Before you sign in to {name}", { name })
             : t("Before you connect {name}", { name })
       }
-      about={said(name, warning)}
+      about={warning ? said(name, warning) : undefined}
       width="sm"
       actions={
         <>
@@ -59,6 +61,7 @@ function AccessReview({ name, warning, note, account, action, opener, answer }: 
       }
     >
       {account && <p className="font-medium wrap-anywhere">{t("Account · {account}", { account })}</p>}
+      {impact && <p>{impact}</p>}
       {grant && (
         <p>
           {t(
@@ -67,7 +70,9 @@ function AccessReview({ name, warning, note, account, action, opener, answer }: 
         </p>
       )}
       {note && <p>{said(name, note)}</p>}
-      {signingIn && <p>{t("Signing in may start the program. Review its access again when you connect.")}</p>}
+      {signingIn && warning && (
+        <p>{t("Signing in may start the program. Review its access again when you connect.")}</p>
+      )}
     </Dialog>
   );
 }
@@ -138,6 +143,7 @@ function providerIdentity(p: Provider) {
     p.connected,
     p.works_here,
     p.work_revision,
+    continuity(p)?.revision,
     p.answered_at,
     p.state,
     p.account,
@@ -151,9 +157,15 @@ function providerIdentity(p: Provider) {
 export function useProviderAccess(p: Provider, allowed: boolean) {
   const { run, call, ...ui } = useAccessAttempt(providerIdentity(p), allowed);
   const client = useQueryClient();
-  const changed = () => {
+  const changed = (connection = false) => {
     void client.invalidateQueries({ queryKey: ["providers.list"] });
-    return new EngineError({ code: "conflict", message: t("The program changed. Review its access again.") });
+    return new EngineError({
+      code: "conflict",
+      message: connection
+        ? t("This connection changed. Close this window and open the account again.")
+        : t("The program changed. Review its access again."),
+      data: connection ? { need: "connection_review" } : undefined,
+    });
   };
   const attempt = <T,>(
     provider: Provider,
@@ -165,11 +177,13 @@ export function useProviderAccess(p: Provider, allowed: boolean) {
       const { before_connect: warning, name, note, id } = provider;
       const grant = action === "allow";
       const disclosure = grant ? note || warning : warning;
-      if (disclosure) {
+      const effects = action === "sign_in" ? impact(provider, "login") : "";
+      if (disclosure || effects) {
         if (
           !(await review({
             name,
-            warning: disclosure,
+            warning: disclosure || "",
+            impact: effects,
             note: grant ? undefined : note,
             account: provider.state !== "needs_sign_in" ? provider.account : null,
             action,
@@ -180,12 +194,14 @@ export function useProviderAccess(p: Provider, allowed: boolean) {
         // A different window may change the provider before this list is refreshed.
         const list = await call("providers.list", {}, signal);
         const current = list.find((entry) => entry.id === id);
-        if (!current || providerIdentity(provider) !== providerIdentity(current)) throw changed();
+        if (!current || providerIdentity(provider) !== providerIdentity(current))
+          throw changed(!!continuity(provider) && action === "sign_in");
       }
       try {
         return await submit(() => send(warning || undefined, signal));
       } catch (e) {
-        if (asError(e).get("need") === "agreement") throw changed();
+        const need = asError(e).get("need");
+        if (need === "agreement" || need === "connection_review") throw changed(need === "connection_review");
         throw e;
       }
     });

@@ -3,6 +3,7 @@
 
 mod approval_review;
 mod codex_program;
+mod continuity;
 mod local;
 mod local_servers;
 mod ops;

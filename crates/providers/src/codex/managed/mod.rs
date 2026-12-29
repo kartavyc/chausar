@@ -36,7 +36,7 @@ fn bad() -> Error {
 fn stale() -> Error {
     Error::conflict("The Codex choices changed. Refresh the list before trying again.")
 }
-fn busy() -> Error {
+pub(crate) fn busy() -> Error {
     Error::conflict("Codex is busy. Finish the current work or sign-in and try again.")
 }
 pub(crate) fn denied() -> Error {
@@ -59,10 +59,12 @@ pub(crate) enum CodexAction {
     },
     Use {
         revision: String,
+        reviewed_connection: Option<String>,
         sha256: String,
     },
     UseSystem {
         revision: String,
+        reviewed_connection: Option<String>,
     },
     Remove {
         revision: String,
@@ -80,6 +82,8 @@ pub(crate) struct CodexProgram {
     download_recovery: Option<DownloadRecovery>,
     release_check: CheckStatus,
     pub system_found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub switch_busy: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -142,6 +146,16 @@ struct InFlight<'a>(&'a Copies);
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
         self.0.job.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+fn occupied(live: &Option<Arc<super::Server>>) -> bool {
+    live.as_ref().is_some_and(|s| !s.peer.is_gone() && (Arc::strong_count(s) > 1 || s.signing_in()))
+}
+
+impl Codex {
+    pub(crate) fn switch_busy(&self) -> bool {
+        self.live.try_lock().map_or(true, |live| occupied(&live))
     }
 }
 
@@ -217,6 +231,7 @@ impl Copies {
             download,
             download_recovery,
             system_found: super::system().is_some(),
+            switch_busy: None,
         })
     }
 
@@ -274,7 +289,23 @@ impl Copies {
         self.save(&mut lib)
     }
 
+    #[cfg(test)]
     async fn select(&self, codex: &Codex, revision: &str, sha: Option<String>) -> Result<()> {
+        self.select_checked(codex, revision, sha, || Ok(())).await
+    }
+
+    async fn select_checked(
+        &self,
+        codex: &Codex,
+        revision: &str,
+        sha: Option<String>,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        // Skip even the temporary verification process if the selection cannot change.
+        if codex.switch_busy() {
+            return Err(busy());
+        }
+        check()?;
         let _lock = self.lock_library()?.ok_or_else(busy)?;
         let mut lib = self.library()?;
         lib.expect(revision)?;
@@ -289,11 +320,11 @@ impl Copies {
         // The same lock serializes sign-in, chat and background checks at launch.
         // Do not interrupt anyone. Refuse the switch if they started meanwhile.
         let mut active = codex.live.try_lock().map_err(|_| busy())?;
-        if active.as_ref().is_some_and(|s| !s.peer.is_gone() && (Arc::strong_count(s) > 1 || s.signing_in()))
-        {
+        if occupied(&active) {
             return Err(busy());
         }
         self.library()?.expect(revision)?;
+        check()?;
         lib.selected = sha;
         self.save(&mut lib)?;
         if let Some(server) = active.take() {
@@ -321,7 +352,13 @@ impl Copies {
         Checks::check(&self.root, clock, true, fetch).await
     }
 
-    pub async fn apply(&self, codex: &Codex, clock: &Clock, input: CodexAction) -> Result<CodexProgram> {
+    pub async fn apply(
+        &self,
+        codex: &Codex,
+        clock: &Clock,
+        input: CodexAction,
+        check: impl Fn(Option<&str>) -> Result<()>,
+    ) -> Result<CodexProgram> {
         if let CodexAction::Cancel { id } = input {
             self.cancel(&id)?;
             return self.status(clock.now());
@@ -342,8 +379,13 @@ impl Copies {
                 })
                 .await?;
             }
-            CodexAction::Use { revision, sha256 } => self.select(codex, &revision, Some(sha256)).await?,
-            CodexAction::UseSystem { revision } => self.select(codex, &revision, None).await?,
+            CodexAction::Use { revision, sha256, reviewed_connection } => {
+                self.select_checked(codex, &revision, Some(sha256), || check(reviewed_connection.as_deref()))
+                    .await?
+            }
+            CodexAction::UseSystem { revision, reviewed_connection } => {
+                self.select_checked(codex, &revision, None, || check(reviewed_connection.as_deref())).await?
+            }
             CodexAction::Remove { revision, sha256 } => self.remove(&revision, &sha256)?,
             CodexAction::Cancel { .. } | CodexAction::Check { hourly: Some(_) } => unreachable!(),
         }

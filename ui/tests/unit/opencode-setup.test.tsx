@@ -843,3 +843,138 @@ it("lets the owner recheck a browser sign-in without reopening it or repeating a
   expect(onReady).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it.each(["en", "hi"] as const)(
+  "reviews the right expiring login before starting it, without requiring a routine in %s",
+  async (language) => {
+    const hi = language === "hi";
+    prefs.set({ ...prior, language });
+    const p = {
+      ...installedOpenCode,
+      id: "studio",
+      name: "Studio",
+      connected: true,
+      state: "ready" as const,
+      answered_at: 1234,
+      before_connect: null,
+      note: null,
+      works_here: true,
+      account: "Mira",
+      continuity: {
+        revision: "studio-login",
+        expires_soon: true,
+        expires_at: Date.UTC(2027, 0, 4, 12),
+        in_use: true,
+        waiting: true,
+        backup: true,
+      },
+    };
+    const other = {
+      ...p,
+      id: "office",
+      name: "Office",
+      account: "Riya",
+      continuity: { ...p.continuity, revision: "office-login", expires_soon: false, expires_at: null },
+    };
+    session.list = [other, p];
+    session.call.mockImplementation(async (name: string) => {
+      if (name === "providers.list") return session.list;
+      if (name === "providers.sign_in") return { step: "open_url", url: "https://fixture.invalid/" };
+      throw new Error("Unexpected operation");
+    });
+    await renderRow(p);
+    expect(container.textContent).toContain(hi ? "चैट और तय समय" : "Sign in again by");
+    const renew = hi ? "फिर साइन इन करेंStudio" : "Sign in againStudio";
+    const agree = hi ? "सहमति दें और साइन इन करें" : "Agree and sign in";
+    await click(renew);
+    await tick();
+    const words = dialogs()[0]?.textContent;
+    expect(words).toContain("Mira");
+    expect(words).not.toContain("Riya");
+    expect(words).toContain(hi ? "किसी चैट" : "A chat or other work");
+    expect(words).toContain(hi ? "बैकअप की सूची" : "review your backup list");
+    expect(words).toContain(hi ? "काम रुका है" : "Work is waiting");
+    expect(session.call).not.toHaveBeenCalled();
+    await click(hi ? "रद्द करें" : "Cancel");
+    expect(session.call).not.toHaveBeenCalled();
+    await click(renew);
+    await tick();
+    await click(agree);
+    await tick();
+    expect(session.call.mock.calls.map(([name, input]) => [name, input])).toEqual([
+      ["providers.list", {}],
+      ["providers.sign_in", { id: "studio", way: "browser", reviewed_connection: "studio-login" }],
+    ]);
+    session.call.mockResolvedValueOnce([other, p]);
+    await click(hi ? "मैंने साइन इन कर लिया" : "I have signed in");
+    await tick();
+    expect(dialogs()[0]?.textContent).toContain(
+      hi ? "साइन इन की पुष्टि अभी नहीं हुई" : "Sign-in isn’t confirmed yet",
+    );
+    expect(onReady).not.toHaveBeenCalled();
+    const renewed = {
+      ...p,
+      continuity: {
+        ...p.continuity,
+        revision: "renewed",
+        expires_soon: false,
+        expires_at: Date.UTC(2027, 2, 4, 12),
+      },
+    };
+    session.list = [other, renewed];
+    await renderRow(renewed);
+    await tick();
+    expect(dialogs()).toHaveLength(0);
+    expect(onReady).toHaveBeenCalledExactlyOnceWith(renewed);
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
+it("does not start a stale renewal after the account changes behind the review", async () => {
+  const p = {
+    ...installedOpenCode,
+    id: "studio",
+    name: "Studio",
+    connected: true,
+    state: "ready" as const,
+    answered_at: 1234,
+    account: "Mira",
+    before_connect: null,
+    note: null,
+    works_here: true,
+    continuity: {
+      revision: "prior",
+      expires_soon: true,
+      expires_at: Date.UTC(2027, 0, 4, 12),
+      in_use: false,
+      waiting: false,
+      backup: false,
+    },
+  };
+  session.list = [p];
+  await renderRow(p);
+  await click("Sign in againStudio");
+  await tick();
+  const now = {
+    ...p,
+    continuity: {
+      ...p.continuity,
+      revision: "renewed",
+      expires_soon: false,
+      expires_at: Date.UTC(2027, 2, 4, 12),
+    },
+  };
+  session.list = [now];
+  await click("Agree and sign in");
+  await tick();
+  expect(session.call.mock.calls.map(([name]) => name)).toEqual(["providers.list"]);
+  expect(dialogs()[0]?.textContent).toContain("This connection changed");
+  expect(button("Try again")).toBeUndefined();
+  await click("Cancel");
+  await renderNode(
+    <ul>
+      <ProviderRow p={now} renew />
+    </ul>,
+  );
+  expect(button("Sign in againStudio")).toBeUndefined();
+});

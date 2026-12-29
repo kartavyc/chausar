@@ -23,6 +23,8 @@ struct Detect {
 #[derive(Deserialize, JsonSchema)]
 pub struct Connect {
     pub id: String,
+    #[serde(default)]
+    pub reviewed_connection: Option<String>,
     /// For services paid with a key. Kept encrypted and never shown again.
     #[serde(default)]
     pub key: Option<String>,
@@ -48,8 +50,16 @@ struct Work {
     reviewed: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
+struct SavedConnection {
+    id: String,
+    #[serde(default)]
+    reviewed_connection: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
 struct SignInTo {
     id: String,
+    #[serde(default)]
+    reviewed_connection: Option<String>,
     /// `code` when the engine runs on another computer than the browser.
     #[serde(default)]
     way: SignInWay,
@@ -159,6 +169,7 @@ impl Desk {
             && !p.disabled
             && let Some(entry) = self.hub.entry(&p.id)
         {
+            p.continuity = c.read(|db| self.continuity(db, &p, c)).ok();
             if p.works_here != Some(false)
                 && p.state == ProviderState::Ready
                 && let Ok(ws) = c.workspace()
@@ -204,7 +215,13 @@ impl Desk {
         test_model: Option<String>,
         use_as_first_default: bool,
     ) -> Result<Provider> {
-        let p = c.read(|db| store::get(db, &i.id))?;
+        let reviewed = |db: &chausar_kernel::rusqlite::Connection| {
+            self.reviewed_connection(db, &i.id, i.reviewed_connection.as_deref(), c)
+        };
+        let p = c.read(|db| {
+            reviewed(db)?;
+            store::get(db, &i.id)
+        })?;
         if p.reach.registry.is_some() {
             super::registry::owner(c)?;
         }
@@ -243,7 +260,10 @@ impl Desk {
                 return self.connect_catalog(c, &p, &*backend).await;
             }
             backend.signed_in().await?;
-            c.write(|tx| store::connect(tx, &p.id))?;
+            c.write(|tx| {
+                reviewed(tx)?;
+                store::connect(tx, &p.id)
+            })?;
             return self.prove(&c.k, &payer(c)?, &p.id).await;
         };
         super::service::safe_label(
@@ -352,6 +372,7 @@ impl Desk {
         }
         let replacing = moved || key.is_some() || changed;
         let unchanged = |db: &chausar_kernel::rusqlite::Connection| -> Result<()> {
+            reviewed(db)?;
             let current = store::get(db, &p.id)?;
             if current.reach != p.reach
                 || current.connected != p.connected
@@ -532,8 +553,9 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 "Agents can no longer use it. Its saved key is deleted, and so is a sign-in made only for Chausar. The program itself stays signed in."
             )
             .ui_only(),
-        |d, c, i: ById| {
+        |d, c, i: SavedConnection| {
             let (p, previous) = c.write(|tx| {
+                d.reviewed_connection(tx, &i.id, i.reviewed_connection.as_deref(), &c)?;
                 c.k.vault().remove_prefix(tx, &roster::key_name(&i.id))?;
                 Ok((store::disconnect(tx, &i.id)?, d.backend(&i.id).ok()))
             })?;
@@ -591,7 +613,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     );
     op!(
         Op::new(Effect::Admin, "providers.remove", "Remove your own AI provider").ui_only(),
-        |d, c, i: ById| {
+        |d, c, i: SavedConnection| {
             let p = c.read(|db| store::get(db, &i.id))?;
             if !p.custom {
                 return Err(Error::new(Code::NotAllowedNow, format!("{} comes with Chausar.", p.name))
@@ -600,7 +622,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
             if p.reach.registry.is_some() {
                 super::registry::owner(&c)?;
             }
-            d.forget(&c, &i.id).await?;
+            d.forget(&c, &i.id, i.reviewed_connection.as_deref()).await?;
             if p.reach.registry.is_some() {
                 super::registry::remove(&c, &i.id)?;
             }
@@ -620,6 +642,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
             let backend = entry.backend.ok_or_else(|| Error::not_found("provider", &i.id))?;
             let warning = backend.before();
             require_access_review(&p.id, &p.name, warning.as_deref(), i.reviewed_access.as_deref())?;
+            c.read(|db| d.reviewed_connection(db, &p.id, i.reviewed_connection.as_deref(), &c))?;
             if p.id == crate::acp::antigravity::ID {
                 return d.antigravity_login(&c, &p, i.way).await;
             }
@@ -628,8 +651,16 @@ pub fn register(s: &mut Setup, desk: Desk) {
             set(Some(workspace.clone())); // before it starts, so a quick end is not missed
             let next = backend.sign_in(i.way).await.inspect_err(|_| set(None))?;
             // A provider with a warning needs a separate Connect before it can do work.
-            if p.kind == ProviderKind::Program && warning.is_none() {
-                c.write(|tx| store::connect(tx, &i.id))?;
+            if !p.connected && p.kind == ProviderKind::Program && warning.is_none() {
+                // A saved login is already connected. Never switch it back on after a
+                // disconnect that happened while the program was starting sign-in.
+                c.write(|tx| {
+                    let now = store::get(tx, &i.id)?;
+                    if now.reach != p.reach || now.disabled != p.disabled {
+                        return Err(fault::no_access(&i.id));
+                    }
+                    store::connect(tx, &i.id)
+                }).inspect_err(|_| set(None))?;
             }
             match next {
                 SignIn::Done => {
