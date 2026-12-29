@@ -1,4 +1,4 @@
-import { ChevronDown, Moon, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Moon, SlidersHorizontal, UserRound } from "lucide-react";
 import { useId, useLayoutEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DailyUpdate, PrimaryAgent } from "@/contracts";
@@ -239,7 +239,11 @@ export function PrimaryButton({ home, busy, today, addressed }: RecipientProps) 
         aria-describedby={different ? description : undefined}
         onClick={() => set(true)}
       >
-        {compact ? <SlidersHorizontal size={15} aria-hidden /> : chosen && <Face agent={chosen} size={19} />}
+        {compact ? (
+          <SlidersHorizontal size={15} aria-hidden />
+        ) : (
+          chosen && <UserRound size={15} aria-hidden />
+        )}
         <span className={compact ? "sr-only" : "min-w-0 text-start wrap-anywhere"}>
           {today && !filled && chosen ? agentName(chosen) : primary}
         </span>
