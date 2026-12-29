@@ -127,3 +127,165 @@ async fn damaged_history_does_not_block_revocation() {
     assert_ne!(call(&url, token, "people.me", json!({})).await.0, 200);
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn team_history_records_only_actual_levels_per_device_and_survives_renames_and_removal() {
+    let (k, url, _) = engine().await;
+    let team = testkit::owner(&k).call("devices.team_create", super::team_request()).await.unwrap();
+    let ws = team["shared_id"].as_str().unwrap();
+    let personal = team["first_id"].as_str().unwrap();
+    let c = k.ctx(Actor::Owner, Some(ws));
+    let mut invite = json!({"team_id":team["id"], "name":"Mina", "role":"member",
+        "workspaces":[personal,ws]});
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let p = c.call("devices.pair_start", invite.clone()).await.unwrap();
+        let (_, d) = pair(&url, p["code"].as_str().unwrap()).await;
+        ids.push(d["ok"]["device_id"].as_str().unwrap().to_owned());
+        invite["additional_device_for"] = json!(ids[0]);
+    }
+    c.call("devices.set_role", json!({"id":ids[1],"role":"viewer"})).await.unwrap();
+    c.call("devices.rename", json!({"id":ids[2],"name":"Desk"})).await.unwrap();
+    // The server test kernel has no agent module. Give it a workspace roster and one saved role.
+    c.write(|tx| {
+        tx.execute_batch(
+            "CREATE TABLE agents(id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT, state TEXT);",
+        )?;
+        tx.execute(
+            "INSERT INTO agents VALUES ('agt_orders_111111',?1,'Orders','active'),
+             ('agt_orders_222222',?1,'Orders','archived'),('agt_hidden',?2,'Personal draft','active')",
+            [ws, personal],
+        )?;
+        tx.execute(
+            "INSERT INTO device_custom_roles(id,workspace_id,name,agents) VALUES('sales',?,'Sales',?)",
+            [ws, &json!({"agt_orders_111111":"view"}).to_string()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    c.call(
+        "devices.apply_custom_roles",
+        json!({"workspace_id":ws,"device_id":ids[2],
+        "roles":[{"id":"sales","revision":1}], "reviewed_agents":{"agt_orders_111111":"view"}}),
+    )
+    .await
+    .unwrap();
+    let input = json!({"personal_id":personal});
+    let review = c.call("devices.review_team_agents", input).await.unwrap();
+    let limit = json!({"personal_id":personal,"revision":review["revision"],
+        "limits":{"agt_orders_111111":"chat","agt_orders_222222":"none"}});
+    let save = || c.call("devices.limit_team_agents", limit.clone());
+    let history = || c.call(READ, json!({}));
+    let old = history().await.unwrap();
+    c.write(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER fail_save BEFORE INSERT ON events WHEN NEW.kind='team_agents_limited'
+            BEGIN SELECT RAISE(ABORT,'rollback'); END;",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(save().await.is_err());
+    assert_eq!(history().await.unwrap(), old);
+    c.write(|tx| {
+        tx.execute_batch("DROP TRIGGER fail_save")?;
+        Ok(())
+    })
+    .unwrap();
+    save().await.unwrap();
+    save().await.unwrap();
+    let log = history().await.unwrap();
+    let changes = &log.as_array().unwrap()[..3];
+    assert_eq!(log.as_array().unwrap().len(), old.as_array().unwrap().len() + 3);
+    for row in changes {
+        assert_eq!(row["kind"], "agents");
+        for field in ["prior", "granted"] {
+            assert_eq!(row[field]["rooms"], json!(["Shared studio"]));
+        }
+    }
+    let snapshot = json!(changes).to_string();
+    for private in
+        [ws, personal, "Personal draft", "Mina notes", "agt_orders_", "Sales", &ids[0], &ids[1], &ids[2]]
+    {
+        assert!(!snapshot.contains(private), "{snapshot}");
+    }
+    let detail =
+        |device: &str| &changes.iter().find(|r| r["device"] == device).unwrap()["granted"]["agent_changes"];
+    let label = |id: &str| format!("Mina · {}", &id[id.len() - 6..]);
+    let phone = detail(&label(&ids[0]));
+    assert_eq!(
+        phone["levels"],
+        json!([
+            {"name":"Orders · 111111","before":"manage","after":"chat"},
+            {"name":"Orders · 222222","before":"manage","after":"none"}
+        ])
+    );
+    assert_eq!(phone["new_agents_included"], false);
+    assert_eq!(
+        detail(&label(&ids[1]))["levels"],
+        json!([
+            {"name":"Orders · 222222","before":"view","after":"none"}
+        ])
+    );
+    // Pinning a stricter custom role changes only what a later role expansion can grant.
+    assert_eq!(detail("Desk"), &json!({"levels":[],"new_agents_included":null,"device_limit":"set"}));
+    c.call("devices.set_agents", json!({"id":ids[0],"workspace_id":ws,"agents":null})).await.unwrap();
+    let restored = history().await.unwrap();
+    let reset = &restored[0]["granted"]["agent_changes"];
+    assert_eq!(reset["new_agents_included"], true);
+    assert_eq!(reset["device_limit"], "removed");
+    assert_eq!(
+        reset["levels"],
+        json!([
+            {"name":"Orders · 111111","before":"chat","after":"manage"},
+            {"name":"Orders · 222222","before":"none","after":"manage"}
+        ])
+    );
+    c.write(|tx| {
+        tx.execute("UPDATE agents SET name='New name' WHERE id='agt_orders_111111'", [])?;
+        tx.execute("DELETE FROM agents WHERE id='agt_orders_222222'", [])?;
+        tx.execute("UPDATE workspaces SET name='New studio' WHERE id=?", [ws])?;
+        tx.execute("UPDATE devices SET name='New phone' WHERE id=?", [&ids[0]])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(history().await.unwrap(), restored);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn future_only_changes_legacy_rows_and_ineffective_role_edits_are_distinct() {
+    let (k, url, _) = engine().await;
+    let ws = testkit::first_workspace(&k);
+    let c = testkit::owner(&k);
+    let p = c.call("devices.pair_start", json!({"role":"member"})).await.unwrap();
+    let (_, d) = pair(&url, p["code"].as_str().unwrap()).await;
+    let id = &d["ok"]["device_id"];
+    c.write(|tx| {
+        tx.execute_batch(
+            "CREATE TABLE agents(id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT);
+            INSERT INTO device_access_history(at,kind,device,prior,granted)
+            SELECT at,'agents',device,granted,granted FROM device_access_history WHERE kind='joined';",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    for _ in 0..2 {
+        c.call("devices.set_agents", json!({"id":id,"workspace_id":ws,"agents":{}})).await.unwrap();
+    }
+    c.call(
+        "devices.apply_custom_roles",
+        json!({"device_id":id,"workspace_id":ws,"roles":[],"reviewed_agents":{}}),
+    )
+    .await
+    .unwrap();
+    let log = c.call(READ, json!({})).await.unwrap();
+    assert_eq!(log.as_array().unwrap().len(), 3, "{log}");
+    assert_eq!(
+        log[0]["granted"]["agent_changes"],
+        json!({"levels":[],"new_agents_included":false,"device_limit":"set"})
+    );
+    assert_eq!(log[1]["kind"], "agents");
+    assert!(log[1]["granted"].get("agent_changes").is_none());
+    k.shutdown().await;
+}

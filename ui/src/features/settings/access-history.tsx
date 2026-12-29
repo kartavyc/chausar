@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { AccessChange, AccessScope } from "@/contracts";
+import type { AccessChange, AccessScope, AgentLevel } from "@/contracts";
 import { type EngineError, opQuery, useEngine, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Input, Load, Select, Time } from "@/kit";
+import { agentLevelOptions } from "./device-agents";
 import { SettingTarget } from "./target";
 
 export function AccessHistory() {
@@ -24,6 +25,48 @@ function describe(scope: AccessScope) {
   const role = scope.role === "owner" ? t("Owner") : scope.role === "member" ? t("Member") : t("Viewer");
   const rooms = scope.rooms ? scope.rooms.join(", ") : t("Every workspace");
   return [role, rooms].filter(Boolean).join(" · ");
+}
+
+// Older servers and entries saved before level history have no agent_changes.
+type HistoryChange = AccessChange & {
+  granted?:
+    | (AccessScope & {
+        agent_changes?: {
+          levels: { name: string; before: AgentLevel; after: AgentLevel }[];
+          new_agents_included?: boolean | null;
+          device_limit?: "set" | "removed" | null;
+        } | null;
+      })
+    | null;
+};
+
+function agentDetails(item: HistoryChange) {
+  const change = item.granted?.agent_changes;
+  if (!change) return [t("Individual agent permissions weren’t recorded for this change.")];
+  const labels = new Map(agentLevelOptions(true).map(({ value, label }) => [value, label]));
+  const lines = change.levels.map(({ name, before, after }) =>
+    t("{name} · {after} (previously {before})", {
+      name,
+      before: labels.get(before) ?? "",
+      after: labels.get(after) ?? "",
+    }),
+  );
+  if (change.new_agents_included != null) {
+    lines.push(
+      change.new_agents_included
+        ? t("Access to future agents was restored.")
+        : t("Agents added later would be hidden."),
+    );
+  }
+  if (change.device_limit && change.new_agents_included == null) {
+    lines.push(
+      change.device_limit === "set"
+        ? t("The owner set limits that apply even if a role allows more.")
+        : t("The owner removed this device’s extra limits."),
+    );
+  }
+  if (!change.levels.length) lines.push(t("Access to existing agents stayed the same."));
+  return lines;
 }
 
 function History({ close }: { close: () => void }) {
@@ -61,7 +104,7 @@ function History({ close }: { close: () => void }) {
           className="min-w-44 flex-1"
           type="search"
           aria-label={t("Search access history")}
-          placeholder={t("Search devices and workspaces")}
+          placeholder={t("Search devices, workspaces and agents")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -76,50 +119,74 @@ function History({ close }: { close: () => void }) {
         />
       </div>
       <Load query={history}>
-        {(changes) => {
-          const rows = changes.flatMap((item) => {
-            const label = kinds.get(item.kind);
-            if (!label || (filter !== "all" && item.kind !== filter)) return [];
-            const scopes = [item.prior, item.granted]
-              .map((scope) => scope && describe(scope))
-              .filter(Boolean)
-              .join(" → ");
-            const by =
-              item.changed_by ??
-              ([
-                "joined",
-                "chrome",
-                "directory_active",
-                "directory_inactive",
-                "directory_deleted",
-                "directory_revoked",
-              ].includes(item.kind)
-                ? null
-                : t("Server owner"));
-            if (![label, item.device, by, scopes].some((v) => v?.toLocaleLowerCase().includes(term)))
-              return [];
-            return [
-              <li key={item.seq} className="space-y-1 py-3 wrap-anywhere">
-                <div className="flex flex-wrap items-baseline justify-between gap-1">
-                  <strong>
-                    {item.device} · {label}
-                  </strong>
-                  <Time at={item.at} clock className="text-sm text-mute" />
-                </div>
-                <p className="text-sm text-fg2">{scopes}</p>
-                {by && <p className="text-sm text-mute">{t("Changed by {name}", { name: by })}</p>}
-              </li>,
-            ];
-          });
-          return rows.length ? (
-            <ol className="divide-y divide-line">{rows}</ol>
-          ) : (
-            <p role="status">
-              {changes.length ? t("No changes match this search.") : t("No changes to access yet.")}
-            </p>
-          );
-        }}
+        {(changes) => <HistoryEntries changes={changes} kinds={kinds} filter={filter} term={term} />}
       </Load>
     </Dialog>
+  );
+}
+
+export function HistoryEntries({
+  changes,
+  kinds,
+  filter,
+  term,
+}: {
+  changes: HistoryChange[];
+  kinds: Map<string, string>;
+  filter: string;
+  term: string;
+}) {
+  const rows = changes.flatMap((item) => {
+    const label = kinds.get(item.kind);
+    if (!label || (filter !== "all" && item.kind !== filter)) return [];
+    const agents = item.kind === "agents";
+    const change = agents && item.granted?.agent_changes;
+    const title =
+      change && !change.levels.length && change.new_agents_included == null
+        ? t("Device limits changed")
+        : label;
+    const details = agents ? agentDetails(item) : [];
+    const scopes = (agents ? [item.granted ?? item.prior] : [item.prior, item.granted])
+      .map((scope) => scope && describe(scope))
+      .filter(Boolean)
+      .join(" → ");
+    const by =
+      item.changed_by ??
+      ([
+        "joined",
+        "chrome",
+        "directory_active",
+        "directory_inactive",
+        "directory_deleted",
+        "directory_revoked",
+      ].includes(item.kind)
+        ? null
+        : t("Server owner"));
+    if (![title, item.device, by, scopes, ...details].some((v) => v?.toLocaleLowerCase().includes(term)))
+      return [];
+    return [
+      <li key={item.seq} className="space-y-1 py-3 wrap-anywhere">
+        <div className="flex flex-wrap items-baseline justify-between gap-1">
+          <strong>
+            {item.device} · {title}
+          </strong>
+          <Time at={item.at} clock className="text-sm text-mute" />
+        </div>
+        {scopes && <p className="text-sm text-fg2">{scopes}</p>}
+        {details.map((line, index) => (
+          <p className="text-sm" key={index}>
+            {line}
+          </p>
+        ))}
+        {by && <p className="text-sm text-mute">{t("Changed by {name}", { name: by })}</p>}
+      </li>,
+    ];
+  });
+  return rows.length ? (
+    <ol className="divide-y divide-line">{rows}</ol>
+  ) : (
+    <p role="status">
+      {changes.length ? t("No changes match this search.") : t("No changes to access yet.")}
+    </p>
   );
 }

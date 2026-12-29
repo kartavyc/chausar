@@ -4,7 +4,9 @@ use super::{ReviewedDevice, ReviewedInvite, owner, plan, stale};
 use crate::devices::{
     Sessions,
     agent_access::{self, Access, Levels},
-    chrome, hash, teams,
+    chrome, hash,
+    history::DeviceLimitChange,
+    teams,
 };
 use chausar_kernel::people::agents::AgentLevel;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
@@ -205,13 +207,13 @@ fn apply(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents) -> Result<Vec<String>>
             "UPDATE devices SET agent_access=? WHERE id=?",
             params![serde_json::to_string(&access)?, id],
         )?;
-        agent_access::changed(c, tx, &id, ws, before.as_ref())?;
+        agent_access::changed_with_limit(c, tx, &id, ws, before.as_ref(), Some(DeviceLimitChange::Set))?;
         affected.push(id);
     }
     if affected.is_empty() {
         return Err(stale());
     }
-    // changed() retires sponsored codes. Retire the rest of this reviewed roster too.
+    // Changing limits retires sponsored codes. Retire the rest of this reviewed roster too.
     for invite in current.invites {
         if tx.execute(
             "UPDATE pairings SET expires_at=?1 WHERE id=?2 AND expires_at>?1",

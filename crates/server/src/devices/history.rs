@@ -1,5 +1,6 @@
 //! Only the owner can read the server's access history. Snapshot names here, never
 //! in shared event payloads, so renames and removals don't rewrite past changes.
+use chausar_kernel::people::agents::{AgentLevel, AgentScope};
 use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{Actor, Code, Ctx, Empty, Error, Op, Result, Role, Setup, Tx};
 use schemars::JsonSchema;
@@ -8,8 +9,34 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, JsonSchema)]
 struct AccessScope {
     role: Role,
-    /// None means every workspace, including future ones.
+    /// For agent edits, only the affected workspace. Otherwise None means every workspace.
     rooms: Option<Vec<String>>,
+    /// Only in the granted scope of an agent edit recorded with level details.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_changes: Option<AgentAccessChanges>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct AgentAccessChanges {
+    levels: Vec<AgentLevelChange>,
+    /// Present only if access to agents created later changed.
+    new_agents_included: Option<bool>,
+    /// A device limit can change without changing today's effective levels.
+    device_limit: Option<DeviceLimitChange>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum DeviceLimitChange {
+    Set,
+    Removed,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+struct AgentLevelChange {
+    name: String,
+    before: AgentLevel,
+    after: AgentLevel,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -38,7 +65,7 @@ pub(crate) fn current(tx: &Tx, id: &str) -> Result<Option<Grant>> {
 }
 
 impl Grant {
-    fn scope(&self, tx: &Tx) -> Result<String> {
+    fn scope(&self, tx: &Tx) -> Result<AccessScope> {
         let rooms = match self.rooms.as_deref() {
             None | Some("*") => None,
             Some(ids) => {
@@ -53,8 +80,7 @@ impl Grant {
                 )
             }
         };
-        let role = self.role;
-        Ok(serde_json::to_string(&AccessScope { role, rooms })?)
+        Ok(AccessScope { role: self.role, rooms, agent_changes: None })
     }
 }
 
@@ -70,12 +96,64 @@ pub(crate) fn changed(tx: &Tx, c: &Ctx, id: &str, prior: Option<Grant>) -> Resul
     add(tx, kind, &new.name, c.protected_device(), Some(&old), Some(&new))
 }
 
-/// The role and the workspaces are as they were. Which agents is not written here.
-pub(super) fn agents(tx: &Tx, c: &Ctx, id: &str) -> Result<()> {
-    if let Some(now) = current(tx, id)? {
-        add(tx, "agents", &now.name, c.protected_device(), Some(&now), Some(&now))?;
+// Record the effective levels used by enforcement, never the requested maximum or a role in
+// isolation. A missing scope is ordinary access. An empty scope hides even future agents.
+pub(super) fn agents(
+    tx: &Tx,
+    c: &Ctx,
+    id: &str,
+    ws: &str,
+    prior: Option<&AgentScope>,
+    granted: Option<&AgentScope>,
+    device_limit: Option<DeviceLimitChange>,
+) -> Result<()> {
+    if prior == granted && device_limit.is_none() {
+        return Ok(());
     }
-    Ok(())
+    let Some(now) = current(tx, id)? else { return Ok(()) };
+    let ordinary = if now.role == Role::Viewer { AgentLevel::View } else { AgentLevel::Manage };
+    let mut levels = Vec::new();
+    // Match the review's short suffix only for ambiguous names, including unchanged namesakes.
+    let mut q = tx.prepare(
+        "SELECT id,substr(name,1,200),count(*) OVER (PARTITION BY substr(name,1,200))
+         FROM agents WHERE workspace_id=? ORDER BY name,id",
+    )?;
+    let mut rows = q.query([ws])?;
+    while let Some(row) = rows.next()? {
+        let agent: String = row.get(0)?;
+        let before = prior.map_or(ordinary, |s| s.level(&agent));
+        let after = granted.map_or(ordinary, |s| s.level(&agent));
+        if before != after {
+            let mut name: String = row.get(1)?;
+            if row.get::<_, i64>(2)? > 1 {
+                name = distinguish(name, &agent);
+            }
+            levels.push(AgentLevelChange { name, before, after });
+        }
+    }
+    let new_agents_included = (prior.is_none() != granted.is_none()).then_some(granted.is_none());
+    if levels.is_empty() && new_agents_included.is_none() && device_limit.is_none() {
+        return Ok(());
+    }
+    let duplicate: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM devices WHERE name=? AND id!=? AND revoked_at IS NULL)",
+        params![now.name, id],
+        |r| r.get(0),
+    )?;
+    let device = if duplicate { distinguish(now.name, id) } else { now.name };
+    let room: String =
+        tx.query_row("SELECT substr(name,1,200) FROM workspaces WHERE id=?", [ws], |r| r.get(0))?;
+    let scope =
+        |agent_changes| AccessScope { role: now.role, rooms: Some(vec![room.clone()]), agent_changes };
+    let changes = AgentAccessChanges { levels, new_agents_included, device_limit };
+    insert(tx, "agents", &device, c.protected_device(), Some(scope(None)), Some(scope(Some(changes))))
+}
+
+fn distinguish(name: String, id: &str) -> String {
+    match id.get(id.len().saturating_sub(6)..).filter(|_| id.len() > 6) {
+        Some(short) => format!("{name} · {short}"),
+        None => name,
+    }
 }
 
 pub(super) fn joined(tx: &Tx, id: &str) -> Result<()> {
@@ -111,10 +189,23 @@ fn add(
     prior: Option<&Grant>,
     granted: Option<&Grant>,
 ) -> Result<()> {
-    let actor: Option<String> =
-        tx.query_row("SELECT substr(name,1,200) FROM devices WHERE id=?", [by], |r| r.get(0)).optional()?;
     let before = prior.map(|g| g.scope(tx)).transpose()?;
     let after = granted.map(|g| g.scope(tx)).transpose()?;
+    insert(tx, kind, name, by, before, after)
+}
+
+fn insert(
+    tx: &Tx,
+    kind: &str,
+    name: &str,
+    by: Option<&str>,
+    prior: Option<AccessScope>,
+    granted: Option<AccessScope>,
+) -> Result<()> {
+    let actor: Option<String> =
+        tx.query_row("SELECT substr(name,1,200) FROM devices WHERE id=?", [by], |r| r.get(0)).optional()?;
+    let before = prior.map(|g| serde_json::to_string(&g)).transpose()?;
+    let after = granted.map(|g| serde_json::to_string(&g)).transpose()?;
     tx.execute(
         "INSERT INTO device_access_history(at,kind,device,changed_by,prior,granted)
          VALUES(?,?,substr(?,1,200),?,?,?)",

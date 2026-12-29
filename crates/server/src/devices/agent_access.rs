@@ -148,13 +148,25 @@ fn less(before: Option<&AgentScope>, after: Option<&AgentScope>) -> bool {
 }
 
 pub(super) fn changed(c: &Ctx, tx: &Tx, id: &str, ws: &str, prior: Option<&AgentScope>) -> Result<()> {
-    if less(prior, scope(tx, id, ws)?.as_ref())
+    changed_with_limit(c, tx, id, ws, prior, None)
+}
+
+pub(super) fn changed_with_limit(
+    c: &Ctx,
+    tx: &Tx,
+    id: &str,
+    ws: &str,
+    prior: Option<&AgentScope>,
+    limit: Option<history::DeviceLimitChange>,
+) -> Result<()> {
+    let granted = scope(tx, id, ws)?;
+    if less(prior, granted.as_ref())
         && let Some(AgentsNarrowed(end_work)) = c.k.ext::<AgentsNarrowed>().as_deref()
     {
         end_work(tx, id, ws)?;
     }
     super::invites::cancel_sponsored(tx, id)?;
-    history::record(history::agents(tx, c, id));
+    history::record(history::agents(tx, c, id, ws, prior, granted.as_ref(), limit));
     tx.emit(NewEvent {
         workspace_id: None,
         topic: "devices".into(),
@@ -224,7 +236,12 @@ fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
             return Ok(false);
         }
         tx.execute("UPDATE devices SET agent_access=? WHERE id=?", params![next, i.id])?;
-        changed(c, tx, &i.id, &i.workspace_id, prior.as_ref())?;
+        let limit = if chosen.is_some() {
+            history::DeviceLimitChange::Set
+        } else {
+            history::DeviceLimitChange::Removed
+        };
+        changed_with_limit(c, tx, &i.id, &i.workspace_id, prior.as_ref(), Some(limit))?;
         Ok(true)
     })
 }
