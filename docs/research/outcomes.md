@@ -346,6 +346,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Two open questions | Answer one question, restart the local engine and finish the same task from its remaining question. | chat-live-questions | 1 | |
 | Settings → Reviewers | Try a backup reviewer, an explicit request for human review and an exhausted list. Check which changes require the owner. | automatic-review | 3 | |
 | Settings → Review accounts in a packaged app | Supply the development review port to both builds. Only the development engine may replace the provider list. Neither list request may contact that port. | review-fixture-boundary | 1 | |
+| Meetings → Local speech readiness | A simulated recognizer can stand in for a missing speech model only during development. The packaged engine must keep showing what is missing. | local-speech-boundary | 1 | |
 | Routines → Daily task review | Choose the agent, review only stale work and keep the check paused on restart. Repeat in Hindi. | daily-task-review | 2 | |
 | Apps → Repair a local tool server | Check the replacement program and its digest. Keep its tools unavailable while the owner reviews the change. | mcp-program-repair | 1 | |
 | Apps → Review a web plugin | Review the proposed tools on a wide or narrow screen. Check cancellation, local programs and member restrictions. | plugin-file | 4 | |
@@ -421,13 +422,13 @@ node scripts/check-outcomes.mjs --references --markdown "$out/results.json" "$ou
 node scripts/check-outcomes.mjs --scenarios --markdown "$out/results.json" "$out/files" > "$out/scenarios.md"
 ```
 
-Use the development engine for the full suite above. The simulated meeting participant, AI reviewer and local shop rely on development-only settings. The packaged engine must refuse all three. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
+Use the development engine for the full suite above. The simulated meeting participant, AI reviewer, local shop and speech outage rely on development-only settings. The packaged engine must refuse each simulation. To verify this, keep the packaged interface in `CHAUSAR_UI` and set `CHAUSAR_BIN` to the bundled engine. From the UI directory run the following checks separately.
 
 ```sh
-CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts review-fixture-boundary.spec.ts product-stock-origin.spec.ts
+CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts review-fixture-boundary.spec.ts product-stock-origin.spec.ts local-speech-boundary.spec.ts
 ```
 
-All three checks must leave the local test services untouched. Keep the packaged engine results separate from checks with simulated providers.
+These checks must leave the local test services untouched. Keep the packaged engine results separate from checks with simulated providers.
 
 Use `node scripts/check-outcomes.mjs --files` to list just the test files above. For a release, check the whole suite. Ask someone else to break each new promise with a change of account, a late response, a restart or a cancellation. Record the failing case before changing the product. Keep real-provider checks, OS permissions, signed distribution and commercial outcomes separate. No automated local result establishes those.
 
