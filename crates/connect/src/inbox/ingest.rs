@@ -297,6 +297,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
                     "preview": if personal { String::new() } else { it.text.chars().take(200).collect::<String>() },
                 }),
             ))?;
+            if polled && c.connector == "mail" && tx.actor() == "system:connect.poll" {
+                crate::adapters::mail::filing::enqueue(tx, c, it, &id)?;
+            }
             if polled && c.connector == "slack" && !opted_out {
                 // Listening to extra messages for review cannot expand a workflow trigger.
                 super::slack::enqueue(tx, c, &thread, &id, &person_id, seq, !account_addressed)?;

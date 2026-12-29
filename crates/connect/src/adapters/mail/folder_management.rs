@@ -85,7 +85,7 @@ fn owner(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
-fn account(ctx: &Ctx, id: &str, account_id: &str) -> Result<Conn> {
+pub(super) fn account(ctx: &Ctx, id: &str, account_id: &str) -> Result<Conn> {
     owner(ctx)?;
     let ws = ctx.workspace()?;
     let row = ctx.read(|db| crate::connection::get(db, ws, id))?;

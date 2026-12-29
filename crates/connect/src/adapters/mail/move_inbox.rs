@@ -11,6 +11,7 @@ use chausar_kernel::{
 use std::collections::BTreeMap;
 
 mod check;
+pub(super) use check::capabilities;
 use check::{execute, prepare};
 
 #[derive(Deserialize, JsonSchema)]
@@ -135,6 +136,17 @@ fn overlap(c: &Conn, key: &str, input: &Move) -> Result<()> {
 }
 
 pub(super) async fn run(c: &Conn, k: Cfg, input: Move) -> Result<Value> {
+    run_checked(c, k, input, None).await
+}
+
+pub(super) async fn file(c: &Conn, pending: &filing::Pending) -> Result<Value> {
+    let k = cfg(c)?;
+    let destination = pending.verify(c, None)?;
+    let input = Move { message_ids: vec![pending.message_id.clone()], destination };
+    run_checked(c, k, input, Some(pending)).await
+}
+
+async fn run_checked(c: &Conn, k: Cfg, input: Move, pending: Option<&filing::Pending>) -> Result<Value> {
     let p = plan(&c.ctx, &c.row, &input)?;
     if c.ctx.agreed()?.is_some_and(|f| f.content != Some(p.digest())) {
         return Err(changed());
@@ -143,8 +155,11 @@ pub(super) async fn run(c: &Conn, k: Cfg, input: Move) -> Result<Value> {
     // an uncertain move. A different target cannot reuse a confirmed response.
     let uids = p.items.keys().map(u32::to_string).collect::<Vec<_>>().join(",");
     let key = format!("mail.move:{}:{}:{uids}", c.row.id, p.validity);
-    let request = json!({"connection_id":c.row.id, "destination":p.destination,
+    let mut request = json!({"connection_id":c.row.id, "destination":p.destination,
         "message_ids":p.items.values().map(|i| &i.id).collect::<Vec<_>>(), "review":p.digest()});
+    if let Some(pending) = pending {
+        request["filing_rule_id"] = json!(pending.rule_id);
+    }
     let summary = p.facts(&c.row).summary.unwrap_or_default();
     let mut partial = None;
     let result = c
@@ -159,9 +174,12 @@ pub(super) async fn run(c: &Conn, k: Cfg, input: Move) -> Result<Value> {
                 if let Err(e) = overlap(c, &key, &input) {
                     return Dispatch::Rejected(e);
                 }
-                let m = match prepare(&k, &p).await.and_then(|m| {
+                let m = match prepare(&k, &p, pending.map(|_| c)).await.and_then(|m| {
                     verify(c, &input, &p)?;
                     overlap(c, &key, &input)?;
+                    if let Some(pending) = pending {
+                        pending.verify(c, Some(m.dest_validity))?;
+                    }
                     Ok(m)
                 }) {
                     Ok(m) => m,

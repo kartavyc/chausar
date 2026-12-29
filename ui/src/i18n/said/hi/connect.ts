@@ -214,6 +214,13 @@ export const hi: Words = {
   "Chausar checks that the folder is still empty just before deletion. IMAP cannot lock it between the check and deletion. New mail or a replacement folder could be deleted in that gap.":
     "हटाने से ठीक पहले चौसर जाँचता है कि फ़ोल्डर अभी भी खाली है। जाँच और हटाने के बीच IMAP फ़ोल्डर को लॉक नहीं कर सकता। इस दौरान आया नया ईमेल या इसी नाम से दोबारा बना फ़ोल्डर भी हट सकता है।",
   "List IMAP folders to manage": "IMAP फ़ोल्डर की सूची देखें",
+  "List email filing rules": "ईमेल फ़ोल्डर में रखने के नियम देखें",
+  "Review an email filing rule": "ईमेल फ़ोल्डर में रखने का नियम जाँचें",
+  "Apply a reviewed email filing rule": "ईमेल फ़ोल्डर में रखने का जाँचा हुआ नियम लागू करें",
+  "Choose a regular folder for new email.": "नए ईमेल के लिए कोई सामान्य फ़ोल्डर चुनें।",
+  "That is not a usable domain.": "इस डोमेन का इस्तेमाल नहीं कर सकते।",
+  "The mailbox, folder or filing rule changed. Review the rule again.":
+    "ईमेल खाता, फ़ोल्डर या ईमेल रखने का नियम बदल गया है। नियम फिर से जाँचें।",
   "Review an IMAP folder change": "IMAP फ़ोल्डर में बदलाव की समीक्षा करें",
   "Apply a reviewed IMAP folder change": "IMAP फ़ोल्डर में जाँचा गया बदलाव लागू करें",
   "This server did not identify the mail folder safely.": "इस सर्वर पर मेल फ़ोल्डर की पुष्टि नहीं हो सकी।",

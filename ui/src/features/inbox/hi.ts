@@ -50,6 +50,23 @@ export const hi = {
   "Sending in {n} seconds": "{n} सेकंड में भेजा जाएगा",
   "Don’t send": "न भेजें",
   "Couldn’t verify the email’s current folder.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
+  "Change folder": "फ़ोल्डर बदलें",
+  "Email filing rules": "ईमेल फ़ोल्डर में रखने के नियम",
+  "Review filing rule": "ईमेल रखने का नियम जाँचें",
+  "Stop filing rule": "ईमेल रखने का नियम रोकें",
+  "Filing rule stopped.": "ईमेल रखने का नियम रोक दिया गया।",
+  "Filing rule saved.": "ईमेल रखने का नियम सहेज लिया गया।",
+  "Current destination": "अभी का फ़ोल्डर",
+  "name@example.com or @example.com": "name@example.com या @example.com",
+  "Only new incoming email moves on the mail server. Existing mail stays where it is. Chausar keeps its conversation copy.":
+    "मेल सर्वर पर सिर्फ़ नए आने वाले ईमेल का फ़ोल्डर बदलेगा। पुराने ईमेल वहीं रहेंगे। बातचीत की कॉपी चौसर में रहेगी।",
+  "An exact address wins. Otherwise the most specific domain wins, including subdomains. The From address can be forged.":
+    "पहले पूरे पते का नियम लागू होता है। वह न मिले तो सबसे लंबे मिलते हुए डोमेन का नियम लागू होता है। इसमें उसके उपडोमेन भी आते हैं। भेजने वाले का पता नकली भी हो सकता है।",
+  "Stop this rule for future mail. Other matching rules can still apply.":
+    "नए ईमेल के लिए यह नियम रोकें। मेल खाने वाले दूसरे नियम अब भी लागू हो सकते हैं।",
+  "Move each matching email from Inbox automatically until you change or stop this rule. Automatic replies and mailing lists are skipped.":
+    "जब तक आप नियम बदलते या रोकते नहीं हैं, इससे मेल खाने वाला हर ईमेल इनबॉक्स से अपने आप चुने हुए फ़ोल्डर में जाएगा। अपने आप भेजे गए जवाब और मेलिंग लिस्ट के ईमेल छोड़ दिए जाएँगे।",
+  "Check this rule before relying on it.": "इस नियम पर भरोसा करने से पहले इसे जाँचें।",
   "Change mailbox read status": "मेल खाते में पढ़ने की स्थिति बदलें",
   "Move email": "ईमेल दूसरे फ़ोल्डर में ले जाएँ",
   "Couldn’t check earlier mailbox changes.": "मेल खाते में पहले किए गए बदलावों की जाँच नहीं हो सकी।",

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Connection, InboxMessage, OpName, PhoneMediaReview, PhoneMediaTurn } from "@/contracts";
 import { asError, EngineError } from "@/engine/client";
 import { MailFolderManager } from "@/features/connections/mail-folder-management";
+import { MailFiling } from "@/features/inbox/mail-filing";
 import { MailAttachments } from "@/features/inbox/mail-attachments";
 import { PhoneMediaEntry } from "@/features/inbox/phone-media";
 import { dispatch, Document } from "./fake-dom";
@@ -19,7 +20,16 @@ vi.mock("@/engine", () => ({
   EngineError,
   useCall: () => calls[workspace],
   useHasAll: (ops: OpName[]) => ops.every((op) => !missing.has(op)),
-  useOp: () => ({ data: true }),
+  useOp: (op: string) => {
+    if (op === "connections.mail_rules")
+      return {
+        data: { revision: "r1", rules: [{ sender: "@shop.test", destination: "Quotes" }] },
+        refetch: vi.fn(),
+      };
+    if (op === "connections.mail_folders")
+      return { data: [{ id: "Orders", path: ["Orders"] }], refetch: vi.fn() };
+    return { data: true };
+  },
   useWorkspace: () => ({ id: workspace }),
 }));
 vi.mock("@/shell/layout", () => ({ useNarrow: () => true }));
@@ -524,4 +534,47 @@ it("keeps an uncertain deletion receipt after a read-only folder refresh", async
     expect.any(AbortSignal),
   );
   expect(button("View receipt")).toBeDefined();
+});
+
+it("reviews an exact mailbox and destination before enabling a filing rule", async () => {
+  await show(<MailFiling account={mailbox} />);
+  await click("Email filing rules");
+  await act(() => changeName!("pat@shop.test"));
+  await click("Select Orders");
+  calls.one.mockResolvedValueOnce({ sender: "pat@shop.test", destination: "Orders", review: "bound" });
+  await click("Review filing rule", 2);
+  const change = {
+    connection_id: mailbox.id,
+    account_id: "account",
+    sender: "pat@shop.test",
+    destination: "Orders",
+    revision: "r1",
+  };
+  expect(calls.one).toHaveBeenCalledTimes(1);
+  expect(calls.one.mock.calls[0]?.slice(0, 2)).toEqual(["connections.mail_rule_review", change]);
+  await click("Save rule", 2);
+  expect(calls.one).toHaveBeenCalledTimes(2);
+  expect(calls.one.mock.calls[1]?.slice(0, 2)).toEqual([
+    "connections.mail_rule_apply",
+    { change, review: "bound" },
+  ]);
+});
+
+it("drops the filing review when a mailbox changes and hides it on older engines", async () => {
+  await show(<MailFiling account={mailbox} />);
+  await click("Email filing rules");
+  calls.one.mockResolvedValueOnce({
+    sender: "@shop.test",
+    previous: "Quotes",
+    destination: null,
+    review: "stop",
+  });
+  await click("Stop");
+  expect(button("Stop filing rule")).toBeDefined();
+  await show(<MailFiling account={{ ...mailbox, updated_at: 2 }} />);
+  expect(button("Stop filing rule")).toBeUndefined();
+  missing.add("connections.mail_rule_apply");
+  await show(<MailFiling account={mailbox} />);
+  expect(button("Email filing rules")).toBeUndefined();
+  expect(calls.one).toHaveBeenCalledTimes(1);
 });

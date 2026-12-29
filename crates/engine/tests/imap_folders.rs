@@ -1,4 +1,4 @@
-//! Read-only IMAP on loopback, with real folder selection, checkpoints and workflow delivery.
+//! IMAP on loopback, with real folder selection, checkpoints and workflow delivery.
 
 use chausar_connect::{Connect, connection};
 use chausar_kernel::{Actor, Code, Ctx, Kernel, Module, Role, Secret, testkit};
@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+
+#[path = "imap_folders/filing.rs"]
+mod filing;
 
 const LIST: &str = "connections.mail_folders";
 const STATUS: &str = "connections.mail_folder_status";
@@ -54,6 +57,7 @@ struct Folder {
 
 #[derive(Default)]
 struct Mailbox {
+    filing: filing::Moves,
     folders: Mutex<BTreeMap<&'static str, Folder>>,
     requests: Mutex<Vec<String>>,
 }
@@ -84,9 +88,20 @@ impl Mailbox {
         let mut response = String::new();
         for uid in uids {
             let Some(letter) = all[folder].messages.get(uid - 1) else { continue };
+            if self.filing.moved(folder, uid) {
+                continue;
+            }
             let date = letter.internal_date();
             let bytes = letter.mime.len();
             match fields {
+                "(UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])" => {
+                    let mid = letter.mime.lines().find(|l| l.starts_with("Message-ID:")).unwrap();
+                    let header = format!("{mid}\r\n\r\n");
+                    response.push_str(&format!(
+                        "* {uid} FETCH (UID {uid} FLAGS () BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n{header})\r\n",
+                        header.len()
+                    ));
+                }
                 "(UID RFC822.SIZE)" => {
                     response.push_str(&format!("* {uid} FETCH (UID {uid} RFC822.SIZE {bytes})\r\n"))
                 }
@@ -124,7 +139,22 @@ async fn imap() -> (u16, Arc<Mailbox>) {
                 while let Ok(Some(line)) = lines.next_line().await {
                     let (tag, cmd) = line.split_once(' ').unwrap();
                     // Never keep the credentials in the protocol transcript.
+                    if cmd.contains("HEADER.FIELDS") {
+                        mailbox.filing.before_move().await;
+                    }
                     let answer = match cmd {
+                        "CAPABILITY" => "* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n".into(),
+                        "SELECT INBOX" => {
+                            folder = INBOX.into();
+                            mailbox.examine(INBOX)
+                        }
+                        _ if cmd.starts_with("LIST ") && !cmd.contains('*') => mailbox.list_destination(cmd),
+                        _ if cmd.starts_with("UID MOVE ") => {
+                            assert_eq!(folder, INBOX);
+                            let Some(answer) = mailbox.move_once(cmd) else { break };
+                            answer
+                        }
+                        _ if cmd.starts_with("UID SEARCH UID ") => mailbox.filing.search(cmd),
                         "LOGIN \"desk@shop.test\" \"synthetic-imap\"" | "LOGOUT" => String::new(),
                         "LIST \"\" \"*\"" => concat!(
                             "* LIST (\\Inbox) \"/\" INBOX\r\n",

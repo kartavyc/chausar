@@ -99,7 +99,7 @@ pub(super) fn entry(line: &str, literal: Option<Vec<u8>>) -> Option<Listed> {
     Some(Listed { id, delimiter, flags: flags.split_ascii_whitespace().map(str::to_string).collect() })
 }
 
-fn eligible_for_poll(folder: &Listed, configured_sent: Option<&str>) -> bool {
+pub(super) fn eligible_for_poll(folder: &Listed, configured_sent: Option<&str>) -> bool {
     let id = &folder.id;
     folder.selectable()
         && !["\\SENT", "\\DRAFTS", "\\TRASH", "\\JUNK", "\\ALL", "\\INBOX"]

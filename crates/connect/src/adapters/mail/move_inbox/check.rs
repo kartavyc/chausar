@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Prepared {
     imap: Imap,
-    dest_validity: u32,
+    pub(super) dest_validity: u32,
     next: Option<u32>,
     /// Inbox UID to the copy of that same message a view already showed before the move.
     held: BTreeMap<u32, u32>,
@@ -73,8 +73,7 @@ async fn stamp(m: &mut Imap, uid: u32) -> Option<(u32, String)> {
     found
 }
 
-pub(super) async fn prepare(k: &Cfg, p: &Plan) -> Result<Prepared> {
-    let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
+pub(in crate::adapters::mail) async fn capabilities(m: &mut Imap) -> Result<Lines> {
     let caps = m.cmd("CAPABILITY").await?;
     if !caps.iter().any(|(line, _)| {
         line.to_ascii_uppercase()
@@ -83,8 +82,19 @@ pub(super) async fn prepare(k: &Cfg, p: &Plan) -> Result<Prepared> {
     }) {
         return Err(Error::new(Code::NotAllowedNow, "This mail server cannot move emails safely."));
     }
+    Ok(caps)
+}
+
+pub(super) async fn prepare(k: &Cfg, p: &Plan, automatic: Option<&Conn>) -> Result<Prepared> {
+    let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
+    let caps = capabilities(&mut m).await?;
     // An ordinary destination already holding a copy is not proof of this move.
-    let is_view = folders::destination(&mut m, &p.destination).await?;
+    let is_view = if let Some(c) = automatic {
+        filing::destination(c, &mut m, &p.destination, &caps).await?;
+        false
+    } else {
+        folders::destination(&mut m, &p.destination).await?
+    };
     let (dest, status) = m.command(&format!("EXAMINE {}", quote(&p.destination))).await?;
     let dest_validity = folders::examined(&dest, &status, "UIDVALIDITY").map_err(|_| changed())?;
     let next = folders::examined(&dest, &status, "UIDNEXT").ok();

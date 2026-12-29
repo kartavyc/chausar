@@ -540,6 +540,7 @@ async fn remove(ctx: &Ctx, id: &str, review: Option<&str>) -> Result<Done> {
         tx.execute("DELETE FROM inbox_reply_facts WHERE id=?", [id])?;
         tx.execute("DELETE FROM inbox_reply_library WHERE id=?", [id])?;
         tx.execute("DELETE FROM mail_folder_sync WHERE connection_id=?", [id])?;
+        tx.execute("DELETE FROM mail_filing_rules WHERE connection_id=?", [id])?;
         tx.advance::<ConnectionMachine>(id, ConnectionEvent::Remove, Some("owner removed it"))?;
         Ok(cleanup)
     })?;

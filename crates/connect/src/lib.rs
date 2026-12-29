@@ -83,6 +83,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "connect", version: 26, sql: include_str!("sql/026_agent_mail_run.sql") },
     Migration { module: "connect", version: 27, sql: include_str!("sql/027_telegram_groups.sql") },
     Migration { module: "connect", version: 28, sql: include_str!("sql/028_slack_reviews.sql") },
+    Migration { module: "connect", version: 29, sql: include_str!("sql/029_mail_filing_rules.sql") },
 ];
 
 pub struct Connect {
@@ -140,6 +141,7 @@ impl Module for Connect {
         poll::register(s);
         adapters::mail::attachment::register(s);
         adapters::mail::folder_management::register(s);
+        adapters::mail::filing::register(s);
         inbox::register(s);
         phone::register(s);
         calendar::register(s);

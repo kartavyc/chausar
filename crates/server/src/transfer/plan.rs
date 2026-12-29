@@ -335,6 +335,7 @@ pub const FATES: &[(&str, Fate)] = &[
             moves: true,
         },
     ),
+    ("mail_filing_rules", THIS_COMPUTER),
     ("mail_folder_sync", THIS_COMPUTER),
     ("market_bills", Data),
     (

@@ -5,6 +5,7 @@ import { asError, opQuery, useAction, useCall, useEngine, useOp, useWorkspace } 
 import { t } from "@/i18n";
 import { Button, Dialog, Facts, Field, Select } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
+import { MailFiling } from "./mail-filing";
 import {
   type Folder,
   type MailChange,
@@ -211,6 +212,7 @@ export function MailControls({
             {t("Move email")}
           </Button>
         )}
+        {account && <MailFiling account={account} />}
       </div>
       <div role="status" className="space-y-1 wrap-anywhere">
         {receipts.error && <p>{t("Couldn’t check earlier mailbox changes.")}</p>}
