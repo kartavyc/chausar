@@ -2037,6 +2037,10 @@
       "crate": "agents"
     },
     {
+      "text": "Ask for saved reply changes in a private chat with the owner.",
+      "crate": "connect"
+    },
+    {
       "text": "Ask for the report without a password, or as a spreadsheet or CSV.",
       "crate": "files"
     },
@@ -4221,6 +4225,10 @@
       "crate": "careers"
     },
     {
+      "text": "Check this wording before saving it for your team.",
+      "crate": "connect"
+    },
+    {
       "text": "Check this workspace’s calendar subscription",
       "crate": "server"
     },
@@ -5521,6 +5529,10 @@
       "crate": "computer"
     },
     {
+      "text": "Client",
+      "crate": "connect"
+    },
+    {
       "text": "Client record types",
       "crate": "market"
     },
@@ -5855,6 +5867,10 @@
     {
       "text": "Connected and working.",
       "crate": "market"
+    },
+    {
+      "text": "Connection",
+      "crate": "connect"
     },
     {
       "text": "Connection type",
@@ -13745,6 +13761,10 @@
       "crate": "agents"
     },
     {
+      "text": "Propose one reply or one signature at a time.",
+      "crate": "connect"
+    },
+    {
       "text": "Propose one to five ways to earn at a time. Two or three are usually right.",
       "crate": "plans"
     },
@@ -13755,6 +13775,14 @@
     {
       "text": "Propose ways to earn",
       "crate": "plans"
+    },
+    {
+      "text": "Proposed reply",
+      "crate": "connect"
+    },
+    {
+      "text": "Proposed signature",
+      "crate": "connect"
     },
     {
       "text": "Provider history",
@@ -15041,6 +15069,10 @@
       "crate": "agents"
     },
     {
+      "text": "Reply title",
+      "crate": "connect"
+    },
+    {
       "text": "Reply to everyone in the meeting",
       "crate": "connect"
     },
@@ -15303,6 +15335,10 @@
     {
       "text": "Review a server transfer",
       "crate": "server"
+    },
+    {
+      "text": "Review a shared email reply or signature",
+      "crate": "connect"
     },
     {
       "text": "Review a shared workspace naming offer",
@@ -27667,6 +27703,14 @@
     {
       "text": "Your sending limits go by these numbers. Nothing in them says who the messages were for.",
       "crate": "outreach"
+    },
+    {
+      "text": "Your team can use this reply. It replaces any reply with this exact title. Nothing is sent.",
+      "crate": "connect"
+    },
+    {
+      "text": "Your team can use this signature. It replaces any current signature. Nothing is sent.",
+      "crate": "connect"
     },
     {
       "text": "Your totals stay right. Nothing in them says who it was for.",
