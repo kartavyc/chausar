@@ -47,16 +47,21 @@ function NextAI({ conversation, team }: Chat) {
 }
 
 // A credit error in the transcript only has the chat ID. Read its current
-// queue before offering a scheduled change, just as the live waiting line does.
-function QueuedChat({ id }: { id: string }) {
+// work before offering a scheduled change, just as the live waiting line does.
+function BusyChat({ reply }: { reply: InterruptedReply }) {
+  const id = reply.chat;
   const { byId } = useWho();
   const query = useOp("conversations.get", { id }, { topics: ["conversations", "runs", "queued_messages"] });
   const chat = query.data;
-  if (query.error || chat?.id !== id || chat.kind !== "direct" || !chat.queued) return null;
+  if (query.error || chat?.id !== id || chat.kind !== "direct") return null;
+  if (!chat.queued && !chat.active.some((run) => run.id !== reply.id)) return null;
   return <NextAI conversation={chat} team={chat.agent_ids.flatMap((agent) => byId.get(agent) ?? [])} />;
 }
 
-function identity(p: Provider) {
+function identity(p: Provider, plan: boolean) {
+  // Credit depletion can change readiness while this dialog is opening.
+  // Disconnecting still uses the full impact review in the account controls.
+  const account = plan && p.continuity?.account_revision;
   return JSON.stringify([
     p.id,
     p.name,
@@ -66,11 +71,9 @@ function identity(p: Provider) {
     p.account,
     p.base_url,
     p.works_here,
-    // Continuity also tracks whether the last request is still in flight.
-    // Finishing it changes the impact of disconnecting, not the account.
-    p.backup_revision ?? p.continuity?.revision,
-    p.work_revision,
-    p.state,
+    account || p.continuity?.revision,
+    account ? null : p.work_revision,
+    account ? null : p.state,
     p.version,
   ]);
 }
@@ -124,7 +127,7 @@ function Review({ id, issue, chat, reply }: Props) {
           if (!account) return;
           // Check once at opening. Background refreshes must not unmount
           // a sign-in form while the owner types.
-          const check = { account: identity(account), checking: true };
+          const check = { account: identity(account, plan), checking: true };
           review(check);
           void query.refetch().then(() => {
             review((current) => (current === check ? { ...check, checking: false } : current));
@@ -143,7 +146,7 @@ function Review({ id, issue, chat, reply }: Props) {
         >
           {seen.checking ? (
             <Waiting />
-          ) : !account || seen.account !== identity(account) ? (
+          ) : !account || seen.account !== identity(account, plan) ? (
             <p role="status">{t("This connection changed. Close this window and open the account again.")}</p>
           ) : (
             <div className="grid gap-3 text-sm">
@@ -162,7 +165,7 @@ function Review({ id, issue, chat, reply }: Props) {
               </Suspense>
               {reply && plan ? (
                 <FinishReply
-                  fallback={chat ? <NextAI {...chat} /> : <QueuedChat id={reply.chat} />}
+                  fallback={chat ? <NextAI {...chat} /> : <BusyChat reply={reply} />}
                   reply={reply}
                   from={account.id}
                   list={query.data ?? []}

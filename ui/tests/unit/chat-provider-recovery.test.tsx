@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   allowed: true,
   online: true,
   run: undefined as Run | undefined,
+  chat: undefined as Conversation | undefined,
   signal: undefined as ((s: Signal) => void) | undefined,
   write: vi.fn(),
   refresh: vi.fn(),
@@ -30,7 +31,14 @@ vi.mock("@/engine", async (load) => ({
   useWorkspace: () => ({ id: "studio" }),
   useStatus: () => ({ state: state.online ? "online" : "connecting" }),
   useOp: (op: string) => ({
-    data: op === "providers.list" ? state.providers : op === "runs.get" ? state.run : undefined,
+    data:
+      op === "providers.list"
+        ? state.providers
+        : op === "runs.get"
+          ? state.run
+          : op === "conversations.get"
+            ? state.chat
+            : undefined,
     refetch: state.refresh,
   }),
   useOperations: () => ({ data: new Map([["conversations.choose_ai", {}]]) }),
@@ -40,7 +48,7 @@ vi.mock("@/engine", async (load) => ({
   },
 }));
 vi.mock("@/shell/role", () => ({ useOwner: () => state.owner, useMay: () => state.allowed }));
-vi.mock("@/features/agents/use-agents", () => ({ useWho: () => ({ byId: new Map() }) }));
+vi.mock("@/features/agents/use-agents", () => ({ useWho: () => ({ byId: new Map([[agent.id, agent]]) }) }));
 vi.mock("@/features/chat/helpers", () => ({ useHelperGroups: () => undefined, waitingFor: () => "" }));
 vi.mock("@/kit", async (load) => ({
   ...(await load<typeof import("@/kit")>()),
@@ -115,6 +123,7 @@ const device = { onLine: true };
 beforeEach(() => {
   state.owner = state.allowed = state.online = device.onLine = true;
   state.run = run;
+  state.chat = undefined;
   state.providers = [
     { ...codex(), id: "other", name: "Another AI", account: "Wrong login", default: true },
     codex(),
@@ -180,19 +189,51 @@ it("opens the exact account and its real plan controls in place without placing 
 });
 it("keeps the same account open when the last request settles but rejects a replaced login", async () => {
   const p = codex();
-  const busy = { ...p, backup_revision: "account-1", continuity: { ...p.continuity!, in_use: true } };
+  const busy = {
+    ...p,
+    backup_revision: "ready",
+    continuity: { ...p.continuity!, account_revision: "account-1", in_use: true },
+  };
   state.providers = [busy];
   await renderPlan();
   await click("Review AI plan");
-  const settled = { ...busy, continuity: { ...p.continuity!, revision: "idle", in_use: false } };
+  const settled: Provider = {
+    ...busy,
+    state: "unhealthy",
+    backup_revision: null,
+    continuity: { ...busy.continuity, revision: "idle", in_use: false },
+  };
   state.providers = [settled];
   await renderPlan();
   expect(dom.body.textContent).toContain("Studio owner");
   expect(dom.body.textContent).toContain("Use another AI");
-  state.providers = [{ ...settled, backup_revision: "account-2" }];
+  state.providers = [{ ...settled, continuity: { ...settled.continuity!, account_revision: "account-2" } }];
   await renderPlan();
   expect(dom.body.textContent).toContain("This connection changed");
   expect(dom.body.textContent).not.toMatch(/Studio owner|Use another AI/);
+});
+it("offers scheduling from an earlier credit error only while other work is active or queued", async () => {
+  const reply = { id: "earlier", chat: chat.id, turn: run.turn };
+  state.run = {
+    ...run,
+    id: reply.id,
+    state: "failed",
+    error: { code: "budget_exceeded", message: "", data: { provider: "codex" } },
+  };
+  const render = () => show(<ProviderRecovery issue="credit" id="codex" reply={reply} />);
+  state.chat = { ...chat, active: [] };
+  await render();
+  await click("Review AI plan");
+  expect(dom.body.textContent).not.toContain("Use another AI");
+  state.chat = { ...chat, active: [{ ...chat.active[0]!, id: reply.id }] };
+  await render();
+  expect(dom.body.textContent).not.toContain("Use another AI");
+  state.chat = { ...chat, queued: 0 };
+  await render();
+  expect(dom.body.find((e) => e.tagName === "BUTTON" && e.textContent === "Use another AI")).toHaveLength(1);
+  await click("Use another AI");
+  expect(dom.body.textContent).toContain("Choose next AI");
+  expect(dom.body.textContent).not.toContain("Finish this reply");
 });
 it("withdraws an open review after the same provider ID changes account or access is lost", async () => {
   await renderPlan();

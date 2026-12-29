@@ -9,6 +9,10 @@ use sha2::{Digest, Sha256};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub(crate) struct ConnectionReview {
     pub revision: String,
+    /// Identity for viewing an account as its usage changes. Changing the
+    /// connection still requires the full impact revision above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_revision: Option<String>,
     /// A caller holds this client for work. Copies of the same handle count only once.
     pub in_use: bool,
     /// Work parked specifically on this connection, including its plan limit.
@@ -41,6 +45,7 @@ impl Desk {
             |r| r.get(0),
         )?;
         let identity = (c.workspace().ok(), id, &p.name, &p.reach, &p.account, &p.known_as, &p.version, last);
+        let account_revision = Some(hex::encode(Sha256::digest(serde_json::to_vec(&identity)?)));
         let impact = (
             p.state,
             p.connected,
@@ -53,7 +58,7 @@ impl Desk {
             warning.map(|w| w.revision),
         );
         let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(identity, impact))?));
-        Ok(ConnectionReview { revision, in_use, waiting, backup, expires_soon, expires_at })
+        Ok(ConnectionReview { revision, account_revision, in_use, waiting, backup, expires_soon, expires_at })
     }
 
     // Older callers may omit this optimistic concurrency check. It never grants access.
