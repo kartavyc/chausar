@@ -325,47 +325,50 @@ function replyFile(changes: Partial<Approval> = {}): Approval {
   };
 }
 
-it("keeps the private text and note out of details, history and mixed queues", () => {
-  const a = replyFile();
-  const ordinary = replyFile({
-    id: "other",
-    input: { path: "other.txt", text: "Editable draft" },
-    summary: "Write other.txt",
-    facts: { bound: "other" },
-  });
-  list.mockReturnValue([a, ordinary]);
-  const queue = renderToStaticMarkup(
-    <TipProvider>
-      <Approvals />
-    </TipProvider>,
-  );
-  const detail = renderToStaticMarkup(
-    <TipProvider>
-      <ApprovalCard approval={a} all />
-    </TipProvider>,
-  );
-  for (const review of [html(a), detail, queue]) {
-    expect(review).toContain(path);
-    expect(review).toContain("15 bytes");
-    expect(review).toContain("Allow once");
-    expect(review).toContain("A note will be saved");
-    expect(review).not.toMatch(/Hidden captions|Hidden note|The file is made with exactly this/);
-  }
-  const binary = html(
-    replyFile({
-      input: { path, attach_to_reply: true, base64: "QUJDRA==", expect_version: 0 },
-      facts: { bound: "file" },
-    }),
-  );
-  expect(binary).toContain("Allow once");
-  expect(binary).not.toMatch(/QUJDRA|Edit first|Technical details/);
-  expect(detail).not.toMatch(/Edit first|>More<|Technical details|No standing permission/);
-  expect(queue).toContain("Editable draft");
-  expect(queue.match(/Edit first/g)).toHaveLength(1);
-  expect(queue.match(/>More</g)).toHaveLength(1);
-  for (const state of ["done", "declined", "withdrawn", "expired"] as const)
-    expect(html({ ...a, state })).not.toMatch(/Hidden|first.z93q|Allow once|Request details/);
-});
+it.each([{}, { private_reply: true, input: { ...input, expect_id: "draft", expect_version: 1 } }])(
+  "keeps the private text and note out of details, history and mixed queues",
+  (fields) => {
+    const a = replyFile(fields);
+    const ordinary = replyFile({
+      id: "other",
+      input: { path: "other.txt", text: "Editable draft" },
+      summary: "Write other.txt",
+      facts: { bound: "other" },
+    });
+    list.mockReturnValue([a, ordinary]);
+    const queue = renderToStaticMarkup(
+      <TipProvider>
+        <Approvals />
+      </TipProvider>,
+    );
+    const detail = renderToStaticMarkup(
+      <TipProvider>
+        <ApprovalCard approval={a} all />
+      </TipProvider>,
+    );
+    for (const review of [html(a), detail, queue]) {
+      expect(review).toContain(path);
+      expect(review).toContain("15 bytes");
+      expect(review).toContain("Allow once");
+      expect(review).toContain("A note will be saved");
+      expect(review).not.toMatch(/Hidden captions|Hidden note|The file is made with exactly this/);
+    }
+    const binary = html(
+      replyFile({
+        input: { path, attach_to_reply: true, base64: "QUJDRA==", expect_version: 0 },
+        facts: { bound: "file" },
+      }),
+    );
+    expect(binary).toContain("Allow once");
+    expect(binary).not.toMatch(/QUJDRA|Edit first|Technical details/);
+    expect(detail).not.toMatch(/Edit first|>More<|Technical details|No standing permission/);
+    expect(queue).toContain("Editable draft");
+    expect(queue.match(/Edit first/g)).toHaveLength(1);
+    expect(queue.match(/>More</g)).toHaveLength(1);
+    for (const state of ["done", "declined", "withdrawn", "expired"] as const)
+      expect(html({ ...a, state })).not.toMatch(/Hidden|first.z93q|Allow once|Request details/);
+  },
+);
 
 it("blocks an unseen or changed file while keeping refusal available", () => {
   for (const a of [

@@ -10,14 +10,18 @@ export const aboutPermissionChange = (a: Pick<Approval, "tool" | "facts">) =>
 export const aboutSideWork = (tool: string) => tool === "messages.request_side_work";
 export const aboutProfile = (tool: string) => tool === "agents.propose_profile";
 
-type FileRequest = Pick<Approval, "tool"> & Partial<Pick<Approval, "actor" | "input" | "state">>;
+type FileRequest = Pick<Approval, "tool"> &
+  Partial<Pick<Approval, "actor" | "input" | "state" | "private_reply">>;
 
-// Matches kernel::approval::private_reply. An attachment to an existing
-// file still writes immediately and keeps the normal permission choices.
+// Only the host knows if a version check refers to a private draft or
+// an existing workspace file. Older receipts have no version or marker.
 export function privateReply(a: FileRequest) {
   if (a.tool !== "files.write" || a.actor?.kind !== "agent") return false;
   const input = a.input as Partial<WriteIn> | null;
-  return input?.attach_to_reply === true && input.expect_id == null && (input.expect_version ?? 0) === 0;
+  return (
+    input?.attach_to_reply === true &&
+    (a.private_reply === true || (input.expect_id == null && (input.expect_version ?? 0) === 0))
+  );
 }
 
 export const replyHeading = (a: FileRequest) =>

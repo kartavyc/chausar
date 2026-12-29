@@ -1105,6 +1105,8 @@ export type Approval = {
   state: ApprovalState;
   answer_note?: string | null;
   result?: unknown;
+  /** Set only on an owner's restored draft review. Version checks also apply to private revisions. */
+  private_reply?: boolean;
   /** Delivery of the one-time permission reply over ACP. Absent on older requests and other approvals. */
   native_permission_delivery?: NativePermissionDelivery | null;
   expires_at: number;

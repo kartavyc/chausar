@@ -141,7 +141,7 @@ describe("limited permission for ordinary workspace drafts", () => {
     actor: { kind: "agent" as const, agent_id: "agent", run_id: "run" },
     because: "No standing permission covers this yet.",
   };
-  it("reserves one-time review for new agent reply files only", () => {
+  it("reserves one-time review for private agent reply files and their revisions", () => {
     const input = { path: "sample.weird", base64: "QUJD", attach_to_reply: true };
     const file = { ...action, input, state: "pending" as const };
     for (const fields of [{}, { expect_version: 0 }, { expect_id: null, expect_version: null }]) {
@@ -150,6 +150,14 @@ describe("limited permission for ordinary workspace drafts", () => {
       expect(alwaysFor(a, {}, "Someone")).toEqual({ tool: false });
       expect(isOrdinaryFileWrite(a)).toBe(false);
     }
+    const revision = {
+      ...file,
+      private_reply: true,
+      input: { ...input, expect_id: "draft", expect_version: 1 },
+    };
+    expect(privateReply(revision)).toBe(true);
+    expect(alwaysFor(revision, {}, "Someone")).toEqual({ tool: false });
+    expect(isOrdinaryFileWrite(revision)).toBe(false);
     for (const fields of [{ expect_id: "existing" }, { expect_version: 1 }, { attach_to_reply: false }]) {
       const a = { ...file, input: { ...input, ...fields } };
       expect(privateReply(a)).toBe(false);
