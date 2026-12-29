@@ -328,13 +328,18 @@ for (const language of ["en", "hi"] as const)
           await expect.poll(async () => (await one("opencode")).state, { timeout: 30_000 }).toBe("ready");
           expect(readFileSync(join(log, "opencode.prompts"), "utf8").trim().split("\n")).toHaveLength(1);
 
-          // Gemini CLI is shut in: nothing to agree to, its sign-in place is made by Chausar.
+          // Even a confined program needs consent before preparing a login.
           await use("Gemini CLI").click();
           await expect
             .poll(async () => (await one("gemini-cli")).state, { timeout: 30_000 })
             .toBe("needs_sign_in");
           expect((await one("gemini-cli")).fix?.kind).toBe("sign_in");
           await signIn("Gemini CLI").click();
+          await expect(dialog).toContainText("Gemini CLI");
+          await expect(dialog.locator("code, pre")).toHaveCount(0);
+          await dialog
+            .getByRole("button", { name: words ? "Agree and sign in" : "सहमति दें और साइन इन करें", exact: true })
+            .click();
           const command = dialog.locator("code, pre").first();
           await expect(command).toContainText("HOME='");
           await shoot("5-sign-in-shut-in");
@@ -394,6 +399,11 @@ for (const language of ["en", "hi"] as const)
             .getByRole("button", { name: words ? /^Sign in/ : /^साइन इन/ })
             .click();
           const signing = page.getByRole("dialog");
+          await expect(signing).toContainText("Codex");
+          await expect(signing.getByRole("link")).toHaveCount(0);
+          await signing
+            .getByRole("button", { name: words ? "Agree and sign in" : "सहमति दें और साइन इन करें", exact: true })
+            .click();
           await expect(signing.getByRole("link")).toHaveAttribute("href", /^https:\/\/auth\.openai\.com\//);
           await shoot("8-codex-signing-in");
           writeFileSync(join(log, "codex.signed"), "yes"); // what finishing on the page does

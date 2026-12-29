@@ -29,7 +29,7 @@ for (const s of [
     await page.emulateMedia({ colorScheme: s.scheme, reducedMotion: "reduce" });
     await fresh.open(page, "/settings/data", ws);
 
-    const backups = page.getByRole("region", { name: w("Backups", "बैकअप") });
+    const backups = page.getByRole("region", { name: w("Backups", "बैकअप"), exact: true });
     await backups.getByRole("button", { name: w("Back up now", "अभी बैकअप लें") }).click();
     const row = backups.getByRole("listitem").first();
     await expect(row).toContainText(w("Checked", "जाँचा हुआ"));

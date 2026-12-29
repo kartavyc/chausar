@@ -103,7 +103,7 @@ async function propose(app: Stage, page: Page) {
   await expect(card.getByText("Side task", { exact: true })).toBeVisible();
   await expect(card.getByText(task, { exact: true })).toBeVisible();
   await expect(card.getByText(`Review fixture · ${reviewModel}`, { exact: true })).toBeVisible();
-  await expect(card.getByText("$0.01", { exact: true })).toBeVisible();
+  await expect(card.getByText("$0.01 USD", { exact: true })).toBeVisible();
   await expect(card.getByText(/one text request.*maximum charge/)).toBeVisible();
 
   const sides = async () =>

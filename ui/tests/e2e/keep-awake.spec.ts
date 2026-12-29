@@ -85,6 +85,6 @@ test("Mac sleep controls default to plugged in, follow battery changes and expla
 
 test("a browser alone never offers Mac sleep settings", async ({ app, page }) => {
   await app.open(page, "/settings/this-device", await app.workspace("Browser"));
-  await expect(page.getByText("Look", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Language and appearance", exact: true })).toBeVisible();
   await expect(page.getByRole("switch", { name: /Keep this Mac awake/ })).toHaveCount(0);
 });

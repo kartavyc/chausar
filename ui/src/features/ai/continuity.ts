@@ -30,7 +30,10 @@ export function deadline(p: Provider) {
     minute: "2-digit",
     timeZoneName: "short",
   }).format(at);
-  return t("Sign in again by {when} to keep chats and scheduled work running.", { when });
+  return t(
+    "Sign in again by {when} to keep chats and scheduled work running. Check the account before continuing.",
+    { when },
+  );
 }
 
 export function impact(p: Provider, action: "stop" | "login" | "copy") {

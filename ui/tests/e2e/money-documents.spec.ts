@@ -41,6 +41,27 @@ async function importStatement(page: Page, lines: string[]) {
   await dialog.getByRole("button", { name: "Done" }).click();
 }
 
+test("an empty Money page waits for a choice before adding the first customer", async ({ page, app }) => {
+  const ws = await app.workspace("Garden Paper");
+  await app.open(page, "/money", ws);
+  const add = page.getByRole("button", { name: "Add a customer", exact: true });
+  const form = page.getByRole("dialog", { name: "Add a customer" });
+  await expect(add).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await add.press("Enter");
+  await expect(form).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form).toHaveCount(0);
+  await add.click();
+  await form.getByLabel("Name", { exact: true }).fill("Meera Patel");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Details" })).toContainText("Meera Patel");
+  await page.getByRole("button", { name: "Close panel", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Write an invoice", exact: true })).toBeVisible();
+  await expect(add).toHaveCount(0);
+});
+
 test("an invoice is written from the money screen and waits as a draft", async ({ page, app }) => {
   const ws = await app.workspace("Bakul Bakery");
   await customer(app.call, ws);

@@ -118,7 +118,7 @@ test("size choices persist across reload and a resize keeps the strip off", asyn
 test("a browser session reading the same workspace is not the installed host", async ({ app, page }) => {
   await mac(page, app, false);
   await app.open(page, "/settings/this-device", await app.workspace("Web session"));
-  await expect(page.getByText("Look", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Language and appearance", exact: true })).toBeVisible();
   await expect(page.getByRole("switch", { name: /Show activity above other windows/ })).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Activity strip size" })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("heard"))).toBeNull();
@@ -158,7 +158,7 @@ test("a paired viewer cannot enable host activity or get a review action", async
   // Even if a shell hands the app the same paired account, it lacks the owner's role.
   await mac(page, { ...app, token: ok.token }, true);
   await page.goto(app.url + "/settings/this-device");
-  await expect(page.getByText("Look", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Language and appearance", exact: true })).toBeVisible();
   await expect(page.getByRole("switch", { name: /Show activity above other windows/ })).toHaveCount(0);
   await expect(page.getByRole("radiogroup", { name: "Activity strip size" })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("heard"))).toBeNull();

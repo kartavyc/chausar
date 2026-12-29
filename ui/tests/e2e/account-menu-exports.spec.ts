@@ -142,6 +142,8 @@ for (const role of ["member", "viewer"] as const) {
     await expect(main.getByRole("button", { name: "Review diagnostics" })).toHaveCount(0);
     await expect(main.getByRole("button", { name: "Export diagnostics" })).toHaveCount(0);
 
+    if (role === "member")
+      await settingsNav.getByRole("button", { name: "Privacy and access", exact: true }).click();
     await settingsNav.getByRole("link", { name: "Privacy", exact: true }).click();
     await expect(teammate).toHaveAttribute("aria-pressed", "true");
     await expect(main.getByRole("switch", { name: /Show chat excerpts/ })).toBeVisible();

@@ -11,8 +11,8 @@ export const hi = {
     "यह बैकअप है। इसे बदलने या हटाने पर बैकअप की सूची जाँच लें।",
   "Use the same account to continue existing work. For a different account, check workspace access before resuming.":
     "चल रहा काम जारी रखने के लिए वही खाता इस्तेमाल करें। दूसरे खाते से काम फिर शुरू करने से पहले वर्कस्पेस की अनुमतियाँ जाँच लें।",
-  "Sign in again by {when} to keep chats and scheduled work running.":
-    "चैट और तय समय के काम जारी रखने के लिए {when} तक फिर साइन इन करें।",
+  "Sign in again by {when} to keep chats and scheduled work running. Check the account before continuing.":
+    "चैट और तय समय के काम जारी रखने के लिए {when} तक फिर साइन इन करें। आगे बढ़ने से पहले खाता जाँच लें।",
   "This connection changed. Close this window and open the account again.":
     "यह कनेक्शन बदल गया है। यह विंडो बंद करके खाता फिर खोलें।",
   "Switch Codex for all workspaces?": "सभी वर्कस्पेस के लिए Codex की प्रति बदलें?",
