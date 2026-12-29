@@ -6,7 +6,6 @@ mod files;
 mod slack;
 
 use super::*;
-use futures::{SinkExt, StreamExt};
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Send {
@@ -50,6 +49,7 @@ impl Slack {
             scopes: vec![
                 scope("chat:write", "Post messages and replies."),
                 scope("app_mentions:read", "See when someone mentions the app."),
+                scope("files:read", "Read the submitted files"),
                 scope("im:history", "Read direct messages sent to the app."),
                 scope("channels:history", "Read messages in channels the app was added to."),
                 scope("users:read", "Show people's names."),
@@ -86,13 +86,20 @@ impl Slack {
 
 async fn slack(c: &Conn, method: &str, token: &str, body: Value) -> Result<Value> {
     let v = c.send(c.http().post(format!("{}/{method}", c.base())).bearer_auth(token).json(&body)).await?;
+    slack_result(v).inspect_err(|e| {
+        if e.code == Code::AuthRequired {
+            crate::connection::mark_problem(&c.ctx, &c.row.id, &e.message, true);
+        }
+    })
+}
+
+fn slack_result(v: Value) -> Result<Value> {
     if v["ok"].as_bool() == Some(true) {
         return Ok(v);
     }
     let err = v["error"].as_str().unwrap_or("unknown_error");
     Err(match err {
-        "invalid_auth" | "not_authed" | "token_revoked" | "account_inactive" => {
-            crate::connection::mark_problem(&c.ctx, &c.row.id, "Slack no longer accepts this token.", true);
+        "invalid_auth" | "not_authed" | "token_revoked" | "token_expired" | "account_inactive" => {
             Error::new(Code::AuthRequired, "Slack no longer accepts this token.")
                 .recovery("Repair the Slack connection with a new token.")
                 .data(json!({ "connector": "slack" }))
@@ -150,39 +157,7 @@ impl Connector for Slack {
     }
     /// Open a Socket Mode connection, collect events for a while, acknowledge each, close.
     async fn poll(&self, c: &Conn, _: Option<Value>) -> Result<Option<Batch>> {
-        let app = c.secret("app_token")?;
-        let open = slack(c, "apps.connections.open", app.expose(), json!({})).await?;
-        let url = open["url"].as_str().ok_or_else(|| Error::unavailable("Slack gave no socket address."))?;
-        let (mut ws, _) = tokio_tungstenite::connect_async(url)
-            .await
-            .map_err(|e| Error::unavailable("Could not open Slack's socket.").detail(e))?;
-        let Some(account) = c.row.account.as_ref() else { return Ok(None) };
-        let window = std::time::Duration::from_secs(
-            c.row.config.get("long_poll_seconds").and_then(Value::as_u64).unwrap_or(25),
-        );
-        let deadline = tokio::time::Instant::now() + window;
-        let mut items = vec![];
-        loop {
-            let next = tokio::time::timeout_at(deadline, ws.next()).await;
-            let Ok(Some(Ok(msg))) = next else { break };
-            let tokio_tungstenite::tungstenite::Message::Text(text) = msg else { continue };
-            let Ok(env) = serde_json::from_str::<Value>(&text) else { continue };
-            if let Some(id) = env["envelope_id"].as_str() {
-                ws.send(tokio_tungstenite::tungstenite::Message::Text(
-                    json!({ "envelope_id": id }).to_string().into(),
-                ))
-                .await
-                .ok();
-            }
-            if env["type"] == "disconnect" {
-                break;
-            }
-            if let Some(item) = slack::incoming(account, &env) {
-                items.push(item);
-            }
-        }
-        ws.close(None).await.ok();
-        Ok(Some(Batch { items, cursor: None, more: false }))
+        slack::poll(c).await
     }
 }
 

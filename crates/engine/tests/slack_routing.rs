@@ -385,3 +385,6 @@ mod files;
 
 #[path = "slack_routing/context.rs"]
 mod context;
+
+#[path = "slack_routing/socket.rs"]
+mod socket;

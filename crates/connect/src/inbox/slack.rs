@@ -151,9 +151,18 @@ struct Route {
     fallback_only: bool,
 }
 
+// A manually configured bot normally has no saved scope list. If a list
+// exists, the current grant must still cover the file at each use.
+fn permits_files(c: &Account) -> bool {
+    c.scopes.is_empty() || c.scopes.iter().any(|s| s == "files:read")
+}
+
 /// A direct conversation has one counterparty. A different identity cannot
 /// join it, even when both identities belong to the same merged contact.
 pub(super) fn accepts(db: &Db, c: &Account, it: &crate::connector::Inbound) -> Result<bool> {
+    if !it.attachments.is_empty() && (!ready(c) || !permits_files(c)) {
+        return Ok(false);
+    }
     Ok(!db
         .prepare_cached(
             "SELECT 1 FROM inbox_threads t LEFT JOIN inbox_identities i ON i.id=t.reply_identity
@@ -245,6 +254,12 @@ impl Route {
         let Some(identity) = m.identity_id.as_deref() else { return Ok(None) };
         if !ready(&c)
             || self.account != binding(&c)
+            // A same-account repair can finish within the same clock tick.
+            // Never release a queued attachment under the new sign-in.
+            || (!m.attachments.is_empty() && (!permits_files(&c) || db.prepare_cached(
+                "SELECT 1 FROM events WHERE workspace_id=? AND entity_id=? AND seq>?
+                 AND topic='connections' AND kind='state' AND data->>'$.event'='repair'",
+            )?.exists(params![ws, cid, self.seq])?))
             || self.channel_revision != channel::stamp(db, &c, &t)?
             || d["connection_id"] != cid
             || t.channel != "slack"
@@ -297,6 +312,11 @@ impl Route {
         // enters the prompt, event, job payload or a workflow's input.
         let mut context =
             json!({"thread_id":t.id,"message_id":m.id,"from":e.data["from"],"text":m.text,"untrusted":true});
+        // A review grant covers the caption. Only a workflow selecting this
+        // message's attachments may request their checked inline previews.
+        if !m.attachments.is_empty() {
+            context["files_omitted"] = json!(true);
+        }
         let prompt = if self.review.as_ref().is_some_and(|id| id.starts_with("slr2_")) {
             context["history"] = json!(context::history(db, t, m, e, listen)?);
             if !guidance.is_empty() {

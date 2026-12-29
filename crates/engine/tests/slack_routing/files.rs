@@ -36,7 +36,7 @@ async fn intake() -> (Ctx, Arc<Scripted>, Value) {
     (c, model, a)
 }
 
-async fn publish_reader(c: &Ctx, config: Value, agent: &Value) {
+pub(super) async fn publish_reader(c: &Ctx, config: Value, agent: &Value) {
     let definition = json!({
         "nodes":[{"id":"start","kind":"trigger","config":config},
             {"id":"read","kind":"agent","config":{"agent_id":agent,
@@ -126,6 +126,7 @@ async fn an_approval_cannot_release_changed_files_or_a_replaced_route() {
         "UPDATE inbox_messages SET workspace_id='other' WHERE external_id='C1:802'",
         "UPDATE inbox_messages SET meta=json_set(meta,'$.slack_file_previews[0]','substitute') WHERE external_id='C1:802'",
         "UPDATE connections SET account=json_set(account,'$.id','T2:U9') WHERE id='slack_test'",
+        "UPDATE connections SET scopes=json_array('im:history') WHERE id='slack_test'",
         "UPDATE inbox_threads SET external_thread='C9:100' WHERE external_thread='C1:100'",
         "UPDATE inbox_people SET opted_out_at=123",
     ] {
