@@ -22,6 +22,8 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const draft = "Hold the foil estimate until the buyer confirms.";
 
+const staleMenu = "This agent changed. Open its menu again before continuing.";
+
 async function desk(app: Stage, page: Page) {
   const ws = await app.workspace("Sample print shop");
   const ira = (await app.call("agents.create", { name: "Ira", role: "Check print proofs" }, ws)) as Agent;
@@ -54,7 +56,11 @@ async function desk(app: Stage, page: Page) {
   const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const check = async (hidden: boolean) => {
     await expect
-      .poll(() => app.call("agents.get", { id: ira.id }, ws))
+      .poll(async () => {
+        if (!hidden && (await page.getByText(staleMenu, { exact: true }).isVisible()))
+          throw new Error(staleMenu);
+        return app.call("agents.get", { id: ira.id }, ws);
+      })
       .toMatchObject({ id: ira.id, state: "active", hidden });
     if (hidden) await expect(row).toHaveCount(0);
     else await expect(row).toBeVisible();
@@ -70,14 +76,18 @@ async function desk(app: Stage, page: Page) {
     await item("Keep out of the list").press("Enter");
     await check(true);
   };
-  const restore = async () => {
+  const show = async () => {
     await check(true);
     await nav.getByRole("button", { name: "Hidden and archived agents", exact: true }).press("Enter");
     await item("Ira").press("ArrowRight");
+    await expect(item("Show in the list")).toBeEnabled();
     await item("Show in the list").press("Enter");
+  };
+  const restore = async () => {
+    await show();
     await check(false);
   };
-  return { ws, ira, lead, chat, proofs, team, send, runs, history, answer, row, item, hide, restore };
+  return { ws, ira, lead, chat, proofs, team, send, runs, history, answer, row, item, hide, show, restore };
 }
 
 test("the owner can still address a hidden specialist in the team's channel", async ({ app, page }) => {
@@ -216,6 +226,21 @@ test("a scoped local MCP client can send an initial task and follow-up while the
 });
 
 test("an existing channel teammate hands work to the hidden specialist", async ({ app, page }) => {
+  // A hidden row has no Working label. Observe the sidebar's own list refresh,
+  // since a completed run in the engine can still be active in the menu.
+  let roster: Agent[] = [];
+  page.on("websocket", (socket) => {
+    if (!socket.url().endsWith("/rpc")) return;
+    const reads = new Set<number>();
+    socket.on("framesent", ({ payload }) => {
+      const { id, op, input } = JSON.parse(String(payload));
+      if (op === "agents.list" && input.include_archived) reads.add(id);
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const { id, ok } = JSON.parse(String(payload));
+      if (reads.delete(id) && Array.isArray(ok)) roster = ok;
+    });
+  });
   const d = await desk(app, page);
   const request = "Check the parcel labels before dispatch.";
   const handoff = "@Ira verify the trim marks.";
@@ -223,14 +248,88 @@ test("an existing channel teammate hands work to the hidden specialist", async (
   d.answer(request, handoff);
   d.answer("named you in the group", result);
   await d.hide();
-  await d.send(d.team, request);
+  const { message_id, run_id } = await d.send(d.team, request);
+  await expect
+    .poll(() => d.runs(d.team))
+    .toMatchObject([
+      { agent_id: d.ira.id, state: "done", result },
+      { id: run_id, agent_id: d.lead.id, state: "done", result: handoff },
+    ]);
+  expect(await d.history(d.team)).toMatchObject([
+    { id: message_id, sender: { kind: "owner" }, parts: [{ type: "text", text: request }] },
+    { run_id, sender: { kind: "agent", agent_id: d.lead.id }, parts: [{ type: "text", text: handoff }] },
+    {
+      sender: { kind: "agent", agent_id: d.ira.id },
+      state: "complete",
+      parts: [{ type: "text", text: result }],
+    },
+  ]);
+  await expect
+    .poll(() => roster.find((agent) => agent.id === d.ira.id))
+    .toMatchObject({ hidden: true, activity: "idle", unread: 1 });
+  await d.restore();
+});
+
+test("showing a hidden agent rejects a stale menu when the reply finishes during review", async ({
+  app,
+  page,
+}) => {
+  // Delay just the menu's recheck so the real engine finishes the run between
+  // selecting Show and checking whether it still applies.
+  let reviewing: string | undefined;
+  let shows = 0;
+  let release: (() => void) | undefined;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((raw) => {
+      const { op, input } = JSON.parse(String(raw));
+      if (op === "agents.update" && input.hidden === false) shows++;
+      if (reviewing && op === "agents.get" && input.id === reviewing) {
+        reviewing = undefined;
+        release = () => server.send(raw);
+      } else server.send(raw);
+    });
+  });
+  const d = await desk(app, page);
+  const request = "Check the parcel dimensions.";
+  const handoff = "@Ira confirm the size.";
+  d.answer(request, handoff);
+  const result = "The dimensions match.";
+  const finish = Promise.withResolvers<void>();
+  app.ai.turns.push({
+    when: "named you in the group",
+    steps: [
+      async () => {
+        await finish.promise;
+        return { text: result };
+      },
+    ],
+  });
+  try {
+    await d.send(d.team, request);
+    await expect(d.row).toHaveAccessibleName(/^Ira\s*, Working$/);
+    await d.hide();
+    reviewing = d.ira.id;
+    await d.show();
+    await expect.poll(() => !!release).toBe(true);
+  } finally {
+    finish.resolve();
+  }
   await expect
     .poll(() => d.runs(d.team))
     .toMatchObject([
       { agent_id: d.ira.id, state: "done", result },
       { agent_id: d.lead.id, state: "done", result: handoff },
     ]);
-  await d.restore();
+  release!();
+  await expect(page.getByText(staleMenu, { exact: true })).toBeVisible();
+  expect(shows).toBe(0);
+  await expect(d.row).toHaveCount(0);
+  expect(await app.call("agents.get", { id: d.ira.id }, d.ws)).toMatchObject({
+    state: "active",
+    activity: "idle",
+    hidden: true,
+  });
 });
 
 test("a saved routine still runs for the hidden specialist", async ({ app, page }) => {
