@@ -38,12 +38,6 @@ function UpdateReview({
   close: () => void;
 }) {
   const input = { ...playbookSource(detail), installation };
-  const preview = useOp(
-    "playbooks.update",
-    { ...input, dry_run: true },
-    { topics: ["playbooks", "workflows"] },
-  );
-  const current = useOp("playbooks.installation", { installation }, { topics: ["playbooks"] });
   const apply = useAction("playbooks.update", {
     onSuccess: (result) => {
       if (result.outcome === "updated") {
@@ -52,6 +46,14 @@ function UpdateReview({
       }
     },
   });
+  // Applying the update emits workflow changes while holding the installation
+  // lock. A fresh preview would compete with our own update and show an error.
+  const preview = useOp(
+    "playbooks.update",
+    { ...input, dry_run: true },
+    { topics: ["playbooks", "workflows"], enabled: !apply.isPending },
+  );
+  const current = useOp("playbooks.installation", { installation }, { topics: ["playbooks"] });
   const review = preview.data;
   const needsRecovery =
     !apply.isPending && (apply.data?.outcome === "recovery_required" || current.data?.state === "changing");

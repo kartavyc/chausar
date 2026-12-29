@@ -126,14 +126,21 @@ function restoreLegacyDraftHistory(
 // Only interrupt dry-run replies while requested. All successful previews and
 // the update itself go to the real engine through the same connection as the app.
 async function monitorUpdate(page: Page, engineUrl: string) {
-  const update = { interrupt: false, fingerprints: [] as string[], applies: [] as UpdateInput[] };
+  const update = {
+    interrupt: false,
+    fingerprints: [] as string[],
+    applies: [] as UpdateInput[],
+    previewsDuringApply: 0,
+  };
   await page.routeWebSocket(engineUrl.replace(/^http/, "ws") + "/rpc", (socket) => {
     const server = socket.connectToServer();
     const previews = new Set<number>();
+    const applying = new Set<number>();
     socket.onMessage((raw) => {
       const frame = JSON.parse(String(raw)) as { id: number; op?: string; input?: UpdateInput };
       if (frame.op === "playbooks.update" && frame.input) {
         if (frame.input.dry_run) {
+          if (applying.size) update.previewsDuringApply++;
           if (update.interrupt) {
             socket.send(
               JSON.stringify({
@@ -144,12 +151,16 @@ async function monitorUpdate(page: Page, engineUrl: string) {
             return;
           }
           previews.add(frame.id);
-        } else update.applies.push(frame.input);
+        } else {
+          applying.add(frame.id);
+          update.applies.push(frame.input);
+        }
       }
       server.send(raw);
     });
     server.onMessage((raw) => {
       const frame = JSON.parse(String(raw)) as { id?: number; ok?: { fingerprint?: string } };
+      if (frame.id !== undefined) applying.delete(frame.id);
       if (frame.id !== undefined && previews.delete(frame.id) && frame.ok?.fingerprint) {
         update.fingerprints.push(frame.ok.fingerprint);
       }
@@ -319,6 +330,7 @@ test("review and update an installed Job search desk without releasing supersede
     // The engine pauses the installed workflows and retires pending work before returning.
     await expect(review).toBeHidden({ timeout: 60_000 });
     await expect(reviewButton).toHaveCount(0);
+    expect(traffic.previewsDuringApply).toBe(0);
     expect(traffic.applies).toEqual([
       expect.objectContaining({ installation, fingerprint: reviewedFingerprint }),
     ]);
