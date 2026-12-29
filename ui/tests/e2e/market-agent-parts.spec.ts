@@ -105,7 +105,7 @@ test("stale skill edits and resumed routines block submission until re-previewed
   );
   await files.getByRole("button", { name: "Submit for review" }).click();
   await expect(
-    page.getByText("This version changed or is no longer available. Open the list again."),
+    page.getByText("This version changed or is no longer available. Open the list again.", { exact: true }),
   ).toBeVisible();
   await expect(files).toBeVisible();
   expect(await app.call("market.submissions", {}, ws)).toMatchObject({ items: [] });

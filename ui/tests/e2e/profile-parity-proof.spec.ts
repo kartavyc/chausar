@@ -328,3 +328,28 @@ test("a late file approval from the second backup cannot act after the owner tur
     expect.objectContaining({ name: input.path }),
   );
 });
+
+test("a tool change requires a new review even when the agent's level stayed the same", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Sample bindery");
+  const { id } = (await app.call(
+    "agents.create",
+    { name: "Sana", autonomy: "prepare", tools: ["objects.query"] },
+    ws,
+  )) as Agent;
+  const read = () => app.call("agents.get", { id }, ws);
+  await app.open(page, "/agents/" + id + "?tab=may", ws);
+  await page.getByRole("radio", { name: /^Runs it alone/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Let Sana do more?" });
+  await expect(dialog).toBeVisible();
+  const tools = ["objects.query", "files.write"];
+  await app.call("agents.update", { id, tools }, ws);
+  await dialog.getByRole("button", { name: "Allow it" }).click();
+  await expect(
+    page.getByText(/This setting changed elsewhere. Review the current permissions/).first(),
+  ).toBeVisible();
+  expect(await read()).toMatchObject({ autonomy: "prepare", tools });
+  await expect(page.getByRole("radio", { name: /^Prepares, then asks/ })).toBeChecked();
+});

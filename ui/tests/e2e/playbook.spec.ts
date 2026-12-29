@@ -279,9 +279,13 @@ test("a business from the marketplace to its first reminder, on the screens", as
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
     await page.getByRole("button", { name: "Pause" }).click();
     await expect(page.getByRole("button", { name: "Resume playbook" })).toBeVisible();
-    await page.getByRole("button", { name: "Resume playbook" }).click();
-    await expect(page.getByText("Running.")).toBeVisible();
+    const resume = page.getByRole("button", { name: "Resume playbook" });
+    await resume.click();
+    // Reactivating restores the workflows, routines and permissions. Wait for
+    // it to complete before pausing again, with the same limit as page actions.
+    await expect(page.getByText("Running.")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "Pause" }).click();
+    await expect(resume).toBeEnabled({ timeout: 20_000 });
     await page.getByRole("button", { name: "Remove" }).click();
     const remove = page.getByRole("dialog", { name: `Remove ${TITLE}?` });
     await expect(remove.getByText("These stay")).toBeVisible();

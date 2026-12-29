@@ -38,11 +38,7 @@ async function desk(app: Stage, page: Page, provider: Provider, recorded = amoun
     await expect(row).toContainText("Unverified by provider");
   };
   const unresolved = async () => {
-    // Two different failed lookups can show the same status. Wait for this
-    // check to finish before reading the provider's requests or changing accounts.
-    const checked = page.waitForResponse(app.url + "/api/op/careers.payment_check");
     await check.click();
-    await checked;
     const message =
       provider.answer === "unpaid"
         ? "Payment pending"
@@ -154,6 +150,11 @@ test("a short payment, another currency and a replacement account cannot confirm
     provider.answer = answer;
     await page.reload();
     await d.unresolved();
+    // Mismatches show the same status. Observe each lookup at the provider
+    // before changing its answer or replacing the account.
+    const reads = answer === "amount" ? [read] : [read, read, detail];
+    await expect.poll(() => provider.requests.slice()).toEqual([identify, create, ...reads]);
+    await expect(d.check).toBeEnabled();
     expect(await d.relations()).toEqual(["payment"]);
     expect(await d.flags()).toMatchObject([{ candidate_id: d.person.id }]);
   }

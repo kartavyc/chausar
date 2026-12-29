@@ -476,7 +476,12 @@ it("describes native tools when an owner raises autonomy and keeps the save behi
   expect(renderToStaticMarkup(confirm.mock.calls[0]![0].about)).toContain("Codex or Claude Code");
   expect(call).not.toHaveBeenCalled();
   await click("Prepares, then asks");
-  expect(call).toHaveBeenCalledExactlyOnceWith("agents.update", { id: agent.id, autonomy: "prepare" });
+  expect(call).toHaveBeenCalledExactlyOnceWith("agents.update", {
+    id: agent.id,
+    autonomy: "prepare",
+    expected_autonomy: "suggest",
+    expected_tools: [],
+  });
 });
 
 it("explains the boundary on a teammate’s read-only Powers view", async () => {
