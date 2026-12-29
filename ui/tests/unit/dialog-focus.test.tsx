@@ -45,7 +45,7 @@ function closeDialog() {
 
 it("leaves focus on Advanced when the palette's deferred close runs before Tab", () => {
   const { doc, restore } = closeDialog();
-  const advanced = doc.createElement("button");
+  const advanced = Object.assign(doc.createElement("button"), { closest: () => null });
   doc.body.appendChild(advanced);
   advanced.focus();
   restore();
@@ -58,6 +58,20 @@ it("returns focus to the opener in a parent dialog when the child leaves focus o
   parent.setAttribute("role", "dialog");
   doc.body.appendChild(parent);
   parent.appendChild(opener);
+  restore();
+  expect(doc.activeElement).toBe(opener);
+});
+
+it("returns to the message box when Discard and the lesson are closing together", () => {
+  const { doc, opener, restore } = closeDialog();
+  const confirmation = doc.createElement("div");
+  const discard = Object.assign(doc.createElement("button"), {
+    closest: (selector: string) =>
+      selector === '[role="dialog"][data-state="closed"]' ? confirmation : null,
+  });
+  doc.body.appendChild(confirmation);
+  confirmation.appendChild(discard);
+  discard.focus();
   restore();
   expect(doc.activeElement).toBe(opener);
 });

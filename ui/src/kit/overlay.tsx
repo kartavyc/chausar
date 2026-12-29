@@ -223,7 +223,9 @@ export function Dialog({
               active &&
               active !== document.body &&
               active !== document.documentElement &&
-              !(e.currentTarget as HTMLElement).contains(active)
+              !(e.currentTarget as HTMLElement).contains(active) &&
+              // A confirmation can still hold focus while it and its parent both exit.
+              !active.closest('[role="dialog"][data-state="closed"]')
             )
               return;
             back.focus();
