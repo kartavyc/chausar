@@ -2,13 +2,15 @@
 //!
 //! The owner makes a code for one conversation and one agent, and gives it to the person some other
 //! way. The code works once, for ten minutes, and only as a message from that same account in that
-//! same chat. Then the direct conversation moves to the agent. Group chats are separate
+//! same chat. They must then use Reply on that exact message to confirm. Group chats are separate
 //! conversations with their own agent: they are neither handed over nor lost.
 //!
 //! Offers live in memory as hashes. A restart ends them, which only means making a new code. The
 //! result is the conversation's own `assigned_agent`, the same route `inbox.assign` sets.
 
 mod code;
+mod confirmation;
+pub(super) use confirmation::confirm;
 pub(super) mod telegram;
 
 use super::*;
@@ -19,7 +21,7 @@ use chausar_kernel::{Actor, Code, Ctx, DAY, DONE, Done, MINUTE, NewEvent, Op, Tx
 use serde_json::json;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 const LIFETIME: Ms = 10 * MINUTE;
 /// Services that vouch for the sender and keep one direct chat per account, so the conversation is
@@ -28,12 +30,20 @@ const CHANNELS: [&str; 2] = ["telegram", "whatsapp"];
 
 // ---------- Offers ----------
 
+/// Also binds offers to one running kernel when a home is reopened in this process.
+struct Session;
 struct Offer {
+    session: Arc<Session>,
+    step: Step,
     thread_id: String,
     agent_id: String,
     /// The account, person, address and present agent the owner was looking at.
     stamp: String,
     issuer: Option<Issuer>,
+}
+enum Step {
+    Code,
+    Reply { connection: String, message: String },
 }
 struct Slot {
     workspace_id: String,
@@ -70,7 +80,7 @@ fn offers() -> MutexGuard<'static, HashMap<String, Slot>> {
 }
 
 /// End whatever code this conversation has.
-fn end(ws: &str, thread_id: &str) {
+pub(super) fn end(ws: &str, thread_id: &str) {
     for s in offers().values_mut().filter(|s| s.workspace_id == ws) {
         if s.offer.as_ref().is_some_and(|o| o.thread_id == thread_id) {
             s.offer = None;
@@ -92,15 +102,15 @@ fn put(ws: &str, hash: String, offer: Offer, now: Ms) -> Ms {
 fn take(ws: &str, hash: &str, now: Ms) -> Option<Offer> {
     let mut all = offers();
     let slot = all.get_mut(hash)?;
-    let offer = slot.offer.take()?;
+    let offer = slot.offer.take_if(|o| matches!(o.step, Step::Code))?;
     (slot.workspace_id == ws && now < slot.until).then_some(offer)
 }
 
 /// The agent and end time of the code this conversation is waiting for.
-fn waiting(ws: &str, thread_id: &str, now: Ms) -> Option<(String, Ms)> {
+fn waiting(session: &Arc<Session>, ws: &str, thread_id: &str, now: Ms) -> Option<(String, Ms, bool)> {
     offers().values().filter(|s| s.workspace_id == ws && now < s.until).find_map(|s| {
-        let o = s.offer.as_ref().filter(|o| o.thread_id == thread_id)?;
-        Some((o.agent_id.clone(), s.until))
+        let o = s.offer.as_ref().filter(|o| o.thread_id == thread_id && Arc::ptr_eq(&o.session, session))?;
+        Some((o.agent_id.clone(), s.until, matches!(o.step, Step::Reply { .. })))
     })
 }
 
@@ -154,7 +164,9 @@ fn target(db: &rusqlite::Connection, ws: &str, thread_id: &str) -> Result<Target
     let (identity_id, address): (String, String) = db
         .query_row(
             "SELECT i.id, i.address FROM inbox_threads t JOIN inbox_identities i ON i.id=t.reply_identity
+             JOIN inbox_people p ON p.id=t.person_id AND p.workspace_id=t.workspace_id
              WHERE t.id=?1 AND t.workspace_id=?2 AND i.workspace_id=?2 AND i.person_id=t.person_id
+               AND p.opted_out_at IS NULL
                AND i.channel=t.channel
                AND EXISTS(SELECT 1 FROM inbox_messages m WHERE m.thread_id=t.id AND m.workspace_id=?2
                           AND m.direction='in' AND m.identity_id=i.id)",
@@ -246,6 +258,15 @@ pub(super) fn take_out(it: &Inbound) -> (Cow<'_, Inbound>, Found) {
             }
         }
     }
+    // The adapters retain only IDs. An import may still include a full copy
+    // of the code message, even when the outer reply has no code of its own.
+    for field in ["reply_to_message", "quote", "external_reply", "quoted_message"] {
+        if it.meta.get(field).is_some()
+            && let Some(meta) = clean.to_mut().meta.as_object_mut()
+        {
+            meta.remove(field);
+        }
+    }
     found.alone = found.hashes.len() == 1 && code::alone(&it.text, &code::find(&it.text, known));
     (clean, found)
 }
@@ -273,50 +294,26 @@ impl Found {
         let mut all = offers();
         for h in &self.hashes {
             if let Some(s) = all.get_mut(h) {
-                s.offer = None;
+                s.offer.take_if(|o| matches!(o.step, Step::Code));
             }
         }
     }
 
-    /// Move the conversation if the code, the sender and everything the owner saw still agree.
-    pub(super) fn redeem(&self, tx: &Tx, c: &Account, it: &Inbound, poll: Option<&Ctx>) -> Result<()> {
-        let ws = c.workspace_id.as_str();
-        let Some(offer) = self.hashes.first().and_then(|h| take(ws, h, tx.now)) else { return Ok(()) };
-        let Ok(t) = target(tx, ws, &offer.thread_id) else { return Ok(()) };
-        let token = if c.connector == "telegram" {
-            let Some(ctx) = poll else { return Ok(()) };
-            let Some(revision) = crate::adapters::telegram::revision(ctx, tx, &c.id)? else { return Ok(()) };
-            Some(revision)
-        } else {
-            None
-        };
-        let from_them = t.account.id == c.id
-            && ingest::source(&t.account) == ingest::source(c)
-            && same_chat(&c.connector, &it.from, &t.address)
-            && it.thread == t.thread.external_thread;
-        if !from_them
-            || t.stamp(token.as_deref()) != offer.stamp
-            || offer.issuer.as_ref().is_some_and(|i| !i.stands(tx))
-            || !agent_works(tx, ws, &offer.agent_id)
-        {
+    /// The first message identifies the sender. Only a separate reply can change the route.
+    pub(super) fn identify(&self, tx: &Tx, c: &Account, it: &Inbound, ctx: Option<&Ctx>) -> Result<()> {
+        let ws = &c.workspace_id;
+        let Some(hash) = self.hashes.first() else { return Ok(()) };
+        let Some(mut offer) = take(ws, hash, tx.now) else { return Ok(()) };
+        let Some(ctx) = ctx else { return Ok(()) };
+        if offer.check(ctx, tx, c, it)?.is_none() {
             return Ok(());
         }
-        tx.execute(
-            "UPDATE inbox_threads SET assigned_agent=?, updated_at=? WHERE id=? AND workspace_id=? AND group_chat=0",
-            params![offer.agent_id, tx.now, t.thread.id, ws],
-        )?;
-        if let Some(token) = token {
-            telegram::paired(tx, &t, &offer, &token)?;
+        offer.step = Step::Reply { connection: c.id.clone(), message: it.external_id.clone() };
+        // No message body or code goes in the event. The original deadline stays put.
+        tx.emit(NewEvent::new(ws, "inbox", "pairing_identified", &offer.thread_id, json!({})))?;
+        if let Some(slot) = offers().get_mut(hash) {
+            slot.offer = Some(offer);
         }
-        // They did write, and what the previous agent had planned to send is not the new one's.
-        ingest::stop_follow_ups(tx, &t.thread.id, "They replied.")?;
-        tx.emit(NewEvent::new(
-            ws,
-            "inbox",
-            "assigned",
-            &t.thread.id,
-            json!({ "agent_id": offer.agent_id, "previous_agent_id": t.thread.assigned_agent, "by": "sender" }),
-        ))?;
         Ok(())
     }
 }
@@ -348,6 +345,9 @@ struct SenderPairingStatus {
     /// The agent a live code is for.
     agent_id: Option<String>,
     expires_at: Option<Ms>,
+    /// The sender must use Reply on the message containing their code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    awaiting_confirmation: Option<bool>,
 }
 
 fn status(ctx: &Ctx, i: &SenderPairingThread) -> Result<SenderPairingStatus> {
@@ -357,8 +357,11 @@ fn status(ctx: &Ctx, i: &SenderPairingThread) -> Result<SenderPairingStatus> {
         super::thread(db, ws, &i.thread_id)?;
         Ok(target(db, ws, &i.thread_id).is_ok())
     })?;
-    let (agent_id, expires_at) = waiting(ws, &i.thread_id, ctx.k.now()).unzip();
-    Ok(SenderPairingStatus { available, agent_id, expires_at })
+    let session = ctx.k.ext::<Session>().ok_or_else(unavailable)?;
+    let pending = waiting(&session, ws, &i.thread_id, ctx.k.now());
+    let awaiting_confirmation = pending.as_ref().and_then(|(_, _, reply)| reply.then_some(true));
+    let (agent_id, expires_at) = pending.map(|(id, until, _)| (id, until)).unzip();
+    Ok(SenderPairingStatus { available, agent_id, expires_at, awaiting_confirmation })
 }
 
 async fn start(ctx: Ctx, i: SenderPairingStart) -> Result<SenderPairingCode> {
@@ -374,13 +377,11 @@ async fn start(ctx: Ctx, i: SenderPairingStart) -> Result<SenderPairingCode> {
         if t.thread.assigned_agent.as_deref() == Some(i.agent_id.as_str()) {
             return Err(Error::invalid("This agent already handles the conversation."));
         }
-        let token = if t.account.connector == "telegram" {
-            Some(crate::adapters::telegram::revision(&ctx, tx, &t.account.id)?.ok_or_else(unavailable)?)
-        } else {
-            None
-        };
+        let token = confirmation::credential(&ctx, tx, &t.account)?.ok_or_else(unavailable)?;
         let offer = Offer {
-            stamp: t.stamp(token.as_deref()),
+            session: ctx.k.ext::<Session>().ok_or_else(unavailable)?,
+            step: Step::Code,
+            stamp: t.stamp(Some(&token)),
             thread_id: t.thread.id,
             agent_id: i.agent_id.clone(),
             issuer,
@@ -401,6 +402,7 @@ fn cancel(ctx: &Ctx, i: &SenderPairingThread) -> Result<Done> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(Session));
     telegram::register(s);
     s.ops.add(
         Op::read("inbox.pairing", "Check sender pairing").ui_only().owner_only(),
@@ -410,7 +412,7 @@ pub(super) fn register(s: &mut Setup) {
         Op::write("inbox.pair_start", "Make a sender pairing code")
             .ui_only()
             .owner_only()
-            .describe("Make a one-time code that lets this direct chat's own sender move it to an agent. Group chats keep their agent."),
+            .describe("The sender must send the code and then reply to that message to confirm the new agent. Group chats keep their agent."),
         start,
     );
     s.ops.add(
@@ -424,7 +426,14 @@ mod tests {
     use super::*;
 
     fn offer(thread: &str) -> Offer {
-        Offer { thread_id: thread.into(), agent_id: "new".into(), stamp: String::new(), issuer: None }
+        Offer {
+            session: Arc::new(Session),
+            step: Step::Code,
+            thread_id: thread.into(),
+            agent_id: "new".into(),
+            stamp: String::new(),
+            issuer: None,
+        }
     }
     /// Offers are shared by the whole process, so every test has its own workspace.
     fn made(ws: &str, thread: &str) -> String {
@@ -436,7 +445,8 @@ mod tests {
     #[test]
     fn a_code_works_once_in_its_workspace_and_time() {
         let once = made("pair_once", "a");
-        assert_eq!(waiting("pair_once", "a", 1001), Some(("new".into(), 1000 + LIFETIME)));
+        let session = offers()[&once].offer.as_ref().unwrap().session.clone();
+        assert_eq!(waiting(&session, "pair_once", "a", 1001), Some(("new".into(), 1000 + LIFETIME, false)));
         assert!(take("pair_once", &once, 1001).is_some());
         assert!(take("pair_once", &once, 1001).is_none(), "used");
         assert!(known(&once), "still recognised, so it is hidden when repeated");
@@ -446,7 +456,8 @@ mod tests {
         assert!(take("pair_here", &elsewhere, 1001).is_none(), "and trying it there ended it");
 
         let late = made("pair_late", "a");
-        assert!(waiting("pair_late", "a", 1000 + LIFETIME).is_none());
+        let session = offers()[&late].offer.as_ref().unwrap().session.clone();
+        assert!(waiting(&session, "pair_late", "a", 1000 + LIFETIME).is_none());
         assert!(take("pair_late", &late, 1000 + LIFETIME).is_none(), "out of time");
     }
 

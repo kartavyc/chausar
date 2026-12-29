@@ -242,6 +242,32 @@ impl Connector for Telegram {
                 let Some(topic) = m["message_thread_id"].as_i64().filter(|id| *id > 0) else { continue };
                 meta = json!({"telegram_topic":topic.to_string()});
             }
+            if !group {
+                // Carry only the provider's parent ID. A reply can include the full code
+                // in reply_to_message.text and quote.text, even on an unrelated reply.
+                let parent = &m["reply_to_message"];
+                if parent["chat"]["id"] == chat_id
+                    && parent["from"]["id"] == sender
+                    && let Some(id) = parent["message_id"].as_i64().filter(|id| *id > 0 && *id < number)
+                {
+                    meta["context_id"] = json!(format!("{chat_id}:{id}"));
+                }
+                if !m["text"].is_string()
+                    || [
+                        "forward_origin",
+                        "forward_date",
+                        "forward_from",
+                        "forward_from_chat",
+                        "forward_sender_name",
+                        "via_bot",
+                        "external_reply",
+                    ]
+                    .iter()
+                    .any(|key| !m[*key].is_null())
+                {
+                    meta["pairing_excluded"] = json!(true);
+                }
+            }
             let text = m["text"].as_str().or(m["caption"].as_str()).unwrap_or_default().to_string();
             let name = [from["first_name"].as_str(), from["last_name"].as_str()]
                 .into_iter()

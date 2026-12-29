@@ -2,6 +2,8 @@
 //! real webhook. The bot, the numbers and the people are invented and served here.
 
 mod common;
+#[path = "sender_pairing/confirmation.rs"]
+mod confirmation;
 #[path = "sender_pairing/groups.rs"]
 mod groups;
 
@@ -114,7 +116,10 @@ impl Shop {
     }
     /// One Telegram message, all the way through the poller. The clock hardly moves, so a code's
     /// ten minutes are spent only where a test says so.
-    async fn arrives(&self, chat: i64, from: i64, text: &str) {
+    async fn arrives(&self, chat: i64, from: i64, text: &str) -> i64 {
+        self.telegram_message(chat, from, text, json!({})).await
+    }
+    async fn telegram_message(&self, chat: i64, from: i64, text: &str, extra: Value) -> i64 {
         let n = {
             let mut u = self.updates.lock().unwrap();
             let n = u.len() as i64 + 1;
@@ -124,6 +129,10 @@ impl Shop {
                 "chat": { "id": chat, "type": kind, "title": "Neighbours" },
                 "from": { "id": from, "first_name": "Asha" } } }),
             );
+            u.last_mut().unwrap()["message"]
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
             n
         };
         let account = self.k.db().read(|db| connection::get(db, &self.ws, &self.connection)).unwrap();
@@ -144,6 +153,15 @@ impl Shop {
             self.count(&filed) == 1
         })
         .await;
+        n
+    }
+    async fn reply(&self, who: i64, parent: i64, words: &str) -> i64 {
+        let reply = self.updates.lock().unwrap()[(parent - 1) as usize]["message"].clone();
+        self.telegram_message(who, who, words, json!({"reply_to_message": reply})).await
+    }
+    async fn status(&self, who: i64) -> Value {
+        let id = self.thread(who).await["id"].clone();
+        self.owner().call("inbox.pairing", json!({"thread_id": id})).await.unwrap()
     }
     async fn thread(&self, chat: i64) -> Value {
         let all = self.owner().call("inbox.threads", json!({})).await.unwrap();
@@ -199,7 +217,12 @@ async fn the_sender_moves_their_own_chat_and_groups_stay_where_they_were() {
     assert!(!status.to_string().contains(&code[8..]), "a code is shown once");
     assert_eq!(s.agent(777).await, "old", "nothing moves until the sender agrees");
 
-    s.arrives(777, 777, &format!("/start {}", code.to_lowercase())).await;
+    let parent = s.arrives(777, 777, &format!("/start {}", code.to_lowercase())).await;
+    assert_eq!(s.agent(777).await, "old");
+    assert_eq!(s.count("SELECT count(*) FROM inbox_telegram_pairs"), 0);
+    assert_eq!(s.status(777).await["awaiting_confirmation"], true);
+    assert_eq!(s.status(777).await["expires_at"], status["expires_at"]);
+    s.reply(777, parent, "Confirm pairing").await;
     assert_eq!(s.agent(777).await, "new");
     assert_eq!(s.agent(-50).await, "old", "the group keeps its agent, and the new one gets no group");
     assert_eq!(s.count("SELECT count(*) FROM inbox_messages"), messages, "a code is not a message");
@@ -234,6 +257,7 @@ async fn a_code_said_by_anyone_else_or_anywhere_else_changes_nothing_and_stops_w
         let code = s.code(777, "new").await;
         s.arrives(chat, from, &format!("{words}{code}")).await;
         s.arrives(777, 777, &code).await;
+        assert!(s.status(777).await["agent_id"].is_null());
         assert_eq!(s.agent(777).await, "old", "said in {chat} by {from}");
         s.nowhere(&code);
     }
@@ -251,6 +275,7 @@ async fn a_code_said_by_anyone_else_or_anywhere_else_changes_nothing_and_stops_w
     };
     chausar_connect::poll::receive(&s.owner(), &account, &[copy], None).unwrap();
     s.arrives(777, 777, &code).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert_eq!(s.agent(777).await, "old");
     s.nowhere(&code);
     s.k.shutdown().await;
@@ -270,27 +295,32 @@ async fn a_code_ends_with_what_it_was_made_for() {
     assert_eq!(s.agent(777).await, "old", "replaced by a newer code");
     s.owner().call("inbox.pair_cancel", json!({ "thread_id": id })).await.unwrap();
     s.arrives(777, 777, &cancelled).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert_eq!(s.agent(777).await, "old", "cancelled");
 
     let late = s.code(777, "new").await;
     s.k.clock().advance(10 * 60_000);
     s.arrives(777, 777, &late).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert_eq!(s.agent(777).await, "old", "out of time");
 
     let stale = s.code(777, "new").await;
     s.owner().call("inbox.assign", json!({ "thread_id": id, "agent_id": null })).await.unwrap();
     s.arrives(777, 777, &stale).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert!(s.agent(777).await.is_null(), "someone else changed who handles it");
 
     let gone = s.code(777, "new").await;
     sql("UPDATE agents SET state='archived' WHERE id='new'");
     s.arrives(777, 777, &gone).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert!(s.agent(777).await.is_null(), "the agent was put away");
     sql("UPDATE agents SET state='active' WHERE id='new'");
 
     let forgotten = s.code(777, "new").await;
     sql("UPDATE inbox_people SET forgotten_at=1");
     s.arrives(777, 777, &forgotten).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert!(s.agent(777).await.is_null(), "they asked to be forgotten");
     sql("UPDATE inbox_people SET forgotten_at=NULL");
 
@@ -300,11 +330,13 @@ async fn a_code_ends_with_what_it_was_made_for() {
          group_chat,assigned_agent,state,last_inbound_at,last_message_at,unread,created_at,updated_at,waiting_on,
          remind_at,reply_identity FROM inbox_threads WHERE external_thread='777'");
     s.arrives(777, 777, &unclear).await;
+    assert!(s.status(777).await["agent_id"].is_null());
     assert!(s.agent(777).await.is_null(), "ambiguous");
     sql("DELETE FROM inbox_threads WHERE id='thr_twin'");
 
     let last = s.code(777, "new").await;
-    s.arrives(777, 777, &last).await;
+    let parent = s.arrives(777, 777, &last).await;
+    s.reply(777, parent, "जोड़ने की पुष्टि करें").await;
     assert_eq!(s.agent(777).await, "new", "a fresh code still works after all of that");
     for code in [replaced, cancelled, late, stale, gone, forgotten, unclear, last] {
         s.nowhere(&code);
@@ -382,10 +414,10 @@ async fn a_signed_whatsapp_message_proves_the_sender_and_a_forged_one_does_not()
     let hooks = serve(chausar_server::Routes::routes(&chausar_connect::wire::Hooks, &s.k)).await;
     let hook = format!("{hooks}/hooks/connect/whatsapp/{id}");
     let http = reqwest::Client::new();
-    let post = |n: u32, secret: &'static str, text: String| {
-        let body = json!({ "entry": [{ "changes": [{ "field": "messages", "value": { "messages": [{
+    let deliver = |line: &str, n: u32, secret: &'static str, text: String, context: Value| {
+        let body = json!({ "entry": [{ "changes": [{ "field": "messages", "value": { "metadata": {"phone_number_id":line}, "messages": [{
             "from": "919811100000", "id": format!("wamid.in{n}"), "timestamp": "1767587000", "type": "text",
-            "text": { "body": text } }] } }] }] })
+            "context": context, "text": { "body": text } }] } }] }] })
         .to_string();
         let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).unwrap();
         m.update(body.as_bytes());
@@ -393,23 +425,50 @@ async fn a_signed_whatsapp_message_proves_the_sender_and_a_forged_one_does_not()
         let call = http.post(&hook).header("x-hub-signature-256", sig).body(body);
         async move { call.send().await.unwrap().status().as_u16() }
     };
-    assert_eq!(post(1, "app-secret", "Table for two?".into()).await, 200);
+    let post = |n, secret, text, context| deliver("1550", n, secret, text, context);
+    assert_eq!(post(1, "app-secret", "Table for two?".into(), Value::Null).await, 200);
     let row = s.owner().call("inbox.threads", json!({ "channel": "whatsapp" })).await.unwrap()[0].clone();
     let chat = json!({ "id": row["id"] });
     let view = s.owner().call("inbox.thread", chat.clone()).await.unwrap();
     let ask = json!({ "thread_id": row["id"], "reply_revision": view["reply_revision"], "agent_id": "new" });
+    let wrong = s.owner().call("inbox.pair_start", ask.clone()).await.unwrap();
+    let wrong = wrong["code"].as_str().unwrap().to_string();
+    assert_eq!(post(8, "app-secret", wrong.clone(), Value::Null).await, 200);
+    assert_eq!(
+        deliver("9999", 9, "app-secret", "Confirm pairing".into(), json!({"id":"wamid.in8"})).await,
+        200
+    );
+    assert!(
+        s.owner().call("inbox.thread", chat.clone()).await.unwrap()["thread"]["assigned_agent"].is_null()
+    );
+    s.nowhere(&wrong);
     let made = s.owner().call("inbox.pair_start", ask).await.unwrap();
     let code = made["code"].as_str().unwrap().to_string();
 
-    assert_eq!(post(2, "other", code.clone()).await, 403);
+    assert_eq!(post(2, "other", code.clone(), Value::Null).await, 403);
     let agent = |v: Value| v["thread"]["assigned_agent"].clone();
     assert!(agent(s.owner().call("inbox.thread", chat.clone()).await.unwrap()).is_null());
     // Meta delivers it twice.
     for _ in 0..2 {
-        assert_eq!(post(3, "app-secret", code.clone()).await, 200);
+        assert_eq!(post(3, "app-secret", code.clone(), Value::Null).await, 200);
+    }
+    let input = json!({"thread_id":row["id"]});
+    assert_eq!(s.owner().call("inbox.pairing", input.clone()).await.unwrap()["awaiting_confirmation"], true);
+    let context = json!({"id":"wamid.in3", "from":"919811100000", "quoted":{"body":code}});
+    assert_eq!(post(4, "other", "Confirm pairing".into(), context.clone()).await, 403);
+    let mut forwarded = context.clone();
+    forwarded["forwarded"] = json!(true);
+    assert_eq!(post(5, "app-secret", "Confirm pairing".into(), forwarded).await, 200);
+    assert_eq!(post(6, "app-secret", "Confirm pairing".into(), json!({"id":"wamid.in1"})).await, 200);
+    let before = s.owner().call("inbox.thread", chat.clone()).await.unwrap();
+    assert!(agent(before.clone()).is_null());
+    assert_eq!(before["messages"].as_array().unwrap().len(), 3);
+    assert_eq!(s.owner().call("inbox.pairing", input).await.unwrap()["awaiting_confirmation"], true);
+    for _ in 0..2 {
+        assert_eq!(post(7, "app-secret", "Confirm pairing".into(), context.clone()).await, 200);
     }
     let after = s.owner().call("inbox.thread", chat).await.unwrap();
-    assert_eq!(after["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(after["messages"], before["messages"]);
     assert_eq!(agent(after), "new");
     assert_eq!(
         s.count("SELECT count(*) FROM events WHERE kind='assigned' AND json_extract(data,'$.by')='sender'"),

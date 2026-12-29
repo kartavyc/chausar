@@ -2,8 +2,13 @@ export const senderPairingHi = {
   "Pair with an agent": "एजेंट से जोड़ें",
   "Pair {name} with an agent": "{name} को एजेंट से जोड़ें",
   "this person": "इस व्यक्ति",
-  "Make a one-time code and give it to {name} in person or by phone. When they send it in this chat, the agent you choose becomes responsible for it.":
-    "एक बार चलने वाला कोड बनाएँ और {name} को मिलकर या फ़ोन पर दें। जब वे इसे इस चैट में भेजेंगे, तब चुना गया एजेंट इस चैट की ज़िम्मेदारी लेगा।",
+  "Give {name} the code and both steps in person or by phone. They have ten minutes to send the code in this chat and reply to it to confirm the change.":
+    "{name} को मिलकर या फ़ोन पर कोड और दोनों चरण बताएँ। उनके पास इसी चैट में कोड भेजने और उस पर जवाब देकर बदलाव की पुष्टि करने के लिए दस मिनट हैं।",
+  "To switch to {agent}, they must use Reply on their code message and type exactly “Confirm pairing”.":
+    "{agent} को चैट सौंपने के लिए उन्हें अपने कोड वाले संदेश पर जवाब दें चुनकर ठीक यही लिखना होगा “जोड़ने की पुष्टि करें”।",
+  "Code received. The chat has not moved yet.": "कोड मिल गया। अभी चैट का एजेंट नहीं बदला है।",
+  "Confirm within {n} min.": "{n} मिनट के अंदर पुष्टि करें।",
+  "Cancel pairing": "जोड़ना रद्द करें",
   "Only this direct chat moves. Group chats keep the agent they have.":
     "सिर्फ़ यह सीधी चैट नए एजेंट के पास जाएगी। समूह चैट अपने मौजूदा एजेंट के पास रहेंगी।",
   "Agent for this chat": "इस चैट का एजेंट",

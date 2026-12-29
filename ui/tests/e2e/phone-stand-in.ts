@@ -14,7 +14,7 @@ export type StandInPhone = {
   /** Connect it to a workspace, and wait until it is ready. */
   connect(call: (op: string, input: object) => Promise<unknown>, engine: string): Promise<string>;
   /** Somebody writes to the number. */
-  writes(from: string, name: string, text: string): Promise<void>;
+  writes(from: string, name: string, text: string, replyTo?: string): Promise<string>;
   stop(): Promise<void>;
 };
 
@@ -87,7 +87,8 @@ export async function standInPhone(): Promise<StandInPhone> {
       hook = `${engine}/hooks/connect/whatsapp/${id}`;
       return id;
     },
-    async writes(from, name, text) {
+    async writes(from, name, text, replyTo) {
+      const id = `wamid.in${++n}`;
       const wa = from.replace(/\D/g, "");
       const value = {
         messaging_product: "whatsapp",
@@ -96,7 +97,8 @@ export async function standInPhone(): Promise<StandInPhone> {
         messages: [
           {
             from: wa,
-            id: `wamid.in${++n}`,
+            id,
+            context: replyTo ? { id: replyTo, from: wa } : undefined,
             timestamp: String(Math.floor(Date.now() / 1000)),
             type: "text",
             text: { body: text },
@@ -114,6 +116,7 @@ export async function standInPhone(): Promise<StandInPhone> {
         body,
       });
       if (!r.ok) throw new Error(`The engine refused the message: ${r.status}`);
+      return id;
     },
     stop: () =>
       new Promise((r) => {

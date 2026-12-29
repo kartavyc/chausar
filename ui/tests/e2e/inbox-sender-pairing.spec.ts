@@ -28,6 +28,7 @@ type ThreadView = {
 };
 type PairingStatus = {
   available: boolean;
+  awaiting_confirmation?: boolean;
   agent_id: string | null;
   expires_at: number | null;
 };
@@ -100,10 +101,8 @@ function inDb(home: string, needle: string): boolean {
 function assertNotInDb(home: string, codes: string[]) {
   for (const code of codes) {
     const secret = code.replace(/^CHAUSAR-/, "");
-    expect(inDb(home, secret), `uppercase secret from ${code} was stored in SQLite`).toBe(false);
-    expect(inDb(home, secret.toLowerCase()), `lowercase secret from ${code} was stored in SQLite`).toBe(
-      false,
-    );
+    expect(inDb(home, secret), `uppercase secret was stored in SQLite`).toBe(false);
+    expect(inDb(home, secret.toLowerCase()), `lowercase secret was stored in SQLite`).toBe(false);
   }
 }
 
@@ -286,7 +285,8 @@ test("owner pairs a direct WhatsApp sender once, cancels pending codes, and keep
     await makeBtn.click();
     const code2 = await extractCode(dialog);
     createdCodes.push(code2);
-    await dialog.getByRole("button", { name: "Cancel this code", exact: true }).click();
+    await phone.writes(ASHA, "Asha Verma", code2);
+    await dialog.getByRole("button", { name: "Cancel pairing", exact: true }).click();
     await expect(dialog.getByRole("status")).toHaveText("This code is no longer active.");
     await expect(dialog.getByText(code2)).toHaveCount(0);
     await phone.writes(ASHA, "Asha Verma", code2);
@@ -322,8 +322,14 @@ test("owner pairs a direct WhatsApp sender once, cancels pending codes, and keep
       app.call("inbox.follow_up", { thread_id: asha!.id, text: `Send ${code4}`, after_hours: 2 }, ws),
     ).rejects.toThrow(/Leave the pairing code out/);
 
-    // Genuine signed redemption moves the direct chat once and updates the open dialog live.
-    await phone.writes(ASHA, "Asha Verma", code4);
+    // Give the sender both steps before they send anything. Only their second reply moves it.
+    await expect(dialog.getByText(/To switch to Second desk, they must use Reply/)).toBeVisible();
+    const replyTo = await phone.writes(ASHA, "Asha Verma", code4);
+    await expect(dialog.getByRole("status")).toContainText("Code received. The chat has not moved yet.");
+    await expect(dialog.getByText(code4)).toHaveCount(0);
+    expect((await pairingStatus()).awaiting_confirmation).toBe(true);
+    expect((await threadView()).thread.assigned_agent).toBe(firstDesk.id);
+    await phone.writes(ASHA, "Asha Verma", "Confirm pairing", replyTo);
     await expect(dialog.getByRole("status")).toHaveText("Second desk now handles this chat.");
     await expect(dialog.getByText(code4)).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -529,12 +535,17 @@ test("stale or wrong context invalidates codes, redacts leaked codes, and keeps 
     const tgCode = await extractCode(dialog);
     createdCodes.push(tgCode);
 
-    tg.push({
+    const telegramParent = tg.push({
       chat: 7001,
       from: 7001,
       name: "Asha Verma",
       text: `/start ${tgCode.toLowerCase()}`,
     });
+    await expect(dialog.getByRole("status")).toContainText("Code received. The chat has not moved yet.", {
+      timeout: 15_000,
+    });
+    expect((await viewOf(tgDirect.id)).thread.assigned_agent).toBe(firstDesk.id);
+    tg.push({ chat: 7001, from: 7001, name: "Asha Verma", text: "जोड़ने की पुष्टि करें", replyTo: telegramParent });
     await expect(dialog.getByRole("status")).toHaveText("Second desk now handles this chat.", {
       timeout: 15_000,
     });

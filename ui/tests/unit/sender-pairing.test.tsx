@@ -94,3 +94,31 @@ it("says a chat moved only when the chat itself says so", () => {
   expect(pairingStep(code, "agt_old", 2000, 1)).toBe("ended");
   expect(pairingStep(code, "agt_new", null, 2000)).toBe("moved");
 });
+
+it("explains the exact reply in both languages without showing the code again", () => {
+  engine.status = {
+    ...ready,
+    agent_id: "agt_new",
+    expires_at: Date.now() + 90_000,
+    awaiting_confirmation: true,
+  };
+  for (const [language, received, reply, cancel] of [
+    [
+      "en",
+      "The chat has not moved yet",
+      "use Reply on their code message and type exactly “Confirm pairing”",
+      "Cancel pairing",
+    ],
+    ["hi", "अभी चैट का एजेंट नहीं बदला है", "जोड़ने की पुष्टि करें", "जोड़ना रद्द करें"],
+  ] as const) {
+    prefs.set({ ...original, language });
+    const html = show();
+    for (const text of [received, reply, cancel, "Helper"]) expect(html).toContain(text);
+    expect(html).not.toContain("CHAUSAR-");
+  }
+  const made = { code: "", agent_id: "agt_new", expires_at: 1000 };
+  expect(pairingStep(made, "agt_old", 1000, 999, true)).toBe("confirm");
+  expect(pairingStep(made, "agt_old", 1000, 1000, true)).toBe("ended");
+  expect(pairingStep(made, "agt_old", 2000, 999, true)).toBe("ended");
+  expect(pairingStep(made, "agt_new", null, 1000, true)).toBe("moved");
+});

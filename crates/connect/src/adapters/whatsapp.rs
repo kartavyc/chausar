@@ -224,6 +224,19 @@ pub fn parse_webhook(body: &Value) -> Vec<Inbound> {
                     });
                 }
             }
+            // Keep only identifiers from the reply context, never a quoted body.
+            let mut meta = json!({
+                "context_id": m["context"]["id"].as_str(),
+                "phone_number_id": v["metadata"]["phone_number_id"].as_str(),
+            });
+            if m["type"] != "text"
+                || m["context"]["forwarded"] == true
+                || m["context"]["frequently_forwarded"] == true
+                || m["context"]["from"].as_str().is_some_and(|author| author != from)
+                || !m["group_id"].is_null()
+            {
+                meta["pairing_excluded"] = json!(true);
+            }
             out.push(Inbound {
                 external_id: m["id"].as_str().unwrap_or_default().into(),
                 // Keyed as a message sent to them is (`inbox::ingest::normalise`), so the person who
@@ -234,7 +247,7 @@ pub fn parse_webhook(body: &Value) -> Vec<Inbound> {
                 text,
                 sent_at: m["timestamp"].as_str().and_then(|t| t.parse::<i64>().ok()).unwrap_or(0) * 1000,
                 attachments,
-                meta: json!({ "context_id": m.pointer("/context/id") }),
+                meta,
                 ..Default::default()
             });
         }
@@ -291,7 +304,8 @@ async fn receive(
     body: Bytes,
 ) -> StatusCode {
     let Some((ctx, row)) = conn_ctx(&k, &id) else { return StatusCode::NOT_FOUND };
-    let Ok(Some(secret)) = k.vault().get(&connection::secret_name(&row.id, "app_secret")) else {
+    let key = connection::secret_name(&row.id, "app_secret");
+    let Ok(Some((secret, revision))) = k.db().read(|db| k.vault().versioned_in(db, &key)) else {
         return StatusCode::FORBIDDEN;
     };
     let sig = headers.get("x-hub-signature-256").and_then(|h| h.to_str().ok());
@@ -300,8 +314,14 @@ async fn receive(
     }
     let Ok(v) = serde_json::from_slice::<Value>(&body) else { return StatusCode::BAD_REQUEST };
     let items = parse_webhook(&v);
-    match ctx.write(|tx| crate::inbox::ingest::file_signed(tx, &row, &items)) {
-        Ok(_) => StatusCode::OK,
+    match ctx.write(|tx| {
+        if k.vault().revision_in(tx, &key)?.as_ref() != Some(&revision) {
+            return Ok(StatusCode::FORBIDDEN);
+        }
+        crate::inbox::ingest::file_whatsapp(&ctx, tx, &row, &items)?;
+        Ok(StatusCode::OK)
+    }) {
+        Ok(status) => status,
         // Meta retries on errors; the inbox table keeps retries from being filed twice.
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,
     }

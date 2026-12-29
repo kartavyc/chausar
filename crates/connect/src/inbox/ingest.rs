@@ -43,6 +43,11 @@ pub(crate) fn file_signed(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<
     file_items(tx, c, items, None, Source { polled: false, verified: true })
 }
 
+/// The webhook checked this account's signature and credential revision inside this write.
+pub(crate) fn file_whatsapp(ctx: &Ctx, tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
+    file_items(tx, c, items, Some(ctx), Source { polled: false, verified: true })
+}
+
 // Only the polling transaction rechecks the connection and cursor after a
 // provider read. Metadata carried by a generic import is never proof of that.
 pub(crate) fn file_poll(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
@@ -66,9 +71,16 @@ struct Source {
     verified: bool,
 }
 
-fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, from: Source) -> Result<Filed> {
+fn file_items(
+    tx: &Tx,
+    c: &Connection,
+    items: &[Inbound],
+    service: Option<&Ctx>,
+    from: Source,
+) -> Result<Filed> {
     chausar_kernel::hold::require_running(tx, &c.workspace_id)?;
     let Source { polled, verified } = from;
+    let poll = service.filter(|_| polled);
     // Only a receive webhook authenticated for this line can end the hold.
     if matches!(c.connector.as_str(), crate::adapters::sendblue::ID | crate::adapters::linq::ID)
         && (!verified || polled)
@@ -130,11 +142,17 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
         }
         if verified && pairing.is_attempt(c, it) {
             // Used up or refused, it is never a message, and the sender is told nothing.
-            pairing.redeem(tx, c, it, poll)?;
+            pairing.identify(tx, c, it, service)?;
             continue;
         }
         // Said anywhere else, a code has been seen by others and stops working.
         pairing.revoke();
+        if verified
+            && let Some(ctx) = service
+            && super::pairing::confirm(ctx, tx, c, it)?
+        {
+            continue;
+        }
         let telegram_group = c.connector == "telegram" && (it.group || it.thread.starts_with('-'));
         if telegram_group
             && poll.is_some()

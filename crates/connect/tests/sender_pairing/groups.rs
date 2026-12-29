@@ -43,7 +43,8 @@ impl Shop {
     async fn pair(&self, who: i64, agent: &str) {
         self.arrives(who, who, "Direct").await;
         let code = self.code(who, agent).await;
-        self.arrives(who, who, &code).await;
+        let parent = self.arrives(who, who, &code).await;
+        self.reply(who, parent, "Confirm pairing").await;
         self.nowhere(&code);
         assert_eq!(self.agent(who).await, agent);
     }

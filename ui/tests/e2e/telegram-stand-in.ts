@@ -62,7 +62,15 @@ export async function telegramStandIn(voice?: Buffer) {
         },
       });
     },
-    push(entry: { chat: number; from: number; name: string; text: string; group?: boolean; title?: string }) {
+    push(entry: {
+      chat: number;
+      from: number;
+      name: string;
+      text: string;
+      group?: boolean;
+      title?: string;
+      replyTo?: number;
+    }) {
       const id = ++nextId;
       updates.push({
         update_id: id,
@@ -70,12 +78,14 @@ export async function telegramStandIn(voice?: Buffer) {
           message_id: id,
           date: Math.floor(Date.now() / 1000),
           text: entry.text,
+          reply_to_message: updates.find((u) => u.update_id === entry.replyTo)?.message,
           chat: entry.group
             ? { id: entry.chat, type: "group", title: entry.title ?? "Neighbours" }
             : { id: entry.chat, type: "private" },
           from: { id: entry.from, first_name: entry.name },
         },
       });
+      return id;
     },
     stop: () => closeLocal(server),
   };

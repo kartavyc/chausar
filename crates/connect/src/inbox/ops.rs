@@ -780,6 +780,9 @@ pub fn register(s: &mut Setup) {
                 if i.agent_id.is_some() {
                     super::ingest::deny_while_held(tx,t.person_id.as_deref())?;
                 }
+                if t.assigned_agent != i.agent_id {
+                    pairing::end(&ws, &i.thread_id);
+                }
                 tx.execute(
                     "UPDATE inbox_threads SET assigned_agent=?, updated_at=? WHERE id=?",
                     params![i.agent_id, tx.now, i.thread_id],

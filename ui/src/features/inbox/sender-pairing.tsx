@@ -17,10 +17,12 @@ export function pairingStep(
   assigned: string | null | undefined,
   live: number | null | undefined,
   now: number,
-): "choose" | "waiting" | "moved" | "ended" {
+  identified = false,
+): "choose" | "confirm" | "waiting" | "moved" | "ended" {
   if (!made) return "choose";
   if (assigned === made.agent_id) return "moved";
-  return live === made.expires_at && live > now ? "waiting" : "ended";
+  if (live !== made.expires_at || live <= now) return "ended";
+  return identified ? "confirm" : "waiting";
 }
 
 /** The owner lets a sender hand their own direct chat to an agent, with a one-time code. */
@@ -51,10 +53,20 @@ export function SenderPairing({
     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
       {pending && (
         <>
-          <p role="status" className="text-mute">
-            {t("A pairing code for {agent} is waiting to be used.", { agent: agentName(byId.get(pending)) })}
-          </p>
-          <Cancel thread={thread.id} done={() => void pairing.refetch()} />
+          {status?.awaiting_confirmation ? (
+            <Confirmation agent={agentName(byId.get(pending))} until={status.expires_at!} now={now} />
+          ) : (
+            <p role="status" className="text-mute">
+              {t("A pairing code for {agent} is waiting to be used.", {
+                agent: agentName(byId.get(pending)),
+              })}
+            </p>
+          )}
+          <Cancel
+            thread={thread.id}
+            identified={status?.awaiting_confirmation}
+            done={() => void pairing.refetch()}
+          />
         </>
       )}
       <Button size="sm" onClick={() => setOpen(true)}>
@@ -67,6 +79,7 @@ export function SenderPairing({
           name={name || t("this person")}
           // The last answer still stands if one check fails.
           live={pairing.data?.expires_at}
+          identified={pairing.data?.awaiting_confirmation}
           refresh={() => pairing.refetch()}
           onClose={() => setOpen(false)}
         />
@@ -75,7 +88,34 @@ export function SenderPairing({
   );
 }
 
-function Cancel({ thread, done }: { thread: string; done: () => void }) {
+function replyInstructions(agent: string) {
+  return t(
+    "To switch to {agent}, they must use Reply on their code message and type exactly “Confirm pairing”.",
+    { agent },
+  );
+}
+
+function Confirmation({ agent, until, now }: { agent: string; until: number; now: number }) {
+  return (
+    <div role="status">
+      <p>{t("Code received. The chat has not moved yet.")}</p>
+      <p>{replyInstructions(agent)}</p>
+      <p className="text-sm text-mute">
+        {t("Confirm within {n} min.", { n: Math.ceil((until - now) / 60_000) })}
+      </p>
+    </div>
+  );
+}
+
+function Cancel({
+  thread,
+  identified,
+  done,
+}: {
+  thread: string;
+  identified?: boolean | null;
+  done: () => void;
+}) {
   const call = useCall();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<EngineError>();
@@ -92,7 +132,7 @@ function Cancel({ thread, done }: { thread: string; done: () => void }) {
             .finally(() => setBusy(false));
         }}
       >
-        {t("Cancel this code")}
+        {identified ? t("Cancel pairing") : t("Cancel this code")}
       </Button>
       {error && <ErrorNote error={error} />}
     </>
@@ -104,6 +144,7 @@ function Pair({
   revision,
   name,
   live,
+  identified,
   refresh,
   onClose,
 }: {
@@ -112,6 +153,7 @@ function Pair({
   name: string;
   /** When the engine's live code for this chat ends. */
   live?: number | null;
+  identified?: boolean | null;
   refresh: () => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -148,7 +190,7 @@ function Pair({
       if (shown.current) setBusy(false);
     }
   };
-  const step = pairingStep(made, thread.assigned_agent, live, now);
+  const step = pairingStep(made, thread.assigned_agent, live, now, !!identified);
   return (
     <Dialog
       open
@@ -161,6 +203,13 @@ function Pair({
           <p role="status">
             {t("{agent} now handles this chat.", { agent: agentName(byId.get(made.agent_id)) })}
           </p>
+        ) : made && step === "confirm" ? (
+          <>
+            <Confirmation agent={agentName(byId.get(made.agent_id))} until={made.expires_at} now={now} />
+            <div className="flex">
+              <Cancel thread={thread.id} identified done={() => void refresh()} />
+            </div>
+          </>
         ) : made && step === "waiting" ? (
           <>
             <p>{t("Ask {name} to send exactly this in the same chat. It is shown only now.", { name })}</p>
@@ -168,6 +217,7 @@ function Pair({
               {made.code}
               <CopyButton text={made.code} label={t("Copy the pairing code")} />
             </p>
+            <p>{replyInstructions(agentName(byId.get(made.agent_id)))}</p>
             <p role="status" className="text-sm text-mute">
               {t("Waiting for {name}. The code works for {n} more minutes.", {
                 name,
@@ -183,7 +233,7 @@ function Pair({
             {step === "ended" && <p role="status">{t("This code is no longer active.")}</p>}
             <p className="text-fg2">
               {t(
-                "Make a one-time code and give it to {name} in person or by phone. When they send it in this chat, the agent you choose becomes responsible for it.",
+                "Give {name} the code and both steps in person or by phone. They have ten minutes to send the code in this chat and reply to it to confirm the change.",
                 { name },
               )}
             </p>

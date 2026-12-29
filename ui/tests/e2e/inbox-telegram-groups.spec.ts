@@ -115,7 +115,8 @@ test("owner decisions control each paired Telegram member’s group access", asy
         },
         ws,
       )) as SenderPairingCode;
-      bot.push({ ...person, chat: person.from, text: `/start ${code}` });
+      const replyTo = bot.push({ ...person, chat: person.from, text: `/start ${code}` });
+      bot.push({ ...person, chat: person.from, text: "Confirm pairing", replyTo });
       await expect.poll(async () => (await view(id)).thread.assigned_agent).toBe(agents[index]!.id);
     }
     for (const person of people) post(person, `@studio_bot Pending message from ${person.name}.`);
