@@ -97,7 +97,7 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
           ORDER BY rowid DESC LIMIT 80",
     )?;
     let rows = stmt
-        .query_map(params![run.id, run.workspace_id, run.turn, json!(continued).to_string()], |r| {
+        .query_map(params![run.id, run.workspace_id, run.turn, serde_json::to_string(&continued)?], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
         })?;
     let requested: Vec<(File, i64, String)> = rows
