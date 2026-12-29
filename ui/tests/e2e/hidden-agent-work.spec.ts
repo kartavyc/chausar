@@ -56,11 +56,7 @@ async function desk(app: Stage, page: Page) {
   const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const check = async (hidden: boolean) => {
     await expect
-      .poll(async () => {
-        if (!hidden && (await page.getByText(staleMenu, { exact: true }).isVisible()))
-          throw new Error(staleMenu);
-        return app.call("agents.get", { id: ira.id }, ws);
-      })
+      .poll(() => app.call("agents.get", { id: ira.id }, ws))
       .toMatchObject({ id: ira.id, state: "active", hidden });
     if (hidden) await expect(row).toHaveCount(0);
     else await expect(row).toBeVisible();
@@ -85,6 +81,11 @@ async function desk(app: Stage, page: Page) {
   };
   const restore = async () => {
     await show();
+    // A completed handoff may still be reaching the sidebar. An old menu must
+    // leave Ira hidden. Only a new owner selection can show her in that case.
+    const stale = page.getByText(staleMenu, { exact: true });
+    await expect(row.or(stale).first()).toBeVisible();
+    if (await stale.isVisible()) await show();
     await check(false);
   };
   return { ws, ira, lead, chat, proofs, team, send, runs, history, answer, row, item, hide, show, restore };
@@ -330,6 +331,10 @@ test("showing a hidden agent rejects a stale menu when the reply finishes during
     activity: "idle",
     hidden: true,
   });
+  await d.show();
+  await expect(d.row).toBeVisible();
+  expect(shows).toBe(1);
+  expect(await app.call("agents.get", { id: d.ira.id }, d.ws)).toMatchObject({ hidden: false });
 });
 
 test("a saved routine still runs for the hidden specialist", async ({ app, page }) => {
