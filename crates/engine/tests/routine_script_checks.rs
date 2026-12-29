@@ -95,7 +95,16 @@ impl Bench {
     async fn minute(&self, id: &Value) -> Value {
         let before = self.logs(id);
         self.clock.advance(MINUTE + 1);
-        testkit::eventually("the routine had its turn", || self.logs(id) > before).await;
+        // A started entry can still change the routine revision on recovery.
+        testkit::eventually("the routine finished its turn", || {
+            self.logs(id) > before
+                && self.count(
+                    "SELECT count(*) FROM (SELECT outcome FROM routine_log WHERE routine_id=?
+                     ORDER BY id DESC LIMIT 1) WHERE outcome <> 'started'",
+                    id,
+                ) == 1
+        })
+        .await;
         self.ok("routines.history", json!({"id": id})).await[0].clone()
     }
 }
