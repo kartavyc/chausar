@@ -1,6 +1,7 @@
 //! Host safety controls stay available even while the main window shows
 //! another server. The menu has no window titles, agent text or app names.
 use super::engine::Engine;
+use crate::locale::{self, text};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
@@ -83,17 +84,27 @@ pub fn stop(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let success = host.call("computer.stop_all", json!({})).is_some_and(|v| v["ok"] == true);
+        let hindi = locale::hindi(&app);
         if success {
             super::notify::deliver(
                 &app,
-                "Computer control stopped",
-                "Allow it again in Settings separately for each workspace.",
+                text(hindi, "Computer control stopped", "कंप्यूटर नियंत्रण बंद हुआ"),
+                text(
+                    hindi,
+                    "Allow it again in Settings separately for each workspace.",
+                    "सेटिंग में हर कार्यस्थल के लिए अलग से फिर अनुमति दें।",
+                ),
                 "/settings/computer",
             );
         } else {
             app.dialog()
-                .message("Could not confirm the stop. Check Computer control in Settings on this computer.")
-                .title("Check computer control")
+                .message(text(
+                    hindi,
+                    "Could not confirm the stop. Check Computer control in Settings on this computer.",
+                    "रुकने की पुष्टि नहीं हुई। इस कंप्यूटर पर सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
+                ))
+                .title(text(hindi, "Check computer control", "कंप्यूटर नियंत्रण जाँचें"))
+                .buttons(locale::ok(hindi))
                 .kind(MessageDialogKind::Error)
                 .show(|_| {});
         }

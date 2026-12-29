@@ -18,35 +18,39 @@ pub struct Available {
     recording: bool,
 }
 
+#[cfg(desktop)]
+impl Available {
+    // On teardown the UI sends an all-false availability report. Its English
+    // placeholder must never become a language choice.
+    fn language(self) -> Option<bool> {
+        self.desk.then_some(self.hindi)
+    }
+}
+
 #[tauri::command]
 pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Result<(), &'static str> {
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     {
         use tauri::Manager;
-        if crate::dock::is_dock(window.label()) || !window.is_focused().unwrap_or(false) {
+        if !active(&window) {
             return Err("local");
         }
-        if available.desk {
-            crate::tray::language(&window, available.hindi);
-            crate::quit_guard::language(available.hindi);
-            crate::recovery::language(window.app_handle(), available.hindi);
-            crate::activity::mac::language(window.app_handle(), available.hindi);
-            crate::selection_reader::language(window.app_handle(), available.hindi);
-            crate::screen_key::desktop::language(window.app_handle(), available.hindi);
-        }
-        window.state::<mac::Items>().set(available);
-        Ok(())
-    }
-    #[cfg(any(target_os = "linux", windows))]
-    {
-        if crate::dock::is_dock(window.label()) || !window.is_focused().unwrap_or(false) {
-            return Err("local");
-        }
-        if available.desk {
-            crate::tray::language(&window, available.hindi);
-        }
-        crate::screen_key::desktop::menu(&window, available.hindi, available.recording);
-        Ok(())
+        let app = window.app_handle().clone();
+        app.clone()
+            .run_on_main_thread(move || {
+                // A different desk may have taken focus while this report was queued.
+                if !active(&window) {
+                    return;
+                }
+                if let Some(hindi) = available.language() {
+                    crate::locale::remember(&app, hindi);
+                }
+                #[cfg(target_os = "macos")]
+                app.state::<mac::Items>().set(available);
+                #[cfg(any(target_os = "linux", windows))]
+                crate::screen_key::desktop::menu(&window, crate::locale::hindi(&app), available.recording);
+            })
+            .map_err(|_| "local")
     }
     #[cfg(not(desktop))]
     {
@@ -55,9 +59,28 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
     }
 }
 
+#[cfg(desktop)]
+fn active(window: &tauri::WebviewWindow) -> bool {
+    window.url().is_ok_and(|url| {
+        accepts(
+            window.label(),
+            window.as_ref().window().label(),
+            &url,
+            window.is_focused().unwrap_or(false),
+            window.is_visible().unwrap_or(false),
+        )
+    })
+}
+
+#[cfg(desktop)]
+fn accepts(label: &str, owner: &str, url: &tauri::Url, focused: bool, visible: bool) -> bool {
+    focused && visible && crate::permissions::main_local(label, owner, url)
+}
+
 #[cfg(target_os = "macos")]
 pub mod mac {
     use super::Available;
+    use crate::locale::menu::{Builder, STOP};
     use crate::{computer, new_window, permissions, quit, screen_key, show_main, updates};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
@@ -114,7 +137,6 @@ pub mod mac {
         settings: Item,
         updates: Item,
         keys: Item,
-        check: bool,
     }
 
     impl Items {
@@ -146,35 +168,17 @@ pub mod mac {
                 }
             }
             self.keys_active.store(active, Ordering::Relaxed);
-            let (updates, hi) = if self.check {
-                ("Check for updates…", "अपडेट जाँचें…")
-            } else {
-                ("App updates…", "ऐप अपडेट…")
-            };
-            for (item, enabled, en, hindi) in [
-                (&self.new_chat, a.new_chat, "New conversation", "नई बातचीत"),
-                (
-                    &self.stop_agents,
-                    a.stop_agents,
-                    "Stop everything agents are doing…",
-                    "एजेंटों के सभी काम रोकें…",
-                ),
-                (&self.back, a.back, "Back", "पीछे"),
-                (&self.forward, a.forward, "Forward", "आगे"),
-                (&self.home, true, "Home", "होम"),
-                (&self.settings, true, "Settings…", "सेटिंग…"),
-                (&self.updates, true, updates, hi),
-                (&self.keys, true, "Keyboard shortcuts…", "कीबोर्ड शॉर्टकट…"),
+            for (item, enabled) in [
+                (&self.new_chat, a.new_chat),
+                (&self.stop_agents, a.stop_agents),
+                (&self.back, a.back),
+                (&self.forward, a.forward),
+                (&self.home, true),
+                (&self.settings, true),
+                (&self.updates, true),
+                (&self.keys, true),
             ] {
-                let _ = item.set_text(if a.hindi { hindi } else { en });
                 let _ = item.set_enabled(enabled && a.desk);
-            }
-            for (item, en, hi) in [
-                (&self.larger, "Zoom in", "बड़ा करें"),
-                (&self.smaller, "Zoom out", "छोटा करें"),
-                (&self.reset, "Actual size", "वास्तविक आकार"),
-            ] {
-                let _ = item.set_text(if a.hindi { hi } else { en });
             }
         }
 
@@ -258,15 +262,22 @@ pub mod mac {
     fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         let dir = app.path().app_config_dir().ok();
         let zoom = dir.as_deref().map(read).unwrap_or(100);
-        let item = |id, label| Item::with_id(app, id, label, true, None::<&str>);
+        let labels = Builder::default();
+        let item =
+            |id, label| Item::with_id(app, id, label, true, None::<&str>).map(|row| labels.bind(row, label));
+        let updates = if updates::configured(app.config().plugins.0.get("updater")) {
+            "Check for updates…"
+        } else {
+            "App updates…"
+        };
         let sep = || Native::separator(app);
         let items = Items {
             dir,
             zoom: AtomicU16::new(zoom),
-            view: Submenu::new(app, "View", true)?,
+            view: labels.bind(Submenu::new(app, "View", true)?, "View"),
             keys_active: AtomicU8::new(0),
             recording: AtomicBool::new(false),
-            size: item("mac-size", "")?,
+            size: Item::with_id(app, "mac-size", "", false, None::<&str>)?,
             larger: item("mac-larger", "Zoom in")?,
             smaller: item("mac-smaller", "Zoom out")?,
             reset: item("mac-reset", "Actual size")?,
@@ -276,9 +287,8 @@ pub mod mac {
             back: item("mac-back", "Back")?,
             forward: item("mac-forward", "Forward")?,
             settings: item("mac-settings", "Settings…")?,
-            updates: item("mac-updates", "App updates…")?,
+            updates: item("mac-updates", updates)?,
             keys: item("mac-keys", "Keyboard shortcuts…")?,
-            check: updates::configured(app.config().plugins.0.get("updater")),
         };
         items.view.append_items(&[
             &items.size,
@@ -290,7 +300,7 @@ pub mod mac {
             #[cfg(debug_assertions)]
             &item("mac-inspector", "Toggle developer tools")?,
             &sep()?,
-            &Native::fullscreen(app, None)?,
+            &labels.bind(Native::fullscreen(app, None)?, "Toggle full screen"),
         ])?;
         items.size.set_enabled(false)?;
         items.reflect(zoom);
@@ -308,67 +318,89 @@ pub mod mac {
                     "Chausar",
                     true,
                     &[
-                        &Native::about(app, None, Some(about))?,
+                        &labels.bind(Native::about(app, None, Some(about))?, "About Chausar"),
                         &items.updates,
                         &sep()?,
                         &items.settings,
                         &sep()?,
                         &items.stop_agents,
-                        &item("mac-stop", "Stop computer control and window sharing in all workspaces")?,
+                        &item("mac-stop", STOP)?,
                         &sep()?,
-                        &Native::services(app, None)?,
+                        &labels.bind(Native::services(app, None)?, "Services"),
                         &sep()?,
-                        &Native::hide(app, None)?,
-                        &Native::hide_others(app, None)?,
-                        &Native::show_all(app, None)?,
+                        &labels.bind(Native::hide(app, None)?, "Hide Chausar"),
+                        &labels.bind(Native::hide_others(app, None)?, "Hide others"),
+                        &labels.bind(Native::show_all(app, None)?, "Show all"),
                         &sep()?,
                         // The local key monitor handles Command-Q separately from menu selection.
                         &item("mac-quit", "Quit Chausar")?,
                     ],
                 )?,
-                &Submenu::with_items(
-                    app,
+                &labels.bind(
+                    Submenu::with_items(
+                        app,
+                        "File",
+                        true,
+                        &[
+                            &items.new_chat,
+                            &item("mac-window", "New window")?,
+                            &sep()?,
+                            &labels.bind(Native::close_window(app, None)?, "Close window"),
+                        ],
+                    )?,
                     "File",
-                    true,
-                    &[
-                        &items.new_chat,
-                        &item("mac-window", "New window")?,
-                        &sep()?,
-                        &Native::close_window(app, None)?,
-                    ],
-                )?,
-                &Submenu::with_items(
-                    app,
+                ),
+                &labels.bind(
+                    Submenu::with_items(
+                        app,
+                        "Edit",
+                        true,
+                        &[
+                            &labels.bind(Native::undo(app, None)?, "Undo"),
+                            &labels.bind(Native::redo(app, None)?, "Redo"),
+                            &sep()?,
+                            &labels.bind(Native::cut(app, None)?, "Cut"),
+                            &labels.bind(Native::copy(app, None)?, "Copy"),
+                            &labels.bind(Native::paste(app, None)?, "Paste"),
+                            &labels.bind(Native::select_all(app, None)?, "Select all"),
+                        ],
+                    )?,
                     "Edit",
-                    true,
-                    &[
-                        &Native::undo(app, None)?,
-                        &Native::redo(app, None)?,
-                        &sep()?,
-                        &Native::cut(app, None)?,
-                        &Native::copy(app, None)?,
-                        &Native::paste(app, None)?,
-                        &Native::select_all(app, None)?,
-                    ],
-                )?,
+                ),
                 &items.view,
-                &Submenu::with_items(app, "Go", true, &[&items.back, &items.forward, &sep()?, &items.home])?,
-                &Submenu::with_id_and_items(
-                    app,
-                    WINDOW_SUBMENU_ID,
+                &labels.bind(
+                    Submenu::with_items(
+                        app,
+                        "Go",
+                        true,
+                        &[&items.back, &items.forward, &sep()?, &items.home],
+                    )?,
+                    "Go",
+                ),
+                &labels.bind(
+                    Submenu::with_id_and_items(
+                        app,
+                        WINDOW_SUBMENU_ID,
+                        "Window",
+                        true,
+                        &[
+                            &labels.bind(Native::minimize(app, None)?, "Minimize"),
+                            &labels.bind(Native::maximize(app, None)?, "Zoom"),
+                            &sep()?,
+                            &item("mac-open", "Show Chausar")?,
+                            &labels.bind(Native::bring_all_to_front(app, None)?, "Bring all to front"),
+                        ],
+                    )?,
                     "Window",
-                    true,
-                    &[
-                        &Native::minimize(app, None)?,
-                        &Native::maximize(app, None)?,
-                        &sep()?,
-                        &item("mac-open", "Show Chausar")?,
-                        &Native::bring_all_to_front(app, None)?,
-                    ],
-                )?,
-                &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&items.keys])?,
+                ),
+                &labels.bind(
+                    Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&items.keys])?,
+                    "Help",
+                ),
             ],
         )?;
+        let labels = labels.finish();
+        app.manage(labels);
         app.manage(items);
         Ok(menu)
     }
@@ -376,6 +408,25 @@ pub mod mac {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn only_a_visible_focused_desk_can_change_the_language() {
+            let local = tauri::Url::parse("tauri://localhost/index.html").unwrap();
+            let outside = tauri::Url::parse("https://example.test/").unwrap();
+            let accepts = super::super::accepts;
+            for label in ["main", "main-2"] {
+                assert!(accepts(label, label, &local, true, true));
+                assert!(!accepts(label, label, &local, false, true));
+                assert!(!accepts(label, label, &local, true, false));
+                assert!(!accepts(label, label, &outside, true, true));
+            }
+            assert!(!accepts("main", "main-2", &local, true, true));
+            assert!(!accepts("compact", "compact", &local, true, true));
+            let desk = Available { desk: true, hindi: true, ..Default::default() };
+            assert_eq!(desk.language(), Some(true));
+            assert_eq!(Available::default().language(), None);
+            assert_eq!(Available { hindi: false, ..desk }.language(), Some(false));
+        }
+
         #[test]
         fn zoom_is_reversible_bounded_and_independent_of_workspaces() {
             for pair in SIZES.windows(2) {

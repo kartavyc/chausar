@@ -17,6 +17,7 @@ mod element_picker;
 mod engine;
 mod joined_notices;
 mod local_picker;
+mod locale;
 mod notify;
 mod organization_sign_in;
 mod page_apps;
@@ -40,6 +41,10 @@ mod voice_model;
 
 use deep_link::{PageRequest, app_path, page_request};
 use engine::{Conn, Engine, Problem, local_engines};
+use locale::{
+    decision::{self, Answer},
+    menu, text,
+};
 use serde_json::{Value, json};
 use startup::{Milestone, Startup};
 use std::collections::HashSet;
@@ -51,7 +56,9 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{
     AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+#[cfg(any(windows, target_os = "linux"))]
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tray::status::Status;
 
 const SHORTCUT: &str = "CmdOrCtrl+Shift+Space";
 
@@ -330,18 +337,12 @@ fn quit(app: &AppHandle) {
         return;
     }
     let app = app.clone();
-    app.dialog()
-        .message("Chausar can keep working in the background after you quit: agents, routines and anything already running carry on, and you will see it when you come back.")
-        .title("Quit Chausar")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::YesNoCancelCustom("Keep work running".into(), "Stop everything".into(), "Cancel".into()))
-        .show_with_result(move |r| match r {
-            MessageDialogResult::Custom(s) if s == "Keep work running" => disconnect_then_exit(&app),
-            MessageDialogResult::Yes => disconnect_then_exit(&app),
-            MessageDialogResult::Custom(s) if s == "Stop everything" => stop_then_exit(&app),
-            MessageDialogResult::No => stop_then_exit(&app),
-            _ => app.state::<QuitPrompt>().cancel(),
-        });
+    let prompt = decision::quit(locale::hindi(&app));
+    std::thread::spawn(move || match prompt.ask(&app) {
+        Answer::First => disconnect_then_exit(&app),
+        Answer::Second => stop_then_exit(&app),
+        Answer::Cancel => app.state::<QuitPrompt>().cancel(),
+    });
 }
 fn disconnect_then_exit(app: &AppHandle) {
     #[cfg(target_os = "macos")]
@@ -445,7 +446,7 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
     }
 }
 
-fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Option<String>) {
+fn supervise(app: AppHandle, mut launch_page: Option<String>) {
     let e = app.state::<Arc<Engine>>().inner().clone();
     let mut told: HashSet<String> = HashSet::new();
     let mut first = true;
@@ -458,6 +459,11 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
         awake::mac::poll(&app);
         local_engines::reap(&app);
         let connection = if recovery.paused() { Ok(None) } else { e.ensure() };
+        let offline = match &connection {
+            Err(Problem::Other(message)) => Some(*message),
+            Ok(_) if !recovery.paused() => Some("Activity unavailable"),
+            _ => None,
+        };
         match connection {
             Ok(Some(c)) => {
                 if !opened {
@@ -477,21 +483,16 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
                     let _ = app.run_on_main_thread(move || relink(&a));
                 }
             }
-            Ok(None) => {}
+            Ok(None) | Err(Problem::Other(_)) => {}
             Err(Problem::Damaged) => database_recovery::damaged(&app),
-            Err(Problem::Other(message)) => {
-                let _ = status.set_text(message);
-            }
         }
         if let Some(h) = e.call("system.health", json!({})) {
             let jobs = &h["jobs"];
-            let running = jobs["running"].as_i64().unwrap_or(0);
-            let queued = jobs["queued"].as_i64().unwrap_or(0) + jobs["waiting"].as_i64().unwrap_or(0);
-            let needs = h["pending_approvals"].as_i64().unwrap_or(0);
-            let text = match (running, queued, needs) {
-                (0, 0, 0) => "Nothing running".to_string(),
-                _ => format!("{running} running, {queued} waiting, {needs} need you"),
-            };
+            let running = jobs["running"].as_u64().unwrap_or(0);
+            let queued =
+                jobs["queued"].as_u64().unwrap_or(0).saturating_add(jobs["waiting"].as_u64().unwrap_or(0));
+            let needs = h["pending_approvals"].as_u64().unwrap_or(0);
+            let hindi = locale::hindi(&app);
             let checked = std::time::Instant::now();
             let connection = e.connection();
             let sessions = e.call("computer.sessions", json!({}));
@@ -506,23 +507,28 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
             if control.notify {
                 notify::deliver(
                     &app,
-                    "Chausar used this computer",
-                    "Check Computer control in Settings. You can stop it from the menu bar.",
+                    text(hindi, "Chausar used this computer", "Chausar ने इस कंप्यूटर का इस्तेमाल किया"),
+                    text(
+                        hindi,
+                        "Check Computer control in Settings. You can stop it from the menu bar.",
+                        "सेटिंग में कंप्यूटर नियंत्रण जाँचें। इसे मेन्यू बार से रोक सकते हैं।",
+                    ),
                     "/settings/computer",
                 );
             }
             if let Some(heading) = control.view_notice {
                 notify::deliver(
                     &app,
-                    heading,
-                    "Review window sharing in Computer control. You can stop it from the menu bar.",
+                    menu::t(hindi, heading),
+                    text(
+                        hindi,
+                        "Review window sharing in Computer control. You can stop it from the menu bar.",
+                        "कंप्यूटर नियंत्रण में विंडो साझा करने की जाँच करें। इसे मेन्यू बार से रोक सकते हैं।",
+                    ),
                     "/settings/computer",
                 );
             }
-            let _ = status.set_text(match control.label {
-                Some(label) => format!("{label} · {text}"),
-                None => text,
-            });
+            Status::Work { control: control.label, running, waiting: queued, needs }.publish(&app);
             tray::STATE.store(
                 if needs > 0 || control.handover || control.waiting {
                     tray::NEEDS
@@ -533,7 +539,7 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
                 },
                 Ordering::Relaxed,
             );
-            badge::needs(&app, needs);
+            badge::needs(&app, needs.try_into().unwrap_or(i64::MAX));
             // What the computer says by itself, every fifteen seconds, for every workspace this
             // engine holds: the engine lists one notice per open thing in each workspace's language
             // (several requests at once are one notice) and says whether it is the quiet hours.
@@ -543,6 +549,9 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
             }
             round = round.wrapping_add(1);
         } else {
+            if let Some(message) = offline {
+                Status::Message(message).publish(&app);
+            }
             badge::needs(&app, 0);
             tray::observe(&app, None, None, std::time::Instant::now());
             #[cfg(target_os = "macos")]
@@ -596,6 +605,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
         .register_uri_scheme_protocol("chausar-page", page_apps::protocol)
+        .manage(locale::Locale::load(&shared.home))
         .manage(shared)
         .manage(local_engines::Children::default())
         .manage(startup)
@@ -657,15 +667,18 @@ pub fn run() {
             let h = app.handle().clone();
             #[cfg(target_os = "macos")]
             app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
+            let labels = menu::Builder::default();
             let status = MenuItem::with_id(app, "status", "Starting", false, None::<&str>)?;
             app.manage(database_recovery::Recovery::new(status.clone()));
-            let open = MenuItem::with_id(app, "open", "Open Chausar", true, None::<&str>)?;
-            let screen =
-                MenuItem::with_id(app, "ask-screen", "Ask about screen…", screen::available(), None::<&str>)?;
+            let item = |id, name, enabled, key: Option<&str>| {
+                MenuItem::with_id(app, id, name, enabled, key).map(|row| labels.bind(row, name))
+            };
+            let open = item("open", "Open Chausar", true, None)?;
+            let screen = item("ask-screen", "Ask about screen…", screen::available(), None)?;
             let sessions = tray::install(app.handle(), screen.clone())?;
             let recent = tray::recent::install(app.handle())?;
-            let new = MenuItem::with_id(app, "new", "New window", true, None::<&str>)?;
-            let compact = MenuItem::with_id(app, "compact", "Agent dock", true, Some(SHORTCUT))?;
+            let new = item("new", "New window", true, None)?;
+            let compact = item("compact", menu::DOCK, true, Some(SHORTCUT))?;
             #[cfg(desktop)]
             let login_on = {
                 use tauri_plugin_autostart::ManagerExt;
@@ -673,14 +686,11 @@ pub fn run() {
             };
             #[cfg(not(desktop))]
             let login_on = false;
-            let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
-            let stop = MenuItem::with_id(
-                app,
-                "stop-computer",
-                "Stop computer control and window sharing in all workspaces",
-                true,
-                None::<&str>,
-            )?;
+            let login = labels.bind(
+                CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?,
+                "Start at login",
+            );
+            let stop = item("stop-computer", menu::STOP, true, None)?;
             #[cfg(any(windows, target_os = "linux"))]
             let graphics = MenuItem::with_id(
                 app,
@@ -689,7 +699,7 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Chausar", true, None::<&str>)?;
+            let quit_item = item("quit", menu::QUIT, true, None)?;
             #[cfg(target_os = "macos")]
             let reader = selection_reader::install(app.handle())?;
             let sep = || PredefinedMenuItem::separator(app);
@@ -719,6 +729,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             activity::mac::install(app.handle(), &menu, &app.state::<Arc<Engine>>().home)?;
             menu.insert(&sessions, 2)?;
+            tray::status::install(app.handle(), status, labels.finish());
+            locale::apply(app.handle(), locale::hindi(app.handle()));
             let login2 = login.clone();
             TrayIconBuilder::with_id("chausar")
                 .icon_templated(tray::idle_icon())
@@ -802,7 +814,7 @@ pub fn run() {
             let h3 = h.clone();
             std::thread::spawn(move || tray::run(h3));
             let page = page_apps::launched(std::env::args_os().map(|a| a.to_string_lossy().into_owned()));
-            std::thread::spawn(move || supervise(h, status, page));
+            std::thread::spawn(move || supervise(h, page));
             #[cfg(desktop)]
             updates::start(app.handle());
             Ok(())

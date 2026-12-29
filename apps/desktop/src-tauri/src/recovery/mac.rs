@@ -6,14 +6,12 @@ use crate::{
     screen_key,
 };
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, Webview, WindowEvent, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 #[derive(Default)]
 struct State {
     recovery: Mutex<Recovery>,
-    hindi: AtomicBool,
 }
 
 pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
@@ -34,10 +32,6 @@ pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
                 _ => {}
             }
         })
-}
-
-pub fn language(app: &AppHandle, hindi: bool) {
-    app.state::<State>().hindi.store(hindi, Ordering::Relaxed);
 }
 
 pub fn navigating(view: &Webview) {
@@ -100,7 +94,7 @@ fn handle(view: &Webview, event: Event) {
         Some(Action::Ask(id)) => {
             let app = view.app_handle().clone();
             let label = label.to_owned();
-            let (message, reload, later) = if state.hindi.load(Ordering::Relaxed) {
+            let (message, reload, later) = if crate::locale::hindi(&app) {
                 (
                     "यह विंडो अचानक बंद हो गई। इसे फिर से लोड करें? अगर ऐसा दोबारा हो, तो Chausar बंद करके फिर से खोलें।",
                     "फिर से लोड करें",

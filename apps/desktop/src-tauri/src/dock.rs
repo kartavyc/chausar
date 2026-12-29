@@ -53,12 +53,17 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
+pub fn title(hindi: bool) -> String {
+    use crate::locale::menu::{DOCK, t};
+    format!("Chausar · {}", t(hindi, DOCK))
+}
+
 fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("compact") {
         return focus(&w);
     }
     super::window(app, "compact", WebviewUrl::App("index.html?compact=1".into()))
-        .title("Chausar · Agent dock")
+        .title(title(crate::locale::hindi(app)))
         .inner_size(410.0, 610.0)
         .min_inner_size(350.0, 390.0)
         .always_on_top(true)

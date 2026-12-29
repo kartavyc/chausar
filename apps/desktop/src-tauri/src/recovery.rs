@@ -6,4 +6,4 @@ mod mac;
 mod policy;
 
 #[cfg(target_os = "macos")]
-pub use mac::{install, language, navigating, stop};
+pub use mac::{install, navigating, stop};

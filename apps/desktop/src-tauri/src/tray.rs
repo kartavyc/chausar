@@ -5,6 +5,8 @@
 
 pub(crate) mod recent;
 mod sessions;
+pub mod status;
+use crate::locale::text;
 
 use crate::engine::{Conn, Engine};
 use serde_json::{Value, json};
@@ -14,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{MenuItem, Submenu};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, Wry};
+use tauri::{AppHandle, Manager, WebviewUrl, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 pub const IDLE: u8 = 0;
@@ -63,10 +65,6 @@ struct ComputerMenu {
     ask: MenuItem<Wry>,
     refresh: MenuItem<Wry>,
     state: Mutex<MenuState>,
-}
-
-fn text(hindi: bool, en: &'static str, hi: &'static str) -> &'static str {
-    if hindi { hi } else { en }
 }
 
 pub fn install(app: &AppHandle, ask: MenuItem<Wry>) -> tauri::Result<Submenu<Wry>> {
@@ -145,16 +143,8 @@ impl ComputerMenu {
     }
 }
 
-pub fn language(window: &WebviewWindow, hindi: bool) {
-    let source = window.clone();
-    let _ = window.run_on_main_thread(move || {
-        if source.is_focused().unwrap_or(false) {
-            set_language(source.app_handle(), hindi);
-        }
-    });
-}
-
-fn set_language(app: &AppHandle, hindi: bool) {
+pub fn language(app: &AppHandle, hindi: bool) {
+    status::language(app, hindi);
     recent::language(app, hindi);
     let Some(menu) = app.try_state::<ComputerMenu>() else { return };
     let mut state = menu.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -162,7 +152,6 @@ fn set_language(app: &AppHandle, hindi: bool) {
         return;
     }
     state.hindi = hindi;
-    let _ = menu.ask.set_text(text(hindi, "Ask about screen…", "स्क्रीन के बारे में पूछें…"));
     let _ = menu.refresh.set_text(text(hindi, "Refresh sessions", "सत्र फिर से जाँचें"));
     menu.heading(&state);
     if let (Some(snapshot), Ok(items)) = (&state.snapshot, menu.list.items()) {
@@ -305,6 +294,7 @@ fn check(app: &AppHandle, connection: Option<Arc<Conn>>, action: Action) {
             a.dialog()
                 .message(message)
                 .title(text(hindi, "Computer use", "कंप्यूटर उपयोग"))
+                .buttons(crate::locale::ok(hindi))
                 .kind(MessageDialogKind::Info)
                 .show(|_| {});
         });

@@ -3,11 +3,17 @@
 mod check;
 
 use crate::engine::Engine;
+use crate::locale::{
+    self,
+    decision::{Answer, Decision},
+    text,
+};
+use crate::tray::status::Status;
 use check::{Finding, Phase, Snapshot, inspect};
 use std::sync::{Arc, Mutex, atomic::Ordering};
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 pub struct Recovery {
     status: MenuItem<Wry>,
@@ -44,12 +50,12 @@ fn begin(app: &AppHandle, from_tray: bool) {
     std::thread::spawn(move || {
         let recovery = app.state::<Recovery>();
         let _ = recovery.status.set_enabled(false);
-        let _ = recovery.status.set_text("Database check · डेटाबेस जाँच");
+        Status::Message("Database check").publish(&app);
         if available(&engine) && review(&app, &engine, failed) {
-            let _ = recovery.status.set_text("Starting · शुरू हो रहा है");
+            Status::Message("Starting").publish(&app);
             *recovery.phase.lock().unwrap() = Phase::Running;
         } else {
-            let _ = recovery.status.set_text("Check database… · डेटाबेस जाँचें…");
+            Status::Message("Check database…").publish(&app);
             *recovery.phase.lock().unwrap() = Phase::Later(failed);
             let _ = recovery.status.set_enabled(true);
         }
@@ -60,36 +66,35 @@ fn available(engine: &Engine) -> bool {
     !engine.stopping.load(Ordering::SeqCst) && engine.connection().is_none()
 }
 
-fn ask(app: &AppHandle, message: &str, yes: &str, no: &str, cancel: &str) -> Option<bool> {
-    let answer = app
-        .dialog()
-        .message(message)
-        .title("Chausar")
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::YesNoCancelCustom(yes.into(), no.into(), cancel.into()))
-        .blocking_show_with_result();
+fn initial(hindi: bool) -> Decision {
+    Decision {
+        title: "Chausar",
+        message: text(
+            hindi,
+            "Chausar couldn't verify the local database. Check the file without changing it. You can return from the tray menu.",
+            "Chausar स्थानीय डेटाबेस की पुष्टि नहीं कर सका। फ़ाइल को बदले बिना जाँचें। आप ट्रे मेन्यू से वापस आ सकते हैं।",
+        ),
+        first: text(hindi, "Check database", "डेटाबेस जाँचें"),
+        // Keep another language reachable even on first launch or with a damaged preference.
+        second: text(hindi, "हिन्दी में जाँचें", "Check in English"),
+        cancel: text(hindi, "Later", "बाद में"),
+    }
+}
+
+fn language(hindi: bool, answer: Answer) -> Option<bool> {
     match answer {
-        MessageDialogResult::Yes => Some(true),
-        MessageDialogResult::No => Some(false),
-        MessageDialogResult::Custom(s) if s == yes => Some(true),
-        MessageDialogResult::Custom(s) if s == no => Some(false),
-        _ => None,
+        Answer::Cancel => None,
+        Answer::First => Some(hindi),
+        Answer::Second => Some(!hindi),
     }
 }
 
 // Run only on the recovery worker. Retry releases the normal supervisor,
 // never a second start process or a write to the user's stop flag.
 fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
-    let Some(english) = ask(
-        app,
-        "Chausar couldn't verify the local database. Check the file without changing it. You can return from the tray menu.\n\nChausar स्थानीय डेटाबेस की पुष्टि नहीं कर सका। फ़ाइल को बदले बिना जाँचें। आप ट्रे मेन्यू से वापस आ सकते हैं।",
-        "Check database",
-        "हिन्दी में जाँचें",
-        "Later / बाद में",
-    ) else {
-        return false;
-    };
-    let t = |en: &'static str, hi: &'static str| if english { en } else { hi };
+    let preferred = locale::hindi(app);
+    let Some(hindi) = language(preferred, initial(preferred).ask(app)) else { return false };
+    let t = |en, hi| text(hindi, en, hi);
     let later = t("Decide later", "बाद में");
     let retry = t("Try again", "फिर कोशिश करें");
     loop {
@@ -135,24 +140,49 @@ fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
             }
             continue;
         }
-        match ask(app, message, retry, t("Recovery options", "डेटा वापस पाने के विकल्प"), later)
-        {
-            None => return false,
-            Some(true) if Snapshot::read(&engine.home).is_some() => return available(engine),
-            Some(true) => continue,
-            Some(false) => {}
+        let review = Decision {
+            title: "Chausar",
+            message,
+            first: retry,
+            second: t("Recovery options", "डेटा वापस पाएँ"),
+            cancel: later,
+        };
+        match review.ask(app) {
+            Answer::Cancel => return false,
+            Answer::First if Snapshot::read(&engine.home).is_some() => return available(engine),
+            Answer::First => continue,
+            Answer::Second => {}
         }
-        let choice = ask(
-            app,
-            t(
+        let replace = Decision {
+            title: "Chausar",
+            message: t(
                 "Both options keep the damaged file. Restoring replaces current data with the latest backup. Start empty only if you have no usable backup. This affects all local workspaces.",
-                "दोनों विकल्पों में खराब फ़ाइल सुरक्षित रहेगी। बैकअप से सभी स्थानीय कार्यस्थलों का मौजूदा डेटा बदल जाएगा। कोई उपयोगी बैकअप न हो तभी खाली डेटा से शुरू करें।",
+                "दोनों विकल्पों में खराब फ़ाइल सुरक्षित रहेगी। सबसे हाल के बैकअप से सभी स्थानीय कार्यस्थलों का मौजूदा डेटा बदल जाएगा। कोई उपयोगी बैकअप न हो तभी खाली डेटा से शुरू करें।",
             ),
-            t("Use the latest backup", "नवीनतम बैकअप इस्तेमाल करें"),
-            t("Start with empty data", "खाली डेटा से शुरू करें"),
-            t("Back", "वापस"),
-        );
-        let Some(restore) = choice else { continue };
+            first: t("Restore backup", "बैकअप से बहाल करें"),
+            second: t("Start empty", "खाली डेटा से शुरू करें"),
+            cancel: t("Back", "वापस"),
+        };
+        let restore = match replace.ask(app) {
+            Answer::Cancel => continue,
+            Answer::First => true,
+            Answer::Second => false,
+        };
+        // Other native backends choose the first action by default. Require
+        // a separate non-default choice before replacing anything there.
+        #[cfg(not(target_os = "macos"))]
+        {
+            let confirm = Decision {
+                title: "Chausar",
+                message: t("Replace data in all local workspaces?", "सभी स्थानीय कार्यस्थलों का डेटा बदलें?"),
+                first: t("Back", "वापस"),
+                second: if restore { replace.first } else { replace.second },
+                cancel: locale::cancel(hindi),
+            };
+            if confirm.ask(app) != Answer::Second {
+                continue;
+            }
+        }
         if !available(engine) || !check::can_replace(&engine.home, failed) {
             continue;
         }
@@ -164,6 +194,27 @@ fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
             "Recovery failed. Check available disk space and whether you have a usable backup before trying again.",
             "डेटा वापस नहीं मिला। फिर कोशिश करने से पहले डिस्क में खाली जगह और उपयोगी बैकअप की जाँच करें।",
         );
-        app.dialog().message(message).title("Chausar").kind(MessageDialogKind::Error).blocking_show();
+        app.dialog()
+            .message(message)
+            .title("Chausar")
+            .kind(MessageDialogKind::Error)
+            .buttons(locale::ok(hindi))
+            .blocking_show();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_uses_saved_choice_and_offers_a_temporary_fallback() {
+        for hindi in [true, false] {
+            let dialog = initial(hindi);
+            assert_eq!(language(hindi, Answer::Cancel), None);
+            assert_eq!(language(hindi, Answer::First), Some(hindi));
+            assert_eq!(language(hindi, Answer::Second), Some(!hindi));
+            assert_eq!(dialog.second, if hindi { "Check in English" } else { "हिन्दी में जाँचें" });
+        }
     }
 }

@@ -194,7 +194,7 @@ pub mod desktop {
             menu: item,
             dir,
             binding: Mutex::new(Binding { enabled: false, ..binding.clone() }),
-            hindi: AtomicBool::new(false),
+            hindi: AtomicBool::new(crate::locale::hindi(app)),
             #[cfg(any(target_os = "linux", windows))]
             recording: Mutex::default(),
             pending: Mutex::default(),
@@ -262,7 +262,12 @@ pub mod desktop {
 
     fn warn(app: &AppHandle, message: &str) {
         let title = app.state::<Switch>().t("Ask about screen", "स्क्रीन के बारे में पूछें");
-        app.dialog().message(message.to_owned()).title(title).kind(MessageDialogKind::Warning).show(|_| {});
+        app.dialog()
+            .message(message.to_owned())
+            .title(title)
+            .buttons(crate::locale::ok(crate::locale::hindi(app)))
+            .kind(MessageDialogKind::Warning)
+            .show(|_| {});
     }
 
     // The plugin's normal Carbon registration can share a binding with another process.

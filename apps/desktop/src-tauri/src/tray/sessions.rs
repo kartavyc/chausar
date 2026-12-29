@@ -110,14 +110,41 @@ pub(super) fn menu_name(name: &str) -> String {
                 Some(c)
             }
         })
-        .take(72)
+        .take(73)
         .collect();
-    plain.split_whitespace().collect::<Vec<_>>().join(" ").replace('&', "&&")
+    shorten(&plain).split_whitespace().collect::<Vec<_>>().join(" ").replace('&', "&&")
+}
+
+#[cfg(target_os = "macos")]
+fn shorten(name: &str) -> String {
+    // AppKit uses UTF-16 ranges. Leave room for the ellipsis without bisecting
+    // a Hindi vowel sign, a conjunct or a multi-code-point emoji.
+    let native = objc2_foundation::NSString::from_str(name);
+    if native.length() <= 72 {
+        return name.into();
+    }
+    let end = native.rangeOfComposedCharacterSequenceAtIndex(71).location;
+    format!("{}…", native.substringToIndex(end))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn shorten(name: &str) -> String {
+    name.chars().take(72).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn long_menu_names_end_before_a_composed_character() {
+        let prefix = "a".repeat(70);
+        for tail in ["कि गीत", "💡 light", "e\u{301}cole"] {
+            assert_eq!(menu_name(&format!("{prefix}{tail}")), format!("{prefix}…"));
+        }
+        assert_eq!(menu_name(&format!("{prefix}कि")), format!("{prefix}कि"));
+    }
 
     #[test]
     fn shows_only_active_workspaces_and_control_states_with_safe_labels() {

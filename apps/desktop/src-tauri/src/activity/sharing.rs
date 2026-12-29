@@ -99,6 +99,7 @@ impl Sharing {
                     } else {
                         "Could not confirm that sharing stopped. Check Computer control in Settings."
                     })
+                    .buttons(crate::locale::ok(hindi))
                     .kind(MessageDialogKind::Error)
                     .show(|_| {});
             }

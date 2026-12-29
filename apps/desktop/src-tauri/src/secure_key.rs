@@ -30,7 +30,7 @@ mod mac {
     use super::WebviewWindow;
     use crate::engine::Engine;
     use objc2::{MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSSecureTextField};
+    use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSSecureTextField};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use serde_json::{Value, json};
     use std::{
@@ -107,17 +107,16 @@ mod mac {
         })));
         dialog.setAccessoryView(Some(&field));
         dialog.window().setInitialFirstResponder(Some(&field));
-        dialog.addButtonWithTitle(&NSString::from_str(if hindi {
-            "जाँचकर कनेक्ट करें"
-        } else {
-            "Check and connect"
-        }));
-        dialog.addButtonWithTitle(&NSString::from_str(if hindi {
-            "रद्द करें"
-        } else {
-            "Cancel"
-        }));
-        let answer = (dialog.runModal() == NSAlertFirstButtonReturn).then(|| field.stringValue().to_string());
+        let cancel = dialog.addButtonWithTitle(&NSString::from_str(crate::locale::cancel(hindi)));
+        cancel.setKeyEquivalent(&NSString::from_str("\x1b"));
+        let connect = dialog.addButtonWithTitle(&NSString::from_str(crate::locale::text(
+            hindi,
+            "Check and connect",
+            "जाँचकर कनेक्ट करें",
+        )));
+        connect.setKeyEquivalent(&NSString::from_str(""));
+        let answer =
+            (dialog.runModal() == NSAlertSecondButtonReturn).then(|| field.stringValue().to_string());
         field.setStringValue(&NSString::from_str(""));
         answer
     }
@@ -150,7 +149,7 @@ mod mac {
         let row =
             engine.call_in("connections.get", json!({"id":connection}), Some(&workspace)).ok_or("changed")?;
         let t = target(space, &row, &workspace, &connection, &connector).ok_or("changed")?;
-        let hindi = space["language"] == "hi";
+        let hindi = crate::locale::hindi(w.app_handle());
         let (title, note) = if hindi {
             (
                 format!("“{}” में {} को कनेक्ट करें?", t.name, t.service),

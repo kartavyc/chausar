@@ -56,23 +56,20 @@ impl Reading {
     }
 }
 
-fn number(n: u64) -> String {
-    if n > 999 { "999+".into() } else { n.to_string() }
-}
-
 fn labels(counts: Option<Counts>, hindi: bool) -> (String, String) {
     let t = |en, hi| if hindi { hi } else { en };
+    let menu = |en| crate::locale::menu::t(hindi, en);
     let Some(c) = counts else {
-        return ("Chausar".into(), t("Activity unavailable", "गतिविधि उपलब्ध नहीं है").into());
+        return ("Chausar".into(), menu("Activity unavailable").into());
     };
     let title = if c.window_request {
-        t("Window request", "विंडो देखने का अनुरोध")
+        menu("Window request")
     } else if c.sharing {
-        t("Window sharing on", "विंडो साझा की जा रही है")
+        menu("Window sharing on")
     } else if c.busy {
-        t("Computer in use", "कंप्यूटर उपयोग में है")
+        menu("Computer in use")
     } else if c.handover {
-        t("You have control", "नियंत्रण आपके पास है")
+        menu("You have control")
     } else if c.control_unknown {
         t("Control status unknown", "नियंत्रण की स्थिति अज्ञात है")
     } else if c.approvals > 0 {
@@ -80,14 +77,7 @@ fn labels(counts: Option<Counts>, hindi: bool) -> (String, String) {
     } else {
         t("This Mac", "यह Mac")
     };
-    let a = number(c.running);
-    let b = number(c.waiting);
-    let d = number(c.approvals);
-    let summary = if hindi {
-        format!("{a} जारी · {b} प्रतीक्षा में · {d} मंज़ूरी बाकी")
-    } else {
-        format!("{a} running · {b} waiting · {d} to review")
-    };
+    let summary = crate::tray::status::counts(c.running, c.waiting, c.approvals, hindi);
     (format!("Chausar · {title}"), summary)
 }
 
@@ -266,6 +256,7 @@ fn set_from_mac(app: &AppHandle, next: bool) {
             } else {
                 "Could not save the activity strip setting. Check This device in Settings."
             })
+            .buttons(crate::locale::ok(hindi))
             .show(|_| {});
     }
 }
@@ -310,7 +301,7 @@ mod tests {
         assert!(labels(None, false).1.contains("unavailable"));
         let unknown = computer::Monitor::default().observe(None);
         assert!(labels(Counts::read(&h, &unknown), false).0.contains("unknown"));
-        assert_eq!(number(1000), "999+");
+        assert_eq!(crate::tray::status::number(1000), "999+");
         assert!(labels(Some(Counts { busy: true, ..value }), false).0.contains("Computer in use"));
         h["jobs"]["queued"] = json!(-1);
         assert!(Counts::read(&h, &state).is_none());

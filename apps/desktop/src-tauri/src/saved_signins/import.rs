@@ -40,6 +40,7 @@ fn choose_csv(
     conn: &Arc<Conn>,
     session: &Arc<Session>,
 ) -> Result<Option<PathBuf>, Value> {
+    use tauri::Manager;
     use tauri_plugin_dialog::{DialogExt, FilePath};
 
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -56,7 +57,11 @@ fn choose_csv(
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("Choose a CSV file of saved sign-ins")
+            .set_title(crate::locale::text(
+                crate::locale::hindi(window.app_handle()),
+                "Choose a CSV file of saved sign-ins",
+                "सहेजे गए साइन-इन की CSV फ़ाइल चुनें",
+            ))
             .add_filter("CSV", &["csv"])
             .pick_file(move |selection| {
                 let path = match selection {

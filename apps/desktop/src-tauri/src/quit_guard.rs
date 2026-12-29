@@ -1,11 +1,10 @@
 //! Bridge between the app-local Mac shortcut and the existing quit dialog.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Manager};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static HINDI: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
     fn chausar_quit_guard_install(
@@ -22,17 +21,13 @@ extern "C" fn prompt_open() -> bool {
 }
 
 extern "C" fn hindi() -> bool {
-    HINDI.load(Ordering::Relaxed)
+    APP.get().is_some_and(crate::locale::hindi)
 }
 
 extern "C" fn confirm() {
     if let Some(app) = APP.get() {
         crate::quit(app);
     }
-}
-
-pub fn language(hindi: bool) {
-    HINDI.store(hindi, Ordering::Relaxed);
 }
 
 pub fn install(app: &AppHandle) {

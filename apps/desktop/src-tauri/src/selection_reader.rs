@@ -79,7 +79,12 @@ impl Controls {
     }
 
     fn dialog(&self, app: &AppHandle, message: &'static str, kind: MessageDialogKind) {
-        app.dialog().message(message).title(self.title()).kind(kind).show(|_| {});
+        app.dialog()
+            .message(message)
+            .title(self.title())
+            .buttons(crate::locale::ok(self.hindi.load(Relaxed)))
+            .kind(kind)
+            .show(|_| {});
     }
 }
 
