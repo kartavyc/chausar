@@ -9,6 +9,7 @@ pub use bridge::Bridge;
 use delivery::may;
 pub(crate) use delivery::recover;
 pub use delivery::submit;
+pub(crate) use vacancy::retire_for_preferences;
 pub use vacancy::{VacancyProblem, VacancyVersion};
 
 use crate::db::{all, opt, todo};
@@ -111,7 +112,8 @@ fn row(r: &Row) -> rusqlite::Result<Application> {
         reference: r.get("reference")?,
         submitted_at: r.get("submitted_at")?,
         reported_at: r.get("reported_at")?,
-        vacancy_problem: None,
+        vacancy_problem: (r.get::<_, Option<String>>("close_reason")?.as_deref() == Some(vacancy::MISMATCH))
+            .then_some(VacancyProblem::Preferences),
         created_at: r.get("created_at")?,
     })
 }
@@ -299,6 +301,11 @@ pub fn prepare(tx: &Tx, ws: &str, i: Prepare, caller: &Actor, cfg: &Config) -> R
     if let Some(b) = guard::is_employer(tx, &o.candidate_id, dom, Some(&o.company))? {
         return Err(b.err());
     }
+    if let Some(role) = &role
+        && let Some(why) = crate::filter::blocked(tx, &o.candidate_id, role)?
+    {
+        return Err(Error::conflict(why.text).recovery("Review the changes and match again."));
+    }
     check_answers(tx, ws, &o, &i.answers)?;
     let pack = Pack {
         company: role.as_ref().map_or_else(|| o.company.clone(), |r| r.company.clone()),
@@ -395,6 +402,9 @@ pub fn approve(
     cfg: &Config,
 ) -> Result<Application> {
     let a = get(tx, id)?;
+    if a.vacancy_problem == Some(VacancyProblem::Preferences) {
+        return Err(VacancyProblem::Preferences.error());
+    }
     if a.fingerprint != fingerprint
         || matches!(a.state, ApplicationState::Withdrawn | ApplicationState::Closed)
     {
@@ -487,6 +497,7 @@ pub fn report(tx: &Tx, ws: &str, id: &str, how: &str) -> Result<Application> {
         return Ok(a);
     }
     if a.state == ApplicationState::Approved {
+        vacancy::require(tx, &a)?;
         tx.advance::<ApplicationMachine>(id, ApplicationEvent::HandOver, None)?;
     }
     tx.advance::<ApplicationMachine>(id, ApplicationEvent::Report, Some(how))?;

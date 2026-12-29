@@ -36,6 +36,15 @@ export const hi: Words = {
   "The open draft uses a different mailbox. Stop it before preparing a replacement.":
     "खुला मसौदा किसी दूसरे मेलबॉक्स का इस्तेमाल करता है। नया मसौदा बनाने से पहले इसे रोकें।",
   "Check whether this profile card was confirmed": "जाँचें कि इस प्रोफ़ाइल कार्ड की पुष्टि हुई थी या नहीं",
+  "This role no longer matches the candidate’s preferences.": "यह पद अब उम्मीदवार की पसंद से मेल नहीं खाता।",
+  "Check what the candidate wants now and prepare a new application for a matching role.":
+    "उम्मीदवार की मौजूदा पसंद जाँचें और उससे मेल खाने वाले पद के लिए नया आवेदन तैयार करें।",
+  "The candidate corrected this claim. Remove it or confirm the new wording with them.":
+    "उम्मीदवार ने इस दावे में सुधार किया है। इसे हटाएँ या नए शब्दों की उनसे पुष्टि करें।",
+  "The candidate corrected this figure. Remove it or confirm the new figure with them.":
+    "उम्मीदवार ने इस आँकड़े में सुधार किया है। इसे हटाएँ या नए आँकड़े की उनसे पुष्टि करें।",
+  "The candidate has not confirmed the figure {n}. Ask them first or leave it out.":
+    "उम्मीदवार ने {n} के आँकड़े की पुष्टि नहीं की है। पहले उनसे पूछें या इसे हटा दें।",
   "The job posting changed after this application was prepared.":
     "आवेदन तैयार होने के बाद नौकरी का विज्ञापन बदल गया।",
   "This job is no longer open for applications.": "इस नौकरी के लिए अब आवेदन नहीं लिए जा रहे हैं।",

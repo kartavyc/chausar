@@ -59,10 +59,9 @@ pub struct Judge {
     estate: bool,
     banking: bool,
     phrases: Vec<String>,
-    now: Ms,
 }
 impl Judge {
-    pub fn load(c: &Connection, candidate: &str, now: Ms) -> Result<Judge> {
+    pub fn load(c: &Connection, candidate: &str) -> Result<Judge> {
         let wrong = all(
             c,
             "SELECT DISTINCT r.level FROM careers_opportunities o JOIN careers_roles r ON r.id=o.role_id WHERE o.candidate_id=? AND o.state='declined' AND o.decline_reason='wrong_level' AND r.level IS NOT NULL",
@@ -73,7 +72,6 @@ impl Judge {
             prefs::load(c, candidate)?,
             guard::employers(c, candidate)?,
             wrong.iter().filter_map(|l| text::band(l)).collect(),
-            now,
         );
         // A failed read is neither a withdrawal nor evidence the job is still open.
         judge.unavailable = all(
@@ -87,7 +85,7 @@ impl Judge {
         .collect();
         Ok(judge)
     }
-    pub fn new(prefs: Prefs, employers: guard::Employers, wrong_levels: Vec<i32>, now: Ms) -> Judge {
+    pub fn new(prefs: Prefs, employers: guard::Employers, wrong_levels: Vec<i32>) -> Judge {
         let (mut estate, mut banking, mut phrases) = (false, false, vec![]);
         for p in &prefs.not_these {
             let p = text::squash(p);
@@ -100,30 +98,23 @@ impl Judge {
                 phrases.push(p);
             }
         }
-        Judge {
-            prefs,
-            employers,
-            wrong_levels,
-            estate,
-            banking,
-            phrases,
-            now,
-            unavailable: Default::default(),
-        }
+        Judge { prefs, employers, wrong_levels, estate, banking, phrases, unavailable: Default::default() }
     }
 
     /// The first rule a role breaks, or `None` when it passes them all.
-    pub fn against(&self, r: &Role) -> Option<Reason> {
-        let p = &self.prefs;
-        if r.state != RoleState::Open
-            || r.posted_at > self.now
-            || r.posted_at < time::posting_cutoff(self.now)
-        {
+    pub fn against(&self, r: &Role, now: Ms) -> Option<Reason> {
+        if r.state != RoleState::Open || r.posted_at > now || r.posted_at < time::posting_cutoff(now) {
             return no("old", "It is no longer advertised, or was posted more than a month ago.");
         }
         if r.origin.as_deref().is_some_and(|o| self.unavailable.contains(o.trim_end_matches(":fallback"))) {
             return no("unverified", UNVERIFIED);
         }
+        self.mismatch(r)
+    }
+
+    /// What the candidate wants, independent of a posting's age and the last board read.
+    pub(crate) fn mismatch(&self, r: &Role) -> Option<Reason> {
+        let p = &self.prefs;
         let key = text::company_key(&r.company);
         if p.excluded_companies.iter().any(|x| {
             text::company_key(x) == key || (x.contains('.') && text::within(&r.domain, &text::domain(x)))
@@ -268,6 +259,10 @@ pub fn employer_out(c: &Connection, company_id: &str, now: Ms) -> Result<Option<
     Ok(roles::avoided(c, company_id, now)?.and_then(|w| no("avoided", format!("Recent news: {w}"))))
 }
 
+pub(crate) fn blocked(tx: &Tx, candidate: &str, role: &Role) -> Result<Option<Reason>> {
+    Ok(Judge::load(tx, candidate)?.against(role, tx.now).or(employer_out(tx, &role.company_id, tx.now)?))
+}
+
 /// A role held for a candidate: the row, its state and its grade.
 type Held = (String, OpportunityState, Option<String>, Role);
 fn open(c: &Connection, candidate: &str, states: &str) -> Result<Vec<Held>> {
@@ -279,9 +274,9 @@ fn open(c: &Connection, candidate: &str, states: &str) -> Result<Vec<Held>> {
     })
 }
 /// Judge every undecided role again. Returns how many left the candidate's shortlist.
-pub fn recheck(tx: &Tx, _ws: &str, candidate: &str) -> Result<usize> {
-    let j = Judge::load(tx, candidate, tx.now)?;
-    let out = |r: &Role| Ok::<_, Error>(j.against(r).or(employer_out(tx, &r.company_id, tx.now)?));
+pub fn recheck(tx: &Tx, ws: &str, candidate: &str) -> Result<usize> {
+    let j = Judge::load(tx, candidate)?;
+    let out = |r: &Role| Ok::<_, Error>(j.against(r, tx.now).or(employer_out(tx, &r.company_id, tx.now)?));
     let mut removed = 0;
     for (id, state, _, role) in open(tx, candidate, "'found','eligible','shown'")? {
         if let Some(why) = out(&role)? {
@@ -306,25 +301,26 @@ pub fn recheck(tx: &Tx, _ws: &str, candidate: &str) -> Result<usize> {
             }
         }
     }
+    // A decision remains part of the history. Retire pending work so that changing back
+    // later cannot revive a review link, a queued handoff or an old approval.
+    let mut retired = false;
+    for (id, _, _, role) in open(tx, candidate, "'accepted','working','replied'")? {
+        if j.mismatch(&role).is_some() {
+            crate::applications::retire_for_preferences(tx, ws, &id)?;
+            retired = true;
+        }
+    }
+    if retired || removed > 0 {
+        crate::due::tidy(tx, candidate)?;
+    }
     Ok(removed)
 }
 /// Shortlisted or accepted roles that break a rule now.
 pub fn conflicts(c: &Connection, candidate: &str, _p: &Prefs) -> Result<Vec<(String, String)>> {
-    let now: Ms = opt(
-        c,
-        "SELECT max(last_activity_at, updated_at) FROM careers_candidates WHERE id=?",
-        [candidate],
-        |r| r.get(0),
-    )?
-    .unwrap_or(0);
-    let j = Judge::load(c, candidate, now)?;
-    Ok(open(c, candidate, "'shown','accepted'")?
+    let j = Judge::load(c, candidate)?;
+    Ok(open(c, candidate, "'shown','accepted','working','replied'")?
         .into_iter()
-        .filter_map(|(_, _, _, r)| {
-            j.against(&r)
-                .filter(|w| w.code != "old")
-                .map(|w| (format!("{} at {}", r.title, r.company), w.text))
-        })
+        .filter_map(|(_, _, _, r)| j.mismatch(&r).map(|w| (format!("{} at {}", r.title, r.company), w.text)))
         .collect())
 }
 
@@ -361,10 +357,10 @@ mod tests {
         }
     }
     fn judge(p: Prefs) -> Judge {
-        Judge::new(p, guard::Employers { known: true, none: true, domains: vec![] }, vec![], START)
+        Judge::new(p, guard::Employers { known: true, none: true, domains: vec![] }, vec![])
     }
     fn code(j: &Judge, r: &Role) -> Option<String> {
-        j.against(r).map(|x| x.code)
+        j.against(r, START).map(|x| x.code)
     }
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()

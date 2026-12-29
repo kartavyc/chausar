@@ -43,15 +43,25 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> R
         )?
         .is_some(),
         "prepare" => {
-            opt(
+            let Some(role) = opt(
                 c,
-                "SELECT 1 FROM careers_opportunities o LEFT JOIN careers_roles r ON r.id=o.role_id
-                WHERE o.id=? AND o.state='accepted' AND (o.role_id IS NULL OR r.state='open')",
-                [about],
-                |_| Ok(()),
+                "SELECT role_id FROM careers_opportunities
+                WHERE id=? AND candidate_id=? AND state='accepted'",
+                [about, who],
+                |r| r.get::<_, Option<String>>(0),
             )?
-            .is_some()
-                && !any("SELECT 1 FROM careers_applications WHERE opportunity_id=? AND created_at>=?")?
+            else {
+                return Ok(false);
+            };
+            if let Some(id) = role {
+                let role = crate::roles::get(c, &id)?;
+                if role.state != RoleState::Open
+                    || crate::filter::Judge::load(c, who)?.mismatch(&role).is_some()
+                {
+                    return Ok(false);
+                }
+            }
+            !any("SELECT 1 FROM careers_applications WHERE opportunity_id=? AND created_at>=?")?
         }
         "apply_yourself" => handoff(c, who, key)?.is_some(),
         "application_ready" | "submit" => {

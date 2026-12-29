@@ -157,7 +157,7 @@ pub fn review(
         Audience::Employer => out.extend(phone_in(t)),
     }
     out.extend(other_candidates(c, ws, candidate, t)?);
-    out.extend(unconfirmed_numbers(c, candidate, t)?);
+    out.extend(evidence_findings(c, candidate, t, audience)?);
     Ok(out)
 }
 
@@ -190,43 +190,67 @@ fn other_candidates(c: &Connection, ws: &str, candidate: &str, t: &str) -> Resul
     Ok(vec![])
 }
 
-/// Figures no confirmed evidence contains. Single digits and years are too common to mean anything.
-fn unconfirmed_numbers(c: &Connection, candidate: &str, t: &str) -> Result<Vec<Finding>> {
+/// A retraction is evidence against a claim. A different achievement with the same
+/// number cannot authorize repeating the rejected words to an employer.
+pub(crate) fn evidence_findings(
+    c: &Connection,
+    candidate: &str,
+    t: &str,
+    audience: Audience,
+) -> Result<Vec<Finding>> {
+    let employer = audience == Audience::Employer;
     let found: Vec<String> = text::numbers(t)
         .into_iter()
         .filter(|n| n.len() > 1 && !(n.len() == 4 && (n.starts_with("19") || n.starts_with("20"))))
         .collect();
-    if found.is_empty() {
+    if found.is_empty() && !employer {
         return Ok(vec![]);
     }
     let rows = crate::db::all(
         c,
-        "SELECT text, state FROM careers_evidence WHERE candidate_id=? AND state!='rejected'",
-        [candidate],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        "SELECT text, state FROM careers_evidence WHERE candidate_id=? AND (state!='rejected' OR ?)",
+        chausar_kernel::rusqlite::params![candidate, employer],
+        |r| Ok((squash(&r.get::<_, String>(0)?), r.get::<_, String>(1)?)),
     )?;
+    let mut out = vec![];
+    if employer {
+        let body = squash(t);
+        for (words, state) in &rows {
+            let claim = words.trim_end_matches(['.', '!', '?', '।']);
+            if state == "rejected"
+                && !claim.is_empty()
+                && crate::filter::has(&body, claim)
+                && !rows.iter().any(|(other, s)| s == "confirmed" && crate::filter::has(other, claim))
+            {
+                out.push(if text::numbers(claim).is_empty() {
+                    Finding::block(
+                        "rejected_claim",
+                        "The candidate corrected this claim. Remove it or confirm the new wording with them.",
+                    )
+                } else {
+                    Finding::block(
+                        "unconfirmed_number",
+                        "The candidate corrected this figure. Remove it or confirm the new figure with them.",
+                    )
+                });
+                return Ok(out);
+            }
+        }
+    }
     let has = |n: &String, confirmed: bool| {
         rows.iter().any(|(x, s)| (s == "confirmed") == confirmed && text::numbers(x).contains(n))
     };
-    Ok(found
-        .into_iter()
-        .filter(|n| !has(n, true))
-        .map(|n| {
-            if has(&n, false) {
-                Finding::block(
-                    "unconfirmed_number",
-                    format!(
-                        "The candidate has not confirmed the figure {n}. Ask them first or leave it out."
-                    ),
-                )
-            } else {
-                Finding::warn(
-                    "unknown_number",
-                    format!("Nothing confirmed contains the figure {n}. Check it."),
-                )
-            }
-        })
-        .collect())
+    for n in found.into_iter().filter(|n| !has(n, true)) {
+        out.push(if has(&n, false) {
+            Finding::block(
+                "unconfirmed_number",
+                format!("The candidate has not confirmed the figure {n}. Ask them first or leave it out."),
+            )
+        } else {
+            Finding::warn("unknown_number", format!("Nothing confirmed contains the figure {n}. Check it."))
+        });
+    }
+    Ok(out)
 }
 
 pub fn blocked(f: &[Finding]) -> bool {

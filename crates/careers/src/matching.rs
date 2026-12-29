@@ -153,9 +153,9 @@ async fn grade_one(c: &Ctx, ws: &str, o: &opportunities::Opportunity) -> Result<
     c.write(|tx| {
         let now = opportunities::get(tx, &o.id)?;
         let current = roles::get(tx, &role.id)?;
-        let judge = Judge::load(tx, &o.candidate_id, tx.now)?;
+        let judge = Judge::load(tx, &o.candidate_id)?;
         if now.state != OpportunityState::Found || current.revision != role.revision
-            || judge.against(&current).is_some()
+            || judge.against(&current, tx.now).is_some()
             || filter::employer_out(tx, &current.company_id, tx.now)?.is_some()
             || prompt(&current, &evidence::confirmed(tx, &o.candidate_id)?, &judge.prefs)? != body {
             return Err(Error::conflict("The posting or candidate details changed during grading.")
@@ -225,7 +225,7 @@ pub async fn run(c: &Ctx, candidate: &str, grade: u32) -> Result<Matched> {
         }
         // News fades and the owner may allow an employer again, so look at ruled-out roles too.
         filter::recheck(tx, &ws, candidate)?;
-        let judge = Judge::load(tx, candidate, tx.now)?;
+        let judge = Judge::load(tx, candidate)?;
         let declined = all(
             tx,
             &format!(
@@ -243,7 +243,8 @@ pub async fn run(c: &Ctx, candidate: &str, grade: u32) -> Result<Matched> {
             roles::row,
         )? {
             out.looked_at += 1;
-            if let Some(why) = judge.against(&r).or(filter::employer_out(tx, &r.company_id, tx.now)?) {
+            if let Some(why) = judge.against(&r, tx.now).or(filter::employer_out(tx, &r.company_id, tx.now)?)
+            {
                 *out.left_out.entry(why.code).or_default() += 1;
             } else if mirrors_decline(&r, &declined) {
                 *out.left_out.entry("declined_copy".into()).or_default() += 1;

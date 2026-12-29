@@ -96,6 +96,9 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
     }
     for a in applications::of(c, candidate)? {
         let name = format!("{} at {}", a.pack.title, a.pack.company);
+        if a.state == ApplicationState::Withdrawn {
+            continue;
+        }
         if let Some(problem) = a.vacancy_problem {
             let mut choices = vec![("withdraw", "I will not apply", true)];
             if a.state == ApplicationState::HandedOver {
@@ -189,7 +192,7 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
         );
         out.push(item(format!("question:{}", q.id), q.text, detail, None, &shown));
     }
-    for o in opportunities::of(c, candidate, "'shown'")? {
+    for o in opportunities::current(c, candidate, "'shown'")? {
         let mut detail: Vec<String> = [
             o.city.clone(),
             o.posted_at.map(|t| format!("Posted {}", time::day(t, &zone))),
@@ -208,7 +211,7 @@ fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
             DECLINES,
         ));
     }
-    for o in opportunities::of(c, candidate, "'declined','accepted'")?
+    for o in opportunities::current(c, candidate, "'declined','accepted'")?
         .into_iter()
         .filter(|o| o.decided_at.is_some_and(|t| now - t < DAY))
     {

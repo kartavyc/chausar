@@ -2,7 +2,9 @@
 
 Mac checkout `65f0b4cc0`, supplied CLI `bin124` and UI `ui119test`. The [independent checks](../../scripts/verification/switchkar_11.py) ran against the CLI's owner operation endpoint in fresh business workspaces. Nine of eleven tests passed. Three assertions failed across two tests. All three selected Playwright tests passed. No external accounts, delivery, application submission or live sites were involved.
 
-## Fix first
+The table records the original run. The follow-up patch adds a twelfth CLI case for an already approved handoff and Rust cases in `crates/careers/tests/preference_changes.rs` for restored cities and unrelated evidence with the same figure. These need the rebuilt engine.
+
+## Findings on the original build
 
 1. **AC-015**. After an accepted Bengaluru role has a prepared application, recording “I now accept Pune only” flags the conflict in `candidate_preferences.audit`. The member page still offers “Approve exactly this” and `application_approve` accepts the original fingerprint, reaching `handed_over`. Recheck current preferences before offering or accepting approval. Hold conflicting work until the member resolves it. The controls for an unanswered role already work.
 2. **AC-013**. After the member retracts “Led a team of 40”, `text_check` for an employer returns `ok=true`, `unknown_number`, `blocks=false`. Preserve the rejection when checking the same claim and block reuse until reconfirmed. The document path already refuses both the old export and a fresh draft.

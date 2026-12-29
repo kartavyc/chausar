@@ -206,6 +206,13 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
         crate::openers::allowed(db, &ws, i.style.as_deref())?;
         let o = opportunities::get(db, &i.opportunity_id)?;
         crate::conflicts::clear_of(db, &o.id)?;
+        if let Some(id) = &o.role_id
+            && crate::filter::Judge::load(db, &o.candidate_id)?
+                .mismatch(&crate::roles::get(db, id)?)
+                .is_some()
+        {
+            return Err(crate::applications::VacancyProblem::Preferences.error());
+        }
         let w = crate::candidates::get(db, &o.candidate_id)?;
         let b = blocks(db, &ws, &o, &address, now)?;
         Ok((o, w, b))

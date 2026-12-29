@@ -15,6 +15,10 @@ export function vacancyMessage(problem: VacancyProblem) {
       return t("The job posting changed after this application was prepared.");
     case "unavailable":
       return t("This job is no longer open for applications.");
+    case "preferences":
+      return t(
+        "The candidate’s preferences changed. Check what they want now and prepare a new application for a matching role.",
+      );
     case "choice":
       return t("The candidate has not chosen this role.");
   }

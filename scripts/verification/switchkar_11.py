@@ -330,7 +330,7 @@ class Switchkar(unittest.TestCase):
         self.assertEqual([o["company"] for o in self.shortlist()], ["Kite Works"])
         self.assertIn("Kite Works", self.page())
 
-    def test_015_prepared_application(self):
+    def prepare_application(self):
         self.ready()
         self.role("Delta Works")
         self.assertEqual(self.call("match", candidate_id=self.person)["graded"], 1)
@@ -340,6 +340,25 @@ class Switchkar(unittest.TestCase):
         self.call("document_file", id=doc["id"])
         pack = self.call("application_prepare", opportunity_id=role["id"], cv_id=doc["id"])
         self.assertIn("Approve exactly this", self.page())
+        return pack
+
+    def test_015_after_approval(self):
+        pack = self.prepare_application()
+        approved = self.call("application_approve", id=pack["id"], fingerprint=pack["fingerprint"])
+        self.assertEqual(approved["state"], "handed_over")
+        self.assertIn("Apply: Product Manager at Delta Works", self.page())
+        self.prefer("cities", ["Pune"], self.said("I now accept Pune only"))
+        self.assertNotIn("Delta Works", self.page())
+        self.assertEqual(self.call("shortlist", candidate_id=self.person), [])
+        history, = self.call("shortlist", candidate_id=self.person, all=True)
+        self.assertEqual(history["company"], "Delta Works")
+        held = self.call("application", id=pack["id"])
+        self.assertEqual(held["state"], "withdrawn")
+        self.assertEqual(held["approved"], pack["fingerprint"])
+        self.assertEqual(held["vacancy_problem"], "preferences")
+
+    def test_015_prepared_application(self):
+        pack = self.prepare_application()
         self.prefer("cities", ["Pune"], self.said("I now accept Pune only"))
         view = self.call("candidate_preferences", id=self.person)
         self.assertTrue(any("Delta Works" in a for a in view["audit"]), view["audit"])

@@ -1,9 +1,9 @@
 use super::{Application, Pack};
-use crate::machines::{ApplicationState, OpportunityState, RoleState};
+use crate::machines::{ApplicationEvent, ApplicationMachine, ApplicationState, OpportunityState, RoleState};
 use crate::opportunities::Opportunity;
 use crate::roles::{self, Role};
 use chausar_kernel::rusqlite::Connection;
-use chausar_kernel::{Error, Result};
+use chausar_kernel::{Error, Result, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,12 @@ pub enum VacancyProblem {
     Changed,
     Unavailable,
     Choice,
+    Preferences,
 }
+
+pub(super) const MISMATCH: &str = "This role no longer matches the candidate’s preferences.";
+const RECOVERY: &str =
+    "Check what the candidate wants now and prepare a new application for a matching role.";
 
 impl VacancyProblem {
     pub(crate) fn error(self) -> Error {
@@ -27,6 +32,7 @@ impl VacancyProblem {
             Self::Changed => Error::conflict("The job posting changed after this application was prepared.")
                 .recovery("Review the current posting and prepare the application again."),
             Self::Unavailable => Error::conflict("This job is no longer open for applications."),
+            Self::Preferences => Error::conflict(MISMATCH).recovery(RECOVERY),
             Self::Choice => Error::conflict("The candidate has not chosen this role."),
         }
     }
@@ -61,6 +67,21 @@ fn problem(o: &Opportunity, role: Option<&Role>, pack: &Pack) -> Option<VacancyP
     }
 }
 
+/// The old approval remains on the historical row. A fresh review gets a new application ID,
+/// even if the candidate later returns to the same cities and documents.
+pub(crate) fn retire_for_preferences(tx: &Tx, ws: &str, opportunity: &str) -> Result<()> {
+    for id in crate::db::strings(
+        tx,
+        "SELECT id FROM careers_applications WHERE workspace_id=? AND opportunity_id=?
+         AND state IN ('ready','approved','handed_over')",
+        [ws, opportunity],
+    )? {
+        tx.advance::<ApplicationMachine>(&id, ApplicationEvent::Withdraw, Some(MISMATCH))?;
+        tx.execute("UPDATE careers_applications SET close_reason=? WHERE id=?", [MISMATCH, &id])?;
+    }
+    crate::approach::stop_for(tx, ws, opportunity, MISMATCH)
+}
+
 pub(super) fn inspect(db: &Connection, mut a: Application) -> Result<Application> {
     if matches!(
         a.state,
@@ -70,7 +91,14 @@ pub(super) fn inspect(db: &Connection, mut a: Application) -> Result<Application
             | ApplicationState::Submitting
     ) {
         let o = crate::opportunities::get(db, &a.opportunity_id)?;
-        a.vacancy_problem = problem(&o, current(db, &o)?.as_ref(), &a.pack);
+        let role = current(db, &o)?;
+        a.vacancy_problem = problem(&o, role.as_ref(), &a.pack);
+        if a.vacancy_problem.is_none()
+            && let Some(role) = role
+            && crate::filter::Judge::load(db, &a.candidate_id)?.mismatch(&role).is_some()
+        {
+            a.vacancy_problem = Some(VacancyProblem::Preferences);
+        }
     }
     Ok(a)
 }

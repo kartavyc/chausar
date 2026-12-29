@@ -3,7 +3,7 @@
 use crate::approach::{ApproveStep, PURPOSE};
 use crate::db::opt;
 use crate::evidence::{self, StatementKind};
-use crate::{approach_mailbox, guard, heard, project, text};
+use crate::{approach_mailbox, guard, heard, lint, project, text};
 use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
@@ -104,6 +104,17 @@ pub(crate) struct Question {
 }
 
 impl Reviewed {
+    fn check_evidence(&self, c: &Connection, candidate: &str) -> Result<()> {
+        for email in &self.steps {
+            let words = format!("{}\n{}", email.subject.as_deref().unwrap_or_default(), email.text);
+            let findings = lint::evidence_findings(c, candidate, &words, lint::Audience::Employer)?;
+            if lint::blocked(&findings) {
+                return Err(Error::conflict(lint::say(&findings)));
+            }
+        }
+        Ok(())
+    }
+
     fn versions(&self) -> String {
         json!(self.steps.iter().map(|email| &email.fingerprint).collect::<Vec<_>>()).to_string()
     }
@@ -185,6 +196,7 @@ pub(crate) fn ask(
     reviewed: &Reviewed,
 ) -> Result<Question> {
     approach_mailbox::require(tx, ws, candidate, &reviewed.from.connection_id)?;
+    reviewed.check_evidence(tx, candidate)?;
     let versions = reviewed.versions();
     let language = match i.language {
         Language::En => "en",
@@ -239,6 +251,7 @@ pub(crate) fn bind(
     authentication: Option<&SenderAuthentication>,
 ) -> Result<()> {
     approach_mailbox::require(tx, ws, candidate, &reviewed.from.connection_id)?;
+    reviewed.check_evidence(tx, candidate)?;
     let (Some(question), Some(id), Some(quote)) = (&i.question_id, &i.statement_id, &i.quote) else {
         return Err(refuse());
     };
@@ -386,6 +399,27 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
             return Ok(Some(Withheld::NotYet(e.message)));
         }
         return Err(e);
+    }
+    let opportunity = crate::opportunities::get(c, &role)?;
+    if let Some(id) = &opportunity.role_id
+        && crate::filter::Judge::load(c, &candidate)?.mismatch(&crate::roles::get(c, id)?).is_some()
+    {
+        return Ok(Some(Withheld::Never(crate::applications::VacancyProblem::Preferences.error().message)));
+    }
+    // The evidence can change after the candidate and the owner have both said yes.
+    let Some(words) = opt(
+        c,
+        "SELECT coalesce(subject,'') || char(10) || text FROM outreach_steps
+         WHERE workspace_id=? AND sequence_id=? AND id=?",
+        [ws, draft.sequence, draft.step],
+        |r| r.get::<_, String>(0),
+    )?
+    else {
+        return missing();
+    };
+    let evidence = lint::evidence_findings(c, &candidate, &words, lint::Audience::Employer)?;
+    if lint::blocked(&evidence) {
+        return Ok(Some(Withheld::Never(lint::say(&evidence))));
     }
     let mut q = c.prepare_cached(
         "SELECT s.text, q.id, q.direct, q.answer_ref FROM careers_approach_questions q

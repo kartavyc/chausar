@@ -128,6 +128,28 @@ pub fn of(c: &Connection, candidate: &str, states: &str) -> Result<Vec<Opportuni
         row,
     )
 }
+/// Past decisions stay available through the full history, even if no longer actionable.
+pub(crate) fn current(c: &Connection, candidate: &str, states: &str) -> Result<Vec<Opportunity>> {
+    let judge = Judge::load(c, candidate)?;
+    let mut visible = vec![];
+    for o in of(c, candidate, states)? {
+        if matches!(
+            o.state,
+            OpportunityState::Eligible
+                | OpportunityState::Shown
+                | OpportunityState::Accepted
+                | OpportunityState::Working
+                | OpportunityState::Replied
+        ) && let Some(id) = &o.role_id
+            && judge.mismatch(&roles::get(c, id)?).is_some()
+        {
+            continue;
+        }
+        visible.push(o);
+    }
+    Ok(visible)
+}
+
 pub fn advance(tx: &Tx, id: &str, e: OpportunityEvent, why: Option<&str>) -> Result<OpportunityState> {
     tx.advance::<OpportunityMachine>(id, e, why)
 }
@@ -333,7 +355,7 @@ pub fn build(tx: &Tx, ws: &str, candidate: &str, count: usize, by: &Actor) -> Re
         return Err(Error::conflict("They still have a shortlist to answer.")
             .recovery("Wait for their answers, or let them ask for different roles."));
     }
-    let judge = Judge::load(tx, candidate, tx.now)?;
+    let judge = Judge::load(tx, candidate)?;
     let mut pool = of(tx, candidate, "'eligible'")?;
     pool.sort_by_key(rank);
     let (mut out, mut left_out) = (vec![], vec![]);
@@ -343,7 +365,9 @@ pub fn build(tx: &Tx, ws: &str, candidate: &str, count: usize, by: &Actor) -> Re
             break;
         }
         let Some(role) = o.role_id.as_deref().map(|r| roles::get(tx, r)).transpose()? else { continue };
-        if let Some(why) = judge.against(&role).or(filter::employer_out(tx, &role.company_id, tx.now)?) {
+        if let Some(why) =
+            judge.against(&role, tx.now).or(filter::employer_out(tx, &role.company_id, tx.now)?)
+        {
             advance(tx, &o.id, OpportunityEvent::Drop, Some(&why.text))?;
             tx.execute(
                 "UPDATE careers_opportunities SET fit=? WHERE id=?",
@@ -433,9 +457,7 @@ pub fn answer(tx: &Tx, ws: &str, id: &str, t: Told) -> Result<Opportunity> {
     match t.answer {
         AnswerKind::Accept => {
             if let Some(r) = &o.role_id
-                && let Some(why) = Judge::load(tx, who, tx.now)?
-                    .against(&roles::get(tx, r)?)
-                    .filter(|w| matches!(w.code.as_str(), "old" | "employer"))
+                && let Some(why) = filter::blocked(tx, who, &roles::get(tx, r)?)?
             {
                 return Err(Error::conflict(format!("This role can no longer go ahead. {}", why.text)));
             }
@@ -511,6 +533,7 @@ pub fn answer(tx: &Tx, ws: &str, id: &str, t: Told) -> Result<Opportunity> {
             }
             advance(tx, id, OpportunityEvent::Undo, Some("they took the answer back"))?;
             tx.execute("UPDATE careers_opportunities SET decided_at=NULL, decided_how=NULL, decline_reason=NULL, fit=NULL WHERE id=?", [id])?;
+            filter::recheck(tx, ws, who)?;
         }
     }
     tx.execute("UPDATE careers_candidates SET last_activity_at=? WHERE id=?", params![tx.now, who])?;
@@ -557,7 +580,7 @@ pub fn register(s: &mut Setup) {
     s.ops.add(Op::read("careers.shortlist", "Read a candidate's roles and why each fits"), |c: Ctx, i: List| async move {
         access::check(&c, &i.candidate_id, "careers.shortlist")?;
         let states = if i.all { "'found','eligible','shown','accepted','working','replied','interview','resting','declined','unsuitable','won','closed'" } else { "'eligible','shown','accepted','working','replied','interview','resting','won'" };
-        c.read(|db| of(db, &i.candidate_id, states))
+        c.read(|db| if i.all { of(db, &i.candidate_id, states) } else { current(db, &i.candidate_id, states) })
     });
     s.ops.add(
         Op::write("careers.shortlist_answer", "Record a candidate's answer about a role").describe("Accept, decline with a reason, ask a question, or undo. A declined job is never offered again unless they undo it."),
@@ -601,10 +624,7 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let r = roles::get(tx, &i.role_id)?;
-                if let Some(w) = Judge::load(tx, &i.candidate_id, tx.now)?
-                    .against(&r)
-                    .filter(|w| matches!(w.code.as_str(), "old" | "employer" | "excluded" | "company"))
-                {
+                if let Some(w) = filter::blocked(tx, &i.candidate_id, &r)? {
                     return Err(Error::conflict(w.text));
                 }
                 find(tx, &ws, &i.candidate_id, &r)?;

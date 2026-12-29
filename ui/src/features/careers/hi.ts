@@ -14,6 +14,8 @@ export const hi = {
   "The job posting changed after this application was prepared.":
     "आवेदन तैयार होने के बाद नौकरी का विज्ञापन बदल गया।",
   "This job is no longer open for applications.": "इस नौकरी के लिए अब आवेदन नहीं लिए जा रहे हैं।",
+  "The candidate’s preferences changed. Check what they want now and prepare a new application for a matching role.":
+    "उम्मीदवार की पसंद बदल गई है। उनकी मौजूदा पसंद जाँचें और उससे मेल खाने वाले पद के लिए नया आवेदन तैयार करें।",
   "The candidate has not chosen this role.": "उम्मीदवार ने यह पद नहीं चुना है।",
   "Review the current posting and prepare the application again.": "मौजूदा विज्ञापन जाँचें और आवेदन फिर से तैयार करें।",
   "Check the documents first": "पहले दस्तावेज़ जाँचें",
