@@ -78,6 +78,8 @@ impl<'a> Signed<'a> {
 enum Event {
     #[serde(rename = "transcript.data")]
     Transcript(Delivery),
+    #[serde(rename = "participant_events.chat_message")]
+    Chat(ChatDelivery),
 }
 
 #[derive(Deserialize)]
@@ -168,6 +170,7 @@ impl Delivery {
         }
         Some((
             Caption {
+                chat: false,
                 recording: self.recording.id,
                 transcript: self.transcript.id,
                 speaker: data.participant.id,
@@ -180,6 +183,81 @@ impl Delivery {
                 text,
             },
             oldest,
+        ))
+    }
+}
+
+#[derive(Deserialize)]
+struct ChatDelivery {
+    bot: ChatBot,
+    recording: Entity,
+    participant_events: Entity,
+    realtime_endpoint: Entity,
+    data: ChatEvent,
+}
+
+#[derive(Deserialize)]
+struct ChatBot {
+    id: Uuid,
+    metadata: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct ChatEvent {
+    participant: Speaker,
+    timestamp: Timestamp,
+    data: Message,
+}
+
+#[derive(Deserialize)]
+struct Message {
+    text: String,
+    to: String,
+}
+
+// Match a standalone handle, never a display name, an email or a longer handle.
+fn mentioned(text: &str) -> bool {
+    text.split_whitespace().any(|word| {
+        let handle = word.trim_end_matches([',', ':', '.', '?', '!', '।', '，']);
+        handle.eq_ignore_ascii_case("@chausar") || handle == "@चौसर"
+    })
+}
+
+impl ChatDelivery {
+    fn mention(self, visit: Uuid) -> Option<(Caption, Ms)> {
+        let event = self.data;
+        let text = event.data.text.trim();
+        let name = event.participant.name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        if self.bot.id.is_nil()
+            || self.bot.metadata["chausar_visit"] != visit.to_string()
+            || event.data.to != "everyone"
+            || !mentioned(text)
+            || text.chars().count() > 2000
+            || text.contains(['<', '>'])
+            || name
+                .as_ref()
+                .is_some_and(|n| n.len() > 512 || n.starts_with("Chausar (") || n.contains(char::is_control))
+            || [&self.recording.id, &self.participant_events.id, &self.realtime_endpoint.id]
+                .iter()
+                .any(|id| id.trim().is_empty() || id.len() > 128)
+            || !(0.0..86_400.0).contains(&event.timestamp.relative)
+        {
+            return None;
+        }
+        let at = chrono::DateTime::parse_from_rfc3339(event.timestamp.absolute.as_deref()?)
+            .ok()?
+            .timestamp_millis();
+        Some((
+            Caption {
+                chat: true,
+                recording: self.recording.id,
+                transcript: self.participant_events.id,
+                speaker: event.participant.id,
+                name,
+                milliseconds: (event.timestamp.relative * 1000.0) as u64,
+                text: text.to_owned(),
+            },
+            at,
         ))
     }
 }
@@ -206,13 +284,26 @@ pub(super) async fn receive(
     if Signed::headers(&parts.headers, k.now()).is_none() || !signed.verifies(&stream, &body) {
         return StatusCode::UNAUTHORIZED;
     }
-    let Ok(Event::Transcript(event)) = serde_json::from_slice(&body) else { return StatusCode::BAD_REQUEST };
-    let bot = event.bot.id;
-    let Some((caption, spoken_at)) = event.caption() else { return StatusCode::BAD_REQUEST };
+    let (bot, (caption, spoken_at)) = match serde_json::from_slice(&body) {
+        Ok(Event::Transcript(event)) => {
+            let bot = event.bot.id;
+            let Some(line) = event.caption() else { return StatusCode::BAD_REQUEST };
+            (bot, line)
+        }
+        Ok(Event::Chat(event)) => {
+            let bot = event.bot.id;
+            let Some(line) = event.mention(visit) else { return StatusCode::NO_CONTENT };
+            (bot, line)
+        }
+        Err(_) => return StatusCode::BAD_REQUEST,
+    };
     let mut buffer = stream.buffer();
     match k.db().read(|db| {
         let Some(r) = join_receipt(db, &id)? else { return Ok(true) };
         let Some(scope) = scope_for(&r, visit, bot) else { return Ok(true) };
+        if caption.chat && (!super::chat_enabled(&r) || spoken_at < r.created_at) {
+            return Ok(true);
+        }
         if active(&k, db, &stream, &r, &scope)? {
             let replay = Sha256::digest(signed.id.as_bytes()).into();
             // The delivery signature can be refreshed on a provider retry. The

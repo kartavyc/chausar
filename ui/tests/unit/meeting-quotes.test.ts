@@ -54,4 +54,7 @@ it("never repurposes streaming or empty captions for private notes", () => {
   const streaming = words("Short lived");
   streaming.lines[0]!.valid_for_ms = 2;
   expect(meetingQuotes(streaming)).toBe("");
+  const chat = words("Public question");
+  Object.assign(chat.lines[0]!, { chat: true });
+  expect(meetingQuotes(chat)).toBe("");
 });

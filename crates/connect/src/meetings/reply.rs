@@ -3,7 +3,7 @@
 use super::{
     MeetingPhase, departure, owner,
     participant::{Session, session, session_at},
-    phase, transcript,
+    phase, streaming, transcript,
 };
 use crate::content_hash;
 use chausar_kernel::{
@@ -82,6 +82,7 @@ pub(super) fn status_context(bot: &Value) -> String {
 pub(super) struct Context {
     pub status: String,
     pub captions: Option<String>,
+    pub mention: Option<String>,
 }
 
 async fn active(c: &Ctx, id: &str, s: &Session) -> Result<Value> {
@@ -108,7 +109,7 @@ async fn context(c: &Ctx, id: &str, s: &Session) -> Result<Context> {
     } else {
         None
     };
-    Ok(Context { status, captions })
+    Ok(Context { status, captions, mention: None })
 }
 
 #[derive(Clone)]
@@ -118,6 +119,8 @@ struct Review {
     content: String,
     context: Context,
     leave_attempts: u32,
+    workspace_revision: i64,
+    live_revoked: bool,
     expires_at: Ms,
     spent: bool,
 }
@@ -125,10 +128,12 @@ struct Review {
 impl Review {
     fn current(&self, c: &Ctx, ws: &str) -> Result<Session> {
         running(c)?;
-        c.read(|db| {
+        let current = c.read(|db| {
             let session = session_at(c, db, ws, &self.id)?;
             if session.review != self.participant
                 || session.terminal.is_some()
+                || session.live_revoked != self.live_revoked
+                || streaming::workspace_revision(db, ws)? != Some(self.workspace_revision)
                 || departure(db, ws, &self.id)? != (self.leave_attempts, false)
                 || c.k.now() >= self.expires_at
             {
@@ -136,7 +141,11 @@ impl Review {
             }
             running(c)?;
             Ok(session)
-        })
+        })?;
+        if let Some(reference) = &self.context.mention {
+            streaming::mention(c, &self.id, &self.participant, reference)?;
+        }
+        Ok(current)
     }
 }
 
@@ -207,16 +216,22 @@ impl Reviews {
         Ok(())
     }
 
-    fn answer_matches(&self, participant: &str, content: &str, context: &Context) -> bool {
-        self.lock().answers.iter().find(|(p, m, _)| p == participant && m == content).is_none_or(
-            |(_, _, original)| {
-                original.status == context.status
-                    && original
-                        .captions
-                        .as_ref()
-                        .is_none_or(|captions| context.captions.as_ref() == Some(captions))
-            },
-        )
+    fn bind_answer(&self, participant: &str, content: &str, context: &mut Context) -> Result<()> {
+        let state = self.lock();
+        if let Some((_, _, original)) =
+            state.answers.iter().find(|(p, m, _)| p == participant && m == content)
+        {
+            if original.status != context.status
+                || original
+                    .captions
+                    .as_ref()
+                    .is_some_and(|captions| context.captions.as_ref() != Some(captions))
+            {
+                return Err(changed());
+            }
+            context.mention.clone_from(&original.mention);
+        }
+        Ok(())
     }
 }
 
@@ -270,16 +285,17 @@ async fn review(c: &Ctx, reviews: &Reviews, i: MeetingDraft) -> Result<String> {
     }
     let content = content_hash(&reply_body(&i.message)?);
     let expires_at = c.k.now() + REVIEW_LIFETIME;
-    let context = context(c, &i.id, &session).await?;
-    if !reviews.answer_matches(&session.review, &content, &context) {
-        return Err(changed());
-    }
+    let workspace_revision = c.read(|db| streaming::workspace_revision(db, ws))?.ok_or_else(changed)?;
+    let mut context = context(c, &i.id, &session).await?;
+    reviews.bind_answer(&session.review, &content, &mut context)?;
     let review = Review {
         id: i.id.clone(),
         participant: session.review,
         content,
         context,
         leave_attempts,
+        workspace_revision,
+        live_revoked: session.live_revoked,
         expires_at,
         spent: false,
     };
@@ -307,7 +323,11 @@ async fn reply(c: &Ctx, reviews: &Reviews, i: MeetingReply) -> Result<MeetingRep
     unresolved(c, ws, &i.id)?;
     reviews.spend(&i.review)?;
     review.current(c, ws)?;
-    if context(c, &i.id, &s).await? != review.context {
+    let mut current = context(c, &i.id, &s).await?;
+    // The source is pinned by the review and checked again in current(), including
+    // after the receipt reservation. A later draft cannot replace it.
+    current.mention.clone_from(&review.context.mention);
+    if current != review.context {
         return Err(changed());
     }
     review.current(c, ws)?;

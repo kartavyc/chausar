@@ -122,6 +122,7 @@ mod tests {
     #[test]
     fn live_projection_keeps_a_recent_bounded_window() {
         let line = |ms, text| MeetingLine {
+            chat: false,
             recording: 1,
             participant_id: 7,
             name: None,

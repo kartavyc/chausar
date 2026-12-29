@@ -20,9 +20,16 @@ function clip(value: string, limit: number) {
 const cue =
   /[?？]|\b(agreed|decided|deadline|due|will|next steps?)\b|तय|फ़ैसला|फैसला|सहमति|समय सीमा|करेंग|करूँ|अगला कदम/iu;
 
+export function canSaveTranscript(transcript: MeetingTranscript) {
+  return (
+    transcript.live == null &&
+    !transcript.lines.some((line) => line.valid_for_ms != null || ("chat" in line && line.chat === true))
+  );
+}
+
 export function meetingQuotes(transcript: MeetingTranscript) {
   const { lines } = transcript;
-  if (transcript.live != null || lines.some((line) => line.valid_for_ms != null)) return "";
+  if (!canSaveTranscript(transcript)) return "";
   const parts = lines.some((line) => line.recording > 1);
   const recent: string[] = [];
   const relevant: string[] = [];

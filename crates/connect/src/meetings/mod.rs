@@ -35,6 +35,9 @@ pub(crate) struct MeetingRequest {
     /// Ask Recall to process meeting audio for short-lived live captions.
     #[serde(default)]
     pub live_captions: bool,
+    /// Subscribe to public mentions during a manually reviewed real-time Google Meet visit.
+    #[serde(default)]
+    pub chat_mentions: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -43,6 +46,7 @@ struct MeetingReview {
     region: String,
     review: String,
     live_captions_available: bool,
+    chat_mentions_available: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -55,6 +59,8 @@ struct MeetingJoin {
     everyone_agreed_live_captions: bool,
     #[serde(default)]
     confirm_live_captions_cost: bool,
+    #[serde(default)]
+    everyone_agreed_chat: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -66,6 +72,8 @@ pub(crate) struct MeetingVisit {
     bot: Option<String>,
     terminal: Option<MeetingPhase>,
     live_captions: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    chat_mentions: bool,
 }
 
 pub(crate) fn visit(r: &Receipt) -> Result<MeetingVisit> {
@@ -84,6 +92,7 @@ pub(crate) fn visit(r: &Receipt) -> Result<MeetingVisit> {
         bot: participant::bot_id(r).map(|id| id.to_string()),
         terminal: participant::terminal(r),
         live_captions: streaming::selected(r),
+        chat_mentions: streaming::chat_enabled(r),
     })
 }
 

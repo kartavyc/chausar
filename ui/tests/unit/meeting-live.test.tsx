@@ -594,3 +594,135 @@ it("can revoke a streaming visit before a participant has been confirmed", async
   expect(calls("meetings.transcript")).toHaveLength(0);
   expect(calls("meetings.leave")).toHaveLength(0);
 });
+
+it("requires a fresh review and separate chat permission before subscribing to Meet mentions", async () => {
+  liveAvailable = true;
+  const optChat = "Show public @Chausar mentions from Google Meet chat";
+  const consentChat = "Everyone agreed to share meeting chat with Chausar for this visit.";
+  await press("input", "onChange", { target: { value: link } });
+  await press("Review meeting");
+  expect(on.has(optChat)).toBe(false);
+  const stream = { platform: "Google Meet", live_captions_available: true, chat_mentions_available: true };
+  call.mockResolvedValueOnce({ ...stream, review: "captions-only" });
+  await press(optIn, "onChange", true);
+  for (const name of [...baseConsents, ...liveConsents]) await press(name, "onChange", true);
+  call.mockResolvedValueOnce({ ...stream, review: "with-chat" });
+  await press(optChat, "onChange", true);
+  expect(fake.body.textContent).toContain("Recall.ai forwards all chat");
+  expect(on.get("Join meeting")?.disabled).toBe(true);
+  for (const name of [...baseConsents, ...liveConsents]) {
+    expect(on.get(name)?.checked).toBe(false);
+    await press(name, "onChange", true);
+  }
+  expect(on.get("Join meeting")?.disabled).toBe(true);
+  await press(consentChat, "onChange", true);
+  await press("Join meeting");
+  expect(calls("meetings.join")[0]?.[1]).toEqual({
+    meeting: { connection_id: "recall", link, live_captions: true, chat_mentions: true },
+    review: "with-chat",
+    everyone_agreed: true,
+    confirm_cost: true,
+    everyone_agreed_live_captions: true,
+    confirm_live_captions_cost: true,
+    everyone_agreed_chat: true,
+  });
+});
+
+async function resumeChat() {
+  const resume = {
+    scope: "owner-workspace",
+    visit: { ...visits[0]!, live_captions: true, chat_mentions: true },
+    liveReview: "visit-one",
+  };
+  status = {
+    phase: "recording",
+    captions: "ready",
+    can_leave: true,
+    reply_review: "visit-one",
+    live_captions: true,
+  };
+  snapshot = {
+    ...streamReady,
+    lines: [
+      {
+        ...streamReady.lines[0],
+        text: "@Chausar, when are the planets due?",
+        ask: "mention-1",
+        chat: true,
+        valid_for_ms: 3000,
+      },
+      { ...streamReady.lines[0], ask: "unexpected-caption-ask" },
+    ],
+  };
+  await act(async () => root.render(null));
+  on.clear();
+  await act(async () =>
+    root.render(<OnlineMeetings scope="owner-workspace" close={() => {}} resume={resume} />),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+}
+
+it("reviews only the selected public chat line, then clears the expiring source and its AI review", async () => {
+  await resumeChat();
+  expect(fake.body.textContent).toContain("Public chat");
+  expect(fake.body.textContent).not.toContain("Private notes fixture");
+  expect(calls("meetings.review_ai")).toHaveLength(0);
+  await press("Review a private answer");
+  await press("Review AI and cost");
+  expect(calls("meetings.review_ai")[0]?.[1]).toEqual({ id: "visit-one", line: "mention-1" });
+  expect(fake.body.textContent).toContain("Paper AI");
+  on.clear();
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  expect(fake.body.textContent).not.toContain("@Chausar, when");
+  expect(fake.body.textContent).not.toContain("Paper AI");
+  expect(fake.body.textContent).toContain("Paper planets.");
+  expect(on.has("Review a private answer")).toBe(false);
+  expect(calls("meetings.draft_answer")).toHaveLength(0);
+  expect(calls("meetings.reply")).toHaveLength(0);
+});
+
+it("revokes chat with captions and drops the approved draft without posting it", async () => {
+  await resumeChat();
+  await press("Review a private answer");
+  await press("Review AI and cost");
+  await press("Send these meeting words to this AI and approve its charge for one draft.", "onChange", true);
+  await press("Draft an answer");
+  expect(calls("meetings.draft_answer")[0]?.[1]).toEqual({
+    id: "visit-one",
+    line: "mention-1",
+    ai_review: "ai-review",
+    confirm_cost: true,
+  });
+  await press("Put in reply box");
+  expect(on.get("Send to everyone")?.disabled).toBe(true);
+  call.mockResolvedValueOnce("exact-approval");
+  await press("I approve sending this exact reply to everyone.", "onChange", true);
+  expect(on.get("Send to everyone")?.disabled).toBe(false);
+  await press("Stop and discard live captions and chat mentions");
+  expect(calls("meetings.revoke_live_captions")).toHaveLength(1);
+  expect(fake.body.textContent).not.toContain("@Chausar, when");
+  expect(on.get("input")?.value).toBe("");
+  expect(on.get("Send to everyone")?.disabled).toBe(true);
+  expect(calls("meetings.reply")).toHaveLength(0);
+});
+
+it("shows Hindi provenance and recovery for missing Meet chat", async () => {
+  language.current = "hi";
+  await resumeChat();
+  expect(fake.body.textContent).toContain("सार्वजनिक चैट");
+  expect(fake.body.textContent).toContain("Meet में चैट देखें");
+});
+
+it.each([false, true])("expires the copied answer while preserving manual edits (%s)", async (edited) => {
+  await resumeChat();
+  await press("Review a private answer");
+  await press("Review AI and cost");
+  await press("Send these meeting words to this AI and approve its charge for one draft.", "onChange", true);
+  await press("Draft an answer");
+  await press("Put in reply box");
+  expect(on.get("input")?.value).toBe("I will check.");
+  if (edited) await press("input", "onChange", { target: { value: "My own reply" } });
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  expect(on.get("input")?.value).toBe(edited ? "My own reply" : "");
+  expect(calls("meetings.reply")).toHaveLength(0);
+});

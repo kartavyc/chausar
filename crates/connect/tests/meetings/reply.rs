@@ -147,3 +147,21 @@ async fn the_same_room_and_words_need_a_new_review_on_reconnect() {
     assert_eq!(s.post(2).0, format!("/api/v1/bot/{NEXT}/send_chat_message/"));
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn restoring_the_workspace_does_not_restore_a_reply_approval() {
+    let (k, c, s, id) = live().await;
+    let draft = draft(&c, &id, REPLY).await;
+    let send = reviewed(&c, &draft).await;
+    let ws = c.workspace().unwrap();
+    c.call("workspaces.archive", json!({"id":ws})).await.unwrap();
+    c.call("workspaces.restore", json!({"id":ws})).await.unwrap();
+    assert_eq!(c.call("meetings.reply", send.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(c.call("meetings.reply", send).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(s.count(), 1);
+    let fresh = reviewed(&c, &draft).await;
+    assert_eq!(c.call("meetings.reply", fresh.clone()).await.unwrap()["submitted"], true);
+    assert_eq!(c.call("meetings.reply", fresh).await.unwrap()["submitted"], false);
+    assert_eq!(s.count(), 2);
+    k.shutdown().await;
+}

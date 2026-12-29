@@ -21,6 +21,8 @@ export function JoinMeeting({
   const [reviewed, setReviewed] = useState<{ meeting: OpInput<"meetings.review">; details: MeetingReview }>();
   const [available, setAvailable] = useState(false);
   const [stream, setStream] = useState(false);
+  const [chat, setChat] = useState(false);
+  const [chatAgreed, agreeToChat] = useState(false);
   const [agreed, agree] = useState(false);
   const [cost, allowCost] = useState(false);
   const [streamAgreed, agreeToStream] = useState(false);
@@ -30,7 +32,12 @@ export function JoinMeeting({
   const accountId = account?.account?.id;
   const [reviewContext, setReviewContext] = useState({ call, id, accountId, link });
   const ready = !!account && !!link.trim();
-  const canJoin = ready && agreed && cost && (!stream || (available && streamAgreed && streamCost));
+  const canJoin =
+    ready &&
+    agreed &&
+    cost &&
+    (!chat || chatAgreed) &&
+    (!stream || (available && streamAgreed && streamCost));
 
   useLayoutEffect(() => {
     const current = new AbortController();
@@ -42,12 +49,14 @@ export function JoinMeeting({
     agree(false);
     allowCost(false);
     agreeToStream(false);
+    agreeToChat(false);
     allowStreamCost(false);
   }
 
   function edit() {
     setReviewed(undefined);
     setAvailable(false);
+    setChat(false);
     setStream(false);
     resetConfirmations();
   }
@@ -62,14 +71,20 @@ export function JoinMeeting({
     edit();
   }
 
-  function reviewMeeting(live: boolean) {
+  function reviewMeeting(live: boolean, mentions = false) {
     const signal = boundary.current?.signal;
     if (!ready || !signal || signal.aborted || (live && !available)) return;
     void run(async () => {
       setReviewed(undefined);
       resetConfirmations();
       setStream(live);
-      const meeting = { connection_id: id, link: link.trim(), ...(live && { live_captions: true }) };
+      setChat(mentions);
+      const meeting = {
+        connection_id: id,
+        link: link.trim(),
+        ...(live && { live_captions: true }),
+        ...(mentions && { chat_mentions: true }),
+      };
       try {
         const details = await call("meetings.review", meeting, signal);
         if (signal.aborted) return;
@@ -77,6 +92,15 @@ export function JoinMeeting({
         if (live && details.live_captions_available !== true) {
           setStream(false);
           throw new Error(t("Real-time captions are unavailable. Review the meeting again to continue."));
+        }
+        if (
+          mentions &&
+          (!("chat_mentions_available" in details) || details.chat_mentions_available !== true)
+        ) {
+          setChat(false);
+          throw new Error(
+            t("Chat mentions are unavailable. Review the meeting again or type a reply yourself."),
+          );
         }
         setReviewed({ meeting, details });
       } catch (error) {
@@ -95,6 +119,7 @@ export function JoinMeeting({
           review: reviewed.details.review,
           everyone_agreed: agreed,
           confirm_cost: cost,
+          ...(chat && { everyone_agreed_chat: chatAgreed }),
           ...(reviewed.meeting.live_captions && {
             everyone_agreed_live_captions: streamAgreed,
             confirm_live_captions_cost: streamCost,
@@ -139,10 +164,21 @@ export function JoinMeeting({
         <Checkbox
           checked={stream}
           disabled={busy}
-          onChange={reviewMeeting}
+          onChange={(yes) => reviewMeeting(yes)}
           label={t("Use real-time captions for this visit")}
         />
       )}
+      {stream &&
+        reviewed &&
+        "chat_mentions_available" in reviewed.details &&
+        reviewed.details.chat_mentions_available === true && (
+          <Checkbox
+            checked={chat}
+            disabled={busy}
+            onChange={(yes) => reviewMeeting(true, yes)}
+            label={t("Show public @Chausar mentions from Google Meet chat")}
+          />
+        )}
       {!reviewed ? (
         <div className="flex flex-wrap gap-2">
           <Button disabled={!ready} busy={busy} onClick={() => reviewMeeting(stream)}>
@@ -183,6 +219,13 @@ export function JoinMeeting({
                   )}
                 </p>
                 <p>{t("Live speech recognition is set to English.")}</p>
+                {chat && (
+                  <p>
+                    {t(
+                      "Recall.ai forwards all chat the participant can read. Chausar filters it here and shows public @Chausar or @चौसर messages for up to a minute. You approve each AI draft and each reply separately.",
+                    )}
+                  </p>
+                )}
               </>
             )}
             <p>
@@ -226,6 +269,14 @@ export function JoinMeeting({
                 label={t("I accept possible additional Recall.ai streaming transcription charges.")}
               />
             </>
+          )}
+          {chat && (
+            <Checkbox
+              checked={chatAgreed}
+              disabled={busy}
+              onChange={agreeToChat}
+              label={t("Everyone agreed to share meeting chat with Chausar for this visit.")}
+            />
           )}
           <div className="flex flex-wrap gap-2">
             <Button kind="primary" busy={busy} disabled={!canJoin} onClick={join}>

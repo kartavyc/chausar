@@ -24,6 +24,35 @@ to an hour and each wait to five minutes. These limits do not quote or cap the b
   only on request. A signed link never receives a Recall key. Save a text copy explicitly
   before captions expire. Local microphone recordings remain separate.
 
+## Public chat mentions during a Google Meet visit
+
+After **Review meeting**, choose **Use real-time captions for this visit**. This requires
+the signed Recall streaming endpoint to be configured. For Google Meet, choose **Show public
+@Chausar mentions from Google Meet chat** and check the new review. Get everyone’s permission
+for chat separately. The participant can receive other messages too. Recall forwards all
+readable chat to the endpoint, where Chausar discards private and unaddressed messages.
+Calendar visits and existing caption approvals never opt in.
+
+After admission, use **Check status** and open **Show real-time captions**. Leave the live
+view open so it can refresh admission. Ask participants to use a separate **@Chausar** or
+**@चौसर** in a public plain-text message. Look for **Public chat** with the sender and time.
+**Review a private answer** shows just the selected message and name for the usual AI review.
+Check the reply separately before sending it to everyone. If the message expires, read the
+original in Meet and write a fresh reply. **Stop and discard live captions and chat mentions**
+stops local intake for this visit. Use **Leave meeting** to ask Recall to stop processing.
+
+The [Recall chat webhook](https://docs.recall.ai/docs/receiving-chat-messages) uses
+`participant_events.chat_message` and the same signed callback as captions. A manual
+`meetings.review` with `live_captions` and `chat_mentions` requires `everyone_agreed_chat`
+on join as well as the audio and cost confirmations. The engine checks the signed bot ID,
+visit metadata, original account, workspace and active consent. Only
+[public recipients](https://docs.recall.ai/docs/download-schemas) qualify. A confirmed
+in-call check opens intake for one minute. Further checks refresh it. Each line expires
+within one minute of its signed time, even when retried. A line marked `chat` carries an
+opaque `ask` reference for this visit. The live view, AI review and unedited answer approval
+all depend on that source remaining available. No chat goes into a stored transcript,
+private excerpts or summary. This flow has been exercised with fictional loopback services only.
+
 ## Drafts from the captions
 
 Both drafts are optional, owner only, and use the usual AI from **Settings, AI**. It must be a
@@ -55,7 +84,7 @@ Limits:
 - Spoken questions appear only once Recall offers a caption download. That this happens while a
   call is still running is not verified against the live service. If it does not, paste the
   question.
-- Chausar does not read the meeting chat, so a chat mention has to be pasted.
+- For a regular caption visit, paste a chat message into the private answer form.
 - Captions can misspell the name. A line is found only when it is spelled as above.
 - The model knows nothing about the business, so check or replace its facts.
 

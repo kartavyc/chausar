@@ -2,7 +2,9 @@
 //! the exact words and AI, and that review works once: the words are read again for the draft and
 //! must be the same. `agents` owns the review and the model call, which gets no tools, saved notes or
 //! chat. An answer returns to the ordinary reviewed reply, a summary to the owner's private notes.
-use super::{MeetingPhase, departure, leaving, participant::Session, phase, reply, session, transcript};
+use super::{
+    MeetingPhase, departure, leaving, participant::Session, phase, reply, session, streaming, transcript,
+};
 use crate::content_hash;
 use chausar_kernel::{Code, Ctx, Error, Result};
 use schemars::JsonSchema;
@@ -209,9 +211,16 @@ async fn question(c: &Ctx, s: &Session, id: &str, line: Option<&str>, pasted: Op
             "Chausar can draft a reply only while it is in the call.",
         ));
     }
+    let mut mention = None;
     let (words, outside, question_context, caption_context) = match (line, pasted) {
+        (Some(reference), _) if s.live_captions => {
+            let chat = streaming::mention(c, id, &s.review, reference)?;
+            let question = spoken(&chat);
+            let outside = json!([{"source":"public meeting chat","text":question}]);
+            mention = Some(reference.to_owned());
+            (question, outside, reference, None)
+        }
         (Some(reference), _) => {
-            transcript::stored_caption_review(s.live_captions)?;
             let transcript = transcript::fetch(&s.api, &bot, &s.review).await?;
             let (nearby, question) = heard(&transcript.lines, reference)?;
             let captions = transcript::fingerprint(&bot, &transcript);
@@ -234,7 +243,7 @@ async fn question(c: &Ctx, s: &Session, id: &str, line: Option<&str>, pasted: Op
         in plain text on one line. Never invent facts, figures, dates or promises. If the captions do \
         not answer it, say that you will check."
         .to_string();
-    let context = reply::Context { status: reply::status_context(&bot), captions: caption_context };
+    let context = reply::Context { status: reply::status_context(&bot), captions: caption_context, mention };
     let about =
         content_hash(&json!([s.review, context.status, leave_attempts, question_context, context.captions]));
     Ok(Sends { about, instructions, outside, words, incomplete: false, answer_context: Some(context) })

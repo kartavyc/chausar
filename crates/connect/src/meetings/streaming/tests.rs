@@ -9,6 +9,8 @@ use chausar_kernel::{Actor, Migration, Module, testkit};
 use hmac::Mac;
 
 mod invalidation;
+#[cfg(debug_assertions)]
+mod mentions;
 
 const ORIGIN: &str = "https://meetings.example.test";
 const INVITE: &str = "https://us01web.zoom.us/j/123456789?pwd=fictional";
@@ -50,34 +52,33 @@ struct Fixture {
 impl Fixture {
     async fn new(configured: bool) -> Self {
         let k = testkit::kernel(vec![Box::new(FixtureModule(configured))]).await;
+        Self::on(k, None)
+    }
+
+    fn on(k: Kernel, local: Option<String>) -> Self {
+        let (region, config, key) = match local {
+            Some(base) => {
+                ("local-test", json!({"region":"local-test","base_url":base}), "synthetic-loopback")
+            }
+            // An invalid HTTP header makes even an unexpected provider request fail locally.
+            None => ("us-west-2", json!({"region":"us-west-2"}), "synthetic\nfixture"),
+        };
         let owner = testkit::owner(&k);
         let account = k
             .db()
             .write(|tx| {
                 let ws = owner.workspace()?;
-                let row = connection::create(
-                    tx,
-                    ws,
-                    "recall",
-                    "Fixture",
-                    SignInKind::ApiKey,
-                    &json!({"region":"us-west-2"}),
-                )?;
+                let row = connection::create(tx, ws, "recall", "Fixture", SignInKind::ApiKey, &config)?;
                 tx.advance::<connection::ConnectionMachine>(
                     &row.id,
                     connection::ConnectionEvent::Start,
                     None,
                 )?;
                 let row = connection::get(tx, ws, &row.id)?;
-                let who = Identity { id: "us-west-2".into(), ..Default::default() };
+                let who = Identity { id: region.into(), ..Default::default() };
                 let row = connection::ready(tx, &row, &who, None)?;
                 tx.execute("DELETE FROM jobs WHERE kind='connect.poll'", [])?;
-                // An invalid HTTP header makes even an unexpected provider request fail locally.
-                k.vault().put(
-                    tx,
-                    &connection::secret_name(&row.id, "token"),
-                    &Secret::new("synthetic\nfixture"),
-                )?;
+                k.vault().put(tx, &connection::secret_name(&row.id, "token"), &Secret::new(key))?;
                 Ok(row.id)
             })
             .unwrap();
@@ -364,6 +365,7 @@ fn captions_expire_before_replay_ids() {
         bot: Uuid::new_v4(),
     };
     let caption = || buffer::Caption {
+        chat: false,
         recording: "recording".into(),
         transcript: "transcript".into(),
         speaker: 5,

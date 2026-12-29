@@ -120,6 +120,21 @@ pub(crate) fn start(k: &Kernel) {
     });
 }
 
+pub(super) fn subscribe_chat(request: &mut Value, body: &mut Value) {
+    request["streaming"]["chat"] = json!({"terms":"meet-public-mentions-v1","everyone_agreed":true});
+    let recording = &mut body["recording_config"];
+    recording["participant_events"] = json!({});
+    recording["realtime_endpoints"][0]["events"] =
+        json!(["transcript.data", "participant_events.chat_message"]);
+}
+
+pub(super) fn chat_enabled(r: &Receipt) -> bool {
+    let chat = &r.request["streaming"]["chat"];
+    r.request["platform"] == "Google Meet"
+        && chat["terms"] == "meet-public-mentions-v1"
+        && chat["everyone_agreed"] == true
+}
+
 pub(super) fn selected(r: &Receipt) -> bool {
     r.request.get("streaming").is_some()
 }
@@ -224,6 +239,17 @@ pub(super) fn snapshot(
     review: &str,
     phase: MeetingPhase,
 ) -> Result<transcript::MeetingTranscript> {
+    window(c, id, review, Some(phase))
+}
+
+// Only a fresh provider observation may open chat intake. Looking up an existing
+// question while reviewing a draft or reserving a reply cannot extend that window.
+fn window(
+    c: &Ctx,
+    id: &str,
+    review: &str,
+    observed: Option<MeetingPhase>,
+) -> Result<transcript::MeetingTranscript> {
     use transcript::MeetingCaptions::{Pending, Unavailable};
 
     let ws = owner(c)?;
@@ -246,15 +272,33 @@ pub(super) fn snapshot(
         let binding = r.request["binding"].as_str().unwrap_or_default();
         if c.cancel.is_cancelled()
             || participant::review_token(&r, binding, bot) != review
-            || phase == MeetingPhase::Denied
+            || observed == Some(MeetingPhase::Denied)
         {
             return Ok(unavailable());
         }
-        if !matches!(phase, MeetingPhase::InCall | MeetingPhase::Recording) {
-            return Ok(transcript::empty_live(Pending));
+        if let Some(phase) = observed {
+            let admitted = matches!(phase, MeetingPhase::InCall | MeetingPhase::Recording);
+            if chat_enabled(&r) {
+                buffer.admission(&scope, admitted, c.k.now(), Instant::now());
+            }
+            if !admitted {
+                return Ok(transcript::empty_live(Pending));
+            }
+        } else if !chat_enabled(&r) {
+            return Ok(unavailable());
         }
         Ok(buffer.snapshot(&scope, c.k.now(), Instant::now()))
     })
+}
+
+// A chat reference conveys no authority. Resolve the original line again while its
+// signed lifetime, consent and participant binding still hold.
+pub(super) fn mention(c: &Ctx, id: &str, review: &str, reference: &str) -> Result<transcript::MeetingLine> {
+    window(c, id, review, None)?
+        .lines
+        .into_iter()
+        .find(|line| line.chat && line.ask.as_deref() == Some(reference))
+        .ok_or_else(|| Error::conflict("The meeting changed. The draft was discarded."))
 }
 
 pub(super) fn invalidate<T>(k: &Kernel, id: &str, write: impl FnOnce() -> Result<T>) -> Result<T> {

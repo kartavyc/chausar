@@ -10,6 +10,7 @@ import { reference, VisitHistory } from "./meeting-history";
 import { PrivateNotes } from "./meeting-excerpts";
 import { JoinMeeting } from "./meeting-join";
 import { LiveTranscript } from "./meeting-live";
+import { canSaveTranscript } from "./meeting-quotes";
 import { RecoverParticipant } from "./meeting-reconcile";
 import { useRequest } from "./meeting-request";
 
@@ -193,12 +194,14 @@ function Participant({
   const lifetime = useRef<AbortController>(undefined);
   const [transcript, read] = useState<MeetingTranscript>();
   const [draft, write] = useState("");
+  const chatAnswer = useRef<symbol | undefined>(undefined);
   const [approved, approve] = useState<string>();
   const [outcome, setOutcome] = useState<"accepted" | "duplicate">();
   const ended = ["finished", "failed", "left", "expired"];
   const id = visit.id;
   const token = status?.reply_review;
   const streaming = visit.live_captions === true || status?.live_captions === true;
+  const mentions = streaming && "chat_mentions" in visit && visit.chat_mentions === true;
   const verifiedStream = status?.live_captions === true && status.captions !== "unavailable";
 
   useLayoutEffect(() => {
@@ -290,7 +293,7 @@ function Participant({
         message: draft.trim(),
         confirm_everyone: true,
       });
-      if (result.submitted) write("");
+      if (result.submitted) takeDraft("");
       setOutcome(result.submitted ? "accepted" : "duplicate");
     });
   }
@@ -318,6 +321,7 @@ function Participant({
     const signal = lifetime.current?.signal;
     void run(async () => {
       setCaptionStop("unconfirmed");
+      approve(undefined);
       viewLive(visit, undefined, "unconfirmed");
       try {
         await call("meetings.revoke_live_captions", { id });
@@ -330,9 +334,18 @@ function Participant({
     });
   }
   function takeDraft(message: string) {
+    chatAnswer.current = undefined;
     write(message);
     approve(undefined);
     setOutcome(undefined);
+  }
+  function copyChatAnswer(message: string) {
+    takeDraft(message);
+    const copy = Symbol();
+    chatAnswer.current = copy;
+    return () => {
+      if (chatAnswer.current === copy) takeDraft("");
+    };
   }
   const requested = departure === "requested" || status?.leave_requested;
   const phase = status?.phase ?? visit.terminal ?? (error ? "unknown" : "requested");
@@ -346,23 +359,45 @@ function Participant({
           id={id}
           participant={token}
           streaming
+          use={mentions ? copyChatAnswer : undefined}
           watching={watching}
           watch={(yes) => viewLive(visit, yes ? token : undefined)}
         />
       )}
+      {mentions && token && verifiedStream && !captionStop && (
+        <p className="text-sm text-fg2">
+          {t(
+            "Open real-time captions to see public @Chausar or @चौसर messages. If one is missing or expires, check chat in Meet and type your reply below.",
+          )}
+        </p>
+      )}
       {!captionStop && status?.captions === "unavailable" && (
-        <p role="status">{t("Real-time captions are unavailable for this visit.")}</p>
+        <p role="status">
+          {mentions
+            ? t("Chat mentions are unavailable. Review the meeting again or type a reply yourself.")
+            : t("Real-time captions are unavailable for this visit.")}
+        </p>
       )}
       {captionStop !== "stopped" && (
         <Button size="sm" className="self-start" disabled={busy} onClick={revokeCaptions}>
-          {t("Stop and discard live captions in Chausar")}
+          {mentions
+            ? t("Stop and discard live captions and chat mentions")
+            : t("Stop and discard live captions in Chausar")}
         </Button>
       )}
       {captionStop === "stopped" && (
-        <p role="status">{t("Live captions were stopped and discarded in Chausar.")}</p>
+        <p role="status">
+          {mentions
+            ? t("Chausar stopped receiving captions and chat mentions and cleared this view.")
+            : t("Live captions were stopped and discarded in Chausar.")}
+        </p>
       )}
       {captionStop === "unconfirmed" && !busy && (
-        <p role="status">{t("Could not confirm that Chausar stopped accepting live captions.")}</p>
+        <p role="status">
+          {mentions
+            ? t("Could not confirm that captions and chat mentions stopped. Try again or leave the meeting.")
+            : t("Could not confirm that Chausar stopped accepting live captions.")}
+        </p>
       )}
       <p className="text-sm text-fg2">
         {!visit.bot
@@ -472,11 +507,15 @@ function Participant({
                 disabled={!draft.trim() || busy}
                 onChange={(yes) => {
                   if (!yes) return approve(undefined);
-                  void run(async () =>
-                    approve(
-                      await call("meetings.review_reply", { id, message: draft.trim(), participant: token }),
-                    ),
-                  );
+                  const copy = chatAnswer.current;
+                  void run(async () => {
+                    const review = await call("meetings.review_reply", {
+                      id,
+                      message: draft.trim(),
+                      participant: token,
+                    });
+                    if (copy === chatAnswer.current) approve(review);
+                  });
                 }}
                 label={t("I approve sending this exact reply to everyone.")}
               />
@@ -505,12 +544,7 @@ function Participant({
                 verify(async (signal) => {
                   read(undefined);
                   const words = await call("meetings.transcript", { id }, signal);
-                  if (
-                    !signal.aborted &&
-                    words.live == null &&
-                    !words.lines.some((l) => l.valid_for_ms != null)
-                  )
-                    read(words);
+                  if (!signal.aborted && canSaveTranscript(words)) read(words);
                 })
               }
             >

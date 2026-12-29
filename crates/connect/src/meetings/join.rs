@@ -43,6 +43,10 @@ fn prepare(c: &Ctx, i: &MeetingRequest, live_captions: bool) -> Result<Plan> {
     let ws = c.workspace()?;
     let stream = c.k.ext::<streaming::Streaming>();
     let link = link::parse(ws, &i.link)?;
+    let chat_available = stream.is_some() && live_captions && link.platform == "Google Meet";
+    if i.chat_mentions && !chat_available {
+        return Err(changed());
+    }
     let ((api, binding), last, revision) = c.read(|db| {
         let revision = if live_captions {
             Some(streaming::workspace_revision(db, ws)?.ok_or_else(changed)?)
@@ -81,6 +85,9 @@ fn prepare(c: &Ctx, i: &MeetingRequest, live_captions: bool) -> Result<Plan> {
             .as_ref()
             .ok_or_else(|| Error::unavailable("Live captions are not set up on this server."))?
             .configure(&mut request, &mut body, revision);
+        if i.chat_mentions {
+            streaming::subscribe_chat(&mut request, &mut body);
+        }
     }
     let review = content_hash(&json!([
         "meeting-review-v2",
@@ -96,6 +103,7 @@ fn prepare(c: &Ctx, i: &MeetingRequest, live_captions: bool) -> Result<Plan> {
             region: api.region,
             review,
             live_captions_available: stream.is_some(),
+            chat_mentions_available: chat_available,
         },
         key,
         attempt,
@@ -111,7 +119,7 @@ pub(super) fn review(c: &Ctx, meeting: &MeetingRequest) -> Result<MeetingReview>
 
 pub(super) async fn join(c: &Ctx, i: MeetingJoin) -> Result<MeetingVisit> {
     owner(c)?;
-    if !i.everyone_agreed || !i.confirm_cost {
+    if !i.everyone_agreed || !i.confirm_cost || i.meeting.chat_mentions && !i.everyone_agreed_chat {
         return Err(Error::new(
             Code::Denied,
             "Get everyone’s permission and approve Recall.ai charges for this meeting.",
@@ -189,7 +197,9 @@ async fn dispatch(
     plan.request["visit"] = json!(marker);
     streaming::reserve(&mut plan.request, c.k.now());
     plan.body["metadata"] = json!({"chausar_visit":marker});
-    let summary = if plan.request.get("streaming").is_some() {
+    let summary = if meeting.chat_mentions {
+        "Ask Recall.ai to join one meeting and share live captions and chat, with additional charges possible"
+    } else if plan.request.get("streaming").is_some() {
         "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible"
     } else {
         "Ask Recall.ai to join one meeting and capture captions"

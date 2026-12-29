@@ -72,6 +72,9 @@ pub(super) fn captions(bot: &Value, finished: bool) -> MeetingCaptions {
 #[derive(Serialize, JsonSchema)]
 pub(super) struct MeetingLine {
     pub recording: usize,
+    /// Public meeting chat, never part of a downloaded transcript.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chat: bool,
     pub participant_id: i64,
     pub name: Option<String>,
     pub(super) seconds: Option<u64>,
@@ -239,6 +242,7 @@ pub(super) async fn fetch_guarded(
             });
             lines.push(MeetingLine {
                 recording: index + 1,
+                chat: false,
                 participant_id,
                 name,
                 seconds,

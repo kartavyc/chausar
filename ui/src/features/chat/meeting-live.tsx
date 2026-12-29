@@ -1,4 +1,4 @@
-import { useLayoutEffect, useId, useState } from "react";
+import { useLayoutEffect, useId, useState, useRef } from "react";
 import type { MeetingCaptions, MeetingTranscript } from "@/contracts";
 import { asError, useCall } from "@/engine";
 import { t } from "@/i18n";
@@ -7,6 +7,7 @@ import { ReviewAnswer, type AnswerSource } from "./meeting-ai";
 
 const POLL_MS = 10_000;
 const MAX_CAPTION_MS = 60_000;
+type UseDraft = (draft: string) => void | (() => void);
 type Feed = {
   state: MeetingCaptions | "checking" | "interrupted" | "closed" | "unsupported";
   lines: MeetingTranscript["lines"];
@@ -48,7 +49,7 @@ export function LiveTranscript({
   streaming?: boolean;
   watching: boolean;
   watch: (yes: boolean) => void;
-  use?: (draft: string) => void;
+  use?: UseDraft;
 }) {
   const title = useId();
   return (
@@ -95,13 +96,22 @@ function LiveFeed({
   id: string;
   participant: string;
   streaming: boolean;
-  use?: (text: string) => void;
+  use?: UseDraft;
 }) {
   const call = useCall();
   const captions = useId();
   const [feed, show] = useState<Feed>({ state: "checking", lines: [], gap: false });
   const [copied, paste] = useState("");
   const [source, choose] = useState<AnswerSource>();
+  // A copied answer belongs to the selected mention even if another question is opened.
+  const copiedAnswer = useRef<{ line: string; clear: () => void } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const answer = copiedAnswer.current;
+    if (answer && !feed.lines.some((line) => line.ask === answer.line)) {
+      answer.clear();
+      copiedAnswer.current = undefined;
+    }
+  }, [feed.lines]);
 
   useLayoutEffect(() => {
     let poll: ReturnType<typeof setTimeout> | undefined;
@@ -209,6 +219,7 @@ function LiveFeed({
     window.addEventListener("focus", refreshExpiry);
     void read();
     return () => {
+      copiedAnswer.current?.clear();
       request?.abort();
       clearTimeout(poll);
       clearExpiry();
@@ -223,7 +234,9 @@ function LiveFeed({
   return (
     <>
       <p role="status" className="text-sm text-fg2">
-        {feedStatus(feed.state, streaming)}
+        {streaming && use && feed.state === "ready"
+          ? t("Latest captions and public chat mentions")
+          : feedStatus(feed.state, streaming)}
         {feed.gap && (
           <span className="mt-1 block font-medium">{t("Some captions are missing from this view.")}</span>
         )}
@@ -237,7 +250,8 @@ function LiveFeed({
           {feed.lines.map((line, index) => (
             <li key={line.ask ?? index} className="space-y-1 wrap-anywhere">
               <p className="font-medium">
-                {line.name || t("Speaker {number}", { number: line.participant_id })}
+                {"chat" in line && line.chat === true && <span>{t("Public chat")} · </span>}
+                <bdi>{line.name || t("Speaker {number}", { number: line.participant_id })}</bdi>
                 {line.seconds != null && (
                   <span className="ml-2 font-normal text-fg2 tabular-nums">
                     {Math.floor(line.seconds / 60)}:{String(line.seconds % 60).padStart(2, "0")}
@@ -245,7 +259,7 @@ function LiveFeed({
                 )}
               </p>
               <p id={`${captions}-${index}`}>{line.text}</p>
-              {!streaming && line.ask && (
+              {(!streaming || (use && "chat" in line && line.chat === true)) && line.ask && (
                 <Button
                   size="sm"
                   aria-describedby={`${captions}-${index}`}
@@ -285,18 +299,24 @@ function LiveFeed({
           >
             {t("Use chat message for a private answer")}
           </Button>
-          {source && (
-            <div className="flex flex-col gap-2 rounded-md border border-line p-3">
-              <h4 className="text-sm font-medium">{t("Private answer draft")}</h4>
-              <p className="text-sm text-fg2 wrap-anywhere">
-                {"pasted" in source
-                  ? source.pasted
-                  : feed.lines.find((line) => line.ask === source.line)?.text}
-              </p>
-              <ReviewAnswer id={id} participant={participant} source={source} use={use} />
-            </div>
-          )}
         </>
+      )}
+      {ready && use && source && (
+        <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+          <h4 className="text-sm font-medium">{t("Private answer draft")}</h4>
+          <p className="text-sm text-fg2 wrap-anywhere">
+            {"pasted" in source ? source.pasted : feed.lines.find((line) => line.ask === source.line)?.text}
+          </p>
+          <ReviewAnswer
+            id={id}
+            participant={participant}
+            source={source}
+            use={(draft) => {
+              const clear = use(draft);
+              if (clear && "line" in source) copiedAnswer.current = { line: source.line, clear };
+            }}
+          />
+        </div>
       )}
     </>
   );

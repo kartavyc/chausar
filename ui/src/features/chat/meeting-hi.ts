@@ -1,4 +1,21 @@
 export const meetingHi = {
+  "Show public @Chausar mentions from Google Meet chat":
+    "Google Meet की सार्वजनिक चैट में @Chausar वाले संदेश दिखाएँ",
+  "Chat mentions are unavailable. Review the meeting again or type a reply yourself.":
+    "चैट के संदेश उपलब्ध नहीं हैं। बैठक का विवरण फिर जाँचें या अपना जवाब खुद लिखें।",
+  "Recall.ai forwards all chat the participant can read. Chausar filters it here and shows public @Chausar or @चौसर messages for up to a minute. You approve each AI draft and each reply separately.":
+    "Recall.ai वह पूरी चैट भेजता है जिसे यह प्रतिभागी पढ़ सकता है। चौसर यहाँ सिर्फ़ @Chausar या @चौसर वाले सार्वजनिक संदेश छाँटकर एक मिनट तक दिखाता है। हर AI ड्राफ़्ट और हर जवाब के लिए आपकी अलग मंज़ूरी चाहिए।",
+  "Everyone agreed to share meeting chat with Chausar for this visit.":
+    "इस बार की बैठक की चैट चौसर के साथ साझा करने के लिए सभी ने सहमति दी है।",
+  "Open real-time captions to see public @Chausar or @चौसर messages. If one is missing or expires, check chat in Meet and type your reply below.":
+    "सार्वजनिक चैट में @Chausar या @चौसर वाले संदेश देखने के लिए रीयल-टाइम कैप्शन खोलें। संदेश न दिखे या हट जाए तो Meet में चैट देखें और नीचे अपना जवाब लिखें।",
+  "Stop and discard live captions and chat mentions": "लाइव कैप्शन और चौसर के लिए आए संदेश बंद करें और मिटाएँ",
+  "Chausar stopped receiving captions and chat mentions and cleared this view.":
+    "चौसर ने कैप्शन और चैट के संदेश लेना बंद कर दिया और उन्हें यहाँ से हटा दिया।",
+  "Could not confirm that captions and chat mentions stopped. Try again or leave the meeting.":
+    "कैप्शन और चैट के संदेश रुकने की पुष्टि नहीं हुई। फिर कोशिश करें या बैठक छोड़ें।",
+  "Latest captions and public chat mentions": "हाल के कैप्शन और सार्वजनिक चैट में चौसर के लिए आए संदेश",
+  "Public chat": "सार्वजनिक चैट",
   "If the connection drops, recording continues. Chausar transcribes missed audio on this computer when it reconnects.":
     "कनेक्शन टूटने पर भी रिकॉर्डिंग जारी रहती है। कनेक्शन वापस आने पर चौसर छूटी हुई बातचीत इसी कंप्यूटर पर लिखता है।",
   "To add notes to a draft, reopen this recording from the chat you want.":
