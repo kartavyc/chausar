@@ -294,7 +294,7 @@ async fn looking_changes_nothing() {
     d.plan_first(true).await;
     let run = d.say("Add the contact").await;
     d.asked("the plan", &run).await;
-    let me = Actor::Agent { agent_id: d.lead.clone(), run_id: run };
+    let me = Actor::Agent { agent_id: d.lead.clone(), run_id: run.clone() };
     let agent: Ctx = d.k.ctx(me, Some(&d.ws));
     let ids: Vec<String> = d
         .k
@@ -324,6 +324,27 @@ async fn looking_changes_nothing() {
             })
             .expect("read");
     assert_eq!(names, ["kernel:what_a_yes_covers"]);
+
+    // A run pins even the absence of rules. A later change must not make the
+    // old run appear to have read the new rules. Check that one receipt here,
+    // then include the operation and receipt in the ordinary no-change sweep.
+    let before = d.rows(&own);
+    assert_eq!(before["careers_policy_reads"].0, 0);
+    assert_eq!(agent.call("careers.policy", json!({})).await.unwrap(), Value::Null);
+    let after = d.rows(&own);
+    let changed: Vec<_> = after.iter().filter(|(t, v)| before.get(*t) != Some(v)).map(|(t, _)| t).collect();
+    assert_eq!(changed, ["careers_policy_reads"]);
+    assert_eq!(after["careers_policy_reads"].0, 1);
+    let receipt: (String, String, i64) =
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row("SELECT workspace_id,run_id,version FROM careers_policy_reads", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?)
+            })
+            .unwrap();
+    assert_eq!(receipt, (d.ws.clone(), run, 0));
+
     for o in looks {
         let s = &o.spec.input_schema;
         let mut tries: Vec<Value> = vec![fill(s, &s["$defs"], "x", "")];

@@ -77,10 +77,14 @@ test("an unsaved draft blocks closing and handing the chat back until storage re
   });
   await editor(dock).fill("Revised estimate");
   await button(dock, "Close agent window").click();
-  await expect(dock.getByText(/resolve unsaved drafts before closing/)).toBeVisible();
+  await expect(
+    dock.getByText("Finish the upload or resolve unsaved drafts before closing this window.", {
+      exact: true,
+    }),
+  ).toBeVisible();
   expect(await dock.evaluate(() => sessionStorage.getItem("fixture.closed"))).toBeNull();
   await button(page, "Continue writing here").click();
-  await expect(page.getByText(/Finish the send/)).toBeVisible();
+  await expect(page.getByText(/^Finish the send, recording or other action/)).toBeVisible();
   await expect(editor(dock)).toHaveValue("Revised estimate");
   await dock.evaluate(() => sessionStorage.removeItem("fixture.full"));
   await editor(dock).fill("Revised estimate ₹4500");
