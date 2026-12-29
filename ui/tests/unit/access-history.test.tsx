@@ -15,7 +15,7 @@ afterEach(() => prefs.set(original));
 
 type Entry = ComponentProps<typeof HistoryEntries>["changes"][number];
 type Details = NonNullable<Entry["granted"]>["agent_changes"];
-function render(details?: Details, term = "", filter = "all") {
+function render(details?: Details, term = "", filter = "all", priorRole: "member" | "viewer" = "member") {
   const grant = { role: "member" as const, rooms: ["Workshop"] };
   const changes: Entry[] = [
     {
@@ -24,7 +24,7 @@ function render(details?: Details, term = "", filter = "all") {
       kind: "agents",
       device: "Phone",
       changed_by: "Shop desk",
-      prior: grant,
+      prior: { ...grant, role: priorRole },
       granted: { ...grant, agent_changes: details },
     },
     { seq: 1, at: 100, kind: "role", device: "Tablet", prior: { ...grant, role: "viewer" }, granted: grant },
@@ -84,12 +84,25 @@ describe.each([
     expect(render(change, "", "role")).toContain("→");
   });
 
+  it("shows the role change that restored a saved agent level with the workspace only once", () => {
+    prefs.set({ ...original, language });
+    const change: Details = { levels: [{ name: "Orders", before: "view", after: "chat" }] };
+    const html = render(change, t("Viewer").toLocaleLowerCase(), "agents", "viewer");
+    expect(html).toContain([t("Viewer"), t("Member")].join(" → ") + " · Workshop");
+    expect(html.match(/Workshop/g)).toHaveLength(1);
+    expect(html).toContain("Orders");
+    expect(html).not.toContain(missing);
+    expect(html).not.toContain(hidden);
+  });
+
   it("distinguishes an unchanged current grant from a missing historical snapshot", () => {
     prefs.set({ ...original, language });
     const legacy = render(undefined, "", "agents");
     expect(legacy).toContain(missing);
     expect(legacy).not.toContain(same);
     expect(legacy).not.toContain("→");
+    expect(legacy).not.toContain("Workshop");
+    expect(render(undefined, "workshop", "agents")).toContain('role="status"');
     for (const device_limit of ["set", "removed"] as const) {
       const html = render({ levels: [], device_limit });
       expect(html).toContain(t("Device limits changed"));

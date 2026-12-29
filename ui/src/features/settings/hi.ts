@@ -302,8 +302,8 @@ export const hi = {
   "The latest 500 changes on this server, newest first.": "इस सर्वर के पिछले 500 बदलाव, नए बदलाव पहले।",
   "Search access history": "ऐक्सेस का इतिहास खोजें",
   "Search devices, workspaces and agents": "डिवाइस, कार्यक्षेत्र और एजेंट खोजें",
-  "Individual agent permissions weren’t recorded for this change.":
-    "इस बदलाव में हर एजेंट की अनुमति अलग से दर्ज नहीं हुई थी।",
+  "The workspace and individual agent permissions weren’t recorded.":
+    "इस बदलाव में कार्यक्षेत्र और हर एजेंट की अनुमति दर्ज नहीं हुई थी।",
   "{name} · {after} (previously {before})": "{name} · {after} (पहले {before})",
   "Access to future agents was restored.": "बाद में जुड़ने वाले एजेंटों की पहुँच फिर से दी गई।",
   "Agents added later would be hidden.": "बाद में जोड़े जाने वाले एजेंट छिपे रहेंगे।",

@@ -1,5 +1,6 @@
 use super::{call, engine, pair};
-use chausar_kernel::{Actor, Autonomy, Module, Reach, Setup, testkit};
+use chausar_kernel::people::agents::AgentLevel;
+use chausar_kernel::{Actor, Autonomy, Code, Module, Reach, Setup, testkit};
 use chausar_server::ServerModule;
 use serde_json::json;
 
@@ -22,6 +23,8 @@ async fn owners_see_grants_at_the_time_of_change_without_codes_addresses_or_toke
     }
     assert_eq!(call(&url, token, READ, json!({})).await.0, 403);
     c.call("devices.set_workspaces", json!({"id":id,"every":true})).await.unwrap();
+    let (_, me) = call(&url, token, "people.me", json!({})).await;
+    assert!(!me["ok"]["may"].as_array().unwrap().contains(&json!(READ)));
     let (_, p) = call(&url, &owner, "devices.pair_start", json!({"name":"Other owner","role":"owner"})).await;
     let (_, other) = pair(&url, p["ok"]["code"].as_str().unwrap()).await;
     let admin = other["ok"]["token"].as_str().unwrap();
@@ -294,5 +297,69 @@ async fn future_only_changes_legacy_rows_and_ineffective_role_edits_are_distinct
     );
     assert_eq!(log[1]["kind"], "agents");
     assert!(log[1]["granted"].get("agent_changes").is_none());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_paired_owner_must_still_be_an_owner_when_reading_agent_history() {
+    let (k, url, _) = engine().await;
+    let host = testkit::owner(&k);
+    let ws = testkit::first_workspace(&k);
+    let p = host.call("devices.pair_start", json!({"name":"Remote desk","role":"owner"})).await.unwrap();
+    let (_, d) = pair(&url, p["code"].as_str().unwrap()).await;
+    let id = d["ok"]["device_id"].as_str().unwrap();
+    let remote = host.clone().with_device(Some(id), false);
+    let p = host.call("devices.pair_start", json!({"role":"member"})).await.unwrap();
+    let (_, member) = pair(&url, p["code"].as_str().unwrap()).await;
+    let phone = member["ok"]["device_id"].as_str().unwrap();
+    host.write(|tx| {
+        tx.execute_batch("CREATE TABLE agents(id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT);")?;
+        tx.execute("INSERT INTO agents VALUES('stock',?,'Private inventory')", [&ws])?;
+        tx.execute(
+            "INSERT INTO device_custom_roles(id,workspace_id,name,agents) VALUES('dispatch',?,'Dispatch',?)",
+            [&ws, &json!({"stock":"chat"}).to_string()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    remote
+        .call(
+            "devices.apply_custom_roles",
+            json!({
+                "workspace_id":ws, "device_id":phone,
+                "roles":[{"id":"dispatch","revision":1}], "reviewed_agents":{"stock":"chat"}
+            }),
+        )
+        .await
+        .unwrap();
+    let effective = || host.read(|db| Ok(k.scope_in(db, phone, &ws)?.unwrap().level("stock"))).unwrap();
+    assert_eq!(effective(), AgentLevel::Chat);
+    remote.call("devices.set_role", json!({"id":phone,"role":"viewer"})).await.unwrap();
+    assert_eq!(effective(), AgentLevel::View);
+    let saved = remote.call(READ, json!({})).await.unwrap();
+    assert_eq!(saved[1]["changed_by"], "Remote desk");
+    assert_eq!(
+        saved[1]["granted"]["agent_changes"]["levels"],
+        json!([{"name":"Private inventory","before":"chat","after":"view"}])
+    );
+    let other = host.call("workspaces.create", json!({"name":"Other shop","kind":"business"})).await.unwrap();
+    host.call("devices.set_workspaces", json!({"id":phone,"workspaces":[other["id"]]})).await.unwrap();
+    assert_eq!(effective(), AgentLevel::None);
+    let log = host.call(READ, json!({})).await.unwrap();
+    assert_eq!(
+        log[1]["granted"]["agent_changes"]["levels"],
+        json!([{"name":"Private inventory","before":"view","after":"none"}])
+    );
+    assert!(!log[1].to_string().contains("Other shop"));
+    // A call admitted before a downgrade or revocation may still have the original actor.
+    let direct = host.clone().with_device(Some(id), true);
+    host.call("devices.set_role", json!({"id":id,"role":"member","workspaces":[ws]})).await.unwrap();
+    for stale in [&remote, &direct, &host.clone().with_paired(true)] {
+        assert_eq!(stale.call(READ, json!({})).await.unwrap_err().code, Code::Denied);
+    }
+    host.call("devices.set_role", json!({"id":id,"role":"owner"})).await.unwrap();
+    host.call("devices.revoke", json!({"id":id})).await.unwrap();
+    assert_eq!(direct.call(READ, json!({})).await.unwrap_err().code, Code::Denied);
+    assert!(host.call(READ, json!({})).await.unwrap().as_array().unwrap().contains(&saved[1]));
     k.shutdown().await;
 }

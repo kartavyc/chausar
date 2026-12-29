@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { AccessChange, AccessScope, AgentLevel } from "@/contracts";
+import type { AccessChange, AccessScope } from "@/contracts";
 import { type EngineError, opQuery, useEngine, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Input, Load, Select, Time } from "@/kit";
@@ -21,28 +21,33 @@ export function AccessHistory() {
   );
 }
 
-function describe(scope: AccessScope) {
-  const role = scope.role === "owner" ? t("Owner") : scope.role === "member" ? t("Member") : t("Viewer");
-  const rooms = scope.rooms ? scope.rooms.join(", ") : t("Every workspace");
-  return [role, rooms].filter(Boolean).join(" · ");
+function roleName(role: AccessScope["role"]) {
+  return role === "owner" ? t("Owner") : role === "member" ? t("Member") : t("Viewer");
 }
 
-// Older servers and entries saved before level history have no agent_changes.
-type HistoryChange = AccessChange & {
-  granted?:
-    | (AccessScope & {
-        agent_changes?: {
-          levels: { name: string; before: AgentLevel; after: AgentLevel }[];
-          new_agents_included?: boolean | null;
-          device_limit?: "set" | "removed" | null;
-        } | null;
-      })
-    | null;
-};
+function describe(scope: AccessScope) {
+  const rooms = scope.rooms ? scope.rooms.join(", ") : t("Every workspace");
+  return [roleName(scope.role), rooms].filter(Boolean).join(" · ");
+}
 
-function agentDetails(item: HistoryChange) {
+function scopesFor(item: AccessChange) {
+  if (item.kind !== "agents") {
+    return [item.prior, item.granted]
+      .map((scope) => scope && describe(scope))
+      .filter(Boolean)
+      .join(" → ");
+  }
+  // Older entries listed every workspace the device could see, not the one edited.
+  const scope = item.granted ?? item.prior;
+  if (!scope) return "";
+  if (!scope.agent_changes) return roleName(scope.role);
+  const from = item.prior?.role;
+  return from && from !== scope.role ? [roleName(from), describe(scope)].join(" → ") : describe(scope);
+}
+
+function agentDetails(item: AccessChange) {
   const change = item.granted?.agent_changes;
-  if (!change) return [t("Individual agent permissions weren’t recorded for this change.")];
+  if (!change) return [t("The workspace and individual agent permissions weren’t recorded.")];
   const labels = new Map(agentLevelOptions(true).map(({ value, label }) => [value, label]));
   const lines = change.levels.map(({ name, before, after }) =>
     t("{name} · {after} (previously {before})", {
@@ -132,7 +137,7 @@ export function HistoryEntries({
   filter,
   term,
 }: {
-  changes: HistoryChange[];
+  changes: AccessChange[];
   kinds: Map<string, string>;
   filter: string;
   term: string;
@@ -147,10 +152,7 @@ export function HistoryEntries({
         ? t("Device limits changed")
         : label;
     const details = agents ? agentDetails(item) : [];
-    const scopes = (agents ? [item.granted ?? item.prior] : [item.prior, item.granted])
-      .map((scope) => scope && describe(scope))
-      .filter(Boolean)
-      .join(" → ");
+    const scopes = scopesFor(item);
     const by =
       item.changed_by ??
       ([

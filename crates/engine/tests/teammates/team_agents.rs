@@ -333,3 +333,97 @@ async fn invitations_logins_and_decisions_stay_on_the_issuing_engine() {
     a.shutdown().await;
     b.shutdown().await;
 }
+
+#[tokio::test]
+async fn history_follows_saved_agent_levels_through_role_changes_and_workspace_removal() {
+    let k = testkit::kernel(modules()).await;
+    let t = team(&k).await;
+    let ws = t["shared_id"].as_str().unwrap();
+    let personal = t["first_id"].as_str().unwrap();
+    let host = k.ctx(Actor::Owner, Some(ws));
+    let (url, owner) = served(&k).await;
+    let (token, id) = pair_for_real(&url, &owner, invite(&t, None)).await;
+    let orders = host.call("agents.create", json!({"name":"Order desk"})).await.unwrap();
+    let orders = orders["id"].as_str().unwrap();
+    let stock = host.call("agents.create", json!({"name":"Stock room"})).await.unwrap();
+    let stock = stock["id"].as_str().unwrap();
+    let history = || host.call("devices.history", json!({}));
+    let edit = || http(&url, &token, "agents.update", Some(ws), json!({"id":orders,"pinned":true}));
+    let read = || http(&url, &token, "agents.get", Some(ws), json!({"id":orders}));
+    host.call(
+        "devices.set_agents",
+        json!({"id":id,"workspace_id":ws,
+        "agents":{(orders):"manage",(stock):"view"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(edit().await.0, 200);
+
+    for (role, before, after, status) in
+        [("viewer", "manage", "view", 403), ("member", "view", "manage", 200)]
+    {
+        host.call("devices.set_role", json!({"id":id,"role":role})).await.unwrap();
+        let log = history().await.unwrap();
+        assert_eq!(log[0]["kind"], "role");
+        let row = &log[1];
+        assert_eq!(row["kind"], "agents");
+        assert_eq!(row["prior"]["role"], log[0]["prior"]["role"]);
+        assert_eq!(row["granted"]["role"], role);
+        assert_eq!(row["granted"]["rooms"], json!(["Workshop"]));
+        assert_eq!(
+            row["granted"]["agent_changes"]["levels"],
+            json!([{"name":"Order desk","before":before,"after":after}])
+        );
+        assert_eq!(edit().await.0, status);
+        assert_eq!(read().await.0, 200);
+        let (status, denied) = http(&url, &token, "devices.history", Some(ws), json!({})).await;
+        assert!(status >= 400);
+        for private in ["Order desk", "Stock room", "Workshop", "Lee personal", orders, ws] {
+            assert!(!denied.to_string().contains(private));
+        }
+    }
+
+    let review =
+        host.call("devices.preview_remove_team_member", json!({"personal_id":personal})).await.unwrap();
+    host.call("devices.remove_team_member", json!({"personal_id":personal,"revision":review["revision"]}))
+        .await
+        .unwrap();
+    assert!(read().await.0 >= 400);
+    assert_eq!(http(&url, &token, "people.me", Some(personal), json!({})).await.0, 200);
+    let saved = history().await.unwrap();
+    assert_eq!(saved[0]["kind"], "workspaces");
+    assert_eq!(
+        saved[1]["granted"]["agent_changes"]["levels"],
+        json!([
+            {"name":"Order desk","before":"manage","after":"none"},
+            {"name":"Stock room","before":"view","after":"none"}
+        ])
+    );
+    for private in [personal, ws, orders, stock, "Lee personal", &id, &token] {
+        assert!(!saved[1].to_string().contains(private));
+    }
+    host.call("agents.update", json!({"id":orders,"name":"Renamed desk"})).await.unwrap();
+    host.call("agents.archive", json!({"id":stock})).await.unwrap();
+    host.call("devices.rename", json!({"id":id,"name":"Renamed device"})).await.unwrap();
+    assert_eq!(history().await.unwrap(), saved);
+
+    host.call("devices.set_workspaces", json!({"id":id,"workspaces":[ws,personal]})).await.unwrap();
+    assert_eq!(read().await.0, 200);
+    let restored = history().await.unwrap();
+    assert_eq!(
+        restored[1]["granted"]["agent_changes"]["levels"][0],
+        json!({"name":"Renamed desk","before":"none","after":"manage"})
+    );
+    host.write(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER fail_history BEFORE INSERT ON device_access_history
+            WHEN NEW.kind='agents' BEGIN SELECT RAISE(ABORT,'broken history'); END;",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    host.call("devices.set_agents", json!({"id":id,"workspace_id":ws,"agents":{}})).await.unwrap();
+    assert_eq!(read().await.0, 404);
+    assert_eq!(history().await.unwrap(), restored);
+    k.shutdown().await;
+}

@@ -1,4 +1,4 @@
-import type { Pairing } from "../../src/contracts";
+import type { Agent, Pairing } from "../../src/contracts";
 import { test, expect, KEYS } from "./fixtures";
 
 test("owner searches access changes with original names and sees new changes while open", async ({
@@ -50,9 +50,20 @@ test("owner searches access changes with original names and sees new changes whi
   await expect(dialog).not.toContainText(token);
   await page.keyboard.press("Escape");
   await expect(dialog).not.toBeVisible();
+  const agent = (await fresh.call("agents.create", { name: "Order desk" }, ws)) as Agent;
+  await fresh.call("devices.set_agents", { id, workspace_id: ws, agents: { [agent.id]: "chat" } });
+  await fresh.call("devices.set_role", { id, role: "viewer" });
+  await fresh.call("agents.update", { id: agent.id, name: "New desk" }, ws);
   await fresh.call("devices.revoke", { id });
   await open.click();
-  await expect(items).toHaveCount(4);
+  await expect(items).toHaveCount(7);
   await expect(items.first()).toContainText("Access removed");
   await expect(items.first()).toContainText("Reception");
+  await search.fill("ORDER desk");
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("Member → Viewer · Sample workshop");
+  await expect(items.first()).toContainText("Order desk · Read chats (previously Read and chat)");
+  await expect(items.last()).toContainText("Order desk · Read and chat (previously Manage agent)");
+  await expect(dialog).not.toContainText("New desk");
+  await expect(dialog).not.toContainText(agent.id);
 });
