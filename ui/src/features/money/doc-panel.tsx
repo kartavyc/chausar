@@ -1,4 +1,5 @@
 /** One offer, order, repeating plan or expense: what it says, and the next thing to do with it. */
+import { PaymentReviews } from "../careers/payment-review";
 import type { Object as Obj } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -36,6 +37,9 @@ function Doc({ o }: { o: Obj }) {
           {showAmount(o, o.type === "expense" || o.type === "payment" ? "amount" : "total")}
         </span>
       </div>
+      {o.type === "payment" && o.fields.method === "payment_link" && (
+        <PaymentReviews key={o.id} payment={o.id} />
+      )}
       <Actions o={o} />
       <Facts
         rows={[

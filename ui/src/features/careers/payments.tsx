@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { Candidate, RecordLink } from "@/contracts";
+import type { Candidate } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { said } from "@/i18n/said";
+import { Payment, usePaymentReviews } from "./payment-review";
 import { Button, ErrorNote, Field, Input, Load, Section, money } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
@@ -33,57 +33,40 @@ export function Payments({ c }: { c: Candidate }) {
 function Receipts({ id, candidate }: { id: string; candidate: string }) {
   const can = useCan();
   const record = useOp("objects.get", { id, links: true }, { topics: ["objects"] });
+  const { rows, error, reload } = usePaymentReviews(candidate);
+  // A workflow may have verified a payment without a manual link. Keep the
+  // entry visible after its current confirmation is removed.
+  const entries = new Map<string, string>();
+  for (const link of record.data?.links ?? []) {
+    if (
+      link.direction === "out" &&
+      link.type === "payment" &&
+      ["payment", "confirmed_payments"].includes(link.rel)
+    ) {
+      entries.set(link.id, link.title);
+    }
+  }
+  const reviews = new Map(rows?.map((r) => [r.payment_id, r]));
+  for (const r of rows ?? []) entries.set(r.payment_id, r.reference);
   return (
     <Load query={record}>
-      {(r) => (
+      {() => (
         <div className="flex flex-col items-start gap-2">
-          {entries(r.links ?? []).map((payment) => (
-            <Payment key={payment.id} candidate={candidate} payment={payment} />
+          {error && <ErrorNote error={error} onRetry={reload} />}
+          {[...entries].map(([payment, title]) => (
+            <Payment
+              key={payment}
+              candidate={candidate}
+              id={payment}
+              title={title}
+              review={reviews.get(payment)}
+              reload={reload}
+            />
           ))}
           {can("objects.link") && <LinkReceipt id={id} reload={() => void record.refetch()} />}
         </div>
       )}
     </Load>
-  );
-}
-
-// A workflow can confirm a payment before anyone links it by hand. If both links exist,
-// keep the provider confirmation regardless of which one came first.
-function entries(links: RecordLink[]) {
-  const byId = new Map<string, RecordLink>();
-  for (const link of links) {
-    if (link.direction !== "out" || link.type !== "payment") continue;
-    if (link.rel === "confirmed_payments" || (link.rel === "payment" && !byId.has(link.id)))
-      byId.set(link.id, link);
-  }
-  return [...byId.values()];
-}
-
-function Payment({ candidate, payment }: { candidate: string; payment: RecordLink }) {
-  const can = useCan();
-  const check = useAction("careers.payment_check", { quiet: true });
-  const confirmed = payment.rel === "confirmed_payments";
-  return (
-    <div role="group" aria-label={payment.title} className="flex flex-wrap items-center gap-2">
-      <Button size="sm" onClick={() => openPanel("doc", payment.id)}>
-        {payment.title}
-      </Button>
-      <span className="text-sm text-fg2" aria-live="polite">
-        {confirmed ? t("Confirmed by provider") : t("Unverified by provider")}
-      </span>
-      {!confirmed && can("careers.payment_check") && (
-        <Button
-          size="sm"
-          kind="ghost"
-          busy={check.isPending}
-          onClick={() => check.mutate({ candidate_id: candidate, payment_id: payment.id })}
-        >
-          {t("Check with provider")}
-        </Button>
-      )}
-      {!confirmed && check.error && <ErrorNote error={check.error} />}
-      {!confirmed && check.data && !check.data.confirmed && <p role="status">{said(check.data.text)}</p>}
-    </div>
   );
 }
 

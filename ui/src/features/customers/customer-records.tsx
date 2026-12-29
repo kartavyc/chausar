@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, List, Load, Row, StateLabel, type StateWords, date, money } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
+import { CustomerPaymentHistory } from "../careers/payment-review";
 import { amountOf } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
 import { placeOf } from "../records/kinds";
@@ -71,7 +72,9 @@ function RecordRow({ record, edit }: { record: Obj; edit?: (opener: HTMLButtonEl
       }
       showActions
       onOpen={() => openPanel(placeOf(record), id)}
-    />
+    >
+      {type === "payment" && fields.method === "payment_link" && <CustomerPaymentHistory payment={id} />}
+    </Row>
   );
 }
 

@@ -4,6 +4,7 @@
  * and what each assistant did. Every figure opens the people or the screen behind it; a share is given
  * only over ten people and always with the counts; what is not known says so.
  */
+import { PaymentReviews, usePaymentReviews } from "./payment-review";
 import { useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { List, Load, Row, Section } from "@/kit";
@@ -197,6 +198,8 @@ export default function NumbersScreen() {
 
                     <Money terms={terms.data} assistants={f.assistants} old={f.old_costs} />
 
+                    <PaymentReviews />
+
                     <Section title={t("Assistants")}>
                       {f.assistants.length === 0 ? (
                         <p className="py-1 text-fg2">{t("No assistant works in the service yet.")}</p>
@@ -259,6 +262,7 @@ function Money({
   assistants: Figures["assistants"];
   old: Figures["old_costs"];
 }) {
+  const { rows } = usePaymentReviews();
   const price = terms?.some((x) => x.term === "price" && x.is_set && !x.candidate_id);
   const known = assistants.filter((a) => a.cost_micros !== null && a.cost_micros !== undefined);
   const spent = known.reduce((s, a) => s + (a.cost_micros ?? 0), 0);
@@ -270,7 +274,11 @@ function Money({
         <Row title={t("Price")} sub={price ? t("Decided") : t("No price decided yet")} to="/careers/terms" />
         <Row
           title={t("Fees received and still open")}
-          sub={t("Fees are unknown. Linked payment records still need provider verification.")}
+          sub={
+            rows?.length
+              ? t("See each payment check below. The full amount due is unknown.")
+              : t("Fees are unknown. Linked payment records still need provider verification.")
+          }
         />
         <Row
           title={t("What the AI cost")}

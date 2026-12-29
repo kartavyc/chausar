@@ -626,3 +626,17 @@ async fn a_document_swapped_after_the_yes_is_not_sent() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn private_payment_reviews_are_never_available_to_an_assistant() {
+    let w = world().await;
+    for level in LEVELS {
+        let run = w.at(&format!("payments-{level:?}"), level);
+        for input in [json!({}), json!({"candidate_id":"someone_else"}), json!({"payment_id":"one"})] {
+            let denied = run.call("careers.payment_reviews", input).await.unwrap_err();
+            assert_eq!(denied.code, Code::Denied, "{level:?}");
+        }
+    }
+    assert!(w.waiting().is_empty());
+    w.k.shutdown().await;
+}

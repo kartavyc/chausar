@@ -47,6 +47,35 @@ export const hi = {
   "What they wrote or tapped": "उन्होंने क्या लिखा या चुना",
   "WhatsApp · {phone}": "WhatsApp · {phone}",
   "Where they agreed": "उन्होंने कहाँ सहमति दी",
+  "Payment pending": "भुगतान लंबित है",
+  "Payment reversed": "भुगतान वापस हुआ",
+  "Partly refunded": "कुछ राशि वापस हुई",
+  "Payment disputed": "भुगतान पर विवाद है",
+  "Current status unknown": "मौजूदा स्थिति का पता नहीं है",
+  "Wait for the provider to finish processing this payment, then check again.":
+    "भुगतान सेवा की प्रक्रिया पूरी होने के बाद फिर से जाँचें।",
+  "Compare the refund with the entry in Money. Checking leaves the books unchanged.":
+    "वापस हुई राशि का मिलान पैसों में दर्ज प्रविष्टि से करें। जाँच करने से खाते नहीं बदलते।",
+  "Review the dispute with the provider before counting this payment.":
+    "भुगतान गिनने से पहले भुगतान सेवा से विवाद की जानकारी लें।",
+  "Reconnect the account that made this link, then check again.":
+    "जिस खाते से लिंक बना था उसे दोबारा जोड़ें और फिर जाँचें।",
+  "The provider did not answer. Check again when connected.":
+    "भुगतान सेवा से जवाब नहीं मिला। कनेक्शन मिलने पर फिर जाँचें।",
+  "Compare the account, payment reference and amount with the original receipt.":
+    "खाते, भुगतान संदर्भ और राशि का मूल रसीद से मिलान करें।",
+  "Check again or look up this payment with the provider.": "फिर जाँचें या भुगतान सेवा में इस भुगतान की जानकारी देखें।",
+  "Checked {time}": "जाँच का समय {time}",
+  "Reversal reported {time}": "भुगतान वापस होने की सूचना {time}",
+  "First confirmed {time}": "पहली पुष्टि {time}",
+  "Last confirmed {time}": "पिछली पुष्टि {time}",
+  "Last provider update · {result} · {time}": "भुगतान सेवा की पिछली जानकारी · {result} · {time}",
+  "Refresh payment status": "भुगतान की स्थिति फिर जाँचें",
+  "Checking with the provider": "भुगतान सेवा से जाँच चल रही है",
+  "Payment checks for the owner": "मालिक के लिए भुगतान की जाँच",
+  "Payment checks": "भुगतान की जाँच",
+  "These updates are separate from the saved report.": "यह जानकारी सहेजी गई रिपोर्ट से अलग है।",
+  "Show more payments": "और भुगतान दिखाएँ",
   "Check with provider": "भुगतान सेवा से जाँचें",
   "Checking never charges the customer.": "जाँच करने पर ग्राहक से कोई पैसा नहीं लिया जाता।",
   "Check this entry in Money. It cannot be linked here.": "पैसों में यह प्रविष्टि जाँचें। इसे यहाँ नहीं जोड़ सकते।",
@@ -985,6 +1014,8 @@ export const hi = {
   "Nobody reached this stage yet": "अभी कोई इस चरण तक नहीं पहुँचा",
   "Nobody.": "कोई नहीं।",
   "Not known until the fees are known.": "फ़ीस पता होने तक पता नहीं।",
+  "See each payment check below. The full amount due is unknown.":
+    "नीचे हर भुगतान की जाँच देखें। कुल देय राशि का पता नहीं है।",
   "Fees are unknown. Linked payment records still need provider verification.":
     "फ़ीस अभी पता नहीं है। जुड़े हुए भुगतान के रिकॉर्ड की पुष्टि भुगतान सेवा से करनी बाकी है।",
   "Not known: the AI service did not say what the work cost.":

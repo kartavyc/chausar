@@ -26,6 +26,9 @@ pub struct Link {
 #[derive(Deserialize, JsonSchema)]
 pub struct Status {
     pub id: String,
+    /// Read refund and dispute information for the underlying payment as well.
+    #[serde(default)]
+    pub verify: bool,
 }
 
 fn link_verbs(name: &str) -> Vec<Verb> {
@@ -59,6 +62,36 @@ fn only(items: Option<&Value>, f: impl Fn(&Value) -> bool) -> Option<&Value> {
 }
 fn upper(v: &Value) -> Option<String> {
     v.as_str().map(str::to_uppercase)
+}
+
+// A link can still say paid after a refund. Require the actual payment before
+// claiming that the full amount still stands. An ambiguous answer is never a refund.
+fn settlement(p: &Value, amount: &Value) -> &'static str {
+    let (Some(total), Some(returned)) = (amount.as_i64(), p["amount_refunded"].as_i64()) else {
+        return "unknown";
+    };
+    if total <= 0 || !(0..=total).contains(&returned) {
+        return "unknown";
+    }
+    if p["disputed"] == true || p["status"] == "disputed" {
+        "disputed"
+    } else if returned == total {
+        "reversed"
+    } else if returned > 0 {
+        "partial_refund"
+    } else if p["captured"] == true
+        && matches!(p["status"].as_str(), Some("captured" | "succeeded"))
+        && p["refunded"] != true
+        && p["refund_status"].is_null()
+    {
+        "confirmed"
+    } else {
+        "unknown"
+    }
+}
+
+fn provider_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 255 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 // ---------- Razorpay ----------
@@ -176,13 +209,42 @@ impl Connector for Razorpay {
             }
             "link_status" => {
                 let s: Status = parse(input)?;
+                if !provider_id(&s.id) {
+                    return Ok(json!({"paid": false, "settlement": "unknown"}));
+                }
                 let v = c.send(auth(c.http().get(format!("{}/v1/payment_links/{}", c.base(), s.id)))).await?;
-                let payment = only(v.get("payments"), |p| p["status"] == "captured");
+                let payment = only(v.get("payments"), |p| {
+                    p["status"] == "captured"
+                        || (s.verify && matches!(p["status"].as_str(), Some("refunded" | "disputed")))
+                });
+                let mut result = "unknown";
+                if s.verify
+                    && v["id"] == s.id
+                    && matches!(v["status"].as_str(), Some("paid" | "refunded" | "reversed"))
+                    && (v["amount"] == v["amount_paid"] || v["amount_paid"] == 0)
+                    && let Some(item) = payment
+                    && item["amount"] == v["amount"]
+                    && let Some(pid) = item["payment_id"].as_str().filter(|id| provider_id(id))
+                {
+                    let p = c.send(auth(c.http().get(format!("{}/v1/payments/{pid}", c.base())))).await?;
+                    if p["id"] == pid && p["amount"] == v["amount"] && p["currency"] == v["currency"] {
+                        result = settlement(&p, &v["amount"]);
+                        if result == "confirmed"
+                            && (item["status"] != "captured"
+                                || v["status"] != "paid"
+                                || v["amount"] != v["amount_paid"])
+                        {
+                            result = "unknown";
+                        }
+                    }
+                } else if v["status"] == "created" && v["amount_paid"] == 0 && payment.is_none() {
+                    result = "pending";
+                }
                 Ok(json!({
                     "id": v["id"], "status": v["status"], "paid": v["status"] == "paid",
                     "amount": v["amount"], "amount_paid": v["amount_paid"], "currency": upper(&v["currency"]),
                     "reference": v.pointer("/notes/chausar_reference"), "payment_id": payment.map(|p| &p["payment_id"]),
-                    "account": id, "test": id.starts_with("rzp_test_"),
+                    "account": id, "test": id.starts_with("rzp_test_"), "settlement": result,
                 }))
             }
             v => Err(unknown_verb(&self.0.name, v)),
@@ -290,20 +352,53 @@ impl Connector for Stripe {
             }
             "link_status" => {
                 let s: Status = parse(input)?;
-                // A link is paid once a completed Checkout Session exists for it. Somebody can open
-                // the link again afterwards, so the latest session alone does not say.
+                // Keep the session id used by existing receipts. A paid session alone
+                // cannot tell us whether the charge has since been refunded.
+                let mut query = vec![("payment_link", s.id.as_str()), ("limit", "100")];
+                if s.verify {
+                    query.push(("expand[]", "data.payment_intent.latest_charge"));
+                }
                 let v = c
                     .send(
                         c.http()
                             .get(format!("{b}/v1/checkout/sessions"))
                             .bearer_auth(key.expose())
-                            .query(&[("payment_link", s.id.as_str()), ("limit", "100")]),
+                            .query(&query),
                     )
                     .await?;
                 let is_paid = |p: &Value| p["payment_status"] == "paid";
                 let paid = v["data"].as_array().is_some_and(|a| a.iter().any(is_paid));
-                // With more pages unread there may be a second payment: say it is paid, not which one.
-                let one = only(v.get("data"), is_paid).filter(|_| v["has_more"] != true);
+                let complete = v["has_more"] == false
+                    && v["data"].as_array().is_some_and(|items| {
+                        items.iter().all(|p| {
+                            p["payment_link"] == s.id
+                                && matches!(p["payment_status"].as_str(), Some("unpaid" | "paid"))
+                        })
+                    });
+                let one = only(v.get("data"), is_paid).filter(|_| complete);
+                let result = if let Some(session) = one {
+                    let intent = &session["payment_intent"];
+                    let charge = &intent["latest_charge"];
+                    if intent["id"].as_str().is_some_and(provider_id)
+                        && charge["id"].as_str().is_some_and(provider_id)
+                        && charge["payment_intent"] == intent["id"]
+                        && intent["livemode"] == true
+                        && charge["livemode"] == true
+                        && charge["paid"] == true
+                        && charge["disputed"].is_boolean()
+                        && charge["currency"] == session["currency"]
+                        && charge["amount"] == session["amount_total"]
+                        && charge["amount_captured"] == session["amount_total"]
+                    {
+                        settlement(charge, &session["amount_total"])
+                    } else {
+                        "unknown"
+                    }
+                } else if complete && !paid {
+                    "pending"
+                } else {
+                    "unknown"
+                };
                 let of = |k: &str| one.map(|p| &p[k]);
                 Ok(json!({
                     // The provider's own word for which link this is, not the id that was asked about.
@@ -313,7 +408,9 @@ impl Connector for Stripe {
                     "currency": one.and_then(|p| upper(&p["currency"])),
                     "reference": one.and_then(|p| p.pointer("/metadata/chausar_reference")),
                     "payment_id": of("id"), "account": stripe_account(key.expose()),
-                    "test": one.map_or(key.expose().contains("_test_"), |p| p["livemode"] != true),
+                    "charge_id": one.and_then(|p| p.pointer("/payment_intent/latest_charge/id")),
+                    "test": key.expose().contains("_test_") || one.is_some_and(|p| p["livemode"] != true),
+                    "settlement": result,
                 }))
             }
             v => Err(unknown_verb(&self.0.name, v)),

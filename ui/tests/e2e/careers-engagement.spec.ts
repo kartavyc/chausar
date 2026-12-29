@@ -14,14 +14,16 @@ import type {
   Report3,
 } from "../../src/contracts";
 import { caller } from "./seed";
-import { KEYS, expect, test } from "./fixtures";
+import { KEYS, expect } from "./fixtures";
+import { create, link, lodge, test } from "./careers-payment-provider";
 
-// One disposable engine and one workspace all the way through. No board, mail or payment account.
-test("one job search from first consent through a reviewed handoff, interview and unverified receipt", async ({
+// One candidate throughout, with a manual handoff and a loopback payment provider.
+test("one job search from first consent through a reviewed handoff, interview and reversed payment", async ({
   fresh: app,
   page,
+  provider,
 }, info) => {
-  test.setTimeout(60000);
+  test.setTimeout(90000);
   await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const ws = await app.workspace("Cedar placement desk");
   const call = <T = unknown>(op: string, input: unknown = {}) => app.call(op, input, ws) as Promise<T>;
@@ -343,4 +345,70 @@ test("one job search from first consent through a reviewed handoff, interview an
     { candidate_id: id, state: "open" },
   ]);
   expect((await call<{ is_set: boolean }[]>("careers.terms")).filter((t) => t.is_set)).toEqual([]);
+
+  // The manual entry stays unverified. A separate provider link belongs to this
+  // same person. No new application or report is created while we reconcile it.
+  const { entry } = await lodge(call, provider, id);
+  const ask = { ...who, payment_id: entry.id };
+  await expect(viewer("careers.payment_reviews", who, ws)).rejects.toThrow(/Your role/);
+  provider.answer = "paid";
+  expect(await call("careers.payment_check", ask)).toMatchObject({ confirmed: true });
+  const before = await call("money.summary");
+  const reviews = () =>
+    call<{ first_confirmed_at: number; status: string }[]>("careers.payment_reviews", who);
+  const [initial] = await reviews();
+  expect(initial).toMatchObject({
+    payment_id: entry.id,
+    status: "confirmed",
+    first_confirmed_at: expect.any(Number),
+  });
+  await page.goto(person);
+  const row = payments.getByRole("group", { name: link, exact: true });
+  await expect(row).toContainText("First confirmed");
+  await expect(row).toContainText("pay_cedar");
+  await expect(payments.getByRole("group", { name: reference })).toContainText("Unverified by provider");
+  await page.goto(app.url + "/careers/numbers");
+  const dashboard = region("Payment checks");
+  await expect(dashboard).toContainText("Confirmed by provider");
+  await expect(dashboard).toContainText(name);
+  await weekly.click();
+  const current = region("Payment checks for the owner");
+  await expect(current).toContainText("pay_cedar");
+  provider.answer = "reversed";
+  await current.getByRole("button", { name: "Refresh payment status" }).click();
+  await expect(current).toContainText("Payment reversed");
+  await expect(current).toContainText("Compare the refund");
+  await expect(panel).toContainText(report.text);
+  await page.keyboard.press("Escape");
+  await expect(dashboard).toContainText("Payment reversed");
+  await page.goto("about:blank");
+  await app.kill();
+  provider.answer = "offline";
+  await app.restart();
+  await page.goto(person);
+  await expect(row).toContainText("Payment reversed");
+  await row.getByRole("button", { name: "Refresh payment status" }).click();
+  await expect(row).toContainText("Current status unknown");
+  await expect(row).toContainText("Last provider update · Payment reversed");
+  await expect(row).toContainText("First confirmed");
+  expect(await reviews()).toMatchObject([
+    {
+      ...ask,
+      status: "unavailable",
+      first_confirmed_at: initial!.first_confirmed_at,
+      last_result: "reversed",
+    },
+  ]);
+  expect(await reports()).toEqual([report]);
+  expect(await applications()).toMatchObject([{ state: "reported", ...review }]);
+  expect(await call("money.summary")).toEqual(before);
+  expect(provider.requests.filter((r) => r === create)).toHaveLength(1);
+  expect(
+    (await call<Receipt[]>("receipts.list")).filter((r) => r.tool === "careers.application_submit"),
+  ).toEqual([]);
+  await call("careers.candidate_erase", { id, why: "Mira asked to be forgotten" });
+  expect(await call("careers.payment_reviews")).toEqual([]);
+  await page.goto(app.url + "/careers/numbers");
+  await expect(region("Work done")).toBeVisible();
+  await expect(dashboard).toHaveCount(0);
 });

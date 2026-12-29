@@ -146,7 +146,7 @@ fn them(c: &Connection, f: &Forget) -> Result<(Vec<String>, Vec<String>)> {
 }
 
 /// A reviewed Switchkar fee binds a buyer to the candidate even after their addresses change.
-fn reviewed_fee_parties(c: &Connection, ws: &str, ids: &[&str]) -> Result<Vec<String>> {
+pub(super) fn reviewed_fee_parties(c: &Connection, ws: &str, ids: &[&str]) -> Result<Vec<String>> {
     let pairs: Vec<[String; 2]> = all(
         c,
         "SELECT DISTINCT candidate.id, buyer.id FROM objects desk
@@ -310,7 +310,7 @@ fn candidate(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<Vec<Kept>> {
         [ws, id],
     )?;
     tx.execute(
-        "DELETE FROM careers_settings WHERE workspace_id=? AND key GLOB 'payment:*' AND json_extract(value,'$.candidate_id')=?",
+        "DELETE FROM careers_settings WHERE workspace_id=? AND (key GLOB 'payment:*' OR key GLOB 'payment_check:*') AND json_extract(value,'$.candidate_id')=?",
         [ws, id],
     )?;
     if let Some(l) = signup {

@@ -3,10 +3,12 @@
 //! records agree: the entry, the receipt of the payment link made here for this candidate, and what
 //! the same provider account answers when it is asked. Anything missing or different goes to a person.
 
-use crate::db::{all, changed, maybe, set, setting};
-use crate::{candidates, flags, project};
-use chausar_kernel::rusqlite::Connection;
-use chausar_kernel::{Actor, Code, Ctx, Money, Ms, Op, Result, Setup};
+mod reviews;
+
+use crate::db::{all, changed, opt, set, setting};
+use crate::{candidates, flags};
+use chausar_kernel::rusqlite::{Connection, params};
+use chausar_kernel::{Actor, Ctx, Money, Ms, Op, Result, Setup, Tx, json_col, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,16 +20,18 @@ pub struct PaymentAsk {
     pub payment_id: Option<String>,
 }
 const PAYMENT_PENDING: &str =
-    "We haven't verified this payment yet. A team member will check with the payment provider.";
+    "We haven't verified the current payment status. A team member will check with the payment provider.";
 const PAYMENT_CONFIRMED: &str = "The payment provider confirmed this payment.";
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PaymentAnswer {
     pub confirmed: bool,
+    pub status: PaymentFinding,
     pub text: String,
 }
 
 /// The payment link behind an entry, from the receipt of making it.
+#[derive(PartialEq)]
 struct Made {
     receipt: String,
     provider: String,
@@ -51,18 +55,22 @@ struct Proof {
     payment_id: String,
     receipt_id: String,
     provider_payment_id: String,
+    /// Existing Stripe proofs name the session. New ones pin its charge too.
+    #[serde(default)]
+    charge_id: Option<String>,
     amount: Money,
     at: Ms,
 }
 
-/// Entries of this candidate the provider confirmed. The receipt must be here too: a proof that came
-/// with a copied workspace says nothing about an account of this one.
+/// Only the most recent completed verification can contribute a current relation.
 pub fn confirmed(c: &Connection, ws: &str, candidate: &str) -> Result<Vec<String>> {
-    crate::db::strings(
-        c,
-        "SELECT json_extract(s.value,'$.payment_id') FROM careers_settings s JOIN receipts r ON r.id=json_extract(s.value,'$.receipt_id') AND r.workspace_id=s.workspace_id AND r.state='confirmed' WHERE s.workspace_id=? AND s.key GLOB 'payment:*' AND json_extract(s.value,'$.candidate_id')=? ORDER BY 1",
-        [ws, candidate],
-    )
+    let mut ids = vec![];
+    for row in reviews::rows(c, ws, Some(candidate), None)? {
+        if row.status == PaymentFinding::Confirmed {
+            ids.push(row.payment_id);
+        }
+    }
+    Ok(ids)
 }
 
 /// The one payment link made here with this id, if its receipt says everything a check needs.
@@ -98,134 +106,322 @@ fn money(v: &Value) -> Option<Money> {
     Money::new(m.minor, &m.currency.to_uppercase()).ok()
 }
 
-/// The link the entry names, when the entry is this candidate's and says the same amount.
-async fn behind(c: &Ctx, ws: &str, candidate: &str, payment: &str) -> Result<Option<Made>> {
-    let p = match maybe(c, "objects.get", json!({"id": payment, "links": true})).await {
-        Ok(Some(p)) => p,
-        Ok(None) => return Ok(None),
-        Err(e) if e.code == Code::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let f = &p["fields"];
+/// Check the local binding in the same snapshot as the decision. A second owner
+/// can reverse or reassign the entry while the provider is answering.
+fn behind(db: &Connection, ws: &str, candidate: &str, payment: &str) -> Result<Option<Made>> {
+    let fields: Option<Value> = opt(
+        db,
+        "SELECT fields FROM objects WHERE workspace_id=? AND id=? AND type='payment'
+         AND state='cleared' AND archived_at IS NULL AND merged_into IS NULL
+         AND NOT EXISTS (SELECT 1 FROM object_changes h WHERE h.object_id=objects.id
+             AND h.workspace_id=objects.workspace_id AND h.kind='forgotten')",
+        [ws, payment],
+        |r| json_col(r, "fields"),
+    )?;
+    let Some(f) = fields else { return Ok(None) };
     let (Some(link), Some(amount)) = (f["reference"].as_str(), money(&f["amount"])) else { return Ok(None) };
-    if p["type"] != "payment" || p["state"] != "cleared" || f["method"] != "payment_link" {
+    if f["method"] != "payment_link" || amount.minor <= 0 {
         return Ok(None);
     }
-    let Some(m) = c.read(|db| made(db, ws, link))?.filter(|m| m.amount == amount) else { return Ok(None) };
-    let record = project::record(c, candidate).await?;
-    let theirs = |id: &str| id == candidate || record.as_deref() == Some(id);
-    let elsewhere = p["links"]
-        .as_array()
+    // An entry billed to a customer needs a reviewed connection to this
+    // candidate. A matching amount, name or reference alone cannot assign it.
+    if let Some(buyer) = f["customer"].as_str()
+        && !crate::forget::reviewed_fee_parties(db, ws, &[candidate])?.iter().any(|id| id == buyer)
+    {
+        return Ok(None);
+    }
+    let Some(m) = made(db, ws, link)?.filter(|m| m.amount == amount) else { return Ok(None) };
+    let record: Option<String> = opt(
+        db,
+        "SELECT id FROM objects WHERE workspace_id=? AND type='candidate' AND project_key=?
+         AND origin='module:careers' AND archived_at IS NULL AND merged_into IS NULL",
+        [ws, candidate],
+        |r| r.get(0),
+    )?;
+    if m.reference != candidate && record.as_ref() != Some(&m.reference) {
+        return Ok(None);
+    }
+    let elsewhere = opt(
+        db,
+        "SELECT 1 FROM object_links l JOIN objects o ON o.workspace_id=l.workspace_id
+         AND (o.id=l.from_id AND l.to_id=?2 OR o.id=l.to_id AND l.from_id=?2)
+         WHERE l.workspace_id=?1 AND o.type='candidate' AND o.id IS NOT ?3 LIMIT 1",
+        params![ws, payment, record],
+        |_| Ok(()),
+    )?;
+    Ok(elsewhere.is_none().then_some(m))
+}
+
+/// Observations of the provider, independent of the state of the local books.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentFinding {
+    Confirmed,
+    Pending,
+    Reversed,
+    PartialRefund,
+    Disputed,
+    Unavailable,
+    Disconnected,
+    Mismatch,
+    Unknown,
+}
+
+/// A new attempt supersedes any unfinished read. Keep both the original proof
+/// and the last substantive provider response through outages and restarts.
+#[derive(Serialize, Deserialize)]
+struct Check {
+    candidate_id: String,
+    payment_id: String,
+    receipt_id: String,
+    token: String,
+    status: PaymentFinding,
+    at: Ms,
+    last_confirmed_at: Option<Ms>,
+    reversed_at: Option<Ms>,
+    last_result: Option<PaymentFinding>,
+    last_result_at: Option<Ms>,
+}
+
+fn key(candidate: &str, payment: &str) -> String {
+    format!("payment_check:{candidate}:{payment}")
+}
+
+fn account(db: &Connection, ws: &str, m: &Made) -> Result<Option<String>> {
+    Ok(chausar_connect::connection::list(db, ws, Some(&m.provider))?
         .into_iter()
-        .flatten()
-        .any(|l| l["type"] == "candidate" && !l["id"].as_str().is_some_and(theirs));
-    Ok((theirs(&m.reference) && !elsewhere).then_some(m))
+        .find(|a| {
+            chausar_connect::connection::works(a)
+                && !a.orphaned
+                && a.account.as_ref().is_some_and(|w| w.id == m.account)
+        })
+        .map(|a| a.id))
 }
 
-/// Ask the account that made the link. Gives the provider's id for the payment when every detail is
-/// the same and real money moved.
-async fn paid(c: &Ctx, ws: &str, m: &Made) -> Result<Option<String>> {
-    let accounts = c.read(|db| chausar_connect::connection::list(db, ws, Some(&m.provider)))?;
-    let Some(row) = accounts.into_iter().find(|a| {
-        chausar_connect::connection::works(a)
-            && !a.orphaned
-            && a.account.as_ref().is_some_and(|w| w.id == m.account)
-    }) else {
+struct Answer {
+    status: PaymentFinding,
+    payment: Option<String>,
+    charge: Option<String>,
+}
+
+fn interpret(s: &Value, m: &Made) -> Answer {
+    use PaymentFinding::*;
+    let unknown = |status| Answer { status, payment: None, charge: None };
+    if s["id"] != m.link || s["account"] != m.account || s["test"] != false {
+        return unknown(Mismatch);
+    }
+    // Stripe has no session metadata before checkout. It cannot identify a
+    // previously verified payment if the session disappears.
+    if s["settlement"] == "pending" && m.provider == "stripe" {
+        return unknown(Pending);
+    }
+    if s["reference"] != m.reference || s["currency"] != m.amount.currency || s["amount"] != m.amount.minor {
+        return unknown(Mismatch);
+    }
+    if s["settlement"] == "pending" {
+        return unknown(Pending);
+    }
+    if s["settlement"] != "reversed" && (s["paid"] != true || s["amount_paid"] != m.amount.minor) {
+        return unknown(Unknown);
+    }
+    let Some(id) = s["payment_id"].as_str().filter(|v| !v.trim().is_empty()) else {
+        return unknown(Unknown);
+    };
+    let status = match s["settlement"].as_str() {
+        Some("confirmed") => Confirmed,
+        Some("reversed") => Reversed,
+        Some("partial_refund") => PartialRefund,
+        Some("disputed") => Disputed,
+        _ => Unknown,
+    };
+    Answer { status, payment: Some(id.into()), charge: s["charge_id"].as_str().map(str::to_owned) }
+}
+
+fn answer(status: PaymentFinding) -> PaymentAnswer {
+    let confirmed = status == PaymentFinding::Confirmed;
+    PaymentAnswer {
+        confirmed,
+        status,
+        text: if confirmed { PAYMENT_CONFIRMED } else { PAYMENT_PENDING }.into(),
+    }
+}
+
+fn flag(tx: &Tx, ws: &str, candidate: &str, payment: Option<&str>) -> Result<()> {
+    let name = candidates::name(tx, candidate)?;
+    let key = payment.map_or_else(|| "payment_claim".into(), |id| format!("payment_claim:{id}"));
+    flags::raise(
+        tx,
+        ws,
+        Some(candidate),
+        "money",
+        &key,
+        &format!("Check with the payment provider before confirming payment for {name}."),
+    )
+}
+
+fn save(tx: &Tx, ws: &str, check: &Check) -> Result<()> {
+    set(tx, ws, &key(&check.candidate_id, &check.payment_id), &serde_json::to_value(check)?)?;
+    changed(tx, ws, "careers_candidates", &check.candidate_id, "payment")
+}
+
+fn begin(tx: &Tx, ws: &str, candidate: &str, payment: Option<&str>) -> Result<Option<(Made, Check)>> {
+    use PaymentFinding::*;
+    if candidates::name(tx, candidate)? == "Erased" {
+        return Ok(None);
+    }
+    let Some(payment) = payment else {
+        flag(tx, ws, candidate, None)?;
         return Ok(None);
     };
-    let s = c
-        .call(&format!("{}.link_status", m.provider), json!({"id": m.link, "connection_id": row.id}))
-        .await?;
-    let same = s["id"] == m.link.as_str()
-        && s["account"] == m.account.as_str()
-        && s["reference"] == m.reference.as_str()
-        && s["currency"] == m.amount.currency.as_str()
-        && s["amount"] == m.amount.minor
-        && s["amount_paid"] == m.amount.minor;
-    let real = s["paid"] == true && s["test"] == false;
-    Ok(s["payment_id"].as_str().filter(|id| same && real && !id.is_empty()).map(str::to_string))
-}
-
-fn flag_key(payment: &str) -> String {
-    format!("payment_claim:{payment}")
-}
-
-/// Whether the provider confirmed this entry, asking it only when nothing is saved yet.
-async fn proven(c: &Ctx, ws: &str, candidate: &str, payment: &str, m: &Made) -> Result<bool> {
-    let key = m.key();
-    let mine = |p: &Proof| {
-        p.candidate_id == candidate
-            && p.payment_id == payment
-            && p.receipt_id == m.receipt
-            && p.amount == m.amount
-    };
-    if let Some(p) = c.read(|db| setting::<Proof>(db, ws, &key))? {
-        return Ok(mine(&p));
+    if opt(tx, "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='objects'", [], |_| Ok(()))?.is_none()
+    {
+        flag(tx, ws, candidate, None)?;
+        return Ok(None);
     }
-    let Some(provider_payment_id) = paid(c, ws, m).await? else { return Ok(false) };
-    c.write(|tx| {
-        // Two checks can ask at once. The first to save decides which entry the link belongs to.
-        if let Some(p) = setting::<Proof>(tx, ws, &key)? {
-            return Ok(mine(&p));
+    let previous = setting::<Check>(tx, ws, &key(candidate, payment))?;
+    let Some(m) = behind(tx, ws, candidate, payment)? else {
+        if let Some(mut old) = previous {
+            old.token = new_id("check");
+            old.status = Mismatch;
+            old.at = tx.now;
+            save(tx, ws, &old)?;
+            flag(tx, ws, candidate, Some(payment))?;
+        } else {
+            flag(tx, ws, candidate, None)?;
         }
-        let proof = Proof {
-            candidate_id: candidate.into(),
-            payment_id: payment.into(),
-            receipt_id: m.receipt.clone(),
-            provider_payment_id,
-            amount: m.amount.clone(),
-            at: tx.now,
-        };
-        set(tx, ws, &key, &serde_json::to_value(&proof)?)?;
+        return Ok(None);
+    };
+    let proof = setting::<Proof>(tx, ws, &m.key())?;
+    if proof.as_ref().is_some_and(|p| !p.matches(candidate, payment, &m))
+        || previous.as_ref().is_some_and(|p| p.receipt_id != m.receipt)
+    {
+        flag(tx, ws, candidate, Some(payment))?;
+        return Ok(None);
+    }
+    let mut check = previous.unwrap_or_else(|| Check {
+        candidate_id: candidate.into(),
+        payment_id: payment.into(),
+        receipt_id: m.receipt.clone(),
+        token: String::new(),
+        status: Unknown,
+        at: tx.now,
+        last_confirmed_at: proof.as_ref().map(|p| p.at),
+        reversed_at: None,
+        last_result: None,
+        last_result_at: None,
+    });
+    check.token = new_id("check");
+    check.status = Unknown;
+    check.at = tx.now;
+    save(tx, ws, &check)?;
+    Ok(Some((m, check)))
+}
+
+impl Proof {
+    fn matches(&self, candidate: &str, payment: &str, m: &Made) -> bool {
+        self.candidate_id == candidate
+            && self.payment_id == payment
+            && self.receipt_id == m.receipt
+            && self.amount == m.amount
+    }
+}
+
+fn finish(
+    tx: &Tx,
+    ws: &str,
+    m: &Made,
+    mut check: Check,
+    connection: Option<&str>,
+    result: Answer,
+) -> Result<PaymentAnswer> {
+    use PaymentFinding::*;
+    let candidate = &check.candidate_id;
+    let payment = &check.payment_id;
+    let latest = setting::<Check>(tx, ws, &key(candidate, payment))?;
+    if latest.is_none_or(|p| p.token != check.token) || candidates::name(tx, candidate)? == "Erased" {
+        // Neither a late response nor a response after erasure can write anything.
+        return Ok(answer(Unknown));
+    }
+    let proof = setting::<Proof>(tx, ws, &m.key())?;
+    check.status = if behind(tx, ws, candidate, payment)?.as_ref() != Some(m) {
+        Mismatch
+    } else if connection.is_none() || account(tx, ws, m)?.as_deref() != connection {
+        Disconnected
+    } else if let Some(p) = &proof {
+        if !p.matches(candidate, payment, m)
+            || result.payment.as_ref().is_some_and(|id| id != &p.provider_payment_id)
+            || p.charge_id.as_ref().zip(result.charge.as_ref()).is_some_and(|(a, b)| a != b)
+        {
+            Mismatch
+        } else if result.status == Pending && m.provider == "stripe" {
+            Unknown
+        } else {
+            result.status
+        }
+    } else {
+        result.status
+    };
+    check.at = tx.now;
+    if matches!(check.status, Confirmed | Reversed | PartialRefund | Disputed | Pending) {
+        check.last_result = Some(check.status);
+        check.last_result_at = Some(tx.now);
+    }
+    if check.status == Reversed {
+        check.reversed_at = Some(tx.now);
+    }
+    if check.status == Confirmed {
+        if proof.is_none() {
+            let p = Proof {
+                candidate_id: candidate.clone(),
+                payment_id: payment.clone(),
+                receipt_id: m.receipt.clone(),
+                charge_id: result.charge,
+                provider_payment_id: result.payment.expect("a confirmation names its payment"),
+                amount: m.amount.clone(),
+                at: tx.now,
+            };
+            set(tx, ws, &m.key(), &serde_json::to_value(p)?)?;
+        }
+        check.last_confirmed_at = Some(tx.now);
         flags::clear_key(
             tx,
             ws,
-            &format!("{candidate}:money:{}", flag_key(payment)),
+            &format!("{candidate}:money:payment_claim:{payment}"),
             "the payment provider confirmed it",
         )?;
-        changed(tx, ws, "careers_candidates", candidate, "payment")?;
-        Ok(true)
-    })
+    } else {
+        flag(tx, ws, candidate, Some(payment))?;
+    }
+    save(tx, ws, &check)?;
+    Ok(answer(check.status))
 }
 
 async fn check(c: &Ctx, i: &PaymentAsk) -> Result<PaymentAnswer> {
     crate::access::check(c, &i.candidate_id, "careers.payment_check")?;
-    let ws = c.workspace()?.to_string();
-    // Fixed reads, with ids taken from our own receipt and never from the caller.
-    let sys = c.clone().with_actor(Actor::system("careers"));
-    let mut key = "payment_claim".to_string();
-    if let Some(payment) = &i.payment_id {
-        let answer: Result<bool> = async {
-            let Some(m) = behind(&sys, &ws, &i.candidate_id, payment).await? else { return Ok(false) };
-            key = flag_key(payment);
-            proven(&sys, &ws, &i.candidate_id, payment, &m).await
+    let ws = c.workspace()?;
+    let Some((m, attempt)) = c.write(|tx| begin(tx, ws, &i.candidate_id, i.payment_id.as_deref()))? else {
+        return Ok(answer(PaymentFinding::Mismatch));
+    };
+    // Fixed, read-only status lookup. The account and link come from our own receipt.
+    let connection = c.read(|db| account(db, ws, &m))?;
+    let result = if let Some(id) = &connection {
+        let sys = c.clone().with_actor(Actor::system("careers"));
+        let args = json!({"id": m.link, "connection_id": id, "verify": true});
+        match sys.call(&format!("{}.link_status", m.provider), args).await {
+            Ok(s) => interpret(&s, &m),
+            Err(_) => Answer { status: PaymentFinding::Unavailable, payment: None, charge: None },
         }
-        .await;
-        match answer {
-            Ok(true) => return Ok(PaymentAnswer { confirmed: true, text: PAYMENT_CONFIRMED.into() }),
-            Ok(false) => {}
-            // No answer is not a no. A person looks either way, and it can be asked again.
-            Err(e) => tracing::warn!(error = %e.message, "a payment could not be checked with its provider"),
-        }
-    }
-    c.write(|tx| {
-        let name = candidates::name(tx, &i.candidate_id)?;
-        flags::raise(
-            tx,
-            &ws,
-            Some(&i.candidate_id),
-            "money",
-            &key,
-            &format!("Check with the payment provider before confirming payment for {name}."),
-        )
-    })?;
-    Ok(PaymentAnswer { confirmed: false, text: PAYMENT_PENDING.into() })
+    } else {
+        Answer { status: PaymentFinding::Disconnected, payment: None, charge: None }
+    };
+    c.write(|tx| finish(tx, ws, &m, attempt, connection.as_deref(), result))
 }
 
 pub fn register(s: &mut Setup) {
+    reviews::register(s);
     s.ops.add(
         Op::write("careers.payment_check", "Ask the team to verify a candidate's payment").describe(
-            "Confirms a payment only when a payment link made here with the candidate's id as its reference, the payment record with the link's id as its reference, and the provider's own answer all agree. A record, reference or screenshot alone never confirms it. Anything else is flagged for a team member to verify with the provider.",
+            "Check the existing payment with the original provider account again. Only a matching entry, receipt and provider payment can confirm it. Never create a payment or change the books. If unconfirmed, refer it to the owner.",
         ),
         |c: Ctx, i: PaymentAsk| async move { check(&c, &i).await },
     );

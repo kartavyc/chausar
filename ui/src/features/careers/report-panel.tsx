@@ -2,6 +2,7 @@
  * A person's weekly report, in the words they get it, the newest first; older weeks can be opened.
  * Only reports already made are shown: looking never writes one.
  */
+import { PaymentReviews } from "./payment-review";
 import { useState } from "react";
 import { useCan } from "@/shell/role";
 import { useAction, useOp } from "@/engine";
@@ -86,6 +87,7 @@ export default function ReportPanel({ id }: PanelProps) {
           );
         }}
       </Load>
+      <PaymentReviews key={id} candidate={id} />
     </Panel>
   );
 }

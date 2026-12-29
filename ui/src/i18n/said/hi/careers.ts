@@ -142,6 +142,7 @@ export const hi: Words = {
     "पहले देखें कि टेस्ट व्यक्ति को संदेश और ईमेल मिला, और दोनों सही थे।",
   "Check that roles are still advertised": "जाँचें कि पद अब भी विज्ञापित हैं",
   "Check them again, then import.": "उन्हें फिर जाँचें, फिर लाएँ।",
+  "Review checks on candidate payments": "उम्मीदवारों के भुगतानों की जाँच देखें",
   "Ask the team to verify a candidate's payment": "टीम से उम्मीदवार के भुगतान की पुष्टि करने को कहें",
   "Check wording before it goes to a candidate or an employer": "उम्मीदवार या नियोक्ता को जाने से पहले शब्द जाँचें",
   "Choose how a candidate approves emails": "चुनें कि उम्मीदवार ईमेल कैसे मंज़ूर करे",
@@ -685,8 +686,8 @@ export const hi: Words = {
   "Check with the payment provider before confirming payment for {name}.":
     "{name} के भुगतान की पुष्टि करने से पहले भुगतान सेवा से जाँच करें।",
   "The payment provider confirmed this payment.": "भुगतान सेवा ने इस भुगतान की पुष्टि की।",
-  "We haven't verified this payment yet. A team member will check with the payment provider.":
-    "हमने अभी इस भुगतान की पुष्टि नहीं की है। टीम का एक सदस्य भुगतान सेवा से जाँच करेगा।",
+  "We haven't verified the current payment status. A team member will check with the payment provider.":
+    "हमने भुगतान की मौजूदा स्थिति की पुष्टि नहीं की है। टीम का एक सदस्य भुगतान सेवा से जाँच करेगा।",
   "{name}'s agreement was recorded but missing from their record. It has been copied over.":
     "{name} की सहमति दर्ज थी पर उनके रिकॉर्ड में नहीं थी। उसे वहाँ लिख दिया गया है।",
   "{name}, applying as themselves through the form; none of your accounts is used":

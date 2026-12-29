@@ -32,6 +32,10 @@ struct Remote {
     /// Times somebody asked whether a link was paid.
     asked: usize,
     down: bool,
+    /// Hold the next payment detail response after taking its snapshot.
+    hold: Option<tokio::sync::oneshot::Receiver<()>>,
+    reads: usize,
+    returned: i64,
 }
 #[derive(Clone, Default)]
 struct Provider(Arc<Mutex<Remote>>);
@@ -75,6 +79,11 @@ impl Provider {
         let n = r.sessions.len() + 1;
         let session = json!({
             "id": format!("cs_fixture_{n}"), "object": "checkout.session", "payment_link": link, "payment_status": "paid",
+            "payment_intent": {"id":"pi_fixture", "livemode": true, "latest_charge": {
+                "id":"ch_fixture", "payment_intent":"pi_fixture", "status":"succeeded",
+                "livemode": true, "captured": true, "paid": true, "disputed":false,
+                "amount":l["amount"], "amount_captured":l["amount"], "currency":l["currency"], "amount_refunded":0,
+            }},
             "amount_total": l["amount"], "currency": l["currency"], "metadata": l["metadata"], "livemode": true,
         });
         r.sessions.insert(0, session.clone());
@@ -98,6 +107,23 @@ impl Provider {
         async fn razorpay_one(State(p): State<Provider>, h: HeaderMap, Path(id): Path<String>) -> Reply {
             basic(&h)?;
             p.reading()?.links.get(&id).cloned().map(Json).ok_or(StatusCode::NOT_FOUND)
+        }
+        async fn razorpay_payment(State(p): State<Provider>, h: HeaderMap, Path(id): Path<String>) -> Reply {
+            basic(&h)?;
+            let (returned, hold) = {
+                let mut r = p.0.lock().unwrap();
+                if r.down {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                r.reads += 1;
+                (r.returned, r.hold.take())
+            };
+            if let Some(hold) = hold {
+                let _ = hold.await;
+            }
+            Ok(Json(json!({"id":id,"amount":AMOUNT,"currency":"INR","captured":true,
+                "status": if returned == AMOUNT { "refunded" } else { "captured" },
+                "amount_refunded":returned})))
         }
         async fn stripe_make(
             State(p): State<Provider>,
@@ -143,6 +169,7 @@ impl Provider {
             Router::new()
                 .route("/v1/payment_links", get(razorpay_list).post(razorpay_make))
                 .route("/v1/payment_links/{id}", get(razorpay_one))
+                .route("/v1/payments/{id}", get(razorpay_payment))
                 .route("/stripe/v1/prices", post(stripe_make))
                 .route("/stripe/v1/payment_links", get(stripe_list).post(stripe_make))
                 .route("/stripe/v1/checkout/sessions", get(stripe_sessions))
@@ -376,17 +403,22 @@ async fn a_signed_payment_event_confirms_one_entry_once_and_after_reopening() {
     }
     let twice =
         tokio::join!(d.confirmed(&mira, &entry), d.confirmed(&mira, &entry), d.confirmed(&mira, &entry));
-    assert_eq!(twice, (true, true, true));
+    assert!(twice.0 || twice.1 || twice.2);
+    assert_eq!(provider.asked(), asked + 4);
+    let asked = provider.asked();
     assert_eq!(d.count("SELECT count(*) FROM workflow_runs"), runs);
 
-    // After reopening it is still confirmed, with the provider away and the event sent once more.
+    // Reading after restart and replaying a duplicate do no provider work.
+    // An explicit refresh can no longer confirm while offline.
     let d = d.restart(&at).await;
     provider.change(|r| r.down = true);
     let (code, said) = d.deliver(path, sign(secret, now + 120_000, &body), &body).await;
     assert_eq!((code, &said["duplicate"]), (200, &json!(true)));
-    assert!(d.confirmed(&mira, &entry).await);
-    assert_eq!((provider.asked(), d.proofs(), d.claims().await), (asked + 1, 1, 0));
     assert_eq!(d.linked(&mira, "confirmed_payments").await, std::slice::from_ref(&entry));
+    assert_eq!(provider.asked(), asked);
+    assert!(!d.confirmed(&mira, &entry).await);
+    assert_eq!((provider.asked(), d.proofs(), d.claims().await), (asked + 1, 1, 1));
+    assert!(d.linked(&mira, "confirmed_payments").await.is_empty());
     assert_eq!(d.ok("money.summary", json!({})).await["received"], books, "confirming adds no money");
 
     // A second entry for the same link is in the books, but one payment cannot prove two.
@@ -553,3 +585,6 @@ async fn a_stripe_link_opened_or_paid_again_is_read_correctly() {
     assert!(!d.confirmed(&mira, &entry).await);
     d.k.shutdown().await;
 }
+
+#[path = "customer_payments/recovery.rs"]
+mod recovery;
