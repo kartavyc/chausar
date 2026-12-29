@@ -53,13 +53,17 @@ impl Module for PausedFileRead {
     }
 }
 
-async fn kernel(pause: Option<PausedFileRead>) -> Kernel {
-    let mut modules: Vec<Box<dyn Module>> = vec![
+fn modules() -> Vec<Box<dyn Module>> {
+    vec![
         Box::new(chausar_connect::Connect::default()),
         Box::new(chausar_files::FilesModule::default()),
         Box::new(chausar_server::ServerModule::default()),
         Box::new(common::Outreach::default()),
-    ];
+    ]
+}
+
+async fn kernel(pause: Option<PausedFileRead>) -> Kernel {
+    let mut modules = modules();
     if let Some(pause) = pause {
         modules.push(Box::new(pause));
     }
@@ -278,22 +282,46 @@ async fn revoked_paired_owner_grant_and_a_recent_stop_prevent_a_document_send() 
     };
     let (result, ()) = tokio::join!(paired.call(SEND, reviewed), revoke);
     assert_eq!(result.unwrap_err().code, Code::Denied);
-    assert!(paired.call(REVIEW, input.clone()).await.is_err());
+    assert_eq!(paired.call(REVIEW, input.clone()).await.unwrap_err().code, Code::Denied);
+    let thread = json!({"id":view["thread"]["id"]});
+    assert!(c.call("inbox.thread", thread.clone()).await.unwrap()["person"]["opted_out_at"].is_null());
     let reviewed = c.call(REVIEW, input).await.unwrap();
     let mut stop = m.messages.lock().unwrap()[0].clone();
     stop["id"] = json!("caption-stop");
     stop["body"] = json!("बंद करें।");
     stop["hasMedia"] = json!(true);
     m.messages.lock().unwrap().push(stop);
-    assert_eq!(c.call(SEND, reviewed).await.unwrap_err().code, Code::Denied);
-    let view = c.call("inbox.thread", json!({"id":view["thread"]["id"]})).await.unwrap();
+    assert_eq!(c.call(SEND, reviewed.clone()).await.unwrap_err().code, Code::Denied);
+    let view = c.call("inbox.thread", thread).await.unwrap();
     assert!(view["person"]["opted_out_at"].is_number());
+    assert!(
+        view["messages"].as_array().unwrap().iter().any(|m| m["direction"] == "in" && m["text"] == "बंद करें।")
+    );
+    m.messages.lock().unwrap().truncate(1);
+    assert_eq!(c.call(SEND, reviewed).await.unwrap_err().code, Code::Denied);
     assert!(m.posts.lock().unwrap().is_empty());
     k.shutdown().await;
 }
 
 #[tokio::test]
 async fn a_text_echo_cannot_confirm_a_document_and_no_fallback_or_retry_runs() {
+    ambiguous_document_response(json!({
+        "id":format!("true_{CHAT}_document"),"fromMe":true,"from":PHONE,"to":CHAT,
+        "body":CAPTION,"hasMedia":false
+    }))
+    .await;
+}
+
+#[tokio::test]
+async fn a_group_chat_id_cannot_confirm_a_direct_document_even_when_the_number_matches() {
+    ambiguous_document_response(json!({
+        "id":format!("true_{CHAT}_document"),"fromMe":true,"from":PHONE,"to":CHAT,
+        "body":CAPTION,"hasMedia":true,"chatId":"12025550102@g.us"
+    }))
+    .await;
+}
+
+async fn ambiguous_document_response(response: Value) {
     let (m, port) = server().await;
     let k = kernel(None).await;
     let c = testkit::owner(&k);
@@ -302,17 +330,31 @@ async fn a_text_echo_cannot_confirm_a_document_and_no_fallback_or_retry_runs() {
     let view = send::import(&c, &m, &id, "first").await;
     let input = request(&c, &view).await;
     let reviewed = c.call(REVIEW, input).await.unwrap();
-    *m.response.lock().unwrap() = Some(json!({
-        "id":format!("true_{CHAT}_document"),"fromMe":true,"from":PHONE,"to":CHAT,
-        "body":CAPTION,"hasMedia":false
-    }));
+    *m.response.lock().unwrap() = Some(response);
     m.expect_sent.store(true, Ordering::SeqCst);
     let first = c.call(SEND, reviewed.clone()).await.unwrap_err();
-    let second = c.call(SEND, reviewed).await.unwrap_err();
     assert_eq!(first.code, Code::Uncertain);
+    let receipt = first.data.unwrap()["receipt_id"].clone();
+    assert!(receipt.is_string());
+    // Even a working bridge cannot resolve the first attempt by sending again.
+    *m.response.lock().unwrap() = None;
+    let second = c.call(SEND, reviewed.clone()).await.unwrap_err();
     assert_eq!(second.code, Code::Uncertain);
-    assert_eq!(first.data.unwrap()["receipt_id"], second.data.unwrap()["receipt_id"]);
+    assert_eq!(second.data.unwrap()["receipt_id"], receipt);
+    let home = testkit::power_cut(&k).home(&k).await;
+    let reopened = testkit::open(home, k.clock().clone(), modules());
+    reopened.start().await.unwrap();
+    let owner = testkit::owner(&reopened);
+    let replay = owner.call(SEND, reviewed).await.unwrap_err();
+    assert_eq!(replay.code, Code::Uncertain);
+    assert_eq!(replay.data.unwrap()["receipt_id"], receipt);
+    let thread = owner.call("inbox.thread", json!({"id":view["thread"]["id"]})).await.unwrap();
+    let outgoing = &thread["messages"][1];
+    assert_eq!(outgoing["delivery"], "uncertain");
+    assert_eq!(outgoing["receipt_id"], receipt);
+    assert!(outgoing["external_id"].is_null());
     assert_eq!(m.posts.lock().unwrap().len(), 1);
+    assert_eq!(m.posts.lock().unwrap()[0]["chatId"], CHAT);
     assert!(m.posts.lock().unwrap()[0]["file"].is_object());
-    k.shutdown().await;
+    reopened.shutdown().await;
 }

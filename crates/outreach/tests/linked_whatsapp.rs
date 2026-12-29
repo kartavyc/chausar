@@ -227,16 +227,26 @@ async fn a_number_listed_while_the_bridge_answers_is_not_sent_to() {
 #[tokio::test(flavor = "multi_thread")]
 async fn agreement_taken_back_while_the_bridge_answers_is_not_sent_to() {
     let d = desk().await;
-    let result = d
-        .send_while(async {
-            let no = json!({
-                "address": THEM, "channel": "whatsapp_device", "purpose": "messages", "granted": false,
-                "evidence": { "source": "a phone call", "text": "A private note about them", "given_by": "person" },
-            });
-            d.owner.call("consent.record", no).await.unwrap();
-        })
-        .await;
+    // Both reviews are valid before the first bridge check. The second request
+    // waits for the same chat while the first loses consent at its last check.
+    let input = json!({
+        "thread_id": d.thread["id"], "reply_revision": d.review["reply_revision"], "text": "After lunch.",
+    });
+    let another = d.owner.call("inbox.whatsapp_review", input).await.unwrap();
+    let first = d.send_while(async {
+        let no = json!({
+            "address": THEM, "channel": "whatsapp_device", "purpose": "messages", "granted": false,
+            "evidence": { "source": "a phone call", "text": "A private note about them", "given_by": "person" },
+        });
+        d.owner.call("consent.record", no).await.unwrap();
+    });
+    let (result, waiting) = tokio::join!(biased; first, d.owner.call("inbox.whatsapp_reply", another));
     d.assert_held(result).await;
+    assert_eq!(waiting.unwrap_err().code, Code::Denied);
+    let receipts = d.owner.call("receipts.list", json!({})).await.unwrap();
+    let mut replies = receipts.as_array().unwrap().iter().filter(|r| r["tool"] == "inbox.whatsapp_reply");
+    assert_eq!(replies.next().unwrap()["attempts"], 1);
+    assert!(replies.next().is_none());
     d.k.shutdown().await;
 }
 
