@@ -167,6 +167,11 @@ for (const language of ["en", "hi"] as const) {
         await check({ [reader.id]: "view", [reviewer.id]: "view" });
 
         await click(words.edit);
+        // Verify the owner has received the new roster before checking the
+        // member view. A missing link alone can pass before the update arrives.
+        const newcomer = await agent("New studio helper");
+        await expect(level(newcomer.name)).toContainText(words.none);
+        await expect(memberAgent(newcomer.name)).toHaveCount(0);
         await choose(level(reviewer.name), words.none);
         await click(words.review, dialog);
         await expect(dialog).toContainText("Sample tablet");
@@ -175,7 +180,6 @@ for (const language of ["en", "hi"] as const) {
         await expect(memberAgent(reviewer.name)).toHaveCount(0);
         await expect(memberAgent(reader.name)).toBeVisible();
         await check({ [reader.id]: "view" });
-        const newcomer = await agent("New studio helper");
         await expect(memberAgent(newcomer.name)).toHaveCount(0);
 
         await click(words.change);
