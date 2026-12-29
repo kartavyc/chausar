@@ -130,7 +130,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
 | Chat → Shared drafts | Switch accounts in one tab while editing a queued message. Keep the draft, edit and workspace private to their author. | chat-shared | 6 | people.png shared.png |
 | Chat → Drafts | Reload attachments, interrupt an upload and recover a rejected message during a queue edit. Keep an uncertain delivery separate and never resubmit it. | chat-drafts | 7 | shelf.png quote.png |
-| Chat → Correct a task | Correct the second of two simultaneous replies. Inspect each provider’s input and verify a correction reaches its recipient once. Hold unrelated items. | chat-queue-steer | 7 | queue.png member.png |
+| Chat → Correct a task | Correct the second of two simultaneous replies. Inspect each provider’s input and verify a correction reaches its recipient once. Hold unrelated items. After rejection, disconnect or interruption, restart, edit and resend once. | chat-queue-steer | 10 | queue.png member.png move.png priority.png |
 | Browser → Read | Export a page without form values. Warn when the page is too large. | browser-reader | 2 | read.png reader-narrow.png |
 | Home → Use computer | Start from Home, preserve the main draft and check the permission settings. | computer-home | 10 | computer-start.png computer-settings.png computer-narrow.png |
 | Content → Provider options | Change the provider, check its supported inputs and request a quote without placing an order. | content-provider-options | 2 | video-quote.png |
@@ -349,7 +349,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Change agent access | Reduce a paired reader’s access while two tabs are open. Remove access, check both tabs and restore the grant. | agent-access-changes | 1 | |
 | Desktop → Window history | Navigate folders and settings in separate windows. Test simulated side buttons, a reload and a preceding external origin. | desktop-history | 2 | |
 | Chat → Background tasks | Delegate work, finish the main reply and another turn, then find the same teammate task. | background-delegate | 1 | |
-| Customers → Leads | Record, filter and clear a lead source. Change tags and former status while a second editor holds a stale draft. | customers-add | 3 | |
+| Customers → Leads | Record, filter and clear a lead source. Change tags and former status while a second editor holds a stale draft. Keep an unsaved commitment through the change and review it in both languages. | customers-add | 5 | |
 | Routines → Track changes | Check a list in English and Hindi. Ignore untracked edits and record a nonmatching change before the item qualifies again. | routine-tracking | 3 | |
 | Agents → Skills | Remove the last assigned skill, change defaults and handle a late read without expanding access. | skill-access | 4 | |
 | Chat → Provider helpers | Inspect reported helper progress, reopen the conversation and distinguish private inputs from ordinary step labels. | chat-provider-help | 1 | |
@@ -360,7 +360,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Work with results | Search, select and quote rows without sending a message or executing instructions embedded in the results. | chat-tool-table | 1 | |
 | Computer → Hand back control | Require a current review before handing control back. Both languages use a simulated desktop. | computer-hand-back-reaction | 2 | |
 | Market → Open a public preview | Check the guest summary and the app handoff, then revoke the link and retry both paths. | market-public-preview | 2 | |
-| Workspaces → Add on a paired computer | Create a workspace on a known host while keeping the current one open. Refuse a member in Hindi. | workspace-elsewhere | 2 | |
+| Workspaces → Add on a paired computer | Create a workspace on a known host while keeping the current one open. Reopen it after restart and refuse a member in Hindi. | workspace-elsewhere | 2 | elsewhere.png reopened.png |
 | Permissions → Shared spending | Check precise currency amounts in two workspaces. Refuse stale changes and keep limits away from paired devices. | spending-limit | 2 | |
 | Permissions → Concurrent spending reviews | Settle a pending receipt between reviews. Remove a paired owner and archive an open workspace. | spending-limit-change | 2 | |
 | Team → Owner devices | Review paired owners, cancel, handle a changed list and end only the selected access from the host. | team-owner-access | 1 | |
@@ -387,6 +387,21 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Agents → Fresh context | Check the server default, an individual choice and inheritance across reloads in English and Hindi. | agent-started-chats | 2 | |
 | Servers → Separate logins | Pair two members on one local server, keep drafts apart and remove a revoked login without losing the other. | server-logins | 1 | |
 | Marketplace → Review installed parts | Reject stale skill and routine selections. Enable an installed skill and a paused routine separately. | market-agent-parts | 2 | |
+| Chat → Read a CV | Check that the first read uses the uploaded PDF, preserve the owner’s correction and reopen both replies without another read or a payment prompt. | chat-income-pdf | 1 | pdf-conversation.png |
+| Chat → Plan before acting | Change direction during pay research. Keep the current job, ask for an international freelance plan and create an offer only after the owner requests a draft. | chat-income-steer | 1 | |
+| Home → Return to work | Reopen a pending decision, retry a failed briefing and keep a Hindi CV draft unsent on wide and narrow screens. | home-return | 4 | decisions.png briefing.png first-hi-360.png first-hi-1440.png |
+| Chat → Inspect an order | Read one reply’s evidence in light and dark modes and return to an unsent draft without losing the order details. | owner-chat-desktop | 1 | owner-mac-light.png owner-mac-tools.png owner-mac-dark.png |
+| Chat → Reading in side tabs | Move between two agents using the keyboard. Check the same visible messages and offsets after new replies arrive and keep unread counts and drafts separate. | chat-tab-reading | 1 | |
+| Chat → Work limit | Stop repeated tool calls at the limit and extend just this run. Check the count and confirm that earlier reads were not repeated. | work-budget | 1 | |
+| Sidebar → Manage an agent | Edit, hide, restore and review removal beside an unrelated draft. Change roles or workspaces mid-review and prevent a stale action. | sidebar-agent-management | 8 | |
+| Chat → Send one file revision | Pause after a save. Verify both windows wait for the reply, download the agreed bytes after replacement and restart, then revoke access. Stop a second reply before delivery. | chat-delivery-windows | 2 | |
+| Sidebar → Hide an active agent | Keep authorized replies, saved routines, channel messages and assigned MCP work moving while the agent is hidden. Check that file access does not expand. | hidden-agent-work | 6 | |
+| Chat → Delivery preferences | Choose a shared queue default, restart and verify the next message waits in another workspace without changing the agent. | server-delivery | 1 | |
+| Mail → Connect and review | Correct a refused sign-in, check incoming and outgoing mail without sending and refuse a changed attachment. | mail-setup | 4 | |
+| Workflows → Confirm a lost reply | Restart after an interrupted write. Confirm what happened and retry only the failed pass of the generated workflow. | workflow-generated-recovery | 1 | |
+| App Studio → Share one revision | Repair a draft, interact with the reviewed private version, restore and republish through the same link, then revoke access. | app-studio-interactive | 1 | |
+| Marketplace → Recover an install | Repair a rejected key, allow one tool and remove the local package in English and Hindi. | market-local-recovery | 2 | |
+| Inbox → Reconnect chat accounts | Reopen two local bots. Confirm a late refusal from an old connection cannot disconnect its replacement. | inbox-bot-restart | 4 | |
 
 ## Repeat locally
 
