@@ -15,7 +15,21 @@ fn main() {
         ]) {
             println!("cargo:rerun-if-changed={source}");
         }
-        cc::Build::new().files(sources).flag("-fobjc-arc").flag("-fblocks").compile("selection_reader");
+        let mut objc = cc::Build::new();
+        objc.files(sources).flag("-fobjc-arc").flag("-fblocks").compile("selection_reader");
+        // Clang emits a runtime call for @available when targeting older macOS.
+        // The Rust linker omits Clang's default libraries, including that helper.
+        let runtime = objc
+            .get_compiler()
+            .to_command()
+            .arg("-print-file-name=libclang_rt.osx.a")
+            .output()
+            .expect("locate the macOS Clang runtime");
+        let path = std::str::from_utf8(&runtime.stdout).expect("Clang runtime path").trim();
+        let archive = std::path::Path::new(path);
+        assert!(runtime.status.success() && archive.is_file(), "missing macOS Clang runtime: {path}");
+        println!("cargo:rustc-link-search=native={}", archive.parent().unwrap().display());
+        println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
         for framework in [
             "AppKit",
             "ApplicationServices",
