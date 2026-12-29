@@ -252,6 +252,11 @@ export const hi = {
   Value: "मान",
   "This has changed since you opened it. Read it again before you answer.":
     "आपके खोलने के बाद यह बदल गया है। जवाब देने से पहले इसे फिर से पढ़ें।",
+  "The page changed. Check the current tab before deciding.": "पेज बदल गया है। फ़ैसला लेने से पहले मौजूदा टैब जाँचें।",
+  "Checkout comparison": "खरीद में बदलाव",
+  "Earlier on this page": "पहले पेज पर",
+  "The page now shows": "अब पेज पर",
+  "Checkout version details": "खरीद के दोनों संस्करणों का ब्यौरा",
   "Everything this covers, {n} lines": "इसमें जो कुछ आता है, {n} पंक्तियाँ",
   "{name} is not connected yet. Connect it, and this is asked again with its price.":
     "{name} अभी जुड़ा नहीं है। इसे जोड़ें, फिर यह इसकी कीमत के साथ दोबारा पूछा जाएगा।",

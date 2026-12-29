@@ -9,14 +9,14 @@ import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { asRecord } from "./payload";
 
-export function Place({ approval: a }: { approval: Approval }) {
+export function Place({ approval: a, changed }: { approval: Approval; changed?: boolean }) {
   const { picture_file: picture, tab } = asRecord(a.input);
   const { place } = a.facts;
   const owner = useOwner();
   const browser = owner && ["browser.send", "browser.publish", "browser.pay"].includes(a.tool);
   const preview = typeof picture === "string" && picture.startsWith("preview_");
   // Only older requests have a file. A private reference must never go to Files.
-  const file = browser && typeof picture === "string" && !preview ? picture : null;
+  const file = browser && !changed && typeof picture === "string" && !preview ? picture : null;
   const { url } = useFileUrl(file);
   const review = browser && a.state === "pending" && typeof tab === "string";
   const said = !place || a.summary === place;
@@ -24,8 +24,13 @@ export function Place({ approval: a }: { approval: Approval }) {
   return (
     <div className="mb-3 flex flex-col gap-1.5">
       {!said && <p className="font-medium wrap-anywhere">{place}</p>}
-      {review && preview && <PrivatePicture key={a.id} id={a.id} />}
-      {file && url && (
+      {review && changed && (
+        <p className="text-sm text-fg2">{t("The page changed. Check the current tab before deciding.")}</p>
+      )}
+      {review && !changed && preview && (
+        <PrivatePicture key={JSON.stringify([a.id, a.facts.bound])} id={a.id} />
+      )}
+      {!changed && file && url && (
         <button
           type="button"
           className="self-start overflow-hidden rounded-md border border-line"

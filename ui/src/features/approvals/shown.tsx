@@ -94,8 +94,66 @@ export function ShownItem({ item: s, all, tool }: { item: Shown; all?: boolean; 
   );
 }
 
+// shown::diff appends the first 12 characters of a digest. Preserve the
+// original rows in the disclosure, including any duplicate-looking versions.
+const versionSuffix = / \[(?:[0-9a-f]{12}|sha256:[0-9a-f]{5})\]$/;
+
 /** What changed since the person opened it, from what to what. */
-export function ChangedList({ changes }: { changes: ShownChange[] }) {
+export function ChangedList({ changes, payment }: { changes: ShownChange[]; payment?: Shown[] | null }) {
+  // Only the engine's visible checkout lines qualify. Don't infer a total,
+  // suppress altered form fields or translate text supplied by the shop.
+  const quote = payment?.find((s) => !s.written && s.label === "The page says" && s.digest);
+  const current = quote?.display ?? quote?.text;
+  const version = quote?.digest?.slice(0, 12);
+  const changed = changes.find(
+    (c) => version && c.label === quote?.label && c.after === current + " [" + version + "]",
+  );
+  const earlier = changed?.before?.replace(versionSuffix, "");
+  if (!changed || !earlier || !current || earlier === current) return <Differences changes={changes} />;
+  const rest = changes.filter((change) => {
+    if (change === changed) return false;
+    if (!change.before || !change.after || !versionSuffix.test(change.before)) return true;
+    const before = change.before.replace(versionSuffix, "");
+    const after = change.after.replace(versionSuffix, "");
+    // Retain changed fields, hidden text and any other checkout changes.
+    // Only collapse the same notice and the same pair of quoted lines.
+    if (change.label === "Before the press") return before !== after;
+    if (change.label !== "Page text") return true;
+    return !(
+      before.startsWith(earlier + "\n") &&
+      after.startsWith(current + "\n") &&
+      before.slice(earlier.length) === after.slice(current.length)
+    );
+  });
+  return (
+    <>
+      <dl
+        aria-label={t("Checkout comparison")}
+        className="mt-3 grid grid-cols-2 gap-4 @max-[24rem]/approval:grid-cols-1"
+      >
+        <div className="min-w-0">
+          <dt className="text-sm text-fg2">{t("Earlier on this page")}</dt>
+          <dd className="nums mt-1 whitespace-pre-wrap wrap-anywhere text-fg2" dir="auto">
+            {earlier}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-sm text-fg2">{t("The page now shows")}</dt>
+          <dd className="nums mt-1 font-semibold whitespace-pre-wrap wrap-anywhere text-fg" dir="auto">
+            {current}
+          </dd>
+        </div>
+      </dl>
+      <Differences changes={rest} />
+      <details className="mt-2 text-sm text-fg2">
+        <summary className="cursor-pointer">{t("Checkout version details")}</summary>
+        <Differences changes={changes} />
+      </details>
+    </>
+  );
+}
+
+function Differences({ changes }: { changes: ShownChange[] }) {
   if (!changes.length) return null;
   return (
     <dl className="mt-2 grid grid-cols-[minmax(0,28%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">

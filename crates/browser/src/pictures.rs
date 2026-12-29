@@ -26,6 +26,7 @@ struct Entry {
     workspace: String,
     approval: String,
     reference: String,
+    bound: String,
     until: Instant,
     png: Arc<[u8]>,
 }
@@ -58,11 +59,22 @@ impl Pictures {
         entries.push_back(entry);
     }
 
-    fn find(&self, ws: &str, id: &str, reference: &str, now: Instant) -> Option<ApprovalPicture> {
+    fn find(
+        &self,
+        ws: &str,
+        id: &str,
+        reference: &str,
+        bound: &str,
+        now: Instant,
+    ) -> Option<ApprovalPicture> {
         let entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        let entry = entries
-            .iter()
-            .find(|e| e.workspace == ws && e.approval == id && e.reference == reference && e.until > now)?;
+        let entry = entries.iter().find(|e| {
+            e.workspace == ws
+                && e.approval == id
+                && e.reference == reference
+                && e.bound == bound
+                && e.until > now
+        })?;
         let png = entry.png.clone();
         let remaining_ms = entry.until.duration_since(now).as_millis() as u64;
         drop(entries);
@@ -78,11 +90,19 @@ pub(crate) fn keep(c: &Ctx, error: &Error, reference: String, png: Vec<u8>) {
     if let Some(id) = error.data.as_ref().and_then(|v| v["approval_id"].as_str())
         && let Ok(ws) = c.workspace()
         && let Some(cache) = c.k.ext::<Pictures>()
+        // A changed basket can refresh the facts on the very same pending
+        // approval. The old picture only belongs with the original facts.
+        && let Ok(asked) = c.read(|db| approval::get(db, id))
+        && asked.workspace_id == ws
+        && asked.created_at == asked.updated_at
+        && asked.input["picture_file"].as_str() == Some(reference.as_str())
+        && let Some(bound) = asked.facts.bound
     {
         cache.add(Entry {
             workspace: ws.to_owned(),
             approval: id.to_owned(),
             reference,
+            bound,
             until: Instant::now() + LIFETIME,
             png: png.into(),
         });
@@ -105,9 +125,9 @@ pub(crate) fn register(s: &mut Setup) {
             {
                 return Ok(None);
             }
-            Ok(a.input["picture_file"]
-                .as_str()
-                .and_then(|reference| c.k.ext::<Pictures>()?.find(ws, &i.id, reference, Instant::now())))
+            Ok(a.input["picture_file"].as_str().and_then(|reference| {
+                c.k.ext::<Pictures>()?.find(ws, &i.id, reference, a.facts.bound.as_deref()?, Instant::now())
+            }))
         },
     );
 }
@@ -125,17 +145,19 @@ mod tests {
                 workspace: "shop".into(),
                 approval: format!("ask_{i}"),
                 reference: format!("preview_{i}"),
+                bound: "original".into(),
                 until: now + LIFETIME,
                 png: Arc::from([0u8, 1, 2]),
             });
         }
-        assert!(cache.find("shop", "ask_0", "preview_0", now).is_none());
-        let picture = cache.find("shop", "ask_1", "preview_1", now).unwrap();
+        assert!(cache.find("shop", "ask_0", "preview_0", "original", now).is_none());
+        assert!(cache.find("shop", "ask_1", "preview_1", "changed", now).is_none());
+        let picture = cache.find("shop", "ask_1", "preview_1", "original", now).unwrap();
         assert_eq!(picture.png, "AAEC");
         assert_eq!(picture.remaining_ms, LIFETIME.as_millis() as u64);
-        assert!(cache.find("other", "ask_1", "preview_1", now).is_none());
-        assert!(cache.find("shop", "ask_2", "preview_1", now).is_none());
-        assert!(cache.find("shop", "ask_1", "preview_2", now).is_none());
-        assert!(cache.find("shop", "ask_1", "preview_1", now + LIFETIME).is_none());
+        assert!(cache.find("other", "ask_1", "preview_1", "original", now).is_none());
+        assert!(cache.find("shop", "ask_2", "preview_1", "original", now).is_none());
+        assert!(cache.find("shop", "ask_1", "preview_2", "original", now).is_none());
+        assert!(cache.find("shop", "ask_1", "preview_1", "original", now + LIFETIME).is_none());
     }
 }

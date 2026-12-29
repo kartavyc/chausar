@@ -169,7 +169,13 @@ export function Rest({
         ((s.label === nice(key) && s.text === String(value)) ||
           (key === "attachments" && s.label === "File")),
     );
-    if (!rows.length || (important && !checked)) main.push(entry);
+    // A short-lived browser screenshot reference is not an attachment.
+    const preview =
+      key === "picture_file" &&
+      typeof value === "string" &&
+      value.startsWith("preview_") &&
+      ["browser.pay", "browser.publish", "browser.send"].includes(a.tool);
+    if (!rows.length || (important && !checked && !preview)) main.push(entry);
     else extra.push(entry);
   }
   return (

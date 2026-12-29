@@ -419,7 +419,9 @@ export function ApprovalCard({
       {(!edited || fresh) && <Destination approval={now} changed={changedAddress(a.facts, was, input)} />}
       <div className="min-w-0 empty:hidden">
         <div ref={editor} id={details} className="mt-3 min-w-0 border-t border-line pt-3 empty:hidden">
-          {open && !restrictedFile && !history && (!edited || fresh) && <Place approval={now} />}
+          {open && !restrictedFile && !history && (!edited || fresh) && (
+            <Place approval={now} changed={!!since} />
+          )}
           {open && canAnswer && executor && a.state === "pending" && <ExecutorReview approval={a} />}
           {!open ? null : replyChange && a.state === "pending" ? (
             canAnswer && <ReplyChangeReview key={a.facts.bound} approval={a} ready={setCompared} />
@@ -502,7 +504,16 @@ export function ApprovalCard({
             <p className="font-medium">
               {t("This has changed since you opened it. Read it again before you answer.")}
             </p>
-            {!restrictedFile && <ChangedList changes={since.changes} />}
+            {!restrictedFile && (
+              <ChangedList
+                changes={since.changes}
+                payment={
+                  a.tool === "browser.pay" && since.approval.facts.bound === a.facts.bound
+                    ? a.facts.shown
+                    : undefined
+                }
+              />
+            )}
           </div>
         ) : (
           answerError && a.state === "pending" && <ErrorNote error={answerError} className="mt-3" />

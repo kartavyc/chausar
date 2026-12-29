@@ -25,6 +25,10 @@ export function reviewText(row: Shown, tool?: string) {
   // and separate, even for a recognized workspace type.
   if (tool === "workspaces.create" && label === "Kind") return kindWord(tool, text);
   if (row.written) return text;
+  if (tool === "browser.pay" || tool === "browser.send" || tool === "browser.publish") {
+    if (label === "Before the press" || label === "Where" || (label === "Form fields" && text === "None."))
+      return said(text);
+  }
   if (tool === "runs.own_tool" && label === "Asked during") return said(text);
   if (label === "Note" || label === "After your yes") return said(text);
   if (label === "From" && text === "No account chosen yet") return t("No account chosen yet");
