@@ -13,9 +13,14 @@ type View = Output<"permissions.spending_limit">;
 const fixture = vi.hoisted(() => ({
   online: true,
   supported: true,
+  media: true,
   hostOwner: true as boolean | undefined,
   data: {} as View,
   read: vi.fn(),
+}));
+
+vi.mock("@/shell/role", () => ({
+  useCan: () => (op: string) => fixture.media || op !== "content.paid_limit",
 }));
 
 vi.mock("@/engine", () => ({
@@ -33,6 +38,7 @@ const view = () => renderToStaticMarkup(<SpendingLimitSection />);
 beforeEach(() => {
   fixture.online = true;
   fixture.supported = true;
+  fixture.media = true;
   fixture.hostOwner = true;
   fixture.data = {
     workspace_id: "fictional-workshop",
@@ -73,11 +79,20 @@ it("shows the saved zone and exact backend totals with separate labels and liste
   expect(html).toMatch(/>Available<[^>]+><[^>]+>KWD\s6\.874/);
 });
 
+it("distinguishes paid media and only offers the route to an eligible owner", () => {
+  expect(view()).toContain('href="/content?view=generations"');
+  fixture.media = false;
+  const html = view();
+  expect(html).toContain("Paid pictures and videos have separate limits.");
+  expect(html).not.toContain("/content?view=generations");
+});
+
 it("shows a genuine zero separately from an unavailable amount in Hindi", () => {
   fixture.data = { ...fixture.data, spent: null, reserved: { minor: 0, currency: "KWD" } };
   prefs.set((p) => ({ ...p, language: "hi" }));
   const html = view();
   expect(html).toContain("खर्च की सीमा");
+  expect(html).toContain("मीडिया की सीमाएँ देखें");
   expect(html).toContain("हर हफ़्ते · Asia/Kuwait");
   expect(html).toMatch(/>खर्च हुआ<[^>]+><[^>]+>उपलब्ध नहीं/);
   expect(html).toMatch(/>लंबित<[^>]+><[^>]+>KWD\s0\.000/);

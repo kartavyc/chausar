@@ -199,6 +199,10 @@ test("two simultaneous reviews across workspaces stay guarded while period chang
       reserved: null,
       remaining: null,
     });
+    await section(page).getByRole("link", { name: "Review media limits" }).click();
+    const costs = page.getByRole("region", { name: "Generation costs" });
+    await costs.getByRole("button", { name: "Edit limit" }).click();
+    await expect(page.getByRole("dialog", { name: "Limit paid generations" })).toBeVisible();
   } finally {
     await second.close();
   }

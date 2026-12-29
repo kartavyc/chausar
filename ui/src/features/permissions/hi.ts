@@ -39,8 +39,9 @@ export const hi = {
   "Spending limit": "खर्च की सीमा",
   "This account limit covers browser checkout payments and paid connector actions across all workspaces.":
     "खाते की यह सीमा सभी कार्यक्षेत्रों में ब्राउज़र से चेकआउट के भुगतान और कनेक्टर के शुल्क वाले कामों पर लागू होती है।",
-  "Model charges, account billing and incoming customer payments are outside this limit.":
-    "मॉडल का शुल्क, खाते की बिलिंग और ग्राहकों से मिलने वाले भुगतान इस सीमा के दायरे से बाहर हैं।",
+  "AI fees, subscriptions and customer payments are excluded. Paid pictures and videos have separate limits.":
+    "इसमें AI का शुल्क, सदस्यता और ग्राहकों से मिलने वाले भुगतान शामिल नहीं हैं। शुल्क वाली तस्वीरों और वीडियो की सीमाएँ अलग हैं।",
+  "Review media limits": "मीडिया की सीमाएँ देखें",
   "Could not verify the spending limit for this workspace.":
     "इस कार्यक्षेत्र के लिए खर्च की सीमा की पुष्टि नहीं हो सकी।",
   "No spending limit set": "खर्च की कोई सीमा तय नहीं है",

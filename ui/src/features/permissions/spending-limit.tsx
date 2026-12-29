@@ -4,6 +4,8 @@ import type { Input as OpInput, Output, Workspace } from "@/contracts";
 import { type EngineError, useAction, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Load, Section, Select, minorDigits, toast } from "@/kit";
+import { useCan } from "@/shell/role";
+import { Link } from "@/shell/router";
 import { formatSpendingAmount, parseSpendingAmount, spendingAmountText } from "./spending-limit-money";
 
 type View = Output<"permissions.spending_limit">;
@@ -30,6 +32,15 @@ export function SpendingLimitSection() {
 function SpendingLimit({ workspace }: { workspace: Workspace }) {
   const query = useOp("permissions.spending_limit", {}, { topics: ["settings", "receipts"], every: 60_000 });
   const [review, setReview] = useState<Review>();
+  const media = [
+    "content.assets",
+    "content.projects",
+    "content.generations",
+    "content.spend",
+    "content.paid_limit",
+  ] as const;
+  const can = useCan();
+  const showMedia = useHasAll(media) && media.every(can);
 
   return (
     <Section title={t("Spending limit")}>
@@ -37,7 +48,17 @@ function SpendingLimit({ workspace }: { workspace: Workspace }) {
         {t(
           "This account limit covers browser checkout payments and paid connector actions across all workspaces.",
         )}{" "}
-        {t("Model charges, account billing and incoming customer payments are outside this limit.")}
+        {t(
+          "AI fees, subscriptions and customer payments are excluded. Paid pictures and videos have separate limits.",
+        )}
+        {showMedia && (
+          <>
+            {" "}
+            <Link to="/content?view=generations" className="underline underline-offset-2">
+              {t("Review media limits")}
+            </Link>
+          </>
+        )}
       </p>
       {query.error ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
