@@ -29,6 +29,7 @@ fn fixture() {
     let thread = format!("thread-{account}");
     let turn = format!("turn-{account}");
     let mut probe = false;
+    let mut history_checks = 0;
     println!();
     for line in std::io::stdin().lock().lines() {
         let Ok(m) = serde_json::from_str::<Value>(&line.unwrap()) else { continue };
@@ -123,7 +124,9 @@ fn fixture() {
                     p,
                     &json!({"threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"})
                 );
-                ok(json!({"data":[{"id":if mode=="stale" {"other"} else {&turn},
+                history_checks += 1;
+                let stale = mode == "stale" || mode == "advanced" && history_checks > 1;
+                ok(json!({"data":[{"id":if stale {"other"} else {&turn},
                     "status":if mode=="unfinished" {"inProgress"} else {"completed"}}],"nextCursor":"older"}))
             }
             "thread/items/list" => {
@@ -141,7 +144,29 @@ fn fixture() {
                         json!({"type":"agentMessage","id":"final","phase":"final_answer","text":format!("Reply for {account}")}),
                     ),
                 ];
+                if matches!(mode.as_str(), "paged" | "cycle" | "foreign-page" | "switch-page") {
+                    if p["cursor"].is_null() {
+                        items.pop();
+                        items.extend((0..96).map(|_| item(json!({"type":"reasoning","text":"private"}))));
+                        if mode == "switch-page" {
+                            fs::write(file("switched"), "").unwrap();
+                        }
+                        ok(json!({"data":items,"nextCursor":"next"}));
+                        continue;
+                    }
+                    assert_eq!(p["cursor"], "next");
+                    items = items.split_off(4);
+                    if mode == "cycle" {
+                        ok(json!({"data":items,"nextCursor":"next"}));
+                        continue;
+                    }
+                    if mode == "foreign-page" {
+                        items[0]["threadId"] = "elsewhere".into();
+                    }
+                }
                 match mode.as_str() {
+                    "ambiguous-phase" => items[1]["item"]["phase"] = Value::Null,
+                    "overlap" => items[3]["item"]["id"] = "final".into(),
                     "foreign" => items[4]["turnId"] = "other".into(),
                     "prompt" => items[0]["item"]["content"][0]["text"] = "different".into(),
                     "two" => items.push(items[4].clone()),
@@ -283,6 +308,7 @@ async fn check(c: &Ctx, id: &str, provider: &str, success: bool) {
     let r = read();
     assert_eq!(r.state, if success { RunState::Done } else { RunState::Failed }, "{r:?}");
     assert_eq!(r.turn, 1);
+    assert_eq!(r.error.is_none(), success, "{r:?}");
     let answer = format!("Reply for {provider}");
     assert_eq!(r.result, success.then_some(answer.clone()));
     let chat = c.call("messages.list", json!({"conversation_id":r.conversation_id})).await.unwrap();
@@ -409,6 +435,12 @@ async fn incomplete_or_mismatched_history_never_becomes_a_reply() {
         "commentary",
         "switch",
         "truncated",
+        "advanced",
+        "cycle",
+        "foreign-page",
+        "switch-page",
+        "ambiguous-phase",
+        "overlap",
     ] {
         let c = start().await;
         let run = ask(&c, OTHER, mode, false).await;
@@ -443,5 +475,23 @@ async fn a_lost_stream_reads_the_original_turn_without_resubmitting() {
     let calls = fs::read_to_string(folder(c.k.home(), OTHER).join("calls")).unwrap();
     assert_eq!(calls.matches("turn/start").count(), 2, "one connection check and one chat");
     assert_eq!(calls.matches("thread/items/list").count(), 1);
+    c.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recovery_follows_only_the_owning_turn_across_pages() {
+    let c = start().await;
+    let run = ask(&c, OTHER, "paged", false).await;
+    let lost = chausar_kernel::Error::new(chausar_kernel::Code::Unavailable, "Connection lost.");
+    c.write(|tx| {
+        tx.execute("UPDATE runs SET error=? WHERE id=?", [serde_json::to_string(&lost)?, run.clone()])?;
+        Ok(())
+    })
+    .unwrap();
+    let c = open(cut(c).await).await;
+    check(&c, &run, OTHER, true).await;
+    let calls = fs::read_to_string(folder(c.k.home(), OTHER).join("calls")).unwrap();
+    assert_eq!(calls.matches("thread/items/list").count(), 2);
+    assert_eq!(calls.matches("thread/turns/list").count(), 2);
     c.k.shutdown().await;
 }

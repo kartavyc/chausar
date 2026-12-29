@@ -394,8 +394,20 @@ impl ProviderHub {
         Ok(last.is_some_and(|l| l != provider_id))
     }
     fn resolve_backup(&self, db: &Connection, ws: &str, pick: &Choice) -> Option<Resolved> {
-        self.check_pick(db, ws, pick).ok()?;
-        self.resolve_in(db, ws, pick).ok()
+        let resolved = self.resolve_in(db, ws, pick).ok()?;
+        // A backup may inherit the default model and effort. Validate those
+        // actual choices against the latest catalogue before handing work over.
+        self.check_pick(
+            db,
+            ws,
+            &Choice {
+                provider_id: Some(resolved.provider_id.clone()),
+                model: resolved.model.clone(),
+                effort: resolved.effort,
+            },
+        )
+        .ok()?;
+        Some(resolved)
     }
     /// Resolve a held backup using the current list and workspace permissions.
     pub fn quota_backup(
@@ -643,7 +655,11 @@ pub(crate) fn usable(p: &Provider) -> Result<()> {
     }
     // Discovering models after a host/key change is not a successful test.
     // A waiting agent must never send work to an untested replacement.
-    if matches!(p.id.as_str(), "lmstudio" | "ollama") && !p.custom && p.answered_at.is_none() {
+    if matches!(p.id.as_str(), "lmstudio" | "ollama" | "opencode" | "hermes" | "antigravity")
+        && !p.custom
+        && p.answered_at.is_none()
+        && !matches!(p.state, ProviderState::NeedsSignIn | ProviderState::NotInstalled)
+    {
         return Err(Error::new(Code::Missing, "Choose an AI that is ready to answer.")
             .data(serde_json::json!({ "provider": p.id, "need":"connection" })));
     }

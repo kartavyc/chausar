@@ -321,82 +321,124 @@ impl Codex {
         if meta["thread"]["id"] != thread || digest(meta["thread"]["cwd"].as_str()?) != accepted.cwd {
             return None;
         }
-        // Never page backwards looking for something that might fit. No other
-        // turn's items are requested, even if the session has years of history.
-        same_login().await?;
-        let latest = server
-            .call(
-                "thread/turns/list",
-                json!({
-                    "threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
-                }),
-            )
-            .await
-            .ok()?;
-        let [turn] = latest["data"].as_array()?.as_slice() else { return None };
-        if turn["id"] != accepted.turn || turn["status"] != "completed" || !turn["error"].is_null() {
-            return None;
+        // Only read the accepted turn, never hunt through earlier turns for a match.
+        // A long run can span many pages. Retain no tool output or reasoning between them.
+        let latest = || async {
+            same_login().await?;
+            let latest = server
+                .call(
+                    "thread/turns/list",
+                    json!({
+                        "threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
+                    }),
+                )
+                .await
+                .ok()?;
+            let [turn] = latest["data"].as_array()?.as_slice() else { return None };
+            (turn["id"] == accepted.turn
+                && turn["status"] == "completed"
+                && turn["error"].is_null()
+                && belongs(&latest, thread)
+                && belongs(turn, thread))
+            .then_some(())
+        };
+        latest().await?;
+        let mut evidence = Evidence::default();
+        let mut cursors = HashSet::new();
+        let mut params = json!({
+            "threadId":thread,"turnId":accepted.turn,"limit":100,"sortDirection":"asc"
+        });
+        for _ in 0..32 {
+            same_login().await?;
+            let page = server.call("thread/items/list", params.clone()).await.ok()?;
+            evidence.read(&page, accepted)?;
+            let next = page.get("nextCursor")?;
+            if next.is_null() {
+                let answer = evidence.answer?;
+                // A new turn or login during the read invalidates the whole result.
+                latest().await?;
+                same_login().await?;
+                return current().then_some(Reply {
+                    item: answer.0,
+                    text: answer.1,
+                    commentary: evidence.commentary,
+                });
+            }
+            let cursor = next.as_str()?;
+            if cursor.is_empty() || cursor.len() > 4096 || !cursors.insert(cursor.to_owned()) {
+                return None;
+            }
+            params["cursor"] = next.clone();
         }
-        same_login().await?;
-        let page = server
-            .call(
-                "thread/items/list",
-                json!({
-                    "threadId":thread,"turnId":accepted.turn,"limit":100,"sortDirection":"asc"
-                }),
-            )
-            .await
-            .ok()?;
-        let reply = final_reply(&page, accepted)?;
-        same_login().await?;
-        current().then_some(reply)
+        None
     }
 }
 
-fn final_reply(page: &Value, accepted: &Accepted) -> Option<Reply> {
-    if !page.get("nextCursor")?.is_null() {
-        return None;
-    }
-    let mut commentary = HashSet::new();
-    let mut asked = false;
-    let mut answer = None;
-    for entry in page["data"].as_array()? {
-        if entry["turnId"] != accepted.turn {
+fn belongs(value: &Value, thread: &str) -> bool {
+    value.get("threadId").is_none_or(|id| id == thread)
+}
+
+#[derive(Default)]
+struct Evidence {
+    commentary: HashSet<String>,
+    asked: bool,
+    answer: Option<(String, String)>,
+    ids: HashSet<String>,
+}
+
+impl Evidence {
+    fn read(&mut self, page: &Value, accepted: &Accepted) -> Option<()> {
+        let items = page["data"].as_array()?;
+        if items.is_empty()
+            || items.len() > 100
+            || !belongs(page, accepted.thread())
+            || page.get("turnId").is_some_and(|id| id != &accepted.turn)
+        {
             return None;
         }
-        let item = &entry["item"];
-        match item["type"].as_str()? {
-            "userMessage" => {
-                let [part] = item["content"].as_array()?.as_slice() else { return None };
-                if asked || part["type"] != "text" || digest(part["text"].as_str()?) != accepted.input {
-                    return None;
-                }
-                asked = true;
+        for entry in items {
+            let item = &entry["item"];
+            if entry["turnId"] != accepted.turn
+                || !belongs(entry, accepted.thread())
+                || !belongs(item, accepted.thread())
+                || item.get("turnId").is_some_and(|id| id != &accepted.turn)
+                || item["status"] == "inProgress"
+                || self.answer.is_some()
+            {
+                return None;
             }
-            "agentMessage" if item["phase"] == "commentary" => {
-                if let Some(id) = item["id"].as_str() {
-                    commentary.insert(id.to_string());
-                }
+            if let Some(id) = item["id"].as_str()
+                && (id.len() > 256 || !self.ids.insert(id.to_owned()))
+            {
+                return None;
             }
-            "agentMessage" if item["phase"] == "final_answer" => {
-                let id = item["id"].as_str()?;
-                let text = item["text"].as_str()?;
-                if !asked
-                    || answer.is_some()
-                    || !valid_id(id)
-                    || text.trim().is_empty()
-                    || text.len() > 1_000_000
-                {
-                    return None;
+            match item["type"].as_str()? {
+                "userMessage" => {
+                    let [part] = item["content"].as_array()?.as_slice() else { return None };
+                    if self.asked
+                        || part["type"] != "text"
+                        || digest(part["text"].as_str()?) != accepted.input
+                    {
+                        return None;
+                    }
+                    self.asked = true;
                 }
-                answer = Some((id, text));
+                "agentMessage" if self.asked && item["phase"] == "commentary" => {
+                    let id = item["id"].as_str().filter(|id| valid_id(id))?;
+                    self.commentary.insert(id.to_owned());
+                }
+                "agentMessage" if self.asked && item["phase"] == "final_answer" => {
+                    let id = item["id"].as_str().filter(|id| valid_id(id))?;
+                    let text = item["text"].as_str()?;
+                    if text.trim().is_empty() || text.len() > 1_000_000 {
+                        return None;
+                    }
+                    self.answer = Some((id.into(), text.into()));
+                }
+                "agentMessage" => return None,
+                _ => {}
             }
-            _ => {}
         }
+        Some(())
     }
-    let (id, text) = answer?;
-    if commentary.contains(id) {
-        return None;
-    }
-    Some(Reply { item: id.into(), text: text.into(), commentary })
 }

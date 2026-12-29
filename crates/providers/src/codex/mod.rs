@@ -60,8 +60,7 @@ pub(crate) fn capabilities() -> Capabilities {
 }
 
 fn system() -> Option<PathBuf> {
-    let bundled = PathBuf::from("/Applications/Codex.app/Contents/Resources/codex");
-    paths::find("codex").or_else(|| bundled.is_file().then_some(bundled))
+    paths::find("codex").or_else(|| paths::find("/Applications/Codex.app/Contents/Resources/codex"))
 }
 
 pub struct Codex {
@@ -528,7 +527,7 @@ impl Runtime for Codex {
         let mut late = vec![];
         let mut end = self
             .follow(
-                &s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts, &dispatch,
+                &s, &mut req, &events, &mut news, &mut map, &mut guard, &turn, &mut late, receipts, &dispatch,
             )
             .await;
         let mut continued = false;
@@ -566,7 +565,7 @@ impl Runtime for Codex {
                 map.resume(&turn);
                 end = self
                     .follow(
-                        &s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts,
+                        &s, &mut req, &events, &mut news, &mut map, &mut guard, &turn, &mut late, receipts,
                         &dispatch,
                     )
                     .await;
@@ -689,18 +688,38 @@ impl Codex {
         events: &mpsc::Sender<TurnEvent>,
         news: &mut mpsc::UnboundedReceiver<Note>,
         map: &mut Mapper,
-        thread: &str,
+        guard: &mut Leave,
         turn: &str,
         late: &mut Vec<Input>,
         receipts: &mut Steering,
         dispatch: &DispatchGuard,
     ) -> Result<Finish> {
         let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
-        let interrupt = json!({ "threadId": thread, "turnId": turn });
+        let thread = &guard.thread;
+        let interrupt = s.call("turn/interrupt", json!({ "threadId": thread, "turnId": turn }));
+        tokio::pin!(interrupt);
+        let mut acknowledged = false;
         loop {
+            if stopping.is_some() {
+                // The pinned call below now owns the interruption, even if
+                // this future is dropped while waiting for its response.
+                guard.turn = None;
+            }
             let give_up =
                 stopping.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(86_400));
             tokio::select! {
+                biased;
+                _ = req.cancel.cancelled(), if stopping.is_none() => {
+                    stopping = Some(tokio::time::Instant::now() + Duration::from_secs(8));
+                }
+                // Some servers send turn/completed before acknowledging interrupt.
+                // Keep reading while it is outstanding, and never send it twice.
+                _ = &mut interrupt, if stopping.is_some() && !acknowledged => {
+                    acknowledged = true;
+                }
+                _ = tokio::time::sleep_until(give_up), if stopping.is_some() => {
+                    return if req.cancel.is_cancelled() { Err(fault::stopped()) } else { Err(fault::auth(ID, NAME)) };
+                }
                 n = news.recv() => {
                     let (method, params) = match n {
                         Some(Note::Event(method, params)) => (method, params),
@@ -719,42 +738,46 @@ impl Codex {
                             }
                             continue;
                         }
+                        None if req.cancel.is_cancelled() => return Err(fault::stopped()),
                         None => return Err(fault::lost(ID, NAME)),
                     };
                     let (out, finish) = map.on(&method, &params);
                     for e in out {
+                        // Account for work already done, but do not publish a
+                        // late answer or restart progress after the owner stops.
+                        if req.cancel.is_cancelled() && matches!(e, TurnEvent::Text { .. }
+                            | TurnEvent::TextDelta { .. } | TurnEvent::Thinking { .. } | TurnEvent::Plan { .. }) {
+                            continue;
+                        }
                         let _ = events.send(e).await;
                     }
                     if let Some(f) = finish {
-                        return Ok(f);
+                        guard.turn = None;
+                        return Ok(if req.cancel.is_cancelled() { Finish::Interrupted } else { f });
                     }
                     if map.locked_out && stopping.is_none() {
                         // Codex would keep retrying for half a minute with credentials that cannot work.
                         stopping = Some(tokio::time::Instant::now() + Duration::from_secs(8));
-                        let _ = s.call("turn/interrupt", interrupt.clone()).await;
                     }
                 }
-                more = req.steer.recv(), if steering => match more {
+                more = req.steer.recv(), if steering && stopping.is_none() => match more {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let p = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&parts) });
-                        if let Err(e) = s.call_guarded("turn/steer", p, dispatch).await {
-                            tracing::debug!(error = %e, "too late to steer");
-                            late.extend(parts);
-                        } else {
+                        let reply = tokio::select! {
+                            biased;
+                            _ = req.cancel.cancelled() => continue,
+                            r = s.call_guarded("turn/steer", p, dispatch) => r,
+                        };
+                        if reply.is_ok_and(|r| r["turnId"] == turn) {
                             receipts.confirm(ticket);
                             map.steered();
+                        } else {
+                            late.extend(parts);
                         }
                     }
                     None => steering = false,
                 },
-                _ = req.cancel.cancelled(), if stopping.is_none() => {
-                    stopping = Some(tokio::time::Instant::now() + Duration::from_secs(8));
-                    let _ = s.call("turn/interrupt", interrupt.clone()).await;
-                }
-                _ = tokio::time::sleep_until(give_up) => {
-                    return if req.cancel.is_cancelled() { Err(fault::stopped()) } else { Err(fault::auth(ID, NAME)) };
-                }
             }
         }
     }

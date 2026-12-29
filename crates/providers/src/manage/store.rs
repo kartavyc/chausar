@@ -373,7 +373,8 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     // Signed out, and it never says who it is: whoever signs in next may be someone else.
     let anyone =
         h.found == Found::NeedsSignIn && before.kind == ProviderKind::Program && before.known_as.is_none();
-    let lost_program = id == crate::acp::antigravity::ID && h.found == Found::NotInstalled;
+    let lost_program =
+        matches!(id, crate::acp::antigravity::ID | "opencode" | "hermes") && h.found == Found::NotInstalled;
     let answered = before.answered_at.is_some() && !other && !anyone && !lost_program;
     let spent = before.spent && !other;
     let known_trouble = before.state == ProviderState::Unhealthy && !other && needs_an_answer(&before.fix);
@@ -416,12 +417,12 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     // A custom server's list belongs to this check and credential. An empty or failed check
     // must not keep advertising routes from an earlier address or key.
     let checked_custom_server = how == Look::Check && before.custom && before.kind == ProviderKind::Local;
-    let models = if h.models.is_empty() && !gone && !checked_custom_server && !catalog {
+    let models = if h.models.is_empty() && !gone && !other && !checked_custom_server && !catalog {
         &before.models
     } else {
         &h.models
     };
-    let keep_limits = h.limits.is_empty() && h.found == Found::Unproven;
+    let keep_limits = !other && h.limits.is_empty() && h.found == Found::Unproven;
     let limits = if keep_limits { &before.limits } else { &h.limits };
     // Keep the existing limits for ordinary provider health. A full check
     // without plan usage cannot refresh that evidence for background reviews.
@@ -521,7 +522,7 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
     }
     if why.state == ProviderState::NeedsSignIn && p.kind == ProviderKind::Program {
         super::sign_in_expiry::suspend(tx, id)?;
-        if matches!(id, "hermes" | "antigravity") {
+        if matches!(id, "hermes" | "antigravity" | "opencode") {
             tx.execute("UPDATE providers SET models='[]', answered_at=NULL WHERE id=?", [id])?;
         }
     }
@@ -591,7 +592,7 @@ pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
             reason='You switched it off.' WHERE id=?",
         [id],
     )?;
-    if matches!(id, "hermes" | "antigravity") {
+    if matches!(id, "hermes" | "antigravity" | "opencode") {
         tx.execute("UPDATE providers SET models='[]' WHERE id=?", [id])?;
     }
     tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;

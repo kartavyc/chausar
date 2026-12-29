@@ -163,7 +163,9 @@ impl Copies {
             return Ok(Library::default());
         }
         let lib: Library = serde_json::from_slice(&package::json_bytes(&path)?).map_err(|_| bad())?;
-        if lib.copies.iter().any(|c| !c.release.valid())
+        let mut seen = std::collections::HashSet::new();
+        if lib.copies.len() > 5
+            || lib.copies.iter().any(|c| !c.release.valid() || !seen.insert(&c.release.sha256))
             || lib.selected.as_ref().is_some_and(|s| lib.get(s).is_err())
             || lib.download_attempt.as_ref().is_some_and(|a| !a.valid())
         {
@@ -225,13 +227,9 @@ impl Copies {
         let Some(id) = &lib.selected else {
             return Ok(None);
         };
-        let dir = self.root.join(id);
-        package::dir(&dir).map_err(|_| bad())?;
-        package::dir(&dir.join("bin")).map_err(|_| bad())?;
-        if !dir.join("bin/codex").symlink_metadata().is_ok_and(|m| m.is_file()) {
-            return Err(bad());
-        }
-        Ok(Some(lib.get(id)?.release.version.clone()))
+        let record = lib.get(id)?;
+        package::present(&self.root.join(id), record).map_err(|_| bad())?;
+        Ok(Some(record.release.version.clone()))
     }
 
     /// Once selected, require exactly this copy on every process start. A bad

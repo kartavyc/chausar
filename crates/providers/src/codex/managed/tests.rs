@@ -195,7 +195,13 @@ async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version
     let restored = Copies::new(m.root.clone());
     restored.select(&codex, &restored.library().unwrap().revision, Some(one.sha256.clone())).await.unwrap();
     assert_eq!(restored.selected().await.unwrap(), Some(program.clone()));
-    fs::write(m.root.join(&one.sha256).join("codex-path/rg"), "changed").unwrap();
+    let helper = m.root.join(&one.sha256).join("codex-path/rg");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(m.selected_version().is_err(), "discovery must not claim a broken helper is usable");
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(m.selected_version().unwrap().as_deref(), Some("0.181.0"));
+    fs::write(&helper, "changed").unwrap();
     assert!(codex.launch().await.is_err(), "no fallback to a different program");
     m.select(&codex, &m.library().unwrap().revision, None).await.unwrap();
     assert!(m.selected().await.unwrap().is_none());

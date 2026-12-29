@@ -185,3 +185,32 @@ async fn the_clock_never_sends_a_test() {
 
 #[cfg(unix)]
 mod antigravity;
+
+#[tokio::test]
+async fn a_replacement_login_never_inherits_a_model_list_or_quota() {
+    use crate::runtime::Runtime;
+    let (k, d, a) = setup(Found::Unproven).await;
+    k.db().write(|tx| store::connect(tx, "a")).unwrap();
+    let mut original = health(Found::Proven);
+    original.account = Some("first@example.test".into());
+    original.models = Scripted::echo().models().await.unwrap();
+    original.limits.push(crate::backend::Limit {
+        name: "Plan".into(),
+        used_percent: 99.0,
+        window_minutes: None,
+        resets_at: None,
+        credits_available: Some(true),
+    });
+    a.becomes(original);
+    d.look(&k, "a", Look::Check).await.unwrap();
+    d.hub.report(&k, "a", None).unwrap();
+    assert_eq!(state(&k).limits.len(), 1);
+    let mut replacement = health(Found::Unproven);
+    replacement.account = Some("second@example.test".into());
+    a.becomes(replacement);
+    let current = d.look(&k, "a", Look::Check).await.unwrap();
+    assert!(current.models.is_empty() && current.limits.is_empty());
+    assert!(current.answered_at.is_none());
+    assert_eq!(current.state, ProviderState::Unhealthy);
+    k.shutdown().await;
+}

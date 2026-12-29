@@ -60,7 +60,7 @@ fn fixture() {
         std::fs::write(dir.join("heard"), first.to_string()).unwrap();
         let mut id = first["uuid"].as_str().unwrap().to_string();
         let says = |t: &str| json!({ "type": "text", "text": t });
-        let key = if role == "metered" { "ANTHROPIC_API_KEY" } else { "none" };
+        let key = if matches!(role, "metered" | "partial-usage") { "ANTHROPIC_API_KEY" } else { "none" };
         io.say(json!({ "type": "system", "subtype": "hook_started", "session_id": SESSION }));
         io.say(json!({
             "type": "system", "subtype": "init", "session_id": SESSION, "model": "claude-opus-5-5",
@@ -176,6 +176,45 @@ fn fixture() {
                 assert!(io.hear().is_none(), "stdin should close");
                 std::fs::write(dir.join("finished"), "").unwrap();
             }
+            "partial-usage" => {
+                stream(io, "main", &["Measured."]);
+                event(io, json!({"type":"message_stop"}));
+                done(io, &[&id], json!({"modelUsage":null,"total_cost_usd":null}));
+            }
+            "replayed" => {
+                let tool =
+                    json!({"type":"tool_use","name":"Read","id":"read","input":{"file_path":"fixture"}});
+                block(io, "main", tool.clone());
+                results(io, "read", false, json!("ok"));
+                block(io, "main", tool);
+                io.say(json!({"type":"assistant","session_id":"different","message":{"id":"other","content":[says("other session")]}}));
+                done(io, &[&id], json!({"parent_tool_use_id":"helper","result":"other answer"}));
+                stream(io, "main", &["Mine."]);
+                done(
+                    io,
+                    &[&id],
+                    json!({"modelUsage":{
+                        "claude-opus-5-5":{"contextWindow":1234,"inputTokens":120,"outputTokens":20},
+                        "helper":{"contextWindow":9876,"inputTokens":10,"outputTokens":2}
+                    }}),
+                );
+            }
+            "late-missing" => {
+                block(
+                    io,
+                    "main",
+                    json!({"type":"tool_use","name":"Bash","id":"run","input":{"command":"true"}}),
+                );
+                done(
+                    io,
+                    &[&id],
+                    json!({"is_error":true,"result":format!("No conversation found with session ID: {SESSION}")}),
+                );
+            }
+            "other-session" => done(io, &[&id], json!({"session_id":"other","result":"not ours"})),
+            "unmatched" => done(io, &["wrong"], json!({"result":"not ours"})),
+            "mixed" => done(io, &[&id, "wrong"], json!({"result":"not ours"})),
+            "conflicting" => done(io, &[&id], json!({"user_message_uuid":"wrong"})),
             "out-of-order" => {
                 let second = io.hear().unwrap();
                 let third = io.hear().unwrap();
@@ -183,6 +222,7 @@ fn fixture() {
                     assert_eq!(push["message"]["content"], json!([{"type": "text", "text": "Blue"}]));
                 }
                 done(io, &[&id, third["uuid"].as_str().unwrap()], json!({}));
+                done(io, &[&id], json!({"is_error":true,"result":"stale failure"}));
                 done(io, &[second["uuid"].as_str().unwrap()], json!({"is_error": true, "result": "Failed"}));
             }
             "steered" => {
@@ -856,4 +896,57 @@ async fn an_extra_folder_never_opens_a_closed_home() {
         .iter()
         .any(|e| matches!(e, TurnEvent::Notice { text } if text.contains("left out")));
     assert!(noted, "the run says so");
+}
+
+#[tokio::test]
+async fn missing_totals_preserve_stream_measurements_and_unknown_cost() {
+    let p = Place::new();
+    let (mut req, _steer) = request("Again", &p.work(), Tools::none());
+    req.session = Some(format!("{SESSION}@chausar#300.12.4.900"));
+    let end = p.claude("partial-usage").turn(req, collect().0).await.unwrap();
+    assert_eq!(end.session, Some(format!("{SESSION}@chausar#400.102.24.900")));
+    let u = end.usage;
+    assert_eq!((u.input_tokens, u.cached_tokens, u.output_tokens), (100, 90, 20));
+    assert_eq!((u.context_tokens, u.context_window, u.cost_micros), (Some(120), None, None));
+}
+
+#[tokio::test]
+async fn a_replayed_tool_and_foreign_answers_do_not_change_the_main_turn() {
+    let p = Place::new();
+    let (req, _steer) = request("Hi", &p.work(), Tools::none());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+    let end = p.claude("replayed").turn(req, tx).await.unwrap();
+    assert_eq!(end.text, "Mine.");
+    assert_eq!(end.usage.context_window, Some(1234));
+    assert_eq!(end.usage.input_tokens, 130);
+    let mut events = vec![];
+    while let Some(event) = rx.recv().await {
+        events.push(event)
+    }
+    assert_eq!(events.iter().filter(|e| matches!(e, TurnEvent::ToolStarted { .. })).count(), 1);
+    assert!(!json!(events).to_string().contains("other session"));
+}
+
+#[tokio::test]
+async fn diagnostics_after_dispatch_and_unmatched_results_never_replay_work() {
+    for role in ["late-missing", "other-session", "unmatched", "mixed", "conflicting"] {
+        let p = Place::new();
+        let (mut req, _steer) = request("Again", &p.work(), Tools::none());
+        req.session = Some(format!("{SESSION}@chausar#0.0.0.0"));
+        assert!(p.claude(role).turn(req, collect().0).await.is_err());
+        assert!(!p.has("run1"), "{role}");
+    }
+}
+
+#[tokio::test]
+async fn malformed_versions_never_gain_permission_to_run_a_turn() {
+    for version in ["2.1.bad", "bad.1.300", "2.0.0.0"] {
+        let p = Place::new();
+        p.put("version", version);
+        let claude = p.claude("works");
+        assert_eq!(claude.check().await.found, Found::Broken);
+        let (req, _steer) = request("Never sent", &p.work(), Tools::none());
+        assert_eq!(claude.turn(req, collect().0).await.unwrap_err().code, Code::NotAllowedNow);
+        assert!(!p.has("run0"));
+    }
 }

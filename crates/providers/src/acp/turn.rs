@@ -55,6 +55,7 @@ impl Acp {
         let method = reopening(&live.hello);
         if let (Some(method), Some(old)) = (method, &req.session) {
             let id = split(old).0;
+            live.watch.session = Some(id.into());
             let mut params = params.clone();
             params["sessionId"] = id.into();
             if self.is_antigravity() {
@@ -85,8 +86,9 @@ impl Acp {
         if self.is_antigravity() {
             params["_meta"] = super::antigravity::session_meta();
         }
+        live.watch = Default::default();
         let v = self.ask(live, "session/new", params, limit).await?;
-        let Some(id) = v["sessionId"].as_str() else {
+        let Some(id) = v["sessionId"].as_str().filter(|s| !s.trim().is_empty()) else {
             return Err(fault::protocol(&self.about.id, &self.about.name, "a session without an id"));
         };
         Ok((id.into(), v))
@@ -101,7 +103,18 @@ impl Acp {
         chosen: Option<&str>,
         effort: Option<Effort>,
     ) -> Result<Option<ModelInfo>> {
+        if about.get("sessionId").is_some_and(|id| id != session) {
+            return Err(fault::protocol(&self.about.id, &self.about.name, "unexpected session"));
+        }
         let mut found = models(about, &live.hello);
+        if self.is_opencode() {
+            found.retain(|m| !m.id.trim().is_empty() && m.id != "default");
+            if let Some(want) = chosen.filter(|m| *m != "default")
+                && found.iter().filter(|m| m.id == want).count() != 1
+            {
+                return Err(fault::no_model(&self.about.id, &self.about.name, Some(want)));
+            }
+        }
         if self.is_antigravity() {
             super::hermes::clean(&mut found);
             found.retain(|m| m.id != "default");
@@ -113,7 +126,7 @@ impl Acp {
         let chosen =
             chosen.or_else(|| found.first().filter(|_| self.is_antigravity()).map(|m| m.id.as_str()));
         // A late turn must not refill a revoked or refreshed account catalogue.
-        if !found.is_empty() && !self.is_hermes() && !self.is_antigravity() {
+        if !found.is_empty() && !self.is_hermes() && !self.is_antigravity() && !self.is_opencode() {
             self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clone_from(&found);
         }
         let mut current = found.iter().find(|m| m.is_default).map(|m| m.id.clone());
@@ -122,6 +135,9 @@ impl Acp {
         // Some programs acknowledge the change but return their previous (possibly paid)
         // model. Never send a prompt when the reply contradicts an explicit choice.
         let confirm = |reply: &Value| -> Result<()> {
+            if reply.get("sessionId").is_some_and(|id| id != session) {
+                return Err(fault::protocol(&self.about.id, &self.about.name, "unexpected session"));
+            }
             if let Some(want) = chosen.filter(|m| *m != "default") {
                 let mut reported = reply["configOptions"]
                     .as_array()
@@ -129,7 +145,8 @@ impl Acp {
                     .flatten()
                     .filter(|o| o["category"] == "model")
                     .filter_map(|o| o["currentValue"].as_str())
-                    .chain(reply["models"]["currentModelId"].as_str());
+                    .chain(reply["models"]["currentModelId"].as_str())
+                    .chain(reply["currentModelId"].as_str());
                 if reported.any(|model| model != want) {
                     return Err(fault::no_model(&self.about.id, &self.about.name, Some(want)));
                 }
@@ -161,6 +178,8 @@ impl Acp {
                 options = set["configOptions"].clone(); // each model has its own thinking levels
             }
             current = Some(want.into());
+        } else {
+            confirm(about)?;
         }
         if let (Some(effort), Some(o)) = (effort, option(&options, "thought_level"))
             && let Some(value) = level(o, effort)
@@ -201,9 +220,24 @@ impl Acp {
         };
         match Self::call(live, method, params, QUICK).await {
             Ok(set) => {
+                if set.get("sessionId").is_some_and(|id| id != session)
+                    || set["configOptions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|o| o["category"] == "mode")
+                        .filter_map(|o| o["currentValue"].as_str())
+                        .chain(set["modes"]["currentModeId"].as_str())
+                        .any(|actual| actual != mode)
+                {
+                    return Err(fault::no_restraint(&self.about.id, &self.about.name));
+                }
                 // A mode change can also replace the session's model catalogue.
                 if option(&set["configOptions"], "model").is_some() {
                     about["configOptions"] = set["configOptions"].clone();
+                }
+                if set["models"].is_object() {
+                    about["models"] = set["models"].clone();
                 }
                 Ok(mode)
             }
@@ -241,14 +275,6 @@ impl Acp {
                 }
                 tokio::select! {
                     biased;
-                    Some(m) = news.recv() => {
-                        watch.hear(&m);
-                        if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
-                            asks.add(ask, req.tools.clone(), self.ask_for);
-                        }
-                    }
-                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events, req, story).await,
-                    r = &mut call => break r,
                     _ = req.cancel.cancelled(), if stopping.is_none() => {
                         // Every question still open is withdrawn, and the program hears so.
                         asks.withdraw(peer, story).await;
@@ -260,16 +286,24 @@ impl Acp {
                         peer.stop();
                         return Err(fault::stopped());
                     }
+                    r = &mut call => break r,
+                    Some(m) = news.recv() => {
+                        watch.hear(&m);
+                        if let Some(ask) = Self::hear(peer, session, m, req, events, story, false).await {
+                            asks.add(ask, req.tools.clone(), self.ask_for);
+                        }
+                    }
+                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events, req, story).await,
                 }
             }
         };
         asks.withdraw(peer, story).await;
-        while let Ok(m) = news.try_recv() {
+        // Drain only the backlog already queued at completion. Never grant
+        // a permission after the prompt has ended, including automatic ones.
+        for _ in 0..news.len() {
+            let Ok(m) = news.try_recv() else { break };
             watch.hear(&m);
-            if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
-                story.deny_tool(&ask.tool_call, &ask.act.request);
-                peer.reply(ask.id, cancelled()).await; // the turn is over
-            }
+            Self::hear(peer, session, m, req, events, story, true).await;
         }
         if req.cancel.is_cancelled() {
             return Err(fault::stopped());
@@ -315,6 +349,7 @@ impl Acp {
         req: &TurnRequest,
         events: &mpsc::Sender<TurnEvent>,
         story: &mut Story,
+        finished: bool,
     ) -> Option<Ask> {
         match m {
             Incoming::Note { method, params } => {
@@ -334,9 +369,13 @@ impl Acp {
                 None
             }
             Incoming::Ask { id, method, params } if method == "session/request_permission" => {
+                if params["sessionId"] != session {
+                    peer.reply(id, cancelled()).await;
+                    return None;
+                }
                 let call = &params["toolCall"];
                 let tool_call = call["toolCallId"].as_str().unwrap_or_default();
-                if req.cancel.is_cancelled() {
+                if finished || req.cancel.is_cancelled() {
                     if let Some(e) = story.private_permission(call) {
                         let _ = events.send(e).await;
                     }
@@ -499,7 +538,7 @@ impl Acp {
         let keep = (able.sessions && !live.goal_review).then(|| format!("{id}#{told}"));
         let _ = events.send(TurnEvent::Started { session: keep.clone(), model: model.clone() }).await;
         if keep.is_some() {
-            self.remember(&id, &req.cwd, req.model.as_deref());
+            self.remember(&id, &req.cwd, model.as_deref().or(req.model.as_deref()));
         }
         live.watch.begin();
 

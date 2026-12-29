@@ -36,6 +36,10 @@ pub struct Mapper {
     delegated: HashMap<String, String>,
     /// What the dropped turn is known to have left behind. See `resumable`.
     trace: Trace,
+    starts: HashSet<String>,
+    ends: HashSet<String>,
+    /// Session-wide counter used only to distinguish repeated usage notifications.
+    watermark: Option<u64>,
     /// A message still being streamed, by the name it is shown under.
     partial: Option<String>,
     /// One that a dropped stream left unfinished. The next message takes its place.
@@ -83,6 +87,8 @@ impl Mapper {
     /// Go on in another turn of the same conversation, with the totals so far.
     pub fn resume(&mut self, turn: &str) {
         self.turn = Some(turn.into());
+        self.starts.clear();
+        self.ends.clear();
         self.cut_off();
     }
     fn cut_off(&mut self) {
@@ -119,19 +125,40 @@ impl Mapper {
     /// Feed one notification that belongs to this thread.
     pub fn on(&mut self, method: &str, p: &Value) -> (Vec<TurnEvent>, Option<Finish>) {
         let turn = p["turnId"].as_str().or_else(|| p["turn"]["id"].as_str());
+        if let Some(mine) = &self.turn
+            && (turn != Some(mine) || p["turn"].get("id").is_some_and(|id| id != mine))
+        {
+            return (vec![], None);
+        }
         if method == "turn/started" {
             if self.turn.is_none() {
                 self.turn = turn.map(str::to_string);
             }
             return (vec![], None);
         }
-        // Late news about an earlier turn, replayed when a thread is loaded.
-        if let (Some(mine), Some(theirs)) = (&self.turn, turn)
-            && mine != theirs
+        // Replay can otherwise revive a finished tool or count the same completed
+        // call twice as evidence that it is safe to continue. Helper status can
+        // legitimately change on a repeated wait item, so it has its own filter.
+        if matches!(method, "item/started" | "item/completed")
+            && p["item"]["type"] != "collabAgentToolCall"
+            && let Some(id) = p["item"]["id"].as_str().filter(|s| !s.is_empty())
+        {
+            if self.ends.contains(id) {
+                return (vec![], None);
+            }
+            if method == "item/completed" {
+                self.ends.insert(id.into());
+            } else if !self.starts.insert(id.into()) {
+                return (vec![], None);
+            }
+        }
+        let item = p["itemId"].as_str().unwrap_or_default().to_string();
+        if method.starts_with("item/")
+            && !matches!(method, "item/started" | "item/completed")
+            && self.ends.contains(&item)
         {
             return (vec![], None);
         }
-        let item = p["itemId"].as_str().unwrap_or_default().to_string();
         let delta = || p["delta"].as_str().unwrap_or_default().to_string();
         let out = match method {
             "item/agentMessage/delta" => {
@@ -176,12 +203,23 @@ impl Mapper {
                     .collect(),
             }],
             "thread/tokenUsage/updated" => {
-                let (last, n) = (&p["tokenUsage"]["last"], |v: &Value| v.as_u64().unwrap_or(0));
-                self.usage.input_tokens += n(&last["inputTokens"]);
-                self.usage.cached_tokens += n(&last["cachedInputTokens"]);
-                self.usage.output_tokens += n(&last["outputTokens"]);
-                self.usage.context_tokens = last["totalTokens"].as_u64();
-                self.usage.context_window = p["tokenUsage"]["modelContextWindow"].as_u64();
+                let report = &p["tokenUsage"];
+                let last = &report["last"];
+                let Some(context) = last["totalTokens"].as_u64() else { return (vec![], None) };
+                if let Some(total) = report["total"]["totalTokens"].as_u64() {
+                    if self.watermark.is_some_and(|seen| total <= seen) {
+                        return (vec![], None);
+                    }
+                    self.watermark = Some(total);
+                }
+                let input = last["inputTokens"].as_u64().unwrap_or_default();
+                let cached = last["cachedInputTokens"].as_u64().unwrap_or_default().min(input);
+                let output = last["outputTokens"].as_u64().unwrap_or_default();
+                self.usage.input_tokens = self.usage.input_tokens.saturating_add(input);
+                self.usage.cached_tokens = self.usage.cached_tokens.saturating_add(cached);
+                self.usage.output_tokens = self.usage.output_tokens.saturating_add(output);
+                self.usage.context_tokens = Some(context);
+                self.usage.context_window = report["modelContextWindow"].as_u64().filter(|v| *v > 0);
                 vec![TurnEvent::Usage(self.usage.clone())]
             }
             "error" => {
@@ -214,7 +252,9 @@ impl Mapper {
             } else if self.answer.is_empty() {
                 // The messages never reached us; the summary still has them.
                 let said = turn["items"].as_array().into_iter().flatten().rev();
-                if let Some(i) = said.into_iter().find(|i| i["type"] == "agentMessage") {
+                if let Some(i) = said.into_iter().find(|i| i["type"] == "agentMessage")
+                    && (i["phase"].is_null() || i["phase"] == "final_answer")
+                {
                     self.answer = i["text"].as_str().unwrap_or_default().into();
                     self.cut_off();
                     out.push(TurnEvent::Text {
@@ -423,3 +463,6 @@ mod helper_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod replay_tests;

@@ -54,6 +54,15 @@ pub enum Incoming {
 }
 
 type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, RpcError>>>>>;
+// The caller can lose a select race to cancellation or an outer timeout. In
+// particular the shared Codex server can live long after that caller is gone.
+struct Pending<'a>(&'a Waiting, u64);
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        lock(self.0).remove(&self.1);
+    }
+}
+
 pub struct Peer {
     process: Process,
     waiting: Waiting,
@@ -128,6 +137,7 @@ impl Peer {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.waiting).insert(id, tx);
+        let _pending = Pending(&self.waiting, id);
         let frame = self.frame(json!({ "id": id, "method": method, "params": params }));
         let sent = if let Some(guard) = guard {
             tokio::time::timeout(limit, self.process.send_dispatch_guarded(&frame, guard, None))
@@ -135,10 +145,9 @@ impl Peer {
                 .map_err(|_| CallError::Timeout)
                 .and_then(|sent| sent.map_err(CallError::Blocked))
         } else {
-            Ok(self.process.send(&frame).await)
+            tokio::time::timeout(limit, self.process.send(&frame)).await.map_err(|_| CallError::Timeout)
         };
         if !matches!(sent, Ok(true)) {
-            lock(&self.waiting).remove(&id);
             return Err(sent.err().unwrap_or(CallError::Gone));
         }
         let gone = self.process.gone();
@@ -149,13 +158,9 @@ impl Peer {
                 Err(_) => Err(CallError::Gone),
             },
             _ = async { gone.cancelled().await; tokio::time::sleep(Duration::from_millis(250)).await } => {
-                lock(&self.waiting).remove(&id);
                 Err(CallError::Gone)
             }
-            _ = tokio::time::sleep(limit) => {
-                lock(&self.waiting).remove(&id);
-                Err(CallError::Timeout)
-            }
+            _ = tokio::time::sleep(limit) => Err(CallError::Timeout),
         }
     }
     pub async fn note(&self, method: &str, params: Value) {

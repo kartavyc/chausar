@@ -8,7 +8,7 @@ use crate::rpc::{CallError, Incoming, Peer};
 use crate::runtime::*;
 use chausar_kernel::{Error, Result};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -169,24 +169,46 @@ impl Server {
         {
             return Ok(m.clone());
         }
-        let (mut out, mut cursor) = (vec![], Value::Null);
-        for _ in 0..20 {
-            let page = self.call("model/list", json!({ "cursor": cursor })).await?;
-            out.extend(
-                page["data"].as_array().into_iter().flatten().filter(|m| m["hidden"] != true).map(model),
-            );
-            cursor = page["nextCursor"].clone();
-            if !cursor.is_string() {
-                break;
-            }
+        let revision = *self.changed.borrow();
+        let mut ids = HashSet::new();
+        let out = self
+            .catalogue(false)
+            .await?
+            .iter()
+            .filter(|m| m["hidden"] != true)
+            .map(model)
+            .filter(|m| !m.id.trim().is_empty() && ids.insert(m.id.clone()))
+            .collect::<Vec<_>>();
+        let mut cache = lock(&self.models);
+        if *self.changed.borrow() != revision {
+            return Err(CallError::Blocked(fault::stopped()));
         }
-        *lock(&self.models) = Some((Instant::now(), out.clone()));
+        *cache = Some((Instant::now(), out.clone()));
         Ok(out)
     }
+
+    async fn catalogue(&self, hidden: bool) -> Result<Vec<Value>, CallError> {
+        let mut seen = HashSet::new();
+        let mut out = vec![];
+        let mut args = json!({"cursor":null,"includeHidden":hidden});
+        for _ in 0..20 {
+            let mut page = self.call("model/list", args.clone()).await?;
+            let Some(data) = page.get_mut("data").and_then(Value::as_array_mut) else { break };
+            out.append(data);
+            match &page["nextCursor"] {
+                Value::Null => return Ok(out),
+                Value::String(cursor) if !cursor.is_empty() && seen.insert(cursor.clone()) => {
+                    args["cursor"] = cursor.clone().into();
+                }
+                _ => break,
+            }
+        }
+        Err(CallError::Blocked(fault::protocol(super::ID, super::NAME, "incomplete model list")))
+    }
+
     /// The name this model uses for an effort, or the closest one it has.
     pub async fn effort(&self, model: Option<&str>, want: Effort) -> Option<String> {
-        let page = self.call("model/list", json!({ "includeHidden": true })).await.ok()?;
-        let list = page["data"].as_array()?;
+        let list = self.catalogue(true).await.ok()?;
         let m = match model {
             Some(id) => list.iter().find(|m| m["model"] == id || m["id"] == id)?,
             None => list.iter().find(|m| m["isDefault"] == true)?,
@@ -241,14 +263,14 @@ fn model(m: &Value) -> ModelInfo {
     let names = m["supportedReasoningEfforts"].as_array().into_iter().flatten();
     let efforts = efforts(names.filter_map(|e| e["reasoningEffort"].as_str()));
     let images = m["inputModalities"].as_array().is_none_or(|a| a.iter().any(|x| x == "image"));
-    let text = |k: &str| m[k].as_str().map(str::to_string);
+    let text = |k: &str| m[k].as_str().filter(|v| !v.trim().is_empty()).map(str::to_string);
     let id = text("model").or_else(|| text("id")).unwrap_or_default();
     ModelInfo {
         name: text("displayName").unwrap_or_else(|| id.clone()),
         id,
         description: text("description").filter(|d| !d.is_empty()),
-        context_window: None, // only known once a turn has run
-        max_output: None,
+        context_window: m["contextWindow"].as_u64().filter(|v| *v > 0),
+        max_output: m["maxOutputTokens"].as_u64().filter(|v| *v > 0),
         capabilities: Capabilities { images, reasoning: !efforts.is_empty(), ..super::capabilities() },
         efforts,
         hosted: None,
@@ -306,6 +328,7 @@ impl Server {
                     .take_if(|l| params["loginId"].is_null() || params["loginId"] == l.as_str());
                 if mine.is_some() || params["success"] == true {
                     self.changed.send_modify(|n| *n += 1);
+                    lock(&self.models).take();
                 }
                 return;
             }
@@ -314,6 +337,7 @@ impl Server {
                 // Sent on every start too, so only a real change counts.
                 if mode.as_ref().is_some_and(|m| *m != params["authMode"]) {
                     self.changed.send_modify(|n| *n += 1);
+                    lock(&self.models).take();
                 }
                 *mode = Some(params["authMode"].clone());
                 return;

@@ -43,15 +43,32 @@ fn fixture() {
                 }
                 "session/new" => {
                     assert_eq!(p["mcpServers"], json!([]));
-                    let ids = [PAID, FIRST_FREE, CHOSEN_FREE];
+                    let mut ids = vec![PAID, FIRST_FREE, CHOSEN_FREE];
+                    if role == "duplicates" {
+                        ids.push(CHOSEN_FREE);
+                    }
+                    if role == "changed-list"
+                        && Path::new(&std::env::var_os("FIXTURE_LOG").unwrap())
+                            .with_file_name("changed")
+                            .exists()
+                    {
+                        ids.pop();
+                    }
+                    if role == "conflict" {
+                        io.say(json!({"jsonrpc":"2.0","id":id,"result":{
+                            "sessionId":"fixture","models":{"currentModelId":PAID},
+                            "configOptions":[{"category":"model","currentValue":CHOSEN_FREE,
+                                "options":[{"value":CHOSEN_FREE}]}]}}));
+                        continue;
+                    }
                     if role != "legacy" {
                         json!({ "sessionId": "fixture", "configOptions": [{
                             "category": "model", "id": "model", "type": "select", "currentValue": PAID,
-                            "options": [{ "group": "fixture", "name": "Fixture", "options": ids.map(|id| json!({ "value": id, "name": id })) }]
+                            "options": [{ "group": "fixture", "name": "Fixture", "options": ids.iter().map(|id| json!({ "value": id, "name": id })).collect::<Vec<_>>() }]
                         }] })
                     } else {
                         json!({ "sessionId": "fixture", "models": { "currentModelId": PAID,
-                            "availableModels": ids.map(|id| json!({ "modelId": id, "name": id }))
+                            "availableModels": ids.iter().map(|id| json!({ "modelId": id, "name": id })).collect::<Vec<_>>()
                         } })
                     }
                 }
@@ -68,6 +85,12 @@ fn fixture() {
                 }
                 "session/prompt" => {
                     assert_eq!(model, CHOSEN_FREE);
+                    if role == "foreign" {
+                        io.say(json!({"jsonrpc":"2.0","id":"foreign","method":"session/request_permission",
+                            "params":{"sessionId":"other","toolCall":{"toolCallId":"x","kind":"read","title":"Read"},
+                            "options":[{"kind":"allow_once","optionId":"allow"}]}}));
+                        assert_eq!(io.hear().unwrap()["result"]["outcome"]["outcome"], "cancelled");
+                    }
                     io.say(json!({ "jsonrpc": "2.0", "method": "session/update", "params": {
                         "sessionId": "fixture", "update": { "sessionUpdate": "agent_message_chunk",
                             "content": { "type": "text", "text": "ready" }
@@ -99,7 +122,7 @@ fn methods(path: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn opencode_discovers_and_tests_the_selected_model_only_after_consent() {
-    for role in ["legacy", "grouped", "unchanged"] {
+    for role in ["legacy", "grouped", "unchanged", "changed-list", "foreign"] {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path();
         let acp = backend(role, path);
@@ -165,6 +188,28 @@ async fn opencode_discovers_and_tests_the_selected_model_only_after_consent() {
             .await
             .unwrap();
         assert_eq!(choice["default"]["model"], CHOSEN_FREE);
+        if role == "changed-list" {
+            let previous = methods(path);
+            op(&k, "providers.detect", json!({"id":"opencode"})).await.unwrap();
+            let listed = one(&k, "opencode").await;
+            assert_eq!(listed["state"], "ready");
+            assert_eq!(listed["models"], connected["models"]);
+            assert_eq!(methods(path), previous);
+            std::fs::write(path.join("changed"), "").unwrap();
+            let refreshed = owner
+                .call(
+                    "providers.connect",
+                    json!({
+                        "id":"opencode","agreed":true,"reviewed_access":before["before_connect"]
+                    }),
+                )
+                .await
+                .unwrap();
+            assert!(refreshed["answered_at"].is_null());
+            assert_eq!(refreshed["state"], "unhealthy");
+            assert_eq!(refreshed["models"].as_array().unwrap().len(), 2);
+            assert_eq!(methods(path).iter().filter(|m| *m == "session/prompt").count(), 1);
+        }
         k.shutdown().await;
     }
 }
@@ -174,8 +219,7 @@ async fn opencode_reports_real_authentication_requirements_without_prompting() {
     let tmp = tempfile::tempdir().unwrap();
     let acp = backend("needs_sign_in", tmp.path());
     // This is the hook called after customer approval of the connection warning.
-    acp.signed_in().await.unwrap();
-    let health = acp.check().await;
+    let health = acp.connection_catalog().await;
     assert_eq!(health.found, chausar_providers::backend::Found::NeedsSignIn);
     assert!(health.models.is_empty());
     assert_eq!(methods(tmp.path()), ["initialize", "session/new"]);
@@ -251,4 +295,21 @@ async fn restart_keeps_discovery_separate_from_proof_and_respects_a_fresh_auth_f
     assert_eq!(list[0]["models"], json!([]));
     assert_eq!(methods(path).iter().filter(|m| *m == "session/prompt").count(), 1);
     k.shutdown().await;
+}
+
+#[tokio::test]
+async fn ambiguous_or_conflicting_model_selection_never_sends_a_prompt() {
+    use chausar_providers::{
+        runtime::Runtime,
+        testkit::{Tools, request},
+    };
+    for role in ["duplicates", "conflict"] {
+        let dir = tempfile::tempdir().unwrap();
+        let acp = backend(role, dir.path());
+        let (mut req, _steer) = request("Never sent", dir.path(), Tools::none());
+        req.model = Some(CHOSEN_FREE.into());
+        let e = acp.turn(req, support::collect().0).await.unwrap_err();
+        assert_eq!(e.code, chausar_kernel::Code::NotFound);
+        assert!(!methods(dir.path()).iter().any(|m| m == "session/prompt"));
+    }
 }

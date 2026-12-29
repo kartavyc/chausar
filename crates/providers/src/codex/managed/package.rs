@@ -141,18 +141,7 @@ fn inspect(folder: &Path, release: &CodexRelease) -> Result<BTreeMap<String, Str
             if !ty.is_file() || !required.contains(&name) {
                 return Err(bad());
             }
-            let meta = entry.metadata()?;
-            if meta.len() == 0 || meta.len() > MAX - total {
-                return Err(bad());
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if meta.nlink() != 1 || (name != MANIFEST && meta.mode() & 0o100 == 0) {
-                    return Err(bad());
-                }
-            }
-            total += meta.len();
+            check_file(name, &entry.metadata()?, &mut total)?;
             let mut sha = Sha256::new();
             let mut file = fs::File::open(entry.path())?;
             let mut block = vec![0_u8; 128 * 1024];
@@ -170,6 +159,43 @@ fn inspect(folder: &Path, release: &CodexRelease) -> Result<BTreeMap<String, Str
         return Err(bad());
     }
     Ok(hashes)
+}
+
+/// Discovery does not execute or hash a package. It can still tell when
+/// a helper was removed or lost its executable permission after installation.
+pub(super) fn present(folder: &Path, record: &CopyRecord) -> Result<()> {
+    dir(folder)?;
+    for sub in DIRS {
+        dir(&folder.join(sub))?;
+    }
+    for required in [MAIN, HOST, RG, MANIFEST] {
+        if !record.hashes.contains_key(required) {
+            return Err(bad());
+        }
+    }
+    let mut total = 0;
+    for name in record.hashes.keys() {
+        if !matches!(name.as_str(), MAIN | HOST | EXEC | RG | MANIFEST) {
+            return Err(bad());
+        }
+        check_file(name, &folder.join(name).symlink_metadata()?, &mut total)?;
+    }
+    Ok(())
+}
+
+fn check_file(_name: &str, meta: &fs::Metadata, total: &mut u64) -> Result<()> {
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX - *total {
+        return Err(bad());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 || (_name != MANIFEST && meta.mode() & 0o100 == 0) {
+            return Err(bad());
+        }
+    }
+    *total += meta.len();
+    Ok(())
 }
 
 pub(super) async fn verify(folder: PathBuf, record: CopyRecord) -> Result<PathBuf> {

@@ -122,12 +122,16 @@ impl Desk {
         let before = c.read(current)?;
         c.before_acting()?;
         let health = backend.connection_catalog().await;
-        c.write(|tx| {
+        let saved = c.write(|tx| {
             if current(tx)? != before {
                 return Err(denied());
             }
             store::connect_catalog(tx, &p.id, &health)
-        })
+        })?;
+        // Only the list accepted by the transaction may inform passive checks.
+        // This also discards the previous list after a fresh sign-in refusal.
+        backend.restore_catalog(saved.models.clone());
+        Ok(saved)
     }
 
     /// Issue a one-use terminal command for a new, private account. The host

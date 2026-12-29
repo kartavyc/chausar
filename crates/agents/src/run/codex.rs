@@ -227,7 +227,7 @@ fn finish(tx: &Tx, run: &Run, provider: &str, reply: &Reply) -> Result<Run> {
     used.turns += 1;
     flow::set_json(tx, &run.id, "used", &used)?;
     tx.execute(
-        "UPDATE runs SET result=?,turn_open=0,failures=0,ended_at=? WHERE id=?",
+        "UPDATE runs SET result=?,turn_open=0,error=NULL,failures=0,ended_at=? WHERE id=?",
         params![reply.text, tx.now, run.id],
     )?;
     let seen = crate::conversation::last_seq(tx, &run.conversation_id)?;

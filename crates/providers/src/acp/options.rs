@@ -71,18 +71,39 @@ pub fn can(hello: &Value) -> Capabilities {
 }
 pub fn models(about: &Value, hello: &Value) -> Vec<ModelInfo> {
     let capabilities = can(hello);
+    // A session's thinking choices belong to the currently selected model.
+    let mut efforts = vec![];
+    if let Some(levels) = option(&about["configOptions"], "thought_level") {
+        let levels = values(levels);
+        for (name, effort) in [
+            ("minimal", Effort::Minimal),
+            ("low", Effort::Low),
+            ("medium", Effort::Medium),
+            ("high", Effort::High),
+            ("xhigh", Effort::Max),
+            ("max", Effort::Max),
+        ] {
+            if levels.iter().any(|v| v["value"] == name) && !efforts.contains(&effort) {
+                efforts.push(effort);
+            }
+        }
+    }
     let model = |id: &str, item: &Value, is_default: bool, only: bool| ModelInfo {
         id: id.into(),
-        name: item["name"].as_str().unwrap_or_default().into(),
+        name: item["name"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or(id).into(),
         description: item["description"].as_str().map(Into::into),
-        context_window: None,
-        max_output: None,
-        efforts: vec![],
+        context_window: item["contextWindow"].as_u64().filter(|v| *v > 0),
+        max_output: item["maxOutputTokens"].as_u64().filter(|v| *v > 0),
+        efforts: if is_default { efforts.clone() } else { vec![] },
         hosted: None,
         is_default,
         // The handshake describes the program as a whole. With a choice of
         // models it cannot by itself establish which ones accept recordings.
         capabilities: Capabilities {
+            images: capabilities.images
+                && item
+                    .get("inputModalities")
+                    .is_none_or(|types| types.as_array().is_some_and(|a| a.iter().any(|x| x == "image"))),
             audio: capabilities.audio
                 && crate::VoiceAttachment::named_model(id)
                 && item
@@ -118,4 +139,29 @@ pub fn models(about: &Value, hello: &Value) -> Vec<ModelInfo> {
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_current_model_inherits_thinking_choices_and_explicit_input_limits_win() {
+        let hello = json!({"agentCapabilities":{"promptCapabilities":{"image": true}}});
+        let choices = json!({"configOptions":[
+            {"category":"model","currentValue":"text","options":[
+                {"value":"text","inputModalities":["text"],"contextWindow":10000,"maxOutputTokens":1200},
+                {"value":"camera","inputModalities":["image","text"],"contextWindow":0}]},
+            {"category":"thought_level","options":[{"value":"low"},{"group":"more","options":[
+                {"value":"xhigh"},{"value":"max"},{"value":"unknown"}]}]}
+        ]});
+        let models = models(&choices, &hello);
+        assert_eq!(models[0].efforts, [Effort::Low, Effort::Max]);
+        assert!(!models[0].capabilities.images);
+        assert_eq!((models[0].context_window, models[0].max_output), (Some(10000), Some(1200)));
+        assert!(models[1].efforts.is_empty());
+        assert!(models[1].capabilities.images);
+        assert_eq!(models[1].context_window, None);
+    }
 }

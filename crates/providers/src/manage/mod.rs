@@ -183,9 +183,10 @@ async fn look(hub: &ProviderHub, k: &Kernel, id: &str, how: Look) -> Result<Prov
     let e = hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
     let backend = e.backend.ok_or_else(|| Error::not_found("provider", id))?;
     let _one = e.looking.lock().await;
-    // Only a reviewed Connect may start an Antigravity session. Checking
-    // installation metadata cannot reverse a sign-out or prove a model.
-    let how = if id == crate::acp::antigravity::ID { Look::Glance } else { how };
+    // Only a reviewed Connect may start an Antigravity session. OpenCode's
+    // global login status cannot describe access to an individual free model.
+    // Installation metadata cannot reverse a sign-out or prove a model.
+    let how = if matches!(id, crate::acp::antigravity::ID | "opencode") { Look::Glance } else { how };
     let work = async {
         match how {
             Look::Glance => backend.glance().await,

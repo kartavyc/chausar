@@ -30,8 +30,10 @@ fn outdated(version: String) -> Health {
     h.because("This version of Claude Code is too old for Chausar.", fix)
 }
 fn old(version: &str) -> bool {
-    let parts: Vec<u64> = version.split('.').filter_map(|n| n.parse().ok()).collect();
-    parts.len() == 3 && parts[..] < OLDEST[..]
+    let mut parts = version.split('.');
+    let parsed = [(); 3].map(|_| parts.next().and_then(|n| n.parse::<u64>().ok()));
+    let [Some(major), Some(minor), Some(patch)] = parsed else { return true };
+    parts.next().is_some() || [major, minor, patch] < OLDEST
 }
 impl Claude {
     fn presence(&self) -> Health {
@@ -47,10 +49,10 @@ impl Claude {
     }
     /// Asked once for each installed program, and again after an update.
     pub(super) async fn too_old(&self, program: &Launch) -> Result<bool> {
-        let made = std::fs::metadata(&program.program).and_then(|m| m.modified()).ok();
-        let known = *self.age.lock().unwrap_or_else(|p| p.into_inner());
-        if let (Some(made), Some((then, old))) = (made, known)
-            && made == then
+        let made = installed(program);
+        let known = self.age.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let (Some(made), Some((then, old))) = (&made, known)
+            && *made == then
         {
             return Ok(old);
         }
@@ -59,7 +61,7 @@ impl Claude {
         let (ok, said) = ask.output(Duration::from_secs(20)).await?;
         let version = said.split_whitespace().next().unwrap_or_default();
         // No version we can read is no proof that it keeps to the rules.
-        let old = !ok || old(version) || version.split('.').count() != 3;
+        let old = !ok || old(version);
         *self.age.lock().unwrap_or_else(|p| p.into_inner()) = made.map(|m| (m, old));
         Ok(old)
     }
@@ -96,6 +98,7 @@ impl Backend for Claude {
             Err(e) => return Health::broken(&e),
         };
         let too_old = old(&version);
+        *self.age.lock().unwrap_or_else(|p| p.into_inner()) = installed(&program).map(|file| (file, too_old));
         *self.old.lock().unwrap_or_else(|p| p.into_inner()) =
             installed(&program).filter(|_| too_old).map(|file| (file, version.clone()));
         if too_old {

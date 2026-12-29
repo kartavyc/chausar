@@ -72,6 +72,15 @@ fn fixture() {
                     ok(io, json!({ "type": "chatgptDeviceCode", "loginId": "l1", "verificationUrl": "https://example.com/device", "userCode": "ABCD" }));
                     io.say(json!({ "method": "account/login/completed", "params": { "loginId": "l1", "success": true } }));
                 }
+                "model/list" if role == "paged" && p["cursor"].is_null() => {
+                    ok(io, json!({"data":[{"id":"hidden","hidden":true},{"id":""},{"id":"other","model":"other"}],"nextCursor":"second"}))
+                }
+                "model/list" if role == "paged" => {
+                    assert_eq!(p["cursor"],"second");
+                    ok(io,json!({"data":[{"id":"other"},{"model":"m1","contextWindow":12345,"maxOutputTokens":678,
+                    "supportedReasoningEfforts":[{"reasoningEffort":"low"}]}]}))
+                }
+                "model/list" if role == "cycle" => ok(io,json!({"data":[{"id":"partial"}],"nextCursor":"first"})),
                 "model/list" => ok(io, json!({ "data": [{ "id": "m1", "model": "m1", "displayName": "M1", "isDefault": true, "hidden": false,
                     "supportedReasoningEfforts": [{ "reasoningEffort": "low" }, { "reasoningEffort": "galactic" }], "inputModalities": ["text"] }], "nextCursor": null })),
                 "thread/start" => {
@@ -130,6 +139,18 @@ fn fixture() {
                             }}));
                             assert_eq!(io.hear().unwrap()["result"]["action"], expected);
                         }
+                    }
+                    if role == "interrupt" {
+                        let steer = io.hear().unwrap();
+                        assert_eq!(steer["method"], "turn/steer");
+                        std::fs::write(std::env::var_os("STEER_SEEN").unwrap(), "").unwrap();
+                        let stop = io.hear().unwrap();
+                        assert_eq!(stop["method"], "turn/interrupt");
+                        assert_eq!(stop["params"]["turnId"], "u1");
+                        // No response to either RPC. The turn has already ended.
+                        note(io, "turn/completed", json!({"turn":{"id":"u1","status":"completed",
+                            "items":[{"id":"late","type":"agentMessage","phase":"final_answer","text":"Too late"}]}}));
+                        continue;
                     }
                     if role == "duplicates" {
                         for n in 0..3 {
@@ -498,4 +519,38 @@ async fn it_ends_with_the_engine() {
     k.shutdown().await;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert!(!alive(&pid), "nothing is left when the engine stops");
+}
+
+#[tokio::test]
+async fn later_pages_supply_model_limits_and_the_actual_effort() {
+    let (end, _, codex) = run("paged").await;
+    end.unwrap(); // The fixture checks the effort actually received.
+    let models = codex.models().await.unwrap();
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[1].id, "m1");
+    assert_eq!(models[1].context_window, Some(12345));
+    assert_eq!(models[1].max_output, Some(678));
+    assert!(Codex::new(Some(program("cycle"))).models().await.is_err());
+}
+
+#[tokio::test]
+async fn stop_during_unacknowledged_steering_wins_over_a_late_success() {
+    chausar_providers::jail::close("/a/chausar/home".as_ref());
+    let dir = tempfile::tempdir().unwrap();
+    let mut launch = program("interrupt");
+    let waiting = dir.path().join("steering");
+    launch.env.push(("STEER_SEEN".into(), waiting.display().to_string()));
+    let codex = Codex::new(Some(launch));
+    let (req, steer) = request("Go", dir.path(), Tools::none());
+    let stop = req.cancel.clone();
+    steer.send(vec![Input::Text { text: "Later".into() }]).await.unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+    let turn = tokio::spawn(async move { codex.turn(req, tx).await });
+    until("steering sent", 5, || waiting.is_file()).await;
+    stop.cancel();
+    let end = tokio::time::timeout(std::time::Duration::from_secs(5), turn).await.unwrap().unwrap();
+    while let Some(event) = rx.recv().await {
+        assert!(!matches!(event, TurnEvent::Text { .. }));
+    }
+    assert_eq!(end.unwrap_err().code, Code::Cancelled);
 }

@@ -267,6 +267,15 @@ async fn fallback_is_off_until_the_owner_fills_it() {
     assert_eq!(backup.provider_id, "c");
     assert_eq!(backup.model.as_deref(), Some(MODEL));
     assert_eq!(backup.effort, Some(Effort::High));
+    let mut reduced = health.clone();
+    reduced.models[0].efforts = vec![Effort::Low];
+    all[2].becomes(reduced);
+    op(&k, "providers.detect", json!({"id":"c"})).await.unwrap();
+    assert_eq!(one(&k, "c").await["state"], "ready");
+    assert_eq!(next(&["a"], &down).as_deref(), Some("b"), "inherited thinking level disappeared");
+    all[2].becomes(health.clone());
+    op(&k, "providers.detect", json!({"id":"c"})).await.unwrap();
+    assert_eq!(next(&["a"], &down).as_deref(), Some("c"));
 
     hub(&k).report(&k, "c", Some(&Error::unavailable("Coda is down."))).unwrap();
     assert_eq!(next(&["a"], &down).as_deref(), Some("b"));

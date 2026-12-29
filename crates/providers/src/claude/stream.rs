@@ -5,7 +5,7 @@ use crate::helper::{Observations, Source, Status};
 use crate::mcp;
 use crate::runtime::*;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The name Chausar's MCP server is registered under.
 pub const SERVER: &str = "chausar";
@@ -62,6 +62,8 @@ pub struct Story {
     /// The last complete message, until we know whether more follows.
     held: Option<(String, String)>,
     tools: HashMap<String, (String, Value)>,
+    announced: HashSet<String>,
+    frames: HashSet<String>,
     helpers: Observations,
     tasks: HashMap<String, String>,
     message: String,
@@ -84,6 +86,11 @@ fn s(v: &Value) -> String {
 
 impl Story {
     pub fn on(&mut self, v: &Value) -> Vec<TurnEvent> {
+        if let Some(id) = v["uuid"].as_str().filter(|v| !v.is_empty())
+            && !self.frames.insert(id.into())
+        {
+            return vec![];
+        }
         if let Some(parent) = v["parent_tool_use_id"].as_str() {
             // Do not feed nested text, usage, tools, or private reasoning to the
             // outer answer. Only count named tool calls of a known helper.
@@ -226,11 +233,16 @@ impl Story {
             "message_stop" => {
                 let u = std::mem::take(&mut self.now);
                 let cached = n(&u["cache_read_input_tokens"]);
-                let input = n(&u["input_tokens"]) + cached + n(&u["cache_creation_input_tokens"]);
-                self.usage.input_tokens += input;
-                self.usage.cached_tokens += cached;
-                self.usage.output_tokens += n(&u["output_tokens"]);
-                self.usage.context_tokens = Some(input + n(&u["output_tokens"]));
+                if !u.is_object() {
+                    return vec![];
+                }
+                let input = n(&u["input_tokens"])
+                    .saturating_add(cached)
+                    .saturating_add(n(&u["cache_creation_input_tokens"]));
+                self.usage.input_tokens = self.usage.input_tokens.saturating_add(input);
+                self.usage.cached_tokens = self.usage.cached_tokens.saturating_add(cached);
+                self.usage.output_tokens = self.usage.output_tokens.saturating_add(n(&u["output_tokens"]));
+                self.usage.context_tokens = Some(input.saturating_add(n(&u["output_tokens"])));
                 return vec![TurnEvent::Usage(self.usage.clone())];
             }
             _ => {}
@@ -254,8 +266,11 @@ impl Story {
                     self.held = Some((format!("{}.{i}", s(&m["id"])), s(&b["text"])));
                 }
                 "tool_use" if b["name"] != ANSWER_TOOL => {
-                    out.extend(self.release(false));
                     let (call, input) = (s(&b["id"]), b["input"].clone());
+                    if !call.is_empty() && !self.announced.insert(call.clone()) {
+                        continue;
+                    }
+                    out.extend(self.release(false));
                     if matches!(b["name"].as_str(), Some("Agent" | "Task")) {
                         out.extend(self.helpers.start(&call, Source::Claude, &input, Status::Running));
                         continue;
@@ -311,19 +326,49 @@ impl Story {
         }
         Some(TurnEvent::Text { item, text, last })
     }
-    pub fn ended(&mut self, r: &Value) {
-        let mut t = Totals {
-            micros: (r["total_cost_usd"].as_f64().unwrap_or(0.0).max(0.0) * 1e6).ceil() as u64,
-            ..Totals::default()
-        };
-        for m in r["modelUsage"].as_object().into_iter().flat_map(|o| o.values()) {
+    pub fn ended(&mut self, r: &Value, before: Totals) {
+        let cost = r["total_cost_usd"].as_f64().filter(|c| *c >= 0.0 && c.is_finite());
+        let mut t =
+            Totals { micros: cost.map_or(before.micros, |c| (c * 1e6).ceil() as u64), ..Totals::default() };
+        self.metered &= cost.is_some();
+        // A helper with a larger window does not increase the main model's capacity.
+        let models = r["modelUsage"].as_object();
+        self.usage.context_window = models
+            .and_then(|all| {
+                self.model
+                    .as_ref()
+                    .and_then(|id| all.get(id))
+                    .or_else(|| all.values().next().filter(|_| all.len() == 1 && self.model.is_none()))
+            })
+            .and_then(|m| m["contextWindow"].as_u64())
+            .filter(|w| *w > 0);
+        for m in models.into_iter().flat_map(|o| o.values()) {
             let cached = n(&m["cacheReadInputTokens"]);
-            t.input += n(&m["inputTokens"]) + cached + n(&m["cacheCreationInputTokens"]);
-            t.cached += cached;
-            t.output += n(&m["outputTokens"]);
-            self.usage.context_window = self.usage.context_window.max(m["contextWindow"].as_u64());
-            // Not priced from a price list: the sum would be a guess.
+            t.input = t
+                .input
+                .saturating_add(n(&m["inputTokens"]))
+                .saturating_add(cached)
+                .saturating_add(n(&m["cacheCreationInputTokens"]));
+            t.cached = t.cached.saturating_add(cached);
+            t.output = t.output.saturating_add(n(&m["outputTokens"]));
             self.metered &= m["costBasis"] != "unknown";
+        }
+        if t.input == 0 && t.output == 0 {
+            // Some CLI versions omit modelUsage entirely. Keep the measured
+            // stream (or this result's usage) and the previous session baseline.
+            let u = &r["usage"];
+            let cached = n(&u["cache_read_input_tokens"]);
+            let input = n(&u["input_tokens"])
+                .saturating_add(cached)
+                .saturating_add(n(&u["cache_creation_input_tokens"]));
+            let streamed = self.usage.input_tokens != 0 || self.usage.output_tokens != 0;
+            t.input = before.input.saturating_add(if streamed { self.usage.input_tokens } else { input });
+            t.cached = before.cached.saturating_add(if streamed { self.usage.cached_tokens } else { cached });
+            t.output = before.output.saturating_add(if streamed {
+                self.usage.output_tokens
+            } else {
+                n(&u["output_tokens"])
+            });
         }
         self.totals = t;
     }

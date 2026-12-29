@@ -9,7 +9,6 @@ use async_trait::async_trait;
 use chausar_kernel::{Code, Error, Result, new_id};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -109,8 +108,9 @@ impl Acp {
         h.capabilities = Some(self.able(&live.hello));
         if let Some(folder) = &folder {
             match self.session_models(&mut live, folder).await {
-                Ok(models) if self.is_hermes() || self.is_antigravity() => h.models = models,
-                Ok(models) => self.known.lock().unwrap_or_else(|p| p.into_inner()).models = models,
+                // Only connect_catalog can publish the list, after rechecking access.
+                // A later presence check must never restore an old or rejected list.
+                Ok(models) => h.models = models,
                 Err(e) => {
                     live.peer.stop_and_wait().await;
                     if e.code == Code::AuthRequired {
@@ -123,7 +123,7 @@ impl Acp {
         }
         self.learn(&live);
         h.capabilities = Some(self.able(&live.hello));
-        if !self.is_hermes() && !self.is_antigravity() {
+        if !catalog {
             h.models = self.known().models;
         }
         let mut why = format!("{} starts, but has not answered anything yet.", self.about.name);
@@ -191,15 +191,14 @@ impl Backend for Acp {
         if self.is_antigravity() {
             return self.presence();
         }
-        let health = self.program_health(self.read_opencode_models.swap(false, Ordering::Relaxed)).await;
+        let health = self.program_health(false).await;
         if self.is_opencode() && matches!(health.found, Found::NeedsSignIn | Found::NotInstalled) {
-            // A real session refusal must outlive the next background check.
-            self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clear();
+            self.restore_catalog(Vec::new());
         }
         health
     }
     async fn connection_catalog(&self) -> Health {
-        if !self.is_hermes() && !self.is_antigravity() {
+        if !self.is_hermes() && !self.is_antigravity() && !self.is_opencode() {
             return self.check().await;
         }
         // Include startup, negotiation, account status and cleanup in one deadline.
@@ -249,7 +248,6 @@ impl Backend for Acp {
     }
     async fn signed_in(&self) -> Result<()> {
         if self.is_opencode() {
-            self.read_opencode_models.store(true, Ordering::Relaxed);
             return Ok(());
         }
         let used = |p: &PathBuf| std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_some());
@@ -306,7 +304,6 @@ impl Backend for Acp {
     }
     async fn clear(&self) {
         if self.is_opencode() || self.is_hermes() || self.is_antigravity() {
-            self.read_opencode_models.store(false, Ordering::Relaxed);
             *self.known.lock().unwrap_or_else(|p| p.into_inner()) = super::Known::default();
             *self.shortening() = Default::default();
         }

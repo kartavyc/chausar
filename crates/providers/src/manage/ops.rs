@@ -131,7 +131,7 @@ impl Desk {
         }
         p.key_page =
             p.service.and_then(|s| s.kind().key_page()).or_else(|| roster::key_page(&p.id)).map(Into::into);
-        if matches!(p.id.as_str(), "hermes" | "antigravity")
+        if matches!(p.id.as_str(), "hermes" | "antigravity" | "opencode")
             && (!p.connected
                 || p.state == ProviderState::NeedsSignIn
                 || (p.works_here == Some(false) && !matches!(c.actor, Actor::Owner)))
@@ -239,7 +239,7 @@ impl Desk {
             let backend = self.backend(&p.id)?;
             let reviewed_access = i.reviewed_access.as_deref().filter(|_| i.agreed);
             require_access_review(&p.id, &p.name, backend.before().as_deref(), reviewed_access)?;
-            if matches!(p.id.as_str(), "hermes" | "antigravity") && !p.custom {
+            if matches!(p.id.as_str(), "hermes" | "antigravity" | "opencode") && !p.custom {
                 return self.connect_catalog(c, &p, &*backend).await;
             }
             backend.signed_in().await?;

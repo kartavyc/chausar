@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use stream::{Compaction, Story, Totals, wire_name};
 use tokio::sync::mpsc;
 use trouble::explain;
@@ -59,7 +59,7 @@ pub struct Claude {
     home: Home,
     busy: Arc<Mutex<HashSet<String>>>,
     /// Which installed program was found too old, or not.
-    age: Mutex<Option<(SystemTime, bool)>>,
+    age: Mutex<Option<(health::Installed, bool)>>,
     /// The file the last check found too old, so a mere look does not forget it.
     old: Mutex<Option<(health::Installed, String)>>,
     prompt_cache: Option<crate::manage::prompt_cache::HostMode>,
@@ -104,6 +104,7 @@ impl Drop for Busy {
 
 /// How one run of the program ended.
 enum End {
+    MissingSession,
     /// Claude Code's result message.
     Result(Value),
     /// It ended without one. Its last words.
@@ -218,6 +219,9 @@ impl Claude {
         })?;
         // Messages nobody has answered yet.
         let mut open: Vec<(String, Vec<Input>, Option<usize>)> = vec![];
+        let resume = req.session.as_deref().map(split);
+        let mut completed = HashSet::<String>::new();
+        let mut started = false;
         let id = uuid::Uuid::new_v4().to_string();
         let dispatch = req.prompt_dispatch_guard()?;
         p.send_dispatch_guarded(&message(&id, first), dispatch.clone(), None).await?;
@@ -229,9 +233,32 @@ impl Claude {
             tokio::select! {
                 v = news.recv() => {
                     let Some(v) = v else {
-                        p.ended().await;
-                        return if req.cancel.is_cancelled() { Err(fault::stopped()) } else { Ok(End::Silent(p.last_words())) };
+                        let ended = p.ended().await;
+                        if req.cancel.is_cancelled() { return Err(fault::stopped()); }
+                        let words = p.last_words();
+                        // A missing session can be retried only before the CLI
+                        // has reported any activity for the submitted work.
+                        if ended && !started && open.len() == 1 && late.is_empty()
+                            && let Some((id, _)) = resume
+                            && words.trim() == format!("No conversation found with session ID: {id}") {
+                            return Ok(End::MissingSession);
+                        }
+                        return Ok(End::Silent(words));
                     };
+                    started = true;
+                    if v["type"] == "result" && (v["origin"]["kind"] == "task-notification" || !v["parent_tool_use_id"].is_null()) {
+                        continue;
+                    }
+                    if v["parent_tool_use_id"].is_null()
+                        && let Some(expected) = story.session.as_deref().or_else(|| resume.map(|(id, _)| id))
+                        && v.get("session_id").is_some_and(|id| id != expected)
+                    {
+                        if v["type"] == "result" || v["subtype"] == "init" {
+                            p.stop_and_wait().await;
+                            return Err(fault::protocol(ID, NAME, "unexpected session"));
+                        }
+                        continue;
+                    }
                     if v["type"] != "result" {
                         let known = story.session.is_some();
                         for mut e in story.on(&v) {
@@ -251,24 +278,31 @@ impl Claude {
                         }
                         continue;
                     }
-                    if v["origin"]["kind"] == "task-notification" {
-                        continue;
-                    }
                     if req.cancel.is_cancelled() {
                         p.finish(Duration::from_secs(5)).await;
                         return Err(fault::stopped());
                     }
-                    story.ended(&v);
-                    let answered: Vec<&str> = match v["user_message_uuids"].as_array() {
-                        Some(a) => a.iter().filter_map(Value::as_str).collect(),
-                        None => v["user_message_uuid"].as_str().into_iter().collect(),
+                    let Some(answered) = answered_messages(&v) else {
+                        p.stop_and_wait().await;
+                        return Err(fault::protocol(ID, NAME, "unmatched result"));
                     };
-                    let failed = v["is_error"] == true || v["subtype"] != "success";
+                    if !answered.is_empty() && answered.iter().all(|id| completed.contains(*id)) {
+                        continue;
+                    }
+                    if answered.iter().any(|id| !completed.contains(*id) && !open.iter().any(|(sent, _, _)| sent.as_str() == *id)) {
+                        p.stop_and_wait().await;
+                        return Err(fault::protocol(ID, NAME, "unmatched result"));
+                    }
+                    story.ended(&v, resume.map(|(_, totals)| totals).unwrap_or_default());
+                    let failed = v["is_error"] != false || v["subtype"] != "success" || story.error.is_some();
                     // Older programs answer in order. Newer ones name the exact messages,
                     // which may exclude an earlier one even if both have the same text.
                     let mut first = answered.is_empty();
                     open.retain(|(id, _, ticket)| {
                         let matched = std::mem::take(&mut first) || answered.contains(&id.as_str());
+                        if matched {
+                            completed.insert(id.clone());
+                        }
                         if matched && !failed && let Some(ticket) = ticket {
                             receipts.confirm(*ticket);
                         }
@@ -290,12 +324,19 @@ impl Claude {
                     p.finish(Duration::from_secs(5)).await;
                     return Ok(End::Result(v));
                 }
-                more = req.steer.recv(), if steering => match more {
+                more = req.steer.recv(), if steering && stopping.is_none() => match more {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let id = uuid::Uuid::new_v4().to_string();
                         let sent = match content(&parts, attached).await {
-                            Ok(c) => p.send_dispatch_guarded(&message(&id, c), dispatch.clone(), None).await.unwrap_or(false),
+                            Ok(c) => {
+                                let frame = message(&id, c);
+                                tokio::select! {
+                                    biased;
+                                    _ = req.cancel.cancelled() => false,
+                                    r = p.send_dispatch_guarded(&frame, dispatch.clone(), None) => r.unwrap_or(false),
+                                }
+                            }
                             Err(e) => {
                                 tracing::warn!(error = %e.message, "could not pass on an attachment");
                                 false
@@ -320,6 +361,19 @@ impl Claude {
             }
         }
     }
+}
+
+/// Only a result without either identifier can use the older in-order protocol.
+fn answered_messages(v: &Value) -> Option<Vec<&str>> {
+    let single = &v["user_message_uuid"];
+    if v["user_message_uuids"].is_null() {
+        return if single.is_null() { Some(vec![]) } else { Some(vec![single.as_str()?]) };
+    }
+    let ids = v["user_message_uuids"].as_array()?.iter().map(Value::as_str).collect::<Option<Vec<_>>>()?;
+    if ids.is_empty() || (!single.is_null() && !ids.contains(&single.as_str()?)) {
+        return None;
+    }
+    Some(ids)
 }
 
 fn message(id: &str, content: Vec<Value>) -> Value {
@@ -447,17 +501,16 @@ impl Runtime for Claude {
                     )
                 }
                 End::Silent(words) => (Value::Null, words.clone()),
-            };
-            let no_answer = result["subtype"] == "error_max_structured_output_retries";
-            if !no_answer && (result["is_error"] != false || result["subtype"] != "success") {
-                if resume.is_some() && said.contains("No conversation found") {
-                    tracing::info!(
-                        "the Claude Code conversation is gone, starting a new one from our history"
-                    );
+                End::MissingSession => {
                     resume = None;
                     req.session = None;
                     continue;
                 }
+            };
+            let no_answer = result["subtype"] == "error_max_structured_output_retries";
+            if !no_answer
+                && (result["is_error"] != false || result["subtype"] != "success" || story.error.is_some())
+            {
                 return Err(explain(&story, &said, &result, req.model.as_deref()));
             }
             let before = resume.as_deref().map(|s| split(s).1).unwrap_or_default();
@@ -559,6 +612,7 @@ impl Runtime for Claude {
                 Compaction::Failed => Err(fault::down(ID, NAME).detail("compaction failed")),
                 Compaction::Unconfirmed => Err(fault::protocol(ID, NAME, "no compaction confirmation")),
             },
+            End::MissingSession => Err(fault::lost(ID, NAME)),
             End::Silent(w) => Err(explain(&story, &w, &Value::Null, None)),
         }
     }

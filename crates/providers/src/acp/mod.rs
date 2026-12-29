@@ -40,7 +40,6 @@ use chausar_kernel::{Code, Error, Result};
 use options::{can, deletes};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -68,8 +67,6 @@ pub struct Acp {
     /// Its own folder in Chausar's home, with the home it lives in when it is shut in.
     place: PathBuf,
     known: Mutex<Known>,
-    /// Set by an owner-approved connect and consumed by the next health check.
-    read_opencode_models: AtomicBool,
     /// How long the program may wait for the owner to answer one of its requests.
     ask_for: Duration,
     shortening: Mutex<shorten::Shortening>,
@@ -116,7 +113,6 @@ impl Acp {
             bridge: bridge::ours(),
             place,
             known: Mutex::default(),
-            read_opencode_models: AtomicBool::new(false),
             ask_for: ASK_FOR,
             shortening: Mutex::default(),
         }
