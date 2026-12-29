@@ -25,6 +25,7 @@ impl Cdp for Outline {
         }
         let loader = self.loader.load(Ordering::SeqCst).to_string();
         Ok(match method {
+            "Target.closeTarget" => json!({"success":true}),
             "Target.attachToTarget" => json!({"sessionId":params["targetId"]}),
             "Target.getTargetInfo" => json!({"targetInfo":{"url":URL,"title":"Sample outline"}}),
             "Page.getFrameTree" => json!({"frameTree":{"frame":{"id":session,"loaderId":loader,"url":URL}}}),
@@ -198,8 +199,18 @@ async fn snapshot_bases_are_scoped_to_the_tab_agent_run_document_and_grant() {
 
     owner.call("browser.ask_person", json!({"tab":first.id,"reason":"Review the sample"})).await.unwrap();
     assert!(lock(&first.refs).delivered.is_none());
-    owner.call("browser.hand_back", json!({"tab":first.id})).await.unwrap();
-    assert!(snapshot(&agent, &first, &permitted, false).await["changes"].is_null());
+    let returned = owner.call("browser.hand_back", json!({"tab":first.id})).await.unwrap();
+    assert_eq!(returned["url"], "about:blank");
+    assert!(first.protected());
+    let hub = Hub::of(&k).unwrap();
+    assert!(hub.live(&first.id).is_none());
+    // Private handoffs retire the target. Reopen the sample using the same logical tab.
+    let fresh = hub
+        .attach(&k, &first.workspace_id, &first.profile_id, &first.id, "reopened", None, false, sample)
+        .await
+        .unwrap();
+    *lock(&fresh.url) = URL.into();
+    assert!(snapshot(&agent, &fresh, &permitted, false).await["changes"].is_null());
 }
 
 #[tokio::test]
