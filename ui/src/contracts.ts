@@ -6054,6 +6054,44 @@ export type FileStartsIn = {
 
 export type FileState = "live" | "trashed" | "purged";
 
+export type FilingApply = {
+  change: FilingChange;
+  review: string;
+};
+
+export type FilingChange = {
+  connection_id: string;
+  account_id: string;
+  revision: string;
+  /** An exact email address or @domain including subdomains. */
+  sender: string;
+  /** Leave out to stop an existing rule. */
+  destination?: string | null;
+};
+
+export type FilingMailbox = {
+  connection_id: string;
+  account_id: string;
+};
+
+export type FilingReview = {
+  sender: string;
+  previous?: string | null;
+  destination?: string | null;
+  review: string;
+};
+
+export type FilingRule = {
+  sender: string;
+  destination: string;
+  needs_review: boolean;
+};
+
+export type FilingRules = {
+  revision: string;
+  rules: FilingRule[];
+};
+
 export type Filter = {
   /** A field key, a built-in column (`title`, `state`, `created_at`, `updated_at`, `id`), or `relation.field` to filter through one relation. */
   field: string;
@@ -23420,6 +23458,12 @@ export interface Ops {
   "connections.mail_folder_status": { input: Mailbox; output: Selected2[] };
   /** List folders in one IMAP account (fetch) */
   "connections.mail_folders": { input: Mailbox; output: MailFolder[] };
+  /** Apply a reviewed email filing rule (admin) */
+  "connections.mail_rule_apply": { input: FilingApply; output: FilingRules };
+  /** Review an email filing rule (fetch) */
+  "connections.mail_rule_review": { input: FilingChange; output: FilingReview };
+  /** List email filing rules (read) */
+  "connections.mail_rules": { input: FilingMailbox; output: FilingRules };
   /** Records moved to another client that wait for a person (read) */
   "connections.moved_waiting": { input: Empty; output: WaitingRecord[] };
   /** Check a key from the Mac secure field (admin) */

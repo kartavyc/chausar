@@ -1829,6 +1829,10 @@
       "crate": "connect"
     },
     {
+      "text": "Apply a reviewed email filing rule",
+      "crate": "connect"
+    },
+    {
       "text": "Apply defaults to selected agents",
       "crate": "agents"
     },
@@ -4691,6 +4695,10 @@
     {
       "text": "Choose a regular file on this computer.",
       "crate": "files"
+    },
+    {
+      "text": "Choose a regular folder for new email.",
+      "crate": "connect"
     },
     {
       "text": "Choose a regular mail folder with no subfolders to delete.",
@@ -9899,6 +9907,10 @@
     {
       "text": "List each remaining profile change once.",
       "crate": "agents"
+    },
+    {
+      "text": "List email filing rules",
+      "crate": "connect"
     },
     {
       "text": "List events",
@@ -15437,6 +15449,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review an email filing rule",
+      "crate": "connect"
+    },
+    {
       "text": "Review an interactive app",
       "crate": "agents"
     },
@@ -19381,6 +19397,10 @@
       "crate": "connect"
     },
     {
+      "text": "That is not a usable domain.",
+      "crate": "connect"
+    },
+    {
       "text": "That is not a web address.",
       "crate": "careers"
     },
@@ -21507,6 +21527,10 @@
     {
       "text": "The mailbox the messages went through keeps its own copies; it is the client's.",
       "crate": "market"
+    },
+    {
+      "text": "The mailbox, folder or filing rule changed. Review the rule again.",
+      "crate": "connect"
     },
     {
       "text": "The marker keeps earlier messages outside the active chat.",
