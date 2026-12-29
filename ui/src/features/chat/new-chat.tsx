@@ -1,7 +1,9 @@
+import { ChevronDown } from "lucide-react";
+import { desktopChat } from "./history-layout";
 import { DraftOffer, useOfferDraft } from "./draft-offer";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Waiting, cx, useStore } from "@/kit";
+import { Button, ErrorNote, Menu, Waiting, cx, useStore } from "@/kit";
 import { FirstTask } from "@/features/agents/first-task";
 import { useQueryValue } from "@/shell/router";
 import { newChatArea, useNewChat, type NewChatArea } from "./new-draft";
@@ -26,6 +28,7 @@ export function NewChat() {
 }
 
 function ComposeTo() {
+  const desktop = desktopChat();
   const trayScreen = !!window.__CHAUSAR_TRAY_SCREEN__;
   const { team, lead, query, picked, setPicked, area } = useNewChat();
   const [text, setText] = useQueryValue("text");
@@ -83,7 +86,7 @@ function ComposeTo() {
       className="flex h-full flex-col overflow-y-auto px-6 pb-[12vh] narrow:px-3 narrow:pb-3"
     >
       <div className="mx-auto my-auto w-full max-w-[42rem] py-5 [&_textarea]:min-h-20">
-        <h2 className="mb-5 text-[2rem] leading-tight tracking-tight font-semibold text-balance narrow:px-1">
+        <h2 className="mb-5 text-[2rem] leading-tight tracking-tight font-semibold text-balance wrap-anywhere narrow:px-1 narrow:text-2xl">
           {trayScreen
             ? t("Ask about screen")
             : only && !only.lead
@@ -92,7 +95,33 @@ function ComposeTo() {
         </h2>
         <div className="flex flex-wrap items-center justify-between gap-1">
           <Audience />
-          {writes && <ImportChat agents={chosen} />}
+          {desktop && showChips && (
+            <Menu
+              label={t("Choose who answers")}
+              trigger={
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  icon={ChevronDown}
+                  className="h-auto! min-h-8 max-w-full whitespace-normal! text-start"
+                  aria-label={[t("Choose who answers"), ...chosen.map((agent) => agentName(agent))].join(
+                    " · ",
+                  )}
+                >
+                  <span className="min-w-0 wrap-anywhere">
+                    {chosen.map((agent) => agentName(agent)).join(", ") || t("Choose who answers")}
+                  </span>
+                </Button>
+              }
+              items={recipients.map((a) => ({
+                label: agentName(a),
+                checked: chosen.includes(a),
+                disabled: !chosen.includes(a) && chosen.length >= 12,
+                onSelect: () => toggle(a.id),
+              }))}
+            />
+          )}
+          {!desktop && writes && <ImportChat agents={chosen} />}
         </div>
         {writes && !trayScreen && (
           <DraftOffer
@@ -148,7 +177,18 @@ function ComposeTo() {
               }}
             />
           ))}
-        {recipients.length > 0 && (
+        {desktop && recipients.length > 0 && (
+          <details className="mt-3 text-sm text-fg2">
+            <summary className="w-fit cursor-pointer rounded-md px-2 py-1.5 hover:bg-hover">
+              {t("Other ways to start")}
+            </summary>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <TeamButton />
+              {writes && <ImportChat agents={chosen} />}
+            </div>
+          </details>
+        )}
+        {!desktop && recipients.length > 0 && (
           <div role="group" aria-label={t("Who it is for")} className="mt-4 flex flex-wrap gap-1.5">
             <TeamButton />
             {showChips &&

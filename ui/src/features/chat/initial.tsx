@@ -1,3 +1,5 @@
+import { desktopChat } from "./history-layout";
+import { openPanel } from "@/shell/panel";
 import { FirstChoices, type FirstChoice } from "./first-choice";
 import { useState, type RefObject } from "react";
 import {
@@ -15,7 +17,7 @@ import { agentName, cleanText } from "@/features/agents/names";
 import { hasSkill } from "@/features/agents/skill-access";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
-import { cx, useStore } from "@/kit";
+import { Button, cx, useStore } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Link, go } from "@/shell/router";
 import type { ComposerHandle } from "./composer";
@@ -121,6 +123,7 @@ export function InitialChat({ conversation: c, area, composer, writable, beside,
         {!compact && available && agent && (c.kind === "direct" || c.kind === "group") && (
           <Starts
             key={JSON.stringify([key, c.agent_ids])}
+            chat={c.id}
             composer={composer}
             source={source}
             agent={agent}
@@ -146,12 +149,14 @@ function busy(d: ReturnType<DraftStore["get"]>) {
 }
 
 function Starts({
+  chat,
   source,
   agent,
   composer,
   personal,
   team,
 }: {
+  chat: string;
   source: DraftStore;
   agent: Agent;
   composer: Editor;
@@ -225,7 +230,17 @@ function Starts({
   return (
     <>
       {starters.length ? (
-        <FirstChoices items={starters} />
+        desktopChat() ? (
+          <div className="flex flex-wrap justify-center gap-1">
+            {starters.map(({ label, icon, preview, pick }) => (
+              <Button key={label} size="sm" kind="ghost" icon={icon} title={preview} onClick={pick}>
+                {label}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <FirstChoices items={starters} />
+        )
       ) : (
         <div className="flex flex-col gap-2 @min-[31rem]:flex-row">
           {plan ? (
@@ -234,7 +249,11 @@ function Starts({
               label={t("Review your plan")}
               detail={cleanText(plan.title)}
               tone="text-accent-text"
-              open={() => go("/plans/" + encodeURIComponent(plan.id))}
+              open={() =>
+                desktopChat() && plan.conversation_id === chat
+                  ? openPanel("plan", plan.id)
+                  : go("/plans/" + encodeURIComponent(plan.id))
+              }
               link
             />
           ) : explore ? (
@@ -293,9 +312,11 @@ function Starts({
           )}
         </div>
       )}
-      <p className="text-center text-xs text-mute">
-        {t("Pick a starting point or write your own request. You decide when to send.")}
-      </p>
+      {!desktopChat() && (
+        <p className="text-center text-xs text-mute">
+          {t("Pick a starting point or write your own request. You decide when to send.")}
+        </p>
+      )}
       {browse && picking && (
         <WorkspacePicker
           close={() => {

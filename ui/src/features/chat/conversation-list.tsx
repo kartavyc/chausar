@@ -1,4 +1,5 @@
 import { JobLink, useJobActivity, type Activity } from "./job-activity";
+import { desktopChat, historyDestination } from "./history-layout";
 import { useChatMark } from "./mark-chat";
 import { previews } from "@/kit/privacy";
 import { historyPreview } from "@/features/chat/summary";
@@ -50,7 +51,7 @@ import {
 import { agentName, cleanText } from "@/features/agents/names";
 import { Face, useAgents, useWho } from "@/features/agents/use-agents";
 import { useNeedsYou } from "@/features/home/use-needs-you";
-import { useCan } from "@/shell/role";
+import { useAgentAccess, useCan } from "@/shell/role";
 import { useChatPages } from "./chat-pages";
 import { ChatPageMore } from "./chat-page-more";
 import { unreadGroupHeadings } from "./chat-order";
@@ -68,17 +69,17 @@ function useListState() {
   const server = useCurrentServer();
   const workspace = useWorkspace();
   const { path, query } = usePlace();
-  // /chat is the history destination (including Show chats for an agent).
-  // A direct launch into a conversation or a blank composer starts focused.
+  // Keep history open when the owner explicitly selected a row in it.
   const fromHistory =
     opening?.server === server.id && opening.workspace === workspace.id && opening.path === path
       ? opening
       : undefined;
-  const [historyOpen, setHistoryOpen] = useState(path === "/chat" || !!fromHistory);
+  const requested = historyDestination(path, query.get("agent"), desktopChat());
+  const [historyOpen, setHistoryOpen] = useState(requested || !!fromHistory);
   useLayoutEffect(() => {
     opening = undefined;
   }, [path]);
-  const destination = path === "/chat" ? (query.get("agent") ?? "") : undefined;
+  const destination = requested ? (query.get("agent") ?? "") : undefined;
   const [previous, remember] = useState(destination);
   if (previous !== destination) {
     remember(destination);
@@ -176,7 +177,7 @@ export function ConversationList({
   const can = useCan();
   const hasAgents = useHas("agents.list");
   const canAgents = hasAgents && can("agents.list");
-  const canStartChat = can("conversations.create") && can("messages.send");
+  const access = useAgentAccess();
   const { query: agentsQuery, byId: agentsById } = useAgents();
   const { byId, actor } = useWho();
   const asleep = useAsleep();
@@ -188,18 +189,23 @@ export function ConversationList({
     archived: t("Archived"),
   };
   const { filter, setFilter, text, setText, agentId, setAgentId, jumpingRef } = useListNavigation();
-  const candidateAgent = agentId ? agentsById.get(agentId) : undefined;
+  const candidateAgent = canAgents && !agentsQuery.error && agentId ? agentsById.get(agentId) : undefined;
   const activeAgent =
     candidateAgent && candidateAgent.workspace_id === workspace.id && !candidateAgent.hidden
       ? candidateAgent
       : undefined;
   useEffect(() => {
-    if (agentId && agentsQuery.data && !activeAgent) {
+    if (agentId && canAgents && agentsQuery.isSuccess && !activeAgent) {
       setAgentId(null);
     }
-  }, [agentId, agentsQuery.data, activeAgent, setAgentId]);
+  }, [agentId, canAgents, agentsQuery.isSuccess, activeAgent, setAgentId]);
 
-  const { ungrouped, folders } = groupAgentsByFolder(agentsQuery.data ?? [], workspace.id);
+  const canStartChat =
+    !!activeAgent && access([activeAgent.id], "chat") && can("conversations.create") && can("messages.send");
+  const { ungrouped, folders } = groupAgentsByFolder(
+    agentsQuery.isSuccess ? agentsQuery.data : [],
+    workspace.id,
+  );
   const visibleAgents = [...ungrouped, ...folders.flatMap((g) => g.agents)];
   const newKey = useCommands().find((c) => c.id === "chat.new")?.shortcut;
   const listInput = {

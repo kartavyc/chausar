@@ -16,3 +16,13 @@ export function historyLayout(available: number, saved: number, narrow: boolean,
     width: Math.max(minimum, Math.min(saved, max)),
   };
 }
+
+export function desktopChat() {
+  return typeof window !== "undefined" && window.__CHAUSAR__?.platform === "desktop";
+}
+
+// On desktop Chat starts at the draft. "Show chats" for an agent is an
+// explicit request for history, including on a compact window.
+export function historyDestination(path: string, agent: string | null, desktop: boolean) {
+  return path === "/chat" && (!desktop || !!agent?.trim());
+}

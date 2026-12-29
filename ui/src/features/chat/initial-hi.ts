@@ -1,4 +1,7 @@
 export const initialHi = {
+  "More ideas": "और सुझाव",
+  "Choose who answers": "जवाब कौन दे, चुनें",
+  "Other ways to start": "शुरू करने के दूसरे तरीके",
   Skills: "हुनर",
   Offer: "ऑफ़र",
   Buyers: "खरीदार",

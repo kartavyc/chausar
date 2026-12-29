@@ -10,7 +10,7 @@ import { usePlace } from "@/shell/router";
 import { useOpenTranscript } from "./live";
 import { lastReply, runTarget } from "./run-selection";
 
-export function LastReply({ chat }: { chat: Conversation }) {
+export function useLastReply(chat: Conversation) {
   const { messages, reader } = useOpenTranscript(chat.id);
   const { byId } = useAgents();
   const can = useCan();
@@ -23,6 +23,18 @@ export function LastReply({ chat }: { chat: Conversation }) {
     " · ",
   );
   const active = panel === "run:" + target;
+  return {
+    label,
+    active,
+    icon: Activity,
+    onSelect: () => (active ? closePanel() : openPanel("run", target)),
+  };
+}
+
+export function LastReply({ chat }: { chat: Conversation }) {
+  const item = useLastReply(chat);
+  if (!item) return null;
+  const { label, active, onSelect } = item;
   return (
     <Button
       kind="ghost"
@@ -31,7 +43,7 @@ export function LastReply({ chat }: { chat: Conversation }) {
       title={label}
       aria-label={label}
       aria-pressed={active}
-      onClick={() => (active ? closePanel() : openPanel("run", target))}
+      onClick={onSelect}
     >
       <span className="@max-[58rem]/chat:hidden">{t("Last reply")}</span>
     </Button>

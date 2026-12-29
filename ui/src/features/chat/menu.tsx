@@ -60,9 +60,11 @@ import { useConversationLink } from "./copy-chat-link";
 export function ConversationMenu({
   conversation: c,
   showUsage,
+  header,
 }: {
   conversation: Conversation;
   showUsage?: () => void;
+  header?: { items: MenuItem[]; full?: number; showResults: boolean };
 }) {
   const narrow = useNarrow();
   const [renaming, setRenaming] = useState(false);
@@ -170,9 +172,14 @@ export function ConversationMenu({
     can("conversations.context") && {
       label: t("Chat history and AI usage"),
       icon: FoldVertical,
+      hint: header?.full != null ? t("{n}% full", { n: header.full }) : undefined,
       onSelect: showUsage,
     };
   const items: MenuItem[] = [
+    ...(header?.items ?? []),
+    header && !header.showResults && results,
+    header && usage,
+    header && "separator",
     ...copyLink,
     edits && { label: t("Rename"), icon: Pencil, onSelect: () => setRenaming(true) },
     edits && {
@@ -190,7 +197,7 @@ export function ConversationMenu({
         icon: PanelsTopLeft,
         onSelect: () => openAgent(agent.id, id),
       },
-    results,
+    !header && results,
     !!agent &&
       ((owner && can("agents.get")) || (memberNoticeAgent(agent) && memberNoticeAccess(agent.id))) && {
         label: t("Agent settings"),
@@ -296,7 +303,7 @@ export function ConversationMenu({
       icon: Database,
       onSelect: () => setMemoryFor(id),
     },
-    usage,
+    !header && usage,
     clearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: clearBackdrop },
     "separator",
     c.state === "paused"
@@ -359,6 +366,7 @@ export function ConversationMenu({
   // Keep both read-only views reachable at small widths, without a second
   // menu repeating the same choices.
   const readOnly =
+    !header &&
     (!narrow || choices.length <= 1) &&
     choices.every((choice) => choice === results || choice === usage || copyLink.includes(choice));
   return (
@@ -372,9 +380,9 @@ export function ConversationMenu({
       {readOnly && narrow && usage && (
         <IconButton icon={usage.icon} label={usage.label} onClick={usage.onSelect} />
       )}
-      {(showUsage !== undefined || readOnly) && results && (
+      {(header ? header.showResults : showUsage !== undefined || readOnly) && results && (
         <IconButton
-          className={readOnly ? undefined : "narrow:hidden @max-[36rem]/chat:hidden"}
+          className={header || readOnly ? undefined : "narrow:hidden @max-[36rem]/chat:hidden"}
           icon={results.icon}
           label={results.label}
           onClick={results.onSelect}

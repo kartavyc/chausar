@@ -63,13 +63,15 @@ test("desktop find highlights the open chat and steps back through virtual histo
   await expect(composer).toHaveValue("Unsent note");
   await expect(page.getByRole("button", { name: "Find in this conversation" })).toBeFocused();
 
-  await page.getByRole("button", { name: "Chat tools", exact: true }).click();
+  await page.getByRole("button", { name: "More for this conversation" }).click();
+  await page.getByRole("menuitem", { name: "Chat tools", exact: true }).click();
   const pinned = page.getByRole("button", { name: "Pinned messages" });
   await pinned.click();
   const pins = page.getByRole("dialog", { name: "Pinned messages" });
   await expect(pins.getByRole("listitem")).toHaveCount(1);
   await expect(pins.getByText(/garlands for Sunday/)).toBeVisible();
   await pins.getByRole("link").click();
+  await expect(page.getByRole("dialog", { name: "Chat tools" })).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp("message=" + old.message_id + "$"));
   await expect(log.locator("#" + old.message_id)).toBeInViewport();
 });

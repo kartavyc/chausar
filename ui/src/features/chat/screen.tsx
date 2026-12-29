@@ -7,25 +7,13 @@ import { Gauge, History, PanelRightOpen, SquarePen, SlidersHorizontal, X } from 
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Conversation, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import {
-  Button,
-  Empty,
-  ErrorNote,
-  IconButton,
-  Page,
-  Resizer,
-  Sheet,
-  Waiting,
-  cx,
-  prefs,
-  useStore,
-} from "@/kit";
+import { Empty, ErrorNote, IconButton, Page, Resizer, Sheet, Waiting, cx, prefs, useStore } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { go, usePlace } from "@/shell/router";
 import { Chats, ConversationList, useListNavigation } from "./conversation-list";
 import { cleanText } from "@/features/agents/names";
-import { historyLayout } from "./history-layout";
+import { desktopChat, historyDestination, historyLayout } from "./history-layout";
 import { LastReply } from "./last-reply";
 import { ConversationView } from "./conversation";
 import { PinnedHere } from "./find";
@@ -36,10 +24,10 @@ import { ChatUsage, nearSummary } from "./usage";
 import { ConversationMenu } from "./menu";
 import { NewChat } from "./new-chat";
 import { TeamButton } from "./team";
-import { useMay } from "@/shell/role";
+import { useMay, useRole } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { Beside } from "@/features/plans/beside";
-import { NamedChatTools } from "./tool-button";
+import { DesktopHeader } from "./desktop-header";
 import { AgentModel } from "./agent-model";
 
 export default function ChatScreen(props: ScreenProps) {
@@ -72,7 +60,7 @@ function ChatRoute({ params }: ScreenProps) {
   const id = params.id === "new" ? undefined : params.id;
   if (id === "people") return <DirectScreen />;
   if (id) return <Opened key={id} id={id} computers={computers} />;
-  if (narrow && !params.id)
+  if (!desktopChat() && narrow && !params.id)
     return (
       <Page title={t("Chat")} tools={computers} flush>
         <div className="flex h-full min-h-0 flex-col">
@@ -87,7 +75,7 @@ function ChatRoute({ params }: ScreenProps) {
     <ChatPage
       title={t("New conversation")}
       tools={computers}
-      up={narrow ? { to: "/chat", label: t("Chat") } : undefined}
+      up={!desktopChat() && narrow ? { to: "/chat", label: t("Chat") } : undefined}
     >
       <NewChat />
     </ChatPage>
@@ -101,7 +89,7 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
     { id },
     { topics: ["messages", "runs", "agents", "devices", "workspaces"] },
   );
-  const up = narrow ? { to: "/chat", label: t("Chat") } : undefined;
+  const up = !desktopChat() && narrow ? { to: "/chat", label: t("Chat") } : undefined;
   const workspace = useWorkspace();
   const c = !q.error && q.data?.id === id && q.data.workspace_id === workspace.id ? q.data : undefined;
   const find = useFindHere(c);
@@ -113,7 +101,7 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
   return (
     <ChatPage
       current={id}
-      beside={c && <Beside conversation={c.id} />}
+      beside={!desktopChat() && c && <Beside conversation={c.id} />}
       title={c ? cleanText(c.title) || t("New conversation") : t("Chat")}
       tools={computers}
       up={up}
@@ -143,7 +131,6 @@ function Opened({ id, computers }: { id: string; computers: ReactNode }) {
 }
 
 function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind; revisitPin: () => void }) {
-  const desktop = window.__CHAUSAR__?.platform === "desktop";
   const [usage, show] = useState<string>();
   const canRead = useMay("conversations.context");
   const context = useOp(
@@ -157,30 +144,36 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
       : [];
   const full = readings.length ? Math.max(...readings) : undefined;
   const pressure = full != null && nearSummary(full, context.data?.policy?.percent);
+  if (desktopChat())
+    return (
+      <>
+        {pressure && (
+          <button
+            type="button"
+            className="nums whitespace-nowrap rounded-md px-1 py-2 text-sm font-semibold text-warn hover:bg-soft"
+            onClick={() => show(c.id)}
+            title={t("Chat history and AI usage")}
+          >
+            {t("{n}% full", { n: full })}
+          </button>
+        )}
+        <DesktopHeader
+          chat={c}
+          find={find}
+          revisitPin={revisitPin}
+          showUsage={() => show(c.id)}
+          full={full}
+        />
+        {canRead && usage === c.id && <ChatUsage key={c.id} chat={c} close={() => show(undefined)} />}
+      </>
+    );
   return (
     <>
       <LastReply chat={c} />
       <FindHereButton find={find} />
-      {desktop && pressure && (
-        <Button
-          kind="ghost"
-          icon={Gauge}
-          className="nums text-warn! text-sm!"
-          title={t("Chat history and AI usage")}
-          onClick={() => show(c.id)}
-        >
-          {t("{n}% full", { n: full })}
-        </Button>
-      )}
-      <ExtraTools key={c.id} chat={c.id} desktop={desktop}>
+      <ExtraTools key={c.id} chat={c.id}>
         <AgentModel chat={c} />
-        {canRead && desktop && (
-          <Button kind="ghost" icon={Gauge} onClick={() => show(c.id)}>
-            {t("Chat history and AI usage")}
-            {full != null && <span className="nums text-sm text-mute">{t("{n}% full", { n: full })}</span>}
-          </Button>
-        )}
-        {canRead && !desktop && full == null && (
+        {canRead && full == null && (
           <IconButton
             className="narrow:hidden"
             icon={Gauge}
@@ -188,7 +181,7 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
             onClick={() => show(c.id)}
           />
         )}
-        {canRead && !desktop && full != null && (
+        {canRead && full != null && (
           <button
             type="button"
             className={cx(
@@ -205,21 +198,19 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
         <TeamButton conversation={c} />
         <PinnedHere conversation={c} revisit={revisitPin} />
       </ExtraTools>
-      {!desktop && (
-        <IconButton
-          className="@max-[36rem]/chat:hidden"
-          icon={PanelRightOpen}
-          label={t("Add a side tab")}
-          onClick={() => openPanel("chat-panes", c.id)}
-        />
-      )}
+      <IconButton
+        className="@max-[36rem]/chat:hidden"
+        icon={PanelRightOpen}
+        label={t("Add a side tab")}
+        onClick={() => openPanel("chat-panes", c.id)}
+      />
       <ConversationMenu conversation={c} showUsage={() => show(c.id)} />
     </>
   );
 }
 
 /** Keep the tools mounted while dialogs they launch own focus. */
-function ExtraTools({ children, chat, desktop }: { children: ReactNode; chat: string; desktop: boolean }) {
+function ExtraTools({ children, chat }: { children: ReactNode; chat: string }) {
   const [open, set] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -245,8 +236,7 @@ function ExtraTools({ children, chat, desktop }: { children: ReactNode; chat: st
       ref={group}
       className={cx(
         "relative flex items-center",
-        !desktop &&
-          "@min-[46rem]/chat:mx-1 @min-[46rem]/chat:border-x @min-[46rem]/chat:border-line @min-[46rem]/chat:px-2",
+        "@min-[46rem]/chat:mx-1 @min-[46rem]/chat:border-x @min-[46rem]/chat:border-line @min-[46rem]/chat:px-2",
       )}
       onBlur={(e) => {
         if (!e.relatedTarget || e.relatedTarget.closest('[role="dialog"], [role="menu"]')) return;
@@ -261,66 +251,34 @@ function ExtraTools({ children, chat, desktop }: { children: ReactNode; chat: st
         }
       }}
     >
-      {desktop ? (
-        <Button
-          ref={button}
-          kind="ghost"
-          className="text-sm! aria-expanded:bg-accent-soft aria-expanded:text-accent-text @max-[48rem]/chat:w-8 @max-[48rem]/chat:px-0!"
-          icon={SlidersHorizontal}
-          aria-label={t("Chat tools")}
-          aria-controls={id}
-          aria-expanded={open}
-          onClick={() => set(!open)}
-        >
-          <span className="@max-[48rem]/chat:hidden">{t("Chat tools")}</span>
-        </Button>
-      ) : (
-        <IconButton
-          ref={button}
-          className="aria-expanded:bg-accent-soft aria-expanded:text-accent-text @min-[46rem]/chat:hidden"
-          label={t("Chat tools")}
-          icon={SlidersHorizontal}
-          aria-controls={id}
-          aria-expanded={open}
-          onClick={() => set(!open)}
-        />
-      )}
+      <IconButton
+        ref={button}
+        className="aria-expanded:bg-accent-soft aria-expanded:text-accent-text @min-[46rem]/chat:hidden"
+        label={t("Chat tools")}
+        icon={SlidersHorizontal}
+        aria-controls={id}
+        aria-expanded={open}
+        onClick={() => set(!open)}
+      />
       <div
         id={id}
         className={cx(
-          desktop
-            ? "absolute end-0 top-full z-30 mt-1 max-h-[70vh] w-max max-w-[min(75vw,22rem)] flex-col gap-0.5 overflow-y-auto rounded-xl border border-line bg-surface p-1.5 shadow-lift [&>button]:h-auto [&>button]:min-h-9 [&>button]:justify-start [&>button]:gap-2.5 [&>button]:py-1.5 [&>button]:text-start [&>button]:whitespace-normal [&>button>svg]:shrink-0"
-            : "items-center gap-1 @min-[46rem]/chat:flex",
-          !desktop &&
-            "@max-[46rem]/chat:absolute @max-[46rem]/chat:end-0 @max-[46rem]/chat:top-full @max-[46rem]/chat:z-30 @max-[46rem]/chat:w-max @max-[46rem]/chat:max-w-[min(65vw,18rem)] @max-[46rem]/chat:flex-wrap @max-[46rem]/chat:rounded-lg @max-[46rem]/chat:border @max-[46rem]/chat:border-line @max-[46rem]/chat:bg-surface @max-[46rem]/chat:p-2 @max-[46rem]/chat:shadow-lift",
+          "items-center gap-1 @min-[46rem]/chat:flex",
+          "@max-[46rem]/chat:absolute @max-[46rem]/chat:end-0 @max-[46rem]/chat:top-full @max-[46rem]/chat:z-30 @max-[46rem]/chat:w-max @max-[46rem]/chat:max-w-[min(65vw,18rem)] @max-[46rem]/chat:flex-wrap @max-[46rem]/chat:rounded-lg @max-[46rem]/chat:border @max-[46rem]/chat:border-line @max-[46rem]/chat:bg-surface @max-[46rem]/chat:p-2 @max-[46rem]/chat:shadow-lift",
           open ? "flex" : "hidden",
         )}
       >
-        <NamedChatTools value={desktop}>{children}</NamedChatTools>
-        {desktop ? (
-          <Button
-            kind="ghost"
-            icon={PanelRightOpen}
-            onClick={() => {
-              set(false);
-              button.current?.focus();
-              openPanel("chat-panes", chat);
-            }}
-          >
-            {t("Add a side tab")}
-          </Button>
-        ) : (
-          <IconButton
-            className="@min-[36rem]/chat:hidden"
-            icon={PanelRightOpen}
-            label={t("Add a side tab")}
-            onClick={() => {
-              set(false);
-              button.current?.focus();
-              openPanel("chat-panes", chat);
-            }}
-          />
-        )}
+        {children}
+        <IconButton
+          className="@min-[36rem]/chat:hidden"
+          icon={PanelRightOpen}
+          label={t("Add a side tab")}
+          onClick={() => {
+            set(false);
+            button.current?.focus();
+            openPanel("chat-panes", chat);
+          }}
+        />
       </div>
     </div>
   );
@@ -343,20 +301,33 @@ function ChatPage({
   const trigger = useRef<HTMLButtonElement>(null);
   const narrow = useNarrow();
   const mayStart = useMay("conversations.create");
+  const role = useRole();
   const id = useId();
   const { inline, width, min, max, initial } = historyLayout(available, saved, narrow, right);
-  const listOnly = path === "/chat" && !inline && !right;
-  const shown = inline && historyOpen;
-  if (narrow && drawer) setDrawer(false);
+  const desktop = desktopChat();
+  const requested = historyDestination(path, query.get("agent"), desktop);
+  const listOnly =
+    !right && ((requested && !inline) || (desktop && path === "/chat" && role === "viewer" && !mayStart));
+  const shown = !listOnly && inline && historyOpen;
+  if (!desktop && narrow && drawer) setDrawer(false);
+  // A resize or closing a panel can bring history back without a new
+  // request to move keyboard focus.
+  if (focus && !drawer && !shown) setFocus(undefined);
   useLayoutEffect(() => {
-    if (right) setHistoryOpen(false);
-  }, [right, setHistoryOpen]);
+    if (right && !desktop) setHistoryOpen(false);
+  }, [desktop, right, setHistoryOpen]);
   const close = () => {
     setDrawer(false);
     setHistoryOpen(false);
-    trigger.current?.focus();
+    if (drawer) {
+      // The sheet still traps focus until it unmounts. Do not override
+      // another control the owner has already moved to.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) trigger.current?.focus();
+      });
+    } else trigger.current?.focus();
   };
-  const lead = !narrow && !listOnly && (
+  const lead = (desktop || !narrow) && !listOnly && (
     <>
       <IconButton
         ref={trigger}
@@ -373,7 +344,7 @@ function ChatPage({
           else setDrawer(true);
         }}
       />
-      {current && mayStart && !shown && (
+      {!desktop && current && mayStart && !shown && (
         <IconButton icon={SquarePen} label={t("New conversation")} onClick={() => go("/chat/new")} />
       )}
     </>
@@ -435,7 +406,7 @@ function ChatPage({
               {panel}
             </div>
             <Sheet
-              open={drawer && !narrow}
+              open={drawer && (desktop || !narrow)}
               onOpenChange={close}
               side="left"
               title={t("Conversations")}

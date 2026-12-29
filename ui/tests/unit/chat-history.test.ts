@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { historyLayout } from "@/features/chat/history-layout";
+import { historyDestination, historyLayout } from "@/features/chat/history-layout";
 import { focusList } from "@/features/chat/shortcuts";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -34,4 +34,13 @@ it("keyboard focus opens closed history, uses the active row once visible and le
   location.search = "?panel=run:one";
   expect(focusList()).toBe(false);
   expect(row.focus).toHaveBeenCalledTimes(1);
+});
+
+it("starts with the desktop draft except for an explicit history request, preserving web navigation", () => {
+  expect(historyDestination("/chat", null, true)).toBe(false);
+  expect(historyDestination("/chat", "  ", true)).toBe(false);
+  expect(historyDestination("/chat", "sales", true)).toBe(true);
+  expect(historyDestination("/chat/new", "sales", true)).toBe(false);
+  expect(historyDestination("/chat/one", "sales", true)).toBe(false);
+  expect(historyDestination("/chat", null, false)).toBe(true);
 });

@@ -1,3 +1,5 @@
+import { desktopChat } from "./history-layout";
+import { Button, Menu } from "@/kit";
 import { FirstChoices } from "./first-choice";
 import {
   ChartNoAxesCombined,
@@ -7,6 +9,7 @@ import {
   Mail,
   Sprout,
   Calculator,
+  ChevronDown,
   Images,
   UserRoundPlus,
 } from "lucide-react";
@@ -91,6 +94,28 @@ export function Starting({
         "Help me create an agent. Ask what I want to delegate, then propose a teammate and a first assignment I can review here.",
       ),
     });
+  if (desktopChat())
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-1">
+        {featured.map(({ icon, label, text }) => (
+          <Button key={label} kind="ghost" size="sm" icon={icon} title={text} onClick={() => write(text)}>
+            {label}
+          </Button>
+        ))}
+        <Menu
+          trigger={
+            <Button size="sm" kind="ghost" icon={ChevronDown}>
+              {t("More ideas")}
+            </Button>
+          }
+          items={ideas.map(({ icon, label, text, file }) => ({
+            icon,
+            label,
+            onSelect: () => write(text, file),
+          }))}
+        />
+      </div>
+    );
   if (!preview) ideas.unshift(...featured);
   return (
     <div className="mt-4 flex flex-col gap-3">
