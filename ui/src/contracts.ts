@@ -16879,6 +16879,13 @@ export type ServerLogs = {
 /** Wire format only. Custom servers keep their own address, catalogue and credential policy. */
 export type ServerProtocol = "chat_completions" | "responses" | "messages";
 
+export type ServerReconnect = {
+  id: string;
+  /** The exact saved address the owner reviewed. */
+  url: string;
+  code: string;
+};
+
 export type ServerState = "answering" | "not_answering" | "other_version" | "refused";
 
 export type Service = "chausar" | "old";
@@ -19315,6 +19322,8 @@ export type TextStyle = {
 };
 
 export type ThereNow = {
+  /** Current authority of the saved login on the other server. */
+  role?: Role | null;
   server?: Server | null;
   /** Every workspace on that engine, with its work. */
   workspaces: WorkThere[];
@@ -24403,6 +24412,8 @@ export interface Ops {
   "servers.logs": { input: ServerLogs; output: unknown };
   /** Move a workspace to another engine (admin) */
   "servers.move_workspace": { input: MoveWorkspace; output: Moved };
+  /** Reconnect a saved server (admin) */
+  "servers.reconnect": { input: ServerReconnect; output: Server };
   /** Forget another engine (admin) */
   "servers.remove": { input: ById; output: Done };
   /** Change experimental features on this server (admin) */

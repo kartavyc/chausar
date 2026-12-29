@@ -513,6 +513,10 @@
       "crate": "workflows"
     },
     {
+      "text": "A device already joined with this code.",
+      "crate": "server"
+    },
+    {
       "text": "A device with the owner role can use every agent.",
       "crate": "server"
     },
@@ -3225,6 +3229,10 @@
       "crate": "server"
     },
     {
+      "text": "Chausar could not confirm the new server login.",
+      "crate": "server"
+    },
+    {
       "text": "Chausar could not confirm whether this step happened. It will not run again.",
       "crate": "business"
     },
@@ -3387,6 +3395,10 @@
     {
       "text": "Check OpenAI live audio",
       "crate": "content"
+    },
+    {
+      "text": "Check Phones and computers and remove the device if needed.",
+      "crate": "server"
     },
     {
       "text": "Check Settings, then Computer control, on the computer running Chausar.",
@@ -3749,6 +3761,10 @@
       "crate": "billing"
     },
     {
+      "text": "Check the connection here. On the server, remove any unused new device before making another code.",
+      "crate": "server"
+    },
+    {
       "text": "Check the connection, then move it again; it goes on from where it stopped.",
       "crate": "server"
     },
@@ -3863,6 +3879,10 @@
     {
       "text": "Check the linked messaging account and choose an open direct conversation again.",
       "crate": "workflows"
+    },
+    {
+      "text": "Check the login on the other server before giving it work.",
+      "crate": "server"
     },
     {
       "text": "Check the mail server sign-in details.",
@@ -3995,6 +4015,10 @@
     {
       "text": "Check the selected API action, its identifiers and the Send setting in Connections.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the server address or tunnel before entering another code.",
+      "crate": "server"
     },
     {
       "text": "Check the server name and port, then try again.",
@@ -4159,6 +4183,10 @@
     {
       "text": "Check your access and reopen the page.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Check your access on the server and update Chausar there.",
+      "crate": "server"
     },
     {
       "text": "Check your access to this chat and the selected AI.",
@@ -6854,6 +6882,10 @@
     },
     {
       "text": "Enter just one email address.",
+      "crate": "server"
+    },
+    {
+      "text": "Enter just the server address, without a login, path or invitation link.",
       "crate": "server"
     },
     {
@@ -10293,10 +10325,6 @@
       "crate": "server"
     },
     {
-      "text": "Make a new pairing code there (chausar pair on that computer), remove it here and add it again.",
-      "crate": "server"
-    },
-    {
       "text": "Make a new site instead.",
       "crate": "content"
     },
@@ -11349,6 +11377,14 @@
       "crate": "dashboards"
     },
     {
+      "text": "On the server, run chausar pair --role owner.",
+      "crate": "server"
+    },
+    {
+      "text": "On the server, run chausar pair --role owner. Reconnect here with the new code.",
+      "crate": "server"
+    },
+    {
       "text": "On this computer, checked against its published checksum.",
       "crate": "market"
     },
@@ -11611,6 +11647,10 @@
     {
       "text": "Only an issued invoice can be credited.",
       "crate": "business"
+    },
+    {
+      "text": "Only an owner on that server can receive a workspace.",
+      "crate": "server"
     },
     {
       "text": "Only blocked, failed or over-limit work can be continued.",
@@ -12299,6 +12339,10 @@
     {
       "text": "Only the owner on this computer can manage team folders.",
       "crate": "agents"
+    },
+    {
+      "text": "Only the owner on this computer can reconnect a server.",
+      "crate": "server"
     },
     {
       "text": "Only the owner on this computer can replace a tool server program.",
@@ -14103,6 +14147,10 @@
     {
       "text": "Recent use of browser tabs",
       "crate": "browser"
+    },
+    {
+      "text": "Reconnect a saved server",
+      "crate": "server"
     },
     {
       "text": "Reconnect the original Recall.ai account to check this meeting.",
@@ -24285,6 +24333,10 @@
       "crate": "server"
     },
     {
+      "text": "This server connection changed. Check it again before pairing.",
+      "crate": "server"
+    },
+    {
       "text": "This server did not identify the mail folder safely.",
       "crate": "connect"
     },
@@ -25259,6 +25311,10 @@
     {
       "text": "Use a folder name without wildcards, control characters or the folder separator.",
       "crate": "connect"
+    },
+    {
+      "text": "Use a fresh owner code from this server. Member and viewer codes cannot reconnect it.",
+      "crate": "server"
     },
     {
       "text": "Use a local MCP client.",
