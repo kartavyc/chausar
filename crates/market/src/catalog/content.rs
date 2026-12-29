@@ -53,7 +53,7 @@ pub struct ServerFile {
 fn no_sign_in() -> String {
     "none".into()
 }
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "MarketServerValue")]
 pub struct ServerValue {
@@ -149,8 +149,47 @@ pub fn server(p: &Package) -> Result<ServerFile> {
     if !ok {
         return Err(Error::invalid("server.yaml needs a transport of kind stdio or http."));
     }
+    let http = s.transport["kind"] == "http";
+    let destinations = &s.transport[if http { "headers" } else { "env" }];
+    if (!destinations.is_null() && !destinations.is_object())
+        || !matches!(s.sign_in.as_str(), "none" | "token" | "oauth")
+    {
+        return Err(Error::invalid("Check the server’s input names and where each value goes."));
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for value in &s.values {
+        let put = value.put.as_deref().unwrap_or("env");
+        let valid = match put {
+            "arg" => !http && !value.secret && s.transport["args"].is_array(),
+            "header" => http && reqwest::header::HeaderName::from_bytes(value.name.as_bytes()).is_ok(),
+            "env" => !http && !value.name.contains(['=', '\0']),
+            _ => false,
+        };
+        let duplicate = put != "arg"
+            && destinations
+                .as_object()
+                .is_some_and(|map| map.keys().any(|key| key.eq_ignore_ascii_case(&value.name)));
+        if !valid
+            || duplicate
+            || value.name.trim().is_empty()
+            || !names.insert(value.name.to_ascii_lowercase())
+        {
+            return Err(Error::invalid("Check the server’s input names and where each value goes."));
+        }
+    }
     Ok(s)
 }
+
+/// Updating listing text or documented tools keeps the configured server intact.
+/// Never copy vault values, grants or a tool selection to a different destination.
+pub fn same_setup(old: &Package, new: &Package) -> Result<bool> {
+    let a = server(old)?;
+    let b = server(new)?;
+    Ok(a.name == b.name && a.transport == b.transport && a.sign_in == b.sign_in && a.values == b.values)
+}
+
+pub const SETUP_CHANGED: &str =
+    "The server setup changed. Review the new setup, then remove and reinstall to switch.";
 
 /// The words in a package that someone or an agent will read, with the file they are in, for
 /// checking. Everything is text, so this is every file.

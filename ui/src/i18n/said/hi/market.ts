@@ -2,6 +2,42 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A draft: look it over and publish it to switch it on.": "यह मसौदा है। इसे जाँचें और चालू करने के लिए प्रकाशित करें।",
+  "A part of it was deleted outside the marketplace.": "इसका एक हिस्सा मार्केटप्लेस के बाहर से हटा दिया गया है।",
+  "Agents can use it.": "एजेंट इसे इस्तेमाल कर सकते हैं।",
+  "Bring it back": "वापस लाएँ",
+  Check: "जाँचें",
+  "Install again": "फिर से इंस्टॉल करें",
+  "Installed.": "इंस्टॉल हो गया है।",
+  "Its numbers are up to date.": "इसके आँकड़े ताज़ा हैं।",
+  "Published and running when it is started.": "प्रकाशित है और शुरू करने पर चलता है।",
+  "Ready for work.": "काम के लिए तैयार है।",
+  "Review the skill before using it.": "इस्तेमाल करने से पहले कौशल जाँचें।",
+  "Some of its numbers cannot be worked out.": "इसके कुछ आँकड़ों की गणना नहीं हो पा रही है।",
+  "Start it": "शुरू करें",
+  "The agent is paused.": "एजेंट रुका हुआ है।",
+  "The agent was archived.": "एजेंट संग्रह में रख दिया गया है।",
+  "The routine is paused.": "नियमित काम रुका हुआ है।",
+  "The skill is switched off.": "कौशल बंद है।",
+  "The workflow is paused.": "वर्कफ़्लो रुका हुआ है।",
+  "The workflow was put away.": "वर्कफ़्लो संग्रह में रख दिया गया है।",
+  "Check the server’s input names and where each value goes.":
+    "सर्वर के इनपुट के नाम और हर मान कहाँ जाएगा, यह जाँचें।",
+  "The server setup changed. Review the new setup, then remove and reinstall to switch.":
+    "सर्वर का सेटअप बदल गया है। नया सेटअप जाँचें, फिर बदलने के लिए पुराना हटाकर दोबारा इंस्टॉल करें।",
+  "Review this server’s access.": "इस सर्वर की पहुँच जाँचें।",
+  "No tools are available. Review the server and your tool selection.":
+    "कोई टूल उपलब्ध नहीं है। सर्वर और अपने चुने हुए टूल जाँचें।",
+  "The server check failed. Open the server to review access or try again.":
+    "सर्वर की जाँच विफल रही। सर्वर खोलकर पहुँच जाँचें या दोबारा कोशिश करें।",
+  "Check the server to see what it offers.": "सर्वर जाँचकर देखें कि उसमें कौन से टूल हैं।",
+  "Set up {title} separately before installing this package.":
+    "यह पैकेज इंस्टॉल करने से पहले {title} का अलग से सेटअप करें।",
+  "Not signed in yet.": "अभी साइन इन नहीं किया है।",
+  "Switched off.": "बंद है।",
+  "Running, with its tools offered to agents.": "चल रहा है। इसके टूल एजेंटों के लिए उपलब्ध हैं।",
+  "Not started yet. Starting it the first time may download its program.":
+    "अभी शुरू नहीं हुआ है। पहली बार शुरू करने पर इसका प्रोग्राम डाउनलोड हो सकता है।",
   "Remove addresses and private details from the public title and summary.":
     "सार्वजनिक शीर्षक और सारांश से पते और निजी जानकारी हटाएँ।",
   "Make a public marketplace preview": "मार्केटप्लेस का सार्वजनिक पूर्वावलोकन बनाएँ",

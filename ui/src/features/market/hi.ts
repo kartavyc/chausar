@@ -3,6 +3,19 @@ import { repositoryHi } from "./repository-hi";
 import { fileSkillHi } from "./skill-file-hi";
 /** The marketplace, in Hindi. */
 export const hi = {
+  "Showing the installed copy. Its source is unavailable. You can still use or remove it.":
+    "इंस्टॉल की गई कॉपी दिख रही है। इसका स्रोत उपलब्ध नहीं है। आप इसे अब भी इस्तेमाल कर सकते हैं या हटा सकते हैं।",
+  "These packages stay installed · {names}": "ये पैकेज इंस्टॉल रहेंगे · {names}",
+  "Included tools · {n}": "शामिल टूल · {n}",
+  "Agents using the workspace defaults get these skills. Review individual access after installing.":
+    "वर्कस्पेस की डिफ़ॉल्ट सेटिंग वाले एजेंटों को ये कौशल मिलेंगे। इंस्टॉल करने के बाद हर एजेंट की पहुँच जाँचें।",
+  "Use Manage to restrict tools before checking the server.": "सर्वर जाँचने से पहले टूल सीमित करने के लिए प्रबंधन खोलें।",
+  "Program argument · {name}": "प्रोग्राम का आर्ग्युमेंट · {name}",
+  "Private header · {name}": "निजी हेडर · {name}",
+  "Environment variable · {name}": "एनवायरनमेंट वैरिएबल · {name}",
+  "You can also add a server you trust. Verify its address or program independently.":
+    "आप भरोसेमंद सर्वर भी जोड़ सकते हैं। उसका पता या प्रोग्राम अलग से जाँच लें।",
+  "Set up manually": "खुद सेटअप करें",
   ...fileSkillHi,
   "Share a public preview": "सार्वजनिक पूर्वावलोकन शेयर करें",
   "This preview is unavailable. Ask for a new link.": "यह पूर्वावलोकन उपलब्ध नहीं है। नया लिंक माँगें।",

@@ -1,15 +1,16 @@
 import { TeamTools } from "./team-tools";
 import { ImportPlugin } from "@/features/connections/import-plugin";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { McpServer, McpServerState } from "@/contracts";
-import { useAction, useHas, useOp, useWorkspace } from "@/engine";
+import { asError, useAction, useCall, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
   Button,
   Dialog,
   Empty,
+  ErrorNote,
   Field,
   Input,
   IconButton,
@@ -138,7 +139,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
         )}
       </Load>
       {owner && <OfferedHere key={workspace.id} filter={filter} />}
-      {!restricted && browse && (
+      {owner && !restricted && browse && (
         <Directory
           servers={list.data ?? []}
           initial={filter}
@@ -149,7 +150,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
           }}
         />
       )}
-      {!restricted && importing && (
+      {owner && !restricted && importing && (
         <ImportServers
           onClose={() => {
             setImporting(false);
@@ -157,7 +158,9 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
           }}
         />
       )}
-      {!restricted && adding && <Add initial={adding} onClose={() => setAdding(null)} />}
+      {owner && !restricted && adding && (
+        <Add key={workspace.id} initial={adding} onClose={() => setAdding(null)} />
+      )}
     </Section>
   );
 }
@@ -171,7 +174,9 @@ export function Add({
   initial,
   onClose,
   onAdded,
+  checkOnAdd = true,
 }: {
+  checkOnAdd?: boolean;
   initial: Destination;
   onClose: () => void;
   onAdded?: (server: McpServer) => void;
@@ -183,12 +188,27 @@ export function Add({
   const [cwd, setCwd] = useState("");
   const [token, setToken] = useState("");
   const [pairs, setPairs] = useState<{ key: string; value: string }[]>([]);
+  const workspace = useWorkspace();
   const check = useAction("mcp.test");
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
-  const save = useAction("mcp.add");
+  const call = useCall();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ReturnType<typeof asError>>();
+  const lock = useRef(false);
+  const live = useRef<symbol | undefined>(undefined);
+  useLayoutEffect(() => {
+    live.current = Symbol();
+    return () => {
+      live.current = undefined;
+    };
+  }, [call]);
+  const forgetValues = () => {
+    setToken("");
+    setPairs((p) => p.map((v) => ({ ...v, value: "" })));
+  };
   const added = (s: McpServer) => {
-    if (s.enabled && s.transport.kind === "http" && !s.asking) check.mutate({ id: s.id });
+    if (checkOnAdd && s.enabled && s.transport.kind === "http" && !s.asking) check.mutate({ id: s.id });
     if (onAdded) onAdded(s);
     else {
       onClose();
@@ -204,10 +224,12 @@ export function Add({
       !/[\r\n]/.test(p.value) &&
       (kind === "http" ? /^[a-zA-Z0-9_-]+$/ : /^[a-zA-Z_][a-zA-Z0-9_]*$/).test(p.key.trim()),
   );
+  const bearer = token.trim().replace(/^Bearer(?: +|$)/i, "");
   const ready =
     valid &&
     new Set(names).size === pairs.length &&
-    (!token || (!names.includes("authorization") && !!token.trim() && !/[\r\n]/.test(token))) &&
+    (!token ||
+      (!names.includes("authorization") && !!bearer && !/\s/.test(bearer) && !/[\r\n]/.test(token))) &&
     name.trim() &&
     (kind === "http" ? url.trim() : command.trim() && argv);
   const fields = Object.fromEntries(pairs.map((p) => [p.key.trim(), p.value]));
@@ -220,14 +242,19 @@ export function Add({
     }
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("Add a tool server")}>
+    <Dialog open onOpenChange={(o) => !o && !lock.current && onClose()} title={t("Add a tool server")}>
       <form
         className="flex flex-col gap-4"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          if (!ready || save.isPending) return;
-          save.mutate(
-            {
+          const ticket = live.current;
+          if (!ticket || !ready || lock.current) return;
+          lock.current = true;
+          setPending(true);
+          setError(undefined);
+          forgetValues();
+          try {
+            const saved = await call("mcp.add", {
               name: name.trim(),
               transport:
                 kind === "http"
@@ -235,9 +262,7 @@ export function Add({
                       kind: "http",
                       url: url.trim(),
                       ...(httpMode === "legacy" ? { legacy_sse: true } : {}),
-                      headers: token
-                        ? { ...fields, Authorization: "Bearer " + token.trim().replace(/^Bearer +/i, "") }
-                        : fields,
+                      headers: token ? { ...fields, Authorization: "Bearer " + bearer } : fields,
                     }
                   : {
                       kind: "stdio",
@@ -246,150 +271,189 @@ export function Add({
                       cwd: cwd.trim() || null,
                       env: fields,
                     },
-            },
-            { onSuccess: added },
-          );
+            });
+            if (ticket === live.current) added(saved);
+          } catch (e) {
+            if (ticket === live.current) setError(asError(e));
+          } finally {
+            lock.current = false;
+            if (ticket === live.current) setPending(false);
+          }
         }}
       >
-        <div className="flex gap-2" role="group" aria-label={t("Where it runs")}>
-          <Button kind={kind === "http" ? "primary" : "plain"} onClick={() => switchKind("http")}>
-            {t("A web address")}
-          </Button>
-          <Button kind={kind === "stdio" ? "primary" : "plain"} onClick={() => switchKind("stdio")}>
-            {t("A program on this computer")}
-          </Button>
-        </div>
-        <Field label={t("Name")} hint={t("Letters and digits. Agents see its tools under this name.")}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
-        </Field>
-        {kind === "http" ? (
-          <>
-            {initial.name === "T3 Code" && (
-              <p className="text-sm">
+        <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
+          <p className="text-sm text-fg2 wrap-anywhere">
+            {t("Workspace · {name}", { name: workspace.name })}
+          </p>
+          <div className="flex gap-2" role="group" aria-label={t("Where it runs")}>
+            <Button kind={kind === "http" ? "primary" : "plain"} onClick={() => switchKind("http")}>
+              {t("A web address")}
+            </Button>
+            <Button kind={kind === "stdio" ? "primary" : "plain"} onClick={() => switchKind("stdio")}>
+              {t("A program on this computer")}
+            </Button>
+          </div>
+          <Field label={t("Name")} hint={t("Letters and digits. Agents see its tools under this name.")}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+          </Field>
+          {kind === "http" ? (
+            <>
+              {initial.name === "T3 Code" && (
+                <p className="text-sm">
+                  {t(
+                    "Paste the MCP address from T3 Code on this computer. Put its access token in the private field.",
+                  )}
+                </p>
+              )}
+              <Field label={t("Address")}>
+                <Input
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    forgetValues();
+                  }}
+                  inputMode="url"
+                  autoComplete="off"
+                  placeholder="https://"
+                />
+              </Field>
+              <Field label={t("Connection type")}>
+                <Select
+                  value={httpMode}
+                  options={[
+                    { value: "streamable", label: t("Streamable HTTP") },
+                    { value: "legacy", label: t("Legacy HTTP + SSE") },
+                  ]}
+                  onChange={(mode) => {
+                    setHttpMode(mode);
+                    forgetValues();
+                  }}
+                />
+              </Field>
+              <Field
+                label={t("Private access token")}
+                error={
+                  token && (!bearer || /\s/.test(bearer) || /[\r\n]/.test(token))
+                    ? t("Enter the token without spaces or line breaks.")
+                    : undefined
+                }
+                optional
+                hint={t(
+                  "Leave blank to sign in through your browser. A token is sent only to this address as a bearer token.",
+                )}
+              >
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                />
+              </Field>
+              {token && names.includes("authorization") && (
+                <p role="alert">{t("Use either the token or the Authorization header.")}</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="text-fg2">
                 {t(
-                  "Paste the MCP address from T3 Code on this computer. Put its access token in the private field.",
+                  "A program runs on this computer with your own access. It can read your files and use anything you are signed in to. Add only a program you trust.",
                 )}
               </p>
-            )}
-            <Field label={t("Address")}>
-              <Input
-                value={url}
-                onChange={(e) => {
-                  setUrl(e.target.value);
-                  setToken("");
-                  setPairs((p) => p.map((v) => ({ ...v, value: "" })));
-                }}
-                inputMode="url"
-                autoComplete="off"
-                placeholder="https://"
-              />
-            </Field>
-            <Field label={t("Connection type")}>
-              <Select
-                value={httpMode}
-                options={[
-                  { value: "streamable", label: t("Streamable HTTP") },
-                  { value: "legacy", label: t("Legacy HTTP + SSE") },
-                ]}
-                onChange={(mode) => {
-                  setHttpMode(mode);
-                  setToken("");
-                  setPairs((p) => p.map((v) => ({ ...v, value: "" })));
-                }}
-              />
-            </Field>
-            <Field
-              label={t("Private access token")}
-              optional
-              hint={t(
-                "Leave blank to sign in through your browser. A token is sent only to this address as a bearer token.",
-              )}
-            >
-              <Input
-                type="password"
-                autoComplete="off"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-            </Field>
-            {token && names.includes("authorization") && (
-              <p role="alert">{t("Use either the token or the Authorization header.")}</p>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="text-fg2">
-              {t(
-                "A program runs on this computer with your own access. It can read your files and use anything you are signed in to. Add only a program you trust.",
-              )}
-            </p>
-            <Field label={t("Program")}>
-              <Input value={command} onChange={(e) => setCommand(e.target.value)} autoComplete="off" />
-            </Field>
-            <Field label={t("Working folder")} optional>
-              <Input value={cwd} onChange={(e) => setCwd(e.target.value)} autoComplete="off" />
-            </Field>
-            <Field
-              label={t("Arguments")}
-              optional
-              hint={t("Separate with spaces or use a JSON list for arguments with spaces.")}
-              error={!argv ? t("Enter a list of text values.") : undefined}
-            >
-              <Input value={args} onChange={(e) => setArgs(e.target.value)} autoComplete="off" />
-            </Field>
-          </>
-        )}
-        <p className="text-sm text-mute">
-          {kind === "http"
-            ? t(
-                "Adding checks this address. Sign in on the next screen if needed. Put keys in headers, never in the address.",
-              )
-            : t("Keep keys in environment variables, never in arguments.")}
-        </p>
-        {pairs.map((p, index) => (
-          <div key={index} className="flex items-end gap-2">
-            <Field label={kind === "http" ? t("Header name") : t("Variable name")}>
-              <Input
-                autoComplete="off"
-                value={p.key}
-                onChange={(e) =>
-                  setPairs(pairs.map((v, i) => (index === i ? { ...v, key: e.target.value } : v)))
-                }
-              />
-            </Field>
-            <Field label={t("Private value")}>
-              <Input
-                autoComplete="new-password"
-                type="password"
-                value={p.value}
-                onChange={(e) =>
-                  setPairs(pairs.map((v, i) => (index === i ? { ...v, value: e.target.value } : v)))
-                }
-              />
-            </Field>
-            <IconButton
-              label={t("Remove value")}
-              icon={Trash2}
-              onClick={() => setPairs(pairs.filter((_, i) => i !== index))}
-            />
-          </div>
-        ))}
-        {(!valid || new Set(names).size !== pairs.length) && (
-          <p className="text-sm text-fail">
-            {t("Use a different name for each value and fill in both fields.")}
+              <Field label={t("Program")}>
+                <Input
+                  value={command}
+                  onChange={(e) => {
+                    setCommand(e.target.value);
+                    forgetValues();
+                  }}
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label={t("Working folder")} optional>
+                <Input
+                  value={cwd}
+                  onChange={(e) => {
+                    setCwd(e.target.value);
+                    forgetValues();
+                  }}
+                  autoComplete="off"
+                />
+              </Field>
+              <Field
+                label={t("Arguments")}
+                optional
+                hint={t("Separate with spaces or use a JSON list for arguments with spaces.")}
+                error={!argv ? t("Enter a list of text values.") : undefined}
+              >
+                <Input
+                  value={args}
+                  onChange={(e) => {
+                    setArgs(e.target.value);
+                    forgetValues();
+                  }}
+                  autoComplete="off"
+                />
+              </Field>
+            </>
+          )}
+          <p className="text-sm text-mute">
+            {kind === "http"
+              ? !checkOnAdd
+                ? t("Adding only saves the address. Check the tools next to see what is available.")
+                : t(
+                    "Adding checks this address. Sign in on the next screen if needed. Put keys in headers, never in the address.",
+                  )
+              : t("Keep keys in environment variables, never in arguments.")}
           </p>
-        )}
-        <Button kind="plain" size="sm" onClick={() => setPairs([...pairs, { key: "", value: "" }])}>
-          {kind === "http" ? t("Add a private header") : t("Add an environment variable")}
-        </Button>
-        <div className="flex gap-2">
-          <Button kind="primary" type="submit" busy={save.isPending} disabled={!ready}>
-            {kind === "stdio" ? t("Add program") : t("Add")}
+          {pairs.map((p, index) => (
+            <div key={index} className="flex items-end gap-2">
+              <Field label={kind === "http" ? t("Header name") : t("Variable name")}>
+                <Input
+                  autoComplete="off"
+                  value={p.key}
+                  onChange={(e) =>
+                    setPairs(
+                      pairs.map((v, i) => (index === i ? { ...v, key: e.target.value, value: "" } : v)),
+                    )
+                  }
+                />
+              </Field>
+              <Field label={t("Private value")}>
+                <Input
+                  autoComplete="new-password"
+                  type="password"
+                  value={p.value}
+                  onChange={(e) =>
+                    setPairs(pairs.map((v, i) => (index === i ? { ...v, value: e.target.value } : v)))
+                  }
+                />
+              </Field>
+              <IconButton
+                label={t("Remove value")}
+                icon={Trash2}
+                onClick={() => setPairs(pairs.filter((_, i) => i !== index))}
+              />
+            </div>
+          ))}
+          {(!valid || new Set(names).size !== pairs.length) && (
+            <p className="text-sm text-fail">
+              {t("Use a different name for each value and fill in both fields.")}
+            </p>
+          )}
+          <Button kind="plain" size="sm" onClick={() => setPairs([...pairs, { key: "", value: "" }])}>
+            {kind === "http" ? t("Add a private header") : t("Add an environment variable")}
           </Button>
-          <Button kind="ghost" onClick={onClose}>
-            {t("Not now")}
-          </Button>
-        </div>
+          {error && <ErrorNote error={error} />}
+          <div className="flex gap-2">
+            <Button kind="primary" type="submit" busy={pending} disabled={!ready}>
+              {kind === "stdio" ? t("Add program") : t("Add")}
+            </Button>
+            <Button kind="ghost" onClick={onClose}>
+              {t("Not now")}
+            </Button>
+          </div>
+        </fieldset>
       </form>
     </Dialog>
   );

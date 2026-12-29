@@ -8,6 +8,7 @@ import { useOwner } from "@/shell/role";
 import { agentName } from "../agents/names";
 import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
+import { librarySkills } from "./local-skills";
 import { PackReview } from "./skill-pack-review";
 import { fileSkillOrigin as origin, readPack, type PackEntry } from "./skill-pack";
 import { ImageReview, Inspect, Plain, Revision, SharedFiles, SupportingFiles } from "./skill-revision";
@@ -32,49 +33,65 @@ export function useFileSkills(enabled: boolean, words: string[]) {
   const ws = useWorkspace();
   const show = Boolean(enabled && owner && can);
   const list = useOp("skills.list", {}, { enabled: show, topics });
-  const items = show
-    ? (list.data ?? []).filter(
-        (s) =>
-          s.origin === origin &&
-          s.workspace_id === ws.id &&
-          words.every((w) => (s.name + " " + s.description).toLowerCase().includes(w)),
-      )
-    : [];
-  return { items, error: show && list.error, loading: show && list.isLoading };
+  const items = show && !list.error ? librarySkills(list.data ?? [], ws.id, words) : [];
+  const setup = items.filter((s) => s.state !== "active" || s.proposed || s.flag);
+  return { items, setup, error: show && list.error, loading: show && list.isLoading };
 }
 
 export function FileSkills({ items }: { items: Skill[] }) {
   const ws = useWorkspace();
   const server = useCurrentServer();
-  return <Library key={JSON.stringify([server.id, ws.id])} items={items} />;
+  const groups = [items.filter((s) => s.origin === origin), items.filter((s) => s.origin !== origin)];
+  return (
+    <>
+      {groups.map((skills, i) =>
+        skills.length ? (
+          <Library key={JSON.stringify([server.id, ws.id, i])} items={skills} files={i === 0} />
+        ) : null,
+      )}
+    </>
+  );
 }
 
-function Library({ items }: { items: Skill[] }) {
+function Library({ items, files }: { items: Skill[]; files: boolean }) {
   const [open, choose] = useState<string>();
   const [base, inspect] = useState<Skill>();
   const latest = base && items.find((s) => s.id === base.id && s.workspace_id === base.workspace_id);
   const ws = useWorkspace();
   return (
-    <Section title={t("Skills from files")}>
+    <Section title={files ? t("Skills from files") : t("Workspace skills")}>
       <List>
         {items.map((s) => (
           <Row
             key={s.id}
             lead={<BookOpen size={18} aria-hidden />}
             title={s.name}
-            sub={s.description}
+            sub={[
+              s.proposed?.description ?? s.description,
+              s.current && t("Revision {n}", { n: s.current.version }),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             meta={
-              <Status tone={s.state === "active" ? "done" : "quiet"}>
-                {s.state === "active" ? t("Enabled") : t("Not enabled")}
-              </Status>
+              s.proposed || s.flag ? (
+                <Status tone="needs">{s.proposed ? t("Read and decide") : t("Needs you")}</Status>
+              ) : (
+                <Status tone={s.state === "active" ? "done" : "quiet"}>
+                  {s.state === "active" ? t("Enabled") : t("Not enabled")}
+                </Status>
+              )
             }
             onOpen={() => choose(s.id)}
             stack
             showActions
             actions={
-              s.current && (
+              files && s.current ? (
                 <Button size="sm" onClick={() => inspect(s)}>
                   {t("Review files")}
+                </Button>
+              ) : (
+                <Button size="sm" onClick={() => choose(s.id)}>
+                  {s.proposed ? t("Read and decide") : t("View skill")}
                 </Button>
               )
             }

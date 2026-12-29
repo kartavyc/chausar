@@ -84,14 +84,19 @@ pub async fn health(c: &Ctx, row: &store::Row, h: &preview::Here) -> Health {
     if row.state == "installing" {
         return kinds::needs("Still being added.", "Open it", "open", Some(row.id.clone()));
     }
+    let p = package::parse(row.files.clone()).ok();
+    let oauth = p
+        .as_ref()
+        .filter(|p| p.manifest.kind == package::PackageKind::Mcp)
+        .and_then(|p| content::server(p).ok())
+        .is_some_and(|s| s.sign_in == "oauth");
     let mut parts = vec![];
     for m in &row.items {
-        parts.push(kinds::part_health(c, m).await);
+        parts.push(kinds::part_health(c, m, oauth).await);
     }
     if let Some(b) = parts.iter().find(|p| p.state == HealthState::Broken) {
         return b.clone();
     }
-    let p = package::parse(row.files.clone()).ok();
     if let Some(p) = &p {
         for id in &connectors(p, row, h) {
             if !h.connected.contains_key(id) {

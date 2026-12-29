@@ -28,6 +28,7 @@ import { GitHubDevice } from "./github-device";
 import { serverState, serverWords } from "./servers";
 import { effectWords } from "./words";
 import { ToolAccess } from "./access";
+import { ServerPackage } from "./server-package";
 import { ToolSelection } from "./tool-selection";
 import { OfferServer } from "./workspace-offers";
 import { ServerAccounts, tokenAccount } from "./server-accounts";
@@ -77,7 +78,16 @@ export function ServerDetails({
         }
         return s ? (
           <Detail
-            key={JSON.stringify([s.workspace_id, s.id, s.name, s.enabled, s.signed_in])}
+            key={JSON.stringify([
+              s.workspace_id,
+              s.id,
+              s.name,
+              s.enabled,
+              s.signed_in,
+              s.asking?.seen,
+              s.offered?.current,
+              s.transport.kind === "http" ? s.transport.url : s.transport.command,
+            ])}
             s={s}
             addAccount={intent === "account"}
             reconnect={intent === "reconnect"}
@@ -147,6 +157,7 @@ function Detail({
           if (
             url.username ||
             url.password ||
+            url.hash ||
             (url.protocol !== "https:" &&
               !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)))
           ) {
@@ -154,7 +165,6 @@ function Detail({
             return;
           }
           setSignin(url);
-          window.open(url.href, "_blank", "noopener,noreferrer");
         },
       },
     );
@@ -231,16 +241,6 @@ function Detail({
         {checkError && !failure && !s.asking && (
           <ErrorNote error={checkError} className="mt-2 wrap-anywhere" />
         )}
-        {reconnect &&
-          owner &&
-          browser &&
-          active &&
-          !s.asking &&
-          s.signed_in &&
-          "reconnect_epoch" in s &&
-          s.reconnect_epoch != null && (
-            <p className="mt-2 text-fg2">{t("Sign out, then sign in again to restore access.")}</p>
-          )}
       </div>
       {s.asking && (
         <div className="space-y-2 rounded-md border border-line p-3 wrap-anywhere">
@@ -281,6 +281,17 @@ function Detail({
             label={t("On")}
             hint={t("When it is off, nothing starts it and agents do not see its tools.")}
           />
+          {http && !s.asking && active && (s.state === "failed" || s.reconnect_epoch) && (
+            <p className="text-sm text-fg2">
+              {s.signed_in
+                ? t("Sign out, then sign in again to restore access.")
+                : s.transport.kind === "http" && Object.keys(s.transport.headers ?? {}).length
+                  ? t(
+                      "Check the address and key. Add a new account with a fresh token or replace this connection.",
+                    )
+                  : t("Check the address or sign in, then retry the check.")}
+            </p>
+          )}
           {failure && <ErrorNote error={failure} className="wrap-anywhere" />}
           <div className="flex flex-wrap gap-1.5">
             {!reviewAccess && (
@@ -315,22 +326,24 @@ function Detail({
                 {t("Sign out")}
               </Button>
             )}
-            <Button
-              size="sm"
-              busy={remove.isPending}
-              disabled={pending}
-              onClick={async () => {
-                const yes = await confirm({
-                  title: t("Remove {name}?", { name: s.title }),
-                  about: t("Agents lose its tools. You can add it again later."),
-                  action: t("Remove"),
-                  danger: true,
-                });
-                if (yes) remove.mutate({ id: s.id });
-              }}
-            >
-              {t("Remove")}
-            </Button>
+            <ServerPackage s={s} disabled={pending}>
+              <Button
+                size="sm"
+                busy={remove.isPending}
+                disabled={pending}
+                onClick={async () => {
+                  const yes = await confirm({
+                    title: t("Remove {name}?", { name: s.title }),
+                    about: t("Agents lose its tools. You can add it again later."),
+                    action: t("Remove"),
+                    danger: true,
+                  });
+                  if (yes) remove.mutate({ id: s.id });
+                }}
+              >
+                {t("Remove")}
+              </Button>
+            </ServerPackage>
           </div>
           {failure && hasOutput && available && (
             <Output key={JSON.stringify([s.workspace_id, s.id, s.updated_at])} id={s.id} />
@@ -347,7 +360,10 @@ function Detail({
           )}
           {waiting && (
             <div className="flex flex-wrap items-center gap-2">
-              <Status tone="working">{t("Waiting for sign-in")}</Status>
+              <p className="w-full text-sm text-fg2">{t("Check the sign-in site before continuing.")}</p>
+              <bdi dir="ltr" className="break-all font-medium">
+                {signin.origin}
+              </bdi>
               <Button
                 size="sm"
                 disabled={!available}
@@ -413,7 +429,9 @@ function Detail({
         ) : s.tools.length === 0 ? (
           <Empty title={t("No tools yet")}>
             {s.state === "ready"
-              ? t("No tools available for agents. Check the server to refresh its list.")
+              ? s.withheld?.length
+                ? t("All listed tools are blocked. Choose tools to allow access.")
+                : t("No tools available for agents. Check the server to refresh its list.")
               : s.enabled && !s.asking && t("Check the server to see what it offers.")}
           </Empty>
         ) : (

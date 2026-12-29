@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { McpChosenTool, McpServer } from "@/contracts";
 import { type EngineError, useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, confirm, ErrorNote, List, Row, Section, Status } from "@/kit";
+import { Button, Checkbox, confirm, ErrorNote, List, Row, SearchField, Section, Status } from "@/kit";
 import { selectionRows, selectionToSave } from "./selection-rows";
 
 type Props = { s: McpServer; disabled: boolean; refresh: () => Promise<unknown> };
@@ -17,7 +17,30 @@ export function ToolSelection({ s, disabled, refresh }: Props) {
   const offerAll = useAction("mcp.offer_all_tools", { quiet: true, onSuccess: done });
   if (!may) return null;
   const rows = selectionRows(s);
-  if (!s.selection && !rows.length) return null;
+  if (!s.selection && !rows.length) {
+    if (s.offered || s.account_of || s.asking || !s.enabled || s.restricted) return null;
+    return (
+      <Section title={t("Tools this workspace may use")}>
+        <div className="space-y-2">
+          <p className="text-sm text-fg2">
+            {t("Every tool this server lists can be used, including tools it adds later.")}
+          </p>
+          <p className="text-sm text-fg2">
+            {t("Block tools for all accounts before checking. After the check, choose which tools to allow.")}
+          </p>
+          <Button
+            size="sm"
+            disabled={disabled}
+            busy={save.isPending}
+            onClick={() => save.mutate({ id: s.id, tools: [] }, { onSettled: () => void refresh() })}
+          >
+            {t("Block all tools")}
+          </Button>
+          {save.error && <ErrorNote error={save.error} />}
+        </div>
+      </Section>
+    );
+  }
   const blocked = rows.filter((row) => !row.chosen).length;
   const missing = rows.filter((row) => !row.tool).length;
   return (
@@ -96,6 +119,11 @@ function EditSelection({
   const [on, setOn] = useState<ReadonlySet<string>>(
     () => new Set(rows.filter((row) => row.chosen).map((row) => row.name)),
   );
+  const [term, search] = useState("");
+  const words = term.toLowerCase().trim().split(/\s+/);
+  const shown = rows.filter((row) =>
+    words.every((w) => (row.name + " " + (row.tool?.description ?? "")).toLowerCase().includes(w)),
+  );
   const busy = saving || offering;
   const seen = s.selection?.version;
   const toggle = (name: string, value: boolean) => {
@@ -111,8 +139,29 @@ function EditSelection({
           "Anything you leave out is blocked for agents, workflows and you. This covers every account of this server.",
         )}
       </p>
+      {rows.length > 6 && (
+        <SearchField
+          value={term}
+          onChange={search}
+          placeholder={t("Search tools")}
+          aria-label={t("Search tools")}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span role="status" className="text-sm text-fg2">
+          {t("{n} chosen, {blocked} blocked", { n: on.size, blocked: rows.length - on.size })}
+        </span>
+        {!!on.size && (
+          <Button size="sm" disabled={busy || disabled} onClick={() => setOn(new Set())}>
+            {t("Clear all choices")}
+          </Button>
+        )}
+      </div>
+      {!shown.length && rows.length > 0 && (
+        <p role="status">{t("No matches. Try another name or filter.")}</p>
+      )}
       <List>
-        {rows.map((row) => (
+        {shown.map((row) => (
           <Row
             key={row.name}
             stack

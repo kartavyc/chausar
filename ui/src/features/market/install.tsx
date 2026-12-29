@@ -3,6 +3,7 @@ import { SkillWindow } from "@/features/agents/skills";
 import { Assignment } from "./assignment";
 import { portraitFile, TemplatePortrait, useTemplatePortrait } from "./template-portrait";
 import { TemplateAppSetup } from "./template-app-setup";
+import { PackageReview, PowerDetails } from "./package-review";
 import { Launch } from "./launch";
 import { prompt } from "./examples";
 import { saveTemplateRoutine, templateSchedule } from "./template-routine";
@@ -11,7 +12,7 @@ import { useAsleep } from "@/shell/asleep";
 import { asError, useAction, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Input, List, Row, Status, toast } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Input, List, Row, Status } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import type { Detail, Health, Installed } from "./words";
@@ -53,7 +54,9 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
   const powers = d.total ?? d.powers;
   const [values, setValues] = useState<Record<string, string>>({});
   const [made, setMade] = useState<Installed | null>(null);
-  const install = useAction("market.install", { quiet: true });
+  // Private fields must never be retained in the mutation cache or retried.
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<ReturnType<typeof asError>>();
   const add = async () => {
     if (
       pending.current ||
@@ -66,7 +69,9 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     const active = new AbortController();
     pending.current = active;
     try {
-      const x = await install.mutateAsync({
+      setAdding(true);
+      setError(undefined);
+      const x = await call("market.install", {
         kind: d.kind,
         id: d.id,
         source: d.source.id,
@@ -85,10 +90,14 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
           setRoutine(undefined);
         }
       }
-    } catch {
-      // The install error and recovery are shown below.
+    } catch (e) {
+      if (!active.signal.aborted) setError(asError(e));
     } finally {
-      if (pending.current === active) pending.current = null;
+      if (pending.current === active) {
+        setValues({});
+        setAdding(false);
+        pending.current = null;
+      }
     }
   };
   // Opened again after it was installed (the window changed size, or the address was kept): show the result.
@@ -110,8 +119,8 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     },
   );
   const done = again.data ?? made;
-  const saving = install.isPending || routine === "saving";
-  const missing = d.values.filter((v) => !values[v.name]?.trim());
+  const saving = adding || routine === "saving";
+  const missing = d.values.filter((v) => !Object.hasOwn(values, v.name) || !values[v.name]?.trim());
   return (
     <Dialog
       open
@@ -129,7 +138,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
             </Button>
             <Button
               kind="primary"
-              busy={install.isPending}
+              busy={adding}
               disabled={portrait === null}
               why={
                 reviewed !== d.content
@@ -175,6 +184,11 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               <Launch x={{ ...d, installed: done }} known={done} leave={onClose} />
             </div>
           )}
+          {done.kind === "mcp" && !saving && done.health.next && done.health.next.action !== "open" && (
+            <div>
+              <Launch x={{ ...d, installed: done }} known={done} leave={onClose} />
+            </div>
+          )}
           {!saving && <Assignment d={d} x={done} leave={onClose} />}
           {!saving && <Steps x={done} leave={onClose} />}
           {done.health.next && !hasStep(done, done.health.next) ? (
@@ -195,17 +209,42 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          <p className="text-sm text-fg2 wrap-anywhere">
+            {t("Workspace · {name}", { name: ws.name })} · {d.source.title} · {d.version}
+          </p>
           <TemplatePortrait src={portrait} />
+          <PackageReview d={d} />
+          {(d.kind === "skill" || d.parts?.some((p) => p.kind === "skill")) && (
+            <p className="text-sm text-fg2">
+              {t(
+                "Agents using the workspace defaults get these skills. Review individual access after installing.",
+              )}
+            </p>
+          )}
+          {(d.kind === "mcp" || d.parts?.some((p) => p.kind === "mcp")) && (
+            <p className="text-sm text-fg2">
+              {t("Every tool this server lists can be used, including tools it adds later.")}{" "}
+              {t("Use Manage to restrict tools before checking the server.")}
+            </p>
+          )}
           {d.values.map((v) => (
             <Field
               key={v.name}
               label={said(v.question)}
-              error={install.error?.data && missing.some((m) => m.name === v.name) ? t("Needed") : undefined}
+              hint={
+                v.kind === "arg"
+                  ? t("Program argument · {name}", { name: v.name })
+                  : v.kind === "header"
+                    ? t("Private header · {name}", { name: v.name })
+                    : t("Environment variable · {name}", { name: v.name })
+              }
+              error={error?.data && missing.some((m) => m.name === v.name) ? t("Needed") : undefined}
             >
               <Input
                 type={v.secret ? "password" : "text"}
-                autoComplete="off"
-                value={values[v.name] ?? ""}
+                autoComplete={v.secret ? "new-password" : "off"}
+                disabled={adding || reviewed !== d.content}
+                value={reviewed === d.content && Object.hasOwn(values, v.name) ? values[v.name] : ""}
                 onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
               />
             </Field>
@@ -216,7 +255,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               <ul className="list-disc space-y-2 pl-5">
                 {d.parts.map((part) => (
                   <li key={part.kind + "/" + part.id}>
-                    {part.title} · {part.version} · {part.publisher}
+                    {part.title} · {part.version} · {part.publisher} · {part.source}
                     <p className="text-sm text-fg2">{part.summary}</p>
                   </li>
                 ))}
@@ -230,7 +269,10 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               </p>
               <ul className="list-disc space-y-1 pl-5">
                 {powers.map((p) => (
-                  <li key={`${p.effect}-${p.words}`}>{said(p.words)}</li>
+                  <li key={`${p.effect}-${p.words}`}>
+                    {said(p.words)}
+                    <PowerDetails power={p} />
+                  </li>
                 ))}
               </ul>
             </div>
@@ -240,7 +282,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               <Checkbox
                 checked={include}
                 onChange={setInclude}
-                disabled={install.isPending}
+                disabled={adding}
                 label={t("Include a paused routine")}
               />
               <p className="text-sm text-fg2">
@@ -254,8 +296,8 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               {t("After it is installed, Chausar walks you through what it still needs.")}
             </p>
           )}
-          {install.error && <p className="text-fail">{said(install.error.message)}</p>}
-          {install.error?.recovery && <p className="text-fg2">{said(install.error.recovery)}</p>}
+          {error && <p className="text-fail">{said(error.message)}</p>}
+          {error?.recovery && <p className="text-fg2">{said(error.recovery)}</p>}
         </div>
       )}
     </Dialog>
@@ -337,21 +379,7 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
     open();
   }
   const test = useAction("mcp.test");
-  const signIn = useAction("mcp.sign_in");
-  const [url, setUrl] = useState<string>();
-  function launch(result: unknown) {
-    const raw = (result as { open_url?: unknown } | null)?.open_url;
-    if (typeof raw === "string" && URL.canParse(raw)) {
-      const dest = new URL(raw);
-      const local = dest.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(dest.hostname);
-      if (!dest.username && !dest.password && (dest.protocol === "https:" || local)) {
-        setUrl(dest.href);
-        window.open(dest.href, "_blank", "noopener,noreferrer");
-        return;
-      }
-    }
-    toast(t("Could not open sign-in. Try again from Connections."));
-  }
+  const owner = useOwner();
   const target = next.target ?? "";
   const label = said(next.label);
   const can = useCan();
@@ -364,23 +392,16 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
         </Button>
       );
     case "sign_in":
-      return (
-        <Button
-          size="sm"
-          busy={signIn.isPending}
-          onClick={() =>
-            url
-              ? window.open(url, "_blank", "noopener,noreferrer")
-              : signIn.mutate({ id: target }, { onSuccess: launch })
-          }
-        >
-          {url ? t("Reopen browser") : t("Sign in")}
+      return owner && can("mcp.list") && can("mcp.sign_in") && target ? (
+        <Button size="sm" onClick={() => navigate(() => openPanel("mcp", target))}>
+          {t("Review sign-in")}
         </Button>
-      );
+      ) : null;
     case "start":
+      if (!owner || !target || !can("mcp.test")) return null;
       return (
         <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id: target })}>
-          {t("Start it")}
+          {next.label === "Check" ? t("Check") : t("Start it")}
         </Button>
       );
     case "ai":
@@ -391,6 +412,7 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
       );
     case "publish":
     case "open": {
+      if (target.startsWith("mcp_") && !can("mcp.list")) return null;
       if (target.startsWith("skl_"))
         return (
           <>

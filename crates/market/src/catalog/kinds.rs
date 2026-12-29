@@ -271,27 +271,11 @@ pub async fn change(
                 notes.push("The new version is a draft. Look it over and publish it to switch it on.".into());
             }
             "mcp" => {
-                let s = content::server(new)?;
-                let mut vals = values.clone();
-                for v in &content::server(old)?.values {
-                    let place = if v.put.as_deref() == Some("header") { "header" } else { "env" };
-                    if let Ok(Some(x)) = c.k.vault().get(&format!("mcp:{}:{place}:{}", m.id, v.name)) {
-                        let raw = x
-                            .expose()
-                            .strip_prefix(v.prefix.as_deref().unwrap_or(""))
-                            .unwrap_or(x.expose())
-                            .to_string();
-                        vals.entry(v.name.clone()).or_insert(raw);
-                    }
+                if !values.is_empty() || !content::same_setup(old, new)? {
+                    return Err(Error::conflict(content::SETUP_CHANGED));
                 }
-                let t = fill(&s, &vals)?;
-                let out =
-                    c.call("mcp.add", json!({"name": s.name, "transport": t, "origin": origin(new)})).await?;
-                let _ = c.call("mcp.remove", json!({"id": m.id})).await;
-                *m = Made { kind: "mcp".into(), id: id_of(&out)?, version: None };
-                if s.sign_in == "oauth" {
-                    notes.push("Sign in to it again.".into());
-                }
+                // The existing ID carries the owner’s login, account family,
+                // classifications, on/off switch and exact tool definitions.
             }
             _ => {}
         }
@@ -347,7 +331,7 @@ pub fn broken(words: &str, label: &str, action: &str, target: Option<String>) ->
 }
 
 /// How the parts are doing now, looked up live.
-pub async fn part_health(c: &Ctx, m: &Made) -> Health {
+pub async fn part_health(c: &Ctx, m: &Made, oauth: bool) -> Health {
     let gone =
         || broken("A part of it was deleted outside the marketplace.", "Install again", "reinstall", None);
     match m.kind.as_str() {
@@ -407,18 +391,34 @@ pub async fn part_health(c: &Ctx, m: &Made) -> Health {
         "mcp" => match c.call("mcp.list", json!({})).await {
             Ok(list) => match list.as_array().into_iter().flatten().find(|s| s["id"] == m.id.as_str()) {
                 None => gone(),
+                Some(s)
+                    if s["restricted"] == true
+                        || !s["asking"].is_null()
+                        || !s["reconnect_epoch"].is_null() =>
+                {
+                    needs("Review this server’s access.", "Open it", "open", Some(m.id.clone()))
+                }
                 Some(s) if s["enabled"] == false => {
                     needs("Switched off.", "Open it", "open", Some(m.id.clone()))
                 }
-                Some(s) if s["state"] == "ready" => working("Running, with its tools offered to agents."),
-                Some(s) if s["state"] == "failed" => broken(
-                    &format!("It did not start: {}", s["last_error"].as_str().unwrap_or("no reason given")),
-                    "Try again",
-                    "start",
+                Some(s) if oauth && s["signed_in"] != true => {
+                    needs("Not signed in yet.", "Sign in", "sign_in", Some(m.id.clone()))
+                }
+                Some(s) if s["state"] == "ready" && s["tools"].as_array().is_none_or(Vec::is_empty) => needs(
+                    "No tools are available. Review the server and your tool selection.",
+                    "Open it",
+                    "open",
                     Some(m.id.clone()),
                 ),
-                Some(s) if s["transport"]["kind"] == "http" && s["signed_in"] == false => {
-                    needs("Not signed in yet.", "Sign in", "sign_in", Some(m.id.clone()))
+                Some(s) if s["state"] == "ready" => working("Running, with its tools offered to agents."),
+                Some(s) if s["state"] == "failed" => broken(
+                    "The server check failed. Open the server to review access or try again.",
+                    "Open it",
+                    "open",
+                    Some(m.id.clone()),
+                ),
+                Some(s) if s["transport"]["kind"] == "http" => {
+                    needs("Check the server to see what it offers.", "Check", "start", Some(m.id.clone()))
                 }
                 Some(_) => needs(
                     "Not started yet. Starting it the first time may download its program.",

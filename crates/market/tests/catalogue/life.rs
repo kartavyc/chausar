@@ -270,3 +270,189 @@ async fn an_mcp_server_is_added_started_used_updated_and_removed() {
     assert!(gone["stays"].as_str().unwrap().contains("removed"));
     assert!(d.ok("mcp.list", json!({})).await.as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn setup_changes_cannot_move_saved_access_and_listing_changes_keep_the_selection() {
+    let d = Desk::new().await;
+    let (src, dir) = d.folder("restricted").await;
+    let base = fixture_server();
+    write(&dir, base.clone(), ME, "1.0.0", Some(KEY));
+    let inst = d.install("mcp", "notes", Some(&src), json!({"NOTES_TOKEN":"fictional"})).await;
+    let id = &inst["items"][0]["id"];
+    let q = json!({"installation":inst["installation"]});
+    let selection = d.ok("mcp.select_tools", json!({"id":id,"tools":[]})).await;
+    let check = d.ok("mcp.test", json!({"id":id})).await;
+    assert_eq!(check["tools"], json!([]));
+    assert!(!check["withheld"].as_array().unwrap().is_empty());
+    let held = d.ok("market.installation", q.clone()).await;
+    assert_eq!(held["health"]["state"], "needs_you");
+    assert_eq!(held["steps"][0]["action"], "open");
+    d.ok("mcp.set_enabled", json!({"id":id,"enabled":false})).await;
+    write(&dir, base.clone(), ME, "1.1.0", Some(KEY));
+    let page = d.get("mcp", "notes", Some(&src)).await;
+    assert!(!page.to_string().contains("fictional"));
+    assert_eq!(page["about"]["files"]["server.yaml"], base["server.yaml"]);
+    let up = d
+        .ok(
+            "market.update",
+            json!({"installation":q["installation"],"content":page["update_changes"]["content"]}),
+        )
+        .await;
+    assert_eq!(&up["items"][0]["id"], id);
+    assert_eq!(up["steps"][0]["action"], "open");
+    d.ok("market.rollback", q.clone()).await;
+    let mut changed = base.clone();
+    edit(&mut changed, "server.yaml", |s| s["transport"]["args"] = json!(["another-program.py"]));
+    write(&dir, changed, ME, "1.2.0", Some(KEY));
+    let page = d.get("mcp", "notes", Some(&src)).await;
+    assert!(page["blocked"].to_string().contains("setup changed"));
+    let result =
+        d.c.call(
+            "market.update",
+            json!({"installation":q["installation"],"content":page["update_changes"]["content"]}),
+        )
+        .await;
+    assert!(result.unwrap_err().message.contains("setup changed"));
+    let all = d.ok("mcp.list", json!({})).await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    assert_eq!(&all[0]["id"], id);
+    assert_eq!(all[0]["enabled"], false);
+    assert_eq!(all[0]["selection"], selection["selection"]);
+    assert_eq!(d.ok("market.installation", q).await["version"], "1.0.0");
+}
+
+#[tokio::test]
+async fn a_missing_source_keeps_the_exact_installed_skill_manageable_but_not_installable() {
+    let d = Desk::new().await;
+    let (src, dir) = d.folder("portable").await;
+    let mut files = shipped("skills", "role-fit");
+    files.insert("sample.md".into(), "Private fixture example".into());
+    write(&dir, files.clone(), ME, "1.0.0", Some(KEY));
+    let inst = d.install("skill", "role-fit", Some(&src), json!({})).await;
+    d.ok("market.source_remove", json!({"id":src})).await;
+    let q = json!({"source":src, "kind":"skill"});
+    assert_eq!(d.ok("market.search", q.clone()).await["items"], json!([]));
+    let mine = d.ok("market.installed", q.clone()).await;
+    assert_eq!(mine["items"][0]["installed"]["installation"], inst["installation"]);
+    let page = d.get("skill", "role-fit", Some(&src)).await;
+    assert_eq!(page["source"]["kind"], "installed");
+    assert_eq!(page["about"]["files"]["SKILL.md"], files["SKILL.md"]);
+    assert_eq!(page["about"]["files"]["sample.md"], files["sample.md"]);
+    assert!(page["update_changes"].is_null());
+    d.ok("market.remove", json!({"installation":inst["installation"]})).await;
+    assert_eq!(d.ok("market.installed", q).await["items"], json!([]));
+    assert!(d.c.call("market.get", json!({"kind":"skill","id":"role-fit","source":src})).await.is_err());
+}
+
+#[test]
+fn server_values_have_one_unambiguous_destination() {
+    use chausar_market::catalog::{content, package};
+    for change in [
+        json!({"transport":{"kind":"stdio","command":"python3","args":[],"env":"broken"}}),
+        json!({"transport":{"kind":"stdio","command":"python3","args":[],"env":{"NOTES_TOKEN":"other"}}}),
+        json!({"values":[{"name":"access","question":"Token","secret":true,"put":"arg"}]}),
+        json!({"values":[{"name":"access","question":"Token","put":"header"}]}),
+        json!({"transport":{"kind":"http","url":"http://127.0.0.1/mcp"},"values":[
+            {"name":"Authorization","question":"Token","put":"header"},
+            {"name":"authorization","question":"Another key","put":"header"}
+        ]}),
+    ] {
+        let mut files = fixture_server();
+        edit(&mut files, "server.yaml", |s| {
+            s.as_object_mut().unwrap().extend(change.as_object().unwrap().clone())
+        });
+        assert!(package::parse(files).and_then(|p| content::server(&p)).is_err(), "{change}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_http_package_checks_access_then_offers_only_the_chosen_definition() {
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+        routing::post,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    };
+    let d = Desk::new().await;
+    let rejected = Arc::new(AtomicBool::new(true));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let checks = Arc::new(AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let route = {
+        let (deny, used, seen) = (rejected.clone(), calls.clone(), checks.clone());
+        post(move |headers: HeaderMap, Json(input): Json<Value>| {
+            let (deny, used, seen) = (deny.clone(), used.clone(), seen.clone());
+            async move {
+                seen.fetch_add(1, SeqCst);
+                if headers.get("authorization").and_then(|h| h.to_str().ok()) != Some("Bearer local-first")
+                    || deny.load(SeqCst)
+                {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        [("www-authenticate", "Bearer error=\"invalid_token\"")],
+                    )
+                        .into_response();
+                }
+                let result = match input["method"].as_str().unwrap() {
+                    "initialize" => {
+                        json!({"protocolVersion":input["params"]["protocolVersion"],"capabilities":{"tools":{}},"serverInfo":{"name":"local","version":"1"}})
+                    }
+                    "tools/list" => {
+                        json!({"tools":[{"name":"lookup","description":"Look up a word","inputSchema":{"type":"object","properties":{}}}]})
+                    }
+                    "tools/call" => {
+                        used.fetch_add(1, SeqCst);
+                        json!({"content":[{"type":"text","text":"A match in your notes"}]})
+                    }
+                    _ => return StatusCode::ACCEPTED.into_response(),
+                };
+                Json(json!({"jsonrpc":"2.0","id":input["id"],"result":result})).into_response()
+            }
+        })
+    };
+    let task =
+        tokio::spawn(async move { axum::serve(listener, Router::new().route("/mcp", route)).await.unwrap() });
+    let (src, dir) = d.folder("loopback").await;
+    let mut files = fixture_server();
+    edit(&mut files, "package.yaml", |m| {
+        m.as_object_mut().unwrap().remove("needs");
+    });
+    edit(&mut files, "server.yaml", |s| {
+        *s = json!({
+            "name":"notes","transport":{"kind":"http","url":url,"headers":{}},"sign_in":"token",
+            "values":[{"name":"Authorization","question":"Orchard access","secret":true,"prefix":"Bearer ","put":"header"}],
+            "tools":{"reads":["lookup"]}
+        })
+    });
+    write(&dir, files, ME, "1.0.0", None);
+    let installed = d.install("mcp", "notes", Some(&src), json!({"Authorization":"local-first"})).await;
+    assert_eq!(installed["health"]["next"]["action"], "start");
+    let id = &installed["items"][0]["id"];
+    let chosen = d.ok("mcp.select_tools", json!({"id":id,"tools":[]})).await;
+    assert_eq!(checks.load(SeqCst), 0);
+    let q = json!({"id":id});
+    let _ = d.c.call("mcp.test", q.clone()).await;
+    assert!(checks.load(SeqCst) > 0);
+    let page = d.ok("market.installation", json!({"installation":installed["installation"]})).await;
+    assert_ne!(page["health"]["state"], "working");
+    assert!(!page.to_string().contains("local-first"));
+    rejected.store(false, SeqCst);
+    let checked = d.ok("mcp.test", q).await;
+    assert_eq!(checked["tools"], json!([]));
+    let withheld = &checked["withheld"][0];
+    assert_eq!(withheld["name"], "lookup");
+    assert!(d.c.call("mcp.notes.lookup", json!({})).await.is_err());
+    assert_eq!(calls.load(SeqCst), 0);
+    d.ok("mcp.select_tools",json!({"id":id,"seen":chosen["selection"]["version"],"tools":[{"name":"lookup","definition":withheld["definition"]}]})).await;
+    let result = d.ok("mcp.notes.lookup", json!({})).await;
+    assert_eq!(result["text"], "A match in your notes");
+    assert_eq!(calls.load(SeqCst), 1);
+    d.ok("market.remove", json!({"installation":installed["installation"]})).await;
+    assert!(d.c.call("mcp.notes.lookup", json!({})).await.is_err());
+    task.abort();
+}

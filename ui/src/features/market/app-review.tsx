@@ -1,6 +1,7 @@
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { useState } from "react";
 import { useAction, useWorkspace } from "@/engine";
+import { ToolSelection } from "@/features/connections/tool-selection";
 import { cleanText } from "@/features/agents/names";
 import type { Destination } from "@/features/connections/catalog";
 import { usesLegacySse } from "@/features/connections/http-transport";
@@ -195,8 +196,15 @@ function FollowThrough({
     guide?.web &&
     !guide.login &&
     guide.web.fields.some((field) => !headers.includes(field.header.toLowerCase()));
-  const blocked = !server.enabled || !!server.asking || server.restricted;
-  const ready = !blocked && !needsLogin && !check.isPending && !check.error && server.state === "ready";
+  const blocked =
+    !server.enabled || !!server.asking || server.restricted || (server.offered && !server.offered.current);
+  const ready =
+    !server.reconnect_epoch &&
+    !blocked &&
+    !needsLogin &&
+    !check.isPending &&
+    !check.error &&
+    server.state === "ready";
   const needsClient = guide?.web && needsRegisteredApp(guide.id) && !server.own_client;
   const signInHere = !needsClient && Boolean(mayStart(server, plan, ws.id));
   const manage = (
@@ -215,11 +223,13 @@ function FollowThrough({
       </div>
       {blocked ? (
         <p role="status">
-          {server.restricted
-            ? t("This tool server is unavailable under this workspace’s policy.")
-            : server.asking
-              ? t("The account changed. Review it in Connections.")
-              : t("Switched off")}
+          {server.offered && !server.offered.current
+            ? t("Offer withdrawn")
+            : server.restricted
+              ? t("This tool server is unavailable under this workspace’s policy.")
+              : server.asking
+                ? t("The account changed. Review it in Connections.")
+                : t("Switched off")}
         </p>
       ) : needsClient && needsLogin ? (
         <p role="status">{t("In Manage connection, choose Use an app I registered before signing in.")}</p>
@@ -268,16 +278,24 @@ function FollowThrough({
               </Button>
             )}
           </div>
+          {server.reconnect_epoch && (
+            <p role="status">{t("The account changed. Review it in Connections.")}</p>
+          )}
           {check.error && (
             <p role="alert">
               {t("Could not check tools. Review the address and sign-in before trying again.")}
             </p>
           )}
+          <ToolSelection s={server} disabled={check.isPending} refresh={async () => refresh()} />
           {ready &&
             (server.tools.length ? (
               <AppChat server={server} example={guide?.example} />
             ) : (
-              <p role="status">{t("No tools available for agents. Check the server to refresh its list.")}</p>
+              <p role="status">
+                {server.withheld?.length
+                  ? t("All listed tools are blocked. Choose tools to allow access.")
+                  : t("No tools available for agents. Check the server to refresh its list.")}
+              </p>
             ))}
         </>
       )}

@@ -13,6 +13,7 @@ import { go, useQueryValue } from "@/shell/router";
 import { effectWords } from "@/features/connections/words";
 import { PreviewButton, ReviewFromPreview } from "./public-preview";
 import { ReviewLinkedPlugin } from "./linked-plugin";
+import { PackageReview } from "./package-review";
 import { Launch } from "./launch";
 import { Assignment } from "./assignment";
 import { SkillText } from "./skill-sets";
@@ -130,7 +131,7 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
   // Installation is exclusive by kind and id, but the catalogue deliberately
   // keeps a different publisher's copy separate. Never treat one as the other.
   const compare = !pinned && !installed && d.install_via === "market";
-  const catalogue = useOp("market.search", {}, { enabled: compare, topics: around });
+  const catalogue = useOp("market.installed", {}, { enabled: compare, topics: around });
   const other =
     compare &&
     catalogue.data?.items.find(
@@ -161,6 +162,12 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
         </p>
       </div>
 
+      {d.source.kind === "installed" && (
+        <p role="status" className="text-sm text-fg2">
+          {t("Showing the installed copy. Its source is unavailable. You can still use or remove it.")}
+        </p>
+      )}
+      <PackageReview d={d} links />
       {!linked && <PreviewButton key={d.content} d={d} />}
       {!installed && matches(d) && (
         <div className="space-y-2 rounded-xl bg-wash p-3">
@@ -242,7 +249,9 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
                 key={`${p.effect}-${p.words}`}
                 title={<span className="font-normal">{said(p.words)}</span>}
                 stack
-                sub={[effectWords(p.effect), p.caution && said(p.caution)].filter(Boolean).join(". ")}
+                sub={[effectWords(p.effect), p.caution && said(p.caution), p.tools?.join(", ")]
+                  .filter(Boolean)
+                  .join(". ")}
               />
             ))}
           </List>
@@ -467,7 +476,13 @@ function Mine({ d, installation }: { d: Detail; installation: string }) {
                 if (
                   await confirm({
                     title: t("Remove {title}?", { title: d.title }),
-                    about: said(d.stays),
+                    about: [
+                      said(d.stays),
+                      view.data?.with.length &&
+                        t("These packages stay installed · {names}", { names: view.data.with.join(", ") }),
+                    ]
+                      .filter(Boolean)
+                      .join(" "),
                     action: t("Remove"),
                     danger: true,
                   })

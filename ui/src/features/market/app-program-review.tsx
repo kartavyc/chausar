@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useAction, useCall, useHas, useOp, useWorkspace } from "@/engine";
+import { ToolSelection } from "@/features/connections/tool-selection";
 import { cleanText } from "@/features/agents/names";
 import {
   canReviewStartup,
@@ -479,11 +480,16 @@ function LocalFollowThrough({
           {check.error && !failure && (
             <p role="alert">{t("Could not check tools. Review the program settings before trying again.")}</p>
           )}
+          <ToolSelection s={server} disabled={check.isPending} refresh={async () => refresh()} />
           {ready &&
             (server.tools.length ? (
               <AppChat server={server} example={example} />
             ) : (
-              <p role="status">{t("No tools available for agents. Check the server to refresh its list.")}</p>
+              <p role="status">
+                {server.withheld?.length
+                  ? t("All listed tools are blocked. Choose tools to allow access.")
+                  : t("No tools available for agents. Check the server to refresh its list.")}
+              </p>
             ))}
         </>
       )}

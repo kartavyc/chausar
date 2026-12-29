@@ -1,18 +1,11 @@
-import { Check, MessageSquarePlus } from "lucide-react";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import type { Agent, McpServer, RequestedTool } from "@/contracts";
 import { useHasAll, useOp, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { works } from "@/features/ai/ask";
-import {
-  type DraftStore,
-  draftStore,
-  hasContents,
-  needsOriginalWindow,
-  park,
-  useDraftKey,
-} from "@/features/chat/drafts";
-import { newChatArea, type NewChatArea } from "@/features/chat/new-draft";
+import { Draft } from "./launch-draft";
+import { newChatArea } from "@/features/chat/new-draft";
 import { matchingTools, sameTool } from "@/features/chat/tool-choice";
 import { useToolOptions } from "@/features/chat/use-tool-choice";
 import { kinds } from "@/features/permissions/lines";
@@ -145,49 +138,5 @@ function Tools({ server, agent, example }: Props & { agent: Agent }) {
         </p>
       )}
     </>
-  );
-}
-
-// Hand the normal composer only the engine-approved identity and an optional
-// Chausar example. It rechecks the account, definition and effect before send.
-function Draft({ request, example, area }: { request: RequestedTool; example?: string; area: NewChatArea }) {
-  const key = useDraftKey(area);
-  const [conflict, setConflict] = useState<ReturnType<DraftStore["get"]>>();
-  const [busy, setBusy] = useState(false);
-  function open() {
-    const source = draftStore(key);
-    if (!conflict) source.refresh?.();
-    const draft = source.get();
-    if (needsOriginalWindow(draft) || window.__CHAUSAR_SCREEN__) {
-      setBusy(true);
-      return;
-    }
-    if (hasContents(draft) || draft.choice) {
-      if (draft !== conflict) return setConflict(draft);
-      park(source);
-    }
-    source.set((d) => ({ ...d, tool: request, text: example ?? "" }));
-    go("/chat/new?with=" + encodeURIComponent(request.agent_id));
-  }
-  return (
-    <div className="sticky bottom-0 space-y-2 border-t border-line bg-surface py-2">
-      {busy ? (
-        <>
-          <p role="status">{t("Finish or review the draft in New chat first.")}</p>
-          <Button onClick={() => go("/chat/new")}>{t("Review current draft")}</Button>
-        </>
-      ) : (
-        <>
-          {conflict && (
-            <p role="status">
-              {t("New chat already has a draft. You can set it aside before starting this one.")}
-            </p>
-          )}
-          <Button icon={MessageSquarePlus} kind="primary" onClick={open}>
-            {conflict ? t("Set aside and start draft") : t("Try in chat")}
-          </Button>
-        </>
-      )}
-    </div>
   );
 }

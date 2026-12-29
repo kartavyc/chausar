@@ -20,12 +20,12 @@ vi.mock("@/engine", async (load) => ({
   useWorkspace: () => ({ id: "ws_fixture", name: "Sample studio", timezone: "Asia/Kolkata" }),
   useHas: () => true,
   useHasAll: () => true,
-  useCall: () => vi.fn(),
+  useCall: () => fixture.install,
   useAction: (op: string) =>
     op === "market.install"
       ? { mutateAsync: fixture.install, isPending: false }
       : { mutate: (input: unknown) => fixture.action(op, input), isPending: false },
-  useOp: (op: string) => (op === "market.search" ? { data: { items: [], problems: [] } } : {}),
+  useOp: (op: string) => (op === "market.installed" ? { data: { items: [], problems: [] } } : {}),
 }));
 vi.mock("@tanstack/react-query", async (load) => ({
   ...(await load<typeof import("@tanstack/react-query")>()),
@@ -152,7 +152,7 @@ it.each([
 
     await press(button(install));
     await press(button(install, dialog()));
-    expect(fixture.install).toHaveBeenCalledExactlyOnceWith({
+    expect(fixture.install).toHaveBeenCalledExactlyOnceWith("market.install", {
       kind: "mcp",
       id: "notion",
       source: "chausar",

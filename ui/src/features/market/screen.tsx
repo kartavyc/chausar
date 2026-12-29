@@ -196,8 +196,10 @@ function Browse({
           ? !!x.fits && !x.installed
           : true;
   const eligible = result.filter(check);
-  const local = useFileSkills(installed && !isStatus, words);
-  const localCount = local.items.length;
+  const includeLocal = !entered && !current && (installed || words.length > 0 || kind === "skill");
+  const local = useFileSkills(includeLocal && (!isStatus || state === "setup"), words);
+  const localItems = state === "setup" ? local.setup : local.items;
+  const localCount = localItems.length;
   const showSkills = !kind || kind === "skill";
   const showLocal = showSkills && localCount > 0;
   const items = eligible.filter((x) => !kind || x.kind === kind);
@@ -229,12 +231,15 @@ function Browse({
     </button>
   );
   const scope = result.filter((x) => !kind || x.kind === kind);
-  const setupCount = scope.filter((x) => x.installed && x.installed.health.state !== "working").length;
+  const setupCount =
+    scope.filter((x) => x.installed && x.installed.health.state !== "working").length +
+    (showSkills ? local.setup.length : 0);
   const updateCount = scope.filter((x) => x.update).length;
   const fitCount = scope.filter((x) => x.fits && !x.installed).length;
   const hasApps = apps.list.length > 0 || apps.services.length > 0;
   const showFilters =
-    (all.length > 0 || localCount > 0 || filtered) && (!hasApps || !!eligible.length || !!kind);
+    (all.length > 0 || localCount > 0 || filtered) &&
+    (!hasApps || !!eligible.length || localCount > 0 || !!kind);
   return (
     <>
       {data.problems.length > 0 && (
@@ -306,7 +311,7 @@ function Browse({
           {apps.show && (appQuery || kind) && (
             <AppChoices list={apps.list} query={appQuery} services={apps.services} />
           )}
-          {showLocal && <FileSkills items={local.items} />}
+          {showLocal && <FileSkills items={localItems} />}
           {showSkills && local.error && <ErrorNote error={local.error} />}
           {!showLocal && !local.loading && !local.error && items.length === 0 && !hasApps && (
             <Empty

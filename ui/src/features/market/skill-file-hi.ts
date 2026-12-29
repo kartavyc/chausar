@@ -1,4 +1,18 @@
 export const fileSkillHi = {
+  "Agents with access · {names}": "पहुँच वाले एजेंट · {names}",
+  "Workspace skills": "वर्कस्पेस के कौशल",
+  "Chat opens a draft with this skill and revision selected. Nothing is sent.":
+    "चैट में इस कौशल के इसी संस्करण के साथ मसौदा खुलेगा। कुछ भी भेजा नहीं जाएगा।",
+  "Turn off skill": "कौशल बंद करें",
+  "Turn on skill": "कौशल चालू करें",
+  "Remove skill": "कौशल हटाएँ",
+  "Deletes every version and supporting file from this workspace and removes agent access.":
+    "इस वर्कस्पेस से सभी संस्करण और सहायक फ़ाइलें मिट जाएँगी और एजेंटों की पहुँच हट जाएगी।",
+  "Agents lose access until you turn this skill back on. All versions stay saved.":
+    "यह कौशल दोबारा चालू करने तक एजेंटों की पहुँच बंद रहेगी। सभी संस्करण सहेजे रहेंगे।",
+  "This restores the current version for agents with access.":
+    "जिन एजेंटों को पहुँच मिली है वे मौजूदा संस्करण फिर इस्तेमाल कर सकेंगे।",
+  "Accepted. Review who can use this skill.": "स्वीकार हो गया। जाँचें कि यह कौशल कौन इस्तेमाल कर सकता है।",
   "Choose a SKILL.md with a name and description between two --- lines, followed by the instructions.":
     "ऐसी SKILL.md फ़ाइल चुनें जिसमें दो --- लाइनों के बीच नाम और विवरण हों, फिर निर्देश हों।",
   "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove unsupported files, private files and sign-in details first.":

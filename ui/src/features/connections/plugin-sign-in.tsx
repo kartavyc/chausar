@@ -26,6 +26,8 @@ export function mayStart(s: McpServer | undefined, plan: PluginPlan, ws: string)
     !!s &&
     s.workspace_id === ws &&
     s.enabled &&
+    !s.restricted &&
+    (!s.offered || s.offered.current) &&
     !s.account_of &&
     !s.asking &&
     s.state !== "removed" &&

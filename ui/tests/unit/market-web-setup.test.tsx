@@ -118,6 +118,10 @@ it("keeps client registration, missing headers and stale accounts out of tool ch
   const saved = (guide: AppGuide) =>
     ({
       id: "selected",
+      name: "studio",
+      created_at: 1,
+      updated_at: 1,
+      tools: [],
       workspace_id: "here",
       title: "Studio",
       origin: "import:plugin",

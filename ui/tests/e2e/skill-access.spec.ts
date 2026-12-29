@@ -203,3 +203,74 @@ test("a late agent read cannot undo Give or invalidate the next Turn off all", a
   for (const notify of notifications) notify();
   await expect(skills.getByText("No skills are available to this agent.")).toBeVisible();
 });
+
+for (const language of ["en", "hi"]) {
+  test(`local skill access, draft, pause and removal keep the same agent and revision (${language})`, async ({
+    app,
+    page,
+  }) => {
+    const hi = language === "hi";
+    const ws = await app.workspace("Orchard skills");
+    const agent = (await app.call(
+      "agents.create",
+      { name: "Orchard desk", skills: ["@none"], tools: ["objects.query"] },
+      ws,
+    )) as Agent;
+    const skill = (await app.call(
+      "skills.save",
+      {
+        name: "orchard-brief",
+        description: "Orchard team notes",
+        body: "Review the notes.",
+        origin: "skill-file",
+        create_only: true,
+      },
+      ws,
+    )) as Skill;
+    const saved = async () =>
+      ((await app.call("skills.list", {}, ws)) as Skill[]).find((s) => s.id === skill.id);
+    const sent: string[] = [];
+    page.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        if (String(payload).includes("messages.send")) sent.push(String(payload));
+      }),
+    );
+    await page.addInitScript(
+      (l) => localStorage.setItem("chausar.prefs", JSON.stringify({ language: l })),
+      language,
+    );
+    const path = "/market?view=installed&q=orchard-brief";
+    await app.open(page, "/market?q=orchard-brief", ws);
+    const open = () => page.getByText(skill.name, { exact: true }).click();
+    await open();
+    const dialog = page.getByRole("dialog", { name: skill.name });
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const row = dialog.getByRole("listitem").filter({ hasText: "Orchard desk" });
+    await row.getByRole("button", { name: hi ? "दें" : "Give", exact: true }).click();
+    await row.getByRole("button", { name: hi ? "चैट" : "Chat", exact: true }).click();
+    await expect(page).toHaveURL(app.url + "/chat/new?with=" + agent.id);
+    const chip = page.getByRole("button", { name: hi ? "चुना हुआ कौशल हटाएँ" : "Remove requested skill" });
+    await expect(chip).toBeVisible();
+    await page.reload();
+    await expect(chip).toBeVisible();
+    expect(sent).toEqual([]);
+    await page.goto(app.url + path);
+    await open();
+    const confirm = async (label: string, action = label) => {
+      await button(label).click();
+      await page.getByRole("button", { name: action, exact: true }).last().click();
+    };
+    await confirm(hi ? "कौशल बंद करें" : "Turn off skill");
+    await expect.poll(async () => (await saved())?.state).not.toBe("active");
+    await confirm(hi ? "कौशल चालू करें" : "Turn on skill");
+    await expect.poll(async () => (await saved())?.state).toBe("active");
+    expect((await saved())?.current?.id).toBe(skill.current!.id);
+    await expect(row.getByRole("button", { name: hi ? "चैट" : "Chat", exact: true })).toBeVisible();
+    await confirm(hi ? "कौशल हटाएँ" : "Remove skill", hi ? "हटाएँ" : "Remove");
+    await expect.poll(saved).toBeUndefined();
+    const updated = (await app.call("agents.get", { id: agent.id }, ws)) as Agent;
+    expect(updated.skills).toEqual(["@none"]);
+    expect(updated.tools).toEqual(["objects.query"]);
+    expect(sent).toEqual([]);
+  });
+}

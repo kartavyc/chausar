@@ -541,3 +541,61 @@ test("local program review validates paths and saves manifest settings without r
   ]);
   expect(outside).toEqual([]);
 });
+
+for (const [service, language] of [
+  ["heyreach", "en"],
+  ["excalidraw", "hi"],
+] as const) {
+  test(`manual setup for ${service} ignores supplied credentials and clears keys on address changes (${language})`, async ({
+    app,
+    page,
+  }) => {
+    const hi = language === "hi";
+    const ws = await app.workspace("Orchard studio");
+    const { calls, outside } = await offline(page, app.url);
+    await page.addInitScript(
+      (l) => localStorage.setItem("chausar.prefs", JSON.stringify({ language: l })),
+      language,
+    );
+    await app.open(
+      page,
+      "/market?view=apps&app=service-" +
+        service +
+        "&install=1&url=https://untrusted.invalid/&command=untrusted&token=fictional",
+      ws,
+    );
+    await page.getByRole("button", { name: hi ? "खुद सेटअप करें" : "Set up manually" }).click();
+    const form = page.getByRole("dialog", { name: hi ? "टूल सर्वर जोड़ें" : "Add a tool server" });
+    await expect(form).toContainText("Orchard studio");
+    const name = form.getByRole("textbox", { name: hi ? "नाम" : "Name", exact: true });
+    const address = form.locator('input[inputmode="url"]');
+    const key = form.locator('input[type="password"]');
+    for (const field of [name, address, key]) await expect(field).toHaveValue("");
+    const add = form.getByRole("button", { name: hi ? "जोड़ें" : "Add", exact: true });
+    await expect(add).toBeDisabled();
+    await name.fill("orchard");
+    await address.fill("https://old.invalid/mcp");
+    await key.fill("fictional");
+    await address.fill("https://orchard.invalid/mcp");
+    await expect(key).toHaveValue("");
+    expect(calls).toEqual([]);
+    await key.fill("Bearer local-first");
+    await add.click();
+    await expect.poll(() => calls.length).toBe(1);
+    await expect(key).toHaveValue("");
+    expect(calls).toEqual([
+      {
+        op: "mcp.add",
+        input: {
+          name: "orchard",
+          transport: {
+            kind: "http",
+            url: "https://orchard.invalid/mcp",
+            headers: { Authorization: "Bearer local-first" },
+          },
+        },
+      },
+    ]);
+    expect(outside).toEqual([]);
+  });
+}

@@ -178,6 +178,12 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
         if let Some(Ok(s)) =
             x.package().filter(|p| p.manifest.kind == PackageKind::Mcp).map(super::content::server)
         {
+            if (x.kind != e.kind || x.id != e.id) && !s.values.is_empty() {
+                return Err(Error::missing(
+                    "package",
+                    format!("Set up {} separately before installing this package.", x.title),
+                ));
+            }
             let missing: Vec<&str> = s
                 .values
                 .iter()
@@ -303,30 +309,24 @@ pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstall
             done: here.connected.contains_key(conn),
         });
     }
-    if p.manifest.kind == PackageKind::Mcp
-        && let Ok(s) = super::content::server(&p)
-    {
-        let made = row.items.first().map(|m| m.id.clone());
-        let h = match &made {
-            Some(m) => {
-                kinds::part_health(c, &Made { kind: "mcp".into(), id: m.clone(), version: None }).await
-            }
-            None => kinds::working(""),
-        };
-        if s.sign_in == "oauth" {
+    let health = super::health(c, &row, &here).await;
+    if p.manifest.kind == PackageKind::Mcp {
+        // Offer only the step that is possible now. In particular, don't mark
+        // sign-in done on an unavailable server or start a disabled one.
+        if let Some(next) = &health.next
+            && matches!(next.action.as_str(), "sign_in" | "start" | "open")
+        {
             steps.push(MarketStep {
-                action: "sign_in".into(),
-                label: "Sign in".into(),
-                target: made.clone(),
-                done: h.next.as_ref().is_none_or(|n| n.action != "sign_in"),
+                action: next.action.clone(),
+                label: if next.action == "start" {
+                    "Start it and list its tools".into()
+                } else {
+                    next.label.clone()
+                },
+                target: next.target.clone(),
+                done: false,
             });
         }
-        steps.push(MarketStep {
-            action: "start".into(),
-            label: "Start it and list its tools".into(),
-            target: made,
-            done: h.state == kinds::HealthState::Working,
-        });
     }
     if p.manifest.needs.ai {
         steps.push(MarketStep {
@@ -355,7 +355,7 @@ pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstall
     let with =
         here.installed.iter().filter(|r| r.needed_by.contains(&row.id)).map(|r| r.title.clone()).collect();
     Ok(MarketInstalled {
-        health: super::health(c, &row, &here).await,
+        health,
         installation: row.id,
         kind: p.manifest.kind,
         id: row.package_id,

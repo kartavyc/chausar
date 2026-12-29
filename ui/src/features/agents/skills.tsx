@@ -29,6 +29,7 @@ import {
 } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
+import { SkillControls } from "../market/local-skills";
 import { VersionFiles } from "../market/skill-resources";
 import { agentName } from "./names";
 import { useAgents } from "./use-agents";
@@ -50,6 +51,14 @@ function useBy() {
 export function lineDiff(from: string, to: string): { kind: "same" | "added" | "removed"; text: string }[] {
   const a = from.split("\n");
   const b = to.split("\n");
+  // Avoid allocating a quadratic matrix for long, line-heavy imported instructions.
+  if (a.length * b.length > 1_000_000) {
+    if (from === to) return [{ kind: "same", text: from }];
+    return [
+      { kind: "removed", text: from },
+      { kind: "added", text: to },
+    ];
+  }
   // The longest run the two share, from the end, so the walk below goes forward.
   const lcs = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
   for (let i = a.length - 1; i >= 0; i--)
@@ -172,6 +181,7 @@ function SkillBody({ s, onDone, again }: { s: Skill; onDone: () => void; again: 
       )}
       {activeSkill(s) && !p && <SkillAccess skill={s} />}
       <Versions s={s} owner={owner} />
+      {owner && <SkillControls s={s} close={onDone} refresh={again} />}
     </div>
   );
 }
@@ -203,7 +213,11 @@ function Proposal({
   const accept = useAction("skills.accept", {
     quiet: true,
     onSuccess: () => {
-      toast(t("Accepted. Agents can use it now."));
+      toast(
+        s.origin.startsWith("skill-teaching:")
+          ? t("Accepted. Review who can use this skill.")
+          : t("Accepted. Agents can use it now."),
+      );
       onDone();
     },
   });

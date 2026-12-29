@@ -9,7 +9,7 @@ import { useOwner } from "@/shell/role";
 
 export function tokenAccount(s: McpServer) {
   return (
-    (!!s.account_of || s.origin === "import:plugin") &&
+    (!!s.account_of || s.origin === "import:plugin" || s.origin.startsWith("market:mcp/")) &&
     s.transport.kind === "http" &&
     Object.keys(s.transport.headers ?? {}).length > 0
   );

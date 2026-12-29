@@ -5,6 +5,7 @@ import type { McpServer, Workspace } from "@/contracts";
 import { Engine, EngineProvider, WorkspaceScope } from "@/engine";
 import ServerPanel from "@/features/connections/server-panel";
 import { prefs } from "@/kit/prefs";
+import { openPanel } from "@/shell/panel";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const access = vi.hoisted(() => ({ owner: true, host: true }));
@@ -51,16 +52,34 @@ const command = vi.fn(async (op: string): Promise<unknown> => {
   switch (op) {
     case "system.operations":
       return [
+        "market.installed",
+        "market.installation",
+        "market.get",
         "mcp.list",
         "mcp.output",
         "mcp.test",
+        "mcp.select_tools",
+        "mcp.sign_in",
         "mcp.hand_over",
         "people.me",
         "mcp.review_program",
         "mcp.install_program",
       ].map((name) => ({ name }));
+    case "market.installed":
+      return {
+        items: [
+          { kind: "mcp", id: "fixture", source: { id: "folder" }, installed: { installation: "ins_1" } },
+        ],
+      };
+    case "market.installation":
+      return { installation: "ins_1", items: [{ kind: "mcp", id: failed.id }] };
     case "mcp.list":
       return [current];
+    case "mcp.select_tools":
+      current = { ...current, selection: { version: "chosen", tools: [] } };
+      return current;
+    case "mcp.sign_in":
+      return { open_url: "https://login.orchard.example/consent?state=private" };
     case "mcp.output":
       return ["The program reported a permission problem.", "raw private fixture output"];
     case "people.me":
@@ -244,4 +263,59 @@ it("does not offer program replacement to a paired owner", async () => {
   await until(() => expect(inputs("people.me")).toHaveLength(1));
   expect(button("Retry check")).toBeDefined();
   expect(button("Replace local program")).toBeUndefined();
+});
+
+for (const language of ["en", "hi"] as const) {
+  const hi = language === "hi";
+  it(`allows an owner to block future tools before the first check in ${language}`, async () => {
+    prefs.set((p) => ({ ...p, language }));
+    current = { ...failed, state: "added", last_error: null };
+    await render();
+    const block = hi ? "सभी टूल बंद करें" : "Block all tools";
+    await until(() => expect(button(block)).toBeDefined());
+    await click(block);
+    await until(() => expect(button(hi ? "टूल चुनें" : "Choose tools")).toBeDefined());
+    expect(command).toHaveBeenCalledWith(
+      "mcp.select_tools",
+      { id: current.id, tools: [] },
+      { workspace: workspace.id },
+    );
+    expect(inputs("mcp.test")).toHaveLength(0);
+    expect(inputs("mcp.sign_in")).toHaveLength(0);
+  });
+
+  it(`reviews only the sign-in origin and waits for a second click in ${language}`, async () => {
+    prefs.set((p) => ({ ...p, language }));
+    current = {
+      ...failed,
+      state: "added",
+      last_error: null,
+      transport: { kind: "http", url: "https://notes.orchard.example/mcp" },
+    };
+    const open = vi.fn();
+    Object.assign(window, { open });
+    await render();
+    await click(hi ? "साइन इन करें" : "Sign in");
+    await until(() => expect(host.textContent).toContain("https://login.orchard.example"));
+    expect(host.textContent).not.toContain("state=private");
+    expect(open).not.toHaveBeenCalled();
+    await click(hi ? "साइन इन खोलें" : "Open sign-in");
+    expect(open).toHaveBeenCalledWith(
+      "https://login.orchard.example/consent?state=private",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(inputs("mcp.test")).toHaveLength(0);
+  });
+}
+
+it("takes removal to the exact package, keeping its dependency checks in the way", async () => {
+  current = { ...failed, origin: "market:mcp/fixture" };
+  await render();
+  await until(() => expect(button("Manage or remove package")).toBeDefined());
+  expect(button("Remove")).toBeUndefined();
+  await click("Manage or remove package");
+  expect(openPanel).toHaveBeenCalledWith("package", "mcp/fixture@folder");
+  expect(inputs("mcp.remove")).toHaveLength(0);
+  expect(inputs("market.remove")).toHaveLength(0);
 });

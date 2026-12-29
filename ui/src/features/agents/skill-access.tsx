@@ -4,7 +4,9 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Load, Row, Section, confirm, toast } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
-import { go } from "@/shell/router";
+import { newChatArea } from "@/features/chat/new-draft";
+import { selectedSkill } from "@/features/chat/use-here";
+import { Draft } from "../market/launch-draft";
 import { agentName } from "./names";
 import { Face, useAgents } from "./use-agents";
 
@@ -123,9 +125,11 @@ export function SkillAccess({ skill }: { skill: Skill }) {
                   actions={
                     <>
                       {chat && has && a.state === "active" && (
-                        <Button size="sm" onClick={() => go("/chat/new?with=" + encodeURIComponent(a.id))}>
-                          {t("Chat")}
-                        </Button>
+                        <Draft
+                          key={skill.current?.id}
+                          area={a.lead ? "new" : newChatArea([a.id])}
+                          skill={selectedSkill(skill, a)}
+                        />
                       )}
                       {edit && (
                         <Button
@@ -150,7 +154,7 @@ export function SkillAccess({ skill }: { skill: Skill }) {
       </Load>
       {chat && team.some((a) => hasSkill(a, skill) && a.state === "active") && (
         <p className="mt-2 text-sm text-mute">
-          {t("Start your message with /{name} to request this skill.", { name: skill.name })}
+          {t("Chat opens a draft with this skill and revision selected. Nothing is sent.")}
         </p>
       )}
     </Section>

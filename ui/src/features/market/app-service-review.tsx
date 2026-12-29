@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { useWorkspace } from "@/engine";
+import { useHas, useOp, useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
+import { Add } from "@/features/connections/servers";
+import { openPanel } from "@/shell/panel";
 import { ImportPlugin } from "@/features/connections/import-plugin";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
@@ -29,12 +31,33 @@ export function AppServiceReview({
   close: () => void;
 }) {
   const ws = useWorkspace();
+  const [manual, setManual] = useState(false);
+  const hasPolicy = useHas("devices.team_integration_policy");
+  const policy = useOp(
+    "devices.team_integration_policy",
+    {},
+    { enabled: hasPolicy, topics: ["devices", "mcp_servers"] },
+  );
+  const allowed =
+    !hasPolicy || (!policy.error && !policy.isPending && policy.data?.allow_personal_integrations !== false);
   const reason = unsupportedReason(service.id);
   const options = accounts.filter((s) => !s.restricted);
   const [choice, choose] = useState<AccountRef>();
   const [review, setReview] = useState<AccountRef>();
   const selected = choice && options.find((s) => sameAccount(s, choice));
 
+  if (manual && allowed)
+    return (
+      <Add
+        initial={{ name: "", url: "" }}
+        checkOnAdd={false}
+        onClose={() => setManual(false)}
+        onAdded={(server) => {
+          close();
+          if (server.workspace_id === ws.id) openPanel("mcp", server.id);
+        }}
+      />
+    );
   if (review) {
     return (
       <AppReview
@@ -65,7 +88,27 @@ export function AppServiceReview({
               "This directory has no built-in setup for this service. If the provider gave you a compatible plugin file, you can inspect it here.",
             )}
           </p>
-          <ImportPlugin />
+          {allowed ? (
+            <>
+              <p className="text-sm text-fg2">
+                {t("You can also add a server you trust. Verify its address or program independently.")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ImportPlugin />
+                <Button size="sm" onClick={() => setManual(true)}>
+                  {t("Set up manually")}
+                </Button>
+              </div>
+            </>
+          ) : policy.error ? (
+            <Button size="sm" onClick={() => void policy.refetch()}>
+              {t("Try again")}
+            </Button>
+          ) : policy.isPending ? (
+            <Waiting />
+          ) : (
+            <p role="status">{t("Personal integrations are switched off for this team.")}</p>
+          )}
         </div>
         {unavailable ? (
           <div className="space-y-2 border-t border-line pt-3">

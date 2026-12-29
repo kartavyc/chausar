@@ -467,8 +467,9 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
         Body::Files(p) => {
             install_via = if p.manifest.kind == PackageKind::Playbook { "playbook" } else { "market" };
             let m = &p.manifest;
-            if m.kind == PackageKind::Agent
-                && p.files.contains_key(super::agent_template::FILE)
+            // These are inert package files for the owner's review, never values
+            // filled at installation or the current contents of a workspace skill.
+            if matches!(m.kind, PackageKind::Agent | PackageKind::Skill | PackageKind::Mcp)
                 && matches!(c.actor, chausar_kernel::Actor::Owner)
             {
                 about = json!({"files":p.files});
@@ -567,15 +568,23 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
             if m.kind == PackageKind::Mcp
                 && let Ok(s) = super::content::server(p)
             {
+                if let Some(inst) = &listing.installed
+                    && listing.update.is_some()
+                    && let Some(row) = h.installed.iter().find(|row| row.id == inst.installation)
+                    && let Ok(old) = package::parse(row.files.clone())
+                    && !super::content::same_setup(&old, p).unwrap_or(false)
+                {
+                    blocked.push(super::content::SETUP_CHANGED.into());
+                }
                 values = s
                     .values
                     .iter()
                     .map(|v| MarketValue {
                         name: v.name.clone(),
                         question: v.question.clone(),
-                        secret: v.secret,
+                        secret: v.secret || v.put.as_deref() != Some("arg"),
                         default: None,
-                        kind: None,
+                        kind: Some(v.put.clone().unwrap_or_else(|| "env".into())),
                         options: vec![],
                         help: None,
                     })
@@ -660,6 +669,18 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
                 let owner = owner_names(c).await;
                 for x in plan.iter().filter(|x| !(x.kind == e.kind && x.id == e.id)) {
                     let Some(xp) = x.package() else { continue };
+                    if matches!(c.actor, chausar_kernel::Actor::Owner)
+                        && matches!(x.kind, PackageKind::Agent | PackageKind::Skill | PackageKind::Mcp)
+                    {
+                        let key = format!("{}/{}", x.kind.as_str(), x.id);
+                        about["parts"][&key] = json!({"files": xp.files, "source": x.source.id});
+                    }
+                    if x.kind == PackageKind::Mcp
+                        && super::content::server(xp).is_ok_and(|s| !s.values.is_empty())
+                    {
+                        blocked
+                            .push(format!("Set up {} separately before installing this package.", x.title));
+                    }
                     let pinned = c.read(|db| store::pinned_key(db, &ws, &x.publisher.id))?;
                     let (mut found, stops) = problems(x, &owner, pinned.as_deref());
                     let (pw, more) = powers::powers(&c.k, xp);

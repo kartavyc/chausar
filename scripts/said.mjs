@@ -149,6 +149,12 @@ export const SCOPED = [
     calls: { "kinds::needs": [0, 1], "kinds::working": [0], "kinds::broken": [0, 1] },
     lets: [],
   },
+  { file: "market/src/catalog/content.rs", calls: {}, lets: [], constants: ["SETUP_CHANGED"] },
+  {
+    file: "market/src/catalog/kinds.rs",
+    calls: { needs: [0, 1], working: [0], broken: [0, 1] },
+    lets: [],
+  },
   { file: "market/src/engine/billing.rs", calls: {}, lets: [], fields: ["title"] },
   {
     file: "market/src/engine/billing/delivery/letters.rs",

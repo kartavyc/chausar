@@ -30,7 +30,7 @@ vi.mock("@/engine", async (load) => ({
   useAction: () => ({ mutate: fixture.write }),
   useOp: (op: string) => {
     if (op === "mcp.list") return { data: [], refetch: vi.fn() };
-    if (op === "market.search") return { data: { items: [], problems: [] } };
+    if (op === "market.installed") return { data: { items: [], problems: [] } };
     if (op === "devices.team_integration_policy") return { data: { allow_personal_integrations: true } };
     return {};
   },
@@ -190,6 +190,7 @@ it("opens eight local reviews without taking a program, arguments or consent fro
     visit("/market?view=apps&app=" + id);
     const html = render();
     expect(html).toContain("no built-in setup for this service");
+    expect(html).toContain("Set up manually");
     expect(html).not.toMatch(/Add program|Add to workspace|>Sign in<|>Check tools</);
   }
   fixture.owner = false;

@@ -64,10 +64,45 @@ fn words_match(l: &MarketListing, q: &str) -> bool {
     q.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }
 
+// Restore only the owner's installed views. Snapshots must never enter discovery,
+// dependency resolution, a public preview or a fresh installation.
+fn installed_copies(c: &Ctx, entries: &mut Vec<sources::Entry>) -> Result<()> {
+    super::community::include_copies(c, entries)?;
+    if !matches!(c.actor, chausar_kernel::Actor::Owner) {
+        return Ok(());
+    }
+    let ws = c.workspace()?;
+    for row in c.read(|db| store::live(db, ws))? {
+        let Some(id) = row.source["id"].as_str() else { continue };
+        if row.state != "installed"
+            || id.starts_with("shared-")
+            || entries
+                .iter()
+                .any(|e| e.kind.as_str() == row.kind && e.id == row.package_id && e.source.id == id)
+        {
+            continue;
+        }
+        let Ok(p) = super::package::parse(row.files) else { continue };
+        if p.hash != row.hash || p.manifest.kind.as_str() != row.kind || p.manifest.id != row.package_id {
+            continue;
+        }
+        entries.push(sources::Entry::from_package(
+            p,
+            sources::SourceRef {
+                id: id.to_owned(),
+                title: row.source["title"].as_str().unwrap_or(id).into(),
+                kind: "installed".into(),
+                organisation: false,
+            },
+        ));
+    }
+    Ok(())
+}
+
 pub async fn search(c: &Ctx, i: MarketSearch) -> Result<MarketFound> {
     let (mut all, problems) = sources::all(c).await?;
     if i.installed {
-        super::community::include_copies(c, &mut all)?;
+        installed_copies(c, &mut all)?;
     }
     let here = preview::here(c, &all).await?;
     let mut rows = vec![];
@@ -100,8 +135,8 @@ pub async fn search(c: &Ctx, i: MarketSearch) -> Result<MarketFound> {
 
 async fn get(c: &Ctx, i: MarketGet) -> Result<MarketDetail> {
     let (mut all, _) = sources::all(c).await?;
-    if i.source.as_deref().is_some_and(|s| s.starts_with("shared-")) {
-        super::community::include_copies(c, &mut all)?;
+    if i.source.is_some() && sources::pick(&all, i.kind, &i.id, i.source.as_deref()).is_err() {
+        installed_copies(c, &mut all)?;
     }
     let e = sources::pick(&all, i.kind, &i.id, i.source.as_deref())?;
     let here = preview::here(c, &all).await?;
