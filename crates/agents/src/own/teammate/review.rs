@@ -10,9 +10,6 @@ pub(super) async fn show(c: Ctx, input: Value) -> Result<Vec<Shown>> {
     c.k.db().write(|tx| {
         let run = caller(&c, tx)?;
         let target = agent::find(tx, &run.workspace_id, &input.to)?;
-        if target.hidden {
-            return Err(Error::not_found("agent", &input.to));
-        }
         check_recipient(tx, &run, &target)?;
         let delivery = delivery(tx, &run, &target, &input)?;
         if !input.files.is_empty() || !input.images.is_empty() {

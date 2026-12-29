@@ -296,8 +296,8 @@ fn available(tx: &Connection, c: &Conversation, to: &[String], sender: Option<&s
             || !c.agent_ids.contains(id)
             || to[..n].contains(id)
             || !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND workspace_id=?2 AND state='active' AND (?3 OR hidden=0))",
-                params![id, c.workspace_id, c.kind != ConversationKind::Group || sender.is_some()],
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND workspace_id=?2 AND state='active')",
+                params![id, c.workspace_id],
                 |r| r.get::<_, bool>(0),
             )?
         {

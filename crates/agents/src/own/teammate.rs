@@ -55,7 +55,9 @@ struct TeammateReceipt {
 }
 
 fn active(a: &Agent) -> bool {
-    a.state == AgentState::Active && !a.hidden
+    // Hiding a sidebar row does not revoke a teammate's seat or pause its work.
+    // check_recipient still verifies both agents and the initiating readers.
+    a.state == AgentState::Active
 }
 
 fn work_ended() -> Error {
@@ -272,10 +274,7 @@ async fn pass_on(c: Ctx, i: AgentMessage) -> Result<TeammateReceipt> {
         let ws = &run.workspace_id;
         // An approval or a pending file lookup cannot switch to a new agent with the same name.
         let target = agent::find(tx, ws, &i.to)?;
-        if target.id != to.id
-            || target.hidden
-            || agreed.as_ref().is_some_and(|f| f.recipient.as_deref() != Some(&target.id))
-        {
+        if target.id != to.id || agreed.as_ref().is_some_and(|f| f.recipient.as_deref() != Some(&target.id)) {
             return Err(Error::not_found("agent", &i.to));
         }
         let me = check_recipient(tx, &run, &target)?;

@@ -86,7 +86,7 @@ impl<'a> Packet<'a> {
                 .prepare_cached(
                     "SELECT 1 FROM runs r JOIN agents a ON a.id=r.agent_id AND a.workspace_id=r.workspace_id
                  WHERE r.id=? AND r.workspace_id=? AND r.conversation_id=? AND r.agent_id=?
-                 AND r.task_id IS ? AND r.turn=? AND r.state=? AND a.state='active' AND NOT a.hidden",
+                 AND r.task_id IS ? AND r.turn=? AND r.state=? AND a.state='active'",
                 )?
                 .exists(params![
                     run.id,

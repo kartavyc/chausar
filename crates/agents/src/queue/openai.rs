@@ -180,7 +180,9 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
             return Err(Error::conflict("The agent for this message changed. Check the chat again."));
         }
         let a = agent::in_workspace(tx, ws, agent)?;
-        if a.hidden || a.state != AgentState::Active {
+        // The MCP client targets an explicitly assigned agent, even when its
+        // sidebar row is hidden. Keep the model endpoint's visibility rule.
+        if (a.hidden && !mcp) || a.state != AgentState::Active {
             return Err(Error::not_found("agent", agent));
         }
         crate::access::check_caller(tx, ws, std::slice::from_ref(agent))?;

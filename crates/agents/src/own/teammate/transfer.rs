@@ -28,7 +28,9 @@ fn changed() -> Error {
 
 fn permitted(c: &Ctx, tx: &Tx, a: &Agent, r: &Run) -> Result<bool> {
     let people = access::of_run(tx, &r.id)?;
+    // Sending a text message does not expand access to private files.
     if !active(a)
+        || a.hidden
         || a.workspace_id != r.workspace_id
         || !only::within(r.tools.as_deref(), READ)
         || (!a.profile.tools.is_empty() && !a.profile.tools.iter().any(|p| only::fits(p, READ)))
