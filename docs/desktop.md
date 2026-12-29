@@ -67,12 +67,23 @@ installed desktop with its bundled loopback engine and Google Workspace.
 
 ### Desktop updates
 
-Settings → This device → App updates shows the installed version. A local build has no
-update address or release key and needs manual replacement. In a release build the first
-network request happens when you choose **Check for updates**. Save work in every window
-before **Install and restart**. A second check must find the same version and signature.
-Tauri verifies the downloaded package and its signed version before installation. A failed
-check, a changed release or a failed installation requires another explicit check.
+Settings → This device → App updates shows the installed version. Local builds have no
+release key or update address and need manual replacement.
+
+On a signed release, choose **Check for updates** to look for a newer version.
+**Check for updates at launch** allows a daily check when the app opens.
+**Download updates in the background** is a separate choice. Turning it off can
+stop a background download. A verified download stays in memory while Chausar is open.
+
+A shortcut above Settings opens the pending version for review. It reads local
+status only. Opening the shortcut never starts a check, download or restart.
+A changed release, failed verification or failed installation needs a fresh check.
+
+Save work in every window before **Install and restart**. The version and signature
+must still match the offer. After a busy warning, **Restart when work finishes**
+waits on this screen. Leaving the screen cancels the wait and keeps the download.
+The [desktop tests](../ui/tests/e2e/desktop-updates.spec.ts) use a local stand-in
+for the native update service.
 
 #### Before publishing a release
 
