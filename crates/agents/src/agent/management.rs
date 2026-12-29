@@ -56,11 +56,15 @@ pub(super) fn owner(c: &Ctx) -> Result<()> {
 
 // A chat destination alone says nothing about the person who started or steered the work.
 // The queue records [] only for authenticated host messages. Missing provenance fails closed.
-fn direct(c: &Ctx, db: &Connection, r: &run::Run) -> Result<bool> {
+fn direct(c: &Ctx, db: &Connection, r: &run::Run, tool: &str) -> Result<bool> {
     let Some(private) = c.k.ext::<PrivateChat>() else { return Ok(false) };
     if (private.0)(db, &r.workspace_id, &r.id, &r.agent_id)?.is_none() {
         return Ok(false);
     }
+    // The origin of a wording review is scoped to further wording proposals.
+    // During replay the answer is held at turn zero. Only a successful result
+    // can continue the chat, and never into agent management.
+    let wording = (tool == chausar_kernel::policy::PROPOSE_REPLY).then_some(tool);
     Ok(db
         .prepare_cached(
             "SELECT 1 FROM conversations c WHERE c.id=?1 AND c.parent_id IS NULL
@@ -76,12 +80,19 @@ fn direct(c: &Ctx, db: &Connection, r: &run::Run) -> Result<bool> {
            AND i.kind NOT IN ('message','status','resume','check')
            AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o
              WHERE o.run_id=i.run_id AND o.input_id=i.id))
+         AND NOT EXISTS (SELECT 1 FROM run_inputs i WHERE i.run_id=?2
+           AND i.kind IN ('approval_answer','news') AND i.ref GLOB 'approval:*'
+           AND NOT EXISTS (SELECT 1 FROM approvals a
+             WHERE a.id=substr(i.ref,length('approval:')+1) AND a.workspace_id=c.workspace_id AND a.tool=?3
+               AND a.actor->>'$.kind'='agent' AND a.actor->>'$.run_id'=?2 AND a.actor->>'$.agent_id'=?4
+               AND ((i.kind='news' AND a.state='done')
+                 OR (i.kind='approval_answer' AND i.turn=0 AND a.state='approved' AND a.id=?5))))
          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id=?2 AND r.goal IS NOT NULL
            AND coalesce(r.goal_by->>'$.by.kind','owner') IN ('owner','person')
            AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o
              WHERE o.run_id=r.id AND o.input_id IS NULL))",
         )?
-        .exists(params![r.conversation_id, r.id])?)
+        .exists(params![r.conversation_id, r.id, wording, r.agent_id, c.approval()])?)
 }
 
 // Preparing shared email copy needs a direct owner chat and both Inbox tools.
@@ -100,7 +111,7 @@ pub(crate) fn reply_library(c: &Ctx, db: &Connection, reviewing: bool) -> Result
         || (!reviewing && (r.state != RunState::Working || !r.turn_open))
         || !crate::access::of_run(db, run_id)?.is_empty()
         || crate::queue::request::restricted(db, run_id)?
-        || !direct(c, db, &r)?
+        || !direct(c, db, &r, chausar_kernel::policy::PROPOSE_REPLY)?
     {
         return Err(denied());
     }
@@ -159,7 +170,7 @@ pub(super) fn eligible(c: &Ctx, db: &Connection, tool: &str, reviewing: bool) ->
         return Err(denied());
     }
     let allowed = match (&r.kind, &r.actor) {
-        (RunKind::Chat, Actor::Owner) => direct(c, db, &r)?,
+        (RunKind::Chat, Actor::Owner) => direct(c, db, &r, tool)?,
         (RunKind::Ask, Actor::Workflow { reach: None, .. })
             if mode == ManagementMode::ChatAndCheckIns && tool != super::profile_proposal::OP =>
         {

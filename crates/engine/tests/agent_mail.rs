@@ -9,6 +9,9 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
+#[path = "agent_mail/reviews.rs"]
+mod reviews;
+
 const DESK: &str = "orders@studio.test";
 const CUSTOMER: &str = "meera@shop.test";
 const SUBJECT: &str = "Order 642";
@@ -352,6 +355,14 @@ impl Desk {
         card
     }
 
+    fn no_dispatch(&self) {
+        let dispatch = "SELECT 1 FROM jobs WHERE kind='inbox.dispatch'
+        UNION ALL SELECT 1 FROM inbox_outbox WHERE state IN ('queued','sending','sent','uncertain')";
+        let scheduled = self.owner.read(|db| Ok(db.prepare(dispatch)?.exists([])?)).unwrap();
+        assert!(!scheduled);
+        self.no_delivery();
+    }
+
     fn no_delivery(&self) {
         let server = self.server.lock().unwrap();
         assert!(server.envelope.is_empty() && server.submissions.is_empty());
@@ -480,11 +491,7 @@ async fn newer_mail_invalidates_review_and_a_declined_replacement_cannot_dispatc
     let replacement = desk.review(draft).await;
     desk.decide(&replacement, false).await;
     assert!(desk.owner.call("approvals.answer", decision(&replacement, true)).await.is_err());
-    let dispatch = "SELECT 1 FROM jobs WHERE kind='inbox.dispatch'
-        UNION ALL SELECT 1 FROM inbox_outbox WHERE state IN ('queued','sending','sent','uncertain')";
-    let scheduled = desk.owner.read(|db| Ok(db.prepare(dispatch)?.exists([])?)).unwrap();
-    assert!(!scheduled);
-    desk.no_delivery();
+    desk.no_dispatch();
     desk.owner.k.shutdown().await;
 }
 

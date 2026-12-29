@@ -159,6 +159,8 @@ pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool>
     // hold an answer, an edited request, or a result shaped by a person. Its reference
     // and wording say nothing about who supplied it. Apply this to past and pending inputs.
     // Old answers may have gone straight to a waiting tool without a news row.
+    // Only group approval origins count here. A direct wording review is
+    // scoped to the reply library and cannot unlock delayed delivery.
     // A limited member also receives the engine's fixed tool restriction at
     // run creation. Only its exact, unreferenced text in a private member
     // chat is exempt. Never treat arbitrary news as an engine instruction.
@@ -175,7 +177,8 @@ pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool>
            AND a.state IN ('approved','done','failed','declined')
            AND a.actor->>'$.kind'='agent' AND a.actor->>'$.run_id'=?1
            AND NOT EXISTS (SELECT 1 FROM run_inputs i JOIN channel_instruction_origins o
-             ON o.run_id=i.run_id AND o.input_id=i.id WHERE i.run_id=?1 AND i.ref='approval:'||a.id)
+             ON o.run_id=i.run_id AND o.input_id=i.id JOIN conversations c ON c.id=?8 AND c.kind='group'
+             WHERE i.run_id=?1 AND i.ref='approval:'||a.id)
          UNION ALL
          SELECT 'unknown',NULL FROM runs r WHERE r.id=?1 AND r.goal IS NOT NULL
            AND coalesce(r.goal_by->>'$.by.kind','owner') IN ('owner','person')

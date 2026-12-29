@@ -44,12 +44,19 @@ pub fn on_approval(tx: &Tx, a: &Approval) -> Result<()> {
 }
 fn record_answer(c: &Ctx, tx: &Tx, a: &Approval) -> Result<()> {
     let (Some(run), Some(agent)) = (a.actor.run_id(), a.actor.agent_id()) else { return Ok(()) };
+    // A direct chat can continue proposing shared wording after a host yes.
+    // Record it here, while we still know who answered, never from the job's event.
+    let wording = a.tool == chausar_kernel::policy::PROPOSE_REPLY
+        && a.state == ApprovalState::Approved
+        && c.is_host_owner()
+        && c.approval().is_none();
     let inserted = tx.execute(
         "INSERT INTO run_inputs(run_id,kind,ref,text,turn,at)
          SELECT r.id,?1,?2,'',0,?3 FROM runs r JOIN conversations c ON c.id=r.conversation_id
-         WHERE r.id=?4 AND r.workspace_id=?5 AND r.agent_id=?6 AND r.kind='chat' AND c.kind='group'
+         WHERE r.id=?4 AND r.workspace_id=?5 AND r.agent_id=?6 AND r.kind='chat'
+           AND (c.kind='group' OR (?7 AND c.kind='direct' AND c.origin='owner' AND c.parent_id IS NULL))
            AND r.parent_run_id IS NULL AND r.root_run_id=r.id",
-        params![APPROVAL_ANSWER, format!("approval:{}", a.id), tx.now, run, a.workspace_id, agent],
+        params![APPROVAL_ANSWER, format!("approval:{}", a.id), tx.now, run, a.workspace_id, agent, wording],
     )?;
     if inserted > 0 {
         crate::queue::owner_origin::save_instruction(tx, c, run, Some(tx.last_insert_rowid()))?;
