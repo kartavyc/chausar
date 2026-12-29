@@ -184,6 +184,7 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                         let failed = native::fail_if_dispatched(tx, &run, None)?;
                         if failed.is_none() {
                             native::discard_session(tx, &run)?;
+                            return uncertain_correction(tx, &run);
                         }
                         Ok(failed)
                     })?;
@@ -294,9 +295,27 @@ pub fn exhaust(tx: &Tx, run: &Run, why: &str) -> Result<Run> {
     flow::end(tx, &run.id, RunEvent::Exhaust, Some(why))
 }
 
+/// A lost acknowledgement could hide an accepted change of instructions.
+/// Neither replay the old request nor assume the correction was applied.
+pub(super) fn uncertain_correction(tx: &Tx, run: &Run) -> Result<Option<Run>> {
+    if !crate::queue::correction::abandon(tx, run)? {
+        return Ok(None);
+    }
+    crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
+    write::close_broken(tx, &run.id, write::CRASHED)?;
+    toolbox::lose_turn(tx, &run.id, run.turn)?;
+    crate::permit::abandoned(tx, &run.id)?;
+    let e = Error::new(Code::Uncertain, "This work was stopped.");
+    flow::set_json(tx, &run.id, "error", &e)?;
+    flow::end(tx, &run.id, RunEvent::Fail, Some(&e.message)).map(Some)
+}
+
 /// A turn broke off. Put everything in order so the next turn continues instead of starting over:
 /// what was asked is asked again, and the agent is told what it already finished.
 pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
+    if crate::queue::correction::abandon(tx, run)? {
+        crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
+    }
     write::close_broken(tx, &run.id, why)?;
     let calls = toolbox::lose_turn(tx, &run.id, run.turn)?;
     let said: Vec<String> = {

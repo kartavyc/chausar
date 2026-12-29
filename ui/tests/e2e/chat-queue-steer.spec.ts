@@ -38,13 +38,16 @@ test("add a correction to the current reply without stopping the original work",
   await expect(queue.getByRole("button", { name: "Stop the current work and send this now" })).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("queue.png") });
   await add.click();
-  await expect(queue.getByText("Include paintbrushes too")).toHaveCount(0);
+  await expect(queue.getByText("Sent to the AI. Waiting for confirmation.")).toBeVisible();
+  expect((await chat()).active.map((r) => r.id)).toEqual([run.run_id]);
+  await expect(queue.getByText("Include paintbrushes too")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByText("The AI accepted the correction.")).toBeVisible();
   await expect(page.getByRole("article", { name: "You said" }).last()).toContainText(
     "Include paintbrushes too",
   );
   expect((await pending()).map((m) => [m.id, m.state])).toEqual([[held.message_id, "held"]]);
-  const active = await chat();
-  expect(active.active.map((r) => r.id)).toEqual([run.run_id]);
+  await expect.poll(async () => (await chat()).active).toEqual([]);
+  expect(await app.call("runs.get", { id: run.run_id }, ws)).toMatchObject({ state: "done", turn: 1 });
   const history = (await app.call("messages.list", input, ws)) as Message[];
   expect(history.filter((m) => m.id === correction.message_id)).toHaveLength(1);
   await app.call("runs.stop", input, ws);
@@ -197,10 +200,11 @@ parallelTest("a queued correction reaches only the second working provider once"
   const add = queue.getByRole("button", { name: /Add to current reply/ });
   await expect(add).toHaveAccessibleName("Add to current reply from " + second.agent.name);
   await add.click();
-  await expect(queue).toHaveCount(0);
+  await expect(queue.getByText("Sent to the AI. Waiting for confirmation.")).toBeVisible();
   expect((await chat()).active).toEqual([first.run, second.run]);
   second.agent.finish();
   await expect.poll(() => second.agent.requests.length).toBe(2);
+  await expect(queue).toHaveCount(0);
   first.agent.finish();
   await expect.poll(async () => (await chat()).active).toEqual([]);
   expect(await runs()).toHaveLength(2);
@@ -245,9 +249,10 @@ parallelTest(
     await queue.getByRole("button", { name: "Dismiss" }).click();
     await choose.click();
     await page.getByRole("menuitem", { name: "Add to current reply from " + second.agent.name }).click();
-    await expect(queue).toHaveCount(0);
+    await expect(queue.getByText("Sent to the AI. Waiting for confirmation.")).toBeVisible();
     first.agent.finish();
     second.agent.finish();
+    await expect(queue).toHaveCount(0);
     await expect.poll(async () => (await chat()).active).toEqual([]);
     expect(first.agent.requests).toHaveLength(1);
     expect(second.agent.requests).toHaveLength(2);
@@ -295,3 +300,55 @@ parallelTest("stop and send is available only for the sole remaining recipient",
   expect(second.agent.requests[1]?.at(-1)).toContain("check the deadline instead");
   expect((await history()).filter((m) => m.id === urgent.message_id)).toHaveLength(1);
 });
+
+for (const outcome of ["reject", "disconnect", "interrupt"] as const) {
+  parallelTest(
+    `a provider can ${outcome} a correction after dispatch and the author can recover once`,
+    async ({ page, team }) => {
+      const { app, ws, input, first, second, chat, history, runs } = team;
+      const text = "@Bina keep my job, international freelance, plan first";
+      const sent = (await app.call("messages.send", { ...input, text, mode: "queue" }, ws)) as MessageSent;
+      const queue = page.getByRole("region", { name: "Waiting in line" });
+      const pending = () => app.call("messages.queue", input, ws);
+      const reason = "The AI did not confirm this correction. Check the reply before sending again.";
+      second.agent.onCorrection(outcome);
+      await queue.getByRole("button", { name: "Add to current reply from Bina" }).click();
+      await expect(queue.getByText("Sent to the AI. Waiting for confirmation.")).toBeVisible();
+      await expect(queue.getByRole("button", { name: "Send again" })).toHaveCount(0);
+      expect(await pending()).toMatchObject([{ id: sent.message_id, reason: "steer_pending" }]);
+      first.agent.finish();
+      await expect.poll(async () => (await chat()).active).toEqual([second.run]);
+      second.agent.finish();
+      await expect.poll(() => second.agent.requests.length).toBe(2);
+      expect(second.agent.requests[1]?.at(-1)).toBe(text);
+      if (outcome !== "interrupt") await expect(queue.getByText(reason)).toBeVisible();
+      await app.kill();
+      await app.restart();
+      await app.open(page, "/chat/" + input.conversation_id, ws);
+      await expect(queue.getByText(reason)).toHaveCount(1);
+      await expect(queue.getByText(text)).toBeVisible();
+      await expect.poll(async () => (await chat()).active).toEqual([]);
+      expect(await pending()).toMatchObject([
+        { id: sent.message_id, state: "after_stop", reason: "steer_unconfirmed", text },
+      ]);
+      expect((await history()).filter((m) => m.id === sent.message_id)).toHaveLength(0);
+      expect(second.agent.requests).toHaveLength(2);
+      expect(await runs()).toHaveLength(2);
+      await queue.getByRole("button", { name: "Change" }).click();
+      const updated = "@Bina नौकरी रखनी है। पहले योजना दिखाओ।";
+      await queue.getByRole("textbox", { name: "Change this message" }).fill(updated);
+      await queue.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(queue.getByText(updated)).toBeVisible();
+      expect(second.agent.requests).toHaveLength(2);
+      await queue.getByRole("button", { name: "Send again" }).click();
+      await expect(queue).toHaveCount(0);
+      await expect.poll(() => second.agent.requests.length).toBe(3);
+      await expect.poll(async () => (await chat()).active).toEqual([]);
+      expect((await history()).filter((m) => m.id === sent.message_id)).toHaveLength(1);
+      expect(await runs()).toHaveLength(3);
+      expect(second.agent.requests[2]?.at(-1)).toContain(updated);
+      expect(JSON.stringify(second.agent.requests[2])).not.toContain(text);
+      expect(first.agent.requests).toHaveLength(1);
+    },
+  );
+}

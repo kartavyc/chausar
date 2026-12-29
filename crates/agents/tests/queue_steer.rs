@@ -303,7 +303,13 @@ async fn a_full_turn_is_not_an_unsupported_provider_and_neither_loses_the_messag
         let sent = still_waiting(&d, &conv, "Keep my message", why).await;
         d.ok("runs.stop", json!({"id":start["run_id"]})).await;
         let held = d.ok("messages.queue", json!({"conversation_id":conv})).await;
-        assert_eq!(held[0]["state"], "after_stop");
+        let held = held.as_array().unwrap();
+        assert_eq!(held.len(), if steer { 33 } else { 1 });
+        assert!(held.iter().all(|m| m["state"] == "after_stop"));
+        for offer in &held[..held.len() - 1] {
+            assert_eq!(offer["reason"], "steer_unconfirmed");
+            d.ok("messages.queue_cancel", json!({"id":offer["id"]})).await;
+        }
         d.ok("messages.queue_continue", json!({"id":sent["message_id"],"expected_text":"Keep my message"}))
             .await;
         delivered_once(&d, &conv, &sent, 2, "Keep my message").await;
@@ -339,4 +345,163 @@ async fn a_correction_with_outside_data_keeps_its_attachment_and_reply_target() 
     assert_eq!(d.say(&conv, "Finish now").await["delivery"], "steered");
     delivered_once(&d, &conv, &sent, 2, "Review the options").await;
     assert!(d.heard().contains("<outside source=\"browser excerpt\">\n@Ravi outside data\n</outside>"));
+}
+
+const CHANGE: &str = "Keep my job. International freelance only. Show a plan first.";
+const RETRY: &str = "messages.queue_continue";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejection_after_dispatch_keeps_only_the_refused_copy_across_restart() {
+    let d =
+        Desk::new(Scripted::new([Step::RejectSteer, Step::AwaitSteer, answer("Here is the plan.")])).await;
+    d.brain.then([answer("Only the reviewed changes.")]);
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Explore some projects").await, "run_id");
+    d.turns(1).await;
+    let (refused, _) = wait(&d, &chat, CHANGE).await;
+    let (accepted, _) = wait(&d, &chat, CHANGE).await;
+    for request in [&refused, &accepted] {
+        let offer = d.ok(STEER, request.clone()).await;
+        assert_eq!(offer["delivery"], "steered");
+        assert_eq!(offer["run_id"], run);
+    }
+    let done = d.until(&run, "done").await;
+    assert_eq!(done["turn"], 1);
+    assert_eq!(done["used"]["turns"], 1);
+    assert_eq!(d.brain.last().unwrap().steered.len(), 1);
+    let d = d.restart().await;
+    let room = json!({"conversation_id":chat});
+    let queue = d.ok("messages.queue", room.clone()).await;
+    assert_eq!(queue.as_array().unwrap().len(), 1);
+    assert_eq!(queue[0]["id"], refused["id"]);
+    assert_eq!(queue[0]["state"], "after_stop");
+    assert_eq!(queue[0]["reason"], "steer_unconfirmed");
+    assert_eq!(queue[0]["text"], CHANGE);
+    assert_eq!(queue[0]["sender"]["kind"], "owner");
+    let history = d.ok("messages.list", room.clone()).await;
+    assert_eq!(history[1]["id"], accepted["id"]);
+    assert_eq!(history[1]["run_id"], run);
+    assert!(!history.as_array().unwrap().iter().any(|m| m["id"] == refused["id"]));
+    assert_eq!(d.brain.seen().len(), 1);
+    assert!(d.call(STEER, refused.clone()).await.is_err());
+    assert!(d.call(RETRY, json!({"id":refused["id"]})).await.is_err());
+    let words = "नौकरी रखनी है। पहले योजना दिखाओ।";
+    d.ok(
+        "messages.queue_edit",
+        json!({"id":refused["id"],"text":words,
+        "seen":{"state":"after_stop","text":CHANGE}}),
+    )
+    .await;
+    assert!(d.call(RETRY, json!({"id":refused["id"],"expected_text":CHANGE})).await.is_err());
+    let retry = json!({"id":refused["id"],"expected_text":words});
+    let (left, right) = tokio::join!(d.call(RETRY, retry.clone()), d.call(RETRY, retry));
+    assert_ne!(left.is_ok(), right.is_ok());
+    d.turns(2).await;
+    let seen = d.brain.last().unwrap();
+    assert_ne!(seen.run_id, run);
+    assert_eq!(seen.text().matches(words).count(), 1);
+    assert!(seen.session.is_none());
+    d.until(&seen.run_id, "done").await;
+    assert_eq!(d.brain.seen().len(), 2);
+    assert_eq!(d.ok("messages.queue", room.clone()).await, json!([]));
+    let history = d.ok("messages.list", room).await;
+    for request in [refused, accepted] {
+        assert_eq!(history.as_array().unwrap().iter().filter(|m| m["id"] == request["id"]).count(), 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unconfirmed_live_offer_is_fenced_on_stop_or_power_loss() {
+    for stop in [true, false] {
+        let d = Desk::new(Scripted::new([Step::Hang])).await;
+        d.brain.then([answer("Other work")]);
+        let chat = d.chat().await;
+        let run = text(&d.say(&chat, "Explore some projects").await, "run_id");
+        d.turns(1).await;
+        let (offer, other) = wait(&d, &chat, CHANGE).await;
+        d.ok(STEER, offer.clone()).await;
+        let room = json!({"conversation_id":chat});
+        let queue = d.ok("messages.queue", room.clone()).await;
+        assert_eq!(queue[0]["reason"], "steer_pending");
+        let id = &offer["id"];
+        for (op, input) in [
+            (STEER, offer.clone()),
+            (NOW, offer.clone()),
+            ("messages.queue_side_chat", other),
+            ("messages.queue_cancel", json!({"id":id})),
+            ("messages.queue_edit", json!({"id":id,"text":"Unseen words"})),
+            (RETRY, json!({"id":id,"expected_text":CHANGE})),
+        ] {
+            assert!(d.call(op, input).await.is_err(), "{op}");
+        }
+        assert_eq!(d.ok("messages.queue", room.clone()).await, queue);
+        if stop {
+            d.ok("runs.stop", json!({"id":run})).await;
+        }
+        let d = d.crash().await;
+        d.until(&run, if stop { "stopped" } else { "failed" }).await;
+        let rows = d.ok("messages.queue", room.clone()).await;
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["id"], *id);
+        assert_eq!(rows[0]["reason"], "steer_unconfirmed");
+        assert_eq!(d.brain.seen().len(), 1);
+        d.ok("messages.queue_cancel", json!({"id":id})).await;
+        assert!(d.call(RETRY, json!({"id":id,"expected_text":CHANGE})).await.is_err());
+        let next = text(&d.say(&chat, "Start fresh").await, "run_id");
+        d.until(&next, "done").await;
+        let seen = d.brain.last().unwrap();
+        assert!(seen.session.is_none());
+        assert!(!seen.text().contains(CHANGE));
+        assert!(seen.history.iter().all(|m| !m.text.contains(CHANGE)));
+        assert_eq!(d.brain.seen().len(), 2);
+        assert_eq!(d.ok("messages.queue", room).await, json!([]));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lost_receipt_for_a_fresh_correction_never_retries_the_provider() {
+    use chausar_providers::testkit::fail;
+    let d = Desk::new(Scripted::new([Step::RejectSteer, fail(Code::Unavailable, "Connection lost.")])).await;
+    d.brain.then([answer("Plan only.")]);
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Explore some projects").await, "run_id");
+    d.turns(1).await;
+    let sent = d.say(&chat, CHANGE).await;
+    assert_eq!(sent["delivery"], "steered");
+    assert_eq!(d.until(&run, "failed").await["error"]["code"], "uncertain");
+    let d = d.restart().await;
+    let rows = d.ok("messages.queue", json!({"conversation_id":chat})).await;
+    assert_eq!(rows[0]["id"], sent["message_id"]);
+    assert_eq!(rows[0]["reason"], "steer_unconfirmed");
+    assert_eq!(d.brain.seen().len(), 1);
+    d.ok(RETRY, json!({"id":sent["message_id"], "expected_text":CHANGE})).await;
+    delivered_once(&d, &chat, &sent, 2, CHANGE).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_selected_message_that_misses_its_reply_never_starts_another_turn() {
+    let d = Desk::new(Scripted::new([
+        Step::AwaitSteer,
+        Step::Pause(std::time::Duration::from_millis(500)),
+        answer("Here is the plan."),
+    ]))
+    .await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Explore some projects").await, "run_id");
+    d.turns(1).await;
+    let (first, _) = wait(&d, &chat, CHANGE).await;
+    let (late, _) = wait(&d, &chat, CHANGE).await;
+    d.ok(STEER, first.clone()).await;
+    d.ok(STEER, late.clone()).await;
+    let done = d.until(&run, "done").await;
+    assert_eq!(done["turn"], 1);
+    let room = json!({"conversation_id":chat});
+    let rows = d.ok("messages.queue", room.clone()).await;
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["id"], late["id"]);
+    assert_eq!(rows[0]["reason"], "steer_missed");
+    let history = d.ok("messages.list", room).await;
+    assert!(history.as_array().unwrap().iter().any(|m| m["id"] == first["id"]));
+    assert!(!history.as_array().unwrap().iter().any(|m| m["id"] == late["id"]));
+    assert_eq!(d.brain.seen().len(), 1);
 }

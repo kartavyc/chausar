@@ -23,6 +23,7 @@ pub(crate) mod browser_tab;
 pub(crate) mod channel_routing;
 pub(crate) mod channel_work;
 pub(crate) mod computer;
+pub(crate) mod correction;
 mod delivery;
 mod handoff;
 pub(crate) mod openai;
@@ -208,6 +209,9 @@ fn item(c: &Connection, ws: &str, id: &str) -> Result<QueuedMessage> {
         )
         .optional()?
         .ok_or_else(|| Error::not_found("queued message", id))?;
+    if q.reason == correction::PENDING {
+        return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
+    }
     if matches!(q.state, QueueState::Sent | QueueState::Cancelled) {
         return Err(Error::new(Code::NotAllowedNow, "That message is no longer waiting.")
             .recovery("It was already delivered or taken out."));
@@ -894,11 +898,20 @@ async fn send_inner(
         if m.follow_up.is_none() && let Some(why) = steering::unavailable(&live, &r) {
             return queue(why);
         }
-        let (sent, push) = route::prepare(tx, &m, &r, &c.actor)?;
+        // An addressed continuation without a live channel already belongs
+        // to this run's next turn. Helper guidance keeps its own scope too.
+        let (sent, push) = if r.kind == RunKind::Chat && matches!(c.actor, Actor::Owner | Actor::Person { .. })
+            && (m.follow_up.is_none() || live.steerable(&r.id, r.turn))
+        {
+            enqueue(tx, &ws, &m, &who, correction::PENDING)?;
+            route::reserve(tx, &m, &r, &c.actor, true)?
+        } else {
+            route::prepare(tx, &m, &r, &c.actor)?
+        };
         admit(sent, Some(push))
     })?;
     if let Some(push) = steer {
-        push.offer(&live, &mut sent);
+        push.offer(c, &live, &mut sent)?;
     }
     Ok(sent)
 }

@@ -103,7 +103,8 @@ fn queue_event(
         if let Some(seen) = seen {
             let text_changed = match &seen.expected_text {
                 Some(text) => text != &m.text,
-                None => m.requested_tool.is_some(),
+                None => m.requested_tool.is_some()
+                    || matches!(m.reason.as_str(), super::correction::MISSED | super::correction::UNCONFIRMED),
             };
             if text_changed || seen.expected != m.requested_tool {
                 return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
@@ -125,8 +126,9 @@ fn queue_event(
             }
             super::owner_origin::queue_changed(tx, c, &mut m)?;
             tx.execute(
-                "UPDATE queued_messages SET reason='' WHERE id=? AND reason IN
-                 ('recipient_unavailable','skill_unavailable','tool_unavailable','quote_unavailable')",
+                "UPDATE queued_messages SET reason=CASE WHEN reason IN ('steer_missed','steer_unconfirmed')
+                 THEN 'steer_next' ELSE '' END WHERE id=? AND reason IN
+                 ('recipient_unavailable','skill_unavailable','tool_unavailable','quote_unavailable','steer_missed','steer_unconfirmed')",
                 [id],
             )?;
         }

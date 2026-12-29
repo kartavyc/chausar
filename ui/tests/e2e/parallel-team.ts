@@ -9,6 +9,7 @@ import { listenLocal } from "./loopback";
 function provider(name: string) {
   const requests: string[][] = [];
   let stream: ServerResponse;
+  let correction: "reject" | "disconnect" | "interrupt" | undefined;
   const chunk = (delta: object, done = false) =>
     "data: " +
     JSON.stringify({
@@ -20,12 +21,29 @@ function provider(name: string) {
   return {
     name,
     requests,
+    onCorrection(outcome: "reject" | "disconnect" | "interrupt") {
+      correction = outcome;
+    },
     closed() {
       return stream.destroyed;
     },
     respond(messages: { role: string; content: string }[], out: ServerResponse) {
-      out.writeHead(200, { "content-type": "text/event-stream" });
       const users = messages.filter((m) => m.role === "user").map((m) => m.content);
+      if (correction && requests.length === 1) {
+        requests.push(users);
+        if (correction === "reject") {
+          return out
+            .writeHead(400, { "content-type": "application/json" })
+            .end(JSON.stringify({ error: { message: "Correction refused", type: "invalid_request_error" } }));
+        }
+        if (correction === "disconnect") {
+          out.destroy();
+          return;
+        }
+        // Keep the corrected HTTP request open until the engine is killed.
+        return;
+      }
+      out.writeHead(200, { "content-type": "text/event-stream" });
       if (users.at(-1)?.includes("connection test")) return out.end(chunk({ content: "Ready" }, true));
       if (messages.at(-1)?.role === "tool")
         return out.end(chunk({ content: "Waiting for the brief." }, true));

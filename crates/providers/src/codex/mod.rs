@@ -426,7 +426,7 @@ impl Runtime for Codex {
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
     ) -> Result<Ended> {
-        let receipts = receipts.insert(Steering::default());
+        let receipts = Steering::begin(receipts);
         std::fs::create_dir_all(&req.cwd)?;
         // Its sandbox compares real paths.
         req.cwd = req.cwd.canonicalize()?;

@@ -49,6 +49,8 @@ pub enum Step {
     Pause(Duration),
     /// Hold until more input arrives while running.
     AwaitSteer,
+    /// Read a correction but return it without a receipt, as a rejected steer would.
+    RejectSteer,
     /// Hold until cancelled.
     Hang,
     /// End the turn with this error.
@@ -305,7 +307,7 @@ impl Runtime for Scripted {
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
     ) -> Result<Ended> {
-        let receipts = receipts.insert(Steering::default());
+        let receipts = Steering::begin(receipts);
         let tools = req.tools.tools().await?.into_iter().map(|t| t.name).collect();
         if let Some(guard) = &req.prompt_guard {
             guard()?;
@@ -356,6 +358,7 @@ impl Runtime for Scripted {
             usage: usage.clone(),
             leftover: vec![],
         };
+        let mut rejected = Vec::new();
         let play = async {
             for step in steps {
                 said += 1;
@@ -380,11 +383,15 @@ impl Runtime for Scripted {
                         }
                     }
                     Step::Pause(d) => tokio::time::sleep(d).await,
-                    Step::AwaitSteer => match req.steer.recv().await {
+                    Step::AwaitSteer | Step::RejectSteer => match req.steer.recv().await {
                         Some(more) => {
                             let ticket = receipts.received();
-                            self.note(at, |s| s.steered.extend(more));
-                            receipts.confirm(ticket);
+                            if matches!(step, Step::RejectSteer) {
+                                rejected.extend(more);
+                            } else {
+                                receipts.confirm(ticket);
+                                self.note(at, |s| s.steered.extend(more));
+                            }
                         }
                         None => std::future::pending().await,
                     },
@@ -410,7 +417,10 @@ impl Runtime for Scripted {
             r = play => r,
             _ = cancel.cancelled() => Err(Error::new(Code::Cancelled, "Stopped.")),
         };
-        ended.map(|e| Ended { leftover: leftover(&mut req.steer), ..e })
+        ended.map(|e| {
+            rejected.extend(leftover(&mut req.steer));
+            Ended { leftover: rejected, ..e }
+        })
     }
     async fn compact(&self, session: &str) -> Result<Option<String>> {
         self.state().compacted += 1;

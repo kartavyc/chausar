@@ -17,6 +17,7 @@ import {
   type QueuedMessage,
   useAction,
   useCurrentServer,
+  useEvents,
   useHas,
   useOp,
   usePatch,
@@ -68,14 +69,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   const join = (m: QueuedMessage, reply: ActiveRun) => {
     fresh.reset();
     side.reset();
-    steer.mutate(
-      { id: m.id, expected_text: m.text, expected_run_id: reply.id, expected_turn: reply.turn },
-      {
-        onSuccess: (sent) => {
-          if (sent.reason) toast(t("This reply could not take the message. It was saved for the next turn."));
-        },
-      },
-    );
+    steer.mutate({ id: m.id, expected_text: m.text, expected_run_id: reply.id, expected_turn: reply.turn });
   };
   const error = steer.error ?? fresh.error ?? side.error;
   const q = useOp(
@@ -87,6 +81,13 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   const reorder = useAction("messages.queue_reorder");
   const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
   const list = q.data ?? [];
+  // Local dispatch cannot say whether the provider accepted the correction.
+  // Wait for the transaction that publishes it, including for fresh messages.
+  useEvents((event) => {
+    if (event.topic !== "queued_messages" || event.entity_id !== conversation) return;
+    if (event.kind === "steer_accepted") toast(t("The AI accepted the correction."));
+    if (event.kind === "steer_next") toast(t("The message was saved for the next turn."));
+  });
   const who = useWho();
   const owner = who.self === "owner";
   const removed =
@@ -96,7 +97,9 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   const providerHolds = providerHoldRuns(chat);
   if (!list.length && !error && !removed.length && !providerHolds.length) return null;
   const movable = list.length > 1 && (owner || list.every((m) => m.sender && who.mine(m.sender)));
-  const stopped = list.some((m) => m.state === "after_stop" && m.reason !== "handoff_limit");
+  const stopped = list.some(
+    (m) => m.state === "after_stop" && m.reason !== "handoff_limit" && m.reason !== "steer_pending",
+  );
   const move = (id: string, to: number) => {
     const ids = list.map((m) => m.id).filter((x) => x !== id);
     ids.splice(to, 0, id);
@@ -313,6 +316,18 @@ function Waiting({
     if (changed || stopped) finish();
     else release.mutate({ id: m.id, seen: draft.seen }, { onSuccess: finish });
   };
+  if (m.reason === "steer_pending" && !draft)
+    return (
+      <li className="border-b border-line p-2 last:border-0">
+        {!mine && from && <span className="block truncate text-xs font-semibold">{from}</span>}
+        <span className="block truncate" title={m.text}>
+          {m.text}
+        </span>
+        <span role="status" className="block text-xs text-mute">
+          {t("Sent to the AI. Waiting for confirmation.")}
+        </span>
+      </li>
+    );
   if (draft && mine)
     return (
       <li className="flex flex-col gap-2 border-b border-line p-2 last:border-0">
@@ -387,18 +402,27 @@ function Waiting({
             {handoffTo && <> {t("To {agents}", { agents: handoffTo })}</>}
           </span>
         )}
-        {stopped && !handoff && (
-          <span className="block whitespace-normal text-xs text-wait-strong">
-            {m.reason === "tool_unavailable"
-              ? t("The requested tool or account changed. Check it before retrying.")
-              : m.reason === "skill_unavailable"
-                ? t("The requested skill or access changed. Check it before retrying.")
-                : m.reason === "recipient_unavailable"
-                  ? t("Recipient unavailable. Restore the agent in this chat before sending again.")
-                  : unavailableQuote
-                    ? t("The original passages are unavailable. Add text or take this message back.")
-                    : t("Held after Stop")}
+        {stopped && (m.reason === "steer_unconfirmed" || m.reason === "steer_missed") ? (
+          <span role="status" className="block whitespace-normal text-xs text-wait-strong">
+            {m.reason === "steer_missed"
+              ? t("This reply ended before the AI read the message.")
+              : t("The AI did not confirm this correction. Check the reply before sending again.")}
           </span>
+        ) : (
+          stopped &&
+          !handoff && (
+            <span className="block whitespace-normal text-xs text-wait-strong">
+              {m.reason === "tool_unavailable"
+                ? t("The requested tool or account changed. Check it before retrying.")
+                : m.reason === "skill_unavailable"
+                  ? t("The requested skill or access changed. Check it before retrying.")
+                  : m.reason === "recipient_unavailable"
+                    ? t("Recipient unavailable. Restore the agent in this chat before sending again.")
+                    : unavailableQuote
+                      ? t("The original passages are unavailable. Add text or take this message back.")
+                      : t("Held after Stop")}
+            </span>
+          )
         )}
         {held && <span className="block truncate text-xs text-wait-strong">{t("Waiting for edits")}</span>}
         {m.state === "waiting" && m.reason === "channel_capacity" && (

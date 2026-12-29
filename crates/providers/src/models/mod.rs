@@ -473,7 +473,7 @@ impl Runtime for Api {
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
     ) -> Result<Ended> {
-        run::turn(self, req, events, run::Mode::Normal, None, receipts.insert(Steering::default())).await
+        run::turn(self, req, events, run::Mode::Normal, None, Steering::begin(receipts)).await
     }
     async fn turn_with_voice(
         &self,
@@ -482,8 +482,7 @@ impl Runtime for Api {
         receipts: &mut Option<Steering>,
         voice: crate::VoiceAttachment,
     ) -> Result<Ended> {
-        run::turn(self, req, events, run::Mode::Normal, Some(voice), receipts.insert(Steering::default()))
-            .await
+        run::turn(self, req, events, run::Mode::Normal, Some(voice), Steering::begin(receipts)).await
     }
 }
 

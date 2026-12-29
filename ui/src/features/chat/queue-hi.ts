@@ -24,6 +24,13 @@ export const steeringHi = {
 
 export const queueHi = {
   ...steeringHi,
+  "Sent to the AI. Waiting for confirmation.": "AI को भेज दिया है। पुष्टि का इंतज़ार है।",
+  "The AI accepted the correction.": "AI ने बदलाव स्वीकार कर लिया है।",
+  "The message was saved for the next turn.": "संदेश अगली बारी के लिए सहेज लिया गया है।",
+  "This reply ended before the AI read the message.": "AI के संदेश पढ़ने से पहले ही जवाब पूरा हो गया।",
+  "The AI did not confirm this correction. Check the reply before sending again.":
+    "AI ने इस बदलाव की पुष्टि नहीं की। दोबारा भेजने से पहले जवाब जाँच लें।",
+  "In line for a separate reply.": "अलग जवाब के लिए कतार में है।",
   "Waiting for other work in this channel to finish.": "इस चैनल में चल रहे दूसरे काम के पूरा होने का इंतज़ार है।",
   "The AI for this chat needs sign-in or an updated key.": "इस चैट के AI के लिए साइन इन करें या उसकी कुंजी अपडेट करें।",
   "The AI connection was interrupted. Chausar will try again automatically.":

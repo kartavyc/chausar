@@ -9,6 +9,8 @@ import { prefs, TipProvider } from "@/kit";
 const row = vi.hoisted(() => ({
   id: "message",
   text: "Proof",
+  reason: "",
+  skills: [],
   files: [],
   state: "held" as QueueState,
   sender: { kind: "owner" },
@@ -19,6 +21,7 @@ vi.mock("@/engine", async (load) => ({
   useCurrentServer: () => ({ id: "local" }),
   useWorkspace: () => ({ id: "studio" }),
   useHas: () => false,
+  useEvents: () => {},
   usePatch: () => vi.fn(),
   useOp: () => ({ data: [row] }),
 }));
@@ -30,8 +33,9 @@ vi.mock("@/shell/role", () => ({ useCan: () => () => true }));
 const original = prefs.get();
 afterEach(() => prefs.set(original));
 
-function render(state: QueueState) {
+function render(state: QueueState, reason = "") {
   row.state = state;
+  row.reason = reason;
   const chat: Conversation = {
     id: "proofs",
     workspace_id: "studio",
@@ -80,5 +84,28 @@ it.each([
       expect(button(html)).not.toContain(' disabled=""');
       expect(html).not.toContain(warning);
     }
+  },
+);
+
+it.each([
+  ["en", "Waiting for confirmation", "did not confirm", "before the AI read", "separate reply"],
+  ["hi", "पुष्टि का इंतज़ार", "पुष्टि नहीं की", "संदेश पढ़ने से पहले", "अलग जवाब"],
+] as const)(
+  "keeps a correction locked only while awaiting its receipt in %s",
+  (language, pending, failed, missed, next) => {
+    prefs.set({ ...original, language });
+    const offered = render("after_stop", "steer_pending");
+    expect(offered).toContain(pending);
+    expect(offered).not.toContain("<button");
+    for (const [reason, explanation] of [
+      ["steer_unconfirmed", failed],
+      ["steer_missed", missed],
+    ] as const) {
+      const html = render("after_stop", reason);
+      expect(html).toContain(explanation);
+      expect(html).not.toContain(t("Held after Stop"));
+      for (const action of ["Change", "Send again", "Take it back"]) expect(html).toContain(t(action));
+    }
+    expect(render("waiting", "steer_next")).toContain(next);
   },
 );

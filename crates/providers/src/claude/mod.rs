@@ -451,7 +451,7 @@ impl Runtime for Claude {
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
     ) -> Result<Ended> {
-        let receipts = receipts.insert(Steering::default());
+        let receipts = Steering::begin(receipts);
         std::fs::create_dir_all(&req.cwd)?;
         req.cwd = req.cwd.canonicalize()?;
         crate::jail::extra_folders(&mut req, &events).await;

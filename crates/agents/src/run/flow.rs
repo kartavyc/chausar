@@ -305,6 +305,7 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
     tx.advance::<RunMachine>(id, event, reason)?;
     tx.execute("UPDATE runs SET ended_at=?, turn_open=0 WHERE id=?", params![tx.now, id])?;
     let run = get(tx, id)?;
+    crate::queue::correction::abandon(tx, &run)?;
     if run.state != RunState::Blocked {
         waits::drop_all(tx, id, &[])?;
         waits::withdraw(tx, id, reason.unwrap_or("The work has ended"))?;
@@ -426,6 +427,10 @@ fn halt_one(
         return Ok(Some(failed));
     }
     super::native::discard_session(tx, run)?;
+    if crate::queue::correction::abandon(tx, run)? {
+        // A stopped provider may have saved the correction before its receipt.
+        crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
+    }
     let mut unresolved = super::outside::unresolved_turns(tx, run)?;
     if !untracked_native && unresolved.is_empty() && !crate::task::recovery::resumed(tx, run)? {
         return end(tx, id, RunEvent::Stop, Some(reason)).map(Some);

@@ -90,7 +90,8 @@ export function AddToReply({
   pending: boolean;
   indent: boolean;
 }) {
-  const reason = steeringReason(message.reason);
+  const reason =
+    message.reason === "steer_next" ? t("In line for a separate reply.") : steeringReason(message.reason);
   if (
     !replies.length ||
     !message.text.trim() ||

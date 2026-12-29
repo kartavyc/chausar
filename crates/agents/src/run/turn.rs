@@ -498,7 +498,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let runtime = t.r.runtime.clone();
     let mut over: Option<String> = None;
     let mut killed = false;
-    let mut receipts = None;
+    let mut receipts = Some(live.receipts(k, &t.run));
     let away = |r: &Resolved| k.db().read(|c| hub.taken_away(c, &t.run.workspace_id, r));
     // Making room for the turn may have taken minutes. Nothing goes to an account taken away since.
     let mut removed = away(&t.r)?;
@@ -656,7 +656,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         }
     }
     drop((lease, free)); // the program is gone
-    let delivered = live.close(
+    let (delivered, unread) = live.settle(
         &t.run.id,
         t.run.turn,
         result.as_ref().ok().map(|e| e.leftover.as_slice()),
@@ -759,7 +759,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         return Err(e);
     }
     match result {
-        Ok(e) => match t.ended(&hub, &e, &told, &delivered) {
+        Ok(e) => match t.ended(&hub, &e, &told, &delivered, &unread) {
             Err(x) if x.code == Code::Cancelled => t.let_go(e.session.as_deref(), &x.message, &told),
             r => r,
         },
@@ -791,6 +791,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     native::discard_session(tx, &current)?;
                     drive::interrupted(tx, &current, why)?;
                     return drive::exhaust(tx, &current, why).map(Some);
+                }
+                if let Some(stopped) = drive::uncertain_correction(tx, &current)? {
+                    return Ok(Some(stopped));
                 }
                 if super::routine_report::applies(&current)
                     && matches!(e.code, Code::Unavailable | Code::Timeout | Code::Internal)
@@ -932,7 +935,10 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
 }
 fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     for id in ids {
-        tx.execute("UPDATE run_inputs SET turn=? WHERE id=? AND run_id=?", params![run.turn, id, run.id])?;
+        tx.execute(
+            "UPDATE run_inputs SET turn=? WHERE id=? AND run_id=? AND kind='message' AND turn IS NULL",
+            params![run.turn, id, run.id],
+        )?;
     }
     Ok(())
 }
@@ -1044,7 +1050,14 @@ impl Turn<'_> {
     }
 
     /// The runtime finished its turn.
-    fn ended(&self, hub: &ProviderHub, e: &Ended, told: &Assembled, delivered: &[i64]) -> Result<()> {
+    fn ended(
+        &self,
+        hub: &ProviderHub,
+        e: &Ended,
+        told: &Assembled,
+        delivered: &[i64],
+        unread: &[i64],
+    ) -> Result<()> {
         let text = if e.text.trim().is_empty() {
             self.last_words.clone().unwrap_or_default()
         } else {
@@ -1068,12 +1081,18 @@ impl Turn<'_> {
                 return get(tx, &self.run.id);
             }
             self.count(tx)?;
+            let uncertain = crate::queue::correction::finish(tx, &self.run, delivered, unread)?;
             deliver(tx, &self.run, delivered)?;
             let run = get(tx, &self.run.id)?;
             super::model_route::answered(tx, hub, &run, &self.r, self.began_at)?;
             let seen = seen_upto(tx, &run, &self.agent.id, told.upto)?;
             let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);
-            self.save_session(tx, told, id, seen, Some(&self.usage))?;
+            if uncertain {
+                // The provider's copy might contain a rejected correction.
+                session::release_private(tx, &run, &self.r.provider_id, id)?;
+            } else {
+                self.save_session(tx, told, id, seen, Some(&self.usage))?;
+            }
             tx.execute(
                 "UPDATE runs SET turn_open=0, failures=0, updated_at=? WHERE id=?",
                 params![tx.now, run.id],

@@ -200,3 +200,30 @@ async fn an_agent_cannot_launch_a_skill_set_as_a_person() {
     assert_eq!(viewer.call(START, request).await.unwrap_err().code, Code::Denied);
     assert_eq!(d.ok("conversations.list", json!({})).await, json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moving_a_message_cannot_substitute_a_newer_skill_revision() {
+    let d = Desk::new(Scripted::new([chausar_providers::testkit::Step::Hang])).await;
+    let skill = save(&d, "summary", "Read notes.").await;
+    let chat = d.chat().await;
+    let run = d.say(&chat, "Keep working.").await;
+    d.turns(1).await;
+    let m = d
+        .ok(
+            "messages.send",
+            json!({"conversation_id":chat,"text":"Summarise",
+        "mode":"queue","skills":[skill["id"]]}),
+        )
+        .await;
+    save(&d, "summary", "Different instructions.").await;
+    let move_to =
+        json!({"id":m["message_id"],"expected_text":"Summarise","expected_agent_id":d.lead().await["id"]});
+    for op in ["messages.queue_side_chat", "messages.queue_new_chat"] {
+        assert_eq!(d.call(op, move_to.clone()).await.unwrap_err().code, Code::Conflict);
+    }
+    let queue = d.ok("messages.queue", json!({"conversation_id":chat})).await;
+    assert_eq!(queue[0]["id"], m["message_id"]);
+    assert_eq!(queue[0]["state"], "waiting");
+    assert_eq!(d.brain.seen().len(), 1);
+    d.ok("runs.stop", json!({"id":run["run_id"]})).await;
+}

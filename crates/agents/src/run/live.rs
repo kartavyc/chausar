@@ -202,6 +202,25 @@ impl Live {
             t.items += 1;
         }
     }
+    /// A receipt can arrive well before the turn ends. Never hold the live
+    /// lock across a database write (the queue acquires them in reverse).
+    pub(super) fn receipts(self: &Arc<Self>, k: &Kernel, run: &Run) -> Steering {
+        let (live, k, run) = (self.clone(), k.clone(), run.clone());
+        Steering::observing(move |position| {
+            let input = lock(&live.turns)
+                .get(&run.id)
+                .filter(|t| t.number == run.turn)
+                .and_then(|t| t.pushed.get(position))
+                .map(|p| p.0);
+            if let Some(id) = input
+                && k.db().write(|tx| crate::queue::correction::accept(tx, &run, id, false)).is_err()
+            {
+                // Settlement checks the same receipt again in the final transaction.
+                tracing::warn!(run = %run.id, "could not save a live correction receipt");
+            }
+        })
+    }
+
     /// A failed turn still needs new output after a push to count it as delivered.
     pub fn close(
         &self,
@@ -210,13 +229,26 @@ impl Live {
         leftover: Option<&[Input]>,
         receipts: Option<&Steering>,
     ) -> Vec<i64> {
+        self.settle(run, turn, leftover, receipts).0
+    }
+    pub(super) fn settle(
+        &self,
+        run: &str,
+        turn: u32,
+        leftover: Option<&[Input]>,
+        receipts: Option<&Steering>,
+    ) -> (Vec<i64>, Vec<i64>) {
         let mut turns = lock(&self.turns);
         if turns.get(run).is_none_or(|t| t.number != turn) {
-            return vec![];
+            return (vec![], vec![]);
         }
-        let Some(t) = turns.remove(run) else { return vec![] };
+        let Some(t) = turns.remove(run) else { return (vec![], vec![]) };
         drop(turns);
-        delivered(t.pushed, t.items, leftover, receipts)
+        let unread = match (leftover, receipts) {
+            (Some(_), Some(known)) => t.pushed.iter().skip(known.read_count()).map(|p| p.0).collect(),
+            _ => vec![],
+        };
+        (delivered(t.pushed, t.items, leftover, receipts), unread)
     }
 }
 

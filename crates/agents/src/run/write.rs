@@ -113,7 +113,7 @@ impl Writer {
         i.message = Some(id.clone());
         Ok(id)
     }
-    /// The saved input, not a later delivery acknowledgement, orders a correction. Check
+    /// A correction may already carry its receipt when output arrives. Check
     /// under the same writer transaction as the next output, even for a reused item id.
     fn boundary(&self, tx: &Tx, i: &mut Inner) -> Result<()> {
         if i.closed {
@@ -123,10 +123,10 @@ impl Writer {
         if !tx
             .prepare_cached(
                 "SELECT 1 FROM run_inputs i JOIN messages m ON m.id=i.ref
-             WHERE i.run_id=?1 AND i.kind='message' AND i.turn IS NULL
+             WHERE i.run_id=?1 AND i.kind='message' AND (i.turn IS NULL OR i.turn=?4)
              AND m.conversation_id=?2 AND m.seq>(SELECT seq FROM messages WHERE id=?3)",
             )?
-            .exists(params![self.run, self.conversation, id])?
+            .exists(params![self.run, self.conversation, id, self.turn])?
         {
             return Ok(());
         }

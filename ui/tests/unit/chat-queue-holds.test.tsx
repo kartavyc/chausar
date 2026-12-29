@@ -15,6 +15,7 @@ vi.mock("@/engine", async (load) => ({
   useCurrentServer: () => ({ id: "local" }),
   useWorkspace: () => ({ id: "studio" }),
   useHas: () => false,
+  useEvents: () => {},
   usePatch: () => vi.fn(),
   useOp: (op: string, input: { id: string }) => ({
     data: op === "messages.queue" ? state.queue : state.runs.get(input.id),

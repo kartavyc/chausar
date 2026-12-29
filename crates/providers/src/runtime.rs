@@ -368,9 +368,31 @@ pub struct Ended {
 #[derive(Default)]
 pub struct Steering {
     confirmed: Vec<bool>,
+    on_confirm: Option<Box<dyn Fn(usize) + Send + Sync>>,
 }
 
 impl Steering {
+    /// Publish acknowledgements before the adapter can perform further work. A
+    /// cancelled turn may never return an Ended value to its caller.
+    pub fn observing(f: impl Fn(usize) + Send + Sync + 'static) -> Self {
+        Self { on_confirm: Some(Box::new(f)), ..Self::default() }
+    }
+
+    pub(crate) fn has_observer(&self) -> bool {
+        self.on_confirm.is_some()
+    }
+
+    pub(crate) fn begin(slot: &mut Option<Self>) -> &mut Self {
+        let receipts = slot.get_or_insert_default();
+        receipts.confirmed.clear();
+        receipts
+    }
+
+    /// Batches past this point have never left the local input channel.
+    pub fn read_count(&self) -> usize {
+        self.confirmed.len()
+    }
+
     /// Reserve the next batch before any work that might fail or complete out of order.
     pub fn received(&mut self) -> usize {
         let position = self.confirmed.len();
@@ -378,7 +400,11 @@ impl Steering {
         position
     }
     pub fn confirm(&mut self, position: usize) {
-        self.confirmed[position] = true;
+        if !std::mem::replace(&mut self.confirmed[position], true)
+            && let Some(observer) = &self.on_confirm
+        {
+            observer(position);
+        }
     }
     /// Unread batches and those without an acknowledgement stay pending.
     pub fn confirmed(&self, position: usize) -> bool {

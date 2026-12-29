@@ -174,10 +174,18 @@ pub(super) async fn turn(
             ask.may_call = false;
             ask.talk.push(t.wire.user(&[Part::Text(WRAP_UP.into())]));
         }
+        // A corrected request may already have reached the server when its
+        // stream breaks. Do not resubmit it or show an answer ahead of its
+        // acknowledgement. The complete text is published by say() below.
+        let settling = !pending.is_empty() && receipts.has_observer();
+        if settling {
+            t.mode = Mode::OneRequest;
+        }
         let reply = tokio::select! {
-            r = t.ask(&mut ask, req.output_schema.as_ref(), true) => r?,
+            r = t.ask(&mut ask, req.output_schema.as_ref(), !settling) => r?,
             _ = cancel.cancelled() => return Err(fault::stopped()),
         };
+        t.mode = mode;
         if mode == Mode::OneRequest && (reply.stop == Stop::Paused || !reply.calls.is_empty()) {
             return Err(fault::protocol(api.id(), api.name(), "A one-shot answer requested another turn."));
         }

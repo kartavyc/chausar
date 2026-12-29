@@ -49,6 +49,7 @@ fn waiting(tx: &Tx, c: &Ctx, id: &str, text: &str) -> Result<(QueuedMessage, Con
     if !channel_routing::follow_up::still_current(tx, &conv, &m)? {
         return Err(Error::conflict("Choose a recipient with an @mention."));
     }
+    skills::verify(tx, &conv, &m)?;
     request::check(tx, &conv, &m)?;
     Ok((m, conv))
 }
@@ -57,23 +58,30 @@ pub(super) struct Push {
     run: String,
     turn: u32,
     input: i64,
+    reserved: bool,
     words: String,
 }
 
 impl Push {
-    pub(super) fn offer(self, live: &Live, sent: &mut MessageSent) {
+    pub(super) fn offer(self, c: &Ctx, live: &Live, sent: &mut MessageSent) -> Result<()> {
         // If this turn just ended, the next one may already have taken the saved input.
         // Never push into that turn again.
         if !live.push(&self.run, self.turn, self.input, self.words) {
-            sent.reason =
-                Some("This reply could not take the message. It was saved for the next turn.".into());
+            if self.reserved {
+                c.write(|tx| correction::missed(tx, &self.run, self.turn, self.input))?;
+                sent.delivery = Delivery::Queued;
+                sent.run_id = None;
+                sent.reason = Some(correction::MISSED.into());
+            } else {
+                sent.reason =
+                    Some("This reply could not take the message. It was saved for the next turn.".into());
+            }
         }
+        Ok(())
     }
 }
 
-// Same delivery path for a fresh correction and one selected in the queue. Save it
-// first so that a crash or a late acknowledgement cannot silently lose the words.
-pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Result<(MessageSent, Push)> {
+pub(super) fn publish(tx: &Tx, m: &QueuedMessage, r: &Run) -> Result<()> {
     message::insert(
         tx,
         NewMessage {
@@ -92,9 +100,41 @@ pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Res
     if m.spoken {
         spoken::mark(tx, &m.id)?;
     }
+    Ok(())
+}
+
+// Guidance and explicit run continuations belong to the run even when
+// there is no live input channel.
+pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Result<(MessageSent, Push)> {
+    publish(tx, m, r)?;
     hand::join(tx, r, actor)?;
     waits::tell(tx, &r.id, kind::MESSAGE, Some(&m.id), &m.text)?;
+    push(tx, m, r, false)
+}
+
+pub(super) fn reserve(
+    tx: &Tx,
+    m: &QueuedMessage,
+    r: &Run,
+    actor: &Actor,
+    fresh: bool,
+) -> Result<(MessageSent, Push)> {
+    hand::join(tx, r, actor)?;
+    tx.advance::<QueueMachine>(&m.id, QueueEvent::Stop, None)?;
+    tx.execute("UPDATE queued_messages SET reason=? WHERE id=?", params![correction::PENDING, m.id])?;
+    changed(tx, &r.workspace_id, &r.conversation_id)?;
+    // No prompt text and no undelivered input until this exact offer is settled.
+    let kind = if fresh { "steer_fresh" } else { "steer_offer" };
+    tx.execute(
+        "INSERT INTO run_inputs(run_id,kind,ref,text,turn,at) VALUES(?,?,?,'',?,?)",
+        params![r.id, kind, m.id, r.turn, tx.now],
+    )?;
+    push(tx, m, r, true)
+}
+
+fn push(tx: &Tx, m: &QueuedMessage, r: &Run, reserved: bool) -> Result<(MessageSent, Push)> {
     let push = Push {
+        reserved,
         run: r.id.clone(),
         turn: r.turn,
         input: tx.last_insert_rowid(),
@@ -169,13 +209,10 @@ fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
             return Err(Error::invalid("Only text can join a reply in progress."));
         }
         let r = reviewed_reply(tx, &c, &i, &m, &conv, Some(&live))?;
-        tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
-        owner_origin::include(&mut m.owner_devices, &c);
-        let result = prepare(tx, &m, &r, &c.actor)?;
-        changed(tx, &conv.workspace_id, &conv.id)?;
-        Ok(result)
+        owner_origin::queue_changed(tx, &c, &mut m)?;
+        reserve(tx, &m, &r, &c.actor, false)
     })?;
-    push.offer(&live, &mut sent);
+    push.offer(&c, &live, &mut sent)?;
     Ok(sent)
 }
 
@@ -216,7 +253,7 @@ fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
 fn new_chat(c: Ctx, i: QueueNewChat, side: bool) -> Result<Conversation> {
     let ws = c.workspace()?;
     c.write(|tx| {
-        let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        let (mut m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
         if super::openai::private_chat(tx, &conv.id)? {
             return Err(chausar_kernel::people::nothing_here());
         }
@@ -243,6 +280,7 @@ fn new_chat(c: Ctx, i: QueueNewChat, side: bool) -> Result<Conversation> {
             )?;
         }
         tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
+        owner_origin::include(&mut m.owner_devices, &c);
         deliver(tx, &child, &m, None)?;
         changed(tx, ws, &conv.id)?;
         flow::next(tx, &child.id)?;
@@ -307,7 +345,7 @@ fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
         };
         prepare(tx, &message, &r, &c.actor)
     })?;
-    push.offer(&live, &mut sent);
+    push.offer(&c, &live, &mut sent)?;
     Ok(sent)
 }
 
