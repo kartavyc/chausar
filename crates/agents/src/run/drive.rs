@@ -416,6 +416,9 @@ pub(super) fn turn_interrupted(tx: &Tx, run: &Run) -> Result<()> {
 
 /// Pick up after a stop or crash, and cancel work in memory when its run is stopped.
 pub fn recover(k: &Kernel) -> Result<()> {
+    if let Some(live) = k.ext::<Live>() {
+        live.codex.group(k)?;
+    }
     let open = k.db().read(|c| many(c, &format!("state IN {} ORDER BY created_at", super::OPEN), []))?;
     for run in open {
         if run.state == RunState::Blocked && run.desktop_question.is_none() {

@@ -5,12 +5,15 @@ use crate::message::{self, MessageEvent, NewMessage};
 use crate::types::{Part, Provenance, Sender};
 use chausar_kernel::{Actor, Code, Error, Kernel, Result, Role, Tx, hold};
 use chausar_providers::ProviderHub;
-use chausar_providers::codex::recovery::{Accepted, Access, Reply};
+use chausar_providers::codex::recovery::{Accepted, Access, History, Reply};
+use chausar_providers::runtime::DispatchGuard;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Origin {
     access: Access,
     owner: String,
@@ -19,7 +22,7 @@ pub(super) struct Origin {
     upto: i64,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Receipt {
     origin: Origin,
     accepted: Accepted,
@@ -154,19 +157,90 @@ fn candidate(k: &Kernel, tx: &Tx, run: &Run, provider: &str) -> Result<Option<Re
     }
     let now = get(tx, &run.id)?;
     let Some(receipt) = saved(tx, &now, provider)? else { return Ok(None) };
-    if origin(k, tx, &now, provider)?.as_ref() != Some(&receipt.origin) {
+    if !crate::access::run_is_allowed(tx, &now)?
+        || origin(k, tx, &now, provider)?.as_ref() != Some(&receipt.origin)
+    {
         return Ok(None);
     }
     // The suffix changes with developer instructions. Compare ownership by
     // thread, but require the complete session mark on this particular row.
+    // Detaching an unverified sibling must not make an ambiguous thread
+    // look unique to the next job. History can veto ownership, never grant it.
     let unique: bool = tx.query_row(
         "SELECT count(*)=1 AND coalesce(max(conversation_id=?1 AND agent_id=?2 AND provider_id=?3 AND session=?4),0)
+         AND NOT EXISTS(SELECT 1 FROM agent_session_history
+             WHERE session_key IN (?5,?5||'@chausar')
+             AND (conversation_id<>?1 OR agent_id<>?2 OR provider_id<>?3))
          FROM agent_sessions WHERE session IN (?5,?5||'@chausar')
            OR instr(session,?5||'@chausar#')=1 OR instr(session,?5||'#')=1",
         params![now.conversation_id, now.agent_id, provider, receipt.accepted.session, receipt.accepted.thread()],
         |r| r.get(0)
     )?;
     Ok(unique.then_some(receipt))
+}
+
+/// Jobs still enter through the ordinary run driver, including its holds,
+/// access checks and duplicate-kick protection. Only the reader is shared.
+#[derive(Default)]
+pub(super) struct Boot {
+    pending: Mutex<Pending>,
+}
+
+type Pending = HashMap<(String, u32), Option<Arc<History>>>;
+
+impl Boot {
+    pub(super) fn group(&self, k: &Kernel) -> Result<()> {
+        let Some(hub) = k.ext::<ProviderHub>() else { return Ok(()) };
+        let groups = k.db().write(|tx| {
+            let mut q = tx.prepare(
+                "SELECT id,turn,codex_provider,workspace_id FROM runs WHERE state='working' AND turn_open=1
+                 AND kind='chat' AND codex_provider<>''",
+            )?;
+            let mut accounts = HashMap::new();
+            let mut pending = HashMap::new();
+            let mut rows = q.query([])?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(2)?;
+                let workspace: String = row.get(3)?;
+                // An account that was ineligible at startup cannot qualify
+                // merely because a concurrent health check refreshed it.
+                let reader = hub.codex_access(k, tx, &workspace, &id).and_then(|_| {
+                    accounts.entry(id).or_insert_with_key(|id| hub.codex_history(id).map(Arc::new)).clone()
+                });
+                pending.insert((row.get(0)?, row.get(1)?), reader);
+            }
+            Ok(pending)
+        })?;
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = groups;
+        Ok(())
+    }
+
+    fn reader(k: &Kernel, run: &Run, provider: &str) -> Option<Arc<History>> {
+        if let Some(live) = k.ext::<live::Live>() {
+            let mut pending = live.codex.pending.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(reader) = pending.remove(&(run.id.clone(), run.turn)) {
+                // A missing account at startup cannot be replaced later.
+                return reader;
+            }
+        }
+        // A lost stream during ordinary operation has no startup group.
+        k.ext::<ProviderHub>()?.codex_history(provider).map(Arc::new)
+    }
+}
+
+// Check again at the pipe, including after waiting behind a different
+// conversation. No permission snapshot is carried from one read to another.
+fn guard(k: &Kernel, run: &Run, provider: &str, saved: &Receipt) -> DispatchGuard {
+    let (k, run, provider, saved) = (k.clone(), run.clone(), provider.to_owned(), saved.clone());
+    Arc::new(move |write| {
+        k.db().write(|tx| {
+            if k.stopping().is_cancelled() || candidate(&k, tx, &run, &provider)?.as_ref() != Some(&saved) {
+                return Err(Error::new(Code::Cancelled, "This work was stopped."));
+            }
+            write();
+            Ok(())
+        })
+    })
 }
 
 /// Return true also when evidence is missing. Falling through to the generic
@@ -182,13 +256,18 @@ pub(super) async fn recover(k: &Kernel, run: &Run) -> Result<bool> {
     if provider.is_empty() {
         return settle(k, run, None);
     }
-    let read = || k.db().write(|tx| candidate(k, tx, run, &provider));
+    let reader = Boot::reader(k, run, &provider);
     let mut found = None;
-    if let Some(saved) = read()?
-        && let Some(hub) = k.ext::<ProviderHub>()
+    if let Some(saved) = k.db().write(|tx| candidate(k, tx, run, &provider))?
+        && let Some(history) = reader
     {
-        let allowed = || !k.stopping().is_cancelled() && read().is_ok_and(|r| r.as_ref() == Some(&saved));
-        if let Some(reply) = hub.completed_codex_reply(&saved.origin.access, &saved.accepted, allowed).await {
+        let allowed = guard(k, run, &provider, &saved);
+        let stopping = k.stopping();
+        let reply = tokio::select! {
+            _ = stopping.cancelled() => return Ok(true),
+            reply = history.completed_reply(&saved.origin.access, &saved.accepted, allowed) => reply,
+        };
+        if let Some(reply) = reply {
             found = Some((provider, saved, reply));
         }
     }

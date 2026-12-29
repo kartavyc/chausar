@@ -82,6 +82,7 @@ struct Driven {
     again: bool,
 }
 pub struct Live {
+    pub(super) codex: super::codex::Boot,
     turns: Mutex<HashMap<String, Turn>>,
     driven: Mutex<HashMap<String, Driven>>,
     pub permits: Arc<Semaphore>,
@@ -91,6 +92,7 @@ pub struct Live {
 impl Default for Live {
     fn default() -> Self {
         Live {
+            codex: Default::default(),
             turns: Mutex::default(),
             driven: Mutex::default(),
             permits: Arc::new(Semaphore::new(TURNS)),

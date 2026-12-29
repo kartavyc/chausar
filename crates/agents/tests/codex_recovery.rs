@@ -7,204 +7,18 @@ use chausar_agents::{
 use chausar_kernel::{Clock, Ctx, Home, Module, Setup, testkit};
 use chausar_providers::{manage::Providers, process::Launch};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::{BufRead, Write},
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{fs, path::PathBuf, sync::Arc};
 
 #[path = "codex_recovery/accounts.rs"]
 mod accounts;
+#[path = "codex_recovery/grouped.rs"]
+mod grouped;
+#[path = "codex_recovery/program.rs"]
+mod program;
 
 #[test]
 fn fixture() {
-    if std::env::var_os("FICTIONAL_LOGIN").is_none() {
-        return;
-    }
-    let home = PathBuf::from(std::env::var("CODEX_HOME").unwrap());
-    let account = home.parent().unwrap().file_name().unwrap().to_str().unwrap().to_owned();
-    let file = |name: &str| home.join(name);
-    let read = |name: &str| fs::read_to_string(file(name)).unwrap_or_default();
-    let mut log = fs::OpenOptions::new().create(true).append(true).open(file("calls")).unwrap();
-    let thread = format!("thread-{account}");
-    let turn = format!("turn-{account}");
-    let mut probe = false;
-    let mut history_checks = 0;
-    println!();
-    for line in std::io::stdin().lock().lines() {
-        let Ok(m) = serde_json::from_str::<Value>(&line.unwrap()) else { continue };
-        let p = &m["params"];
-        let method = m["method"].as_str().unwrap();
-        writeln!(log, "{method}").unwrap();
-        let ok = |v: Value| println!("{}", json!({"id":m["id"],"result":v}));
-        let mode = read("mode");
-        match method {
-            "initialize" => ok(json!({"userAgent":"chausar/fictional"})),
-            "initialized" => {}
-            "config/read" => ok(json!({"config":{"cli_auth_credentials_store":"file"}})),
-            "account/read" => {
-                let login =
-                    if mode == "changed" || file("switched").exists() { "someone-else" } else { &account };
-                let mut a =
-                    json!({"type":"chatgpt","email":format!("{login}@example.test"),"planType":"plus"});
-                if mode == "missing" {
-                    a["email"] = Value::Null
-                }
-                if mode == "seat" {
-                    a["planType"] = "business".into()
-                }
-                if mode == "signed-out" || (account != MAIN && !file("signed-in").exists()) {
-                    a = Value::Null
-                }
-                ok(json!({"account":a,"requiresOpenaiAuth":true}))
-            }
-            "account/login/start" => {
-                assert_eq!(p["type"], "chatgptDeviceCode");
-                ok(
-                    json!({"loginId":"fixture","verificationUrl":"https://example.test","userCode":"fictional"}),
-                );
-                std::io::stdout().flush().unwrap();
-                while !file("finish-login").exists() {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                fs::write(file("signed-in"), "").unwrap();
-                println!(
-                    "{}",
-                    json!({"method":"account/login/completed","params":{"loginId":"fixture","success":true}})
-                );
-            }
-            "account/rateLimits/read" => ok(json!({"rateLimits":{"primary":{
-                "usedPercent": if account == MAIN {85} else {20}, "windowDurationMins":300,
-                "resetsAt":testkit::START/1000+3600
-            }}})),
-            "model/list" => ok(json!({"data":[{"id":"model-a","model":"model-a","isDefault":true}]})),
-            "thread/start" => {
-                let cwd = p["cwd"].as_str().unwrap();
-                probe = !cwd.contains("/Agents/") && !cwd.contains("\\Agents\\");
-                if !probe {
-                    fs::write(file("cwd"), cwd).unwrap();
-                }
-                ok(
-                    json!({"thread":{"id":if probe {"probe"} else {&thread}},"activePermissionProfile":{"id":p["config"]["default_permissions"]},"model":"model-a"}),
-                )
-            }
-            "turn/start" if probe => {
-                ok(json!({"turn":{"id":"check","status":"inProgress"}}));
-                println!(
-                    "{}",
-                    json!({"method":"turn/completed","params":{"threadId":"probe","turn":{
-                    "id":"check","status":"completed","items":[{"id":"ok","type":"agentMessage","text":"OK"}]}}})
-                );
-            }
-            "turn/start" => {
-                fs::write(file("input"), p["input"][0]["text"].as_str().unwrap()).unwrap();
-                ok(json!({"turn":{"id":turn,"status":"inProgress"}}));
-                if mode == "lost" {
-                    std::io::stdout().flush().unwrap();
-                    std::process::exit(0);
-                }
-                if mode == "partial" {
-                    println!(
-                        "{}",
-                        json!({"method":"item/completed","params":{
-                            "threadId":thread, "turnId":turn,
-                            "item":{"id":"progress","type":"agentMessage","phase":"commentary","text":"Working."}
-                        }})
-                    );
-                }
-                if mode == "partial" || mode == "duplicate" {
-                    let text =
-                        if mode == "partial" { "Reply".to_owned() } else { format!("Reply for {account}") };
-                    println!(
-                        "{}",
-                        json!({"method":"item/agentMessage/delta","params":{
-                        "threadId":thread,"turnId":turn,"itemId":"final","delta":text}})
-                    );
-                }
-            }
-            "turn/interrupt" => {
-                ok(json!({}));
-                println!(
-                    "{}",
-                    json!({"method":"turn/completed","params":{"threadId":thread,"turn":{
-                    "id":turn,"status":"interrupted"}}})
-                );
-            }
-            "thread/unsubscribe" | "thread/delete" => ok(json!({})),
-            "thread/read" => {
-                assert_eq!(p, &json!({"threadId":thread,"includeTurns":false}));
-                ok(
-                    json!({"thread":{"id":if mode=="wrong-thread" {"other"} else {&thread},"cwd":read("cwd")}}),
-                )
-            }
-            "thread/turns/list" => {
-                assert_eq!(
-                    p,
-                    &json!({"threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"})
-                );
-                history_checks += 1;
-                let stale = mode == "stale" || mode == "advanced" && history_checks > 1;
-                ok(json!({"data":[{"id":if stale {"other"} else {&turn},
-                    "status":if mode=="unfinished" {"inProgress"} else {"completed"}}],"nextCursor":"older"}))
-            }
-            "thread/items/list" => {
-                assert_eq!(p["threadId"], thread);
-                assert_eq!(p["turnId"], turn);
-                let item = |v: Value| json!({"turnId":turn,"item":v});
-                let mut items = vec![
-                    item(json!({"type":"userMessage","content":[{"type":"text","text":read("input")}]})),
-                    item(
-                        json!({"id":"progress","type":"agentMessage","phase":"commentary","text":"private progress"}),
-                    ),
-                    item(json!({"type":"reasoning","text":"private reasoning"})),
-                    item(json!({"type":"commandExecution","output":"private output"})),
-                    item(
-                        json!({"type":"agentMessage","id":"final","phase":"final_answer","text":format!("Reply for {account}")}),
-                    ),
-                ];
-                if matches!(mode.as_str(), "paged" | "cycle" | "foreign-page" | "switch-page") {
-                    if p["cursor"].is_null() {
-                        items.pop();
-                        items.extend((0..96).map(|_| item(json!({"type":"reasoning","text":"private"}))));
-                        if mode == "switch-page" {
-                            fs::write(file("switched"), "").unwrap();
-                        }
-                        ok(json!({"data":items,"nextCursor":"next"}));
-                        continue;
-                    }
-                    assert_eq!(p["cursor"], "next");
-                    items = items.split_off(4);
-                    if mode == "cycle" {
-                        ok(json!({"data":items,"nextCursor":"next"}));
-                        continue;
-                    }
-                    if mode == "foreign-page" {
-                        items[0]["threadId"] = "elsewhere".into();
-                    }
-                }
-                match mode.as_str() {
-                    "ambiguous-phase" => items[1]["item"]["phase"] = Value::Null,
-                    "overlap" => items[3]["item"]["id"] = "final".into(),
-                    "foreign" => items[4]["turnId"] = "other".into(),
-                    "prompt" => items[0]["item"]["content"][0]["text"] = "different".into(),
-                    "two" => items.push(items[4].clone()),
-                    "commentary" => items[4]["item"]["phase"] = "commentary".into(),
-                    "switch" => fs::write(file("switched"), "").unwrap(),
-                    "pause" => {
-                        fs::write(file("reading"), "").unwrap();
-                        while !file("release").exists() {
-                            std::thread::sleep(std::time::Duration::from_millis(10));
-                        }
-                    }
-                    _ => {}
-                }
-                ok(json!({"data":items,"nextCursor":if mode=="truncated" {json!("more")} else {Value::Null}}))
-            }
-            _ => panic!("unexpected request {method}"),
-        }
-    }
-    std::process::exit(0);
+    program::run()
 }
 
 struct Pairing;
@@ -281,7 +95,12 @@ async fn start() -> (Ctx, String) {
 }
 
 async fn ask(c: &Ctx, id: &str, mode: &str, member: bool) -> String {
+    ask_slot(c, id, "", mode, member).await
+}
+
+async fn ask_slot(c: &Ctx, id: &str, slot: &str, mode: &str, member: bool) -> String {
     let dir = folder(c.k.home(), id);
+    fs::write(dir.join("slot"), slot).unwrap();
     fs::write(dir.join("mode"), mode).unwrap();
     let lead = c.call("agents.lead", json!({})).await.unwrap();
     let chat = c.call("conversations.create", json!({"agent_ids":[lead["id"]]})).await.unwrap();
@@ -298,7 +117,7 @@ async fn ask(c: &Ctx, id: &str, mode: &str, member: bool) -> String {
         c.clone()
     };
     let sent = from
-        .call("messages.send", json!({"conversation_id":chat["id"],"text":"Which venue?"}))
+        .call("messages.send", json!({"conversation_id":chat["id"],"text":format!("Which venue?{slot}")}))
         .await
         .unwrap();
     let run = sent["run_id"].as_str().unwrap();
@@ -307,7 +126,8 @@ async fn ask(c: &Ctx, id: &str, mode: &str, member: bool) -> String {
         assert!(r.error.is_none(), "{r:?}");
         c.read(|db| {
             Ok(db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE provider_id=?1 AND codex_turn IS NOT NULL)
+                "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE provider_id=?1 AND codex_turn IS NOT NULL
+                 AND conversation_id=(SELECT conversation_id FROM runs WHERE id=?3))
              AND (?2 OR EXISTS(SELECT 1 FROM message_parts p JOIN messages m ON m.id=p.message_id
                 WHERE m.run_id=?3 AND p.item='final'))",
                 rusqlite::params![id, !matches!(mode, "partial" | "duplicate"), run],
@@ -334,23 +154,30 @@ async fn cut(c: Ctx, other: &str) -> Home {
     }
     fs::rename(copy.root(), original.root()).unwrap();
     for id in [MAIN, other] {
-        fs::write(folder(&original, id).join("calls"), "").unwrap();
+        for log in ["calls", "reads"] {
+            fs::write(folder(&original, id).join(log), "").unwrap();
+        }
     }
     original
 }
 
 async fn check(c: &Ctx, id: &str, provider: &str, success: bool) {
+    check_slot(c, id, provider, "", success).await
+}
+
+async fn check_slot(c: &Ctx, id: &str, provider: &str, slot: &str, success: bool) {
     let read = || c.read(|db| run::get(db, id)).unwrap();
     testkit::eventually("terminal run", || !read().state.is_open()).await;
     let r = read();
     assert_eq!(r.state, if success { RunState::Done } else { RunState::Failed }, "{r:?}");
     assert_eq!(r.turn, 1);
     assert_eq!(r.error.is_none(), success, "{r:?}");
-    let answer = format!("Reply for {provider}");
+    let answer = format!("Reply for {provider}{slot}");
     assert_eq!(r.result, success.then_some(answer.clone()));
     let chat = c.call("messages.list", json!({"conversation_id":r.conversation_id})).await.unwrap();
     let raw = chat.to_string();
     assert_eq!(raw.matches(&answer).count(), usize::from(success), "{raw}");
+    assert_eq!(raw.matches("Reply for ").count(), usize::from(success), "{raw}");
     assert!(!raw.contains("private"), "{raw}");
     for account in [MAIN, provider] {
         let log = fs::read_to_string(folder(c.k.home(), account).join("calls")).unwrap();
@@ -467,6 +294,7 @@ async fn no_history_read_or_fallback_without_unambiguous_current_ownership() {
 async fn incomplete_or_mismatched_history_never_becomes_a_reply() {
     for mode in [
         "wrong-thread",
+        "active",
         "stale",
         "unfinished",
         "foreign",

@@ -1,17 +1,19 @@
 //! Local, read-only evidence for one accepted turn. No discovery, login, model
 //! request, thread resume or fallback. Never return the history or an RPC error.
 //! Also the rules for going on once after Codex's connection to its model dropped.
-use super::{Codex, health, ours, split};
+use super::{Server, health, ours, split};
 use crate::ProviderHub;
 use crate::manage::{ProviderKind, ProviderState, store};
-use crate::runtime::{Input, TurnEvent, TurnRequest};
+use crate::runtime::{DispatchGuard, Input, TurnEvent, TurnRequest};
 use chausar_kernel::{Code, Error, HOUR, Kernel, Ms, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex, mpsc, watch};
+use tokio::time::{Instant, timeout_at};
 
 pub fn reopen_timeout(error: &chausar_kernel::Error) -> bool {
     error.code == chausar_kernel::Code::Unavailable
@@ -257,23 +259,72 @@ impl ProviderHub {
         })
     }
 
-    pub async fn completed_codex_reply(
+    /// Pin the roster entry and its login generation without starting a program.
+    /// Unclaimed jobs (for example in a held workspace) must not keep one alive.
+    pub fn codex_history(&self, provider: &str) -> Option<History> {
+        let entry = self.entry(provider)?;
+        let backend = entry.backend?;
+        let changed = backend.codex()?.changed.subscribe();
+        Some(History {
+            provider: provider.into(),
+            backend: Arc::downgrade(&backend),
+            changed,
+            // The initial health check uses this same process. A failed
+            // history RPC must not break that check for all following chats.
+            reading: entry.looking,
+        })
+    }
+}
+
+/// One queue per owning account. Share its ordinary idle-limited app server,
+/// never a workspace grant, cursor, prompt or result. Each chat gets its own
+/// time budget after reaching the front of the queue.
+pub struct History {
+    provider: String,
+    backend: Weak<dyn crate::backend::Backend>,
+    changed: watch::Receiver<u64>,
+    reading: Arc<Mutex<()>>,
+}
+
+impl History {
+    pub async fn completed_reply(
         &self,
         access: &Access,
         accepted: &Accepted,
-        still_allowed: impl Fn() -> bool,
+        allowed: DispatchGuard,
     ) -> Option<Reply> {
-        let backend = self.entry(&access.provider)?.backend?;
-        let codex = backend.codex()?;
-        if accepted.label != access.label
+        if self.provider != access.provider
+            || accepted.label != access.label
             || !ours(&accepted.session)
             || !valid_id(accepted.thread())
             || !valid_id(&accepted.turn)
-            || !still_allowed()
         {
             return None;
         }
-        tokio::time::timeout(Duration::from_secs(15), codex.read_reply(accepted, still_allowed)).await.ok()?
+        let _reading = self.reading.lock().await;
+        let backend = self.backend.upgrade()?;
+        let codex = backend.codex()?;
+        if self.changed.has_changed().ok()? {
+            return None;
+        }
+        allowed(&mut || {}).ok()?;
+        let until = Instant::now() + Duration::from_secs(15);
+        let server = timeout_at(until, codex.server()).await.ok()?.ok()?;
+        let read = self.read_reply(&server, accepted, allowed);
+        if let Ok(reply) = timeout_at(until, read).await {
+            return reply;
+        }
+        // A hung helper must not consume the next chat's budget. Never
+        // interrupt a live turn, login or unrelated call to reclaim it.
+        if let Ok(mut live) = codex.live.try_lock()
+            && live.as_ref().is_some_and(|s| Arc::ptr_eq(s, &server))
+            && Arc::strong_count(&server) == 2
+            && !server.signing_in()
+        {
+            live.take();
+            server.peer.stop();
+        }
+        None
     }
 }
 
@@ -291,37 +342,59 @@ pub(super) fn can_continue(account: &Value) -> bool {
     identity(account).is_some()
 }
 
-impl Codex {
-    async fn read_reply(&self, accepted: &Accepted, allowed: impl Fn() -> bool) -> Option<Reply> {
-        let server = self.server().await.ok()?;
-        let revision = *self.changed.borrow();
-        let current = || !server.signing_in() && *self.changed.borrow() == revision && allowed();
-        let same_login = || async {
-            if !current() {
-                return None;
+impl History {
+    async fn read_reply(
+        &self,
+        server: &Arc<Server>,
+        accepted: &Accepted,
+        allowed: DispatchGuard,
+    ) -> Option<Reply> {
+        let changed = self.changed.clone();
+        let peer = Arc::downgrade(server);
+        let guard: DispatchGuard = Arc::new(move |write| {
+            if changed.has_changed().unwrap_or(true) || peer.upgrade().is_none_or(|s| s.signing_in()) {
+                return Err(crate::fault::stopped());
             }
-            let r = server.call("account/read", json!({"refreshToken":false})).await.ok()?;
-            (identity(&r)?.0 == accepted.account && current()).then_some(())
+            allowed(write)
+        });
+        let call = async |method: &str, params| {
+            let result = server.call_guarded(method, params, &guard).await;
+            // EOF can reach the RPC reader just before the child is reaped.
+            if matches!(result, Err(crate::rpc::CallError::Gone)) {
+                server.peer.ended().await;
+            }
+            result
+        };
+        let same_login = || async {
+            let r = call("account/read", json!({"refreshToken":false})).await.ok()?;
+            (identity(&r)?.0 == accepted.account).then_some(())
         };
         same_login().await?;
         let thread = accepted.thread();
-        let meta = server.call("thread/read", json!({"threadId":thread,"includeTurns":false})).await.ok()?;
-        if meta["thread"]["id"] != thread || digest(meta["thread"]["cwd"].as_str()?) != accepted.cwd {
+        // A persisted, unloaded thread is readable by exact ID. Never resume
+        // it, enumerate the account or rely on a list of active sessions.
+        let meta = call("thread/read", json!({"threadId":thread,"includeTurns":false})).await.ok()?;
+        let info = &meta["thread"];
+        if !belongs(&meta, thread)
+            || !belongs(info, thread)
+            || info["id"] != thread
+            || digest(info["cwd"].as_str()?) != accepted.cwd
+            || info.get("status").is_some_and(|s| !matches!(s["type"].as_str(), Some("idle" | "notLoaded")))
+        {
             return None;
         }
         // Only read the accepted turn, never hunt through earlier turns for a match.
         // A long run can span many pages. Retain no tool output or reasoning between them.
         let latest = || async {
             same_login().await?;
-            let latest = server
-                .call(
-                    "thread/turns/list",
-                    json!({
-                        "threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
-                    }),
-                )
-                .await
-                .ok()?;
+            let latest = call(
+                "thread/turns/list",
+                json!({
+                    "threadId":thread,"limit":1,"sortDirection":"desc","itemsView":"notLoaded"
+                }),
+            )
+            .await
+            .ok()?;
             let [turn] = latest["data"].as_array()?.as_slice() else { return None };
             (turn["id"] == accepted.turn
                 && turn["status"] == "completed"
@@ -338,7 +411,7 @@ impl Codex {
         });
         for _ in 0..32 {
             same_login().await?;
-            let page = server.call("thread/items/list", params.clone()).await.ok()?;
+            let page = call("thread/items/list", params.clone()).await.ok()?;
             evidence.read(&page, accepted)?;
             let next = page.get("nextCursor")?;
             if next.is_null() {
@@ -346,11 +419,8 @@ impl Codex {
                 // A new turn or login during the read invalidates the whole result.
                 latest().await?;
                 same_login().await?;
-                return current().then_some(Reply {
-                    item: answer.0,
-                    text: answer.1,
-                    commentary: evidence.commentary,
-                });
+                guard(&mut || {}).ok()?;
+                return Some(Reply { item: answer.0, text: answer.1, commentary: evidence.commentary });
             }
             let cursor = next.as_str()?;
             if cursor.is_empty() || cursor.len() > 4096 || !cursors.insert(cursor.to_owned()) {
