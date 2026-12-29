@@ -183,3 +183,38 @@ test("only choosing the work opens it beside desktop chat and the saved plan sta
     await pages.stop();
   }
 });
+
+test("an immediate Escape closes only the newly opened pinned list", async ({ app, page }) => {
+  const ws = await app.workspace("Kitchen orders");
+  const chat = (await app.call("conversations.create", { title: "Friday orders" }, ws)) as Conversation;
+  await desktopComputers(page, app, ws, []);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("http://tauri.localhost/chat/" + chat.id);
+  const more = page.getByRole("button", { name: "More for this conversation" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Chat tools", exact: true }).click();
+  const pins = page.getByRole("button", { name: "Pinned messages" });
+  await expect(pins).toBeVisible();
+  // Press Escape in the first frame. The inner focus trap can be visible
+  // before its key listener replaces the outer one.
+  await page.evaluate(() => {
+    const changes = new MutationObserver(() => {
+      const top = document.querySelectorAll('[role="dialog"][data-state="open"]');
+      if (top.length !== 2) return;
+      changes.disconnect();
+      top[1]!.querySelector("button")!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    changes.observe(document.body, { childList: true, subtree: true });
+  });
+  await pins.click();
+  await expect(page.getByRole("dialog", { name: "Pinned messages" })).toHaveCount(0);
+  await expect(pins).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+});

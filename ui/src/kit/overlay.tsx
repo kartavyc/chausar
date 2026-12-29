@@ -164,6 +164,10 @@ function Body({ children }: { children: ReactNode }) {
 /** An enclosing layout can defer moving a form to another React tree until it closes. */
 export const DialogScope = createContext<(() => () => void) | null>(null);
 
+// A nested dialog can already be on screen while the document Escape listener
+// still belongs to its parent. Register the child before that first paint.
+const ChildDialog = createContext<RefObject<(() => void) | null> | null>(null);
+
 /** For a decision or a short form. On a phone it rises from the bottom. */
 export function Dialog({
   open,
@@ -178,6 +182,19 @@ export function Dialog({
   returnTo,
 }: DialogProps) {
   const keepLayout = use(DialogScope);
+  const parentRef = use(ChildDialog);
+  const child = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !parentRef) return;
+    const dismiss = () => {
+      if (child.current) child.current();
+      else onOpenChange(false);
+    };
+    parentRef.current = dismiss;
+    return () => {
+      if (parentRef.current === dismiss) parentRef.current = null;
+    };
+  }, [parentRef, open, onOpenChange]);
   useLayoutEffect(() => {
     if (open && keepLayout) return keepLayout();
   }, [open, keepLayout]);
@@ -189,6 +206,11 @@ export function Dialog({
         <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
         <D.Content
           onOpenAutoFocus={onOpenAutoFocus}
+          onEscapeKeyDown={(event) => {
+            if (event.defaultPrevented || !child.current) return;
+            event.preventDefault();
+            child.current();
+          }}
           onCloseAutoFocus={(e) => {
             onCloseAutoFocus?.(e);
             if (e.defaultPrevented) return;
@@ -232,12 +254,14 @@ export function Dialog({
               />
             </D.Close>
           </header>
-          <Body>{children}</Body>
-          {actions && (
-            <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-              {actions}
-            </footer>
-          )}
+          <ChildDialog value={child}>
+            <Body>{children}</Body>
+            {actions && (
+              <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+                {actions}
+              </footer>
+            )}
+          </ChildDialog>
         </D.Content>
       </D.Portal>
     </D.Root>
