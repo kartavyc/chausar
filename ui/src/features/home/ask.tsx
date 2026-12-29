@@ -1,5 +1,5 @@
 import { Paperclip, Plug } from "lucide-react";
-import { type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, type RefObject, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { works } from "@/features/ai/ask";
@@ -23,9 +23,8 @@ import { AttachedUpdate, Updates } from "./updates";
 
 export type HomeBox = Pick<ComposerHandle, "focus" | "pick">;
 
-export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
+export function Ask({ home, fresh, box }: { home: Primary; fresh: boolean; box: RefObject<HomeBox | null> }) {
   const { active, target, choice } = home;
-  const box = useRef<HomeBox>(null);
   const start = useStartChat();
   const [busy, setBusy] = useState(false);
   const canList = useMay("providers.list");
@@ -41,10 +40,10 @@ export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
     // The nested dialogs restore focus to their launchers when they close.
     // After that, resume the request, including when the example launched setup.
     window.setTimeout(() => box.current?.focus(), 0);
-  }, [choosing, draftOnly, setSetup]);
+  }, [box, choosing, draftOnly, setSetup]);
 
   return (
-    <div className="mb-6 [&_textarea]:min-h-20">
+    <div className="mb-6 last:mb-0 [&_textarea]:min-h-16">
       <Updates home={home} box={box} />
       {draftOnly ? (
         <>

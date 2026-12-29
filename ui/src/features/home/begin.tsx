@@ -8,6 +8,7 @@ import {
   BriefcaseBusiness,
   ContactRound,
   FileUser,
+  PencilLine,
   Paperclip,
   type LucideIcon,
   PackageOpen,
@@ -18,13 +19,12 @@ import {
   Store,
   UserPlus,
 } from "lucide-react";
-import { type RefObject, useState } from "react";
-import { type OpName, useHas, useOp } from "@/engine";
+import { type RefObject, useId, useState } from "react";
+import { type OpName, useHas } from "@/engine";
 import { t } from "@/i18n";
-import { Button } from "@/kit";
+import { Button, cx } from "@/kit";
 import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
-import { FirstChoices, type Direction } from "@/features/chat/first-choice";
 import { Example } from "@/features/start/example";
 import { useOfferDraft } from "@/features/chat/draft-offer";
 import type { HomeBox } from "./ask";
@@ -32,10 +32,9 @@ import type { HomeBox } from "./ask";
 type Way = { file?: boolean; icon: LucideIcon; title: string; about?: string; needs?: OpName } & (
   { words: string } | { to: string }
 );
-const featured: (Way & { direction: Direction; words: string })[] = [
+const featured: (Way & { words: string })[] = [
   {
     icon: Sprout,
-    direction: "income",
     about: "Turn a skill or interest into a service you can sell.",
     title: "Find out how I could earn more",
     words:
@@ -43,7 +42,6 @@ const featured: (Way & { direction: Direction; words: string })[] = [
   },
   {
     icon: Store,
-    direction: "business",
     about: "Find a bottleneck and plan a first week of changes.",
     title: "Describe my business",
     words:
@@ -51,10 +49,10 @@ const featured: (Way & { direction: Direction; words: string })[] = [
   },
   {
     icon: FileUser,
-    direction: "cv",
-    about: "Find roles and clients that fit your experience.",
+    about: "Explore ways to earn with your experience.",
     title: "Start from my CV",
-    words: "Here is my CV. Tell me what you take from it, then help me find work that would pay me better.",
+    words:
+      "Here is my CV. Summarise my strengths and ask what kind of work I want. Wait for my answer before searching or contacting anyone.",
     file: true,
   },
 ];
@@ -68,7 +66,7 @@ const more: Way[] = [
     icon: ContactRound,
     title: "Start from my LinkedIn export",
     words:
-      "Here is the file LinkedIn gave me about myself. Tell me what you take from it, then help me find work that would pay me better.",
+      "Here is my LinkedIn export. Summarise my strengths and ask what kind of work I want. Wait for my answer before searching or contacting anyone.",
     file: true,
   },
   {
@@ -89,13 +87,9 @@ const more: Way[] = [
   { icon: Plug, title: "Connect my tools", to: "/connections", needs: "connectors.list" },
 ];
 
-/** True only once we know there has been no conversation yet. */
-export function useNothingYet(): boolean {
-  const { data } = useOp("conversations.list", { limit: 1 });
-  return data?.length === 0;
-}
-
 export function Begin({ box }: { box: RefObject<HomeBox | null> }) {
+  const id = useId();
+  const [preview, setPreview] = useState(featured[0]);
   const setDraft = useOfferDraft("home");
   const [all, setAll] = useState(false);
   const here: Partial<Record<OpName, boolean>> = {
@@ -118,30 +112,79 @@ export function Begin({ box }: { box: RefObject<HomeBox | null> }) {
           <h3 className="text-base font-semibold">{t("Ways to start")}</h3>
           <Example />
         </div>
-        <FirstChoices
-          items={featured.map((w) => ({
-            direction: w.direction,
-            label: t(w.title),
-            detail: w.about && t(w.about),
-            preview: t(w.words),
-            icon: w.icon,
-            pick: () => begin(w),
-          }))}
-        />
+        <div className="grid items-stretch gap-3 @min-[36rem]:grid-cols-2 @min-[36rem]:gap-6">
+          <div className="-mx-2 space-y-1">
+            {featured.map((w, index) => (
+              <button
+                key={w.title}
+                type="button"
+                className={cx(
+                  "group flex w-full items-center gap-3 rounded-lg p-2.5 text-left",
+                  preview === w ? "bg-inner" : "hover:bg-hover",
+                )}
+                aria-describedby={id + index}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") setPreview(w);
+                }}
+                onFocus={() => setPreview(w)}
+                onClick={() => {
+                  setPreview(w);
+                  begin(w);
+                }}
+              >
+                <w.icon
+                  size={18}
+                  aria-hidden
+                  className={cx("shrink-0", preview === w ? "text-accent-text" : "text-fg2")}
+                />
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  <span className="block font-medium">{t(w.title)}</span>
+                  {w.about && <span className="mt-0.5 block text-sm text-fg2">{t(w.about)}</span>}
+                </span>
+                {w.file ? (
+                  <Paperclip size={15} aria-hidden className="shrink-0 text-mute" />
+                ) : (
+                  <ArrowUpRight
+                    size={15}
+                    aria-hidden
+                    className="shrink-0 text-mute group-hover:text-accent-text"
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-col justify-center rounded-xl bg-inner px-5 py-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-medium text-fg2">
+              <PencilLine size={15} aria-hidden />
+              {t("Draft request")}
+            </div>
+            {/* Keep the layout still as keyboard and pointer move through the examples. */}
+            <div className="grid">
+              {featured.map((w, index) => (
+                <p
+                  key={w.title}
+                  id={id + index}
+                  className={cx(
+                    "col-start-1 row-start-1 leading-relaxed wrap-anywhere",
+                    preview !== w && "invisible",
+                  )}
+                >
+                  {t(w.words)}
+                </p>
+              ))}
+            </div>
+          </div>
+        </div>
         {all && (
-          <div className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+          <div className="mt-4 divide-y divide-line border-y border-line">
             {open.map((w) => (
               <button
                 type="button"
                 key={w.title}
-                className="group flex w-full items-center gap-3.5 px-4 py-3 text-left hover:bg-inner focus-visible:-outline-offset-2"
+                className="group flex w-full items-center gap-3 px-2.5 py-3 text-left hover:bg-inner focus-visible:-outline-offset-2"
                 onClick={() => begin(w)}
               >
-                <span
-                  className={`grid size-9 shrink-0 place-items-center rounded-full ${w.icon === Store ? "bg-mkt-tint text-mkt" : w.file ? "bg-sales-tint text-sales" : "bg-accent-soft text-accent-text"}`}
-                >
-                  <w.icon size={18} aria-hidden />
-                </span>
+                <w.icon size={18} aria-hidden className="shrink-0 text-fg2" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{t(w.title)}</span>
                   {w.about && <span className="mt-0.5 block text-sm text-mute">{t(w.about)}</span>}

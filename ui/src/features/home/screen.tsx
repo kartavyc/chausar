@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { SquarePen } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { language, locale, t } from "@/i18n";
-import { Page, Section, prefs, useNow } from "@/kit";
-import { Ask } from "./ask";
+import { Button, Page, Section, prefs, useNow } from "@/kit";
+import { Ask, type HomeBox } from "./ask";
 import { usePrimary } from "./primary";
-import { UseComputer } from "@/features/computer/start";
 import { ContinuePlan, usePlanStep } from "./continue-plan";
 import { ContinueWork } from "./continue-work";
 import { useReplyReminders, ReplyReminders } from "./reply-reminders";
@@ -12,14 +12,13 @@ import { Briefing } from "./briefing";
 import { Finished } from "./finished";
 import { Desk } from "./desk";
 import { Daily } from "./daily";
-import { useEmptyWorkspace } from "./ideas";
+import { useHomeActivity } from "./recent-chats";
+import { Running } from "./running";
 import { Notices } from "./notices";
 import { OpenQuestions } from "@/features/workflows/waits";
 import { SkillProposals } from "@/features/agents/skills";
 import { NeedsYou } from "./needs-you";
 import { Next } from "./next";
-import { WorkReview } from "./work-review";
-import { FollowUps } from "./follow-ups";
 
 import { useNeedsYou } from "./use-needs-you";
 import { MovedList } from "@/features/connections/moved";
@@ -34,6 +33,12 @@ import { Link } from "@/shell/router";
 const SETTLED = new Set(["done", "cancelled", "failed"]);
 
 export default function Home() {
+  const box = useRef<HomeBox>(null);
+  const { timezone, id: ws } = useWorkspace();
+  const localZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const away =
+    localZone !== new Intl.DateTimeFormat(locale(), { timeZone: timezone }).resolvedOptions().timeZone;
+  const activity = useHomeActivity();
   const needs = useNeedsYou();
   const home = usePrimary();
   const updated = new Set(home.items.map((u) => u.source_id));
@@ -65,48 +70,93 @@ export default function Home() {
     { enabled: can("notices.list"), topics: ["sites"] },
   );
   const aside = said.isEnabled ? (said.data?.list ?? []).filter((n) => n.kind === "enquiries").length : 0;
-  const since = useSince();
+  const [since] = useState(() => prefs.get().seen[ws] ?? 0);
   const talks = useHas("conversations.create") && can("conversations.create");
   const resume = usePlanStep();
-  const room =
-    !resume &&
-    !updated.size &&
-    !needs.count &&
-    !mine.length &&
-    !yours.length &&
-    !next.data?.length &&
-    !aside &&
-    !reminders.items.length &&
-    !dueMeetings.length;
-  const fresh = useEmptyWorkspace() && talks && room;
-  // Bring recent conversations into the main column on a quiet day only.
-  // Active requests, the earning plan and the person's own tasks stay first.
-  const recent =
-    talks && !fresh && can("conversations.list") && can("conversations.get") && can("messages.list");
+  const customers = useOp(
+    "objects.query",
+    { type: "customer", limit: 1 },
+    {
+      enabled: talks && activity.empty && can("objects.query"),
+    },
+  );
+  const suggestions = next.isEnabled
+    ? (next.data ?? [])
+        .slice(0, 3)
+        .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)))
+    : [];
+  const named = new Set([...updated, ...suggestions.flatMap((i) => i.evidence)]);
+  // This read returns figures only. Recheck while Home stays open across
+  // the workspace's evening cutoff or midnight, even without record edits.
+  const today = useOp(
+    "briefings.home",
+    { since: since || null },
+    {
+      enabled: can("briefings.home"),
+      every: 60_000,
+      topics: ["objects", "money", "inbox", "insights", "briefings", "workspaces"],
+    },
+  );
+  useRememberVisit(ws, today.isEnabled ? today.dataUpdatedAt : 0);
+  const data = today.isEnabled && !today.error ? today.data : undefined;
+  const briefing = data && {
+    ...data,
+    commitments: data.commitments.filter((i) => !named.has(i.id)),
+    appointments: data.appointments.filter((i) => !named.has(i.id)),
+  };
+  const scheduled = briefing
+    ? briefing.commitments.length +
+      briefing.appointments.length +
+      briefing.invoices_due.length +
+      briefing.drafts_to_issue.length
+    : 0;
+  const counts = {
+    needs: needs.count,
+    yours: yours.length + mine.length,
+    next: updated.size + suggestions.length,
+    aside: aside + reminders.items.length + dueMeetings.length,
+  };
+  const room = !resume && !scheduled && !Object.values(counts).some(Boolean);
+  const fresh = talks && room && activity.empty && (!customers.isEnabled || customers.data?.total === 0);
+  const recent = (
+    <ContinueWork
+      chats={activity.recent}
+      earning={resume?.source}
+      waiting={can("approvals.answer") ? needs.conversations : undefined}
+    />
+  );
+  const busy = needs.count > 0 || !!(mine.length || reminders.items.length || dueMeetings.length);
   return (
     <Page title={t("Home")} width={fresh ? "reading" : "wide"}>
       <div className="@container">
-        <div className="grid items-start gap-6 pt-2 @min-[52rem]:grid-cols-[minmax(0,1fr)_16rem] @min-[52rem]:gap-8 @min-[59rem]:grid-cols-[minmax(0,1fr)_17rem] @min-[59rem]:gap-12">
+        <div className="grid items-start gap-7 pt-4 narrow:pt-1 @min-[52rem]:grid-cols-[minmax(0,1fr)_18rem] @min-[52rem]:gap-9 @min-[59rem]:grid-cols-[minmax(0,1fr)_19rem] @min-[59rem]:gap-12">
           <div className="contents min-w-0 @min-[52rem]:block">
             <div className="min-w-0">
-              <div className="mb-2 flex flex-wrap items-center gap-2">
+              <div className="mb-1 flex min-h-7 flex-wrap items-center gap-2">
                 <p className="mr-auto text-sm font-medium text-fg2">
                   {new Intl.DateTimeFormat(locale(), {
+                    timeZone: timezone,
                     weekday: "long",
                     day: "numeric",
                     month: "long",
                   }).format(now)}
+                  {away && <span className="font-normal text-mute"> · {timezone}</span>}
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <FollowUps />
-                  <WorkReview fresh={fresh} />
-                  {talks && <UseComputer />}
-                </div>
+                {talks && busy && (
+                  <Button size="sm" kind="ghost" icon={SquarePen} onClick={() => box.current?.focus()}>
+                    {home.filled ? t("Edit draft") : t("New request")}
+                  </Button>
+                )}
               </div>
               <Daily
+                activity={activity}
+                scheduled={scheduled > 0}
                 checks={[
                   ...needs.checks,
                   reminders.query,
+                  meetings,
+                  customers,
+                  today,
                   week,
                   assigned,
                   next,
@@ -114,19 +164,7 @@ export default function Home() {
                   home.settings,
                   home.updates,
                 ]}
-                counts={{
-                  needs: needs.count,
-                  yours: yours.length + mine.length,
-                  next:
-                    updated.size +
-                    (next.isEnabled
-                      ? (next.data ?? [])
-                          .slice(0, 3)
-                          .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)))
-                          .length
-                      : 0),
-                  aside: aside + reminders.items.length + dueMeetings.length,
-                }}
+                counts={counts}
                 fresh={fresh}
                 continuing={Boolean(resume)}
               />
@@ -149,26 +187,35 @@ export default function Home() {
               )}
               {resume && <ContinuePlan step={resume} />}
               <MyWork tasks={mine} />
-              {talks && <Ask home={home} fresh={fresh} />}
-              {recent && room && <ContinueWork />}
+              {talks && <Ask home={home} box={box} fresh={fresh} />}
+              {room && activity.recent.length > 0 && <div className="mb-7">{recent}</div>}
               {said.isEnabled && <Notices />}
             </div>
-            <div className="order-3 min-w-0 empty:hidden">
+            <div className="order-3 min-w-0 empty:hidden @min-[52rem]:mt-7">
               {can("skills.list") && <SkillProposals className="mb-10" />}
               <MovedList className="mb-10" />
-              {next.isEnabled && <Next updated={updated} />}
-              <Briefing updated={updated} since={since} yours={yours} quiet={talks} />
+              <Briefing b={briefing} yours={yours} quiet={talks || !room} />
+              <Next items={suggestions} />
               {week.isEnabled && <Week leave={[...yours.map((y) => y.task_id), ...mine.map((x) => x.id)]} />}
               {can("jobs.list") && <BackgroundLine />}
-              {can("runs.list") && (
-                <Finished earning={resume?.source} since={since} shown={work.map((x) => x.task_id)} />
+              {activity.finished.length > 0 && (
+                <Finished
+                  runs={activity.finished}
+                  recent={new Set(activity.recent.map((c) => c.id))}
+                  earning={resume?.source}
+                  since={since}
+                  shown={work.map((x) => x.task_id)}
+                />
               )}
             </div>
           </div>
           <div className="contents min-w-0 @min-[52rem]:block">
-            {recent && !room && <ContinueWork earning={resume?.source} />}
-            <div className="order-last min-w-0 border-t border-line pt-5 @min-[52rem]:border-t-0 @min-[52rem]:pt-0">
-              <Desk />
+            <div className="peer order-2 min-w-0 space-y-7 empty:hidden @min-[52rem]:mb-7">
+              <Running {...activity.current} />
+              {!room && recent}
+            </div>
+            <div className="order-last min-w-0 border-t border-line pt-4 @min-[52rem]:peer-empty:border-t-0 @min-[52rem]:peer-empty:pt-0">
+              <Desk fresh={fresh} talks={talks} />
             </div>
           </div>
         </div>
@@ -177,17 +224,20 @@ export default function Home() {
   );
 }
 
-/** When the person last left Home. Kept as it was while they are here, so nothing turns old as they look. */
-function useSince(): number {
-  const ws = useWorkspace().id;
-  const [since] = useState(() => prefs.get().seen[ws] ?? 0);
+/** An outage shouldn't mark the missed briefing as seen on the next visit. */
+function useRememberVisit(ws: string, checked: number) {
+  const remember = useEffectEvent(() => {
+    // Don't move the cursor behind a newer visit in a second window.
+    if (checked > (prefs.get().seen[ws] ?? 0)) {
+      prefs.set((p) => ({ ...p, seen: { ...p.seen, [ws]: checked } }));
+    }
+  });
   useEffect(() => {
-    const leave = () => prefs.set((p) => ({ ...p, seen: { ...p.seen, [ws]: Date.now() } }));
+    const leave = () => remember();
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       leave();
     };
-  }, [ws]);
-  return since;
+  }, []);
 }

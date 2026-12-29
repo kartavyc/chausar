@@ -38,6 +38,10 @@ test("Home opens the live work list and the latest unread chat without including
   await expect(active).toBeVisible();
   await expect(result).toHaveAttribute("href", "/chat/" + done.id);
   await expect(main).not.toContainText(/Nothing needs you|Unrelated client|Private update/);
+  const recent = main.getByRole("region", { name: "Recent chats" });
+  await expect(recent.getByRole("link", { name: /Website review/ })).toBeVisible();
+  await expect(recent).not.toContainText("Plan the week");
+  await expect(main.getByText("The design is ready for review.", { exact: true })).toHaveCount(1);
   await draft.fill("Sketch a short onboarding guide");
   await page.screenshot({ path: info.outputPath("today.png") });
   await active.press("Enter");
@@ -134,6 +138,9 @@ test("Home shows a viewer their own unread result after the owner has read it", 
   await page.goto(app.url + "/#token=" + ok.token);
   const main = page.getByRole("main");
   await expect(main.getByRole("link", { name: "1 unread chat" })).toHaveAttribute("href", "/chat/" + chat.id);
+  await expect(
+    main.getByRole("region", { name: "Recent chats" }).getByRole("link", { name: /Proof review/ }),
+  ).toHaveAttribute("href", "/chat/" + chat.id);
   await expect(main.locator("textarea[data-message]")).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Check again" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Use computer" })).toHaveCount(0);

@@ -1,13 +1,13 @@
-import type { Figure, Item } from "@/contracts";
-import type { ReactNode } from "react";
-import { useOp } from "@/engine";
+import type { Figure, HomeBriefing, Item } from "@/contracts";
+import { type ReactNode, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Section, clock, money } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { recordPlace } from "./places";
 
-const TOPICS = ["objects", "money", "inbox", "insights", "briefings"];
 const linkLook = "underline decoration-line underline-offset-4 hover:decoration-fg";
 
 /** Every currency of a figure, as one amount each. */
@@ -36,18 +36,37 @@ function Fig({ ids, list, children }: { ids: string[]; list: string; children: R
 
 /** A few records by name, each opening its own record. */
 function Named({ items, timed }: { items: Item[]; timed?: boolean }) {
+  const { timezone } = useWorkspace();
+  const [expanded, setExpanded] = useState(false);
   return (
-    <>
-      {items.slice(0, 3).map((i, n) => (
-        <span key={i.id}>
-          {n > 0 && ", "}
-          <button type="button" className={linkLook} onClick={() => openPanel("record", i.id)}>
-            {timed && typeof i.when === "number" ? `${clock(i.when)} ${i.title}` : i.title}
-          </button>
-        </span>
+    <div className="mt-1">
+      {(expanded ? items : items.slice(0, 3)).map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className="group flex min-h-9 w-full items-center gap-3 rounded-md py-1.5 text-left hover:text-accent-text touch:min-h-11"
+          onClick={() => openPanel("record", item.id)}
+        >
+          {timed && typeof item.when === "number" && (
+            <span className="nums w-24 shrink-0 text-sm text-fg2">
+              {clock(item.when, { timeZone: timezone })}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{item.title}</span>
+          <ChevronRight size={15} className="shrink-0 text-mute group-hover:text-accent-text" aria-hidden />
+        </button>
       ))}
-      {items.length > 3 && t(", and {n} more", { n: items.length - 3 })}
-    </>
+      {items.length > 3 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="min-h-8 rounded text-sm font-medium text-accent-text hover:underline"
+        >
+          {expanded ? t("Show less") : t("Show {n} more", { n: items.length - 3 })}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -60,30 +79,16 @@ function Named({ items, timed }: { items: Item[]; timed?: boolean }) {
 export type Yours = { task_id: string; title: string };
 
 export function Briefing({
-  updated,
-  since,
+  b,
   yours = [],
   quiet = false,
 }: {
-  updated: Set<string>;
-  since: number;
+  b?: HomeBriefing;
   yours?: Yours[];
   quiet?: boolean;
 }) {
-  const q = useOp("briefings.home", { since: since || null }, { topics: TOPICS });
-  // The same three Next shows: what it already names is left out here, so nothing is said twice.
-  const next = useOp("insights.list", { states: ["open", "review"], limit: 3 }, { topics: ["insights"] });
-  const named = new Set((next.data ?? []).slice(0, 3).flatMap((i) => i.evidence));
-  for (const id of updated) named.add(id);
-  const data = q.data;
-  if (!data) return null;
-  const b = {
-    ...data,
-    commitments: data.commitments.filter((i) => !named.has(i.id)),
-    appointments: data.appointments.filter((i) => !named.has(i.id)),
-  };
-  const eod = b.kind === "end_of_day";
-  const title = eod ? t("End of the day") : t("Today");
+  const eod = b?.kind === "end_of_day";
+  const title = eod ? t("End of the day") : t("Daily briefing");
   // The person's own to-dos in the running plan are today's too, so Today never says nothing is waiting.
   const mine: ReactNode =
     yours.length > 0 ? (
@@ -99,8 +104,12 @@ export function Briefing({
         ))}
       </>
     ) : null;
-  if (b.empty && !mine && quiet) return null;
-  if (b.empty && !mine)
+  // Plan tasks remain available even if the briefing failed or is unavailable.
+  if (!b) return mine ? <Section title={title}>{mine}</Section> : null;
+  const s = b.since;
+  const sinceIn = s ? amounts(s.received) : "";
+  if (b.empty && !mine && !sinceIn && !s?.messages && quiet) return null;
+  if (b.empty && !mine && !sinceIn && !s?.messages)
     return (
       <Section title={title}>
         <p className="py-1 text-fg2">
@@ -111,8 +120,6 @@ export function Briefing({
       </Section>
     );
   const lines: ReactNode[] = mine ? [mine] : [];
-  const s = b.since;
-  const sinceIn = s ? amounts(s.received) : "";
   if (s && (sinceIn || s.messages > 0)) {
     lines.push(
       <>
@@ -132,27 +139,35 @@ export function Briefing({
     );
   }
   const got = amounts(b.received);
-  if (got)
+  // Show a single figure when both periods cover exactly the same payments.
+  const paymentIds = idsOf(b.received);
+  const seen = new Set(s ? idsOf(s.received) : []);
+  const same = got === sinceIn && paymentIds.length === seen.size && paymentIds.every((id) => seen.has(id));
+  if (got && !same)
     lines.push(
-      <Fig ids={idsOf(b.received)} list="/money?view=payment">
+      <Fig ids={paymentIds} list="/money?view=payment">
         {t("{amount} received today", { amount: got })}
       </Fig>,
     );
   if (b.appointments.length)
     lines.push(
       <>
-        {eod
-          ? tn(b.appointments.length, "1 appointment tomorrow:", "{n} appointments tomorrow:")
-          : tn(b.appointments.length, "1 appointment today:", "{n} appointments today:")}{" "}
+        <div className="text-sm font-medium text-fg2">
+          {eod
+            ? tn(b.appointments.length, "1 appointment tomorrow", "{n} appointments tomorrow")
+            : tn(b.appointments.length, "1 appointment today", "{n} appointments today")}
+        </div>
         <Named items={b.appointments} timed />
       </>,
     );
   if (b.commitments.length)
     lines.push(
       <>
-        {eod
-          ? tn(b.commitments.length, "1 promise due by tomorrow:", "{n} promises due by tomorrow:")
-          : tn(b.commitments.length, "1 promise due:", "{n} promises due:")}{" "}
+        <div className="text-sm font-medium text-fg2">
+          {eod
+            ? tn(b.commitments.length, "1 promise due by tomorrow", "{n} promises due by tomorrow")
+            : tn(b.commitments.length, "1 promise due", "{n} promises due")}
+        </div>
         <Named items={b.commitments} />
       </>,
     );
@@ -188,11 +203,16 @@ export function Briefing({
   if (!lines.length) return null;
   return (
     <Section title={title}>
-      <ul className="flex flex-col gap-1.5 py-1">
+      <ul className="divide-y divide-line">
         {lines.map((l, i) => (
           // The lines are fixed in kind and order; their position is their identity.
           // oxlint-disable-next-line no-array-index-key
-          <li key={i}>{l}</li>
+          <li
+            key={i}
+            className="py-2.5 leading-relaxed wrap-anywhere [&_button]:max-w-full [&_button]:text-left"
+          >
+            {l}
+          </li>
         ))}
       </ul>
     </Section>

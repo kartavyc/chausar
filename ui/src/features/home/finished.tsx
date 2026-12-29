@@ -1,5 +1,5 @@
 import { previews } from "@/kit/privacy";
-import { type Run, useOp } from "@/engine";
+import type { Run } from "@/engine";
 import { t } from "@/i18n";
 import { List, Row, Section, StateLabel, Time, cx, useNow, useStore } from "@/kit";
 import { useAgents } from "@/features/agents/use-agents";
@@ -12,23 +12,30 @@ const DAY = 86_400_000;
  */
 export function Finished({
   since,
+  recent,
+  runs,
   shown = [],
   earning,
 }: {
   since: number;
+  recent: Set<string>;
+  runs: Run[];
   shown?: string[];
   earning?: string | null;
 }) {
   const excerpts = useStore(previews, (p) => p.excerpts);
-  const runs = useOp("runs.list", { limit: 60 });
   const { byId } = useAgents();
   const now = useNow();
-  const ended = (runs.data ?? []).filter(
+  const ended = runs.filter(
     (r): r is Run & { ended_at: number } =>
       Boolean(r.ended_at) &&
       r.kind !== "ask" &&
-      // The highlighted conversation already has a way back. Don't echo its private questions.
-      !(r.kind === "chat" && r.state === "done" && r.conversation_id === earning) &&
+      // Recent chats and the plan already have a way back. Keep failures visible.
+      !(
+        r.kind === "chat" &&
+        r.state === "done" &&
+        (r.conversation_id === earning || recent.has(r.conversation_id))
+      ) &&
       !r.parent_run_id &&
       !(r.task_id && shown.includes(r.task_id)),
   );
@@ -62,7 +69,7 @@ export function Finished({
                   <Time at={r.ended_at} className="text-right" />
                 </>
               }
-              to={`/chat/${r.conversation_id}`}
+              to={"/chat/" + encodeURIComponent(r.conversation_id)}
             />
           );
         })}

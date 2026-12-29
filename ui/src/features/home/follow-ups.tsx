@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ListChecks, RefreshCw } from "lucide-react";
+import { MessagesSquare, RefreshCw } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCurrentServer, useEngine, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { currentServer, servers } from "@/engine/servers";
@@ -126,7 +126,7 @@ export function FollowUps() {
   if (!person) return null;
   return (
     <>
-      <Button icon={ListChecks} aria-haspopup="dialog" onClick={() => show(person.id)}>
+      <Button icon={MessagesSquare} aria-haspopup="dialog" onClick={() => show(person.id)}>
         {t("My follow-ups")}
       </Button>
       {open === person.id && <Panel key={person.id} person={person} close={() => show(undefined)} />}

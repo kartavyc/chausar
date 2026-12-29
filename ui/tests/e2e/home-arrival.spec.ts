@@ -57,6 +57,9 @@ for (const hindi of [false, true]) {
     page,
     app,
   }, info) => {
+    // The app fixture has already connected and tested its loopback provider.
+    // Count every request from here, including model discovery, across Home and review.
+    const connected = app.ai.seen.length;
     const { ws, id, meeting, arrival } = await plans(app, hindi);
     const seen: string[] = [];
     await page.routeWebSocket("**/rpc", (socket) => {
@@ -130,7 +133,7 @@ for (const hindi of [false, true]) {
         ["agents.ask", "messages.send", "inbox.draft", "inbox.send", "conversations.create"].includes(op),
       ),
     ).toEqual([]);
-    expect(app.ai.seen).toHaveLength(0);
+    expect(app.ai.seen).toHaveLength(connected);
   });
 }
 

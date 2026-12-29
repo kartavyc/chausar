@@ -8,10 +8,11 @@ import { useMay } from "@/shell/role";
 
 /** The month's goal, once there is one or there is money to measure. */
 export function Goal() {
-  const goal = useOp("money.goal", {});
+  const enabled = useMay("money.goal");
+  const goal = useOp("money.goal", {}, { enabled });
   const [editing, setEditing] = useState(false);
   const may = useMay("money.goal_save");
-  const g = goal.data;
+  const g = goal.isEnabled && !goal.error ? goal.data : undefined;
   if (!g) return null;
   if (!g.goal_minor && !g.paid.minor && !g.owed.minor)
     return may ? (

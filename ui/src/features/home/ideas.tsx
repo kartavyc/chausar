@@ -4,19 +4,10 @@
  */
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { type RefObject, useState } from "react";
-import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button } from "@/kit";
 import type { HomeBox } from "./ask";
-import { Begin, useNothingYet } from "./begin";
-
-/** True only once we know there is no conversation and no customer yet. */
-export function useEmptyWorkspace(): boolean {
-  const talked = useNothingYet();
-  const records = useHas("objects.query");
-  const customers = useOp("objects.query", { type: "customer", limit: 1 });
-  return talked && (!records || customers.data?.total === 0);
-}
+import { Begin } from "./begin";
 
 export function Ideas({ box }: { box: RefObject<HomeBox | null> }) {
   const [open, setOpen] = useState(false);

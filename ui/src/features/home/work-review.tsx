@@ -115,7 +115,7 @@ function Review({ close }: { close: () => void }) {
               if (hasTimes) void times.refetch();
             }}
           >
-            {t("Refresh list")}
+            {t("Refresh work list")}
           </Button>
         </>
       }

@@ -1,7 +1,8 @@
+import { previews } from "@/kit/privacy";
 import { Square } from "lucide-react";
 import { type Run, useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Elapsed, List, Progress, Row, Section, StateLabel, cx } from "@/kit";
+import { Button, Elapsed, List, Progress, Row, Section, StateLabel, useStore } from "@/kit";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
 import { useCan, useMay } from "@/shell/role";
@@ -29,8 +30,7 @@ export function useCurrentRuns() {
   return { runs, working, pending, asleep };
 }
 
-export function Running() {
-  const { working, pending, asleep } = useCurrentRuns();
+export function Running({ working, pending, asleep }: ReturnType<typeof useCurrentRuns>) {
   if (!working.length && !pending.length) return null;
   return (
     <>
@@ -57,21 +57,28 @@ function Going({ r, asleep }: { r: Run; asleep: boolean }) {
   const { byId } = useAgents();
   const stop = useAction("runs.stop");
   const may = useMay("runs.stop");
+  const can = useCan();
+  const open = can("conversations.get") && can("messages.list");
   const agent = byId.get(r.agent_id);
+  const excerpts = useStore(previews, (p) => p.excerpts);
+  const hidden = !excerpts && r.kind === "chat";
   const done = r.plan.filter((s) => s.state === "done").length;
   const step = r.plan.find((s) => s.state === "active");
   return (
     <Row
       lead={<Face agent={agent} />}
-      title={r.title}
+      title={hidden ? agentName(agent) : r.title || agentName(agent)}
       sub={
         asleep ? (
           t("Business asleep")
         ) : away(r) ? (
           away(r)?.title
-        ) : r.plan.length ? (
+        ) : hidden ? null : r.plan.length ? (
           <span className="flex items-center gap-2.5">
-            <Progress value={done} of={r.plan.length} label={t("Plan")} className="w-20 shrink-0" />
+            <Progress value={done} of={r.plan.length} label={t("Plan")} className="w-10 shrink-0" />
+            <span className="nums">
+              {done}/{r.plan.length}
+            </span>
             <span className="truncate">{step?.text ?? agentName(agent)}</span>
           </span>
         ) : (
@@ -81,9 +88,7 @@ function Going({ r, asleep }: { r: Run; asleep: boolean }) {
       meta={
         <>
           {!asleep && r.state !== "working" && !away(r) && <StateLabel state={r.state} />}
-          {!asleep && busy(r) && r.started_at && (
-            <Elapsed since={r.started_at} className={cx("w-14 text-right")} />
-          )}
+          {!asleep && busy(r) && r.started_at && <Elapsed since={r.started_at} className="w-14 text-right" />}
         </>
       }
       actions={
@@ -93,7 +98,7 @@ function Going({ r, asleep }: { r: Run; asleep: boolean }) {
           </Button>
         )
       }
-      to={`/chat/${r.conversation_id}`}
+      to={open ? "/chat/" + encodeURIComponent(r.conversation_id) : undefined}
     />
   );
 }

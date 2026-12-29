@@ -1,4 +1,4 @@
-import { ChevronDown, Moon } from "lucide-react";
+import { ChevronDown, Moon, SlidersHorizontal } from "lucide-react";
 import { useId, useLayoutEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DailyUpdate, PrimaryAgent } from "@/contracts";
@@ -214,6 +214,7 @@ export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) 
   const description = useId();
   if (!choice) return null;
   const different = filled && target && target !== chosen;
+  const compact = filled && target && target === chosen;
   return (
     <span className="inline-flex max-w-full flex-wrap items-center align-middle">
       {filled && <DraftRecipient home={home} busy={busy} />}
@@ -221,13 +222,14 @@ export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) 
         type="button"
         className={trigger}
         data-home-primary=""
+        title={compact ? t("Primary agent and daily updates") : undefined}
         disabled={home.asleep}
         aria-haspopup="dialog"
         aria-describedby={different ? description : undefined}
         onClick={() => set(true)}
       >
-        {chosen && <Face agent={chosen} size={19} />}
-        <span className="truncate">
+        {compact ? <SlidersHorizontal size={15} aria-hidden /> : chosen && <Face agent={chosen} size={19} />}
+        <span className={compact ? "sr-only" : "truncate"}>
           {chosen ? t("Primary agent · {name}", { name: agentName(chosen) }) : t("Choose an agent")}
         </span>
         <span className="sr-only">{t("Primary agent and daily updates")}</span>
@@ -237,7 +239,7 @@ export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) 
           </span>
         )}
         {choice.daily > 0 && (choice.snooze_until || choice.quiet) && <Moon size={13} aria-hidden />}
-        <ChevronDown size={13} aria-hidden />
+        {!compact && <ChevronDown size={13} aria-hidden />}
       </button>
       {show && !home.asleep && (
         <Edit choice={choice} chosen={chosen} active={active} close={() => set(false)} />

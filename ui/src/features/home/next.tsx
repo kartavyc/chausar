@@ -43,11 +43,7 @@ const open = (p: Place) => (p.panel !== undefined ? openPanel(p.panel, p.id) : g
  * Up to three findings. Interrupted actions need review even when another
  * Home update already mentions the same source.
  */
-export function Next({ updated }: { updated: Set<string> }) {
-  const found = useOp("insights.list", { states: ["open", "review"], limit: 3 }, { topics: ["insights"] });
-  const items = found.data
-    ?.slice(0, 3)
-    .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)));
+export function Next({ items }: { items: Insight[] }) {
   if (!items?.length) return null;
   return (
     <Section title={t("Worth doing next")}>

@@ -60,7 +60,7 @@ for (const hindi of [false, true]) {
       if (hindi) {
         await page.setViewportSize({ width: 375, height: 740 });
         await page.addInitScript(() =>
-          localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", scheme: "dark" })),
+          localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
         );
       }
       const seen: string[] = [];
@@ -118,7 +118,7 @@ for (const hindi of [false, true]) {
       await input.fill("Toronto");
       await expect(dialog).not.toContainText("Orchid collection");
       await expect(dialog).toContainText("Spring catalogue");
-      await dialog.getByRole("button", { name: hindi ? "सूची अपडेट करें" : "Refresh list" }).click();
+      await dialog.getByRole("button", { name: hindi ? "काम की सूची अपडेट करें" : "Refresh work list" }).click();
       await expect(input).toHaveValue("Toronto");
       await page.keyboard.press("Escape");
       await expect(review).toBeFocused();

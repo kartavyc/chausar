@@ -1,8 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { useAction } from "@/engine";
-import { t } from "@/i18n";
+import { t, tn } from "@/i18n";
 import { Button, Input, Time, date } from "@/kit";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, ShieldQuestion } from "lucide-react";
 import { openPanel } from "@/shell/panel";
 import { taskReview, useTaskTeam } from "@/features/work/review";
 import { useResponsiblePeople } from "@/features/work/people";
@@ -12,23 +12,46 @@ import { Face, useAgents } from "@/features/agents/use-agents";
 import { WatchedApproval } from "@/features/approvals/watching";
 import type { Need } from "./use-needs-you";
 import { agentName } from "@/features/agents/names";
-import { useMay } from "@/shell/role";
+import { useCan, useMay } from "@/shell/role";
 import { RequiredConnection } from "@/features/connections/required";
 import { ownerConnects, useMayConnectAI } from "@/features/ai/where";
 
-const FEW = 1;
 /** Each one can be dealt with here. They share one look, so the eye can run down them. */
 export function NeedsYou({ list }: { list: Need[] }) {
   const [all, setAll] = useState(false);
+  // A new request must not unmount an answer the owner is still typing.
+  const [editing, setEditing] = useState(() => new Set<string>());
+  const can = useCan();
   if (!list.length) return null;
-  const shown = all ? list : list.slice(0, FEW);
+  // Never let a new question or a kept receipt cover a pending decision.
+  // Keep answered cards mounted so the outcome remains visible.
+  const pending = list.filter((n) => n.kind === "approval" && n.approval.state === "pending");
+  const open = list.filter((n) => n.kind !== "approval" || n.approval.state === "pending");
+  const first = pending[0] ?? open[0];
+  const collapsed = list.filter(
+    (n) => n === first || editing.has(n.key) || (n.kind === "approval" && n.approval.state !== "pending"),
+  );
+  const more = list.length - collapsed.length;
   return (
     <section aria-label={t("Needs you")} className="mb-5 flex flex-col gap-3 last:mb-0">
-      {shown.map((n) =>
+      {pending.length > 0 && open.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+          <span className="inline-flex items-center gap-2">
+            <ShieldQuestion size={16} aria-hidden />
+            {tn(pending.length, "1 approval waiting", "{n} approvals waiting")}
+          </span>
+          {can("approvals.answer") && (
+            <Link to="/approvals" className="text-accent-text hover:underline">
+              {t("Review all approvals")}
+            </Link>
+          )}
+        </div>
+      )}
+      {(all ? list : collapsed).map((n) =>
         n.kind === "approval" ? (
           <WatchedApproval key={n.key} approval={n.approval} />
         ) : n.kind === "wait" ? (
-          <Held key={n.key} need={n} />
+          <Held key={n.key} need={n} keep={() => setEditing((old) => new Set(old).add(n.key))} />
         ) : (
           <Stuck key={n.key} need={n} />
         ),
@@ -38,9 +61,9 @@ export function NeedsYou({ list }: { list: Need[] }) {
           {t("See all tasks needing help")}
         </Link>
       )}
-      {list.length > shown.length && (
-        <Button kind="ghost" className="self-start" onClick={() => setAll(true)}>
-          {t("Show {n} more", { n: list.length - shown.length })}
+      {more > 0 && (
+        <Button kind="ghost" className="self-start" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t("Show less") : t("Show {n} more", { n: more })}
         </Button>
       )}
     </section>
@@ -50,7 +73,7 @@ export function NeedsYou({ list }: { list: Need[] }) {
 const card = "flex items-start gap-3 rounded-lg border border-line bg-surface p-4";
 
 /** A question, or an account to connect, that work is standing still for. */
-function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }) {
+function Held({ need: { run, wait }, keep }: { need: Extract<Need, { kind: "wait" }>; keep: () => void }) {
   const { byId } = useAgents();
   const [text, setText] = useState("");
   const answer = useAction("messages.answer");
@@ -81,13 +104,16 @@ function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }
             <Link to={`/chat/${run.conversation_id}`}>{t("See the conversation")}</Link>
           </Button>
         ) : wait.kind === "owner" && mayAnswer ? (
-          <form onSubmit={send} className="mt-3 flex gap-2">
+          <form onSubmit={send} className="mt-3 flex flex-wrap gap-2">
             <Input
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                if (!text) keep();
+                setText(e.target.value);
+              }}
               aria-label={t("Your answer")}
               placeholder={t("Your answer")}
-              className="flex-1"
+              className="min-w-0 flex-[1_1_12rem]"
             />
             <Button kind="primary" type="submit" busy={answer.isPending} disabled={!text.trim()}>
               {t("Answer")}
