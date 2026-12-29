@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Agent, Conversation, Pairing } from "../../src/contracts";
 import { desktopComputers } from "./computers";
+import { openSidebarTools } from "./sidebar-tools";
 import { expect, test, type Stage } from "./fixtures";
 
 const words = {
@@ -80,6 +81,7 @@ async function open(page: Page, app: Stage, language: keyof typeof words) {
   );
   const path = "http://tauri.localhost/chat/" + current.id;
   await page.goto(path);
+  await openSidebarTools(page, language);
   const draft = page.locator("[data-chat-main] textarea[data-message]");
   await draft.fill("Proof sample for Nila");
   const nav = page.getByRole("navigation", { name: w.nav, exact: true });
@@ -222,6 +224,7 @@ test("a paired owner loses an open sidebar review on downgrade and cannot revive
   await desktopComputers(page, { ...app, token: ok.token }, ws, []);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("http://tauri.localhost/chat/new");
+  await openSidebarTools(page);
   const row = page
     .getByRole("navigation", { name: "Main", exact: true })
     .getByRole("button", { name: "Ira", exact: true });
@@ -271,6 +274,7 @@ test("deleting the sidebar agent leaves its removed private chat and keeps a sha
   await desktopComputers(page, app, ws, []);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("http://tauri.localhost/chat/" + current.id);
+  await openSidebarTools(page);
   const nav = page.getByRole("navigation", { name: "Main", exact: true });
   await nav.getByRole("button", { name: "Ira", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "More", exact: true }).hover();

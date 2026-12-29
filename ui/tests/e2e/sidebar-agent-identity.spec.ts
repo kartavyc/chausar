@@ -1,5 +1,6 @@
 import type { Agent, Conversation } from "../../src/contracts";
 import { desktopComputers } from "./computers";
+import { openSidebarTools } from "./sidebar-tools";
 import { expect, test } from "./fixtures";
 
 const layouts = [
@@ -58,6 +59,7 @@ for (const words of layouts) {
       });
     }, words);
     await page.goto(path);
+    await openSidebarTools(page, words.language);
     const draft = page.locator("[data-chat-main] textarea[data-message]");
     await draft.fill(words.draft);
 
@@ -110,6 +112,7 @@ test("archiving the sidebar source closes a pending copy review before it can be
   await desktopComputers(page, app, workspace, []);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("http://tauri.localhost/chat/new");
+  await openSidebarTools(page);
   const draft = page.locator("[data-chat-main] textarea[data-message]");
   await draft.fill("A private layout draft");
   const row = page

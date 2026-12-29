@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Agent, AgentUpdate, Conversation, Pairing } from "../../src/contracts";
 import { desktopComputers } from "./computers";
+import { openSidebarTools } from "./sidebar-tools";
 import { expect, test, type Stage } from "./fixtures";
 
 const words = {
@@ -82,6 +83,7 @@ for (const language of ["en", "hi"] as const) {
     );
     const path = "http://tauri.localhost/chat/" + chat.id;
     await page.goto(path);
+    await openSidebarTools(page, language);
     const draft = page.locator("[data-chat-main] textarea[data-message]");
     await draft.fill("Sample notes for the next proof");
     const row = rowFor(page, w.nav);
@@ -148,6 +150,7 @@ test("the sidebar refreshes a stale choice without silently overwriting it", asy
     });
   });
   await page.goto("http://tauri.localhost/chat/new");
+  await openSidebarTools(page);
   const row = rowFor(page, words.en.nav);
   const mute = item(page, words.en.mute);
   await row.press("Shift+F10");
@@ -188,6 +191,7 @@ test("a paired member with manage access cannot mute or unmute from the sidebar"
   await desktopComputers(page, { ...app, token: ok.token }, workspace, []);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("http://tauri.localhost/chat/new");
+  await openSidebarTools(page);
   const row = rowFor(page, words.en.nav);
   await row.press("Shift+F10");
   await expect(page.getByRole("menu", { name: words.en.trigger, exact: true })).toBeVisible();

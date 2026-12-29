@@ -18,13 +18,32 @@ for (const { language, sidebar, nav, labels } of layouts) {
       language,
       sidebar,
     });
-    await page.goto("http://tauri.localhost/agents");
+    await page.goto("http://tauri.localhost/");
     const main = page.getByRole("navigation", { name: nav, exact: true });
     const pages = ["usage", "billing", "servers"];
     const first = main.getByRole("link", { name: labels[0], exact: true });
-    const more = main.getByRole("button", { name: language === "en" ? "More pages" : "और पेज", exact: true });
+    const more = main.getByRole("button", { name: language === "en" ? "Tools" : "टूल", exact: true });
     await expect(more).toHaveAttribute("aria-expanded", "false");
     await expect(first).toHaveCount(0);
+    const daily =
+      language === "en"
+        ? ["Today", "Chat", "Inbox", "Customers", "Money", "Work"]
+        : ["आज", "चैट", "इनबॉक्स", "ग्राहक", "पैसा", "काम"];
+    const paths = ["/", "/chat", "/inbox", "/customers", "/money", "/work"];
+    const links = main.getByRole("link");
+    for (const [index, label] of daily.entries()) {
+      await expect(links.nth(index)).toHaveAccessibleName(label);
+      await expect(links.nth(index)).toHaveAttribute("href", paths[index]!);
+      await expect(links.nth(index)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(links.first()).toHaveAttribute("aria-current", "page");
+    await expect(more).toBeInViewport({ ratio: 1 });
+    await expect(main.locator('a[href="/agents"]')).toHaveCount(0);
+    await expect(main.locator("[data-sidebar-row]")).toHaveCount(0);
+    await links.nth(1).press("Enter");
+    await expect(links.nth(1)).toHaveAttribute("aria-current", "page");
+    await links.first().press("Enter");
+    await expect(page).toHaveURL("http://tauri.localhost/");
     await more.press("Enter");
     await first.focus();
     for (const [index, label] of labels.entries()) {
@@ -54,6 +73,10 @@ for (const { language, sidebar, nav, labels } of layouts) {
 // work areas. Credits and Pricing both use the existing provider-backed billing page.
 const destinations = [
   { path: "/work", en: "Work", hi: "काम" },
+  { path: "/money", en: "Money", hi: "पैसा" },
+  { path: "/calendar", en: "Calendar", hi: "कैलेंडर" },
+  { path: "/content", en: "Content", hi: "सामग्री" },
+  { path: "/connections", en: "Connections", hi: "कनेक्शन" },
   { path: "/routines", en: "Routines", hi: "नियमित काम" },
   { path: "/workflows", en: "Workflows", hi: "वर्कफ़्लो" },
   { path: "/files", en: "Files", hi: "फ़ाइलें" },
@@ -79,7 +102,7 @@ for (const layout of [
     thisComputer: "This computer",
     unread: "unread messages",
     workspace: "Workspace",
-    more: "More pages",
+    more: "Tools",
     billingSetup: "Billing provider address",
   },
   {
@@ -91,7 +114,7 @@ for (const layout of [
     thisComputer: "यह कंप्यूटर",
     unread: "बिना पढ़े संदेश",
     workspace: "कार्यक्षेत्र",
-    more: "और पेज",
+    more: "टूल",
     billingSetup: "बिलिंग प्रदाता का पता",
   },
 ] as const) {
@@ -148,7 +171,7 @@ for (const layout of [
     for (const route of destinations) {
       const label = route[language];
       await test.step(`Open ${route.path} from the sidebar`, async () => {
-        const destination = link(route.path === "/work" && language === "en" ? "Tasks" : label);
+        const destination = link(label);
         await expect(destination).toHaveAttribute("href", route.path);
         await destination.press("Enter");
         await expect(page).toHaveURL(desktop + route.path);
@@ -217,6 +240,50 @@ for (const layout of [
   });
 }
 
+test("Tools keeps agent shortcuts and folders available without crowding a fresh desktop", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Proof shop");
+  await app.call("agents.create", { name: "Ira" }, ws);
+  await desktopComputers(page, app, ws, []);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(desktop + "/");
+  const nav = page.getByRole("navigation", { name: "Main", exact: true });
+  const button = (name: string) => nav.getByRole("button", { name, exact: true });
+  const tools = button("Tools");
+  const quick = nav.getByRole("button", { name: /Quick switch/ });
+  const folder = button("New sidebar folder");
+  await expect(tools).toHaveAttribute("aria-expanded", "false");
+  await expect(quick).toHaveCount(0);
+  await expect(folder).toHaveCount(0);
+  await expect(button("Ira")).toHaveCount(0);
+  await tools.press("Enter");
+  await quick.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Agents and chats" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(quick).toBeFocused();
+  await folder.press("Enter");
+  const field = page.getByRole("textbox", { name: "Folder name" });
+  await field.fill("Morning checks");
+  await field.press("Enter");
+  await expect(folder).toBeFocused();
+  await expect(button("Morning checks")).toBeVisible();
+  await button("Ira").press("Escape");
+  await expect(tools).toBeFocused();
+  await expect(button("Morning checks")).toHaveCount(0);
+  await tools.press("Space");
+  await expect(button("Morning checks")).toBeVisible();
+  await button("Ira").press("Enter");
+  await expect(page).toHaveURL(/\/chat\/new\?with=/);
+  await expect(nav.getByRole("link", { name: "Chat", exact: true })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("button", { name: /^Search/ }).press("Enter");
+  const palette = page.getByRole("dialog", { name: "Search" });
+  await palette.getByRole("combobox").fill("Home");
+  await palette.getByRole("option", { name: "Today", exact: true }).click();
+  await expect(page).toHaveURL(desktop + "/");
+});
+
 test("a small Mac keeps the traffic lights clear and restores the user's desktop navigation", async ({
   app,
   page,
@@ -244,7 +311,7 @@ test("a small Mac keeps the traffic lights clear and restores the user's desktop
   const nav = page.getByRole("navigation", { name: "Main", exact: true });
   const toggle = page.getByRole("button", { name: "Show sidebar", exact: true });
   const workspace = page.getByRole("button", { name: "Workspace: Paper and print studio" });
-  const more = page.getByRole("button", { name: "More pages", exact: true });
+  const more = nav.getByRole("button", { name: "Tools", exact: true });
   const verifyClearance = async () => {
     await expect
       .poll(() =>
@@ -268,7 +335,7 @@ test("a small Mac keeps the traffic lights clear and restores the user's desktop
   await expect(workspace).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Computers" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /All computers|Add a computer/ })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Tasks", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Work", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Files", exact: true })).toHaveCount(0);
   await verifyClearance();
   await toggle.press("Enter");
@@ -301,11 +368,30 @@ test("a small Mac keeps the traffic lights clear and restores the user's desktop
   for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 610 });
   await toggle.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Main" })).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "Main" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Customers", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Files", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Income plans", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await verifyClearance();
   await page.keyboard.press("Escape");
   await expect(workspace).toHaveCount(0);
+  await toggle.press("Enter");
+  await sheet.getByRole("button", { name: "Tools", exact: true }).press("Space");
+  await sheet.getByRole("link", { name: "Calendar", exact: true }).press("Enter");
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(desktop + "/calendar");
   await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await nav.getByRole("link", { name: "Calendar", exact: true }).press("Escape");
+  await expect(more).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Calendar", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(workspace).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Computers" })).toHaveCount(0);
   await verifyClearance();

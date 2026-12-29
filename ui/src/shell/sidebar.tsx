@@ -1,6 +1,6 @@
-import { ChevronRight, Ellipsis, ExternalLink, Pin, PinOff, Search } from "lucide-react";
+import { ChevronRight, Ellipsis, ExternalLink, Pin, PinOff, Search, ToolCase } from "lucide-react";
 import { type ReactNode, useId, useRef } from "react";
-import { useCurrentServer, useOp, useOperations, useStatus } from "@/engine";
+import { useCurrentServer, useOp, useStatus } from "@/engine";
 import { ComputerSwitcher } from "@/features/agents/computers";
 import { useCommands } from "./commands";
 import { t } from "@/i18n";
@@ -10,11 +10,10 @@ import { ContextMenu, Menu, type MenuItem } from "@/kit/menu";
 import { Tip } from "@/kit/overlay";
 import { Count, Dot, Spinner } from "@/kit/status";
 import { store, useStore } from "@/kit/store";
-import { type Area, togglePin, useAreas } from "./areas";
+import { type Area, desktopDestinations, togglePin, useAreas } from "./areas";
 import type { Group } from "./feature";
 import { openSearch, ui } from "./layout";
 import { Link, go } from "./router";
-import { useCan } from "./role";
 import { macWindow } from "./sidebar-mode";
 import { itemLook, SettingsLinks, useSettingsLinks, type SettingsState } from "./sidebar-settings";
 import { WindowNavigation } from "./window-navigation";
@@ -51,13 +50,7 @@ export function NavContent({
   desktop?: boolean;
   sheet?: boolean;
 }) {
-  const { data: operations } = useOperations();
-  const can = useCan();
-  // Engine support alone does not make a page readable on a restricted login.
-  // A viewer can still open a page whose editing operations are unavailable.
-  const areas = useAreas().filter((area) =>
-    area.needs.every((op) => operations?.get(op)?.effect !== "read" || can(op)),
-  );
+  const areas = useAreas({ sidebar: true });
   const commands = useCommands();
   const settings = useSettingsLinks(desktop);
   const shortcut = (id: string) => commands.find((c) => c.id === id)?.shortcut;
@@ -113,8 +106,7 @@ export function NavContent({
   );
 }
 
-// The only new persisted state is a display choice. Keep the desktop
-// independent from existing web group choices, including in a small window.
+// Keep the existing desktop disclosure preference independent of web groups.
 export const pages = store("chausar.sidebar.pages", { expanded: false });
 
 function DesktopDestinations({
@@ -129,10 +121,30 @@ function DesktopDestinations({
   const open = useStore(pages, (s) => s.expanded === true);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const primary = [...areas.filter((a) => a.group === "top"), ...areas.filter((a) => a.id === "agents")];
-  const secondary = areas.filter((a) => a.group && !primary.includes(a));
-  const dashboards = useOp("dashboards.list", {}, { enabled: secondary.some((a) => a.id === "dashboards") });
-  const title = t("More pages");
+  const { primary, tools, more, setup } = desktopDestinations(areas);
+  const dashboards = useOp("dashboards.list", {}, { enabled: more.some((a) => a.id === "dashboards") });
+  const hasTools = tools.length + more.length + setup.length + settings.visible.length > 0;
+  const toolList = (links: Area[], heading?: string) =>
+    links.length > 0 && (
+      <>
+        {open && !rail && heading && (
+          <h2 className="px-2.5 pt-3 pb-1 text-xs font-medium text-mute">{heading}</h2>
+        )}
+        <ul className="flex flex-col gap-px">
+          {links.map((a) => (
+            <AreaItem
+              key={a.id}
+              area={a}
+              rail={rail}
+              label={a.id === "plans" ? t("Income plans") : undefined}
+              folded={!open && !(a.id === "dashboards" && dashboards.data?.length && !dashboards.error)}
+              pinButton={open && !rail}
+            />
+          ))}
+        </ul>
+      </>
+    );
+  const title = t("Tools");
   const toggle = (
     <button
       ref={trigger}
@@ -140,10 +152,13 @@ function DesktopDestinations({
       aria-label={title}
       aria-controls={id}
       aria-expanded={open}
-      className={itemLook(rail, false)}
+      className={cx(
+        itemLook(rail, false),
+        "aria-expanded:bg-hover aria-expanded:font-medium aria-expanded:text-fg",
+      )}
       onClick={() => pages.set({ expanded: !open })}
     >
-      <Ellipsis size={17} aria-hidden className="shrink-0 text-mute" />
+      <ToolCase size={17} strokeWidth={1.7} aria-hidden className="shrink-0 text-mute" />
       {!rail && (
         <>
           <span className="flex-1 truncate">{title}</span>
@@ -161,14 +176,14 @@ function DesktopDestinations({
   );
   return (
     <>
-      <ul className="mt-3 flex flex-col gap-px [@media(max-height:780px)]:mt-2">
+      <ul className="mt-4 flex flex-col gap-1 [@media(max-height:780px)]:mt-3 [@media(max-height:780px)]:gap-0.5">
         {primary.map((a) => (
-          <AreaItem key={a.id} area={a} rail={rail} label={a.id === "work" ? t("Tasks") : undefined} />
+          <AreaItem key={a.id} area={a} rail={rail} fixed pinButton={open && !rail && a.pinned} />
         ))}
       </ul>
-      <ActivityButton rail={rail} />
-      {(secondary.length > 0 || settings.visible.length > 0) && (
+      {hasTools && (
         <div
+          className="mt-3 [@media(max-height:780px)]:mt-2"
           role="group"
           aria-label={title}
           onKeyDown={(e) => {
@@ -177,7 +192,9 @@ function DesktopDestinations({
               e.key !== "Escape" ||
               e.defaultPrevented ||
               e.nativeEvent.isComposing ||
-              (e.target instanceof Element && e.target.closest('[role="menu"]'))
+              e.keyCode === 229 ||
+              // Menus and reviews render in portals and handle their own Escape.
+              !e.currentTarget.contains(e.target as Node)
             )
               return;
             e.preventDefault();
@@ -193,38 +210,15 @@ function DesktopDestinations({
             toggle
           )}
           <div id={id}>
-            {(["run", "setup"] as const).map((group) => {
-              const links = secondary.filter((a) => a.group === group);
-              if (!links.length) return null;
-              return (
-                <div key={group}>
-                  {open && !rail && (
-                    <h2 className="px-2.5 pt-3 pb-1 text-xs font-medium text-mute">
-                      {group === "run" ? t("Tools") : t("Set up")}
-                    </h2>
-                  )}
-                  <ul className="flex flex-col gap-px">
-                    {links.map((a) => (
-                      <AreaItem
-                        key={a.id}
-                        area={a}
-                        rail={rail}
-                        label={a.id === "plans" ? t("Income plans") : undefined}
-                        folded={
-                          !open && !(a.id === "dashboards" && dashboards.data?.length && !dashboards.error)
-                        }
-                        pinButton={open && !rail}
-                      />
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
+            {open && <ActivityButton rail={rail} />}
+            {toolList(tools)}
+            {open && <SidebarAgents rail={rail} />}
+            {toolList(more, t("More"))}
+            {toolList(setup, t("Set up"))}
             <SettingsLinks rail={rail} settings={settings} expanded={open} />
           </div>
         </div>
       )}
-      <SidebarAgents rail={rail} />
     </>
   );
 }
@@ -334,12 +328,14 @@ function AreaItem({
   rail,
   label = t(area.title),
   folded = false,
+  fixed = false,
   pinButton = false,
 }: {
   area: Area;
   rail: boolean;
   label?: string;
   folded?: boolean;
+  fixed?: boolean;
   pinButton?: boolean;
 }) {
   const useBadge = area.useBadge ?? none;
@@ -350,7 +346,7 @@ function AreaItem({
   const Icon = area.icon;
   const menu: MenuItem[] = [
     { label: t("Open in new window"), icon: ExternalLink, onSelect: () => window.open(area.path, "_blank") },
-    (area.group === "run" || area.group === "setup") && {
+    (fixed ? area.pinned : area.group !== "top") && {
       label: area.pinned ? t("Unpin") : t("Keep in sidebar"),
       icon: area.pinned ? PinOff : Pin,
       onSelect: () => togglePin(area.id),
