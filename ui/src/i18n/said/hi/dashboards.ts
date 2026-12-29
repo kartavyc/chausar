@@ -104,6 +104,8 @@ export const hi: Words = {
   "Only the owner can take over or hand back a dashboard.":
     "डैशबोर्ड को सिर्फ़ मालिक संभाल सकते हैं या वापस सौंप सकते हैं।",
   "Open a dashboard": "डैशबोर्ड खोलें",
+  "Update the published snapshot": "प्रकाशित स्नैपशॉट अपडेट करें",
+  "Preview changes to the published snapshot": "प्रकाशित स्नैपशॉट में बदलाव पहले देखें",
   "Publish a snapshot": "स्नैपशॉट प्रकाशित करें",
   "Remove a dashboard": "डैशबोर्ड हटाएँ",
   "Restore an earlier dashboard version": "डैशबोर्ड का पुराना संस्करण वापस लाएँ",

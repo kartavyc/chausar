@@ -13693,6 +13693,10 @@
       "crate": "computer"
     },
     {
+      "text": "Preview changes to the published snapshot",
+      "crate": "dashboards"
+    },
+    {
       "text": "Preview it again and agree to what it shows now.",
       "crate": "market"
     },
@@ -25955,6 +25959,10 @@
     {
       "text": "Update the older one: chausar deploy for a server, or update this app.",
       "crate": "server"
+    },
+    {
+      "text": "Update the published snapshot",
+      "crate": "dashboards"
     },
     {
       "text": "Update this engine first, then bring it in again.",

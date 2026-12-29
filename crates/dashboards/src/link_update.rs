@@ -136,7 +136,7 @@ async fn update(c: Ctx, i: UpdateDashboardLink) -> Result<u32> {
     let ws = c.workspace()?;
     let key = format!("dashboards.update_link:{}", next.content);
     let request = json!({"dashboard":i.id, "version":next.version, "content":next.content});
-    c.external("dashboards.update_link", &key, "Publish a snapshot", request, || async {
+    c.external("dashboards.update_link", &key, "Update the published snapshot", request, || async {
         let result = c.write(|tx| {
             next.check(tx, ws, &i.id, tx.now)?;
             // The check and replacement share the write lock. Never recreate a missing grant.
@@ -163,11 +163,15 @@ async fn update(c: Ctx, i: UpdateDashboardLink) -> Result<u32> {
 
 pub(super) fn register(o: &mut Registry) {
     o.add(
-        Op::read("dashboards.update_link_preview", "See what publishing would share").ui_only().owner_only(),
+        Op::read("dashboards.update_link_preview", "Preview changes to the published snapshot")
+            .ui_only()
+            .owner_only(),
         review,
     );
     o.add(
-        Op::new(Effect::Publish, "dashboards.update_link", "Publish a snapshot").ui_only().owner_only(),
+        Op::new(Effect::Publish, "dashboards.update_link", "Update the published snapshot")
+            .ui_only()
+            .owner_only(),
         update,
     );
 }
