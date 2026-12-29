@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { Agent, Conversation, Provider } from "@/contracts";
 import { useHas, useOp } from "@/engine";
+import { useWho } from "@/features/agents/use-agents";
 import { ownerConnects } from "@/features/ai/where";
 import { t } from "@/i18n";
 import { Button, Dialog, List, Waiting } from "@/kit";
@@ -45,6 +46,16 @@ function NextAI({ conversation, team }: Chat) {
   );
 }
 
+// A credit error in the transcript only has the chat ID. Read its current
+// queue before offering a scheduled change, just as the live waiting line does.
+function QueuedChat({ id }: { id: string }) {
+  const { byId } = useWho();
+  const query = useOp("conversations.get", { id }, { topics: ["conversations", "runs", "queued_messages"] });
+  const chat = query.data;
+  if (query.error || chat?.id !== id || chat.kind !== "direct" || !chat.queued) return null;
+  return <NextAI conversation={chat} team={chat.agent_ids.flatMap((agent) => byId.get(agent) ?? [])} />;
+}
+
 function identity(p: Provider) {
   return JSON.stringify([
     p.id,
@@ -55,7 +66,9 @@ function identity(p: Provider) {
     p.account,
     p.base_url,
     p.works_here,
-    p.continuity?.revision,
+    // Continuity also tracks whether the last request is still in flight.
+    // Finishing it changes the impact of disconnecting, not the account.
+    p.backup_revision ?? p.continuity?.revision,
     p.work_revision,
     p.state,
     p.version,
@@ -149,6 +162,7 @@ function Review({ id, issue, chat, reply }: Props) {
               </Suspense>
               {reply && plan ? (
                 <FinishReply
+                  fallback={chat ? <NextAI {...chat} /> : <QueuedChat id={reply.chat} />}
                   reply={reply}
                   from={account.id}
                   list={query.data ?? []}

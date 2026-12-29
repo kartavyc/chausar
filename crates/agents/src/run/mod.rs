@@ -161,6 +161,8 @@ pub struct Run {
     pub(crate) reopen: Option<String>,
     #[serde(skip)]
     pub(crate) reply_account: Option<String>,
+    #[serde(skip)]
+    pub(crate) reply_history: Option<String>,
     /// Only on runs.get for the owner, while this reply can finish on another AI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_revision: Option<String>,
@@ -247,6 +249,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         limited: saved.limited,
         reopen: saved.reopen,
         reply_account: saved.reply_account,
+        reply_history: saved.reply_history,
         reply_revision: None,
         tried: json_col(r, "tried")?,
         autonomy: enum_col(r, "autonomy")?,

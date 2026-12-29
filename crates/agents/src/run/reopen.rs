@@ -118,6 +118,7 @@ pub(super) fn wait(k: &Kernel, run: &Run, r: &Resolved, before: &str, error: &Er
             reset_at: None,
             reopen: Some(before.into()),
             reply_account: None,
+            reply_history: None,
         };
         flow::set_json(tx, &run.id, "choice", &saved)?;
         tx.execute("UPDATE run_inputs SET turn=NULL WHERE run_id=? AND turn=?", params![run.id, run.turn])?;

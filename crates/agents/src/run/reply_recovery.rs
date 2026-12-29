@@ -5,11 +5,12 @@ use super::{
 };
 use crate::conversation::{self, ConversationState};
 use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Setup};
-use chausar_providers::{Choice, ProviderHub};
+use chausar_providers::{Choice, ProviderHub, runtime::PromptGuard};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
 
 #[derive(Deserialize, JsonSchema)]
 struct FinishReply {
@@ -47,6 +48,40 @@ fn exhausted(run: &Run) -> Option<&str> {
         }
         _ => None,
     }
+}
+
+// Text edits advance updated_at even within one millisecond. Include the parts
+// too, since a withdrawal can change what is shared independently of the text.
+// Automatic status notices (including another rate limit) are not new chat input.
+fn history(db: &Connection, chat: &str) -> Result<String> {
+    let floor = crate::message::context_floor(db, chat)?;
+    let summary: String =
+        db.query_row("SELECT json_array(summary,summary_upto) FROM conversations WHERE id=?", [chat], |r| {
+            r.get(0)
+        })?;
+    let mut digest = Sha256::new();
+    digest.update(floor.to_le_bytes());
+    digest.update(summary);
+    let mut q = db.prepare_cached(
+        "SELECT json_array(m.id,m.seq,m.sender,m.agent_id,m.device_id,m.reply_to,m.state,
+                           m.edited_at,m.updated_at,p.idx),p.body
+           FROM messages m LEFT JOIN message_parts p ON p.message_id=m.id
+          WHERE m.conversation_id=? AND m.seq>? AND (m.sender<>'chausar' OR m.reply_to IS NOT NULL)
+          ORDER BY m.seq,p.idx",
+    )?;
+    let mut rows = q.query(params![chat, floor])?;
+    while let Some(row) = rows.next()? {
+        for col in [0, 1] {
+            let bytes = match row.get_ref(col)? {
+                rusqlite::types::ValueRef::Text(bytes) => bytes,
+                rusqlite::types::ValueRef::Null => &[],
+                _ => return Err(changed()),
+            };
+            digest.update((bytes.len() as u64).to_le_bytes());
+            digest.update(bytes);
+        }
+    }
+    Ok(hex::encode(digest.finalize()))
 }
 
 pub(super) fn revision(db: &Connection, run: &Run) -> Result<Option<String>> {
@@ -102,15 +137,56 @@ pub(super) fn revision(db: &Connection, run: &Run) -> Result<Option<String>> {
         &chat.choice,
         &chat.next_ai,
         conversation::last_seq(db, &chat.id)?,
+        history(db, &chat.id)?,
     );
     Ok(Some(hex::encode(Sha256::digest(serde_json::to_vec(&seen)?))))
 }
 
-pub(super) fn check_account(c: &Ctx, db: &Connection, pick: &Choice, revision: &str) -> Result<()> {
+fn check_account(c: &Ctx, db: &Connection, pick: &Choice, revision: &str) -> Result<()> {
     let hub = c.k.ext::<ProviderHub>().ok_or_else(changed)?;
     if pick.model.is_none() || !hub.reviewed_pick(db, c.workspace()?, pick, revision)? {
         return Err(Error::conflict("The AI account or address changed. Choose the AI again."));
     }
+    Ok(())
+}
+
+pub(super) fn check(c: &Ctx, db: &Connection, run: &Run) -> Result<()> {
+    let Some(account) = &run.reply_account else { return Ok(()) };
+    if run.reply_history.as_ref() != Some(&history(db, &run.conversation_id)?)
+        || crate::agent::required_ai::read(db, &run.workspace_id)?.is_some()
+    {
+        return Err(changed());
+    }
+    check_account(c, db, &run.choice, account)
+}
+
+// A request can wait for a connection or a program after assembly. Keep the
+// existing private-input checks and revalidate at each actual prompt write.
+pub(super) fn guard(ctx: &Ctx, run: &Run, guard: &mut Option<PromptGuard>) -> Result<()> {
+    if run.reply_account.is_none() {
+        return Ok(());
+    }
+    // HTTP checks each chunk. Reuse a successful check only until the next commit.
+    let observer = Mutex::new((ctx.k.db().observe_commits()?, None));
+    let prior = guard.take();
+    let (ctx, run) = (ctx.clone(), run.clone());
+    *guard = Some(Arc::new(move || {
+        if let Some(prior) = &prior {
+            prior()?;
+        }
+        let mut seen = observer.lock().unwrap_or_else(|e| e.into_inner());
+        let version = seen.0.version()?;
+        if seen.1 != Some(version) {
+            ctx.read(|db| {
+                if !super::holds(db, &run.id, run.turn)? {
+                    return Err(changed());
+                }
+                check(&ctx, db, &run)
+            })?;
+            seen.1 = Some(version);
+        }
+        Ok(())
+    }));
     Ok(())
 }
 
@@ -132,6 +208,7 @@ pub(super) fn register(s: &mut Setup) {
                     choice: i.choice,
                     backups: Some(vec![]),
                     reply_account: Some(i.account_revision),
+                    reply_history: Some(history(tx, &run.conversation_id)?),
                     ..Default::default()
                 };
                 flow::set_json(tx, &run.id, "choice", &saved)?;

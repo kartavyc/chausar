@@ -21,7 +21,9 @@ pub(super) const UNAVAILABLE: &str =
     "This reply cannot take changes right now. Leave the message in line or try again later.";
 
 pub(super) fn separate(run: &Run) -> Option<&'static str> {
-    if run.kind == RunKind::Ask && crate::ask::routine_run(&run.actor).is_some() {
+    if run.reply_account.is_some() {
+        Some(UNSUPPORTED)
+    } else if run.kind == RunKind::Ask && crate::ask::routine_run(&run.actor).is_some() {
         Some(ROUTINE)
     } else if matches!(run.actor, Actor::Agent { .. }) {
         Some(AGENT)

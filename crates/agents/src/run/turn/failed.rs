@@ -150,6 +150,7 @@ pub(super) fn failed(
                 own: now.own_ai.clone(),
                 check_in: now.check_in,
                 reply_account: now.reply_account.clone(),
+                reply_history: now.reply_history.clone(),
                 limited: now.limited.clone(),
                 reopen: None, reset_at: now.limited.as_ref().and(reset_at),
             };

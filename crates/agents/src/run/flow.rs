@@ -515,6 +515,12 @@ pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
 /// Continue a run the owner wants to go on.
 pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
     let run = in_workspace(tx, ws, &i.id)?;
+    if run.reply_account.is_some() {
+        if c.actor != Actor::Owner || i.note.as_ref().is_some_and(|n| !n.trim().is_empty()) {
+            return Err(super::reply_recovery::changed());
+        }
+        super::reply_recovery::check(c, tx, &run)?;
+    }
     crate::skill::session::resume(tx, &run, c.actor == Actor::Owner)?;
     if run.side_approval.is_some() {
         return Err(Error::conflict("A background side run needs a new request before it can run again."));

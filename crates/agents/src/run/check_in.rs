@@ -31,6 +31,9 @@ pub(super) struct Saved {
     /// Account reviewed for a single tool-free chat reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_account: Option<String>,
+    /// The conversation the owner agreed to share, including earlier edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_history: Option<String>,
     /// Client that returned a limit. The retry stays on this provider even if
     /// it was selected implicitly and the default has since changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

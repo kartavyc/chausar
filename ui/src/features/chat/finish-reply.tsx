@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { Choice, Provider } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { ModelPick } from "@/features/ai/model-pick";
@@ -10,11 +10,13 @@ export type InterruptedReply = { chat: string; id: string; turn: number };
 
 export function FinishReply({
   reply,
+  fallback,
   from,
   list,
   close,
 }: {
   reply: InterruptedReply;
+  fallback: ReactNode;
   from: string;
   list: Provider[];
   close: () => void;
@@ -26,7 +28,7 @@ export function FinishReply({
   const query = useOp(
     "runs.get",
     { id: reply.id },
-    { enabled, topics: ["runs", "run_waits", "conversations", "agents"] },
+    { enabled, topics: ["runs", "run_waits", "conversations", "agents", "messages", "queued_messages"] },
   );
   const finish = useAction("runs.finish_reply", { quiet: true, onSuccess: close });
   const [review, setReview] = useState<string>();
@@ -36,8 +38,8 @@ export function FinishReply({
     run?.state === "failed"
       ? (run.error?.data as { provider?: string } | null)?.provider
       : run?.choice.provider_id;
+  if (!enabled) return fallback;
   if (
-    !enabled ||
     !run ||
     run.id !== reply.id ||
     run.conversation_id !== reply.chat ||
@@ -54,10 +56,12 @@ export function FinishReply({
       p.backup_revision &&
       p.models.length,
   );
-  if (!review)
-    return !query.error && run.reply_revision && available.length > 0 ? (
-      <Button onClick={() => setReview(run.reply_revision!)}>{t("Use another AI")}</Button>
-    ) : null;
+  if (!review) {
+    if (query.error) return null;
+    const revision = run.reply_revision;
+    if (!revision || !available.length) return fallback;
+    return <Button onClick={() => setReview(revision)}>{t("Use another AI")}</Button>;
+  }
   const { choice, account } = selection;
   const provider = available.find((p) => p.id === choice.provider_id);
   if (

@@ -425,6 +425,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         input = reviewed;
         prompt_guard = Some(guard);
     }
+    super::reply_recovery::guard(&ctx, &run, &mut prompt_guard)?;
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
     let budget_stop = CancellationToken::new();
@@ -465,7 +466,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if teammate_receipt {
         writer.add(None, Part::note(TEAMMATE_FILES_RECEIPT))?;
     }
-    let steerable = handoff_id.is_none() && r.runtime.capabilities().steer;
+    let steerable = run.reply_account.is_none() && handoff_id.is_none() && r.runtime.capabilities().steer;
     live.open(&run, turn_cancel.clone(), steerable.then_some(steer), writer.clone());
     let (reopen, binding) = attempt.unzip();
     let mut req = TurnRequest {
@@ -881,9 +882,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     if super::required_ai::moved(run, &a) {
         return Ok(None); // taken again at once, on what the owner chose meanwhile
     }
-    if let Some(revision) = &run.reply_account {
-        super::reply_recovery::check_account(ctx, tx, &run.choice, revision)?;
-    }
+    super::reply_recovery::check(ctx, tx, run)?;
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;
     let member_route = tx

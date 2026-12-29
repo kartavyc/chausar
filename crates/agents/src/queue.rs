@@ -390,8 +390,13 @@ fn mentioned(tx: &Connection, c: &Conversation, text: &str) -> Result<Vec<String
     })
 }
 fn open_run(c: &Connection, conversation: &str, agent: &str) -> Result<Option<Run>> {
-    let f =
-        format!("conversation_id=?1 AND agent_id=?2 AND state IN {} ORDER BY created_at LIMIT 1", run::OPEN);
+    // A one-off AI was chosen only for the interrupted reply. Even while it
+    // waits for quota, later messages belong to the chat's usual route.
+    let f = format!(
+        "conversation_id=?1 AND agent_id=?2 AND state IN {} AND choice->>'$.reply_account' IS NULL
+         ORDER BY created_at LIMIT 1",
+        run::OPEN
+    );
     Ok(run::many(c, &f, params![conversation, agent])?.into_iter().next())
 }
 
@@ -409,6 +414,9 @@ fn recipient_run(tx: &Tx, chat: &Conversation, m: &QueuedMessage, agent: &str) -
 /// redirect another person's task. An explicit join is a separate, run-
 /// and turn-bound request from the author of an already queued message.
 fn follows_request(actor: &Actor, run: &Run) -> bool {
+    if run.reply_account.is_some() {
+        return false;
+    }
     match (actor, &run.actor) {
         (Actor::Person { device_id: a, .. }, Actor::Person { device_id: b, .. }) => a == b,
         (Actor::Owner, Actor::Person { .. }) | (Actor::Person { .. }, Actor::Owner) => false,
