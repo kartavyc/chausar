@@ -24,6 +24,7 @@ pub(crate) mod outside;
 mod paid_media;
 pub(crate) mod removed;
 mod reopen;
+mod reply_recovery;
 mod required_ai;
 mod review;
 pub(crate) mod revocation;
@@ -158,6 +159,11 @@ pub struct Run {
     pub(crate) limited: Option<String>,
     #[serde(skip)]
     pub(crate) reopen: Option<String>,
+    #[serde(skip)]
+    pub(crate) reply_account: Option<String>,
+    /// Only on runs.get for the owner, while this reply can finish on another AI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_revision: Option<String>,
     pub tried: Vec<String>,
     /// The tightest autonomy of everyone who passed this work along.
     pub autonomy: Autonomy,
@@ -240,6 +246,8 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         check_in: saved.check_in,
         limited: saved.limited,
         reopen: saved.reopen,
+        reply_account: saved.reply_account,
+        reply_revision: None,
         tried: json_col(r, "tried")?,
         autonomy: enum_col(r, "autonomy")?,
         tools: limit(r)?,
@@ -364,6 +372,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.machine::<RunMachine>();
     s.machine::<waits::WaitMachine>();
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::AgentWaits(delays::current)));
+    reply_recovery::register(s);
     waits::register(s);
     outside::register(s);
     helpers::register(s);
@@ -384,6 +393,9 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
                 let mut run = in_workspace(db, &ws, &i.id)?;
+                if c.actor == Actor::Owner {
+                    run.reply_revision = reply_recovery::revision(db, &run)?;
+                }
                 if c.actor == Actor::Owner && run.budget.tool_calls.is_some() {
                     run.family_tool_calls = Some(flow::family_used(db, &i.id)?.tool_calls);
                 }

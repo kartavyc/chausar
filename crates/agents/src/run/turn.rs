@@ -205,7 +205,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     let handoff_id = handoff::binding(&ctx, &run)?;
     let isolated = task_review || handoff_id.is_some();
-    let answer_only = isolated || model_chat || run.desktop_question.is_some() || excerpt.is_some();
+    let answer_only = run.reply_account.is_some()
+        || isolated
+        || model_chat
+        || run.desktop_question.is_some()
+        || excerpt.is_some();
     let news = k.db().watch(); // from before the account is looked up
     let resolved = super::check_in::resolve(k, &hub, &run, &a)
         .and_then(|check| check.map_or_else(|| super::removed::account(k, &hub, &run), Ok));
@@ -252,7 +256,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         })?;
     }
     let mut s = k.db().read(|c| context::session(c, &run.conversation_id, &a.id, &r.provider_id))?;
-    if excerpt.is_some() || isolated {
+    if run.reply_account.is_some() || excerpt.is_some() || isolated {
         s = Session::default();
     }
     if s.id.is_some()
@@ -876,6 +880,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     let a = agent::get(tx, &run.agent_id)?;
     if super::required_ai::moved(run, &a) {
         return Ok(None); // taken again at once, on what the owner chose meanwhile
+    }
+    if let Some(revision) = &run.reply_account {
+        super::reply_recovery::check_account(ctx, tx, &run.choice, revision)?;
     }
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;

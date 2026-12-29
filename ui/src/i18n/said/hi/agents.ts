@@ -852,6 +852,7 @@ export const hi: Words = {
   "Choose the project folder itself.": "प्रोजेक्ट फ़ोल्डर को ही चुनें।",
   "Choose who should do it first.": "चुनें कि पहले कौन इसे करेगा।",
   "Connect the account in Settings, Connections.": "सेटिंग, कनेक्शन में खाता जोड़ें।",
+  "Finish this reply with another AI": "दूसरे AI से यह जवाब पूरा करें",
   "Continue stopped work": "रुका हुआ काम जारी रखें",
   "Copy {a} with all it is told and may do": "{a} को, उसे बताई और दी गई हर बात के साथ, कॉपी करें",
   "Correct a memory": "कोई याद सुधारें",

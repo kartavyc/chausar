@@ -108,6 +108,7 @@ export function Parts({
   visual = false,
   messageId,
   authored,
+  systemChat,
   requestingChat,
   firstTaskAgent,
   reactionScope,
@@ -121,6 +122,7 @@ export function Parts({
   visual?: boolean;
   messageId?: string;
   authored?: Message;
+  systemChat?: string;
   requestingChat?: string;
   firstTaskAgent?: string;
   reactionScope?: string;
@@ -248,6 +250,7 @@ export function Parts({
       <One
         key={i}
         part={b.part}
+        systemChat={systemChat}
         visual={visual}
         source={
           visual && messageId && (b.part.type === "view" || b.part.type === "text")
@@ -268,10 +271,12 @@ export function Parts({
 
 function One({
   part: p,
+  systemChat,
   visual,
   source,
 }: {
   part: Part;
+  systemChat?: string;
   visual: boolean;
   source?: import("../dashboards/pin").Source;
 }) {
@@ -331,7 +336,7 @@ function One({
         </p>
       );
     case "error":
-      return <Trouble error={p.error} />;
+      return <Trouble error={p.error} chat={systemChat} />;
     default:
       return null;
   }
@@ -361,7 +366,7 @@ function Card({ kind, id }: { kind: CardKind; id: string }) {
 }
 
 /** Offer only the recovery the engine identified. An uncertain outside action is never a retry. */
-function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }) {
+function Trouble({ error, chat }: { chat?: string; error: Extract<Part, { type: "error" }>["error"] }) {
   const data = (error.data ?? {}) as Record<string, unknown>;
   const mayOpen = useMay("runs.get");
   const mayCheck = useMay("receipts.get");
@@ -387,7 +392,18 @@ function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }
         }
       />
     ) : issue ? (
-      <ProviderRecovery issue={issue} id={typeof data.provider === "string" ? data.provider : undefined} />
+      <ProviderRecovery
+        issue={issue}
+        id={typeof data.provider === "string" ? data.provider : undefined}
+        reply={
+          chat &&
+          issue === "credit" &&
+          typeof data.reply_run === "string" &&
+          typeof data.reply_turn === "number"
+            ? { chat, id: data.reply_run, turn: data.reply_turn }
+            : undefined
+        }
+      />
     ) : null;
   const recovery = uncertain
     ? t("Check whether this happened before trying anything else.")

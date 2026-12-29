@@ -8,12 +8,13 @@ import { useMay, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { DraftModel } from "./draft-model";
 import { ChatModel } from "./chat-model";
+import { FinishReply, type InterruptedReply } from "./finish-reply";
 import type { Issue } from "./provider-status";
 
 const Account = lazy(async () => ({ default: (await import("@/features/ai/provider-row")).ProviderRow }));
 
 type Chat = { conversation: Conversation; team: Agent[] };
-type Props = { id?: string; issue: Issue; chat?: Chat };
+type Props = { id?: string; issue: Issue; chat?: Chat; reply?: InterruptedReply };
 
 function NextAI({ conversation, team }: Chat) {
   const schedule = useHas("conversations.schedule_ai");
@@ -61,7 +62,7 @@ function identity(p: Provider) {
   ]);
 }
 
-export function ProviderRecovery({ id, issue, chat }: Props) {
+export function ProviderRecovery({ id, issue, chat, reply }: Props) {
   const owner = useOwner();
   const list = useMay("providers.list");
   const connect = useMay("providers.connect");
@@ -84,10 +85,10 @@ export function ProviderRecovery({ id, issue, chat }: Props) {
     );
   }
   if (issue === "service" && chat) return <NextAI {...chat} />;
-  return <Review key={JSON.stringify([id, issue])} id={id} issue={issue} chat={chat} />;
+  return <Review key={JSON.stringify([id, issue, reply])} id={id} issue={issue} chat={chat} reply={reply} />;
 }
 
-function Review({ id, issue, chat }: Props) {
+function Review({ id, issue, chat, reply }: Props) {
   const query = useOp("providers.list", {}, { enabled: !!id, topics: ["providers", "usage"] });
   const [seen, review] = useState<{ account: string; checking: boolean }>();
   const matches = id && id !== "default" && !query.error ? query.data?.filter((p) => p.id === id) : [];
@@ -146,7 +147,16 @@ function Review({ id, issue, chat }: Props) {
                   <Account p={account} />
                 </List>
               </Suspense>
-              {chat && plan && <NextAI {...chat} />}
+              {reply && plan ? (
+                <FinishReply
+                  reply={reply}
+                  from={account.id}
+                  list={query.data ?? []}
+                  close={() => review(undefined)}
+                />
+              ) : (
+                chat && plan && <NextAI {...chat} />
+              )}
             </div>
           )}
         </Dialog>

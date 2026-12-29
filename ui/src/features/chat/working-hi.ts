@@ -17,6 +17,10 @@ export const workingHi = {
   "AI is unavailable. Trying again soon.": "अभी AI उपलब्ध नहीं है। चौसर जल्द फिर कोशिश करेगा।",
   "Ask the owner to check the AI plan.": "मालिक से AI प्लान जाँचने को कहें।",
   "Ask the owner to update the AI program.": "मालिक से AI प्रोग्राम अपडेट करने को कहें।",
+  "Finish this reply": "यह जवाब पूरा करें",
+  "This AI will receive the chat to finish this reply. It cannot use tools. Queued messages and chat settings stay as they are.":
+    "इस जवाब को पूरा करने के लिए यह चैट इस AI को मिलेगी। यह टूल इस्तेमाल नहीं कर सकेगा। कतार के संदेश और चैट की सेटिंग नहीं बदलेंगी।",
+  "Choose a model to finish the reply. Charges may apply.": "जवाब पूरा करने के लिए मॉडल चुनें। शुल्क लग सकता है।",
   "Review AI plan": "AI प्लान देखें",
   "Check the AI server address. Chausar will try again.": "AI सर्वर का पता जाँचें। चौसर फिर कोशिश करेगा।",
   "Check AI setup": "AI सेटअप जाँचें",

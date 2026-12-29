@@ -192,6 +192,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         ))}
         <Parts
           messageId={m.id}
+          systemChat={m.sender.kind === "chausar" && !imported ? m.conversation_id : undefined}
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
           reactionScope={
             p.reactionReader && m.sender.kind === "agent" && m.run_id && !imported

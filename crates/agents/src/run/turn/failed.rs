@@ -55,7 +55,7 @@ pub(super) fn failed(
     // Work that follows the usual AI goes on when the owner chooses the next one.
     let waits_for = if removal && run.choice.provider_id.is_none() { "default" } else { provider };
     let switchable = ProviderHub::worth_falling_back(&e);
-    let pinned = run.check_in == Some(Mode::Selected) || run.limited.is_some();
+    let pinned = run.reply_account.is_some() || run.check_in == Some(Mode::Selected) || run.limited.is_some();
     let failures = run.failures + 1;
     let r = k.db().write(|tx| {
         let mut now = get(tx, &run.id)?;
@@ -149,6 +149,7 @@ pub(super) fn failed(
                 agent_choice: now.agent_choice.clone(),
                 own: now.own_ai.clone(),
                 check_in: now.check_in,
+                reply_account: now.reply_account.clone(),
                 limited: now.limited.clone(),
                 reopen: None, reset_at: now.limited.as_ref().and(reset_at),
             };
@@ -210,6 +211,18 @@ pub(super) fn failed(
                 // Possibly a broken session. Once more, from the history.
                 session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
                 get(tx, &run.id)
+            }
+            Code::BudgetExceeded if now.kind == RunKind::Chat && now.actor == Actor::Owner
+                && client.is_some_and(|r| !provider_activity || !r.runtime.capabilities().executes
+                    && !r.runtime.unattributed_tool_steps()) => {
+                let mut error = e.clone();
+                if let Some(data) = error.data.as_mut().and_then(|d| d.as_object_mut())
+                    && data.get("provider").and_then(|v| v.as_str()) == Some(provider)
+                {
+                    data.insert("reply_run".into(), now.id.clone().into());
+                    data.insert("reply_turn".into(), now.turn.into());
+                }
+                drive::fail(tx, &now, &error)
             }
             _ => drive::fail(tx, &now, &e),
         }

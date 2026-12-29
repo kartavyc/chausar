@@ -182,3 +182,13 @@ impl Desk {
         })
     }
 }
+
+impl hub::ProviderHub {
+    /// Check the exact account shown by providers.list, without changing the backup list.
+    pub fn reviewed_pick(&self, db: &Connection, ws: &str, choice: &Choice, revision: &str) -> Result<bool> {
+        self.check_pick(db, ws, choice)?;
+        let resolved = self.resolve_in(db, ws, choice)?;
+        let p = store::get(db, &resolved.provider_id)?;
+        Ok(backup_revision(db, &p, ws)? == revision)
+    }
+}

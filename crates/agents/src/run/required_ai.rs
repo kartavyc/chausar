@@ -37,6 +37,9 @@ pub(super) fn bind(tx: &Tx, id: &str) -> Result<Run> {
     if run.state != RunState::Working {
         return Ok(run);
     }
+    if run.reply_account.is_some() && rule.is_some() {
+        return Err(super::reply_recovery::changed());
+    }
     let mut saved = match (rule, &run.own_ai) {
         (Some(rule), own) if run.choice != rule || run.agent_choice.is_some() || run.backups.is_some() => {
             let own = own.clone().unwrap_or_else(|| Own {

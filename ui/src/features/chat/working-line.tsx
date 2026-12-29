@@ -181,6 +181,11 @@ export function WorkingLine({
           key={ai.id}
           id={notice.id}
           issue={notice.issue}
+          reply={
+            notice.issue === "limit" && conversation.kind === "direct" && current?.kind === "chat"
+              ? { chat: conversation.id, id: run.id, turn: run.turn }
+              : undefined
+          }
           chat={{ conversation, team: conversation.agent_ids.flatMap((id) => byId.get(id) ?? []) }}
         />
       )}
