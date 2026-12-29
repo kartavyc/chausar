@@ -317,9 +317,9 @@
       },
       {
         "id": "OB-messaging-018",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-rich-reply-titles.spec.ts",
-        "note": "Standalone pages, posters and charts supply a title to the card, chat excerpt and opted-in notification preview. Desktop tests use local replies. Native delivery and complete format parity remain unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-rich-reply-mixed.spec.ts",
+        "note": "English and Hindi replies combine aligned tables, coloured code, fractions, accessible charts, safe page previews and poster choices. Link review shows a destination without silently fetching it. Title tests cover notification previews, private fallback and excerpts. Physical OS delivery remains unverified."
       },
       {
         "id": "OB-messaging-019",
@@ -899,9 +899,9 @@
       },
       {
         "id": "OB-computer_use-010",
-        "status": "partial",
-        "file": "apps/desktop/src-tauri/tests/selection_reader.sh",
-        "note": "The Mac selection reader has a deliberate shortcut and its own playback controls. Local tests exercise synthetic selections. Real app switching, accessibility access and other operating systems remain unverified."
+        "status": "tested",
+        "file": "apps/desktop/src-tauri/tests/selection_reader.m",
+        "note": "The Mac selection reader has a session shortcut, a floating playback control, five speeds and separate language voices. Native tests exercise settings, pause, stop and a later selection using synthetic speech. Real app switching, permissions and other operating systems remain unverified."
       },
       {
         "id": "OB-computer_use-011",
@@ -1175,9 +1175,9 @@
       },
       {
         "id": "OB-remote-007",
-        "status": "partial",
-        "file": "ui/tests/e2e/invitation.spec.ts",
-        "note": "Desktop and browser can preview access, accept an invitation and preserve prior sign-ins. Expired or reused invitations fail. Signing out removes access on one device. Ending membership on every device, physical QR scans and remote networks still need verification."
+        "status": "tested",
+        "file": "crates/server/tests/devices/leave_server.rs",
+        "note": "A participant can review an invitation and its rooms, join, then leave across their linked devices. Leaving ends pending offers and differs from signing out. Rejoining needs new authority. Backup recovery also retires unused invitations. Local QR generation and link handling were exercised. A physical scan between networks is unverified."
       },
       {
         "id": "OB-remote-008",
@@ -2187,9 +2187,9 @@
         "id": "RZ-011",
         "area": "Agent work",
         "name": "Learn a skill with owner review",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/skill-teaching.spec.ts",
-        "note": "Owners can resume a lesson, cancel its proposal or approve a reviewed change. Local engine checks cover restart and assignment using a scripted agent. Recording computer actions as a lesson remains open.",
+        "note": "An owner can resume a lesson after reload, cancel a proposed skill or review and assign it. Engine checks confirm restart and explicit assignment with a scripted agent. Recording arbitrary native actions remains separate.",
         "upstream": [
           "packages/adapters/src/bots/teaching-session.ts"
         ]
@@ -2198,9 +2198,9 @@
         "id": "RZ-012",
         "area": "Agent work",
         "name": "Pause and start routines",
-        "status": "partial",
-        "file": "ui/tests/e2e/routine-server.spec.ts",
-        "note": "Start, pause, change or remove scheduled work across workspaces. Tests preserve pauses and refuse stale versions. All provider-specific recovery paths still need checking.",
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_failures.rs",
+        "note": "Desktop tests manage paused work across spaces, edit, resume and remove it while protecting newer changes. Six engine cases cover provider resets, repeated failures, retry, restart, fresh starts and delayed failures after edits. Live providers were not used.",
         "upstream": [
           "packages/adapters/src/routines/routine-failure-pause.ts"
         ]
@@ -2209,9 +2209,9 @@
         "id": "RZ-013",
         "area": "Agent work",
         "name": "Event triggers for apps",
-        "status": "partial",
-        "file": "crates/workflows/src",
-        "note": "Workflows and hooks start work from events. Every provider event and delivery behaviour has not been compared.",
+        "status": "tested",
+        "file": "crates/engine/tests/mcp_event_routines.rs",
+        "note": "A local app can trigger reviewed work. Tests exercise event filters, restart, replay, late pages, incomplete history and withdrawal of access. Individual provider subscriptions and live delivery remain unverified.",
         "upstream": [
           "packages/adapters/src/triggers/app-triggers.ts"
         ]
@@ -2418,9 +2418,9 @@
         "id": "RZ-032",
         "area": "Pages & media",
         "name": "Live dashboard and snapshot links",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-history.spec.ts",
-        "note": "Live pages, expiring protected copies, comparisons by matching group and unit, plus Markdown and static HTML report tabs with history, presentation and export. Tests used local data. Hosted sharing remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-live.spec.ts",
+        "note": "Live views refresh and stop after loss of access. A different workspace cannot open them. Historical snapshots preserve dates and groups, and reviewed replacement keeps the protected link, passcode and expiry. Local servers only.",
         "upstream": [
           "packages/adapters/src/pages/page-revision.ts"
         ]
@@ -2451,9 +2451,9 @@
         "id": "RZ-035",
         "area": "Pages & media",
         "name": "Quote and reconcile generation costs",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/content/tests/generation/orders.rs",
-        "note": "Local cases cover a shared workspace limit, one reservation and receipt across restart, and recovery of uncertain orders. Desktop review blocks invalid quantities and requires a fresh decision after a price change. Outside charges and reconciliation with real provider invoices remain unverified.",
+        "note": "An original estimate of 20 cents remains alongside a reported charge of 14 cents. Tests also reconcile owner-entered rupee charges once, reject stale corrections and hold uncertain orders against capacity. No real provider invoice or hosted credit settlement was used.",
         "upstream": [
           "packages/adapters/src/media/media-generation-tools.ts"
         ]
@@ -2736,9 +2736,9 @@
         "id": "RZ-060",
         "area": "Desktop",
         "name": "Dictate locally without a voice provider",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/voice-field.spec.ts",
-        "note": "Dictation used only the local speech route, allowed review and refused cloud fallback without a model. The microphone was simulated. Hindi setup could not find Voice mode at 360 or 390 pixels. Real speech across pauses remains unverified.",
+        "note": "Local dictation leaves words editable, protects credential fields, preserves drafts and refuses cloud fallback if the model is missing. The corrected Hindi setup passed at 360 and 390 pixels. Microphone input was simulated. Physical speech across pauses remains unverified.",
         "upstream": [
           "apps/desktop/src/main/system/system-speech.ts",
           "apps/desktop/src/main/point-ask/local-speech.ts"
@@ -3076,9 +3076,9 @@
         "id": "RZ-089",
         "area": "Apps",
         "name": "Preview a repository plugin and select its parts",
-        "status": "partial",
-        "file": "ui/tests/e2e/plugin-folder.spec.ts",
-        "note": "A pinned repository subtree can be reviewed and selected skills and servers installed. Tests used local folders and synthetic repository replies including a moved revision and a truncated tree. Live retrieval is unverified.",
+        "status": "tested",
+        "file": "ui/tests/unit/repository-plugin.test.ts",
+        "note": "A pinned repository can be reviewed with a choice of skills and servers. Tests preserve selected resources, refuse moved commits and incomplete trees, and leave new tools unauthorized. Repository responses were simulated. Remote GitHub retrieval remains unverified.",
         "upstream": [
           "packages/adapters/src/integrations/plugin-source.ts",
           "packages/adapters/src/integrations/plugin-connectors.ts",
@@ -3089,9 +3089,9 @@
         "id": "RZ-090",
         "area": "Apps",
         "name": "Keep skill resources with their owning plugin",
-        "status": "partial",
-        "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Local skill references remain tied to their reviewed revisions. Checks cover HTML, PNG, JPEG and WebP, including stale reads and replacement. Remote plugin updates remain unverified.",
+        "status": "tested",
+        "file": "crates/agents/tests/skill_resources.rs",
+        "note": "Supported nested skill resources stay tied to their owning revisions across restart, replacement and rollback. Identical file names stay separate and stale readers cannot see a replacement. Remote plugin updates remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/plugin-skill-resources.ts",
           "apps/api/src/integrations/plugin-installs.ts"
@@ -3101,9 +3101,9 @@
         "id": "RZ-091",
         "area": "Apps",
         "name": "Moderate plugin submissions for a shared directory",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/market/tests/catalogue/community.rs",
-        "note": "Catalogue and desktop moderation tests including Hindi review passed with local data. No hosted directory was used.",
+        "note": "Host review covers only submitted bytes. Local tests return feedback to the source workspace, reject changed inputs, remove withdrawn previews and keep installed drafts paused. Desktop review includes Hindi. A public hosted directory remains unverified.",
         "upstream": [
           "apps/api/src/integrations/plugin-submissions.ts",
           "apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx"
@@ -3196,9 +3196,9 @@
         "id": "RZ-099",
         "area": "Autonomy",
         "name": "Watch files or folders on the bot’s computer",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/routine_file_watch.rs",
-        "note": "Scheduled checks compare metadata for up to twenty paths under one agent folder on Mac or Linux. Optional replacement tracking detects renamed empty folders and same-size replacements. Local cases cover restart, missed checks, changes during an active run, run history and refusal of links outside the folder. A separate remote machine remains unverified.",
+        "note": "Scheduled metadata checks cover up to twenty paths in one agent folder on Mac or Linux. Checks cover restart, same-sized replacements, missed checks, changes during work and keeping unrelated paths out. This does not establish continuous file streaming.",
         "upstream": [
           "packages/adapters/src/routines/routine-watch.ts"
         ]
@@ -3613,7 +3613,7 @@
         "name": "Give a page recipient edit rights on the owner’s lists",
         "status": "partial",
         "file": "ui/tests/e2e/dashboard-page-reviewers.spec.ts",
-        "note": "A paired reviewer can change a selected field on the owner’s list to one permitted value. Reopening shows the change and the reverse edit is refused. Local checks cover restart, stale grants, read-only downgrade and explicit widening. Editing through an outside recipient link remains open.",
+        "note": "A paired reviewer with record access can change a selected field to a permitted value. Restart, stale grants, reversal and read-only downgrade are covered. A recipient still needs independent record permissions. Narrow delegation through the owner’s page grant remains open.",
         "upstream": [
           "apps/api/src/content/page-collection-sharing.ts",
           "apps/web/src/components/pages/SharePopover.tsx"
@@ -3791,9 +3791,9 @@
         "id": "RZ-149",
         "area": "Conversation",
         "name": "React to a question or a takeover request",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/computer-hand-back-reaction.spec.ts",
-        "note": "English and Hindi tests cover reactions to questions and browser handoffs. The computer handoff needs a separate current confirmation. A simulated desktop checked this path. Physical control remains unverified.",
+        "note": "English and Hindi tests cover reactions to questions, browser requests and computer handovers. Acting requires a separate, current confirmation. The computer was simulated.",
         "upstream": [
           "apps/api/src/threads/thread-reactions.ts"
         ]
@@ -3896,9 +3896,9 @@
         "id": "RZ-158",
         "area": "Messaging",
         "name": "Let a matching routine answer a team message first",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/slack_routing.rs",
-        "note": "A matching Slack workflow claims the message before a fallback draft. Local cases cover redelivery, restart, rolled-back starts and lost access. The fallback uses reviewed thread history, excludes unsent drafts and drops access after an account change. Live routing and delivery beyond the simulated Slack path remain unverified.",
+        "note": "A matching Slack workflow gets first choice once across restart and redelivery. Failed starts leave one guarded, unsent draft. Tests cover account changes, revoked or restored grants, selected attachments and thread isolation. Live routing remains unverified.",
         "upstream": [
           "apps/api/src/messaging/team-chat-inbound.ts",
           "apps/api/src/messaging/messaging-routine-wakes.ts"
@@ -3935,9 +3935,9 @@
         "id": "RZ-161",
         "area": "Messaging",
         "name": "Link direct messages from Microsoft Teams or Feishu/Lark",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/teams-lark.spec.ts",
-        "note": "Eight English and Hindi cases cover Teams and Feishu/Lark direct conversations, changed quiet hours, personal integrations, device and owner access, sync withdrawal and account repair. Stale decisions create no outbound message or receipt. No live sign-in or delivery.",
+        "note": "Eight local English and Hindi cases link Teams and Feishu/Lark direct chats. Changed senders, sync withdrawal, repaired logins, quiet hours and loss of access stop stale actions without an outbound receipt. Fixtures start after provider ingestion. Live sign-in and delivery remain unverified.",
         "upstream": [
           "packages/adapters/src/providers/messaging/teams/teams-messaging.ts",
           "packages/adapters/src/providers/messaging/lark/lark-messaging.ts"
@@ -3959,9 +3959,9 @@
         "id": "RZ-163",
         "area": "Messaging",
         "name": "Hold outbound messages after too many unanswered sends",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/tests/sendblue.rs",
-        "note": "Sendblue holds the next message after 140 unanswered sends until a verified inbound reply. Local checks cover concurrent reservations, retry and uncertain delivery. Live carrier handling remains unverified.",
+        "note": "After 140 unanswered Sendblue messages, the next message is held until a verified reply. The test covers concurrent reservations, retries, uncertain delivery and STOP. The owner initiates any resend. Carrier delivery remains unverified.",
         "upstream": [
           "packages/adapters/src/messaging/messaging-outbound-queue.ts"
         ]
@@ -4089,9 +4089,9 @@
         "id": "RZ-174",
         "area": "Models",
         "name": "Refresh subscription allowances and show reset times",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/codex-limits-refresh.spec.ts",
-        "note": "Desktop shows remaining usage and reset times from a local Codex program. Late data for a replaced login is discarded and elapsed resets are distinguished. No extra prompt is sent. Live subscriptions and other programs without quota data remain unverified.",
+        "note": "For Codex the owner can refresh reported subscription limits and reset times without a model call. Missing readings stay unknown. A changed login removes old readings and models. Live allowance data and equivalent reporting for Claude remain unverified.",
         "upstream": [
           "apps/web/src/pages/settings/UsageSettingsPanel.tsx",
           "docs/models.md"
@@ -4124,9 +4124,9 @@
         "id": "RZ-177",
         "area": "Administration",
         "name": "Enroll and sign in with an account passkey",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/server/src/account/tests/browser_passkey.rs",
-        "note": "Chromium used a virtual authenticator against the loopback page to enroll, reject an invalid signature, cancel and sign in. Server and backup tests cover revocation, interruption and older backups. Physical devices and native window handoff remain unverified.",
+        "note": "Chromium enrolled a virtual passkey and signed in through the loopback page. Cancellation, rejection, a second passkey and revocation are covered. A switched window cannot publish an earlier result. A physical authenticator and installed-window return remain unverified.",
         "upstream": [
           "apps/web/src/components/account/PasskeySettings.tsx",
           "apps/web/src/components/account/PasskeySignIn.tsx",
@@ -4198,9 +4198,9 @@
         "id": "RZ-183",
         "area": "Administration",
         "name": "Expose bots as models to an OpenAI-compatible client",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/openai_compat.rs",
-        "note": "All eight local API tests passed including streaming, isolation, concurrent limits across keys, disconnect and revocation. Interoperability with a live independent client remains open.",
+        "note": "Eight API checks and an independent Python HTTP client cover scoped listing, English completion, Hindi event streaming, concurrency, hidden bots and key revocation. An unaffected key keeps its own access. No vendor SDK or live model was used.",
         "upstream": [
           "apps/api/src/bot-access/openai-compat.ts",
           "apps/api/src/bot-access/public-api-routes.ts"
