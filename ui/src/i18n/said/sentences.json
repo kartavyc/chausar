@@ -549,6 +549,10 @@
       "crate": "business"
     },
     {
+      "text": "A draft: look it over and publish it to switch it on.",
+      "crate": "market"
+    },
+    {
       "text": "A file called {rel} is already there.",
       "crate": "files"
     },
@@ -719,6 +723,10 @@
     {
       "text": "A paired device already has access to this personal workspace. Review its access first.",
       "crate": "server"
+    },
+    {
+      "text": "A part of it was deleted outside the marketplace.",
+      "crate": "market"
     },
     {
       "text": "A part of this file is larger than it may be, so nothing was brought in.",
@@ -1374,6 +1382,10 @@
     },
     {
       "text": "Agents ask you first unless you allow it.",
+      "crate": "market"
+    },
+    {
+      "text": "Agents can use it.",
       "crate": "market"
     },
     {
@@ -2513,6 +2525,10 @@
       "crate": "careers"
     },
     {
+      "text": "Bring it back",
+      "crate": "market"
+    },
+    {
       "text": "Bring it back first.",
       "crate": "workflows"
     },
@@ -3389,6 +3405,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Check",
+      "crate": "market"
+    },
+    {
       "text": "Check Activity and the original record or service. Mark the finding done if the step happened, or dismiss it if it did not.",
       "crate": "business"
     },
@@ -4071,6 +4091,14 @@
     {
       "text": "Check the server name and port, then try again.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the server to see what it offers.",
+      "crate": "market"
+    },
+    {
+      "text": "Check the server’s input names and where each value goes.",
+      "crate": "market"
     },
     {
       "text": "Check the service address and try again.",
@@ -8665,6 +8693,10 @@
       "crate": "providers"
     },
     {
+      "text": "Install again",
+      "crate": "market"
+    },
+    {
       "text": "Install and check a reviewed local MCP program",
       "crate": "connect"
     },
@@ -8694,6 +8726,10 @@
     },
     {
       "text": "Installed playbooks",
+      "crate": "market"
+    },
+    {
+      "text": "Installed.",
       "crate": "market"
     },
     {
@@ -9223,6 +9259,10 @@
     {
       "text": "Its numbers are no longer kept by themselves. What was kept stays.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Its numbers are up to date.",
+      "crate": "market"
     },
     {
       "text": "Its output mentions them and it is still writing to it. Close the terminal, then forget them again to clear it.",
@@ -11121,6 +11161,10 @@
       "crate": "browser"
     },
     {
+      "text": "No tools are available. Review the server and your tool selection.",
+      "crate": "market"
+    },
+    {
       "text": "No window title could be read.",
       "crate": "computer"
     },
@@ -11243,6 +11287,14 @@
     {
       "text": "Not shown",
       "crate": "files"
+    },
+    {
+      "text": "Not signed in yet.",
+      "crate": "market"
+    },
+    {
+      "text": "Not started yet. Starting it the first time may download its program.",
+      "crate": "market"
     },
     {
       "text": "Not switched on: {problems}.",
@@ -13665,6 +13717,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Published and running when it is started.",
+      "crate": "market"
+    },
+    {
       "text": "Publishers' keys you trusted. A move takes them along; from a file, they are trusted again when you next install from them.",
       "crate": "server"
     },
@@ -14174,6 +14230,10 @@
     },
     {
       "text": "Reads the record name and chosen fields in this workspace.",
+      "crate": "market"
+    },
+    {
+      "text": "Ready for work.",
       "crate": "market"
     },
     {
@@ -15437,6 +15497,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Review the skill before using it.",
+      "crate": "market"
+    },
+    {
       "text": "Review the teaching proposal before changing this skill.",
       "crate": "agents"
     },
@@ -15463,6 +15527,10 @@
     {
       "text": "Review this routine before switching it on.",
       "crate": "workflows"
+    },
+    {
+      "text": "Review this server’s access.",
+      "crate": "market"
     },
     {
       "text": "Review visible text for one agent",
@@ -15691,6 +15759,10 @@
     {
       "text": "Running turns keep their current AI. New turns that follow the agent use this choice.",
       "crate": "agents"
+    },
+    {
+      "text": "Running, with its tools offered to agents.",
+      "crate": "market"
     },
     {
       "text": "Running.",
@@ -17137,6 +17209,10 @@
       "crate": "server"
     },
     {
+      "text": "Set up {title} separately before installing this package.",
+      "crate": "market"
+    },
+    {
       "text": "Set up, but not tried yet.",
       "crate": "providers"
     },
@@ -17509,6 +17585,10 @@
       "crate": "careers"
     },
     {
+      "text": "Some of its numbers cannot be worked out.",
+      "crate": "market"
+    },
+    {
       "text": "Some of this file could not be brought in, so nothing was.",
       "crate": "server"
     },
@@ -17799,6 +17879,10 @@
     {
       "text": "Start from a template, or connect a model in Settings.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Start it",
+      "crate": "market"
     },
     {
       "text": "Start it and list its tools",
@@ -18247,6 +18331,10 @@
     {
       "text": "Switch to a different Codex copy before removing this one.",
       "crate": "providers"
+    },
+    {
+      "text": "Switched off.",
+      "crate": "market"
     },
     {
       "text": "Switched on",
@@ -20057,6 +20145,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent is paused.",
+      "crate": "market"
+    },
+    {
       "text": "The agent is still working on a draft for this comment.",
       "crate": "dashboards"
     },
@@ -20119,6 +20211,10 @@
     {
       "text": "The agent suggested nothing that can be used.",
       "crate": "dashboards"
+    },
+    {
+      "text": "The agent was archived.",
+      "crate": "market"
     },
     {
       "text": "The agent was deleted. Some work is still stopping.",
@@ -22097,6 +22193,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The routine is paused.",
+      "crate": "market"
+    },
+    {
       "text": "The routing decision is in the chat.",
       "crate": "agents"
     },
@@ -22189,6 +22289,10 @@
       "crate": "connect"
     },
     {
+      "text": "The server check failed. Open the server to review access or try again.",
+      "crate": "market"
+    },
+    {
       "text": "The server did not accept the sign-in.",
       "crate": "agents"
     },
@@ -22199,6 +22303,10 @@
     {
       "text": "The server sent an unsafe {what}, so nothing was sent there.",
       "crate": "connect"
+    },
+    {
+      "text": "The server setup changed. Review the new setup, then remove and reinstall to switch.",
+      "crate": "market"
     },
     {
       "text": "The server's model list changed. Check it and choose again.",
@@ -22267,6 +22375,10 @@
     {
       "text": "The skill changed or has a pending suggestion. Review it before adding this correction.",
       "crate": "agents"
+    },
+    {
+      "text": "The skill is switched off.",
+      "crate": "market"
     },
     {
       "text": "The skill {title}",
@@ -22553,8 +22665,16 @@
       "crate": "workflows"
     },
     {
+      "text": "The workflow is paused.",
+      "crate": "market"
+    },
+    {
       "text": "The workflow or earlier run changed during review.",
       "crate": "workflows"
+    },
+    {
+      "text": "The workflow was put away.",
+      "crate": "market"
     },
     {
       "text": "The workspace changed. Check its status again.",
