@@ -118,6 +118,24 @@ export const destinations = [
   },
   { id: "font", title: "Font", section: "this-device", words: "typeface typography Geist system फ़ॉन्ट फॉन्ट" },
   {
+    id: "chat-spacing",
+    title: "Chat line spacing",
+    section: "this-device",
+    words: "chat spacing line height gap compact roomy चैट में पंक्तियों का अंतर लाइन दूरी जगह",
+  },
+  {
+    id: "code-font",
+    title: "Code font",
+    section: "this-device",
+    words: "monospace Geist Mono typeface कोड का फ़ॉन्ट फॉन्ट मोनो",
+  },
+  {
+    id: "menu-animation",
+    title: "Animate menus and dialogs",
+    section: "this-device",
+    words: "menu dialog animation motion popup transition मेन्यू और डायलॉग का एनिमेशन मेनू हलचल",
+  },
+  {
     id: "motion",
     title: "Reduce motion",
     section: "this-device",

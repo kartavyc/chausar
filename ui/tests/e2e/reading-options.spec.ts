@@ -1,4 +1,5 @@
-import { expect, test } from "./fixtures";
+import { desktopComputers } from "./computers";
+import { expect, KEYS, test } from "./fixtures";
 
 const settings = "/settings/this-device";
 const options = "[data-reading-options]";
@@ -175,4 +176,104 @@ test("damaged old choices fall back to usable defaults and can be replaced", asy
   await page.reload();
   await panel.locator("summary").click();
   await expect(panel.locator("figure p")).toHaveCSS("line-height", "21px");
+});
+
+test("search opens the exact reading choice again after closing it and restores the section on Back", async ({
+  app,
+  page,
+}) => {
+  await app.open(page, settings, await app.workspace("Paper shop"));
+  const panel = page.locator(options);
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  const find = async (query: string, id: string, label: string) => {
+    await search.fill(query);
+    await search.press("Enter");
+    await expect(page).toHaveURL(app.url + settings + "?show=" + id);
+    const row = panel.getByRole("group", { name: label, exact: true });
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(row.locator('[aria-checked="true"]')).toBeFocused();
+  };
+  await find("line spacing", "chat-spacing", "Chat line spacing");
+  await panel.locator("summary").click();
+  await expect(panel.locator("figure")).toBeHidden();
+  await find("Chat line spacing", "chat-spacing", "Chat line spacing");
+  await find("Geist Mono", "code-font", "Code font");
+  await find("menu animation", "menu-animation", "Animate menus and dialogs");
+  await expect(panel.getByRole("button", { name: "Reset these three choices" })).toBeDisabled();
+  await page.goBack();
+  await expect(panel.getByRole("group", { name: "Code font" })).toBeFocused();
+  await page.goBack();
+  await expect(panel.getByRole("group", { name: "Chat line spacing" })).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(app.url + settings);
+  await expect(panel.locator("figure")).toBeHidden();
+});
+
+test("Hindi search on a narrow screen opens readable choices and restores a direct link", async ({
+  app,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await app.open(page, "/settings", await app.workspace("कागज़ की दुकान"));
+  await page.getByRole("radio", { name: "हिन्दी" }).click();
+  await page.getByRole("radio", { name: "सबसे बड़ा" }).click();
+  for (const [title, id] of [
+    ["चैट में पंक्तियों का अंतर", "chat-spacing"],
+    ["कोड का फ़ॉन्ट", "code-font"],
+    ["मेन्यू और डायलॉग का एनिमेशन", "menu-animation"],
+  ] as const) {
+    const search = page.getByRole("searchbox", { name: "सेटिंग्स खोजें" });
+    await search.fill(title);
+    await page
+      .getByRole("search")
+      .getByRole("button", { name: new RegExp(title) })
+      .click();
+    await expect(page).toHaveURL(app.url + settings + "?show=" + id);
+    const row = page.getByRole("group", { name: title, exact: true });
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await page.reload();
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await page.goBack();
+    await expect(search).toBeVisible();
+  }
+});
+
+test("Back restores the reading choice on its original computer and retains device preferences", async ({
+  app,
+  second,
+  page,
+}) => {
+  const ws = await app.workspace("Printing");
+  await second.call("providers.connect", { id: "openai", key: KEYS.good });
+  await second.workspace("Binding");
+  const host = new URL(second.url).host;
+  await desktopComputers(page, app, ws, [{ id: host, name: host, url: second.url, token: second.token }]);
+  await page.goto("http://tauri.localhost" + settings + "?show=code-font");
+  const rail = page.getByRole("navigation", { name: "Computers", exact: true });
+  const local = rail.getByRole("button", { name: "This computer", exact: true });
+  const remote = rail.getByRole("button", { name: host, exact: true });
+  const font = page.getByRole("group", { name: "Code font", exact: true });
+  await expect(font).toBeFocused();
+  await font.getByRole("radio", { name: "Geist Mono" }).click();
+  await remote.click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("menu animation");
+  await search.press("Enter");
+  const motion = page.getByRole("group", { name: "Animate menus and dialogs", exact: true });
+  await expect(motion).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Geist Mono" })).toBeChecked();
+  await local.click();
+  await expect(local).toHaveAttribute("aria-pressed", "true");
+  await page.goBack();
+  await expect(remote).toHaveAttribute("aria-pressed", "true");
+  await expect(motion).toBeFocused();
+  await expect(motion).toBeInViewport();
+  await page.reload();
+  await expect(page.getByRole("alert")).toHaveText("Choose a computer, then reopen Settings.");
+  await expect(motion).toHaveCount(0);
 });

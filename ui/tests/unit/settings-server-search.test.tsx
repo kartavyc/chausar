@@ -654,28 +654,34 @@ it("focuses an async SettingTarget when its control arrives unless the person na
   expect(doc.activeElement).toBe(other);
 });
 
-it.each(["en", "hi"] as const)(
-  "finds the app language, appearance and personal logo choice in %s",
-  async (language) => {
-    prefs.set((v) => ({ ...v, language }));
-    await render();
-    for (const [query, target] of [
-      ["भाषा", "language"],
-      ["हिन्दी", "language"],
-      ["हिंदी", "language"],
-      ["bhasha", "language"],
-      ["app language", "language"],
-      ["dark mode", "appearance"],
-      ["डार्क मोड", "appearance"],
-      ["लोगो का रंग", "logo-colour"],
-      ["logo color", "logo-colour"],
-    ] as const) {
-      await search(query);
-      await open();
-      expect(state.go.mock.lastCall?.[0], query).toBe("/settings/this-device?show=" + target);
-    }
-  },
-);
+it.each(["en", "hi"] as const)("finds language, appearance and reading choices in %s", async (language) => {
+  prefs.set((v) => ({ ...v, language }));
+  await render();
+  for (const [query, target] of [
+    ["भाषा", "language"],
+    ["हिन्दी", "language"],
+    ["हिंदी", "language"],
+    ["bhasha", "language"],
+    ["app language", "language"],
+    ["dark mode", "appearance"],
+    ["डार्क मोड", "appearance"],
+    ["लोगो का रंग", "logo-colour"],
+    ["logo color", "logo-colour"],
+    ["chat line spacing", "chat-spacing"],
+    ["चैट में पंक्तियों का अंतर", "chat-spacing"],
+    ["line height", "chat-spacing"],
+    ["code font", "code-font"],
+    ["कोड का फ़ॉन्ट", "code-font"],
+    ["Geist Mono", "code-font"],
+    ["animate menus and dialogs", "menu-animation"],
+    ["मेन्यू और डायलॉग का एनिमेशन", "menu-animation"],
+    ["dialog animation", "menu-animation"],
+  ] as const) {
+    await search(query);
+    await open();
+    expect(state.go.mock.lastCall?.[0], query).toBe("/settings/this-device?show=" + target);
+  }
+});
 
 it("shows the active group, direct links for single pages and only the permitted links after access changes", async () => {
   const general: SettingsPage = { id: "this-device", title: "This device", group: "general" };

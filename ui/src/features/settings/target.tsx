@@ -222,6 +222,9 @@ function focus(el: HTMLElement | null) {
   if (!el || el.isConnected === false) return false;
   const classes = el.className || el.getAttribute("class") || "";
   if (classes.includes("empty:hidden") && (el.childElementCount ?? el.childNodes.length) === 0) return false;
+  // A repeat search can reach the same URL after the owner closed the section.
+  const details = el.closest?.("details");
+  if (details) details.open = true;
   el.focus({ preventScroll: true });
   if (document.activeElement !== el) return false;
   el.scrollIntoView?.({ block: "center" });
@@ -252,6 +255,9 @@ export function SettingTarget({
   useEffect(() => {
     const el = ref.current;
     if (!active || !el) return;
+    // Leave sections that were already open as the owner had them.
+    const details = el.closest?.("details");
+    const restoreClosed = details && !details.open;
     // The access list, async desktop probes and other rows above this one can arrive after mount.
     // Wait until the control renders, keep it visible, and cancel as soon as the person navigates.
     const content = el.closest?.("#page-scroll")?.firstElementChild;
@@ -306,6 +312,7 @@ export function SettingTarget({
     return () => {
       cancelAnimationFrame(frame);
       stop();
+      if (restoreClosed) details.open = false;
     };
   }, [active]);
   return (

@@ -183,7 +183,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Instructions | Import, edit and download instructions. Reject bad files and preserve competing edits. | agent-instructions | 2 | review.png |
 | Agents → Memory limit | Limit new memories and keep earlier notes at both widths. | agent-memory-budget | 2 | memory-1280.png limit-390.png |
 | Chat → Review agent edits | Inspect proposed changes, reject a stale proposal and recover a missing result without approving twice. | agent-profile-chat | 3 | |
-| Agents → Review a picture | Choose a saved picture, reject a changed file and check the 512 KiB limit before saving the profile. | agent-profile-workspace-picture | 4 | |
+| Agents → Review a picture | Crop a local photo up to 12 MiB. For changes requested in chat, accept workspace pictures up to 512 KiB and reject changed files. | agent-profile-workspace-picture | 5 | |
 | Agents → Edit profile | Compare versions and prevent an outdated or unguarded edit from replacing newer details. | agent-profile-edit | 3 | compare.png |
 | Agents → Transfer | Preview and import a restricted helper. Review and reimport a single exported agent. Reject ambiguous files. | agent-transfer | 2 | |
 | Agents → Autonomy | Cancel and confirm independent sending before creation. Check defaults and preserve permissions when moving a peer. | agent-permission-consent | 1 | |
@@ -288,7 +288,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
 | Settings → Appearance | Change font and motion settings in English and Hindi and reload. Respect the computer’s motion preference. | appearance | 4 | |
-| Settings → Reading comfort | Change code font, chat spacing and menu motion independently. Reload and recover unusable saved choices in English and Hindi. | reading-options | 3 | reading-options.png reading-hindi.png |
+| Settings → Reading comfort | Find and change code font, chat spacing and menu motion independently in English and Hindi. Restore the right choice after switching computers, reloading or going back. | reading-options | 6 | reading-options.png reading-hindi.png |
 | Account → Export | Review workspace and diagnostic exports without downloading them. Try opening the same controls as a remote member or viewer. | account-menu-exports | 5 | |
 | Chat → Archive task | Archive a chat task, find it and restore it in English and Hindi. | task-archive | 2 | |
 | Dashboard → Board | Cancel a change, move a record by keyboard, undo it and reload. Check that hidden fields stay private. | dashboard-board | 2 | |

@@ -11,8 +11,8 @@ export const profileHi = {
   "Choose a picture that is ready to share from this workspace.":
     "इस वर्कस्पेस से ऐसी तस्वीर चुनें जो साझा करने के लिए तैयार हो।",
   "Choose a PNG, JPEG or WebP picture up to 512 KB.": "512 KB तक की PNG, JPEG या WebP तस्वीर चुनें।",
-  "PNG, JPEG or WebP up to 512 KB. You can also request changes without a picture.":
-    "512 KB तक की PNG, JPEG या WebP तस्वीर। आप बिना तस्वीर के भी बदलाव माँग सकते हैं।",
+  "For chat, choose a PNG, JPEG or WebP up to 512 KB. You can also request changes without a picture.":
+    "चैट के लिए 512 KB तक की PNG, JPEG या WebP तस्वीर चुनें। आप बिना तस्वीर के भी बदलाव माँग सकते हैं।",
   "Sending the draft shares this picture with the AI. Review the square crop before saving.":
     "मसौदा भेजने पर यह तस्वीर एआई को भी मिलेगी। सहेजने से पहले तस्वीर का चौकोर हिस्सा जाँच लें।",
   "Use the attached picture for this profile.": "इस प्रोफ़ाइल में साथ भेजी गई तस्वीर लगाएँ।",

@@ -78,12 +78,15 @@ function dimensions(raw: ArrayBuffer): [number, number] | null {
   return null;
 }
 
+// The local picker sends only a 96 × 96 crop. Keep the smaller limit for
+// workspace files decoded by the engine and for inline previews.
+export const localPictureLimit = 12 * 1024 * 1024;
+export const portraitLimit = 512 * 1024;
+
 export async function localPicture(file: File) {
-  if (!file.size || file.size > 12 * 1024 * 1024) return null;
+  if (!file.size || file.size > localPictureLimit) return null;
   return decodePicture(await file.arrayBuffer(), 8192);
 }
-
-export const portraitLimit = 512 * 1024;
 
 /** Content makes a small WebP from the stored asset. Treat the inline bytes
  * like a local file and check both lengths and picture bounds before decoding. */

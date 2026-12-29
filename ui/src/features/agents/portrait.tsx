@@ -13,7 +13,7 @@ import {
   clamp,
   drawCrop,
   localPicture,
-  portraitLimit,
+  localPictureLimit,
   saveCrop,
   span,
 } from "./portrait-pixels";
@@ -101,14 +101,14 @@ export function PictureButtons({ a, generation = true }: { a: Agent; generation?
     const i = ++ticket.current;
     setLoading(true);
     setError(undefined);
-    const bitmap = image.size <= portraitLimit ? await localPicture(image).catch(() => null) : null;
+    const bitmap = await localPicture(image).catch(() => null);
     if (i !== ticket.current) {
       bitmap?.close();
       return;
     }
     setLoading(false);
     if (bitmap) setChoice({ bitmap, previous: latest });
-    else setError(image.size > portraitLimit ? "large" : "invalid");
+    else setError(image.size > localPictureLimit ? "large" : "invalid");
   }
   async function clear() {
     const i = ticket.current;
@@ -159,11 +159,13 @@ export function PictureButtons({ a, generation = true }: { a: Agent; generation?
           </Button>
         )}
       </div>
-      <p className="text-xs text-mute">{t("PNG, JPEG or WebP up to 512 KB. A still picture is saved.")}</p>
+      <p className="text-xs text-mute">
+        {t("PNG, JPEG or WebP up to 12 MB. Your crop is saved as a still picture.")}
+      </p>
       {error && (
         <p role="alert" className="text-sm text-fail">
           {error === "large"
-            ? t("Choose a PNG, JPEG or WebP picture up to 512 KB.")
+            ? t("This file is too large. Choose a picture up to 12 MB.")
             : t("Choose a readable picture up to 24 megapixels and 8,192 pixels per side.")}
         </p>
       )}

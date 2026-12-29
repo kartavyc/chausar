@@ -58,7 +58,9 @@ export function WorkspacePortrait({
       <p className="text-sm text-mute">
         {file
           ? t("Sending the draft shares this picture with the AI. Review the square crop before saving.")
-          : t("PNG, JPEG or WebP up to 512 KB. You can also request changes without a picture.")}
+          : t(
+              "For chat, choose a PNG, JPEG or WebP up to 512 KB. You can also request changes without a picture.",
+            )}
       </p>
       {open && (
         <Dialog open title={t("Choose a workspace picture")} width="lg" onOpenChange={show}>

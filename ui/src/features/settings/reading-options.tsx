@@ -4,6 +4,7 @@ import { Segmented, Switch, prefs, useStore } from "@/kit";
 import { Button } from "@/kit/button";
 import { type Reading, readingDefaults, readingFor } from "@/kit/appearance";
 import { useReducedMotion } from "@/kit/startup-motion";
+import { SettingTarget } from "./target";
 
 export function ReadingOptions() {
   const { codeFont, chatSpacing, menuAnimation } = readingFor(useStore(prefs));
@@ -16,7 +17,7 @@ export function ReadingOptions() {
         {t("Chat spacing, code and motion")}
       </summary>
       <div className="flex flex-col gap-4 pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <SettingTarget name="chat-spacing" className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">{t("Chat line spacing")}</span>
           <Segmented
             className="narrow:w-full"
@@ -29,8 +30,8 @@ export function ReadingOptions() {
               { value: "roomy", label: t("Roomy") },
             ]}
           />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        </SettingTarget>
+        <SettingTarget name="code-font" className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">{t("Code font")}</span>
           <Segmented
             className="narrow:w-full"
@@ -43,7 +44,7 @@ export function ReadingOptions() {
               { value: "system", label: t("Computer") },
             ]}
           />
-        </div>
+        </SettingTarget>
         <figure className="border-l-2 border-line-strong pl-3">
           <figcaption className="mb-1 text-xs font-medium text-mute">{t("Chat preview")}</figcaption>
           <p className="chat-prose text-read">
@@ -55,14 +56,14 @@ export function ReadingOptions() {
             </code>
           </p>
         </figure>
-        <div className="pr-2">
+        <SettingTarget name="menu-animation" className="pr-2">
           <Switch
             label={t("Animate menus and dialogs")}
             hint={still ? t("Paused while reduced motion is on.") : undefined}
             checked={menuAnimation}
             onChange={(menuAnimation) => set({ menuAnimation })}
           />
-        </div>
+        </SettingTarget>
         <Button
           size="sm"
           className="self-start"
