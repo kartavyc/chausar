@@ -9,6 +9,7 @@ import { typing } from "@/kit/keys";
 import { computerPrefix } from "@/shell/shortcuts";
 import { useStore } from "@/kit/store";
 import { availableComputers, localComputer } from "./computer-list";
+import { showComputer } from "./computer-window";
 import { openComputerAgents } from "./open-computer";
 
 export const local = (s: Server) => !!window.__CHAUSAR__ && localComputer(s, window.__CHAUSAR__);
@@ -51,10 +52,11 @@ export function moveComputer(id: string, beside: string) {
 }
 
 export function switchComputer(here: Server, to: Server) {
-  if (here.url === to.url || openComputerAgents({ server: here, workspace: workspaceHere(here.id) }, to))
-    return true;
-  toast(t("Could not save this choice. Check storage on this device and try again."));
-  return false;
+  if (here.url === to.url) return;
+  showComputer(to, () => {
+    if (!openComputerAgents({ server: here, workspace: workspaceHere(here.id) }, to))
+      toast(t("Could not save this choice. Check storage on this device and try again."));
+  });
 }
 
 /** Only a desktop's main window. A free-form input, file editor, prompt,
@@ -87,7 +89,9 @@ export function useComputerKeys(here: Server | null, bindings: ComputerBinding[]
       )
     )
       return;
-    if (here && switchComputer(here, to.server)) e.preventDefault();
+    if (!here) return;
+    e.preventDefault();
+    switchComputer(here, to.server);
   });
   useEffect(() => {
     if (!enabled) return;

@@ -1,4 +1,8 @@
 export const computerHi = {
+  "Could not bring that window forward.": "वह विंडो सामने नहीं आ सकी।",
+  "Open here": "यहीं खोलें",
+  "Could not open that computer. Check your connection and access, then try again.":
+    "वह कंप्यूटर नहीं खुल सका। अपना कनेक्शन और ऐक्सेस जाँचें, फिर से कोशिश करें।",
   "Previous addresses": "पिछले पते",
   "More pages": "और पेज",
   "Income plans": "कमाई की योजनाएँ",

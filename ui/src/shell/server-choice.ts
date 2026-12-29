@@ -1,4 +1,6 @@
-import { type Server, openServer } from "@/engine/servers";
+import { previousAddress } from "@/features/agents/computer-list";
+import { showComputer } from "@/features/agents/computer-window";
+import { type Server, openServer, selectComputer } from "@/engine/servers";
 import { t } from "@/i18n";
 import { toast } from "@/kit/toast";
 import { go } from "./router";
@@ -13,7 +15,16 @@ export function serverLabel(server: Server) {
 // Separate logins open a fresh document. Ordinary desktop switches also
 // leave the previous workspace's path and panel behind.
 export function chooseServer(server: Server) {
-  if (window.__CHAUSAR__ && !server.login) go("/", { replace: true });
+  if (window.__CHAUSAR__ && !server.login) {
+    const openHere = () => {
+      if (selectComputer(server)) go("/", { replace: true });
+      else toast(t("Could not save this choice. Check storage on this device and try again."));
+    };
+    // Historical addresses are manual choices, never desktop window targets.
+    if (previousAddress(server, window.__CHAUSAR__)) openHere();
+    else showComputer(server, openHere);
+    return;
+  }
   if (!openServer(server))
     toast(t("Could not save this choice. Check storage on this device and try again."));
 }

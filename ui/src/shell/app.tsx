@@ -1,6 +1,7 @@
 import { ManageOffers } from "@/features/connections/offer-management";
 import { MeetingHost } from "@/features/chat/meeting-host";
 import { DirectDrafts } from "@/features/chat/direct-drafts";
+import { useComputerWindow } from "@/features/agents/computer-window";
 import { ComputerFrame } from "@/features/agents/computer-rail";
 import { useWorkspaceResult } from "@/features/agents/open-computer";
 import { DesktopPages } from "@/features/dashboards/desktop-pages";
@@ -249,6 +250,7 @@ function Desk({ shared = false }: { shared?: boolean }) {
   useEffect(listenToDesktopHistory, []);
   useDesktopMenu(commands);
   useDesktopRecentAgents(shared);
+  useComputerWindow(shared);
   const areas = useAreas();
   const listKey = () => !document.hidden && !document.querySelector("[data-shortcut-recording]");
   useShortcut("j", () => stepRow(1), true, listKey);

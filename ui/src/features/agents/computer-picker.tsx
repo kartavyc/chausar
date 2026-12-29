@@ -30,7 +30,7 @@ export function ComputerPicker({
       name: string;
       local: boolean;
       busy: boolean;
-      children?: ReactNode;
+      children?: ReactNode | ((close: () => void) => ReactNode);
     }) {
   const [view, show] = useState<"pick" | "setup" | "join" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -140,7 +140,13 @@ export function ComputerPicker({
             </>
           }
         >
-          {view === "setup" ? <LinuxServerSetup /> : children}
+          {view === "setup" ? (
+            <LinuxServerSetup />
+          ) : typeof children === "function" ? (
+            children(close)
+          ) : (
+            children
+          )}
         </Dialog>
       )}
       {view === "join" && <Join onClose={close} returnTo={trigger} />}

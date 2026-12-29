@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { boot, refreshDesktop } from "./engine/servers";
+import { takeComputerWindow } from "./features/agents/computer-window";
 import { rememberBeforeChatLink } from "./features/agents/open-computer";
+import { takeAgentComputer } from "./features/chat/dock-target";
 import { watchPrefs } from "./kit/prefs";
 import { App } from "./shell/app";
 import { Broken, Catch } from "./shell/broken";
@@ -16,6 +18,8 @@ const root = document.getElementById("root");
 try {
   await refreshDesktop();
   boot({ windowOnly: window.__CHAUSAR_TRAY_WINDOW__ });
+  await takeComputerWindow();
+  await takeAgentComputer();
   watchPrefs();
   openDesktopTray();
   listenToDesktop(rememberBeforeChatLink);

@@ -16,13 +16,19 @@ import { type Server, servers } from "@/engine/servers";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import { usePlace } from "@/shell/router";
-import { Avatar, Button, Spinner, Waiting, Keys, cx, toast } from "@/kit";
+import { Avatar, Button, Spinner, Waiting, Keys, cx } from "@/kit";
 import { ComputerBadges } from "./computer-rail";
 import { ComputerPicker } from "./computer-picker";
 import { agentName, cleanName } from "./names";
 import { identityColour } from "./use-agents";
-import { useComputerBindings, locationName, local, type ComputerBinding } from "./computer-keys";
-import { openComputerChat, openComputerAgents, useCorrectComputer } from "./open-computer";
+import {
+  useComputerBindings,
+  locationName,
+  local,
+  switchComputer,
+  type ComputerBinding,
+} from "./computer-keys";
+import { openComputerChat, useCorrectComputer } from "./open-computer";
 
 const Source = createContext<{ server: Server; workspace: string } | null>(null);
 const chatOps = [
@@ -74,22 +80,25 @@ function Computers({ rail = false, all }: { rail?: boolean; all: ComputerBinding
       rail={rail}
       unread={all.some(({ server }) => unread.has(server))}
     >
-      {all.length > 1 && (
-        <Source value={{ server: here, workspace: current.id }}>
-          <div className="divide-y divide-line">
-            {all.map(({ server: s, combo }) => (
-              <Host
-                key={s.id}
-                server={s}
-                combo={combo}
-                current={s.id === here.id ? current.id : undefined}
-                busy={busy}
-                pending={pending}
-              />
-            ))}
-          </div>
-        </Source>
-      )}
+      {all.length > 1
+        ? (close) => (
+            <Source value={{ server: here, workspace: current.id }}>
+              <div className="divide-y divide-line">
+                {all.map(({ server: s, combo }) => (
+                  <Host
+                    key={s.id}
+                    close={close}
+                    server={s}
+                    combo={combo}
+                    current={s.id === here.id ? current.id : undefined}
+                    busy={busy}
+                    pending={pending}
+                  />
+                ))}
+              </div>
+            </Source>
+          )
+        : undefined}
     </ComputerPicker>
   );
 }
@@ -101,7 +110,8 @@ function Host({
   busy,
   pending,
   combo,
-}: { server: Server; current?: string; combo?: string } & Busy) {
+  close,
+}: { close: () => void; server: Server; current?: string; combo?: string } & Busy) {
   const from = use(Source);
   const [chosen, expand] = useState(current ? server : null);
   const open = chosen === server;
@@ -139,8 +149,8 @@ function Host({
             aria-label={t("Switch to {host}", { host: locationName(server) })}
             disabled={busy}
             onClick={() => {
-              if (!openComputerAgents(from, server))
-                toast(t("Could not save this choice. Check storage on this device and try again."));
+              close();
+              switchComputer(from.server, server);
             }}
           >
             {t("Switch")}

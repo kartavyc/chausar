@@ -11,6 +11,7 @@ mod awake;
 mod badge;
 mod chat_drop;
 mod computer;
+mod computer_windows;
 mod database_recovery;
 mod deep_link;
 mod dock;
@@ -84,7 +85,7 @@ fn init_script(app: &AppHandle) -> String {
     let engine = app.state::<Arc<Engine>>();
     let link = engine.conn().map(|c| desktop_link(&engine, c));
     permissions::local_script(&format!(
-        "window.__CHAUSAR_GRAPHICS_RECOVERY__={};window.__CHAUSAR_NATIVE__=true;var l={};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
+        "window.__CHAUSAR_GRAPHICS_RECOVERY__={};window.__CHAUSAR_NATIVE__=true;window.__CHAUSAR_COMPUTER_WINDOWS__=true;var l={};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};window.__CHAUSAR_SCREEN_PICKER__={};",
         rendering::recovery(),
         link.map(|l| l.to_string()).unwrap_or_else(|| "null".into()),
         cfg!(target_os = "macos"),
@@ -116,6 +117,7 @@ fn window<'a>(
         .initialization_script(init_script(app))
         .on_page_load(|window, page| {
             if page.event() == tauri::webview::PageLoadEvent::Started {
+                computer_windows::clear(window.app_handle(), window.label(), true);
                 badge::clear(window.app_handle(), window.label());
                 tray::recent::clear(window.app_handle(), window.label());
                 if window.label() == "main" {
@@ -599,6 +601,7 @@ pub fn run() {
         .manage(startup)
         .manage(LaunchLink::default())
         .manage(page_apps::Windows::default())
+        .manage(computer_windows::Desks::default())
         .manage(QuitPrompt::default())
         .manage(joined_notices::Notices::default())
         .manage(badge::Badge::default())
@@ -619,6 +622,8 @@ pub fn run() {
             palettes::device_palettes,
             palettes::show_palettes,
             updates::desktop_update,
+            computer_windows::computer_window,
+            computer_windows::show_computer,
             dock::agent_dock,
             element_picker::pick_element,
             engine,
@@ -814,6 +819,7 @@ pub fn run() {
             #[cfg(any(target_os = "linux", windows))]
             WindowEvent::Focused(false) => screen_key::desktop::close(window),
             WindowEvent::Destroyed => {
+                computer_windows::clear(window.app_handle(), window.label(), false);
                 badge::clear(window.app_handle(), window.label());
                 tray::recent::clear(window.app_handle(), window.label());
                 if dock::is_dock(window.label()) {
