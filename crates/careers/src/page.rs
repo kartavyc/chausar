@@ -77,18 +77,71 @@ const DECLINES: &[(&str, &str, bool)] = &[
     ("decline_other", "Not for me", true),
 ];
 
+// Closing the service revokes all previous links. An owner may then make
+// a new, proof-only link. It must never grant access to other work.
+fn proof_question(c: &Connection, candidate: &str) -> Result<Option<flags::Question>> {
+    let who = candidates::get(c, candidate)?;
+    if who.stage != Stage::Closed
+        || who.close_reason.as_deref() != Some("offer")
+        || who.opted_out_at.is_some()
+        || who.name == "Erased"
+    {
+        return Ok(None);
+    }
+    Ok(flags::open_questions(c, candidate)?.into_iter().find(|q| q.kind == "offer_proof"))
+}
+
+fn accessible(c: &Connection, candidate: &str) -> Result<bool> {
+    Ok(stages::stage(c, candidate)? != Stage::Closed || proof_question(c, candidate)?.is_some())
+}
+
 /// Everything waiting for this candidate, in the order it matters.
 fn items(c: &Connection, candidate: &str, now: Ms) -> Result<Vec<PageItem>> {
     items_in(c, candidate, now, false)
 }
 
 fn items_in(c: &Connection, candidate: &str, now: Ms, hi: bool) -> Result<Vec<PageItem>> {
+    if stages::stage(c, candidate)? == Stage::Closed {
+        return Ok(proof_question(c, candidate)?
+            .map(|q| {
+                item(
+                    format!("question:{}", q.id),
+                    q.text,
+                    vec![],
+                    None,
+                    &[("option_0", "I would rather not", false), ("answer", "Share a reference", true)],
+                )
+            })
+            .into_iter()
+            .collect());
+    }
     let mut out = vec![];
     let zone = candidates::get(c, candidate)?.timezone;
-    for i in interviews::of(c, candidate)?
-        .into_iter()
-        .filter(|i| i.state == InterviewState::Scheduled && i.starts_at.is_some_and(|t| t > now))
-    {
+    for i in interviews::of(c, candidate)?.into_iter().filter(|i| {
+        matches!(i.state, InterviewState::Scheduled | InterviewState::Confirmed)
+            && i.calendar_review.is_none()
+            && i.starts_at.is_some_and(|t| t > now)
+    }) {
+        if let Some(notes) = interviews::preparation::saved(c, &i)? {
+            let mut detail = Vec::new();
+            for f in notes.strengths {
+                detail.push(format!("{} · {}", f.says, f.posting_quote));
+            }
+            detail.extend(notes.topics);
+            detail.extend(notes.employer.into_iter().map(|f| format!("{} · {}", f.text, f.url)));
+            if !detail.is_empty() {
+                out.push(item(
+                    format!("prep:{}", i.id),
+                    format!("Interview preparation for {}", i.company),
+                    detail,
+                    None,
+                    &[],
+                ));
+            }
+        }
+        if i.state != InterviewState::Scheduled {
+            continue;
+        }
         let when = i.starts_at.map(|t| time::say(t, &zone)).unwrap_or_default();
         out.push(item(
             format!("interview:{}", i.id),
@@ -187,7 +240,7 @@ fn open(c: &Connection, token: &str, now: Ms) -> Result<Opened> {
         Ok(Opened { page: r.get(0)?, ws: r.get(1)?, candidate: r.get(2)?, expires_at: r.get(3)? })
     })?
     .ok_or_else(gone)?;
-    if o.expires_at <= now || stages::stage(c, &o.candidate)? == Stage::Closed {
+    if o.expires_at <= now || !accessible(c, &o.candidate)? {
         return Err(gone());
     }
     Ok(o)
@@ -335,7 +388,7 @@ pub fn expire(tx: &Tx, ws: &str) -> Result<()> {
     Ok(())
 }
 fn mint(tx: &Tx, ws: &str, candidate: &str) -> Result<(String, Ms)> {
-    if stages::stage(tx, candidate)? == Stage::Closed {
+    if !accessible(tx, candidate)? {
         return Err(Error::conflict("The service has ended for this candidate."));
     }
     revoke_live(tx, candidate, "a new link was made")?;
@@ -418,6 +471,7 @@ pub fn register(s: &mut Setup) {
         c.read(|db| {
             let live = opt(db, "SELECT expires_at, opened_at FROM careers_pages WHERE candidate_id=? AND state='live' AND expires_at>?", params![i.candidate_id, now], |r| Ok((r.get::<_, Ms>(0)?, r.get::<_, Option<Ms>>(1)?)))?;
             let name = candidates::name(db, &i.candidate_id)?;
+            let live = if accessible(db, &i.candidate_id)? { live } else { None };
             Ok(PageStatus {
                 live: live.is_some(),
                 expires_at: live.map(|l| l.0),
@@ -554,7 +608,12 @@ async fn tap(
     let done = k.db().write_as(&who, |tx| {
         // The link may have been turned off since it was looked up.
         open(tx, &token, tx.now)?;
-        act(tx, &cfg, &o, &t.item, &t.version, &t.action, t.words.as_deref())
+        act(tx, &cfg, &o, &t.item, &t.version, &t.action, t.words.as_deref())?;
+        let ended = stages::stage(tx, &o.candidate)? == Stage::Closed;
+        if ended {
+            revoke_live(tx, &o.candidate, "answered")?;
+        }
+        Ok(ended)
     });
     let note = done.as_ref().err().map(|e| e.message.clone());
     let kept = k.db().write_as(&who, |tx| {
@@ -568,7 +627,10 @@ async fn tap(
         tracing::error!(error = %e.message, "could not keep a page answer");
     }
     match done {
-        Ok(()) => Redirect::to(&format!("/c/{token}")).into_response(),
+        Ok(true) => {
+            private(StatusCode::OK, shell("Your job search", "<p>Thank you. Your answer was recorded.</p>"))
+        }
+        Ok(false) => Redirect::to(&format!("/c/{token}")).into_response(),
         Err(e) if t.item.starts_with("application:") && hindi(&headers) && e.message == stale().message => {
             private(
                 StatusCode::CONFLICT,

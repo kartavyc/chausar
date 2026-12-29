@@ -553,6 +553,9 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::conflict("This person's record was erased, so it cannot be reopened."));
                 }
                 let keep = x.consent_at.is_some() && x.opted_out_at.is_none() && x.profile_confirmed_at.is_some();
+                // A link made after an offer can answer only the proof question.
+                crate::page::revoke_live(tx, &i.id, "reopened")?;
+                flags::withdraw_questions(tx, &i.id, "offer_proof", "reopened")?;
                 stages::enter(tx, &ws, &i.id, if keep { StageEvent::Reopen } else { StageEvent::Restart }, &i.why)?;
                 tx.execute("UPDATE careers_candidates SET close_reason=NULL, last_activity_at=?, opted_out_at=NULL WHERE id=?", params![tx.now, i.id])?;
                 get(tx, &i.id)

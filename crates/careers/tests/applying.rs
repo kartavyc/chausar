@@ -357,6 +357,21 @@ async fn ac_042_a_cancelled_interview_stops_counting_and_the_new_one_counts_once
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ac_042_a_move_cannot_recycle_the_old_invitation_or_undo_the_original() {
+    let w = world().await;
+    let p = w.ready("Uma Example", "+447700900042").await;
+    let (o, _) = applied(&w, &p, "Orbit Labs").await;
+    let (a, b) = (slot(&w, 2, 6), slot(&w, 5, 6));
+    free(&w, &p, &[&a, &b]).await;
+    let first = booked(&w, &o, &a, "first").await;
+    let moved = json!({"id": first["id"], "starts_at": b["starts_at"], "ends_at": b["ends_at"],
+                       "reference": {"source":"email", "id":" first ", "dated": w.now()}});
+    assert_eq!(w.no("careers.interview_reschedule", moved).await.code, Code::Conflict);
+    let all = w.ok("careers.interviews", json!({"candidate_id": p.id})).await;
+    assert_eq!(all, json!([first]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ac_043_preparation_uses_confirmed_evidence_and_sourced_facts_only() {
     let w = world().await;
     let p = w.ready("Leela Sen", "+447700900068").await;
@@ -394,6 +409,16 @@ async fn ac_043_preparation_uses_confirmed_evidence_and_sourced_facts_only() {
         "{r}"
     );
     assert_eq!(r["employer"][0]["url"], "https://orbitlabs.example/about");
+    let page = w.ok("careers.page", json!({"candidate_id": p.id})).await;
+    let notes = page["view"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"].as_str().unwrap().starts_with("prep:"))
+        .unwrap();
+    assert!(notes["detail"].to_string().contains("running billing"));
+    assert!(notes["detail"].to_string().contains("https://orbitlabs.example/about"));
+    assert_eq!(notes["choices"], json!([]));
     w.calm().await;
     // The employer's name came from its job board, so the owner sees the message before it goes.
     assert!(w.o.called("inbox.send").is_empty());
@@ -433,6 +458,18 @@ async fn ac_044_an_offer_closes_everything_and_counts_only_with_proof() {
     assert_eq!((n["offers_proven"].clone(), n["offers_reported"].clone()), (json!(0), json!(1)));
     let q = w.ok("careers.candidate", json!({"id": p.id})).await["questions"].clone();
     assert!(q.as_array().unwrap().iter().any(|q| q["kind"] == "offer_proof"), "{q}");
+    let browser = Browser::open(&w).await;
+    let token = link(&w, &p.id).await;
+    let page = w.ok("careers.page", json!({"candidate_id":p.id})).await;
+    let items = page["view"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(browser.get(&token).await.1.contains("This is optional"));
+    assert_eq!(browser.tap(&token, &items[0], "approve", "").await, 409);
+    assert_eq!(browser.tap(&token, &items[0], "answer", "I have a letter").await, 200);
+    assert_eq!(browser.get(&token).await.0, 404);
+    w.no("careers.page_link", json!({"candidate_id":p.id})).await;
+    assert_eq!(w.ok("careers.numbers", json!({})).await["offers_proven"], 0);
+    assert_eq!(w.stage(&p.id).await, "closed");
 }
 
 #[tokio::test(flavor = "multi_thread")]

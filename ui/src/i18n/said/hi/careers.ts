@@ -115,6 +115,8 @@ export const hi: Words = {
     "साफ़ बताई गई पसंद के लिए वह कथन चाहिए जहाँ से वह आई, और उम्मीदवार के ठीक शब्द।",
   "An interview has a time, and they should confirm it.": "इंटरव्यू का समय तय हुआ है, और उन्हें इसकी पुष्टि करनी है।",
   "An interview has waited for their answer.": "एक इंटरव्यू उनके जवाब का इंतज़ार कर रहा है, और कुछ समय बीत गया है।",
+  "Use the new invitation and its date for the changed interview.":
+    "बदले हुए इंटरव्यू के लिए नया निमंत्रण और उसकी तारीख दें।",
   "An interview needs a dated reference, such as the email that set the time.":
     "इंटरव्यू के लिए तारीख़ वाला हवाला चाहिए, जैसे वह ईमेल जिसने समय तय किया।",
   "Another candidate already has that number.": "वह नंबर किसी और उम्मीदवार के पास पहले से है।",

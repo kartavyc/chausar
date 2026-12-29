@@ -75,11 +75,11 @@ pat!(
 );
 pat!(
     COMPLAINT,
-    r"(?i)\b(?:not happy|unhappy|disappointed|complain(?:t|ing)?|cheat(?:ed|ing)?|fraud|scam|useless|waste of (?:time|money)|terrible|worst|legal action|consumer (?:court|forum)|very bad|not satisfied|dissatisfied|dhokha|bekaar)\b"
+    r"(?i)\b(?:not happy|unhappy|disappointed|complain(?:t|ing)?|cheat(?:ed|ing)?|fraud|scam|useless|waste of (?:time|money)|terrible|worst|legal action|consumer (?:court|forum)|very bad|not satisfied|dissatisfied|dhokha|bekaar|नाखुश|असंतुष्ट|निराश|शिकायत|धोखा|बेकार|खुश\s+नहीं|संतुष्ट\s+नहीं)\b"
 );
 pat!(
     REFUND,
-    r"(?i)\b(?:refund\w*|money back|return my money|reimburse\w*|charge ?back|double charged|charged twice|wrongly charged|paisa wapas|paise wapas)\b"
+    r"(?i)\b(?:refund\w*|money back|return my money|reimburse\w*|charge ?back|double charged|charged twice|wrongly charged|paisa wapas|paise wapas|रिफंड|रिफ़ंड|(?:पैस[ेा]|रकम|फ़ीस|फीस|भुगतान)\s+(?:वापस|लौटा\w*)|दो बार पैसे कटे)\b"
 );
 // Work somebody did: "We cut refund time by 18%" is a line for a CV and asks nobody for money.
 pat!(
@@ -135,9 +135,12 @@ pub fn of(t: &str) -> Vec<Topic> {
 
 pat!(
     TIMED,
-    r"(?i)\b(?:today|tomorrow|tonight|soon|shortly|asap|immediately|right away|minutes?|hours?|days?|weeks?|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|evening|noon|night|the end)|within|aaj|kal|jaldi)\b"
+    r"(?i)\b(?:today|tomorrow|tonight|soon|shortly|asap|immediately|right away|minutes?|hours?|days?|weeks?|by (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|evening|noon|night|the end)|within|aaj|kal|jaldi|आज|कल|परसों|जल्द[ी]?|तुरंत|अभी|घंटे?|घंटों|मिनट|दिन|हफ़्ते|सप्ताह)\b"
 );
-pat!(MONEY_WORD, r"(?i)\b(?:refund\w*|money|pay\w*|fees?|price|compensat\w*)\b");
+pat!(
+    MONEY_WORD,
+    r"(?i)\b(?:refund\w*|money|pay\w*|fees?|price|compensat\w*|रिफ़?ंड|पैस[ेा]|रकम|रुपये|फ़?ीस|भुगतान|मुआवज़?ा)\b|₹"
+);
 /// Why these words cannot be the holding line, if they cannot: it is one sentence, it names no time
 /// nobody has agreed to, and it says nothing about money.
 pub fn not_holding(t: &str) -> Option<String> {
@@ -158,8 +161,18 @@ pub fn not_holding(t: &str) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
+    fn hindi_holding_cannot_commit_money_or_time() {
+        for sentence in ["हम कल जवाब देंगे।", "हम आपके पैसे वापस कर देंगे।", "आपको रिफंड मिलेगा।"]
+        {
+            assert!(not_holding(sentence).is_some(), "{sentence}");
+        }
+        assert!(not_holding("हमारी टीम आपकी बात सुनेगी।").is_none());
+    }
+
+    #[test]
     fn subjects_are_found_and_ordinary_messages_are_not() {
         for (said, want) in [
+            ("मैं सेवा से खुश नहीं हूँ और अपने पैसे वापस चाहती हूँ।", vec![Topic::Complaint, Topic::Refund]),
             ("I am not happy with this. I want my money back.", vec![Topic::Complaint, Topic::Refund]),
             ("I worked on the refund team, and now I want a refund from you", vec![Topic::Refund]),
             ("Hi, what are the fees?", vec![Topic::Price]),

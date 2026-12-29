@@ -139,6 +139,13 @@ re!(
     | ^feedback-type:\ *abuse"
 );
 
+// Asking for the source alone can be an ordinary question. With an explicit
+// stop it is also a privacy complaint and must count against sending limits.
+re!(
+    CONTACT_SOURCE,
+    r"(?i)\b(?:how did you|where did you|how did (?:your team|you all))\s+(?:get|find|obtain)\s+(?:my|our)\s+(?:e-?mail(?: address)?|number|contact details)\b"
+);
+
 re!(
     STOP_PHRASE,
     r"(?ix)
@@ -291,6 +298,9 @@ pub fn classify(l: &Letter) -> Verdict {
         return Verdict::new(Complaint, &format!("They complained: \"{}\".", head(m.as_str().trim(), 80)));
     }
     if let Some(m) = asks_to_stop(&own) {
+        if let Some(source) = CONTACT_SOURCE.find(&own) {
+            return Verdict::new(Complaint, &format!("They complained: \"{}\".", head(source.as_str(), 80)));
+        }
         return Verdict::new(Stop, &format!("They asked to stop: \"{}\".", head(&m, 80)));
     }
     Verdict::new(
@@ -357,6 +367,7 @@ mod tests {
             "Your mail landed in my spam folder, sorry for the delay",
             "My lawyer will look at the contract",
             "How did you get my number?",
+            "How did you get my email?",
             "We may take legal action against the supplier",
             "",
         ] {
@@ -366,6 +377,8 @@ mod tests {
     #[test]
     fn complaints() {
         for t in [
+            "How did you get my email? Stop contacting me",
+            "Please unsubscribe me. Where did you find my email address?",
             "This is spam.",
             "I have reported you for spam",
             "I am reporting this to the police",

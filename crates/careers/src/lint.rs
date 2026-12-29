@@ -27,7 +27,7 @@ impl Finding {
 
 pat!(
     PROMISE,
-    r"(?i)\bguarantee(?:d|s|ing)?\b|\bassur(?:e|ed|es)\b[^.\n]{0,30}\b(?:job|interview|offer|result|you|selection)|\b100\s?%|\bwill (?:definitely |surely |certainly )?(?:get|land|find|secure) (?:you|u) |\bwe(?:'ll| will) (?:find|land|get|secure) (?:you|u)\b|\byou will (?:definitely |surely )?(?:get|land|receive) (?:a |an |the )?(?:job|offer|interview)|\b(?:job|offer|interview)s? (?:in|within) \d+ (?:day|week|month)s?\b|\bno risk\b|\brisk[- ]free\b"
+    r"(?i)\bguarantee(?:d|s|ing)?\b|\bassur(?:e|ed|es)\b[^.\n]{0,30}\b(?:job|interview|offer|result|you|selection)|\b100\s?%|\bwill (?:definitely |surely |certainly )?(?:get|land|find|secure) (?:you|u) |\bwe(?:'ll| will) (?:find|land|get|secure) (?:you|u)\b|\byou will (?:definitely |surely )?(?:get|land|receive) (?:a |an |the )?(?:job|offer|interview)|\b(?:job|offer|interview)s? (?:in|within) \d+ (?:day|week|month)s?\b|\b(?:गारंटी|गारन्टी|गारंटीशुदा|पक्की नौकरी|नौकरी पक्की|नौकरी मिलेगी|इंटरव्यू पक्का)\b|\bno risk\b|\brisk[- ]free\b"
 );
 pat!(AADHAAR, r"\b[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}\b");
 pat!(PAN, r"\b[A-Z]{5}\d{4}[A-Z]\b");
@@ -39,14 +39,23 @@ pat!(
     MONEY,
     r"(?i)(?:₹|\brs\.?|\binr\b|\brupees?\b)\s*\d|\b\d[\d,]*\s*(?:rupees|rs\b|inr\b|/-)|\b(?:free|discount|trial)\b"
 );
-pat!(FEE, r"(?i)\b(?:fees?|price|pricing|charges?|costs?|pay(?:ment)?|subscription|renew(?:al|s)?|plan)\b");
-pat!(TARGET, r"(?i)\b(?:\d+|two|three|four|five|ten)\s+(?:interviews?|offers?)\b");
+pat!(
+    FEE,
+    r"(?i)\b(?:fees?|price|pricing|charges?|costs?|pay(?:ment)?|subscription|renew(?:al|s)?|plan|फ़?ीस|शुल्क|कीमत|क़ीमत|भुगतान)\b"
+);
+pat!(
+    TARGET,
+    r"(?i)\b(?:\d+|two|three|four|five|ten|एक|दो|तीन|चार|पाँच|पांच|दस)\s+(?:interviews?|offers?|इंटरव्यू|साक्षात्कार|ऑफर|ऑफ़र)\b"
+);
 pat!(
     DEADLINE,
-    r"(?i)\b(?:within|in|by)\s+(?:the next\s+)?(?:\d+|two|three|four|six|eight|ninety|sixty|thirty)\s+(?:days?|weeks?|months?)\b"
+    r"(?i)\b(?:within|in|by)\s+(?:the next\s+)?(?:\d+|two|three|four|six|eight|ninety|sixty|thirty)\s+(?:days?|weeks?|months?)\b|\b(?:\d+|एक|दो|तीन|चार|तीस|साठ|नब्बे)\s*(?:दिनों?|दिन|हफ़?्ते|महीने|सप्ताह)\s+(?:के अंदर|के भीतर|में|तक)\b"
 );
-pat!(SERVICE, r"(?i)\b(?:interviews?|offers?|jobs?|placed|placement)\b");
-pat!(REFUND, r"(?i)\b(?:refund(?:s|ed|able)?|money back|reimburse)\b");
+pat!(SERVICE, r"(?i)\b(?:interviews?|offers?|jobs?|placed|placement|नौकरी|इंटरव्यू|साक्षात्कार|ऑफ़?र)\b");
+pat!(
+    REFUND,
+    r"(?i)\b(?:refund(?:s|ed|able)?|money back|reimburse|रिफ़?ंड|(?:पैस[ाे]|रकम|फ़?ीस|भुगतान)\s+(?:वापस|लौटा\w*))\b"
+);
 pat!(RENEWAL, r"(?i)\brenew(?:al|s|ed|ing)?\b");
 
 /// What the text is for. Employers may be told a salary or a notice period; candidates must not be
@@ -116,7 +125,7 @@ pub fn unset_terms(c: &Connection, ws: &str, candidate: Option<&str>, t: &str) -
         Ok(())
     };
     // Judged sentence by sentence so a salary in one line and "fee" in another do not combine.
-    for s in t.split(['.', '!', '?', '\n']).filter(|s| !s.trim().is_empty()) {
+    for s in t.split(['.', '!', '?', '।', '\n']).filter(|s| !s.trim().is_empty()) {
         check(Term::Price, MONEY.is_match(s) && FEE.is_match(s) || s.to_lowercase().contains("free trial"))?;
         check(Term::Renewal, RENEWAL.is_match(s))?;
         check(Term::Refund, REFUND.is_match(s))?;
@@ -126,10 +135,15 @@ pub fn unset_terms(c: &Connection, ws: &str, candidate: Option<&str>, t: &str) -
                 && (DEADLINE.is_match(s)
                     || PROMISE.is_match(s)
                     || s.to_lowercase().contains("you will")
-                    || s.to_lowercase().contains("we ")),
+                    || s.to_lowercase().contains("we ")
+                    || s.contains("हम ")
+                    || s.contains("मिलेंगे")),
         )?;
         check(Term::Deadline, DEADLINE.is_match(s) && SERVICE.is_match(s) && !TARGET.is_match(s))?;
-        check(Term::Guarantee, s.to_lowercase().contains("guarantee"))?;
+        check(
+            Term::Guarantee,
+            s.to_lowercase().contains("guarantee") || s.contains("गारंटी") || s.contains("गारन्टी"),
+        )?;
     }
     out.dedup();
     Ok(out)
@@ -269,6 +283,7 @@ mod tests {
             "I guarantee I will deliver 100% results",
             "We will find you a job",
             "You will get an offer",
+            "हम ३० दिन में नौकरी की गारंटी देते हैं।",
             "Interviews within 14 days",
             "We assure you selection",
         ] {

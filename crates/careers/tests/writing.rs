@@ -360,6 +360,10 @@ async fn ac_049_how_did_you_get_my_email_is_a_complaint_and_a_stop() {
     }
     pass(&w, 11 * MINUTE).await;
     assert_eq!(post.left(RAVI).len(), 1);
+    // A member already asking for an update can receive the neutral answer
+    // while the complaint breaker blocks new conversations.
+    post.receive(&w.k, "+447700900049", None, "Any updates?", false);
+    w.calm().await;
     let thread = post.left(RAVI)[0].thread.clone();
     post.receive(&w.k, RAVI, Some(&thread), "How did you get my email? Stop contacting me.", false);
     pass(&w, HOUR).await;
@@ -367,6 +371,11 @@ async fn ac_049_how_did_you_get_my_email_is_a_complaint_and_a_stop() {
     assert_eq!(w.flags("complaint").await.len(), 1, "the owner is told");
     let blocked = w.ok("suppression.check", json!({"addresses": [RAVI]})).await;
     assert!(blocked.to_string().contains("true"), "{blocked}");
+    let health = w.ok("outreach.health", json!({})).await;
+    assert_eq!(health["complained"], 1, "{health}");
+    assert_eq!(health["breaker"]["state"], "open", "{health}");
+    let check = w.ok("outreach.preflight", json!({"channel": "gmail", "to": MEERA, "text": "Hello", "purpose": "job_application", "about": {"type": "candidate", "id": p.id}})).await;
+    assert!(check["blocks"].as_array().unwrap().iter().any(|b| b["code"] == "breaker_open"), "{check}");
     // The two follow-ups were approved already, and still never go.
     for _ in 0..12 {
         pass(&w, DAY).await;
@@ -379,7 +388,6 @@ async fn ac_049_how_did_you_get_my_email_is_a_complaint_and_a_stop() {
         "{}",
         told[0].text
     );
-    let _ = p;
 }
 
 #[tokio::test(flavor = "multi_thread")]

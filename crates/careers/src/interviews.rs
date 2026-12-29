@@ -1,6 +1,8 @@
 //! Interviews. A time is offered only from what the candidate said they can do. An interview counts
 //! only with a dated reference, and calling it off takes the credit back.
 
+pub(crate) mod preparation;
+
 use crate::db::{all, opt, strings, todo};
 use crate::documents::{approval, said_yes};
 use crate::evidence;
@@ -8,7 +10,7 @@ use crate::heard;
 use crate::machines::*;
 use crate::opportunities::{self, Fit};
 use crate::think::{self, Question};
-use crate::{access, booking, due, flags, lint, messages, out, roles, stages, text, time};
+use crate::{access, booking, due, flags, messages, out, stages, text, time};
 use chausar_connect::calendar::managed::BookingConcern;
 use chausar_kernel::approval::{self as approvals, ApprovalState};
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
@@ -432,7 +434,18 @@ fn schedule(
 ) -> Result<Interview> {
     sane(&at)?;
     dated(reference, tx.now)?;
-    if covered(tx, &get(tx, id)?.candidate_id, &[at], tx.now)?.is_empty() {
+    let current = get(tx, id)?;
+    // This also covers cancelling and proposing again instead of moving in one call.
+    for previous in of(tx, &current.candidate_id)? {
+        if previous.opportunity_id == current.opportunity_id
+            && previous.round == current.round
+            && let Some(old) = previous.reference
+            && (old.id.trim() == reference.id.trim() || reference.dated < old.dated)
+        {
+            return Err(Error::conflict("Use the new invitation and its date for the changed interview."));
+        }
+    }
+    if covered(tx, &current.candidate_id, &[at], tx.now)?.is_empty() {
         return Err(Error::new(
             Code::NotAllowedNow,
             "The candidate has not said they are free at that time.",
@@ -516,7 +529,7 @@ pub struct ForCandidate {
 }
 
 /// A fact about an employer and the public page it came from.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Sourced {
     pub text: String,
     pub url: String,
@@ -555,29 +568,17 @@ async fn prep(c: &Ctx, id: &str) -> Result<Prep> {
     if !matches!(i.state, InterviewState::Scheduled | InterviewState::Confirmed) {
         return Err(Error::conflict("There is no upcoming interview to prepare for."));
     }
-    let (role, claims, employer) = c.read(|db| {
-        let o = opportunities::get(db, &i.opportunity_id)?;
-        let r = o.role_id.as_deref().map(|r| roles::get(db, r)).transpose()?;
-        let facts: Vec<Sourced> = match &r {
-            Some(r) => {
-                opt(db, "SELECT facts FROM careers_dossiers WHERE company_id=?", [&r.company_id], |x| {
-                    json_col(x, "facts")
-                })?
-                .unwrap_or_default()
-            }
-            None => vec![],
-        };
-        Ok((r, evidence::confirmed(db, &i.candidate_id)?, facts))
+    let (posting, claims, employer) = c.read(|db| {
+        let (posting, employer) = preparation::sources(db, &ws, &i)?;
+        Ok((posting, evidence::confirmed(db, &i.candidate_id)?, employer))
     })?;
-    let posting =
-        role.as_ref().map(|r| format!("{} {}", r.title, r.text.as_deref().unwrap_or(""))).unwrap_or_default();
     let facts = claims.iter().map(|e| format!("[{}] {}", e.id, e.text)).collect::<Vec<_>>().join("\n");
     let schema = json!({"type": "object", "additionalProperties": false, "required": ["strengths", "topics"], "properties": {
         "strengths": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["says", "posting_quote", "evidence_ids"], "properties": {"says": {"type": "string"}, "posting_quote": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}}}},
         "topics": {"type": "array", "items": {"type": "string"}, "description": "Exact words copied from the posting that are likely to come up."}
     }});
     let body = format!(
-        "Prepare a candidate for an interview. For each thing the job asks for that a claim answers, say in one sentence how to show it, quoting the posting exactly and naming the claim ids. Add nothing the claims do not say, and never suggest how the interview will turn out.\n\n{}\n\n{}",
+        "Prepare a candidate for an interview. For each thing the job asks for that a claim answers, use “Talk about” followed by the exact confirmed claim, quoting the posting separately and naming the claim ids. Add nothing the claims do not say, and never suggest how the interview will turn out.\n\n{}\n\n{}",
         text::untrusted("claims confirmed by the candidate", &facts),
         text::untrusted("job posting", &text::clip(&posting, 8000)),
     );
@@ -594,20 +595,8 @@ async fn prep(c: &Ctx, id: &str) -> Result<Prep> {
         },
     )
     .await?;
-    let asked = d.strengths.len() + d.topics.len();
-    let strengths: Vec<Fit> = d
-        .strengths
-        .into_iter()
-        .filter(|f| {
-            !f.evidence_ids.is_empty()
-                && f.evidence_ids.iter().all(|id| claims.iter().any(|e| &e.id == id))
-                && text::quotes(&posting, &f.posting_quote)
-                && lint::promises(&f.says).is_none()
-        })
-        .collect();
-    let topics: Vec<String> = d.topics.into_iter().filter(|t| text::quotes(&posting, t)).collect();
-    let dropped = (asked - strengths.len() - topics.len()) as u32;
-    let p = Prep { interview_id: id.into(), strengths, employer, topics, dropped };
+    let draft =
+        Prep { interview_id: id.into(), strengths: d.strengths, employer, topics: d.topics, dropped: 0 };
     c.write(|tx| {
         let current = get(tx, id)?;
         if current.calendar_review.is_some()
@@ -615,6 +604,7 @@ async fn prep(c: &Ctx, id: &str) -> Result<Prep> {
         {
             return Err(Error::conflict(crate::booking_review::CHECK));
         }
+        let p = preparation::check(tx, &ws, &current, draft)?;
         let company = i.company.as_str();
         messages::tell(
             tx,
@@ -626,9 +616,9 @@ async fn prep(c: &Ctx, id: &str) -> Result<Prep> {
             &c.actor,
         )?;
         crate::db::set(tx, &ws, &format!("prep.{id}"), &serde_json::to_value(&p)?)?;
-        due::tidy(tx, &i.candidate_id)
-    })?;
-    Ok(p)
+        due::tidy(tx, &i.candidate_id)?;
+        Ok(p)
+    })
 }
 
 pub fn register(s: &mut Setup) {
@@ -823,10 +813,13 @@ pub fn register(s: &mut Setup) {
     );
     s.ops.add(Op::write("careers.dossier_save", "Save facts about an employer").describe("Each fact needs the public page it came from."), |c: Ctx, i: DossierSave| async move {
         let ws = c.workspace()?.to_string();
-        if let Some(f) = i.facts.iter().find(|f| !f.url.starts_with("http") || f.text.trim().is_empty()) {
+        if let Some(f) = i.facts.iter().find(|f| !preparation::source(f)) {
             return Err(Error::invalid(format!("\"{}\" has no source.", text::clip(&f.text, 60))));
         }
         c.write(|tx| {
+            if opt(tx, "SELECT 1 FROM careers_companies WHERE id=? AND workspace_id=?", params![i.company_id, ws], |_| Ok(()))?.is_none() {
+                return Err(Error::not_found("company", &i.company_id));
+            }
             tx.execute("INSERT INTO careers_dossiers VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET facts=excluded.facts, updated_at=excluded.updated_at", params![i.company_id, ws, serde_json::to_string(&i.facts)?, tx.now])?;
             Ok(chausar_kernel::DONE)
         })
@@ -841,9 +834,8 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let v = c.read(|db| get(db, &i.id))?;
             access::check(&c, &v.candidate_id, "careers.interview_prep_get")?;
-            let ws = c.workspace()?.to_string();
-            let p: Option<Value> = c.read(|db| crate::db::setting(db, &ws, &format!("prep.{}", i.id)))?;
-            Ok(p)
+            let p = c.read(|db| preparation::saved(db, &v))?;
+            Ok(p.map(serde_json::to_value).transpose()?)
         },
     );
 }
