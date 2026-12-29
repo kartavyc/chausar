@@ -11,6 +11,8 @@ import {
   validPalette,
   type Palette,
 } from "@/kit/palette";
+import { colorsFor } from "@/kit/appearance";
+import { chooseColors } from "@/kit/prefs";
 import { paletteFiles, scanPalettes, showPalettes } from "@/kit/palette-files";
 import { t } from "@/i18n";
 import { SettingTarget } from "./target";
@@ -26,7 +28,7 @@ function Dot({ color }: { color: string }) {
 }
 
 export function PaletteSettings() {
-  const { palette, bubbleStyle, chatBackground, logoColor } = useStore(prefs);
+  const { palette, bubbleStyle, chatBackground, logoColor } = colorsFor(useStore(prefs));
   const { palettes } = useStore(paletteFiles);
   const [open, show] = useState(false);
   const saved = validPalette(palette) ? palette : undefined;
@@ -54,10 +56,10 @@ export function PaletteSettings() {
             type="color"
             className="size-8 cursor-pointer rounded-md"
             value={validColor(logoColor) ? logoColor : "#2fb67c"}
-            onChange={(e) => prefs.set((p) => ({ ...p, logoColor: e.currentTarget.value }))}
+            onChange={(e) => chooseColors({ logoColor: e.currentTarget.value })}
           />
           {validColor(logoColor) ? (
-            <Button size="sm" onClick={() => prefs.set((p) => ({ ...p, logoColor: null }))}>
+            <Button size="sm" onClick={() => chooseColors({ logoColor: null })}>
               {t("Use brand colour")}
             </Button>
           ) : (
@@ -71,7 +73,7 @@ export function PaletteSettings() {
           <Segmented
             label={t("Bubble style")}
             value={bubbleStyle}
-            onChange={(style) => prefs.set((p) => ({ ...p, bubbleStyle: style }))}
+            onChange={(style) => chooseColors({ bubbleStyle: style })}
             options={[
               { value: "filled", label: t("Filled") },
               { value: "outline", label: t("Outline") },
@@ -89,13 +91,10 @@ export function PaletteSettings() {
               aria-label={t("Chat background")}
               className="size-8 cursor-pointer rounded-md"
               value={custom ? chatBackground : (now?.chatBackground ?? now?.background ?? "#fbfbfa")}
-              onChange={(e) => {
-                const color = e.currentTarget.value;
-                prefs.set((p) => ({ ...p, chatBackground: color }));
-              }}
+              onChange={(e) => chooseColors({ chatBackground: e.currentTarget.value })}
             />
             {custom ? (
-              <Button size="sm" onClick={() => prefs.set((p) => ({ ...p, chatBackground: null }))}>
+              <Button size="sm" onClick={() => chooseColors({ chatBackground: null })}>
                 {t("Use theme background")}
               </Button>
             ) : (
@@ -188,7 +187,7 @@ function Editor({ value, close }: { value?: Palette; close: () => void }) {
             kind="primary"
             disabled={disabled}
             onClick={() => {
-              prefs.set((p) => ({ ...p, palette: current ?? null }));
+              chooseColors({ palette: current ?? null });
               close();
             }}
           >

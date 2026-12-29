@@ -5,8 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dispatch, Document } from "./fake-dom";
 
-const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
-const firstPaintScript = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+const firstPaintScript = readFileSync(new URL("../../public/appearance.js", import.meta.url), "utf8");
 const baseCss = readFileSync(new URL("../../src/styles/base.css", import.meta.url), "utf8");
 
 function runFirstPaint(

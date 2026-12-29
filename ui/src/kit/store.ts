@@ -7,13 +7,17 @@ export type Store<T> = {
   subscribe(f: () => void): () => void;
 };
 
-export function store<T extends object>(key: string | null, initial: T): Store<T> {
-  const read = (): T => {
-    if (!key || typeof localStorage === "undefined") return initial;
+export function store<T extends object>(key: string | null, initial: T, { refresh = false } = {}): Store<T> {
+  let last: string | null | undefined;
+  const read = (fallback = initial): T => {
+    if (!key) return fallback;
     try {
-      return { ...initial, ...(JSON.parse(localStorage.getItem(key) ?? "{}") as Partial<T>) };
+      const raw = localStorage.getItem(key);
+      if (refresh && raw === last) return fallback;
+      if (refresh) last = raw;
+      return { ...initial, ...(JSON.parse(raw ?? "{}") as Partial<T>) };
     } catch {
-      return initial;
+      return fallback;
     }
   };
   let value = read();
@@ -21,20 +25,31 @@ export function store<T extends object>(key: string | null, initial: T): Store<T
   const tell = () => listeners.forEach((l) => l());
   if (key && typeof window !== "undefined") {
     // Another window changed it.
+    const sync = () => {
+      const updated = read(refresh ? value : initial);
+      if (refresh && updated === value) return;
+      value = updated;
+      tell();
+    };
     window.addEventListener("storage", (e) => {
-      if (e.key === key) {
-        value = read();
-        tell();
-      }
+      if (e.key === key || (refresh && e.key === null)) sync();
     });
+    if (refresh) {
+      window.addEventListener("pageshow", sync);
+      window.addEventListener("focus", sync);
+    }
   }
   return {
     get: () => value,
     set(next) {
+      // A window can edit its own preferences before another window's storage event arrives.
+      if (refresh) value = read(value);
       value = typeof next === "function" ? next(value) : next;
       if (key) {
         try {
-          localStorage.setItem(key, JSON.stringify(value));
+          const raw = JSON.stringify(value);
+          localStorage.setItem(key, raw);
+          if (refresh) last = raw;
         } catch {
           // Private windows may refuse storage; the value still works for this visit.
         }

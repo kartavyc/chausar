@@ -1,9 +1,17 @@
 import { onNetworkChange } from "@/engine/network";
 import { servers, windowComputer } from "@/engine/servers";
-import { type Theme, themeFor, withTheme } from "./appearance";
+import {
+  type Appearance,
+  type Colors,
+  type Theme,
+  colorsFor,
+  themeFor,
+  withColors,
+  withTheme,
+} from "./appearance";
 import { watchFrame } from "./frame";
 import { store } from "./store";
-import { type Palette, paletteKeys, themeOverrides, tones, validColor, validPalette } from "./palette";
+import { paletteKeys, themeOverrides, tones, validColor, validPalette } from "./palette";
 import { paletteFiles, watchPalettes } from "./palette-files";
 
 declare global {
@@ -17,15 +25,7 @@ export const graphicsRecovery = () =>
   typeof window !== "undefined" && window.__CHAUSAR_GRAPHICS_RECOVERY__ === true;
 
 /** How this device likes to see Chausar. Never sent to the engine. */
-export type Prefs = {
-  palette?: Palette | null;
-  /** Optional colour for the main Chausar mark, kept on this device. */
-  logoColor?: string | null;
-  chatBackground?: string | null;
-  bubbleStyle: "filled" | "outline" | "plain";
-  theme: Theme;
-  /** Desktop choices made for one computer. `theme` covers the rest. */
-  themes?: Record<string, Theme>;
+export type Prefs = Appearance & {
   language: "en" | "hi";
   textScale: number;
   /** The fonts Chausar ships, or the ones this computer already uses. */
@@ -55,7 +55,7 @@ export type Prefs = {
   shortcuts: Record<string, string>;
 };
 
-export const prefs = store<Prefs>("chausar.prefs", {
+const defaults: Prefs = {
   theme: "system",
   bubbleStyle: "filled",
   language: "en",
@@ -76,30 +76,35 @@ export const prefs = store<Prefs>("chausar.prefs", {
   lookedAround: [],
   seen: {},
   shortcuts: {},
-});
+};
+export const prefs = store("chausar.prefs", defaults, { refresh: true });
 
 const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 /** Light, dark or the computer's own, for the computer this window shows. */
 export const chooseTheme = (theme: Theme) => prefs.set((p) => withTheme(p, theme));
 
+export const chooseColors = (change: Partial<Colors>) => prefs.set((p) => withColors(p, change));
+
 export function applyPrefs() {
   const p = prefs.get();
   const root = document.documentElement;
   const theme = themeFor(p);
   root.dataset.theme = theme === "system" ? (dark().matches ? "dark" : "light") : theme;
-  const saved = validPalette(p.palette) ? p.palette : undefined;
+  const colors = colorsFor(p);
+  const saved = validPalette(colors.palette) ? colors.palette : undefined;
   const selected = saved?.id ? paletteFiles.get().palettes.find((item) => item.id === saved.id) : saved;
-  const values = themeOverrides(selected, root.dataset.theme === "dark", p.chatBackground);
-  if (validColor(p.logoColor)) {
-    const colors = {
+  const values = themeOverrides(selected, root.dataset.theme === "dark", colors.chatBackground);
+  if (validColor(colors.logoColor)) {
+    const logo = {
       ...selected,
-      accent: p.logoColor,
-      ...(validColor(p.chatBackground) ? { chatBackground: p.chatBackground } : {}),
+      accent: colors.logoColor,
+      ...(validColor(colors.chatBackground) ? { chatBackground: colors.chatBackground } : {}),
     };
-    root.style.setProperty("--logo-color", tones(colors, root.dataset.theme === "dark")["--accent-text"]);
+    root.style.setProperty("--logo-color", tones(logo, root.dataset.theme === "dark")["--accent-text"]);
   } else root.style.removeProperty("--logo-color");
-  if (p.bubbleStyle === "outline" || p.bubbleStyle === "plain") root.dataset.bubbles = p.bubbleStyle;
+  if (colors.bubbleStyle === "outline" || colors.bubbleStyle === "plain")
+    root.dataset.bubbles = colors.bubbleStyle;
   else delete root.dataset.bubbles;
   for (const key of paletteKeys) {
     const value = values[key];
@@ -127,6 +132,6 @@ export function watchPrefs() {
   servers.subscribe(apply);
   windowComputer.subscribe(apply);
   onNetworkChange(apply);
-  watchPalettes(() => !!prefs.get().palette?.id, applyPrefs);
+  watchPalettes(() => !!colorsFor(prefs.get()).palette?.id, applyPrefs);
   dark().addEventListener("change", applyPrefs);
 }

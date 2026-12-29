@@ -1,8 +1,18 @@
 import type { Page } from "@playwright/test";
-import { desktopComputers } from "./computers";
+import { desktopComputers, linkComputer } from "./computers";
 import { expect, KEYS, test } from "./fixtures";
 
 const desktop = "http://tauri.localhost";
+const openDevice = async (page: Page) => {
+  await page
+    .getByRole("navigation", { name: "Main", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
+  await page
+    .getByRole("navigation", { name: "Settings", exact: true })
+    .getByRole("link", { name: "This device", exact: true })
+    .click();
+};
 
 test("the desktop keeps light and dark apart for each computer and matches its frame", async ({
   app,
@@ -44,12 +54,7 @@ test("the desktop keeps light and dark apart for each computer and matches its f
     .getByRole("navigation", { name: "Computers", exact: true })
     .getByRole("button", { name: new RegExp(`^${host.replaceAll(".", "\\.")}(,|$)`) })
     .click();
-  const main = page.getByRole("navigation", { name: "Main", exact: true });
-  await main.getByRole("link", { name: "Settings", exact: true }).click();
-  await page
-    .getByRole("navigation", { name: "Settings", exact: true })
-    .getByRole("link", { name: "This device", exact: true })
-    .click();
+  await openDevice(page);
   await expect(choice(page, "Dark")).toBeChecked();
   await choice(page, "Light").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -108,29 +113,29 @@ test("two desktop windows keep and share each computer's appearance", async ({
     await page.getByRole("button", { name: "Go to Home", exact: true }).click();
     await openDevice(page);
   };
-  const openDevice = async (page: Page) => {
-    await page
-      .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "Settings", exact: true })
-      .click();
-    await page
-      .getByRole("navigation", { name: "Settings", exact: true })
-      .getByRole("link", { name: "This device", exact: true })
-      .click();
-  };
   try {
     await first.goto(desktop + "/settings/this-device");
     await second.goto(desktop + "/settings/this-device");
     await expect(choice(first, "Same as computer")).toBeChecked();
     await choice(first, "Dark").click();
     await expect(choice(second, "Dark")).toBeChecked();
+    await first.getByLabel("Logo colour").fill("#a020c0");
+    await expect(second.getByLabel("Logo colour")).toHaveValue("#a020c0");
     await select(second);
+    await expect(second.getByLabel("Logo colour")).toHaveValue("#2fb67c");
+    await second.getByLabel("Logo colour").fill("#0055aa");
+    await second.getByLabel("Chat background", { exact: true }).fill("#eefaff");
+    await second.getByRole("radio", { name: "Outline", exact: true }).click();
+    await expect(first.getByLabel("Logo colour")).toHaveValue("#a020c0");
+    await expect(first.locator("html")).not.toHaveAttribute("data-bubbles", "outline");
     await expect(choice(second, "Same as computer")).toBeChecked();
     await choice(second, "Light").click();
     await expect(first.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(second.locator("html")).toHaveAttribute("data-theme", "light");
     await select(first);
     await expect(choice(first, "Light")).toBeChecked();
+    await expect(first.getByLabel("Logo colour")).toHaveValue("#0055aa");
+    await expect(first.locator("html")).toHaveAttribute("data-bubbles", "outline");
     await choice(first, "Dark").click();
     await expect(choice(second, "Dark")).toBeChecked();
     await expect(second.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -144,8 +149,11 @@ test("two desktop windows keep and share each computer's appearance", async ({
     await expect(first.locator("html")).toHaveAttribute("data-theme", "dark");
     await reopenLocal(first);
     await expect(choice(first, "Dark")).toBeChecked();
+    await expect(first.getByLabel("Logo colour")).toHaveValue("#a020c0");
     await select(first);
     await expect(choice(first, "Light")).toBeChecked();
+    await expect(first.getByLabel("Chat background", { exact: true })).toHaveValue("#eefaff");
+    await expect(first.locator("html")).toHaveAttribute("data-bubbles", "outline");
     await second.evaluate((url) => {
       const prefs = JSON.parse(localStorage.getItem("chausar.prefs")!);
       delete prefs.themes[url];
@@ -165,4 +173,53 @@ test("two desktop windows keep and share each computer's appearance", async ({
   } finally {
     await second.close();
   }
+});
+
+test("a paired login paints its server's choice before the app starts and follows system changes", async ({
+  page,
+  app,
+  second,
+}) => {
+  const desk = await app.workspace("Print desk");
+  const studio = await second.workspace("Design studio");
+  const paired = await linkComputer(second, studio, "member");
+  const login = { key: crypto.randomUUID(), number: 1 };
+  const saved = { ...paired, login };
+  await desktopComputers(page, app, desk, [saved]);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(desktop + "/settings/this-device");
+  const root = page.locator("html");
+  const appearance = page.locator("#setting-appearance");
+  await appearance.getByRole("radio", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: /^Workspace: / }).click();
+  await page.getByRole("menuitem", { name: "Server", exact: true }).press("ArrowRight");
+  const label = "Login 1 · " + paired.id;
+  await page.getByRole("menuitemcheckbox", { name: label, exact: true }).click();
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await openDevice(page);
+  await appearance.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+
+  // The parser finishes before deferred modules (including React) execute.
+  await page.addInitScript(() => {
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState === "interactive")
+        document.documentElement.dataset.firstTheme = document.documentElement.dataset.theme;
+    });
+  });
+  await page.goto(desktop + "/");
+  await expect(root).toHaveAttribute("data-first-theme", "light");
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await openDevice(page);
+  await appearance.getByRole("radio", { name: "Same as computer" }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+  const prefs = await page.evaluate(() => localStorage.getItem("chausar.prefs")!);
+  expect(JSON.parse(prefs).themes).toEqual({ "this-computer": "dark", [second.url]: "system" });
+  for (const value of [app.token, paired.token, login.key]) expect(prefs).not.toContain(value);
 });

@@ -1,22 +1,35 @@
 /**
- * The desktop app keeps light or dark separately for each computer it connects to. A browser already
- * does, because each engine's page has storage of its own.
- *
- * ui/index.html repeats this before the first paint.
+ * Desktop windows share storage. A browser already has its own storage per engine origin.
+ * public/appearance.js also resolves the initial theme before the first paint.
  */
 import { currentServer, servers } from "@/engine/servers";
+import type { Palette } from "./palette";
 
 export type Theme = "system" | "light" | "dark";
-type Saved = { theme: Theme; themes?: Record<string, Theme> };
+export type Colors = {
+  palette?: Palette | null;
+  logoColor?: string | null;
+  chatBackground?: string | null;
+  bubbleStyle: "filled" | "outline" | "plain";
+};
+export type Appearance = Colors & {
+  theme: Theme;
+  themes?: Record<string, Theme>;
+  serverColors?: Record<string, Colors>;
+};
 
 const isTheme = (value: unknown): value is Theme =>
   value === "system" || value === "light" || value === "dark";
 
-/** A fixed word or an address, never a key. Nothing when this window has no choice of its own. */
-export function appearanceKey(): string | null {
+/** null is a browser. A disconnected or blocked desktop window has no writable choice. */
+export function appearanceKey(): string | null | undefined {
   const shell = window.__CHAUSAR__;
-  const server = shell && currentServer(servers.get());
-  if (!server) return null;
+  if (!shell) return null;
+  const server = currentServer(servers.get());
+  if (!server || !URL.canParse(server.url)) return;
+  const url = new URL(server.url);
+  // Never put credentials, paths, fragments or an account identifier into preferences.
+  if (url.origin !== server.url || !/^https?:$/.test(url.protocol)) return;
   // This computer's engine can come back on another port.
   const own =
     shell.platform === "desktop" &&
@@ -27,14 +40,32 @@ export function appearanceKey(): string | null {
 }
 
 /** A computer without a choice keeps the one made before choices were separate. */
-export function themeFor(saved: Saved): Theme {
+export function themeFor(saved: Appearance): Theme {
   const key = appearanceKey();
+  if (key === undefined) return "system";
   const own = key ? saved.themes?.[key] : undefined;
   if (isTheme(own)) return own;
   return isTheme(saved.theme) ? saved.theme : "system";
 }
 
-export function withTheme<T extends Saved>(saved: T, theme: Theme): T {
+export function withTheme<T extends Appearance>(saved: T, theme: Theme): T {
   const key = appearanceKey();
+  if (key === undefined) return saved;
   return key ? { ...saved, themes: { ...saved.themes, [key]: theme } } : { ...saved, theme };
+}
+
+// Legacy custom colours stay local. A remote computer starts with the brand colours.
+const defaults: Colors = { bubbleStyle: "filled" };
+export function colorsFor(saved: Appearance): Colors {
+  const key = appearanceKey();
+  if (key === null || key === "this-computer") return saved;
+  return (key && saved.serverColors?.[key]) || defaults;
+}
+
+export function withColors<T extends Appearance>(saved: T, change: Partial<Colors>): T {
+  const key = appearanceKey();
+  if (key === undefined) return saved;
+  if (key === null || key === "this-computer") return { ...saved, ...change };
+  const colors = { ...defaults, ...saved.serverColors?.[key], ...change };
+  return { ...saved, serverColors: { ...saved.serverColors, [key]: colors } };
 }

@@ -10,39 +10,7 @@
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Chausar</title>
-    <script>
-      // Before first paint, so a dark screen never flashes white.
-      (function () {
-        if (window.__CHAUSAR_GRAPHICS_RECOVERY__ === true)
-          document.documentElement.dataset.motion = "reduced";
-        try {
-          var read = function (key) {
-            return JSON.parse(localStorage.getItem(key) || "{}");
-          };
-          var p = read("chausar.prefs") || {};
-          if (p.font === "system") document.documentElement.dataset.font = "system";
-          if (p.reduceMotion === true) document.documentElement.dataset.motion = "reduced";
-          if (p.startupAnimation === false) document.documentElement.dataset.startupAnimation = "off";
-          var theme = p.theme;
-          // The desktop app keeps a choice for each computer. See src/kit/appearance.ts.
-          var shell = window.__CHAUSAR__;
-          if (shell && p.themes) {
-            // A main window opens this computer. The dock stays with the one last chosen.
-            var saved = read("chausar.servers");
-            var kept =
-              new URLSearchParams(location.search).get("compact") === "1" &&
-              (saved.servers || []).find(function (s) {
-                return s.id === saved.current;
-              });
-            var own = !kept || (kept.token === shell.token && kept.url === new URL(shell.url).origin);
-            theme = p.themes[own ? "this-computer" : kept.url] || theme;
-          }
-          var dark =
-            theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-          document.documentElement.dataset.theme = dark ? "dark" : "light";
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/appearance.js"></script>
   </head>
   <body>
     <div id="root"></div>
