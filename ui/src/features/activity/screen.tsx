@@ -1,15 +1,26 @@
-import { useMemo } from "react";
-import type { Event, Receipt } from "@/contracts";
+import type { Receipt } from "@/contracts";
 import { useOp, useOperations, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Empty, List, Load, Page, Row, Section, Segmented, StateLabel, Time, Waiting, dayLabel } from "@/kit";
-import { openPanel } from "@/shell/panel";
+import {
+  Empty,
+  List,
+  Load,
+  Page,
+  Row,
+  Section,
+  Segmented,
+  StateLabel,
+  Time,
+  Waiting,
+  ErrorNote,
+} from "@/kit";
+import { canOpen, openPanel } from "@/shell/panel";
 import { useCan, useRole } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
 import { PersonalRecap } from "./recap";
 import { AgentRuns } from "./runs";
-import { by, sentence, worthShowing } from "./words";
+import { Timeline } from "./timeline";
 
 export default function ActivityScreen() {
   // The chosen view lives in the address, so back, reload and new windows keep it.
@@ -42,63 +53,23 @@ export default function ActivityScreen() {
       {view === "runs" && <AgentRuns key={ws} />}
       {view === "recap" && <PersonalRecap key={ws} />}
       {view === "outside" && <Outside />}
-      {view === "all" && <Everything />}
+      {view === "all" && <Timeline key={ws} />}
       {!view && (!role || !operations ? <Waiting /> : <Empty title={t("Activity is unavailable here")} />)}
     </Page>
   );
 }
 
-function Everything() {
-  // No polling and no refetch button: the engine's events keep this current.
-  // Jobs, counting and setting itself up are how the engine works, not something anyone did.
-  const events = useOp("activity.list", { limit: 200 }, { select: worthOnly });
-  return (
-    <Load query={events} empty={<Empty title={t("Nothing has happened here yet")} />}>
-      {(list) =>
-        byDay(list).map(([day, items]) => (
-          <Section key={day} title={day}>
-            <List>
-              {items.map((e) => {
-                const { text, about } = sentence(e);
-                return (
-                  <Row
-                    key={e.seq}
-                    title={text}
-                    sub={about}
-                    meta={
-                      <>
-                        <span>{by(e.actor)}</span>
-                        <Time at={e.at} clock className="w-16 text-right" />
-                      </>
-                    }
-                  />
-                );
-              })}
-            </List>
-          </Section>
-        ))
-      }
-    </Load>
-  );
-}
-const worthOnly = (list: Event[]) => list.filter(worthShowing);
-function byDay(list: Event[]): [string, Event[]][] {
-  return [...Map.groupBy(list, (e) => dayLabel(e.at))];
-}
-
 function Outside() {
-  const receipts = useOp("receipts.list", {});
-  // Work out what to show once per answer, not on every render.
-  const { unsure, rest } = useMemo(() => {
-    const all = receipts.data ?? [];
-    return {
-      unsure: all.filter((r) => r.state === "uncertain"),
-      rest: all.filter((r) => r.state !== "uncertain"),
-    };
-  }, [receipts.data]);
+  const ws = useWorkspace().id;
+  const receipts = useOp("receipts.list", {}, { topics: ["devices", "workspaces", "privacy"] });
+  if (receipts.error) return <ErrorNote error={receipts.error} onRetry={() => void receipts.refetch()} />;
+  const all = (receipts.data ?? []).filter((r) => r.workspace_id === ws);
+  const unsure = all.filter((r) => r.state === "uncertain");
+  const rest = all.filter((r) => r.state !== "uncertain");
   return (
     <Load
       query={receipts}
+      isEmpty={() => !all.length}
       empty={
         <Empty title={t("Nothing has left Chausar")}>
           {t("Messages, posts and payments will be listed here with proof of each one.")}
@@ -113,7 +84,7 @@ function Outside() {
             </Section>
           )}
           {rest.length > 0 && (
-            <Section title={t("Done and recorded")}>
+            <Section title={t("Action history")}>
               <Receipts list={rest} />
             </Section>
           )}
@@ -122,21 +93,26 @@ function Outside() {
     </Load>
   );
 }
-const Receipts = ({ list }: { list: Receipt[] }) => (
-  <List>
-    {list.map((r) => (
-      <Row
-        key={r.id}
-        title={said(r.summary)}
-        sub={said(r.error)}
-        meta={
-          <>
-            <StateLabel state={r.state} />
-            <Time at={r.updated_at} />
-          </>
-        }
-        onOpen={() => openPanel("receipt", r.id)}
-      />
-    ))}
-  </List>
-);
+function Receipts({ list }: { list: Receipt[] }) {
+  const can = useCan();
+  const linked = useOperations().data?.has("receipts.get") && can("receipts.get") && canOpen("receipt");
+  return (
+    <List>
+      {list.map((r) => (
+        <Row
+          key={r.id}
+          stack
+          title={<bdi className="whitespace-normal wrap-anywhere">{said(r.summary)}</bdi>}
+          sub={said(r.error)}
+          meta={
+            <>
+              <StateLabel state={r.state} />
+              <Time at={r.updated_at} />
+            </>
+          }
+          onOpen={linked ? () => openPanel("receipt", r.id) : undefined}
+        />
+      ))}
+    </List>
+  );
+}

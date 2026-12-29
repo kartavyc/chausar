@@ -116,3 +116,36 @@ test("a longer board only reads extra pages on request, then invalidates the sum
   await expect(page.getByRole("button", { name: "Marked done 0", exact: true })).toBeVisible();
   expect(extra).toBe(2);
 });
+
+test("follow a blocked task from Work to its recent updates by keyboard on a narrow dark screen", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Print shop");
+  const id = await make(app, ws, "Confirm paper size", "stuck");
+  await page.addInitScript(() =>
+    localStorage.setItem("chausar.prefs", JSON.stringify({ language: "en", theme: "dark" })),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/work", ws);
+  const blocked = page.getByRole("region", { name: "Needs your help", exact: true });
+  await expect(blocked.getByRole("button", { name: "Confirm paper size", exact: true })).toBeVisible();
+  await expect(blocked).toContainText("Need final sign-off");
+  await page
+    .getByRole("navigation", { name: "Work views" })
+    .getByRole("link", { name: "Recent activity" })
+    .press("Enter");
+  const today = page.getByRole("region", { name: "Today", exact: true });
+  const task = today.getByRole("button", { name: "Confirm paper size", exact: true });
+  await expect(task).toHaveCount(1);
+  const changes = today
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: "Confirm paper size", exact: true }) })
+    .locator("summary");
+  await changes.press("Enter");
+  await expect(today.getByText("Task added", { exact: false })).toBeVisible();
+  await task.press("Enter");
+  await expect.poll(() => new URL(page.url()).searchParams.get("panel")).toBe(`task:${id}`);
+  await expect(page.getByRole("heading", { name: "Confirm paper size", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

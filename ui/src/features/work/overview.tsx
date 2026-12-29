@@ -1,18 +1,11 @@
-import {
-  CheckCircle2,
-  ChevronRight,
-  CircleAlert,
-  CircleDashed,
-  Clock3,
-  History,
-  LoaderCircle,
-} from "lucide-react";
+import { CheckCircle2, Circle, CircleAlert, CircleDashed, Clock3, History, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TaskPage } from "@/contracts";
-import { useCall, useCurrentServer, useEvents, useStatus, useWorkspace } from "@/engine";
+import { useCall, useCurrentServer, useEvents, useHas, useStatus, useWorkspace } from "@/engine";
+import { useMay } from "@/shell/role";
 import { t, tn } from "@/i18n";
 import { Button, Dialog, List, Row, StateLabel, clock, count, cx, date, duration, useNow } from "@/kit";
-import { openPanel } from "@/shell/panel";
+import { canOpen, openPanel } from "@/shell/panel";
 import { dayReader, shift } from "@/features/routines/week-days";
 import { acrossPages, dates, elapsed, measure, rows, type Bucket, type Dates } from "./overview-data";
 import { taskWords } from "./words";
@@ -123,6 +116,7 @@ function Summary({ tasks, period }: { tasks: Items; period: Dates }) {
     recent: t("Marked done"),
     prior: t("Previous 7 days"),
     median: t("Typical time"),
+    todo: t("To do"),
     working: t("Working"),
     waiting: t("Waiting"),
     blocked: t("Blocked"),
@@ -135,15 +129,11 @@ function Summary({ tasks, period }: { tasks: Items; period: Dates }) {
         key={key}
         aria-haspopup="dialog"
         onClick={() => choose(key)}
-        className="group flex min-w-0 flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
+        className="flex min-w-0 flex-wrap items-center gap-x-2 rounded-md px-1.5 py-1 text-left hover:bg-hover"
       >
-        <span className="flex w-full items-center gap-1.5 text-xs text-fg2">
+        <span className="flex min-w-0 items-center gap-1.5 text-sm wrap-anywhere text-fg2">
           <Icon
-            className={cx(
-              "hidden shrink-0 @3xl:block",
-              !!length && key === "blocked" && "text-fail",
-              !!length && key === "recent" && "text-accent-text",
-            )}
+            className={cx("hidden shrink-0 @xl:block", !!length && key === "blocked" && "text-fail")}
             size={14}
             aria-hidden
           />
@@ -151,21 +141,31 @@ function Summary({ tasks, period }: { tasks: Items; period: Dates }) {
         </span>
         <span
           className={cx(
-            "nums mt-auto flex max-w-full items-center gap-1 text-lg font-semibold",
+            "nums max-w-full text-base font-semibold wrap-anywhere",
             !!length && key === "blocked" && "text-fail",
           )}
         >
           {key === "median" ? spent(median) : count(length)}
-          <ChevronRight className="shrink-0 text-mute group-hover:text-accent-text" size={14} aria-hidden />
         </span>
       </button>
     );
   };
   return (
     <section aria-label={t("Task overview")} className="mt-3 @container">
-      <div className="grid grid-cols-1 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface @2xl:grid-cols-[1.15fr_1fr] @2xl:divide-x @2xl:divide-y-0">
-        <div className="min-w-0 p-1.5">
-          <div className="flex items-center justify-between gap-2 px-2 pt-1">
+      <div className="space-y-1 border-b border-line pb-3">
+        <div className="grid items-center @2xl:grid-cols-[12rem_minmax(0,1fr)]">
+          <h2 className="text-sm font-medium">
+            {t("Right now")} <span className="font-normal text-fg2 wrap-anywhere">· {period.zone}</span>
+          </h2>
+          <div className="grid grid-cols-2 @sm:grid-cols-4">
+            {metric("blocked", CircleAlert)}
+            {metric("todo", Circle)}
+            {metric("working", LoaderCircle)}
+            {metric("waiting", CircleDashed)}
+          </div>
+        </div>
+        <div className="grid items-center @2xl:grid-cols-[12rem_minmax(0,1fr)]">
+          <div className="flex flex-wrap items-center gap-x-2">
             <h2 className="text-sm font-medium">
               {t("Last 7 days")} <span className="font-normal text-fg2">· {recent}</span>
             </h2>
@@ -190,16 +190,6 @@ function Summary({ tasks, period }: { tasks: Items; period: Dates }) {
             {metric("recent", CheckCircle2)}
             {metric("prior", History)}
             {metric("median", Clock3)}
-          </div>
-        </div>
-        <div className="min-w-0 p-1.5">
-          <h2 className="px-2 pt-1 text-sm font-medium">
-            {t("Right now")} <span className="font-normal text-fg2">· {period.zone}</span>
-          </h2>
-          <div className="grid grid-cols-3">
-            {metric("working", LoaderCircle)}
-            {metric("waiting", CircleDashed)}
-            {metric("blocked", CircleAlert)}
           </div>
         </div>
       </div>
@@ -236,9 +226,12 @@ function Review({
   timeZone: string;
   close: () => void;
 }) {
+  const mayRead = useMay("tasks.get");
+  const linked = useHas("tasks.get") && mayRead && canOpen("task");
   const [show, reveal] = useState(10);
   const done = focus === "prior" || focus === "recent" || focus === "median";
   const explain = {
+    todo: t("Tasks that haven’t started yet."),
     working: t("Tasks in progress. Open a task to check its work."),
     waiting: t("These tasks need an earlier task to finish."),
     blocked: t("These tasks are stuck or have failed. Open one to see why and decide what to do."),
@@ -277,7 +270,7 @@ function Review({
               <Row
                 stack
                 key={item.id}
-                title={item.title}
+                title={<bdi className="whitespace-normal wrap-anywhere">{item.title}</bdi>}
                 sub={
                   done
                     ? when +
@@ -288,10 +281,14 @@ function Review({
                     : t("Added {date}", { date: when })
                 }
                 meta={done ? spent(elapsed(item)) : <StateLabel state={item.state} words={taskWords} />}
-                onOpen={() => {
-                  close();
-                  openPanel("task", item.id);
-                }}
+                onOpen={
+                  linked
+                    ? () => {
+                        close();
+                        openPanel("task", item.id);
+                      }
+                    : undefined
+                }
               />
             );
           })}

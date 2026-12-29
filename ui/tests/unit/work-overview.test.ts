@@ -45,6 +45,7 @@ describe("workspace task overview", () => {
     );
     expect(stats.groups.blocked.map((t) => t.id)).toEqual(["failed", "stuck"]);
     expect(stats.groups.waiting.map((t) => t.id)).toEqual(["waiting"]);
+    expect(stats.groups.todo.map((t) => t.id)).toEqual(["todo"]);
     expect(stats.groups.working.map((t) => t.id)).toEqual(["working"]);
     expect(stats.groups.recent).toHaveLength(1);
     expect(stats.median).toBe(60000);

@@ -20,6 +20,7 @@ import {
 import { canOpen } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { usePlace } from "@/shell/router";
+import { runStep } from "./words";
 import { emptyFilters, historyInput, runPageSize, type RunFilters } from "./run-filters";
 
 const statuses: [RunState, string][] = [
@@ -194,6 +195,8 @@ function RunResults({
 function RunRows({ runs, byId }: { runs: Run[]; byId: Map<string, Agent> }) {
   const mayRead = useMay("runs.get");
   const has = useHas("runs.get");
+  const mayResume = useMay("runs.resume");
+  const resume = useHas("runs.resume") && mayResume;
   const linked = mayRead && has && canOpen("run");
   const { path, query } = usePlace();
   return (
@@ -206,8 +209,20 @@ function RunRows({ runs, byId }: { runs: Run[]; byId: Map<string, Agent> }) {
           <Row
             key={r.id}
             to={linked ? `${path}?${target}` : undefined}
-            title={<bdi>{cleanText(r.title) || t("Agent run")}</bdi>}
-            sub={<bdi>{agentName(byId.get(r.agent_id))}</bdi>}
+            title={
+              <bdi className="whitespace-normal wrap-anywhere">{cleanText(r.title) || t("Agent run")}</bdi>
+            }
+            sub={
+              <span className="whitespace-normal wrap-anywhere">
+                <bdi>{agentName(byId.get(r.agent_id))}</bdi>
+                {linked && (
+                  <>
+                    {" "}
+                    · <span className="text-link">{runStep(r, resume)}</span>
+                  </>
+                )}
+              </span>
+            }
             meta={
               <>
                 <StateLabel state={r.state} words={stateWords} />

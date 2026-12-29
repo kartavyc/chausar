@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import type { TaskState } from "@/contracts";
 import { useHas, useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
@@ -9,23 +8,7 @@ import { Button, ErrorNote, StateLabel } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
 import { useResponsiblePeople } from "./people";
-import { taskWords } from "./words";
-
-function next(state: TaskState) {
-  switch (state) {
-    case "failed":
-    case "stuck":
-      return t("Check the problem");
-    case "waiting":
-      return t("See what’s missing");
-    case "working":
-      return t("View progress");
-    case "done":
-      return t("Review result");
-    default:
-      return t("View task");
-  }
-}
+import { taskStep, taskWords } from "./words";
 
 /** Open exactly one related task in the same panel. Leave the current chat,
  * unsent draft, search and board filters where they are. */
@@ -76,7 +59,7 @@ export function FollowUps({ id }: { id: string }) {
                       <StateLabel state={item.state} words={taskWords} />
                       <span>{who || t("Nobody yet")}</span>
                       <span className="ml-auto inline-flex items-center text-link">
-                        {next(item.state)}
+                        {taskStep(item.state)}
                         <ChevronRight size={14} aria-hidden />
                       </span>
                     </span>

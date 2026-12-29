@@ -29,3 +29,19 @@ export function taskProblem(problem: string) {
     ? t("Choose an active agent in the original chat.")
     : problem;
 }
+
+export function taskStep(state: Task["state"]) {
+  switch (state) {
+    case "failed":
+    case "stuck":
+      return t("Check the problem");
+    case "waiting":
+      return t("See what’s missing");
+    case "working":
+      return t("View progress");
+    case "done":
+      return t("Review result");
+    default:
+      return t("View task");
+  }
+}

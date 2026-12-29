@@ -9,17 +9,25 @@ export function dates(today: number, zone: string) {
 export type Dates = ReturnType<typeof dates>;
 type Scope = { workspace: string; agent?: string };
 type Item = Pick<Task, "id" | "title" | "state" | "created_at" | "ended_at"> & { proofs: number };
-export type Bucket = "recent" | "prior" | "working" | "waiting" | "blocked";
+export type Bucket = "recent" | "prior" | "todo" | "working" | "waiting" | "blocked";
 
 export function elapsed(task: Item) {
   return task.ended_at != null && task.created_at <= task.ended_at ? task.ended_at - task.created_at : null;
 }
 export function measure(tasks: Item[], dates: Dates) {
-  const groups: Record<Bucket, Item[]> = { recent: [], prior: [], working: [], waiting: [], blocked: [] };
+  const groups: Record<Bucket, Item[]> = {
+    recent: [],
+    prior: [],
+    todo: [],
+    working: [],
+    waiting: [],
+    blocked: [],
+  };
   const daily = Array<number>(7).fill(0);
   let undated = false;
   for (const task of tasks) {
     switch (task.state) {
+      case "todo":
       case "working":
       case "waiting":
         groups[task.state].push(task);
