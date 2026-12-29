@@ -45,6 +45,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "browser_picture",
     "choose_channel_folder",
     "choose_voice_model",
+    "computer_window",
     "desktop_menu",
     "desktop_organization_sign_in",
     "desktop_page_manage",
@@ -66,6 +67,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "screen_access",
     "screen_shortcut",
     "select_screen",
+    "show_computer",
     "show_palettes",
     "take_chat_drop",
     "take_joined_notice",
@@ -106,6 +108,20 @@ test("each bundled native command remains registered behind the same guard", () 
   assert.match(shell, /\.on_permission_request\(permissions::microphone_only\)/);
   assert.match(shell, /\.on_new_window\([\s\S]*?NewWindowResponse::Deny/);
   assert.equal(shell.match(/permissions::local_script\(/g)?.length, 2);
+});
+
+test("computer switches use only the calling desk and a focused local window", () => {
+  const desks = read("src/computer_windows.rs");
+  assert.ok(desks.includes("permissions::main_local(window.label(), window.as_ref().window().label(), &url)"));
+  assert.match(desks, /fn computer_window\([^)]*\)[^{]*\{\s*if !desk\(&window\) \{\s*return None;/);
+  assert.match(
+    desks,
+    /fn show_computer\([^)]*\)[^{]*\{\s*if !computer\.valid\(\) \|\| !desk\(&window\) \|\| !window\.is_focused\(\)\.unwrap_or\(false\)/,
+  );
+  assert.ok(desks.includes("desks.take(window.label())"));
+  assert.ok(desks.includes("return desk(&target)"));
+  assert.ok(shell.includes("computer_windows::clear(window.app_handle(), window.label(), true)"));
+  assert.ok(shell.includes("computer_windows::clear(window.app_handle(), window.label(), false)"));
 });
 
 test("badge counts and recent agents are scoped to the reporting app window", () => {
