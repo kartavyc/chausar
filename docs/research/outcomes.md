@@ -176,7 +176,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Copy | Review repeating checks, copy only the chosen ones paused and recheck after an edit elsewhere. | agent-copy | 6 | ready.png hi.png |
 | Agents → Instructions | Import, edit and download instructions. Reject bad files and preserve competing edits. | agent-instructions | 2 | review.png |
 | Agents → Memory limit | Limit new memories and keep earlier notes at both widths. | agent-memory-budget | 2 | memory-1280.png limit-390.png |
-| Chat → Review agent edits | Inspect proposed changes in chat and reject a proposal that is out of date. | agent-profile-chat | 2 | |
+| Chat → Review agent edits | Inspect proposed changes, reject a stale proposal and recover a missing result without approving twice. | agent-profile-chat | 3 | |
 | Agents → Edit profile | Compare versions and prevent an outdated or unguarded edit from replacing newer details. | agent-profile-edit | 3 | compare.png |
 | Agents → Transfer | Preview and import a restricted helper. Review and reimport a single exported agent. Reject ambiguous files. | agent-transfer | 2 | |
 | Agents → Autonomy | Cancel and confirm independent sending before creation. Check defaults and preserve permissions when moving a peer. | agent-permission-consent | 1 | |

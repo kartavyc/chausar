@@ -168,3 +168,49 @@ test("an obsolete profile proposal cannot overwrite the settings form, and the o
     await settings.close();
   }
 });
+
+test("a saved profile catches up after the completion event is lost without approving twice", async ({
+  app,
+  page,
+}) => {
+  const { agent, chat, workspace, profile, requests, script } = await studio(app);
+  const prompt = "Give Leena the job of checking shipments.";
+  const role = "Shipment reviewer";
+  script(prompt, { role });
+  await app.call("messages.send", { conversation_id: chat.id, text: prompt }, workspace);
+  await expect.poll(requests).toMatchObject([{ state: "pending" }]);
+  const [pending] = await requests();
+  let answers = 0;
+  let hold = true;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    let approved: Approval | undefined;
+    let answerId: number | undefined;
+    socket.onMessage((raw) => {
+      const frame = JSON.parse(String(raw));
+      if (frame.op === "approvals.answer") {
+        ++answers;
+        answerId = frame.id;
+      }
+      server.send(raw);
+    });
+    server.onMessage((raw) => {
+      const frame = JSON.parse(String(raw));
+      if (answers && (frame.event || frame.signal)) return;
+      if (frame.ok?.id === pending!.id) {
+        if (frame.id === answerId) approved = frame.ok;
+        // The initial read sees the acknowledgement, not the later result.
+        if (hold && approved) return socket.send(JSON.stringify({ ...frame, ok: approved }));
+      }
+      socket.send(raw);
+    });
+  });
+  await app.open(page, "/chat/" + chat.id, workspace);
+  const card = page.getByRole("article", { name: review });
+  await card.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(card.getByText("Approved, awaiting result", { exact: true })).toBeVisible();
+  await expect.poll(profile).toMatchObject({ id: agent.id, role });
+  hold = false;
+  await expect(card.getByText("Profile changes saved", { exact: true })).toBeVisible();
+  expect(answers).toBe(1);
+});

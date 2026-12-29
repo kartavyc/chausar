@@ -314,6 +314,14 @@ it("keeps the result of a switched workspace read when an old approval refresh f
   expect(call).toHaveBeenCalledTimes(4);
 });
 
+it("keeps a completed result when its acknowledgement has the same timestamp", () => {
+  const saved = { ...request, tool: "agents.propose_profile", state: "done" as const };
+  answer.mockReturnValue({ isSuccess: true, data: { ...saved, state: "approved" } });
+  const html = card(saved);
+  expect(html).toContain("Profile changes saved");
+  expect(html).not.toContain("Approved, awaiting result");
+});
+
 it("reads the saved state if the provider stops waiting while the owner answers", () => {
   answer.mockReturnValue({ error: { code: "not_allowed_now" } });
   read.mockImplementation((op) =>

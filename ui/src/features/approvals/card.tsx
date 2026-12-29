@@ -112,6 +112,12 @@ export function yesLabel(
   return t(verbs[a.effect] ?? "Yes, do it");
 }
 
+// A decision and its result may have the same millisecond timestamp.
+// In that case a late acknowledgement cannot replace a completed result.
+function stage(state: Approval["state"]) {
+  return state === "pending" ? 0 : state === "approved" ? 1 : 2;
+}
+
 const noEdit: Record<string, unknown> = {};
 
 type Mode = "ask" | "no" | "edit" | "always";
@@ -169,11 +175,24 @@ export function ApprovalCard({
       x.id === given.id &&
       x.workspace_id === given.workspace_id &&
       (x.updated_at > newest.updated_at ||
-        (x.updated_at === newest.updated_at && (x.state !== "pending" || newest.state === "pending")))
+        (x.updated_at === newest.updated_at && stage(x.state) >= stage(newest.state)))
         ? x
         : newest,
     given,
   );
+  // A completion event can be lost while the first read still sees "approved".
+  // Read back this decision only. Never replay the action or its approval.
+  const canRead = useHas("approvals.get");
+  const awaiting =
+    canRead && owner === true && newest.workspace_id === workspace && newest.state === "approved";
+  const { refetch } = live;
+  useEffect(() => {
+    if (!awaiting) return;
+    const timers = [1000, 4000, 15000].map((wait) =>
+      setTimeout(() => void refetch({ cancelRefetch: false }), wait),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [awaiting, newest.id, refetch, workspace]);
   const late = newest.state === "pending" && newest.expires_at <= clock;
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const profile = aboutProfile(a.tool);
