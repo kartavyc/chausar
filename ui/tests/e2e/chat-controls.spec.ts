@@ -12,6 +12,7 @@ test("a restored business never claims that queued work is running", async ({ pa
   const { id } = (await app.call("conversations.create", { title: "Studio schedule" }, ws)) as { id: string };
   await app.call("messages.send", { conversation_id: id, text: "Check the schedule" }, ws);
   await app.open(page, "/chat/" + id, ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const list = page.getByRole("complementary", { name: "Conversations" });
   await expect(list.getByText("Business asleep")).toBeVisible();
   await expect(list.getByText("Working", { exact: true })).toHaveCount(0);

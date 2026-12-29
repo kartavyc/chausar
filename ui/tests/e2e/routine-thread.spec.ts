@@ -23,5 +23,6 @@ test("only opening the conversation from routine history adds it to Chat", async
   expect(await listed()).toBe(false);
   await link.click();
   await expect.poll(listed).toBe(true);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   await expect(page.locator(`#main a[data-chat-link][href="${path}"]`)).toBeVisible();
 });

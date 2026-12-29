@@ -37,6 +37,7 @@ test("switching chats restores the exact reading position and leaves newer repli
   const unread = async () =>
     ((await app.call("conversations.get", { id: chat.id }, ws)) as Conversation).unread;
   await app.open(page, "/chat/" + chat.id, ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const log = page.getByRole("log", { name: "Conversation" });
   await expect(log.getByText(/Milestone 86 •/)).toBeInViewport();
   await expect.poll(unread).toBe(0);
@@ -78,7 +79,10 @@ test("switching chats restores the exact reading position and leaves newer repli
   await expect(latest).toBeVisible();
   await expect(log.getByText("Here is a short answer.")).not.toBeInViewport();
   await expect.poll(unread).toBe(1);
-  await latest.click();
+  const viewport = (await log.boundingBox())!;
+  expect((await latest.boundingBox())!.y).toBeGreaterThanOrEqual(viewport.y + viewport.height - 1);
+  await latest.press("Enter");
+  await expect(log).toBeFocused();
   await expect(log.getByText("Here is a short answer.")).toBeInViewport();
   await expect.poll(unread).toBe(0);
   await switchTo("Budget notes");
@@ -96,6 +100,7 @@ test("a second window refreshes its chat list without posting the read position 
   const chat = (await app.call("conversations.create", { title: "Daily notes" }, ws)) as Conversation;
   seedReplies(app, ws, chat.id, 1, 3);
   await app.open(page, "/chat/new", ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const unread = page.getByRole("link", { name: "Daily notes", exact: true });
   await expect(unread).toHaveClass(/font-semibold/);
   const other = await context.newPage();

@@ -41,6 +41,7 @@ test("the excerpt identifies the person who wrote it and hides that person when 
     preview_sender: { kind: "person", device_id: ok.device_id },
   });
   await app.open(page, "/chat/" + id, ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const row = page.locator("li", { has: page.getByRole("link", { name: title, exact: true }) });
   await expect(row).toContainText("Asha: " + words);
   await expect(row).not.toContainText("Vera:");

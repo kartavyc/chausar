@@ -34,6 +34,7 @@ test("2,000 message chat keeps the last draft across 12 switches and a reload", 
   const editor = page.locator("#main textarea[data-message]");
   await expect(editor).toBeVisible();
   await editor.fill("Keep this short draft.");
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const link = (id: string) => page.locator('#main a[data-chat-link][href="/chat/' + id + '"]').first();
   const pending = "One thought for the longer project";
   // Measure a user-visible change in the transcript, not the chat list preview.

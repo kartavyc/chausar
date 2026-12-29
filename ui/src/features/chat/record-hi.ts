@@ -1,4 +1,12 @@
 export const recordHi = {
+  "Chat tools": "चैट के साधन",
+  "Selected reply": "चुना हुआ जवाब",
+  "This reply is unavailable. Open the chat to choose another reply.":
+    "यह जवाब उपलब्ध नहीं है। दूसरा जवाब चुनने के लिए चैट खोलें।",
+  "This work belongs to another chat.": "यह काम दूसरी चैट का है।",
+  Provider: "प्रदाता",
+  "Requested model": "माँगा गया मॉडल",
+  "Requested provider": "चुना गया प्रदाता",
   "Preparing conversation": "बातचीत तैयार हो रही है",
   "Download conversation": "बातचीत डाउनलोड करें",
   "Messages and file names as Markdown": "संदेश और फ़ाइलों के नाम मार्कडाउन में",

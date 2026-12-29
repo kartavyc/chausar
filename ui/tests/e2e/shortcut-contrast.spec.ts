@@ -91,6 +91,7 @@ test("a keyboard chat jump respects a search begun while the conversation is loa
   await app.open(page, "/chat/" + first.id, ws);
   const composer = page.locator("#main [data-chat-main] textarea[data-message]");
   await expect(composer).toBeVisible();
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   await page.getByRole("link", { name: "Brighton review" }).press("Enter");
   await expect(page).toHaveURL(app.url + "/chat/" + next.id);
   await hold.waiting();

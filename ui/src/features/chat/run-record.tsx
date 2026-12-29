@@ -1,15 +1,29 @@
 import { useState } from "react";
 import type { Agent, HelperJob, WaitKind } from "@/contracts";
-import { type FilePart, type Run, useHas, useOp } from "@/engine";
+import { type FilePart, type Message, type Run, useHas, useOp } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { t } from "@/i18n";
-import { Button, List, Load, Row, Section, StateLabel, Time, cx } from "@/kit";
+import {
+  Button,
+  ErrorNote,
+  FileMarkdown,
+  List,
+  Load,
+  Waiting,
+  Row,
+  Section,
+  StateLabel,
+  Time,
+  cx,
+} from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan, useMay } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { AttachmentPreview } from "./apps";
 import { useHelperGroups } from "./helpers";
+import { deliveredReply, matchesReply } from "./run-selection";
 import { FileChip } from "./parts";
+import { recordView } from "./record-view";
 
 export function RunDelegation({ run, agents }: { run: Run; agents: ReadonlyMap<string, Agent> }) {
   const available = useHas("runs.helpers");
@@ -17,7 +31,7 @@ export function RunDelegation({ run, agents }: { run: Run; agents: ReadonlyMap<s
   const family = query?.data?.groups[0];
   const lead = family?.[0];
   if (query?.error)
-    return <p className="my-4 text-sm text-fg2">{t("The delegation history could not be loaded.")}</p>;
+    return <ErrorNote className="my-4" error={query.error} onRetry={() => void query.refetch()} />;
   if (!family || !lead || !family.some((job) => job.id === run.id)) return null;
   // The engine returns siblings in creation order, including attempts made after a handoff.
   const children = new Map<string, HelperJob[]>();
@@ -90,22 +104,29 @@ export function RunStatusHistory({ id }: { id: string }) {
   return (
     <details className="my-3" onToggle={(event) => show(event.currentTarget.open)}>
       <summary className="cursor-pointer py-1 text-sm">{t("Run status history")}</summary>
-      {open && (
-        <Load query={history}>
-          {(changes) => {
-            const states = changes.filter((change) => change.entity_id === id && change.machine === "run");
-            return states.length ? (
-              <List aria-label={t("Run status history")}>
-                {states.map((state, i) => (
-                  <Row key={i} title={<StateLabel state={state.to} />} meta={<Time at={state.at} clock />} />
-                ))}
-              </List>
-            ) : (
-              <p className="text-sm text-mute">{t("No status changes recorded.")}</p>
-            );
-          }}
-        </Load>
-      )}
+      {open &&
+        (history.error ? (
+          <ErrorNote error={history.error} onRetry={() => void history.refetch()} />
+        ) : (
+          <Load query={history}>
+            {(changes) => {
+              const states = changes.filter((change) => change.entity_id === id && change.machine === "run");
+              return states.length ? (
+                <List aria-label={t("Run status history")}>
+                  {states.map((state, i) => (
+                    <Row
+                      key={i}
+                      title={<StateLabel state={state.to} />}
+                      meta={<Time at={state.at} clock />}
+                    />
+                  ))}
+                </List>
+              ) : (
+                <p className="text-sm text-mute">{t("No status changes recorded.")}</p>
+              );
+            }}
+          </Load>
+        ))}
     </details>
   );
 }
@@ -146,91 +167,134 @@ export function RunWaits({ run }: { run: Run }) {
   );
 }
 
-export function RunDelivery({ run }: { run: Run }) {
+// A message menu points to a precise turn. Legacy run links have no message
+// id, so only there do we look back through the conversation for delivery.
+export function useRunReply(run: Run, selected?: string) {
   const can = useCan();
-  const mayRead = useHas("messages.list") && can("messages.list");
-  const mayOpen = can("conversations.get");
-  const chat = chatPath(run.conversation_id);
-  if (run.state === "done" && mayRead)
-    return (
-      <Section title={t("Delivered")} className="my-6">
-        <SavedReply key={run.id} run={run} chat={chat} mayOpen={mayOpen} />
-      </Section>
-    );
-  return mayOpen ? <ChatLink to={chat} label={t("Open chat")} /> : null;
+  const get = useHas("messages.get") && can("messages.get");
+  const list = useHas("messages.list") && can("messages.list");
+  const exact = !!selected && get;
+  const limit = 30;
+  const [before, pageBack] = useState<string>();
+  const single = useOp(
+    "messages.get",
+    { id: selected ?? "" },
+    {
+      enabled: exact,
+      topics: ["devices", "workspaces", "conversations"],
+    },
+  );
+  const paged = !exact && list && (!!selected || run.state === "done");
+  const messages = useOp(
+    "messages.list",
+    { conversation_id: run.conversation_id, limit, before },
+    {
+      enabled: paged,
+      topics: ["devices", "workspaces", "conversations"],
+    },
+  );
+  const query = exact ? single : messages;
+  const page = paged && !messages.error ? messages.data : undefined;
+  const target = exact && !single.error ? single.data : page?.find((m) => m.id === selected);
+  const reply = selected
+    ? target?.id === selected && matchesReply(run, target)
+      ? target
+      : undefined
+    : deliveredReply(run, page ?? []);
+  const oldest = page?.at(-1);
+  const more =
+    !reply &&
+    page?.length === limit &&
+    oldest &&
+    oldest.created_at >= run.created_at &&
+    oldest.id !== before &&
+    oldest.conversation_id === run.conversation_id &&
+    oldest.workspace_id === run.workspace_id;
+  return {
+    reply,
+    mayOpen: can("conversations.get"),
+    available: exact || paged,
+    error: (exact || paged) && query.error,
+    retry: () => void query.refetch(),
+    pending: (exact || paged) && query.isPending,
+    more: more ? () => pageBack(oldest.id) : undefined,
+  };
 }
 
-function ChatLink({ to, label }: { to: string; label: string }) {
-  return (
-    <Link className="inline-block py-1 text-sm underline" to={to}>
-      {label}
+type RecordReply = ReturnType<typeof useRunReply>;
+
+export function RunDelivery({ run, record, selected }: { run: Run; record: RecordReply; selected?: string }) {
+  const { reply, mayOpen, available, error, retry, pending, more } = record;
+  const chat = chatPath(run.conversation_id);
+  const link = mayOpen && (
+    <Link
+      className="inline-block py-1 text-sm underline"
+      to={reply ? chat + "?message=" + encodeURIComponent(reply.id) : chat}
+    >
+      {reply ? t("Open reply") : t("Open chat")}
     </Link>
+  );
+  if (!available && !selected) return link;
+  return (
+    <Section title={selected ? t("Selected reply") : t("Delivered")} className="my-5">
+      {error ? (
+        <ErrorNote error={error} onRetry={retry} />
+      ) : pending ? (
+        <Waiting rows={1} />
+      ) : reply ? (
+        <SavedReply key={reply.id} reply={reply} />
+      ) : more ? (
+        <Button size="sm" onClick={more}>
+          {t("Look for the reply in earlier messages")}
+        </Button>
+      ) : (
+        <p role="status" className="text-sm text-fg2">
+          {selected
+            ? t("This reply is unavailable. Open the chat to choose another reply.")
+            : t("No saved reply found for this run.")}
+        </p>
+      )}
+      {link}
+    </Section>
   );
 }
 
-function SavedReply({ run, chat, mayOpen }: { run: Run; chat: string; mayOpen: boolean }) {
-  const limit = 30;
-  const [before, pageBack] = useState<string>();
+function SavedReply({ reply }: { reply: Message }) {
   const [file, show] = useState<FilePart>();
   const mayPreview = useMay("files.preview");
-  const messages = useOp("messages.list", { conversation_id: run.conversation_id, limit, before });
+  const text = reply.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
+  const files = reply.parts.filter((p) => p.type === "file");
+  const views = reply.parts.flatMap((p) => (p.type === "view" ? [recordView(p.spec)] : [])).filter(Boolean);
   return (
-    <Load query={messages}>
-      {(page) => {
-        const result = run.result?.trim();
-        const reply = page.find((m) => {
-          if (
-            m.run_id !== run.id ||
-            m.workspace_id !== run.workspace_id ||
-            m.conversation_id !== run.conversation_id ||
-            m.state !== "complete" ||
-            m.sender.kind !== "agent" ||
-            m.sender.agent_id !== run.agent_id
-          )
-            return false;
-          // A completed turn can precede the final reply when a run is waiting for its helpers.
-          const words = m.parts.flatMap((p) => (p.type === "text" ? [p.text.trim()] : []));
-          return (
-            m.parts.some((p) => p.type === "file") ||
-            (result ? words.includes(result) || words.join("\n").trim() === result : words.some(Boolean))
-          );
-        });
-        const oldest = page.at(-1);
-        const more = !reply && page.length === limit && oldest && oldest.created_at >= run.created_at;
-        const text = reply?.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
-        const files = reply?.parts.filter((p) => p.type === "file") ?? [];
-        return (
-          <div className="space-y-2">
-            {text && <p className="line-clamp-4 whitespace-pre-wrap wrap-anywhere text-sm">{text}</p>}
-            {files.map((part) => (
-              <div key={`${part.file_id}:${part.version ?? ""}`}>
-                {mayPreview && part.version != null && part.version > 0 ? (
-                  <FileChip {...part} onOpen={() => show(part)} />
-                ) : (
-                  <p className="text-sm wrap-anywhere">{part.name}</p>
-                )}
-              </div>
-            ))}
-            {!reply && !more && (
-              <p className="text-sm text-mute">{t("No saved reply found for this run.")}</p>
-            )}
-            {more && (
-              <Button size="sm" onClick={() => pageBack(oldest.id)}>
-                {t("Look for the reply in earlier messages")}
-              </Button>
-            )}
-            {mayOpen && (
-              <ChatLink
-                to={reply ? `${chat}?message=${encodeURIComponent(reply.id)}` : chat}
-                label={reply ? t("Open reply") : t("Open chat")}
-              />
-            )}
-            {file && files.some((p) => p.file_id === file.file_id && p.version === file.version) && (
-              <AttachmentPreview file={file} close={() => show(undefined)} />
-            )}
-          </div>
-        );
-      }}
-    </Load>
+    <div className="min-w-0 space-y-2">
+      {(text || views.length > 0) && (
+        <div
+          className="max-h-[min(18rem,35dvh)] space-y-2 overflow-auto overscroll-contain pe-1 text-sm"
+          tabIndex={0}
+        >
+          {text && <FileMarkdown text={text} />}
+          {views.map((view, i) => (
+            <p className="whitespace-pre-wrap wrap-anywhere" key={i}>
+              {view}
+            </p>
+          ))}
+        </div>
+      )}
+      {!text && !views.length && !files.length && (
+        <p className="text-sm text-fg2">{t("Card content omitted")}</p>
+      )}
+      {files.map((part, index) => (
+        <div key={index}>
+          {mayPreview && part.version != null && part.version > 0 ? (
+            <FileChip {...part} onOpen={() => show(part)} />
+          ) : (
+            <p className="text-sm wrap-anywhere">{part.name}</p>
+          )}
+        </div>
+      ))}
+      {mayPreview && file && files.some((p) => p.file_id === file.file_id && p.version === file.version) && (
+        <AttachmentPreview file={file} close={() => show(undefined)} />
+      )}
+    </div>
   );
 }

@@ -33,7 +33,7 @@ import { isMessageSide, MessageSideSource } from "./message-side";
 import { FollowUpSource } from "./private-room-chat";
 import { ChatJobs } from "./jobs";
 import { WorkingLine } from "./working-line";
-import { Audience } from "./audience";
+import { Audience, SingleRecipient } from "./audience";
 import { SkillTarget } from "./use-here";
 import { AddQuote } from "./apps";
 import { type ChatFind, FindHere } from "./find-here";
@@ -139,7 +139,11 @@ export function ConversationView({
   const zone = useDesktopDrop(dropTarget);
   const dropHere = !privateSide && writes && (ask || (mode.active && mode.ready));
   const recent = c.state === "open" && !asleep && !c.active.length && (
-    <RecentWork id={c.id} draft={ask ? () => composer.current?.continuation() : undefined} />
+    <RecentWork
+      chat={c}
+      receipt={!!beside || !!docked}
+      draft={ask ? () => composer.current?.continuation() : undefined}
+    />
   );
 
   const pane = (
@@ -368,13 +372,16 @@ export function ConversationView({
       canChat={chats}
       showSource={(id) => void view.current?.goTo(id)}
     >
-      <MemberChatColours>{pane}</MemberChatColours>
+      <MemberChatColours>
+        <SingleRecipient value={c.kind !== "group" && c.agent_ids.length === 1}>{pane}</SingleRecipient>
+      </MemberChatColours>
     </ThreadCartScope>
   );
 }
 
 /** The latest attempt can have ended without a visible reply, including at a usage limit. */
-function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
+function RecentWork({ chat, receipt, draft }: { chat: Conversation; receipt: boolean; draft?: () => void }) {
+  const id = chat.id;
   const may = useMay("runs.list");
   const work = useOp(
     "runs.list",
@@ -382,7 +389,9 @@ function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
     { enabled: may, topics: ["messages", "runs"] },
   );
   const inspect = useMay("runs.get");
-  const run = work.data?.[0];
+  const latest = may && !work.error ? work.data?.[0] : undefined;
+  const run =
+    latest?.workspace_id === chat.workspace_id && latest.conversation_id === id ? latest : undefined;
   const { byId } = useAgents();
   const check = inspect && run?.state === "done" && !!byId.get(run.agent_id)?.finish_check;
   const result = useOp(
@@ -394,7 +403,14 @@ function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
     },
   );
   if (!inspect || !run || !["stopped", "failed", "over_budget", "done"].includes(run.state)) return null;
-  if (check && result.data?.id === run.id && result.data.finish_review) {
+  if (
+    check &&
+    !result.error &&
+    result.data?.id === run.id &&
+    result.data.conversation_id === id &&
+    result.data.workspace_id === chat.workspace_id &&
+    result.data.finish_review
+  ) {
     return (
       <Button
         kind="ghost"
@@ -407,6 +423,7 @@ function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
       </Button>
     );
   }
+  if (!receipt && run.state === "done") return null;
   const used = (run.used.input_tokens ?? 0) + (run.used.output_tokens ?? 0);
   const label =
     run.state === "failed"
@@ -445,7 +462,7 @@ function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
     <div className="flex basis-full flex-wrap items-center gap-2 pb-1 text-sm text-fg2">
       <button
         type="button"
-        className="min-w-0 truncate rounded-md py-1 text-left hover:underline"
+        className="min-w-0 wrap-anywhere rounded-md py-1 text-left hover:underline"
         onClick={() => openPanel("run", run.id)}
       >
         {detail}

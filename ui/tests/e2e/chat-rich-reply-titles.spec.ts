@@ -70,6 +70,7 @@ for (const { language, title, source } of replies) {
     await app.open(page, path, ws);
     const card = page.getByRole("heading", { name: title, exact: true });
     await expect(card).toBeVisible();
+    await page.getByRole("button", { name: "Conversations", exact: true }).click();
     const row = page.locator("li", { has: page.getByRole("link", { name: chat.title, exact: true }) });
     await expect(row).toContainText(title);
     await expect(row).not.toContainText("```");

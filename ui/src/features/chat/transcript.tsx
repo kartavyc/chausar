@@ -15,6 +15,7 @@ import {
 import { asError, type Conversation, type Message } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Markdown, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
+import { useReducedMotion } from "@/kit/startup-motion";
 import { useWho } from "@/features/agents/use-agents";
 import { useMay } from "@/shell/role";
 import { type useTranscript, writtenAgain } from "./live";
@@ -22,6 +23,8 @@ import { estimate, useKeepPlace, usePlaceInChat, useReadThrough } from "./readin
 import { useLessonHints } from "./correction";
 import { useSendItem } from "./send-item";
 import { CatchUpBar, useCatchUp } from "./catch-up";
+import { liveReply, readRunTarget } from "./run-selection";
+import { usePlace } from "@/shell/router";
 import { MessageRow } from "./message";
 import { useMessageSideActions } from "./message-side";
 import { usePrivateFollowUp } from "./private-room-chat";
@@ -74,6 +77,8 @@ export function TranscriptView({
   ref?: React.Ref<TranscriptHandle>;
 }) {
   const { messages, store, loadOlder, older, latest, reach } = data;
+  const panel = usePlace().query.get("panel");
+  const selected = panel?.startsWith("run:") ? readRunTarget(panel.slice(4)) : undefined;
   const lessons = useLessonHints(conversation);
   const { share, dialog } = useSendItem();
   const forward = useForwardMessage(conversation);
@@ -96,6 +101,7 @@ export function TranscriptView({
       const agent = byId.get(id);
       return agent?.state === "active" && !agent.hidden;
     });
+  const reduced = useReducedMotion();
   const box = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<string | null>(null);
   const flash = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -298,6 +304,13 @@ export function TranscriptView({
           {items.map((item) => {
             const m = messages[item.index];
             if (!m) return null;
+            const inspecting =
+              !!selected &&
+              selected.message === m.id &&
+              selected.run === m.run_id &&
+              m.sender.kind === "agent" &&
+              m.conversation_id === conversation.id &&
+              m.workspace_id === conversation.workspace_id;
             const before = messages[item.index - 1];
             const newDay = !before || daysBetween(before.created_at, m.created_at) !== 0;
             const first =
@@ -308,7 +321,8 @@ export function TranscriptView({
                 key={item.key}
                 data-index={item.index}
                 ref={v.measureElement}
-                className="absolute inset-x-0 top-0"
+                data-inspecting={inspecting || undefined}
+                className="absolute inset-x-0 top-0 data-inspecting:[&_article]:shadow-[inset_2px_0_var(--accent)]"
                 style={{ transform: `translateY(${item.start}px)` }}
               >
                 {newDay && (
@@ -326,6 +340,7 @@ export function TranscriptView({
                   <ReplyMessage key={space?.reader} value={m.id}>
                     <MessageRow
                       message={m}
+                      {...{ liveRun: liveReply(conversation, m) }}
                       group={conversation.kind === "group"}
                       onForward={forward.open}
                       onBackdrop={backdrop.set}
@@ -388,10 +403,13 @@ export function TranscriptView({
         <Button
           size="sm"
           icon={ArrowDown}
-          className="anim-rise absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lift"
+          className="anim-rise my-1 self-center"
           onClick={() => {
             dismiss();
-            v.scrollToEnd({ behavior: "smooth" });
+            box.current?.focus({ preventScroll: true });
+            v.scrollToEnd({
+              behavior: reduced ? "auto" : "smooth",
+            });
             resume();
           }}
         >

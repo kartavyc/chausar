@@ -18,6 +18,14 @@ test("keyboard chat switching follows pinned and filtered rows and preserves dra
   await page.keyboard.press("Alt+Shift+ArrowDown");
   await expect(page).toHaveURL(new RegExp(first.id + "$"));
   const filter = page.getByRole("textbox", { name: "Search conversations" });
+  const history = page.getByRole("button", { name: "Conversations", exact: true });
+  await expect(history).toHaveAttribute("aria-expanded", "false");
+  await message.press("Escape");
+  await expect(page.getByRole("link", { name: "Client one" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(history).toBeFocused();
+  await history.click();
+  await expect(filter).toBeFocused();
   await filter.fill("Client");
   await expect(page.getByRole("link", { name: "Supplier" })).toBeHidden();
   await message.focus();
@@ -79,6 +87,7 @@ test("a custom composer shortcut works across reloads and the old shortcut is re
   await app.open(page, "/chat/new", ws);
   const message = page.getByRole("textbox", { name: "Message Chausar" }).first();
   await expect(message).toBeVisible();
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const anchor = page.getByRole("button", { name: "Filter conversations" });
   await anchor.focus();
   await page.keyboard.press("ControlOrMeta+i");
@@ -96,6 +105,7 @@ test("the command palette can move focus to chat and the browser keeps control o
   await app.open(page, "/chat/new", ws);
   const main = page.getByRole("textbox", { name: "Message Chausar" }).first();
   await expect(main).toBeVisible();
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const anchor = page.getByRole("button", { name: "Filter conversations" });
   await anchor.focus();
   await page.keyboard.press("Control+Shift+p");

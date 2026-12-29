@@ -363,6 +363,7 @@ test("two members see shared work with independent read marks and cannot open pe
     for (const member of [one!, two!]) {
       await member.tab.reload();
       await expect(chip(member.tab)).toBeVisible();
+      await member.tab.getByRole("button", { name: "Conversations", exact: true }).click();
       await expect(jobs(member.tab)).not.toContainText("Private supplier");
       await expect(
         member.call("tasks.chat_jobs", { id: member.team.id }, member.shared),
@@ -396,6 +397,7 @@ test("two members see shared work with independent read marks and cannot open pe
     expect(activity).toMatchObject([{ id: two!.team.id, completed: 2 }]);
     expect(JSON.stringify(activity)).not.toMatch(/Private supplier|shared outline|short answer|headings/);
     await expect(two!.call("tasks.chat_activity", { ids: [one!.mine.id] }, one!.personal)).rejects.toThrow();
+    await two!.tab.getByRole("button", { name: "Conversations", exact: true }).click();
     await link(two!.tab).focus();
     await two!.tab.keyboard.press("Enter");
     const all = two!.tab.getByRole("dialog", { name: "Tasks in this chat" });

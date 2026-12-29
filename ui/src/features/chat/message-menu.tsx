@@ -24,6 +24,7 @@ import {
 import { useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Textarea, preserveMovedFocus, toast, type MenuItem } from "@/kit";
+import { runTarget } from "./run-selection";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { useCan, useOwner } from "@/shell/role";
@@ -130,6 +131,7 @@ export function useMessageMenu(
   const hasRemove = useHas("messages.remove");
   const branch = useAction("conversations.branch", { onSuccess: (c) => go(`/chat/${c.id}`) });
   const can = useCan();
+  const runReader = useHas("runs.get");
   const owner = useOwner();
   const reader = use(MessageReader);
   const reading = useSpeaking() === m.id && reader?.state.get().id === m.id;
@@ -252,11 +254,13 @@ export function useMessageMenu(
       icon: LockKeyhole,
       onSelect: () => onPrivateFollowUp(menuButton.current),
     },
-    Boolean(m.run_id) && {
-      label: t("How this was made"),
-      icon: Info,
-      onSelect: () => openPanel("run", m.run_id ?? ""),
-    },
+    !!m.run_id &&
+      runReader &&
+      can("runs.get") && {
+        label: t("How this was made"),
+        icon: Info,
+        onSelect: () => openPanel("run", runTarget(m)!),
+      },
     "separator",
     mayDelete && {
       label: t("Delete"),

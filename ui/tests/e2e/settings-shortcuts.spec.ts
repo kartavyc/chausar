@@ -129,6 +129,7 @@ test("desktop bindings drive chat, navigation, search and agent creation after r
   await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
   await page.keyboard.press("F4");
   await expect(page).toHaveURL(/\/chat\/new$/);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const filter = page.getByRole("button", { name: "Filter conversations" });
   await filter.focus();
   await page.keyboard.press("F7");
@@ -136,6 +137,7 @@ test("desktop bindings drive chat, navigation, search and agent creation after r
   await search.focus();
   await page.keyboard.press("F8");
   await expect(page).toHaveURL(/\/chat\/new$/);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   await page.getByRole("link", { name: "Morning" }).click();
   await filter.focus();
   await page.keyboard.press("Control+Shift+j");

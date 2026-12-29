@@ -258,8 +258,8 @@ test("stop all works in place from chat via shortcut and command menu without lo
   await expect.poll(count).toBe(1);
 
   await editor(page).fill("Keep this unsaved note");
-  const filter = page.getByRole("button", { name: "Filter conversations" });
-  await filter.focus();
+  const history = page.getByRole("button", { name: "Conversations", exact: true });
+  await history.focus();
   await page.keyboard.press("Alt+Shift+s");
   const ask = page.getByRole("alertdialog").or(page.getByRole("dialog"));
   await expect(ask.getByText("Maple studio")).toBeVisible();
@@ -267,7 +267,7 @@ test("stop all works in place from chat via shortcut and command menu without lo
   await expect(page).toHaveURL(fresh.url + "/chat/" + c);
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
-  await expect(filter).toBeFocused();
+  await expect(history).toBeFocused();
   await expect(editor(page)).toHaveValue("Keep this unsaved note");
 
   // Command menu triggers the same in-place confirmation without navigating away.

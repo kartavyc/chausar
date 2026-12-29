@@ -20,6 +20,7 @@ async function desktop(app: Stage, page: Page, ws: string, mac: boolean) {
   await app.call("conversations.update", { id: first.id, pinned: true }, ws);
   await app.call("conversations.pause", { id: first.id }, ws);
   await app.open(page, "/chat/" + first.id, ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   await page.getByRole("link", { name: /Client brief/ }).click();
   await editor(page).fill("Private wording for this client");
   await page.getByRole("link", { name: /Weekly review/ }).click();

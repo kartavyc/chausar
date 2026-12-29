@@ -361,9 +361,9 @@ export function ConversationMenu({
   if (!choices.length) return null;
   // Keep both read-only views reachable at small widths, without a second
   // menu repeating the same choices.
-  const readOnly = choices.every(
-    (choice) => choice === results || choice === usage || copyLink.includes(choice),
-  );
+  const readOnly =
+    (!narrow || choices.length <= 1) &&
+    choices.every((choice) => choice === results || choice === usage || copyLink.includes(choice));
   return (
     <>
       {readOnly &&
@@ -377,7 +377,7 @@ export function ConversationMenu({
       )}
       {(showUsage !== undefined || readOnly) && results && (
         <IconButton
-          className={readOnly ? undefined : "narrow:hidden"}
+          className={readOnly ? undefined : "narrow:hidden @max-[36rem]/chat:hidden"}
           icon={results.icon}
           label={results.label}
           onClick={results.onSelect}

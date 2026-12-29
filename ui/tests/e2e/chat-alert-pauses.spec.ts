@@ -92,6 +92,11 @@ for (const [language, copy] of Object.entries(words)) {
     await expect(page.locator("main").first()).toBeVisible();
     await page.goto(`${app.url}/chat/${main.id}`);
 
+    const history = page.getByRole("button", {
+      name: language === "hi" ? "बातचीत" : "Conversations",
+      exact: true,
+    });
+    await history.click();
     const discussions = page.getByRole("dialog", { name: copy.discussions, exact: true });
     const dialog = page.getByRole("dialog", { name: copy.alerts, exact: true });
     const status = dialog.getByRole("status");
@@ -163,6 +168,7 @@ for (const [language, copy] of Object.entries(words)) {
     expect(await channelAlerts()).toEqual(channelBefore);
 
     await page.reload();
+    await history.click();
     await open(chatList, direct, copy.muted);
     await expect(status).toHaveText(copy.mutedUntil);
     expect((await save(direct, copy.resume, muted)).paused_until).toBeNull();

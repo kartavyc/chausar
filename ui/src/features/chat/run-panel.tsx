@@ -25,16 +25,20 @@ import {
   Time,
   type Tone,
   count,
+  clock,
+  date,
   cost,
   duration,
   toast,
 } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { usePanelNotes } from "@/shell/panel-tabs";
+import { usePath } from "@/shell/router";
+import { readRunTarget, recordedModel } from "./run-selection";
 import { Panel } from "@/shell/panel";
 import { useAgents } from "@/features/agents/use-agents";
 import { TaskCard } from "../t3-code/card";
-import { RunDelegation, RunDelivery, RunStatusHistory, RunWaits } from "./run-record";
+import { RunDelegation, RunDelivery, RunStatusHistory, RunWaits, useRunReply } from "./run-record";
 import { privateStep, toolCounts, toolName } from "./tool-names";
 import { told } from "./steps";
 import { useLayoutEffect, useState } from "react";
@@ -196,33 +200,92 @@ function FinishReview({ reason }: { reason: NonNullable<Run["finish_review"]> })
 
 export default function RunPanel({ id }: PanelProps) {
   const ws = useWorkspace();
-  const may = useMay("runs.get");
-  const run = useOp("runs.get", { id }, { enabled: may, topics: ["messages", "agents", "approvals"] });
-  const title = run.data?.workspace_id === ws.id && run.data.kind === "task" ? cleanText(run.data.title) : "";
+  const available = useHas("runs.get");
+  const may = useMay("runs.get") && available;
+  const target = readRunTarget(id);
+  const run = useOp(
+    "runs.get",
+    { id: target?.run ?? "" },
+    {
+      enabled: may && !!target,
+      topics: ["messages", "agents", "approvals", "devices", "workspaces"],
+    },
+  );
+  const current =
+    may && target && !run.error && run.data?.id === target.run && run.data.workspace_id === ws.id
+      ? run.data
+      : undefined;
+  const title = current?.kind === "task" ? cleanText(current.title) : "";
+  const heading = t("How this was made");
   return (
-    <Panel title={t("How this was made")} tabTitle={run.error ? null : title || t("How this was made")}>
-      {may ? (
-        <Load query={run}>
-          {(r) => r.workspace_id === ws.id && <RunDetails key={r.id} run={r} title={title} />}
-        </Load>
-      ) : (
+    <Panel
+      title={heading}
+      tabTitle={
+        current
+          ? [
+              title || heading,
+              clock(current.started_at ?? current.created_at),
+              (target?.message ?? current.id).slice(-6),
+            ].join(" · ")
+          : null
+      }
+    >
+      {!may || !target || (!current && !run.isPending && !run.error) ? (
         <Empty title={t("This cannot be shown here yet")} />
+      ) : run.error ? (
+        <ErrorNote error={run.error} onRetry={() => void run.refetch()} />
+      ) : (
+        <Load query={run}>
+          {() => current && <RunDetails key={id} run={current} title={title} selected={target.message} />}
+        </Load>
       )}
     </Panel>
   );
 }
 
-function RunDetails({ run: r, title }: { run: Run; title: string }) {
+function RunDetails({ run: r, title, selected }: { run: Run; title: string; selected?: string }) {
+  const current = usePath("/chat/:id")?.id;
+  const canRead = useMay("conversations.get");
+  const chat = useOp(
+    "conversations.get",
+    { id: r.conversation_id },
+    {
+      enabled: canRead,
+      topics: ["agents", "devices", "workspaces"],
+    },
+  );
+  const name =
+    canRead && !chat.error && chat.data?.workspace_id === r.workspace_id && chat.data.id === r.conversation_id
+      ? cleanText(chat.data.title)
+      : "";
+  const record = useRunReply(r, selected);
+  const { model, provider, requested, requestedProvider } = recordedModel(r, record.reply);
+  const when = record.reply?.created_at ?? r.started_at ?? r.created_at;
+  const delivery = <RunDelivery run={r} record={record} selected={selected} />;
   const stop = useAction("runs.stop");
   const mayStop = useMay("runs.stop");
   const { byId } = useAgents();
   const open = !r.ended_at;
   const used = r.used;
   const tokens = (used.input_tokens ?? 0) + (used.output_tokens ?? 0);
+  if (selected && !record.reply) return delivery;
   return (
     <>
-      {title && <p className="text-read wrap-anywhere font-medium">{title}</p>}
-      <div className="mb-5 mt-1 flex items-center gap-3 text-sm text-mute">
+      <div className="mb-2 space-y-1 text-sm text-fg2 wrap-anywhere">
+        {current && current !== "new" && current !== "people" && current !== r.conversation_id && (
+          <p className="font-medium text-wait-strong">{t("This work belongs to another chat.")}</p>
+        )}
+        {name && (
+          <p className="text-read font-semibold text-fg">
+            <bdi>{name}</bdi>
+          </p>
+        )}
+        <p>
+          <bdi>{agentName(byId.get(r.agent_id))}</bdi> · {date(when)} · {clock(when)}
+        </p>
+      </div>
+      {title && title !== name && <p className="text-read wrap-anywhere font-medium">{title}</p>}
+      <div className="mb-5 mt-1 flex flex-wrap items-center gap-3 text-sm text-mute">
         <StateLabel state={r.state} />
         {open && r.started_at && <Elapsed since={r.started_at} />}
         {open && mayStop && (
@@ -242,10 +305,13 @@ function RunDetails({ run: r, title }: { run: Run; title: string }) {
       {r.report?.met === false && <p className="mb-5 text-sm text-fg2">{t("Some criteria are not met.")}</p>}
       <RunWaits run={r} />
       {stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
+      {delivery}
       <Facts
         rows={[
-          [t("Done by"), agentName(byId.get(r.agent_id))],
-          [t("Model"), r.choice.model || r.choice.provider_id || t("The default one")],
+          [t("Model"), model || (record.pending ? null : t("Not recorded"))],
+          [t("Provider"), provider],
+          [t("Requested model"), !model && requested],
+          [t("Requested provider"), !provider && requestedProvider],
           [t("Started"), r.started_at ? <Time key="s" at={r.started_at} /> : t("Not yet")],
           [t("Took"), r.started_at && r.ended_at ? spent(r.ended_at - r.started_at) : null],
           [t("Tokens"), tokens > 0 ? count(tokens) : null],
@@ -254,7 +320,6 @@ function RunDetails({ run: r, title }: { run: Run; title: string }) {
       />
       <RunStatusHistory id={r.id} />
       <RunDelegation run={r} agents={byId} />
-      <RunDelivery run={r} />
       <RunCalls id={r.id} />
     </>
   );
@@ -265,17 +330,19 @@ function RunCalls({ id }: { id: string }) {
   const may = useMay("runs.calls") && available;
   const calls = useOp("runs.calls", { id }, { enabled: may, topics: ["messages", "run_calls", "approvals"] });
   if (!may) return null;
+  if (calls.error) return <ErrorNote error={calls.error} onRetry={() => void calls.refetch()} />;
   return (
     <Section title={t("Steps")} className="mt-7">
       <Load
         query={calls}
+        isEmpty={(list) => !list.some((call) => call.run_id === id)}
         empty={
           <p className="py-2 text-mute">
             {t("No tool calls recorded here. Check the reply for steps reported by your AI.")}
           </p>
         }
       >
-        {(list) => <Actions list={list} />}
+        {(list) => <Actions list={list.filter((call) => call.run_id === id)} />}
       </Load>
     </Section>
   );
@@ -372,7 +439,7 @@ function Call({ c, named }: { c: RunCall; named: boolean }) {
     <Row
       stack
       lead={<StateIcon tone={toneOf[c.state]} />}
-      title={told(c)}
+      title={<span className="block whitespace-normal wrap-anywhere">{told(c)}</span>}
       sub={
         <span className="block whitespace-normal">
           {named && name && (

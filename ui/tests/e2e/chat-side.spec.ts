@@ -153,6 +153,11 @@ test("a reply stays available outside the visible messages and cannot follow to 
   await keep(page).last().click();
   const drawer = side(page);
   await drawer.getByLabel("Task title").fill("Keep this note here");
+  await page.getByRole("button", { name: "Add a side tab", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByLabel("Task title")).toHaveValue("Keep this note here");
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(drawer.getByLabel("Task title")).toHaveValue("Keep this note here");
   const log = page.getByRole("log");
   await log.evaluate((el) => {
     el.scrollTop = 0;

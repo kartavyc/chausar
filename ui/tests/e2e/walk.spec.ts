@@ -125,6 +125,11 @@ for (const s of sizes)
     await expect(find.getByRole("status")).toHaveText(say("1 of 1 matches", "1 में से 1 नतीजा"));
     await closesBack(page, find, findButton);
 
+    if (s.width < 768) {
+      const tools = page.getByRole("button", { name: say("Chat tools", "चैट के साधन"), exact: true });
+      await reach(page, tools);
+      await page.keyboard.press("Enter");
+    }
     const pinsName = say("Pinned messages", "पिन किए संदेश");
     const pinsButton = page.getByRole("button", { name: pinsName, exact: true });
     await reach(page, pinsButton);

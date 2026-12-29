@@ -1,5 +1,5 @@
-import { useOp } from "@/engine";
-import { agentName } from "@/features/agents/names";
+import { useOp, useWorkspace } from "@/engine";
+import { agentName, cleanText } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { Empty, ErrorNote, Waiting } from "@/kit";
@@ -27,11 +27,12 @@ export default function ConversationPanel({ id }: PanelProps) {
   const access = useConversationAccess(q.data);
   const { byId } = useAgents();
   const hidden = isMemberChat(q.data) && (role !== "member" || !access("chat"));
-  const c = q.error || hidden ? undefined : q.data;
+  const ws = useWorkspace();
+  const c = !q.error && !hidden && q.data?.id === id && q.data.workspace_id === ws.id ? q.data : undefined;
   const title =
     c && isMemberChat(c)
       ? t("Private chat with {name}", { name: agentName(byId.get(c.agent_ids[0] ?? "")) })
-      : c?.title || (c?.kind === "side" ? t("On the side") : t("Conversation"));
+      : cleanText(c?.title) || (c?.kind === "side" ? t("On the side") : t("Conversation"));
   const room = usePanelChat();
   const canRead = useMay("conversations.get");
   const checkRoom = !!room && room !== id && canRead;
@@ -40,7 +41,8 @@ export default function ConversationPanel({ id }: PanelProps) {
     { id: room ?? "" },
     { enabled: checkRoom, topics: ["agents", "devices", "workspaces"] },
   );
-  const related = c && anchor.data && !anchor.error && isProviderReplyThread(anchor.data, c);
+  const related =
+    c && checkRoom && !anchor.error && anchor.data?.id === room && isProviderReplyThread(anchor.data, c);
   const helperThread = related ? c.id : checkRoom && anchor.isPending ? null : undefined;
   const { query } = usePlace();
   const [source, reply] = query.get("side-message")?.split(":") ?? [];
@@ -50,7 +52,7 @@ export default function ConversationPanel({ id }: PanelProps) {
       flush
       tabTitle={c ? title : null}
       title={title}
-      openAs={hidden ? undefined : followUpFull(query, id)}
+      openAs={c ? followUpFull(query, id) : undefined}
       actions={
         c && (
           <>
@@ -66,7 +68,7 @@ export default function ConversationPanel({ id }: PanelProps) {
         </ProviderHelpThread>
       ) : q.error ? (
         <ErrorNote className="m-5" error={q.error} onRetry={() => void q.refetch()} />
-      ) : hidden && role ? (
+      ) : (hidden && role) || (q.data && !hidden) ? (
         <Empty title={t("This chat is unavailable here. Check the active workspace.")} />
       ) : (
         <Waiting className="px-5" />

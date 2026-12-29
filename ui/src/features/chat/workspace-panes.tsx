@@ -5,7 +5,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { BrowserBeside } from "@/features/browser/beside";
 import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
 import { t } from "@/i18n";
-import { Button, Load } from "@/kit";
+import { Button, Empty, ErrorNote, Load } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { openPanel, Panel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
@@ -38,9 +38,15 @@ export default function WorkspacePanes({ id }: PanelProps) {
   const [results, showResults] = useState(false);
   return (
     <Panel title={t("Add a side tab")}>
-      {allowed && (
+      {!allowed ? (
+        <Empty title={t("This chat is unavailable here. Check the active workspace.")} />
+      ) : query.error ? (
+        <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
+      ) : (
         <Load query={query}>
           {(chat) => {
+            if (chat.id !== id || chat.workspace_id !== ws)
+              return <Empty title={t("This chat is unavailable here. Check the active workspace.")} />;
             const agent = chat.agent_ids.length === 1 ? byId.get(chat.agent_ids[0]!) : undefined;
             const channel =
               (editChannel && channelSettingsTarget(chat, id, ws)) ||

@@ -143,6 +143,7 @@ test("agent filter finds older chats past the default 200-chat page and links fr
   await page.setViewportSize({ width: 1280, height: 800 });
   await app.open(page, "/chat/new", ws);
 
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const list = page.getByRole("complementary", { name: "Conversations" });
   await expect(list.getByRole("link", { name: /Daily check 205/ })).toBeVisible();
   await expect(list.getByRole("link", { name: /Mira early ticket/ })).toHaveCount(0);

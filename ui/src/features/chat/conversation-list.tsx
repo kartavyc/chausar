@@ -1,7 +1,7 @@
 import { JobLink, useJobActivity, type Activity } from "./job-activity";
 import { useChatMark } from "./mark-chat";
 import { previews } from "@/kit/privacy";
-import { conversationPreview } from "@/features/chat/summary";
+import { historyPreview } from "@/features/chat/summary";
 import { Archive, ArchiveRestore, ListFilter, Pin, PinOff, Plus, Search, Users, X } from "lucide-react";
 import { DirectShortcut } from "./direct";
 import { AgentFilterBar, buildAgentFilterItems } from "./agent-filter";
@@ -13,6 +13,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -46,7 +47,7 @@ import {
   setChatAgentFilter,
   subscribeChatAgentFilter,
 } from "./chat-filter";
-import { agentName } from "@/features/agents/names";
+import { agentName, cleanText } from "@/features/agents/names";
 import { Face, useAgents, useWho } from "@/features/agents/use-agents";
 import { useNeedsYou } from "@/features/home/use-needs-you";
 import { useCan } from "@/shell/role";
@@ -60,7 +61,16 @@ type Filter = "all" | "team" | "active" | "unread" | "archived";
 function useListState() {
   const server = useCurrentServer();
   const workspace = useWorkspace();
-  const { query } = usePlace();
+  const { path, query } = usePlace();
+  // /chat is the history destination (including Show chats for an agent).
+  // A direct launch into a conversation or a blank composer starts focused.
+  const [historyOpen, setHistoryOpen] = useState(path === "/chat");
+  const destination = path === "/chat" ? (query.get("agent") ?? "") : undefined;
+  const [previous, remember] = useState(destination);
+  if (previous !== destination) {
+    remember(destination);
+    if (destination !== undefined) setHistoryOpen(true);
+  }
   const queryAgent = query.get("agent")?.trim() || null;
   const [filter, setFilter] = useState<Filter>("all");
   const [text, setText] = useState("");
@@ -101,7 +111,7 @@ function useListState() {
     [server.id, workspace.id],
   );
 
-  return { filter, setFilter, text, setText, agentId, setAgentId, jumpingRef };
+  return { filter, setFilter, text, setText, agentId, setAgentId, jumpingRef, historyOpen, setHistoryOpen };
 }
 const ListState = createContext<ReturnType<typeof useListState> | null>(null);
 // Keep the filter while changing chats, but forget searches on leaving this
@@ -117,7 +127,18 @@ export function useListNavigation() {
 }
 
 /** Every conversation, the pinned ones first. Typing looks in titles and in what was said. */
-export function ConversationList({ current, onOpen }: { current?: string; onOpen?: () => void }) {
+export function ConversationList({
+  current,
+  onOpen,
+  focusOnOpen,
+}: {
+  current?: string;
+  onOpen?: () => void;
+  focusOnOpen?: "current" | "search";
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const requested = useRef(focusOnOpen);
+  const waiting = useRef(false);
   const workspace = useWorkspace();
   const draftKey = useDraftKeys();
   const mark = useChatMark();
@@ -155,7 +176,15 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
     ...(activeAgent ? { agent_id: activeAgent.id } : {}),
     ...(filter === "archived" ? { include_archived: true } : {}),
   };
-  const { rows, query, pages, order } = useChatPages(listInput);
+  const { rows: fresh, query, pages, order } = useChatPages(listInput);
+  // A failed next page does not invalidate earlier pages. A failed
+  // refresh (including a change in access) must still hide the list.
+  const pagingError =
+    query === pages &&
+    pages.isFetchNextPageError &&
+    can("conversations.list") &&
+    ["unavailable", "timeout", "rate_limited"].includes(pages.error.code);
+  const rows = pagingError ? pages.data : fresh;
   const { rows: ordered, retainedId } = useOpenUnread(rows, {
     id: filter === "archived" || filter === "unread" ? undefined : current,
     scope: JSON.stringify([workspace.id, current, activeAgent?.id, filter, order]),
@@ -188,6 +217,23 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
     retainedId,
   );
 
+  useLayoutEffect(() => {
+    const root = list.current;
+    if (!root || !requested.current) return;
+    const search = root.querySelector("input");
+    if (requested.current === "current" && query.isPending) {
+      waiting.current = true;
+      search?.focus();
+      return;
+    }
+    const row =
+      requested.current === "current" &&
+      (root.querySelector<HTMLElement>('[data-chat-link][aria-current="page"]') ??
+        root.querySelector<HTMLElement>("[data-chat-link]"));
+    requested.current = undefined;
+    if (!waiting.current || document.activeElement === search) (row || search)?.focus();
+  }, [query.isPending]);
+
   const agentItems = buildAgentFilterItems({
     ungrouped,
     folders,
@@ -213,13 +259,16 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-1 px-2 py-2">
-        <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-wash px-2.5 text-mute focus-within:outline-2 focus-within:outline-focus touch:h-10">
+    <div ref={list} className="flex min-h-0 flex-1 flex-col h-full">
+      <div className="flex items-center gap-1 px-2.5 py-2">
+        <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-wash px-2.5 text-mute focus-within:outline-2 focus-within:outline-focus touch:h-10">
           <Search size={15} aria-hidden className="shrink-0" />
           <input
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              requested.current = undefined;
+              setText(e.target.value);
+            }}
             placeholder={t("Search chats")}
             aria-label={t("Search conversations")}
             className="min-w-0 flex-1 bg-transparent text-fg outline-none"
@@ -267,7 +316,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
         </button>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {query.error ? (
+        {query.error && !pagingError ? (
           <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
         ) : (
           <Load
@@ -293,7 +342,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
           >
             {() => (
               <>
-                <ul className="flex flex-col gap-px">
+                <ul className="flex flex-col gap-0.5">
                   {visible.map((c, index) => (
                     <Fragment key={c.id}>
                       {(index === firstUnread || index === afterUnread) && (
@@ -371,7 +420,7 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
   const can = useCan();
   const { state } = progress(c, asleep, byId);
   const label = progressLabel(state);
-  const preview = excerpts ? conversationPreview(c.preview) : "";
+  const preview = excerpts ? historyPreview(c.preview, c.preview_sender?.kind === "agent") : "";
   const compact = !!(
     (needs && !asleep) ||
     label ||
@@ -413,8 +462,8 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
     >
       <li
         className={cx(
-          "relative flex items-center gap-2.5 rounded-xl px-2.5 py-2.5",
-          on ? "bg-inner ring-1 ring-inset ring-line" : "hover:bg-hover",
+          "group/chat-row relative flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 transition-colors",
+          on ? "bg-surface shadow-xs ring-1 ring-inset ring-line" : "hover:bg-hover",
         )}
       >
         {c.kind === "group" ? (
@@ -432,17 +481,18 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
             <Link
               to={`/chat/${c.id}`}
               data-chat-link=""
+              title={cleanText(c.title) || t("New conversation")}
               onClick={(e) => {
                 jumpingRef.current = !on && !onOpen && e.detail === 0 ? c.id : null;
                 onOpen?.();
               }}
               aria-current={on ? "page" : undefined}
               className={cx(
-                "min-w-0 flex-1 truncate outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-focus",
+                "min-w-0 flex-1 line-clamp-2 wrap-anywhere outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-focus",
                 c.unread > 0 || on ? "font-semibold" : "font-medium",
               )}
             >
-              {c.title || t("New conversation")}
+              {cleanText(c.title) || t("New conversation")}
             </Link>
             {(draft || teamDraft) && (
               <span className="shrink-0 text-xs font-medium text-accent-text">
@@ -495,7 +545,13 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
             )}
           </p>
         </div>
-        <div className="relative z-10 empty:hidden">
+        <div
+          className={cx(
+            "relative z-10 empty:hidden",
+            c.alerts_paused_until == null &&
+              "opacity-0 transition-opacity group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100 touch:opacity-100",
+          )}
+        >
           <ChatAlertButton chat={c} />
         </div>
       </li>
@@ -506,21 +562,24 @@ function Item({ c, work, mark, actor, asleep, needs, on, onOpen, draftKey }: Ite
 /** What was said, with the words that matched marked. */
 function Said({ text, matches, onOpen }: { text: string; matches?: Set<string>; onOpen?: () => void }) {
   const excerpts = useStore(previews, (p) => p.excerpts);
-  const hits = useOp("messages.search", { query: text, limit: 20 }, { keep: true });
+  const allowed = useCan()("messages.search");
+  const hits = useOp("messages.search", { query: text, limit: 20 }, { enabled: allowed });
+  if (!allowed) return null;
+  if (hits.error) return <ErrorNote error={hits.error} onRetry={() => void hits.refetch()} />;
   const visible = hits.data?.filter((h) => !matches || matches.has(h.conversation_id));
   if (!visible?.length) return null;
   return (
     <section aria-label={t("In messages")} className="mt-3">
       <h3 className="px-2 pb-1 text-sm text-mute">{t("In messages")}</h3>
-      <ul className="flex flex-col gap-px">
+      <ul className="flex flex-col gap-0.5">
         {visible.map((h) => (
           <li key={h.message_id} className="relative rounded-md px-2 py-1.5 hover:bg-hover">
             <Link
               to={`/chat/${h.conversation_id}?message=${h.message_id}`}
               onClick={onOpen}
-              className="block truncate font-medium after:absolute after:inset-0"
+              className="line-clamp-2 wrap-anywhere font-medium after:absolute after:inset-0"
             >
-              {h.conversation_title || t("New conversation")}
+              {cleanText(h.conversation_title) || t("New conversation")}
             </Link>
             {excerpts && (
               <p className="line-clamp-2 text-sm text-fg2">

@@ -41,6 +41,7 @@ test("the device setting updates another window, discussion order and keyboard n
   }
 
   await app.open(page, "/chat/" + first.id, ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const links = page.locator("#main [data-chat-link]");
   await expect(links).toHaveText([
     "Pinned notes",

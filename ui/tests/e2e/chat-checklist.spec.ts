@@ -22,6 +22,8 @@ async function join(app: Stage, page: Page, ws: string, id: string, role: "viewe
   await page.goto(app.url + "/#token=" + ok.token);
   await expect(page.locator("main").first()).toBeVisible();
   await page.goto(app.url + "/chat/" + id);
+  if ((page.viewportSize()?.width ?? 0) < 768)
+    await page.getByRole("button", { name: "Chat tools", exact: true }).click();
   return openTeam(page);
 }
 

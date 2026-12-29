@@ -18,3 +18,15 @@ export function conversationPreview(preview: string): string {
     )?.[1];
   return title || t("Chart");
 }
+
+/** History is a single line of plain text. Preserve literal punctuation from people. */
+export function historyPreview(preview: string, fromAgent: boolean): string {
+  const text = conversationPreview(preview);
+  if (!fromAgent || text !== preview) return text;
+  return text
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/(^|\s)__([^_]+)__(?=\s|$)/g, "$1$2")
+    .replace(/`([^`]+)`/g, "$1");
+}

@@ -62,7 +62,8 @@ test("keep a finished background task across turns, review its thread and quote 
   const count = jobs.getByRole("button", { name: "Tasks in this chat" });
   await expect(switcher).toBeVisible();
   const control = (await switcher.boundingBox())!;
-  expect((await count.boundingBox())!.x).toBeGreaterThanOrEqual(control.x + control.width);
+  const countBox = (await count.boundingBox())!;
+  expect(control.y + control.height <= countBox.y || control.x + control.width <= countBox.x).toBe(true);
   await page.screenshot({ path: info.outputPath("threads.png") });
   await page.getByRole("button", { name: "Close panel" }).click();
   await expect(main).toHaveValue("Keep the first draft");
@@ -164,6 +165,7 @@ test("the same job on a second agent drops the first preview, preserves receipts
   )) as Task;
   expect(second.run_id).not.toEqual(first.run_id);
   await expect(chip).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const row = page.getByRole("link", { name: /Tasks in Stock review/ });
   await expect(row).toHaveAccessibleName(/open task/);
   await expect(jobs.getByText("Here is a short answer.")).toHaveCount(0);
@@ -250,6 +252,7 @@ test("chat list reads one status batch with no result bodies and opens waiting w
     }),
   );
   await app.open(page, "/chat/new", ws);
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const row = page.getByRole("link", { name: /Tasks in Press review/ });
   await expect(row).toHaveAccessibleName(/open task/);
   await page.getByRole("button", { name: "Filter conversations" }).click();

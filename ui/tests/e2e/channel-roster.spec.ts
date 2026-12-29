@@ -271,6 +271,7 @@ test("the Hindi roster can search and review a removal on a narrow screen", asyn
   );
   await page.setViewportSize({ width: 360, height: 740 });
   await app.open(page, "/chat/" + id, ws);
+  await button(page, "चैट के साधन").click();
   await button(page, "टीम और काम").click();
   const dialog = page.getByRole("dialog", { name: "टीम और काम", exact: true });
   const search = dialog.getByRole("searchbox", { name: "एजेंट खोजें", exact: true });

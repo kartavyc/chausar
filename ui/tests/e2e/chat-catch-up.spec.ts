@@ -171,6 +171,7 @@ test("scroll beyond 200, reach Latest and mark a teammate’s post unread while 
   await page.goto(app.url + "/chat/" + other.id);
   const draft = page.locator("textarea[data-message]").last();
   await draft.fill("My other note");
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const venue = page.getByRole("link", { name: /Venue team/ }).first();
   await venue.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Mark as unread" }).click();

@@ -47,7 +47,7 @@ export function AgentModel({ chat }: { chat: Conversation }) {
     chat.state !== "archived" &&
     (chat.kind === "direct" || chat.kind === "side") &&
     chat.agent_ids.length === 1;
-  const { data: agent } = useOp(
+  const { data: agent, error } = useOp(
     "agents.get",
     { id: chat.agent_ids[0] ?? "" },
     {
@@ -55,7 +55,15 @@ export function AgentModel({ chat }: { chat: Conversation }) {
       topics: ["runs", "providers"],
     },
   );
-  if (!eligible || !agent || agent.state === "archived") return null;
+  if (
+    !eligible ||
+    error ||
+    !agent ||
+    agent.id !== chat.agent_ids[0] ||
+    agent.workspace_id !== chat.workspace_id ||
+    agent.state === "archived"
+  )
+    return null;
   if (agent.required_ai) return <Shared choice={agent.required_ai} />;
   return <Picker key={agent.id} agent={agent} chat={chat} />;
 }
@@ -67,16 +75,13 @@ function Shared({ choice }: { choice: Choice }) {
   const shown = name(choice, providers.data ?? []);
   return (
     <Button
-      size="sm"
       kind="ghost"
       icon={Cpu}
       aria-label={[label, shown, t("Change it under Agents")].join(" · ")}
       title={[label, shown].join(" · ")}
-      className="min-w-0"
+      className="w-8 px-0! touch:w-10"
       onClick={() => go("/agents")}
-    >
-      <span className="max-w-36 truncate narrow:hidden">{shown}</span>
-    </Button>
+    />
   );
 }
 
@@ -97,8 +102,16 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
   const saved = agent.next_ai ?? current;
   const selected = saved.provider_id ? saved : usual;
   const active = chat.active.find((r) => r.agent_id === agent.id && r.state === "working");
-  const { data: run } = useOp("runs.get", { id: active?.id ?? "" }, { enabled: Boolean(active) });
-  const running = active && run?.id === active.id ? run.choice : undefined;
+  const { data: run, error } = useOp("runs.get", { id: active?.id ?? "" }, { enabled: Boolean(active) });
+  const running =
+    active &&
+    !error &&
+    run?.id === active.id &&
+    run.workspace_id === chat.workspace_id &&
+    run.conversation_id === chat.id &&
+    run.agent_id === agent.id
+      ? run.choice
+      : undefined;
   const patch = usePatch();
   const save = useAction("agents.update", { quiet: true });
   const value = draft?.value;
@@ -136,19 +149,17 @@ function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) 
   return (
     <>
       <Button
-        size="sm"
         kind="ghost"
         icon={Cpu}
         aria-label={[description, backup, after].filter(Boolean).join(" · ")}
         title={[backup ?? description, after].filter(Boolean).join(" · ")}
-        className="min-w-0"
+        className={after ? "px-1!" : "w-8 px-0! touch:w-10"}
         onClick={() => {
           save.reset();
           edit({ previous: saved, value: selected });
           if (all.some(mightFindProgram)) void providers.refetch({ cancelRefetch: false });
         }}
       >
-        <span className="max-w-36 truncate narrow:hidden">{shown}</span>
         {after && <Clock3 aria-hidden size={14} className="shrink-0" />}
       </Button>
       {draft && (

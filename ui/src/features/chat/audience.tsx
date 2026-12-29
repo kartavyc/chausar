@@ -1,12 +1,14 @@
 import { workspaceName } from "@/engine/workspace-name";
 import { ChevronDown, UserRound, Users } from "lucide-react";
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ChatAudience } from "@/contracts";
 import { useChosenWorkspace, useHas, useOp, useWorkspace } from "@/engine";
 import { usePeople } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, List, Row, Waiting } from "@/kit";
 import { go } from "@/shell/router";
+
+export const SingleRecipient = createContext(false);
 
 export function useAudiences() {
   return useOp("people.audiences", {}, { topics: ["devices", "workspaces"], every: 60_000 });
@@ -22,6 +24,7 @@ function access(a: ChatAudience | undefined, owner: boolean) {
 
 /** A direct or side conversation still belongs to its workspace. Do not mistake its kind for privacy. */
 export function Audience() {
+  const single = use(SingleRecipient);
   const ws = useWorkspace();
   const [, choose] = useChosenWorkspace();
   const all = useOp("workspaces.list", {}, { topics: ["devices"] });
@@ -55,6 +58,7 @@ export function Audience() {
           : readers) + (a.pending_invite ? " · " + t("Open invitation") : "")
     );
   };
+  const compact = single && self && here && !here.pending_invite && !here.other_devices;
   const Icon = here && !here.pending_invite && !here.other_devices ? UserRound : Users;
   const change = (id: string) => {
     set(false);
@@ -72,11 +76,11 @@ export function Audience() {
           if (available) void audience.refetch();
         }}
         aria-label={title + " · " + t("Who can read this chat?")}
-        title={t("Who can read this chat?")}
+        title={title + " · " + t("Who can read this chat?")}
       >
         <Icon size={14} className="shrink-0" aria-hidden />
-        <span className="truncate">{title}</span>
-        <ChevronDown size={13} className="shrink-0" aria-hidden />
+        <span className={compact ? "sr-only" : "wrap-anywhere text-left"}>{title}</span>
+        {!compact && <ChevronDown size={13} className="shrink-0" aria-hidden />}
       </button>
       {open && (
         <Dialog

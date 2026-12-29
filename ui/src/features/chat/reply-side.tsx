@@ -9,6 +9,7 @@ type Space = {
   reader?: string;
   active?: Choice;
   wide: boolean;
+  inspecting: boolean;
   host: HTMLDivElement | null;
   choose: (token: string, message: string) => void;
   release: (token: string) => void;
@@ -21,7 +22,7 @@ const initial = 456;
 
 /** The chat owns the space, never another copy of a reply. Its contents are a
  * portal from the original message and expire with that message or its reader. */
-export function useReplySpace(chat?: string) {
+export function useReplySpace(chat?: string, inspecting = false) {
   const server = useCurrentServer();
   const ws = useWorkspace();
   const me = useOp("people.me", {}).data;
@@ -58,9 +59,9 @@ export function useReplySpace(chat?: string) {
     [scope],
   );
   const max = width - chatMin - 1;
-  const wide = Boolean(scope) && !narrow && max >= min;
+  const wide = !inspecting && Boolean(scope) && !narrow && max >= min;
   const split = !!active && wide;
-  const space: Space = { reader, active, host, choose, release, wide };
+  const space: Space = { reader, active, host, choose, release, wide, inspecting };
   const panel = split && (
     <>
       <Resizer
@@ -75,18 +76,21 @@ export function useReplySpace(chat?: string) {
       <div ref={target} style={{ width: Math.min(preferred, max) }} className="min-h-0 shrink-0 bg-surface" />
     </>
   );
-  return { parent, split, space, panel };
+  return { parent, split, space, panel, available: width };
 }
 
 export function useReplySide() {
   const slot = use(ReplySide);
   const message = use(ReplyMessage);
   const token = useId();
-  const active = slot?.active?.token === token;
+  // While the inspector uses the right edge, show the original reply inline.
+  // Retain the virtual row so an edited form survives even far from the viewport.
+  const selected = slot?.active?.token === token;
+  const active = selected && !slot?.inspecting;
   const release = slot?.release;
   useLayoutEffect(() => {
-    if (active) return () => release?.(token);
-  }, [active, release, token]);
+    if (selected) return () => release?.(token);
+  }, [selected, release, token]);
   return {
     keep: slot?.wide && message ? () => slot.choose(token, message) : undefined,
     here: active,

@@ -15,7 +15,15 @@ export function focusList() {
   const link =
     document.querySelector<HTMLElement>('#main [data-chat-link][aria-current="page"]') ??
     document.querySelector<HTMLElement>("#main [data-chat-link]");
-  if (!ready() || !link?.getClientRects().length) return false;
+  if (!ready()) return false;
+  if (!link?.getClientRects().length) {
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '#main [data-chat-history][aria-expanded="false"]',
+    );
+    if (!toggle?.getClientRects().length) return false;
+    toggle.click();
+    return true;
+  }
   link.focus();
   return true;
 }
