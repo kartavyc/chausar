@@ -71,8 +71,8 @@ fn initial(hindi: bool) -> Decision {
         title: "Chausar",
         message: text(
             hindi,
-            "Chausar couldn't verify the local database. Check the file without changing it. You can return from the tray menu.",
-            "Chausar स्थानीय डेटाबेस की पुष्टि नहीं कर सका। फ़ाइल को बदले बिना जाँचें। आप ट्रे मेन्यू से वापस आ सकते हैं।",
+            "Chausar is in safe mode. The local database failed a startup check. Check it without changing your data, or return later from the tray menu.",
+            "Chausar सुरक्षित मोड में है। शुरू करते समय स्थानीय डेटाबेस की जाँच सफल नहीं हुई। अपना डेटा बदले बिना जाँचें या बाद में ट्रे मेन्यू से वापस आएँ।",
         ),
         first: text(hindi, "Check database", "डेटाबेस जाँचें"),
         // Keep another language reachable even on first launch or with a damaged preference.
@@ -89,6 +89,66 @@ fn language(hindi: bool, answer: Answer) -> Option<bool> {
     }
 }
 
+fn report(hindi: bool, finding: Finding) -> &'static str {
+    let t = |en, hi| text(hindi, en, hi);
+    match finding {
+        Finding::Healthy => t(
+            "The local database passed the integrity check. Try again to start Chausar with your existing data.",
+            "स्थानीय डेटाबेस की जाँच सफल रही। अपने मौजूदा डेटा के साथ Chausar शुरू करने के लिए फिर कोशिश करें।",
+        ),
+        Finding::Busy => t(
+            "The local database is in use. Close other apps using it, then try again to repeat the check.",
+            "स्थानीय डेटाबेस अभी इस्तेमाल में है। इसका इस्तेमाल करने वाले दूसरे ऐप बंद करें, फिर जाँच के लिए दोबारा कोशिश करें।",
+        ),
+        Finding::Unavailable => t(
+            "Chausar couldn't check the local database. Check that the drive is connected and you can read the file, then try again.",
+            "Chausar स्थानीय डेटाबेस नहीं जाँच सका। देखें कि ड्राइव जुड़ी है और फ़ाइल पढ़ी जा सकती है, फिर कोशिश करें।",
+        ),
+        Finding::Changed => t(
+            "The database has changed. Try again to run the full startup check on the current file.",
+            "डेटाबेस बदल गया है। मौजूदा फ़ाइल की पूरी जाँच के लिए Chausar फिर से शुरू करने की कोशिश करें।",
+        ),
+        Finding::Pending => t(
+            "Chausar couldn't check all saved changes without writing to the database. Close other apps using it, then try again to repeat the startup check.",
+            "डेटाबेस में लिखे बिना सभी सहेजे गए बदलावों की जाँच नहीं हो सकी। इसका इस्तेमाल करने वाले दूसरे ऐप बंद करें, फिर Chausar शुरू करने की कोशिश करें।",
+        ),
+        Finding::InvalidHeader => t(
+            "The file is incomplete or isn't a recognized database. Try again to repeat the startup check, or review recovery options.",
+            "फ़ाइल अधूरी है या डेटाबेस के रूप में पहचानी नहीं गई। शुरू करते समय होने वाली जाँच दोहराएँ या डेटा वापस पाने के विकल्प देखें।",
+        ),
+        Finding::Damaged => t(
+            "The integrity check found damage inside the local database. Try again to repeat the startup check, or review recovery options.",
+            "जाँच में स्थानीय डेटाबेस के अंदर खराबी मिली। शुरू करते समय होने वाली जाँच दोहराएँ या डेटा वापस पाने के विकल्प देखें।",
+        ),
+    }
+}
+
+fn failure(hindi: bool, code: Option<i32>) -> &'static str {
+    match code {
+        Some(3) => report(hindi, Finding::Busy),
+        Some(5) => text(
+            hindi,
+            "Chausar couldn't confirm the same damage. Check the database again before replacing data.",
+            "Chausar उसी खराबी की पुष्टि नहीं कर सका। डेटा बदलने से पहले डेटाबेस फिर जाँचें।",
+        ),
+        Some(8) => text(
+            hindi,
+            "Chausar couldn't find a local backup. Check that the drive with your backups is connected and try again.",
+            "Chausar को स्थानीय बैकअप नहीं मिला। देखें कि बैकअप वाली ड्राइव जुड़ी है, फिर कोशिश करें।",
+        ),
+        Some(10) => text(
+            hindi,
+            "Chausar couldn't read the database records needed for a safe restore. Keep the original file and backup and get help recovering the data.",
+            "सुरक्षित रूप से बहाल करने के लिए ज़रूरी रिकॉर्ड पढ़े नहीं जा सके। मूल फ़ाइल और बैकअप सँभालकर रखें और डेटा वापस पाने के लिए मदद लें।",
+        ),
+        _ => text(
+            hindi,
+            "Recovery failed. Check available disk space and whether you have a usable backup before trying again.",
+            "डेटा वापस नहीं मिला। फिर कोशिश करने से पहले डिस्क में खाली जगह और उपयोगी बैकअप की जाँच करें।",
+        ),
+    }
+}
+
 // Run only on the recovery worker. Retry releases the normal supervisor,
 // never a second start process or a write to the user's stop flag.
 fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
@@ -101,47 +161,31 @@ fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
         if !available(engine) {
             return false;
         }
-        let finding = inspect(&engine.home, failed);
-        let message = match finding {
-            Finding::Unavailable => t(
-                "Chausar can't read the local database. Check that the drive is connected and the file is accessible, then check again.",
-                "Chausar स्थानीय डेटाबेस नहीं पढ़ पा रहा है। देखें कि ड्राइव जुड़ी है और फ़ाइल पढ़ी जा सकती है, फिर दोबारा जाँचें।",
-            ),
-            Finding::Changed => t(
-                "The database has changed. Try starting Chausar again to run the full startup check.",
-                "डेटाबेस बदल गया है। इसकी पूरी जाँच के लिए Chausar फिर से शुरू करने की कोशिश करें।",
-            ),
-            Finding::InvalidHeader => t(
-                "The file is incomplete or isn't a recognized database. Try again to repeat the startup check, or review recovery options.",
-                "फ़ाइल अधूरी है या डेटाबेस के रूप में पहचानी नहीं गई। शुरू करते समय होने वाली जाँच दोहराएँ या डेटा वापस पाने के विकल्प देखें।",
-            ),
-            Finding::Recognized => t(
-                "Chausar recognizes the file, but the startup check failed. Close other apps using the database and try again, or review recovery options.",
-                "Chausar ने फ़ाइल पहचान ली, लेकिन शुरू करते समय जाँच विफल रही। डेटाबेस का इस्तेमाल करने वाले दूसरे ऐप बंद करके फिर कोशिश करें या डेटा वापस पाने के विकल्प देखें।",
-            ),
-        };
-        if matches!(finding, Finding::Unavailable | Finding::Changed) {
-            let check = if finding == Finding::Changed {
-                retry
-            } else {
-                t("Check again", "दोबारा जाँचें")
-            };
+        let finding = inspect(&engine.home, failed, || engine.check_database());
+        if !available(engine) {
+            return false;
+        }
+        let message = report(hindi, finding);
+        let title = t("Database check", "डेटाबेस जाँच");
+        if !finding.offers_recovery() {
             if !app
                 .dialog()
                 .message(message)
-                .title("Chausar")
-                .buttons(MessageDialogButtons::OkCancelCustom(check.into(), later.into()))
+                .title(title)
+                .buttons(MessageDialogButtons::OkCancelCustom(retry.into(), later.into()))
                 .blocking_show()
             {
                 return false;
             }
-            if finding == Finding::Changed && Snapshot::read(&engine.home).is_some() {
+            if matches!(finding, Finding::Healthy | Finding::Changed | Finding::Pending)
+                && Snapshot::read(&engine.home).is_some()
+            {
                 return available(engine);
             }
             continue;
         }
         let review = Decision {
-            title: "Chausar",
+            title,
             message,
             first: retry,
             second: t("Recovery options", "डेटा वापस पाएँ"),
@@ -156,8 +200,8 @@ fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
         let replace = Decision {
             title: "Chausar",
             message: t(
-                "Both options keep the damaged file. Restoring replaces current data with the latest backup. Start empty only if you have no usable backup. This affects all local workspaces.",
-                "दोनों विकल्पों में खराब फ़ाइल सुरक्षित रहेगी। सबसे हाल के बैकअप से सभी स्थानीय कार्यस्थलों का मौजूदा डेटा बदल जाएगा। कोई उपयोगी बैकअप न हो तभी खाली डेटा से शुरू करें।",
+                "Both options keep the damaged file. Restoring replaces data and any files included in the latest backup across all local workspaces. Start empty only if you have no usable backup.",
+                "दोनों विकल्पों में खराब फ़ाइल सुरक्षित रहेगी। सबसे हाल के बैकअप से सभी स्थानीय कार्यस्थलों का डेटा और बैकअप में शामिल फ़ाइलें बदल जाएँगी। कोई उपयोगी बैकअप न हो तभी खाली डेटा से शुरू करें।",
             ),
             first: t("Restore backup", "बैकअप से बहाल करें"),
             second: t("Start empty", "खाली डेटा से शुरू करें"),
@@ -186,14 +230,11 @@ fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
         if !available(engine) || !check::can_replace(&engine.home, failed) {
             continue;
         }
-        let recovered = if restore { engine.restore_latest() } else { engine.recover_fresh() };
-        if recovered {
+        let code = engine.recover_database(restore);
+        if code == Some(0) {
             return true;
         }
-        let message = t(
-            "Recovery failed. Check available disk space and whether you have a usable backup before trying again.",
-            "डेटा वापस नहीं मिला। फिर कोशिश करने से पहले डिस्क में खाली जगह और उपयोगी बैकअप की जाँच करें।",
-        );
+        let message = failure(hindi, code);
         app.dialog()
             .message(message)
             .title("Chausar")
@@ -206,6 +247,43 @@ fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn safe_mode_explains_the_result_and_next_step_in_both_languages() {
+        for hindi in [false, true] {
+            assert!(initial(hindi).message.contains(if hindi {
+                "सुरक्षित मोड"
+            } else {
+                "safe mode"
+            }));
+            for (finding, en, hi) in [
+                (Finding::Healthy, "passed", "सफल रही"),
+                (Finding::Busy, "in use", "इस्तेमाल में"),
+                (Finding::Unavailable, "drive", "ड्राइव"),
+                (Finding::Changed, "changed", "बदल गया"),
+                (Finding::Pending, "saved changes", "सहेजे गए बदलावों"),
+                (Finding::InvalidHeader, "incomplete", "अधूरी"),
+                (Finding::Damaged, "damage inside", "अंदर खराबी"),
+            ] {
+                assert!(report(hindi, finding).contains(if hindi { hi } else { en }));
+            }
+            assert!(failure(hindi, Some(8)).contains(if hindi {
+                "बैकअप नहीं मिला"
+            } else {
+                "find a local backup"
+            }));
+            assert!(failure(hindi, Some(10)).contains(if hindi {
+                "मूल फ़ाइल"
+            } else {
+                "original file"
+            }));
+            assert!(failure(hindi, None).contains(if hindi {
+                "खाली जगह"
+            } else {
+                "disk space"
+            }));
+        }
+    }
 
     #[test]
     fn recovery_uses_saved_choice_and_offers_a_temporary_fallback() {

@@ -1,8 +1,8 @@
 //! The sidecar has already rejected this database (exit 4). Only its normal
 //! startup check can clear that verdict. Never open SQLite here: even a
 //! read-only connection can create shared memory alongside a WAL.
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -37,17 +37,24 @@ fn stamp(meta: fs::Metadata) -> io::Result<Stamp> {
 pub struct Snapshot {
     database: Stamp,
     wal: Option<Stamp>,
+    shm: Option<Stamp>,
+    journal: Option<Stamp>,
 }
 
 impl Snapshot {
     pub fn read(home: &Path) -> Option<Self> {
         let database = stamp(fs::symlink_metadata(home.join(DATABASE)).ok()?).ok()?;
-        let wal = match fs::symlink_metadata(home.join("chausar.sqlite-wal")) {
-            Ok(wal) => Some(stamp(wal).ok()?),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(_) => return None,
+        let sidecar = |name: &str| match fs::symlink_metadata(home.join(name)) {
+            Ok(meta) => Some(Some(stamp(meta).ok()?)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(None),
+            Err(_) => None,
         };
-        Some(Self { database, wal })
+        Some(Self {
+            database,
+            wal: sidecar("chausar.sqlite-wal")?,
+            shm: sidecar("chausar.sqlite-shm")?,
+            journal: sidecar("chausar.sqlite-journal")?,
+        })
     }
 }
 
@@ -56,50 +63,36 @@ pub enum Finding {
     Unavailable,
     Changed,
     InvalidHeader,
-    Recognized,
+    Healthy,
+    Busy,
+    Pending,
+    Damaged,
 }
 
-fn open_database(home: &Path) -> io::Result<File> {
-    let mut options = File::options();
-    // As in the desktop's file importer, avoid following a swapped link or
-    // waiting on a FIFO between the path check and the opened-file check.
-    #[cfg(any(
-        target_os = "macos",
-        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))
-    ))]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        #[cfg(target_os = "macos")]
-        options.custom_flags(0x0100 | 0x0004); // O_NOFOLLOW | O_NONBLOCK
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        options.custom_flags(0x2_0000 | 0x0800);
-        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-        options.custom_flags(0x8000 | 0x0800);
+impl Finding {
+    pub fn offers_recovery(self) -> bool {
+        matches!(self, Self::Damaged | Self::InvalidHeader)
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    options.read(true).open(home.join(DATABASE))
 }
 
-pub fn inspect(home: &Path, failed: Option<Snapshot>) -> Finding {
+pub fn inspect(home: &Path, failed: Option<Snapshot>, check: impl FnOnce() -> Option<i32>) -> Finding {
     let Some(current) = Snapshot::read(home) else { return Finding::Unavailable };
     if Some(current) != failed {
         return Finding::Changed;
     }
-    let Ok(mut file) = open_database(home) else { return Finding::Unavailable };
-    if file.metadata().and_then(stamp).ok() != Some(current.database) {
+    let code = check();
+    if !can_replace(home, failed) {
         return Finding::Changed;
     }
-    let mut header = [0; 16];
-    let result = file.read_exact(&mut header);
-    match result {
-        Ok(()) if header == *b"SQLite format 3\0" => Finding::Recognized,
-        Ok(()) => Finding::InvalidHeader,
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Finding::InvalidHeader,
-        Err(_) => Finding::Unavailable,
+    // Only known outcomes from the bundled sidecar. No paths, SQL, rows,
+    // diagnostic strings or output from another build enter the dialog.
+    match code {
+        Some(0) => Finding::Healthy,
+        Some(3) => Finding::Busy,
+        Some(4) => Finding::Damaged,
+        Some(6) => Finding::Pending,
+        Some(7) => Finding::InvalidHeader,
+        _ => Finding::Unavailable,
     }
 }
 

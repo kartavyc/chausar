@@ -256,11 +256,13 @@ impl Engine {
         let v: Value = r.body_mut().read_json().ok()?;
         v.get("ok").cloned()
     }
-    pub fn restore_latest(&self) -> bool {
-        quiet_status(self.cmd().args(["restore", "--latest"])).is_ok_and(|s| s.success())
+    pub fn check_database(&self) -> Option<i32> {
+        quiet_status(self.cmd().arg("database-check")).ok()?.code()
     }
-    pub fn recover_fresh(&self) -> bool {
-        quiet_status(self.cmd().args(["recover", "--fresh"])).is_ok_and(|s| s.success())
+
+    pub fn recover_database(&self, restore: bool) -> Option<i32> {
+        let args = if restore { ["restore", "--latest"] } else { ["recover", "--fresh"] };
+        quiet_status(self.cmd().args(args).arg("--if-damaged")).ok()?.code()
     }
 }
 
@@ -423,6 +425,33 @@ exit 4
         assert!(matches!(engine.start(), Err(Problem::Damaged)));
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "start\nstart\n");
         assert!(engine.conn().is_none());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_native_check_never_runs_recovery_and_replacement_always_rechecks() {
+        let home = std::env::temp_dir().join(format!("chausar-inspect-{}", std::process::id()));
+        let (bin, log) = counting_bin(&home);
+        std::fs::write(
+            &bin,
+            r#"#!/bin/sh
+echo "$3 $4 $5" >> "$2/started.log"
+echo "synthetic private content"
+echo "synthetic private error" >&2
+exit 3
+"#,
+        )
+        .unwrap();
+        let engine = Engine { home: home.clone(), bin, ..Engine::new() };
+        assert_eq!(engine.check_database(), Some(3));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "database-check");
+        assert_eq!(engine.recover_database(true), Some(3));
+        assert_eq!(engine.recover_database(false), Some(3));
+        assert_eq!(
+            std::fs::read_to_string(log).unwrap().lines().map(str::trim).collect::<Vec<_>>(),
+            ["database-check", "restore --latest --if-damaged", "recover --fresh --if-damaged"]
+        );
         std::fs::remove_dir_all(home).unwrap();
     }
 

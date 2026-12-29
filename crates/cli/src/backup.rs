@@ -15,6 +15,7 @@ mod account_tests;
 #[cfg(test)]
 mod browser_signin_tests;
 mod files;
+pub mod inspection;
 pub mod objects;
 pub use files::NoRoom;
 
@@ -419,8 +420,12 @@ fn carry_over(home: &Path, copy: &Path) -> anyhow::Result<()> {
     if !cur.exists() {
         return Ok(());
     }
-    c.execute("ATTACH DATABASE ? AS cur", [format!("file:{}?mode=ro", cur.display())])
-        .or_else(|_| c.execute("ATTACH DATABASE ? AS cur", [cur.to_string_lossy()]))?;
+    // Escape the path before adding SQLite options. A literal # or ? in
+    // the home must not silently attach a different, empty database.
+    let mut uri = reqwest::Url::from_file_path(home.canonicalize()?.join(DB))
+        .map_err(|_| anyhow!("cannot open the current database for restore"))?;
+    uri.set_query(Some("mode=ro"));
+    c.execute("ATTACH DATABASE ? AS cur", [uri.as_str()])?;
     let columns = |db: &str, t: &str| -> rusqlite::Result<Vec<String>> {
         let mut q = c.prepare(&format!("SELECT name FROM {db}.pragma_table_info(?)"))?;
         q.query_map([t], |r| r.get(0))?.collect()
@@ -595,12 +600,26 @@ pub fn recover(home: &Path) -> anyhow::Result<Option<bool>> {
 
 /// Move the database and its WAL files into `<home>/<what>/<ms>/`. Returns that folder.
 pub fn set_aside(home: &Path, what: &str) -> anyhow::Result<PathBuf> {
-    let dest = home.join(what).join(now().to_string());
-    std::fs::create_dir_all(&dest)?;
-    for suffix in ["", "-wal", "-shm"] {
-        let f = home.join(format!("{DB}{suffix}"));
-        if f.exists() {
-            std::fs::rename(&f, dest.join(format!("{DB}{suffix}")))?;
+    let parent = home.join(what);
+    std::fs::create_dir_all(&parent)?;
+    let dest = parent.join(now().to_string());
+    std::fs::create_dir(&dest)?;
+    // Move the main file last. If a rename fails, put the journals back
+    // before returning so a retry cannot silently create a new database.
+    let mut moved = Vec::new();
+    for suffix in ["-journal", "-shm", "-wal", ""] {
+        let name = format!("{DB}{suffix}");
+        let from = home.join(&name);
+        let to = dest.join(name);
+        match std::fs::rename(&from, &to) {
+            Ok(()) => moved.push((from, to)),
+            Err(e) if !suffix.is_empty() && e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                for (from, to) in moved.into_iter().rev() {
+                    std::fs::rename(to, from)?;
+                }
+                return Err(e.into());
+            }
         }
     }
     Ok(dest)
@@ -620,21 +639,43 @@ pub struct Damage {
 /// where it is (nothing is overwritten) and recorded in `damaged.json` for the desktop and
 /// `chausar status`.
 pub fn check_database(home: &Path) -> Result<(), Damage> {
+    use std::io::Write;
+
     let db = home.join(DB);
-    if !db.exists() {
-        return Ok(());
-    }
-    let problem = match open_ro(&db) {
-        Err(e) => Some(e.to_string()),
-        Ok(c) => match c.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)) {
-            Ok(s) if s == "ok" => None,
-            Ok(s) => Some(s),
-            Err(e) => Some(e.to_string()),
-        },
+    // SQLite accepts zero bytes as a new database. Only an absent file in
+    // a home without outstanding recovery data may start that way.
+    let missing = |name: &str| matches!(inspection::size(&home.join(name)), Ok(None));
+    let problem = match inspection::size(&db) {
+        Ok(None)
+            if missing(DAMAGED)
+                && ["-wal", "-shm", "-journal"].iter().all(|s| missing(&format!("{DB}{s}"))) =>
+        {
+            return Ok(());
+        }
+        Ok(Some(0)) => "The data file is empty.",
+        Ok(Some(_))
+            if ["-wal", "-shm", "-journal"]
+                .iter()
+                .all(|s| inspection::size(&home.join(format!("{DB}{s}"))).is_ok()) =>
+        {
+            let result = open_ro(&db).and_then(|c| {
+                c.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")?;
+                c.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
+            });
+            // SQLite diagnostics can include private table names and values.
+            match result {
+                Ok(s) if s == "ok" => return Ok(()),
+                Ok(_) => "The database failed its integrity check.",
+                Err(_) => "The database could not be checked.",
+            }
+        }
+        _ => "The database or one of its files is unavailable.",
     };
-    let Some(problem) = problem else { return Ok(()) };
-    let d = Damage { found_at: now(), problem, latest_backup: latest(home).map(|b| b.dir) };
-    let _ = std::fs::write(home.join(DAMAGED), serde_json::to_vec_pretty(&d).unwrap_or_default());
+    let d = Damage { found_at: now(), problem: problem.into(), latest_backup: latest(home).map(|b| b.dir) };
+    // Never follow a link or overwrite an existing file to leave this note.
+    if let Ok(mut marker) = std::fs::File::create_new(home.join(DAMAGED)) {
+        let _ = marker.write_all(&serde_json::to_vec_pretty(&d).unwrap_or_default());
+    }
     Err(d)
 }
 pub fn explain(home: &Path, d: &Damage) -> String {

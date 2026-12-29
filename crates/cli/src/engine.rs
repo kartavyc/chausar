@@ -124,6 +124,9 @@ pub enum EngineCmd {
     Backup,
     /// List backups, newest first.
     Backups,
+    /// Offline desktop inspection. Only a fixed exit code leaves the check.
+    #[command(hide = true)]
+    DatabaseCheck,
     /// Replace the data and files with a backup, after checking it. What was there is kept aside
     /// in <home>/replaced/. A backup made before files were included leaves the files as they are.
     Restore {
@@ -131,6 +134,8 @@ pub enum EngineCmd {
         dir: Option<PathBuf>,
         #[arg(long, conflicts_with = "dir")]
         latest: bool,
+        #[arg(long, hide = true, requires = "latest")]
+        if_damaged: bool,
     },
     /// Check the stored bytes of file versions and library media on this computer, and bring
     /// missing ones back from a verified backup without rolling anything else back.
@@ -142,6 +147,8 @@ pub enum EngineCmd {
     Recover {
         #[arg(long, required = true)]
         fresh: bool,
+        #[arg(long, hide = true)]
+        if_damaged: bool,
     },
     /// Save an offline support bundle with local checks and summary counts.
     Diagnostics {
@@ -308,7 +315,11 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
                 println!("{}  {} KB  {files}  version {}", b.dir.display(), b.bytes / 1024, m.engine_version);
             }
         }
-        EngineCmd::Restore { dir, latest } => {
+        EngineCmd::DatabaseCheck => return Ok(backup::inspection::check(&home) as i32),
+        EngineCmd::Restore { if_damaged: true, .. } => {
+            return Ok(backup::inspection::recover(&home, backup::inspection::Action::Restore));
+        }
+        EngineCmd::Restore { dir, latest, .. } => {
             let dir = match (dir, latest) {
                 (Some(d), _) => d,
                 (None, true) => backup::latest(&home).context("there are no backups in this home")?.dir,
@@ -323,10 +334,13 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
             println!("Restored {}.\nThe data it replaced is kept in {}.", dir.display(), kept.display());
         }
         EngineCmd::Objects { cmd } => return backup::objects::run(&home, cmd),
+        EngineCmd::Recover { if_damaged: true, .. } => {
+            return Ok(backup::inspection::recover(&home, backup::inspection::Action::Fresh));
+        }
         EngineCmd::Recover { .. } => {
-            if daemon::running(&home).is_some() {
+            let daemon::Locked::Mine(_lock) = daemon::lock(&home)? else {
                 bail!("the engine is running; stop it first");
-            }
+            };
             let kept = backup::set_aside(&home, "damaged")?;
             let _ = std::fs::remove_file(home.join(backup::DAMAGED));
             println!("The damaged data is kept in {}. Chausar will start with empty data.", kept.display());
