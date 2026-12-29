@@ -6,6 +6,7 @@ import { ReadFirst, Reads } from "@/features/workflows/read-first";
 import { t } from "@/i18n";
 import { Button, ErrorNote } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { useReportDestination } from "./destination";
 
 const operations = ["routines.script_review", "routines.script_approve", "routines.script_withdraw"] as const;
 
@@ -66,7 +67,8 @@ function Review({ r, refresh }: { r: RoutineRow; refresh: () => Promise<unknown>
   const ready = matching && !q.isFetching && !busy;
   const approved = matching && current?.state === "approved";
   const canWithdraw = matching && (current?.state === "approved" || current?.state === "changed");
-  const canResume = ready && approved;
+  const destination = useReportDestination(r.do);
+  const canResume = r.state === "paused" && ready && approved && destination.ready;
 
   async function open() {
     approve.reset();
@@ -147,7 +149,7 @@ function Review({ r, refresh }: { r: RoutineRow; refresh: () => Promise<unknown>
             {t("Withdraw script approval")}
           </Button>
         )}
-        {r.state === "paused" && canResume && (
+        {canResume && (
           <Button kind="primary" onClick={() => setSwitching(true)}>
             {t("Resume")}
           </Button>
@@ -155,6 +157,11 @@ function Review({ r, refresh }: { r: RoutineRow; refresh: () => Promise<unknown>
       </div>
       {canWithdraw && (r.state === "active" || r.state === "failing") && (
         <p className="text-sm text-fg2">{t("Withdrawing approval pauses the routine.")}</p>
+      )}
+      {!switching && r.state === "paused" && approved && !destination.ready && (
+        <p role="status" className="text-sm text-fg2">
+          {t("Reports in")} · {destination.label}
+        </p>
       )}
       {switching && (
         <ReadFirst
@@ -172,6 +179,11 @@ function Review({ r, refresh }: { r: RoutineRow; refresh: () => Promise<unknown>
               : undefined
           }
         >
+          {destination.label && (
+            <p className="mb-2 wrap-anywhere">
+              {t("Reports in")} · {destination.label}
+            </p>
+          )}
           <Reads lines={r.reads} />
         </ReadFirst>
       )}

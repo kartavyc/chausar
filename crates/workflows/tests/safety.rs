@@ -762,3 +762,71 @@ async fn routine_drafts_require_an_actual_owner_chat_even_after_a_yes() {
         assert!(b.sql("SELECT id FROM workflows").is_empty());
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_live_routine_needs_its_own_current_decision() {
+    for level in LEVELS {
+        let (b, a) = bench(level).await;
+        b.allow(&["routines.pause", "routines.save", "routines.remove"]);
+        let mut body =
+            json!({"title":"Dispatch", "schedule":{"every":"1h"}, "do":{"prompt":"Count orders."}});
+        let r = b.op("routines.save", body.clone()).await;
+        let target = json!({"id":r["id"]});
+        let pause = pending(&a.call("routines.pause", target.clone()).await.unwrap_err());
+        let remove = pending(&a.call("routines.remove", target.clone()).await.unwrap_err());
+        body["id"] = r["id"].clone();
+        body["paused"] = json!(true);
+        body["do"]["prompt"] = json!("Replace the schedule.");
+        let save = pending(&a.call("routines.save", body.clone()).await.unwrap_err());
+        let current = b.op("routines.get", target.clone()).await;
+        assert_eq!(current["state"], "active");
+        assert_eq!(current["do"], r["do"]);
+        assert_eq!(current["next_at"], r["next_at"]);
+
+        // Even without an explicit revision, an old yes cannot stop a newly edited schedule.
+        body["paused"] = json!(false);
+        body["schedule"] = json!({"every":"2h"});
+        b.op("routines.save", body.clone()).await;
+        for id in [&pause, &remove, &save] {
+            refused_as_changed(&b, id).await;
+        }
+        let stale = json!({"id":r["id"],"expected":current["revision"]});
+        for op in ["routines.pause", "routines.remove"] {
+            assert_eq!(a.call(op, stale.clone()).await.unwrap_err().code, Code::Conflict);
+        }
+        assert_eq!(b.sql("SELECT state FROM routines"), ["active"]);
+        let latest = b.op("routines.get", target.clone()).await;
+        let input = json!({"id":r["id"],"expected":latest["revision"]});
+        let approved = pending(&a.call("routines.pause", input).await.unwrap_err());
+        assert_eq!(answered(&b, &approved).await.unwrap()["state"], "paused");
+        body["paused"] = json!(true);
+        body["title"] = json!("Draft");
+        assert_eq!(a.call("routines.save", body).await.unwrap()["state"], "paused");
+        assert_eq!(b.op("routines.resume", target.clone()).await["state"], "active");
+        assert_eq!(b.op("routines.pause", target.clone()).await["state"], "paused");
+        assert_eq!(b.op("routines.remove", target).await["state"], "removed");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_with_an_agents_access_cannot_stop_a_schedule_as_draft_work() {
+    let (b, _) = bench(Autonomy::Prepare).await;
+    let mut body = json!({"title":"Dispatch","schedule":{"every":"1h"},"do":{"prompt":"Count orders."}});
+    let r = b.op("routines.save", body.clone()).await;
+    let workflow = b.owner().with_actor(chausar_kernel::Actor::Workflow {
+        workflow_id: "wfl_orders".into(),
+        run_id: "run_test".into(),
+        step: None,
+        reach: Some(chausar_kernel::Reach {
+            agents: vec!["agt_x".into()],
+            autonomy: Autonomy::Prepare,
+            tools: Some(vec!["routines.pause".into(), "routines.save".into()]),
+            author: Some("agent:agt_x".into()),
+        }),
+    });
+    pending(&workflow.call("routines.pause", json!({"id":r["id"]})).await.unwrap_err());
+    body["id"] = r["id"].clone();
+    body["paused"] = json!(true);
+    pending(&workflow.call("routines.save", body).await.unwrap_err());
+    assert_eq!(b.sql("SELECT state FROM routines"), ["active"]);
+}

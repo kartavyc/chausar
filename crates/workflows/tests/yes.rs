@@ -188,3 +188,23 @@ async fn editing_a_paused_draft_does_not_promise_activation_or_offer_a_stale_rev
     assert_eq!(b.sql("SELECT count(*) FROM approvals"), ["1"]);
     assert_eq!(b.sql("SELECT state FROM routines"), ["paused"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_schedule_names_the_routine_time_and_consequence() {
+    let (b, a) = bench().await;
+    let mut body = json!({"title":"Orders","schedule":{"every":"1h"},"do":{"prompt":"Count orders."}});
+    let saved = b.op("routines.save", body.clone()).await;
+    let input = json!({"id":saved["id"]});
+    let pause = question(&b, &a, "routines.pause", input.clone()).await;
+    assert_eq!(has(&pause, "Routine"), "Orders");
+    assert!(has(&pause, "When").contains("hour"));
+    assert_eq!(has(&pause, "After your yes"), "Scheduled runs stop until the routine is switched on again.");
+    let remove = question(&b, &a, "routines.remove", input).await;
+    assert_eq!(has(&remove, "After your yes"), "It stops and leaves the list. Its history is kept.");
+    body["paused"] = json!(true);
+    body["id"] = saved["id"].clone();
+    body["title"] = json!("Proposed replacement");
+    let edit = question(&b, &a, "routines.save", body).await;
+    assert_eq!(has(&edit, "After your yes"), has(&pause, "After your yes"));
+    assert_eq!(edit.iter().find(|s| s.0 == "Routine").unwrap().1, "Orders");
+}

@@ -4,7 +4,9 @@ use super::runs::{RunWait, waits};
 use crate::engine::store::Run;
 use crate::hands::{self, same};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState};
-use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, ai, deadline, week};
+use crate::routines::{
+    self, Log, LogOutcome, Routine, RoutineAction, RoutineBody, RoutineSave, ai, deadline, week,
+};
 use crate::schedule::Schedule;
 use chausar_kernel::check_in::RoutineThreads;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
@@ -167,6 +169,12 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
             .collect()
     })
 }
+
+// An agent can change a schedule directly or through a workflow it helped shape.
+fn agent_work(ctx: &Ctx) -> bool {
+    ctx.actor.agent_id().is_some() || ctx.actor.reach().is_some_and(|r| !r.agents.is_empty())
+}
+
 async fn save(ctx: Ctx, mut i: RoutineSave) -> Result<Routine> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|db| ai::authorise(&ctx, db, &i))?;
@@ -178,10 +186,7 @@ async fn save(ctx: Ctx, mut i: RoutineSave) -> Result<Routine> {
         i.expected = Some(old.revision()?);
         if old.state == RoutineState::Paused {
             i.paused = true;
-        } else if i.paused
-            && matches!(ctx.actor, chausar_kernel::Actor::Agent { .. })
-            && ctx.approval().is_none()
-        {
+        } else if i.paused && agent_work(&ctx) && ctx.approval().is_none() {
             // A draft may have been switched on since the policy check.
             return Err(routines::changed());
         }
@@ -200,7 +205,7 @@ async fn save_facts(ctx: Ctx, v: Value) -> Facts {
     let paused = editing && find(&ctx, &v).await.is_ok_and(|old| old.state == RoutineState::Paused);
     // Replacing a running routine with a draft also switches it off. An agent
     // cannot use the permission to prepare drafts to make that decision.
-    let replaces = editing && !paused && matches!(ctx.actor, chausar_kernel::Actor::Agent { .. });
+    let replaces = editing && !paused && agent_work(&ctx);
     let title = v["title"].as_str().unwrap_or("a routine").trim();
     let off = v["paused"] == json!(true);
     let body = serde_json::from_value::<RoutineBody>(v.clone()).ok();
@@ -217,6 +222,25 @@ pub(super) async fn find(ctx: &Ctx, v: &Value) -> Result<Routine> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|c| routines::get(c, &ws, v["id"].as_str().unwrap_or_default()))
 }
+
+fn live(r: &Routine) -> bool {
+    matches!(r.state, RoutineState::Active | RoutineState::Failing)
+}
+
+fn stop(op: Op, event: RoutineEvent) -> Op {
+    op.idempotent()
+        .facts_in(|ctx, v| async move {
+            let r = find(&ctx, &v).await.ok();
+            Facts {
+                effect: (agent_work(&ctx) && r.as_ref().is_none_or(live)).then_some(Effect::Admin),
+                content: r.map(|r| r.hash),
+                ..Default::default()
+            }
+        })
+        .ready(|ctx, v| async move { find(&ctx, &v).await?.check_revision(v["expected"].as_str()) })
+        .shows_or(move |ctx, v| async move { Ok(super::yes::stop(&find(&ctx, &v).await?, event)) })
+}
+
 async fn resume_facts(ctx: Ctx, v: Value) -> Facts {
     let found = find(&ctx, &v).await.ok();
     let summary = match &found {
@@ -237,10 +261,16 @@ fn switch(
     ctx.write(|tx| {
         let r = routines::get(tx, &ws, id)?;
         r.check_revision(expected)?;
-        if e == RoutineEvent::Resume {
-            same(&ctx.actor, seen, &r.hash)?;
+        // The owner may have activated a draft between the policy check and this write.
+        if matches!(e, RoutineEvent::Pause | RoutineEvent::Remove)
+            && live(&r)
+            && agent_work(ctx)
+            && ctx.approval().is_none()
+        {
+            return Err(routines::changed());
         }
         if e == RoutineEvent::Resume {
+            same(&ctx.actor, seen, &r.hash)?;
             deadline::check_start(&r, tx.now)?;
         } else if deadline::expire(tx, &r)? {
             let finished = routines::get(tx, &ws, id)?;
@@ -267,6 +297,13 @@ fn switch(
             }
             routines::script::refuse_unread(&r, read, seen)?;
             routines::script::ready(&ctx.k, tx, &r)?;
+            // Approval of the script says nothing about whether its report chat still exists.
+            if let RoutineAction::Agent { conversation_id: Some(chat), .. } = &r.body.action
+                && ctx.k.stamp(tx, &ws, chat)?.is_none_or(|s| s.kind != "conversations")
+            {
+                return Err(chausar_kernel::Error::conflict("The report conversation is unavailable.")
+                    .recovery("Edit the routine and choose where it should report."));
+            }
             ai::validate(ctx, tx, &r.body)?;
         }
         if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {
@@ -395,12 +432,18 @@ pub fn register(s: &mut Setup) {
             })
         },
     );
-    o.add(
-        Op::write("routines.pause", "Pause a routine").idempotent(),
-        |c: Ctx, i: RoutineChange| async move {
-            switch(&c, &i.id, RoutineEvent::Pause, None, false, i.expected.as_deref())
-        },
-    );
+    for (op, event) in [
+        (Op::write("routines.pause", "Pause a routine"), RoutineEvent::Pause),
+        (
+            Op::write("routines.remove", "Remove a routine")
+                .describe("It stops and leaves the list. Its history is kept."),
+            RoutineEvent::Remove,
+        ),
+    ] {
+        o.add(stop(op, event), move |c: Ctx, i: RoutineChange| async move {
+            switch(&c, &i.id, event, None, false, i.expected.as_deref())
+        });
+    }
     o.add(
         Op::new(Effect::Admin, "routines.resume", "Switch a routine on")
             .describe("It runs by itself from then on. Send back the `hash` of the routine as you saw it.")
@@ -420,14 +463,6 @@ pub fn register(s: &mut Setup) {
             let r = c.read(|db| routines::get(db, c.workspace()?, &i.id))?;
             routines::script::check_resume(&c, &r).await?;
             switch(&c, &i.id, RoutineEvent::Resume, i.hash.as_deref(), read, i.expected.as_deref())
-        },
-    );
-    o.add(
-        Op::write("routines.remove", "Remove a routine")
-            .describe("It stops and leaves the list. Its history is kept.")
-            .idempotent(),
-        |c: Ctx, i: RoutineChange| async move {
-            switch(&c, &i.id, RoutineEvent::Remove, None, false, i.expected.as_deref())
         },
     );
     o.add(

@@ -9,6 +9,7 @@ use crate::engine::agent_review::{self, Review};
 use crate::engine::store;
 use crate::http::{WebCall, address};
 use crate::library;
+use crate::machines::{RoutineEvent, RoutineState};
 use crate::routines::{OnlyIf, Routine, RoutineAction, RoutineBody, RoutineSave};
 use crate::validate::Catalog;
 use chausar_kernel::rusqlite::Connection;
@@ -134,19 +135,35 @@ fn by_itself(body: &RoutineBody) -> Shown {
     Shown::new("After your yes", "It runs by itself from now on, until it is switched off.")
 }
 
+fn pause() -> Shown {
+    Shown::new("After your yes", "Scheduled runs stop until the routine is switched on again.")
+}
+
+pub fn stop(r: &Routine, event: RoutineEvent) -> Vec<Shown> {
+    // Stopping it does not run the action. It may itself refer to this routine.
+    let after = if event == RoutineEvent::Remove {
+        Shown::new("After your yes", "It stops and leaves the list. Its history is kept.")
+    } else {
+        pause()
+    };
+    vec![Shown::new("Routine", &r.title), Shown::new("When", r.body.schedule.review()), after]
+}
+
 pub async fn save(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: RoutineSave = parse(v)?;
     let mut out = routine(&ctx, &i.title, &i.body).await?;
-    let mut paused = i.paused;
+    let mut already_paused = false;
     if let Some(id) = &i.id {
         let was = found(&ctx, &json!({ "id": id })).await?;
-        paused |= was.state == crate::machines::RoutineState::Paused;
+        already_paused = was.state == RoutineState::Paused;
         // What it was made with may be gone by now: then all of it is said as it will be.
         if let Ok(was) = routine(&ctx, &was.title, &was.body).await {
             out = compared(&was, out);
         }
     }
-    if paused {
+    if i.paused && i.id.is_some() && !already_paused {
+        out.push(pause());
+    } else if already_paused || i.paused {
         out.push(Shown::new("After your yes", "It stays switched off until somebody switches it on."));
     } else {
         out.extend([by_itself(&i.body), still_asks()]);

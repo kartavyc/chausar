@@ -258,3 +258,44 @@ async fn matching_paths_and_script_bytes_do_not_share_approval_or_order_data_bet
     assert!(prompt.contains("west-93") && !prompt.contains("east-12"));
     east.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_approved_script_cannot_resume_into_a_deleted_or_foreign_chat() {
+    let model = Scripted::new([answer(REPORT)]);
+    let c = open(testkit::temp_home(), Clock::manual(testkit::START), &model).await;
+    let other = call(&c, "workspaces.create", json!({"name":"West nursery","kind":"business"})).await;
+    let west = c.k.ctx(Actor::Owner, other["id"].as_str());
+    write(&c, SCRIPT, "return { wake: true };").await;
+    for (owner, remove) in [(&c, true), (&west, false), (&c, false)] {
+        let chat = call(owner, "conversations.create", json!({"title":"Orders"})).await;
+        let r = call(
+            &c,
+            "routines.save",
+            json!({
+                "title":"Count orders", "paused":true, "schedule":{"every":"1h"},
+                "check":{"script":{"path":SCRIPT}},
+                "do":{"prompt":"Count the orders.","conversation_id":chat["id"]}
+            }),
+        )
+        .await;
+        let id = r["id"].as_str().unwrap();
+        let seen = review(&c, id).await;
+        call(&c, "routines.script_approve", approval(id, &seen)).await;
+        let current = call(&c, "routines.get", json!({"id":id})).await;
+        let request = json!({"id":id,"expected":current["revision"],"hash":current["hash"],"read":true});
+        if remove {
+            call(&c, "conversations.remove", json!({"id":chat["id"]})).await;
+        }
+        if remove || owner.workspace().unwrap() != c.workspace().unwrap() {
+            assert_eq!(c.call("routines.resume", request).await.unwrap_err().code, Code::Conflict);
+            let after = call(&c, "routines.get", json!({"id":id})).await;
+            assert_eq!(after["state"], "paused");
+            assert!(after["next_at"].is_null());
+            assert_eq!(after["revision"], current["revision"]);
+        } else {
+            assert_eq!(call(&c, "routines.resume", request).await["state"], "active");
+        }
+    }
+    assert!(model.seen().is_empty());
+    c.k.shutdown().await;
+}

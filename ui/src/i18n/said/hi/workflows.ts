@@ -522,6 +522,12 @@ export const hi: Words = {
     "यह अभी एक बार चलेगा, पहली जाँच में चाहे जो मिले। इसका अगला समय वही रहेगा।",
   "It runs once, now.": "यह अभी एक बार चलेगा।",
   "It starts": "यह कब शुरू होता है",
+  "Scheduled runs stop until the routine is switched on again.":
+    "दोबारा चालू करने तक यह काम तय समय पर नहीं चलेगा।",
+  "It stops and leaves the list. Its history is kept.":
+    "यह काम रुक जाएगा और सूची से हट जाएगा। इसका इतिहास बना रहेगा।",
+  "The report conversation is unavailable.": "रिपोर्ट के लिए चुनी गई बातचीत उपलब्ध नहीं है।",
+  "Edit the routine and choose where it should report.": "नियमित काम में बदलाव करके चुनें कि रिपोर्ट कहाँ दिखे।",
   "It stays switched off until somebody switches it on.": "जब तक कोई इसे चालू न करे, यह बंद रहेगा।",
   "Its steps": "इसके कदम",
   "Its steps now": "अभी इसके कदम",

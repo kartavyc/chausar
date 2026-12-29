@@ -50,7 +50,7 @@ vi.mock("@/engine", async (original) => ({
 vi.mock("@/shell/role", () => ({
   useOwner: () => engine.owner,
   useMay: () => false,
-  useCan: () => () => false,
+  useCan: () => (op: string) => op === "conversations.get",
 }));
 vi.mock("@/shell/panel", () => ({
   Panel: ({ children }: { children: ReactNode }) => children,
@@ -216,6 +216,7 @@ it("shows the exact source before approving its revision and hash, then switches
   await screen.render(<CheckScriptReview r={paused} refresh={async () => {}} />);
   await screen.click("Resume");
   expect(screen.host.textContent).toContain(paused.reads[0]);
+  expect(screen.host.textContent).toContain("Reports in · A separate conversation for each run");
   await screen.click("Switch it on");
   expect(engine.act).toHaveBeenLastCalledWith("routines.resume", {
     id: paused.id,
@@ -228,6 +229,32 @@ it("shows the exact source before approving its revision and hash, then switches
     id: paused.id,
     expected: paused.revision,
   });
+  await screen.close();
+});
+
+it("checks the report chat again while the script activation review is open", async () => {
+  const r = { ...paused, do: { prompt: "Count seedlings", conversation_id: "chat-garden" } };
+  engine.query.mockReturnValue({ data: { ...first, state: "approved" } });
+  const data = { id: "chat-garden", title: "Nursery orders" };
+  engine.read.mockReturnValue({ data: { ...data, id: "chat-other" } });
+  const screen = await mount();
+  const draw = () => screen.render(<CheckScriptReview r={r} refresh={async () => {}} />);
+  await draw();
+  expect(screen.button("Resume")).toBeUndefined();
+  expect(screen.host.textContent).toContain("Conversation unavailable");
+  engine.read.mockReturnValue({ data });
+  await draw();
+  await screen.click("Resume");
+  expect(screen.host.textContent).toContain("Reports in · Nursery orders");
+  prefs.set({ ...initialPrefs, language: "hi" });
+  await draw();
+  expect(screen.host.textContent).toContain("कहाँ बताता है · Nursery orders");
+  engine.read.mockReturnValue({ data, error: { message: "Access revoked" } });
+  await draw();
+  expect(screen.host.textContent).toContain("बातचीत उपलब्ध नहीं है");
+  expect(screen.host.textContent).not.toContain(data.title);
+  await screen.click("चालू करें");
+  expect(engine.act).not.toHaveBeenCalled();
   await screen.close();
 });
 
