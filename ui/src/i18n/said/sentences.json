@@ -2489,6 +2489,10 @@
       "crate": "content"
     },
     {
+      "text": "Both periods must use the same account and publication time.",
+      "crate": "social"
+    },
+    {
       "text": "Branch a conversation",
       "crate": "agents"
     },
@@ -3757,6 +3761,10 @@
       "crate": "billing"
     },
     {
+      "text": "Check the account, publication time, report and counts for the full period.",
+      "crate": "social"
+    },
+    {
       "text": "Check the address and that you are online.",
       "crate": "market"
     },
@@ -4031,6 +4039,10 @@
     {
       "text": "Check the original provider account. The request will not be repeated.",
       "crate": "content"
+    },
+    {
+      "text": "Check the other period and remove incorrect results first.",
+      "crate": "social"
     },
     {
       "text": "Check the other service, then mark it as done or not done. Chausar will not repeat it until then.",
@@ -13645,6 +13657,10 @@
       "crate": "server"
     },
     {
+      "text": "Private post results stay on this engine.",
+      "crate": "server"
+    },
+    {
       "text": "Private reminders to check for your reply",
       "crate": "connect"
     },
@@ -14869,6 +14885,10 @@
       "crate": "market"
     },
     {
+      "text": "Remove private post results",
+      "crate": "social"
+    },
+    {
       "text": "Remove that first.",
       "crate": "market"
     },
@@ -14959,6 +14979,10 @@
     {
       "text": "Reopen a conversation",
       "crate": "connect"
+    },
+    {
+      "text": "Reopen the results and check the account and figures before trying again.",
+      "crate": "social"
     },
     {
       "text": "Reorder queued messages",
@@ -15471,6 +15495,10 @@
     {
       "text": "Review pending tool questions",
       "crate": "connect"
+    },
+    {
+      "text": "Review private post results",
+      "crate": "social"
     },
     {
       "text": "Review removing a custom role",
@@ -15999,6 +16027,10 @@
     {
       "text": "Save it first, then choose it here.",
       "crate": "workflows"
+    },
+    {
+      "text": "Save private post results",
+      "crate": "social"
     },
     {
       "text": "Save profile changes from the owner review.",
@@ -22033,6 +22065,10 @@
       "crate": "social"
     },
     {
+      "text": "The post, account or saved results changed.",
+      "crate": "social"
+    },
+    {
       "text": "The posting or candidate details changed during grading.",
       "crate": "careers"
     },
@@ -23203,6 +23239,10 @@
     {
       "text": "These keys are typed as they are. Each [Enter] runs what is on its line, with all it does.",
       "crate": "files"
+    },
+    {
+      "text": "These post results are incomplete or invalid.",
+      "crate": "social"
     },
     {
       "text": "These record settings do not support automatic conversion.",

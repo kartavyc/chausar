@@ -3632,6 +3632,7 @@ export type ConnectStep = {
   step: "qr";
   connection_id: string;
   expires_at: number;
+  removal_review: string;
 } | {
   step: "done";
   connection_id: string;
@@ -3667,6 +3668,8 @@ export type Connection = {
   orphaned: boolean;
   created_at: number;
   updated_at: number;
+  /** Opaque reference for removal from this owner's list or account review. */
+  removal_review?: string | null;
 };
 
 export type Connection2 = {
@@ -9599,6 +9602,8 @@ export type McpServer = {
   asking?: McpAsking | null;
   created_at: number;
   updated_at: number;
+  /** Opaque reference for removal from this owner's list or account review. */
+  removal_review?: string | null;
 };
 
 export type McpServerState = "added" | "ready" | "failed" | "removed";
@@ -13169,6 +13174,19 @@ export type PollAt = {
   at: number;
 };
 
+export type PostCounts = {
+  enquiries?: number | null;
+  visits?: number | null;
+  saves?: number | null;
+  shares?: number | null;
+  replies?: number | null;
+  reach?: number | null;
+  views?: number | null;
+  impressions?: number | null;
+};
+
+export type PostDistribution = "organic" | "paid" | "mixed";
+
 /** The picture or file of a post, as it was when it was chosen. */
 export type PostFile = {
   id: string;
@@ -13179,6 +13197,8 @@ export type PostFile = {
   size: number;
   sha256: string;
 };
+
+export type PostPlacement = "feed_photo" | "feed_video" | "reel" | "story" | "carousel" | "text" | "short" | "video";
 
 export type PostPreview = {
   campaign_version: number;
@@ -13209,6 +13229,46 @@ export type PostProblem = {
   text: string;
   /** The line that is missing, for `line`. */
   detail?: string | null;
+};
+
+export type PostReading = {
+  published: number;
+  days: number;
+  /** Exact connection id, or a short business code for a post made by hand. */
+  account: string;
+  offer: string;
+  format: PostPlacement;
+  delivery: PostDistribution;
+  source: PostReport;
+  tag: string;
+  counts: PostCounts;
+};
+
+export type PostReport = "analytics" | "records" | "both";
+
+export type PostResult = {
+  post: PostView;
+  revision: string;
+  /** An unavailable account or a broken record must never enter a comparison. */
+  blocked: boolean;
+  /** Manually entered, even when copied from analytics. Never verified by a provider. */
+  owner_entered: boolean;
+  ambiguous_tag: boolean;
+  saved_at?: number | null;
+  reading?: PostReading | null;
+};
+
+export type PostResultKey = {
+  id: string;
+  days: number;
+  revision: string;
+};
+
+export type PostResultsIn = {
+  /** Choose one exact post, or the month shown in the posting calendar. */
+  id?: string | null;
+  month?: string | null;
+  days: number;
 };
 
 export type PostState = "draft" | "ready" | "needs_yes" | "sending" | "posted" | "failed" | "unknown" | "done" | "cancelled";
@@ -14924,6 +14984,12 @@ export type RemovalPreview = {
   members: MemberImpact[];
 };
 
+export type RemoveAccount = {
+  id: string;
+  /** Pass removal_review from the owner's list/get. Only legacy owner calls omit it. */
+  review?: string;
+};
+
 export type RemoveAgent = {
   id: string;
   /** The exact review read on the desktop. Required for paired owners and destructive screen actions. */
@@ -16523,6 +16589,11 @@ export type SaveLibrary = {
   expected: string;
   replies: ReplySnippet[];
   signature: string;
+};
+
+export type SavePostResult = {
+  key: PostResultKey;
+  reading: PostReading;
 };
 
 export type SaveReplyFacts = {
@@ -23165,7 +23236,7 @@ export interface Ops {
   /** Does this record belong to that client (read) */
   "connections.record_belongs": { input: RecordBelongs; output: Answer4 };
   /** Disconnect an account (admin) */
-  "connections.remove": { input: ById; output: Done };
+  "connections.remove": { input: RemoveAccount; output: Done };
   /** Sign in again (admin) */
   "connections.repair": { input: ById; output: ConnectStep };
   /** Ask the owner to connect an app (read) */
@@ -24017,7 +24088,7 @@ export interface Ops {
   /** Read an MCP resource (act) */
   "mcp.read_resource": { input: McpResourceRead; output: unknown };
   /** Remove an MCP server (admin) */
-  "mcp.remove": { input: ById; output: Done };
+  "mcp.remove": { input: RemoveAccount; output: Done };
   /** List an MCP server's resources (act) */
   "mcp.resources": { input: ById; output: unknown };
   /** Review a local replacement for a failed MCP server (read) */
@@ -24906,6 +24977,12 @@ export interface Ops {
   "social.not_posted": { input: Reason; output: PostView };
   /** Post it now (publish) */
   "social.publish_now": { input: NowIn; output: PostView[] };
+  /** Remove private post results (delete) */
+  "social.remove_result": { input: PostResultKey; output: Empty };
+  /** Review private post results (read) */
+  "social.results": { input: PostResultsIn; output: PostResult[] };
+  /** Save private post results (write) */
+  "social.save_result": { input: SavePostResult; output: Empty };
   /** Write a post (write) */
   "social.schedule": { input: ScheduleIn; output: PostView };
   /** Read posts before saying yes (read) */
