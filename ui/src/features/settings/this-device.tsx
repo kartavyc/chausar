@@ -20,35 +20,60 @@ import { DesktopPages } from "@/features/dashboards/desktop-pages";
 import { ChatOrderSetting } from "./chat-order";
 import { ChatPreferences } from "./chat-preferences";
 
+function LanguageAndAppearance() {
+  const p = useStore(prefs);
+  const several = useStore(servers, (s) => !!window.__CHAUSAR__ && s.servers.length > 1);
+  return (
+    <>
+      <SettingTarget name="language">
+        <Line label={t("Language")}>
+          <Segmented
+            label={t("Language")}
+            value={p.language}
+            onChange={(language) => prefs.set((v) => ({ ...v, language }))}
+            options={[
+              { value: "en", label: "English" },
+              { value: "hi", label: "हिन्दी" },
+            ]}
+          />
+        </Line>
+      </SettingTarget>
+      <SettingTarget name="appearance">
+        <Line label={t("Appearance")}>
+          <Segmented
+            label={t("Appearance")}
+            value={themeFor(p)}
+            onChange={chooseTheme}
+            options={[
+              { value: "system", label: t("Same as computer") },
+              { value: "light", label: t("Light") },
+              { value: "dark", label: t("Dark") },
+            ]}
+          />
+        </Line>
+        {several ? (
+          <p className="mt-1 text-sm text-mute">{t("Each connected computer keeps its own choice.")}</p>
+        ) : null}
+      </SettingTarget>
+    </>
+  );
+}
+
 /** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
-export function ThisDevice() {
+export function ThisDevice({ navigation }: { navigation?: ReactNode }) {
   const p = useStore(prefs);
   const reducedMotion = useReducedMotion();
-  const several = useStore(servers, (s) => !!window.__CHAUSAR__ && s.servers.length > 1);
   const set = (change: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...change }));
   return (
     <>
-      <Section title={t("Look")}>
+      <Section title={t("Language and appearance")}>
         <div className="flex flex-col gap-5 pt-2">
-          <SettingTarget name="appearance">
-            <Line label={t("Appearance")}>
-              <Segmented
-                label={t("Appearance")}
-                value={themeFor(p)}
-                onChange={chooseTheme}
-                options={[
-                  { value: "system", label: t("Same as computer") },
-                  { value: "light", label: t("Light") },
-                  { value: "dark", label: t("Dark") },
-                ]}
-              />
-            </Line>
-            {several ? (
-              <p className="mt-1 text-sm text-mute">{t("Each connected computer keeps its own choice.")}</p>
-            ) : null}
-          </SettingTarget>
-          <PaletteSettings />
-          <ActivityStrip />
+          <LanguageAndAppearance />
+        </div>
+      </Section>
+      {navigation && <div className="mb-8">{navigation}</div>}
+      <Section title={t("Text and colours")}>
+        <div className="flex flex-col gap-5 pt-2">
           <SettingTarget name="text-size">
             <Line label={t("Text size")}>
               <Segmented
@@ -77,6 +102,7 @@ export function ThisDevice() {
               />
             </Line>
           </SettingTarget>
+          <PaletteSettings />
           <SettingTarget name="motion" className="pr-2">
             <Switch
               label={t("Reduce motion")}
@@ -109,44 +135,9 @@ export function ThisDevice() {
               onChange={(startupAnimation) => set({ startupAnimation })}
             />
           </SettingTarget>
-          <SettingTarget name="tool-names">
-            <Switch
-              label={t("Show exact tool names")}
-              hint={t(
-                "Show the names recorded for each step in chat and in How this was made. Applies across workspaces on this device.",
-              )}
-              checked={p.showToolNames === true}
-              onChange={(showToolNames) => set({ showToolNames })}
-            />
-          </SettingTarget>
-          <SettingTarget name="language">
-            <Line label={t("Language")}>
-              <Segmented
-                label={t("Language")}
-                value={p.language}
-                onChange={(language) => set({ language })}
-                options={[
-                  { value: "en", label: "English" },
-                  { value: "hi", label: "हिन्दी" },
-                ]}
-              />
-            </Line>
-          </SettingTarget>
+          <ActivityStrip />
         </div>
       </Section>
-      <SettingTarget className="mb-10 p-3" name="media-access">
-        <DeviceMedia />
-      </SettingTarget>
-      <DesktopUpdates />
-      <SettingTarget name="desktop-page-launchers" className="empty:hidden">
-        <DesktopPages labeled />
-      </SettingTarget>
-      <Awake />
-      <DeviceConnection />
-      <LocalEngines />
-      <SettingTarget className="mb-10" name="access">
-        <DeviceAccess />
-      </SettingTarget>
       <Section title={t("Writing")}>
         <SettingTarget className="pt-2" name="send-key">
           <Switch
@@ -161,6 +152,16 @@ export function ThisDevice() {
         <div className="flex flex-col gap-4">
           <ChatOrderSetting />
           <ChatPreferences />
+          <SettingTarget name="tool-names">
+            <Switch
+              label={t("Show exact tool names")}
+              hint={t(
+                "Show the names recorded for each step in chat and in How this was made. Applies across workspaces on this device.",
+              )}
+              checked={p.showToolNames === true}
+              onChange={(showToolNames) => set({ showToolNames })}
+            />
+          </SettingTarget>
         </div>
       </Section>
       <SettingTarget className="mb-10" name="notices">
@@ -170,10 +171,23 @@ export function ThisDevice() {
           </div>
         </Section>
       </SettingTarget>
-      <SettingTarget name="briefing">
+      <SettingTarget className="mb-10" name="briefing">
         <Section title={t("Daily briefing")}>
           <BriefingSettings />
         </Section>
+      </SettingTarget>
+      <SettingTarget className="mb-10 p-3" name="media-access">
+        <DeviceMedia />
+      </SettingTarget>
+      <DesktopUpdates />
+      <SettingTarget name="desktop-page-launchers" className="empty:hidden">
+        <DesktopPages labeled />
+      </SettingTarget>
+      <Awake />
+      <DeviceConnection />
+      <LocalEngines />
+      <SettingTarget className="mb-10" name="access">
+        <DeviceAccess />
       </SettingTarget>
     </>
   );

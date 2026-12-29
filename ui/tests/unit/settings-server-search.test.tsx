@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SettingsNavigation, type SettingsPage } from "@/features/settings/settings-navigation";
 import { FindSetting } from "@/features/settings/find-setting";
 import { SettingTarget, useSettingsAccess } from "@/features/settings/target";
 import { t } from "@/i18n";
@@ -52,6 +53,7 @@ vi.mock("@/shell/role", () => ({
   useCan: () => (op: string) => !state.denied.has(op),
 }));
 vi.mock("@/shell/router", () => ({
+  Link: ({ to, ...rest }: { to: string }) => <a href={to} {...rest} />,
   go: state.go,
   usePlace: () => state.place,
 }));
@@ -511,4 +513,58 @@ it("focuses an async SettingTarget when its control arrives unless the person na
   await act(async () => root.render(<AsyncHost loaded />));
   await act(async () => callbacks.at(-1)?.());
   expect(doc.activeElement).toBe(other);
+});
+
+it.each(["en", "hi"] as const)(
+  "finds the app language, appearance and personal logo choice in %s",
+  async (language) => {
+    prefs.set((v) => ({ ...v, language }));
+    await render();
+    for (const [query, target] of [
+      ["भाषा", "language"],
+      ["हिन्दी", "language"],
+      ["हिंदी", "language"],
+      ["bhasha", "language"],
+      ["app language", "language"],
+      ["dark mode", "appearance"],
+      ["डार्क मोड", "appearance"],
+      ["लोगो का रंग", "logo-colour"],
+      ["logo color", "logo-colour"],
+    ] as const) {
+      await search(query);
+      await open();
+      expect(state.go.mock.lastCall?.[0], query).toBe("/settings/this-device?show=" + target);
+    }
+  },
+);
+
+it("shows the active group, direct links for single pages and only the permitted links after access changes", async () => {
+  const general: SettingsPage = { id: "this-device", title: "This device", group: "general" };
+  const server: SettingsPage = { id: "servers", title: "Servers", group: "advanced" };
+  const privacy: SettingsPage = { id: "privacy", title: "Privacy", group: "access" };
+  const pages: SettingsPage[] = [
+    general,
+    { id: "shortcuts", title: "Shortcuts", group: "general" },
+    privacy,
+    server,
+    { id: "browser", title: "Browser profiles", group: "advanced" },
+  ];
+  const show = async (parts: SettingsPage[], current: SettingsPage) =>
+    act(async () => root.render(<SettingsNavigation parts={parts} current={current} />));
+  const links = () => host.find((e) => e.tagName === "A").map((e) => e.getAttribute("href"));
+  await show(pages, general);
+  expect(links()).toEqual(["/settings/this-device", "/settings/shortcuts", "/settings/privacy"]);
+  const advanced = results().find((e) => e.textContent === "Advanced")!;
+  expect(advanced.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => void dispatch(host, advanced, "click", { button: 0 }));
+  expect(advanced.getAttribute("aria-expanded")).toBe("true");
+  expect(links()).toContain("/settings/browser");
+  await show(pages, server);
+  expect(host.find((e) => e.getAttribute("aria-current") === "page").map((e) => e.textContent)).toEqual([
+    "Servers",
+  ]);
+  prefs.set((v) => ({ ...v, language: "hi" }));
+  await show(pages.slice(0, 3), general);
+  expect(results().map((e) => e.textContent)).toEqual(["सामान्य"]);
+  expect(links()).toEqual(["/settings/this-device", "/settings/shortcuts", "/settings/privacy"]);
 });

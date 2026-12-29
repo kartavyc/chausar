@@ -24,9 +24,12 @@ export function FindSetting({
   const [text, set] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  const query = text.trim().toLowerCase();
+  const query = text.trim().normalize().toLowerCase();
   const terms = query.split(/\s+/);
-  const matches = (label: string) => terms.every((term) => label.toLowerCase().includes(term));
+  const matches = (label: string) => {
+    const normalized = label.normalize().toLowerCase();
+    return terms.every((term) => normalized.includes(term));
+  };
   const found: Result[] = [];
   if (query) {
     for (const row of rows) {
@@ -46,7 +49,7 @@ export function FindSetting({
         found.push({ id: part.id, label: t(part.title), open: () => go("/settings/" + part.id) });
     }
     const priority = (v: Result) => {
-      const lower = v.label.toLowerCase();
+      const lower = v.label.normalize().toLowerCase();
       return lower === query || v.id === query
         ? 0
         : lower.startsWith(query)
@@ -66,7 +69,7 @@ export function FindSetting({
       role="search"
       className="flex min-w-0 flex-col gap-3"
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing || !query) return;
+        if (e.nativeEvent.isComposing || !text) return;
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
@@ -83,16 +86,27 @@ export function FindSetting({
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         const buttons = Array.from(list.current?.querySelectorAll("button") ?? []);
         const at = buttons.findIndex((b) => b === e.target);
-        const next = at + (e.key === "ArrowDown" ? 1 : -1);
+        const next = e.key === "ArrowDown" ? at + 1 : at === -1 ? buttons.length - 1 : at - 1;
         e.preventDefault();
         if (next < 0 || next >= buttons.length) input.current?.focus();
         else buttons[next]?.focus();
       }}
     >
-      <SearchField ref={input} placeholder={t("Search settings")} value={text} onChange={set} />
-      {!query ? (
-        children
-      ) : found.length ? (
+      <SearchField
+        ref={input}
+        placeholder={t("Search settings")}
+        value={text}
+        onChange={(value) => {
+          set(value);
+          if (!value) input.current?.focus();
+        }}
+        onKeyDown={(e) => {
+          // Let the IME finish its own selection without clearing or opening a result.
+          if (e.nativeEvent.isComposing) e.stopPropagation();
+        }}
+      />
+      <div hidden={!!query}>{children}</div>
+      {!query ? null : found.length ? (
         <ul ref={list} aria-label={t("Matching settings")} className="flex flex-col gap-1">
           {found.map((r, i) => (
             <li key={i}>

@@ -106,6 +106,7 @@ test("Settings > Google apps shows direct apps safely before sign-in and routes 
   const actions = await watchActions(page);
 
   await app.open(page, "/settings", ws);
+  await page.getByRole("button", { name: "Work and apps", exact: true }).click();
   await page.getByRole("link", { name: "Google apps", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/google-apps$/);
 

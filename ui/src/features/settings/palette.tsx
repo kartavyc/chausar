@@ -44,7 +44,7 @@ export function PaletteSettings() {
           {open && <Editor value={saved} close={() => show(false)} />}
         </div>
       </SettingTarget>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <SettingTarget name="logo-colour" className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor="logo-colour" className="font-medium">
           {t("Logo colour")}
         </label>
@@ -64,7 +64,7 @@ export function PaletteSettings() {
             <span className="text-sm text-fg2">{t("Using brand colour")}</span>
           )}
         </div>
-      </div>
+      </SettingTarget>
       <SettingTarget name="bubble-style">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">{t("Bubble style")}</span>

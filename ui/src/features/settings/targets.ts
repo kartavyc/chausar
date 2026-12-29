@@ -54,12 +54,23 @@ export const instanceTransferOps = [
 ] as const satisfies readonly OpName[];
 
 export const destinations = [
-  { id: "appearance", title: "Appearance", section: "this-device", words: "theme system light dark mode रंग" },
+  {
+    id: "appearance",
+    title: "Appearance",
+    section: "this-device",
+    words: "theme system light dark mode look रंग थीम डार्क मोड हल्का गहरा रूप",
+  },
   {
     id: "accent",
     title: "Accent colour",
     section: "this-device",
     words: "accent color palette theme colours buttons रंग थीम",
+  },
+  {
+    id: "logo-colour",
+    title: "Logo colour",
+    section: "this-device",
+    words: "logo color brand mark लोगो का रंग",
   },
   {
     id: "bubble-style",
@@ -84,8 +95,13 @@ export const destinations = [
     mac: true,
     available: "activity-strip",
   },
-  { id: "text-size", title: "Text size", section: "this-device", words: "font scale large zoom अक्षर" },
-  { id: "font", title: "Font", section: "this-device", words: "typeface typography Geist system फ़ॉन्ट" },
+  {
+    id: "text-size",
+    title: "Text size",
+    section: "this-device",
+    words: "font scale large zoom अक्षर आकार लिखावट बड़ा",
+  },
+  { id: "font", title: "Font", section: "this-device", words: "typeface typography Geist system फ़ॉन्ट फॉन्ट" },
   {
     id: "motion",
     title: "Reduce motion",
@@ -118,7 +134,12 @@ export const destinations = [
     owner: true,
     needs: ["voice.incoming_call_setting", "voice.configure_incoming_calls"],
   },
-  { id: "language", title: "Language", section: "this-device", words: "English Hindi हिन्दी अँग्रेज़ी" },
+  {
+    id: "language",
+    title: "Language",
+    section: "this-device",
+    words: "app interface english hindi bhasha भाषा हिन्दी हिंदी अंग्रेजी अंग्रेज़ी अँग्रेज़ी",
+  },
   {
     id: "browser-language",
     title: "Chausar browser language",

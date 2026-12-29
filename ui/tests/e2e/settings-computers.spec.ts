@@ -38,7 +38,14 @@ test("desktop settings follow the selected computer through switches and a recon
   const remote = rail.getByRole("button", { name: host, exact: true });
   const settings = page.getByRole("link", { name: "Settings", exact: true });
   const sections = page.getByRole("navigation", { name: "Settings", exact: true });
-  const section = (name: string) => sections.getByRole("link", { name, exact: true }).click();
+  const section = async (name: string) => {
+    const group = sections.getByRole("button", {
+      name: name === "Browser profiles" ? "Advanced" : "General",
+      exact: true,
+    });
+    if ((await group.getAttribute("aria-expanded")) === "false") await group.click();
+    await sections.getByRole("link", { name, exact: true }).click();
+  };
   const workspaceName = page.getByRole("textbox", { name: "Name", exact: true });
   const browserLanguage = page.getByRole("combobox", { name: "Chausar browser language" });
   const dark = page.getByRole("radio", { name: "Dark", exact: true });

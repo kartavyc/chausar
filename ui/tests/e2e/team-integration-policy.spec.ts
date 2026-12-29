@@ -30,6 +30,7 @@ test("saved-team owners can pause and restore personal integrations in English a
   const server = (await fresh.call("mcp.add", serverInput, team.first_id)) as McpServer;
 
   await fresh.open(page, "/settings", team.shared_id);
+  await page.getByRole("button", { name: "Privacy and access", exact: true }).click();
   await page.getByRole("link", { name: "Team integration settings", exact: true }).click();
   const control = page.getByRole("switch", { name: "Allow personal integrations" });
   await expect(control).toBeChecked();

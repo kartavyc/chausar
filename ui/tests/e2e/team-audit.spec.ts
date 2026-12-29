@@ -60,6 +60,7 @@ test("an owner downloads team metadata and a confirmed member downloads only the
   expect(prior.ok()).toBe(true);
 
   await fresh.open(page, "/settings", team.shared_id);
+  await page.getByRole("button", { name: "Privacy and access", exact: true }).click();
   await page.getByRole("link", { name: "Team audit log", exact: true }).click();
   const all = await download(page, "Download audit log");
   expect(all).toContainEqual(

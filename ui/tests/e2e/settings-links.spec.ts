@@ -132,3 +132,71 @@ test("a viewer sees local settings only for links they can use", async ({ app, p
   await search.press("Enter");
   await expect(page.getByRole("group", { name: "Appearance", exact: true })).toBeFocused();
 });
+
+test("Settings opens with the language and appearance controls and groups can be used from the keyboard", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Studio preferences");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await app.open(page, "/", ws);
+  await page
+    .getByRole("navigation", { name: "Main", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
+  const nav = page.getByRole("navigation", { name: "Settings", exact: true });
+  await expect(page.getByRole("radio", { name: "हिन्दी", exact: true })).toBeInViewport();
+  await expect(page.getByRole("radio", { name: "Dark", exact: true })).toBeInViewport();
+  await expect(nav.getByRole("link", { name: "This device" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Chausar green", exact: true }).click();
+  const palette = page.getByRole("dialog").getByLabel("Palette name");
+  await palette.fill("Studio blue");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(palette).toHaveValue("Studio blue");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(palette).toHaveValue("Studio blue");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  const advanced = nav.getByRole("button", { name: "Advanced", exact: true });
+  await expect(advanced).toHaveAttribute("aria-expanded", "false");
+  await advanced.press("Enter");
+  await expect(advanced).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("link", { name: "Computer control", exact: true })).toBeFocused();
+  const search = nav.getByRole("searchbox");
+  await search.fill("भाषा");
+  await search.press("ArrowDown");
+  await expect(nav.getByRole("button", { name: "Language This device" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(advanced).toHaveAttribute("aria-expanded", "true");
+  await search.fill("logo color");
+  await search.press("Enter");
+  await expect(page.getByRole("group", { name: "Logo colour", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Logo colour", { exact: true }).and(page.locator("input"))).toBeFocused();
+});
+
+test("the narrow Settings index lets a Hindi reader switch language and theme before opening any page", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("दुकान");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await app.open(page, "/settings", ws);
+  const hindi = page.getByRole("radio", { name: "हिन्दी", exact: true });
+  await expect(hindi).toBeInViewport();
+  await hindi.click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "hi");
+  const dark = page.getByRole("radio", { name: "गहरा", exact: true });
+  await expect(dark).toBeInViewport();
+  await dark.click();
+  await page.reload();
+  await expect(hindi).toBeChecked();
+  await expect(dark).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "उन्नत", exact: true }).click();
+  await expect(page.getByRole("link", { name: "सर्वर", exact: true })).toBeVisible();
+  expect(await page.locator("#page-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  await page.getByRole("radio", { name: "English", exact: true }).click();
+  await expect(page.getByRole("searchbox", { name: "Search settings" })).toBeVisible();
+});

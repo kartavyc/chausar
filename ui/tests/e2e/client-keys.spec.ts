@@ -125,6 +125,7 @@ test("desktop issues and revokes separately scoped keys without showing a secret
     }),
   );
   await desktop(app, page, here, "/settings");
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
   await page.getByRole("link", { name: section, exact: true }).click();
   const limit = page.getByRole("combobox", { name: "Requests an hour per agent" });
   await expect(limit).toHaveText("30");
@@ -262,6 +263,7 @@ test("desktop explains disabled endpoints in Hindi and only the host owner can m
   const ownerDevice = await pair(fresh, here, "Fictional paired owner device", "owner");
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
   await desktop(fresh, page, here, "/settings");
+  await page.getByRole("button", { name: "उन्नत", exact: true }).click();
   await page.getByRole("link", { name: "MCP और मॉडल API की कुंजियाँ", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "हर एजेंट के लिए प्रति घंटे अनुरोध" })).toHaveText("30");
   const mcpRegion = page.getByRole("region", { name: "MCP क्लाइंट की कुंजियाँ", exact: true });

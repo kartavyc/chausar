@@ -47,6 +47,7 @@ async function seedTeam(app: Stage) {
 test("the owner can open the team inventory in English and Hindi", async ({ fresh, page, browser }) => {
   const { team, workspace } = await seedTeam(fresh);
   await fresh.open(page, "/settings", team.shared_id);
+  await page.getByRole("button", { name: "Work and apps", exact: true }).click();
   await page.getByRole("link", { name: "Integration inventory", exact: true }).click();
   const inventory = page.getByRole("region", { name: "Integration inventory", exact: true });
   const table = inventory.getByRole("table", { name: "Integrations by provider" });
@@ -64,6 +65,7 @@ test("the owner can open the team inventory in English and Hindi", async ({ fres
       localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
     );
     await fresh.open(personal, "/settings", team.first_id);
+    await personal.getByRole("button", { name: "काम और ऐप", exact: true }).click();
     await personal.getByRole("link", { name: "इंटीग्रेशन का ब्योरा", exact: true }).click();
     const table = personal.getByRole("table", { name: "सेवा के हिसाब से इंटीग्रेशन" });
     await expect(table.getByRole("columnheader", { name: "इंटीग्रेशन वाले सदस्य" })).toBeVisible();
