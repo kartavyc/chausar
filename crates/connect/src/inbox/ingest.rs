@@ -106,6 +106,10 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             out.statuses += delivery(tx, c, &it.external_id, status, &it.meta)? as usize;
             continue;
         }
+        if polled && c.connector == "slack" && !super::slack::accepts(tx, c, it)? {
+            pairing.revoke();
+            continue;
+        }
         let first = tx.execute(
             "INSERT OR IGNORE INTO inbox_seen(workspace_id,source,external_id,at) VALUES(?,?,?,?)",
             params![ws, src, it.external_id, tx.now],
@@ -176,6 +180,14 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
         let id = new_id("msg");
         let author = identity_id.clone();
         let mut meta = it.meta.clone();
+        // A later Slack review may have a narrower listening rule. Only a
+        // verified arrival can attest that this message mentioned the bot.
+        if polled && c.connector == "slack" && it.group && addressed {
+            if !meta.is_object() {
+                meta = json!({});
+            }
+            meta["slack_mentioned"] = json!(it.mentioned);
+        }
         if let Some(fields) = meta.as_object_mut() {
             fields.remove("approval_mailbox");
             // Only the voice note job's own record counts, never one that arrived with the message.

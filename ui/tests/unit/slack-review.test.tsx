@@ -36,6 +36,12 @@ it("explains which messages may start a workflow and who prepares a reply", () =
   ] as const) {
     prefs.set({ ...original, language });
     expect(show(false)).toContain(direct);
+    expect(show(false)).toContain(
+      language === "en" ? "11 earlier messages in this direct conversation" : "इसी निजी बातचीत",
+    );
+    expect(show(true, { group_chat: true })).toContain(
+      language === "en" ? "11 earlier messages in this thread" : "11 पुराने संदेश",
+    );
     expect(show(true, { group_chat: true })).toContain(group);
   }
 });

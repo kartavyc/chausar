@@ -61,10 +61,10 @@ export function Assign({
           hint={
             thread.group_chat
               ? t(
-                  "For new messages addressed to the bot in this thread, a matching workflow goes first. Otherwise the assigned agent can propose a reply without sending it.",
+                  "Matching workflows get new messages addressed to the bot first. Turn this on to let the agent use up to 11 earlier messages in this thread to draft a reply without sending it.",
                 )
               : t(
-                  "Allow this sender to start matching workflows in direct messages and channels on this account. Otherwise the assigned agent can propose a reply here without sending it.",
+                  "Allow this sender to start matching workflows in direct messages and channels on this account. The agent can use up to 11 earlier messages in this direct conversation to draft a reply without sending it.",
                 )
           }
           checked={slackReview}

@@ -3,6 +3,7 @@
 
 pub(crate) mod discord;
 mod files;
+mod slack;
 
 use super::*;
 use futures::{SinkExt, StreamExt};
@@ -115,16 +116,7 @@ impl Connector for Slack {
     async fn identify(&self, c: &Conn) -> Result<Identity> {
         let t = c.secret("token")?;
         let v = slack(c, "auth.test", t.expose(), json!({})).await?;
-        Ok(Identity {
-            id: format!(
-                "{}:{}",
-                v["team_id"].as_str().unwrap_or_default(),
-                v["user_id"].as_str().unwrap_or_default()
-            ),
-            name: v["team"].as_str().unwrap_or("Slack").into(),
-            email: None,
-            handle: v["user_id"].as_str().map(|u| format!("<@{u}>")),
-        })
+        slack::identity(&v)
     }
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
         if verb != "send" {
@@ -137,6 +129,13 @@ impl Connector for Slack {
             Some((ch, ts)) => (ch.to_string(), Some(ts.to_string())),
             None => (s.thread.clone().unwrap_or(s.to.clone()), None),
         };
+        // The thread may narrow the reviewed destination, never replace it.
+        // Inbox group replies already carry the full channel:ts as "to".
+        if s.to != channel && s.thread.as_ref() != Some(&s.to) {
+            return Err(Error::invalid(
+                "The recipient or sending account changed. Check this conversation before sending.",
+            ));
+        }
         let v = slack(
             c,
             "chat.postMessage",
@@ -157,7 +156,7 @@ impl Connector for Slack {
         let (mut ws, _) = tokio_tungstenite::connect_async(url)
             .await
             .map_err(|e| Error::unavailable("Could not open Slack's socket.").detail(e))?;
-        let me = c.row.account.as_ref().and_then(|a| a.handle.clone()).unwrap_or_default();
+        let Some(account) = c.row.account.as_ref() else { return Ok(None) };
         let window = std::time::Duration::from_secs(
             c.row.config.get("long_poll_seconds").and_then(Value::as_u64).unwrap_or(25),
         );
@@ -178,31 +177,9 @@ impl Connector for Slack {
             if env["type"] == "disconnect" {
                 break;
             }
-            let ev = &env["payload"]["event"];
-            if env["type"] != "events_api" || ev["bot_id"].is_string() || ev["subtype"].is_string() {
-                continue;
+            if let Some(item) = slack::incoming(account, &env) {
+                items.push(item);
             }
-            let channel = ev["channel"].as_str().unwrap_or_default();
-            let ts = ev["ts"].as_str().unwrap_or_default();
-            let thread_ts = ev["thread_ts"].as_str();
-            let text = ev["text"].as_str().unwrap_or_default().to_string();
-            let (attachments, meta) = files::files(&ev["files"], true);
-            items.push(Inbound {
-                attachments,
-                meta,
-                external_id: format!("{channel}:{ts}"),
-                thread: match thread_ts {
-                    Some(t) => format!("{channel}:{t}"),
-                    None if ev["channel_type"] == "im" => channel.to_string(),
-                    None => format!("{channel}:{ts}"),
-                },
-                from: ev["user"].as_str().unwrap_or_default().into(),
-                mentioned: ev["type"] == "app_mention" || (!me.is_empty() && text.contains(&me)),
-                group: ev["channel_type"] != "im",
-                text,
-                sent_at: ts.split('.').next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0) * 1000,
-                ..Default::default()
-            });
         }
         ws.close(None).await.ok();
         Ok(Some(Batch { items, cursor: None, more: false }))

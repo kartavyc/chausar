@@ -129,15 +129,19 @@ fn quotes() -> Value {
            "mailbox":{"connection_id":"slack_test","account_id":"T1:U9"}})
 }
 
-async fn settled(c: &Ctx, count: i64) {
+async fn routes_done(c: &Ctx, count: i64) {
     testkit::eventually("Slack routes finish", || {
         c.k.clock().advance(6 * SECOND);
         number(c, "SELECT count(*) FROM jobs WHERE kind='inbox.slack_route' AND state='done'") == count
     })
     .await;
     assert_eq!(number(c, "SELECT count(*) FROM jobs WHERE kind='inbox.slack_route'"), count);
-    assert_eq!(number(c, "SELECT count(*) FROM inbox_outbox WHERE state<>'draft'"), 0);
     assert_eq!(number(c, "SELECT count(*) FROM receipts WHERE tool IN ('inbox.send','slack.send')"), 0);
+}
+
+async fn settled(c: &Ctx, count: i64) {
+    routes_done(c, count).await;
+    assert_eq!(number(c, "SELECT count(*) FROM inbox_outbox WHERE state<>'draft'"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -378,3 +382,6 @@ mod channel;
 
 #[path = "slack_routing/files.rs"]
 mod files;
+
+#[path = "slack_routing/context.rs"]
+mod context;

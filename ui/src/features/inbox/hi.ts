@@ -469,10 +469,10 @@ export const hi = {
   "Guidance stays in this channel when the bot changes. Turn on drafts separately for each thread after a bot or listening change. Nothing is sent automatically.":
     "बॉट बदलने पर सुझाव इसी चैनल में रहते हैं। बॉट या सुनने की सेटिंग बदलने के बाद हर बातचीत के लिए मसौदे अलग से चालू करें। अपने आप कुछ नहीं भेजा जाएगा।",
   "Prepare Slack replies for review": "जाँच के लिए Slack के जवाब तैयार करें",
-  "For new messages addressed to the bot in this thread, a matching workflow goes first. Otherwise the assigned agent can propose a reply without sending it.":
-    "इस बातचीत में बॉट को आए नए संदेश पर पहले उससे मेल खाने वाला वर्कफ़्लो चलेगा। नहीं तो ज़िम्मेदार एजेंट बिना भेजे जवाब सुझा सकता है।",
-  "Allow this sender to start matching workflows in direct messages and channels on this account. Otherwise the assigned agent can propose a reply here without sending it.":
-    "इस खाते पर इस व्यक्ति के सीधे संदेशों और चैनल में लिखे संदेशों को मेल खाने वाले वर्कफ़्लो शुरू करने दें। नहीं तो ज़िम्मेदार एजेंट यहाँ बिना भेजे जवाब सुझा सकता है।",
+  "Matching workflows get new messages addressed to the bot first. Turn this on to let the agent use up to 11 earlier messages in this thread to draft a reply without sending it.":
+    "बॉट को आए नए संदेश पहले उनसे मेल खाने वाले वर्कफ़्लो को मिलते हैं। इसे चालू करने पर एजेंट इसी बातचीत के ज़्यादा से ज़्यादा 11 पुराने संदेश देखकर बिना भेजे जवाब का मसौदा बना सकता है।",
+  "Allow this sender to start matching workflows in direct messages and channels on this account. The agent can use up to 11 earlier messages in this direct conversation to draft a reply without sending it.":
+    "इस खाते पर इस व्यक्ति के सीधे संदेशों और चैनल में लिखे संदेशों को मेल खाने वाले वर्कफ़्लो शुरू करने दें। एजेंट इसी निजी बातचीत के ज़्यादा से ज़्यादा 11 पुराने संदेश देखकर बिना भेजे जवाब का मसौदा बना सकता है।",
   Nobody: "कोई नहीं",
   "Customer record": "ग्राहक का रिकॉर्ड",
   "Change customer record": "ग्राहक का रिकॉर्ड बदलें",

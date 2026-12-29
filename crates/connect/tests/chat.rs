@@ -43,6 +43,9 @@ async fn slack_api(
         "auth.test" if ok_bot => {
             json!({ "ok": true, "team": "Weavers Guild", "team_id": "T01", "user_id": "U0BOT" })
         }
+        "auth.test" if token == "other-team" => {
+            json!({"ok":true,"team":"Other studio","team_id":"T02","user_id":"U0BOT"})
+        }
         "auth.test" => json!({ "ok": false, "error": "invalid_auth" }),
         "chat.postMessage" if !ok_bot => json!({ "ok": false, "error": "token_revoked" }),
         "chat.postMessage" => match body["channel"].as_str() {
@@ -63,7 +66,13 @@ async fn slack_api(
 
 async fn socket(State(s): S, ws: WebSocketUpgrade) -> impl IntoResponse {
     ws.on_upgrade(move |mut sock: WebSocket| async move {
-        let event = |id: &str, ev: Value| json!({ "type": "events_api", "envelope_id": id, "payload": { "event": ev } });
+        let event = |id: &str, ev: Value| json!({ "type": "events_api", "envelope_id": id, "payload": { "team_id":"T01", "authorizations":[{"team_id":"T01","user_id":"U0BOT","is_bot":true}], "event": ev } });
+        let mut foreign = event("e5", json!({"type":"message","channel":"D0ASHA","channel_type":"im","user":"U0ASHA","text":"Another team","ts":"1767587462.000100"}));
+        foreign["payload"]["team_id"] = json!("T02");
+        let mut other_bot = foreign.clone();
+        other_bot["envelope_id"] = json!("e6");
+        other_bot["payload"]["team_id"] = json!("T01");
+        other_bot["payload"]["authorizations"][0]["user_id"] = json!("OTHER");
         let frames = [
             json!({ "type": "hello" }),
             event("e1", json!({ "type": "message", "channel": "D0ASHA", "channel_type": "im", "user": "U0ASHA", "text": "Do you ship to Pune?", "ts": "1767587450.000100" })),
@@ -71,6 +80,11 @@ async fn socket(State(s): S, ws: WebSocketUpgrade) -> impl IntoResponse {
             event("e2", json!({ "type": "message", "channel": "D0ASHA", "channel_type": "im", "bot_id": "B01", "text": "Yes", "ts": "1767587451.000100" })),
             event("e3", json!({ "type": "message", "subtype": "message_changed", "channel": "D0ASHA", "channel_type": "im", "ts": "1767587452.000100" })),
             event("e4", json!({ "type": "app_mention", "channel": "C0SHOP", "channel_type": "channel", "user": "U0RAVI", "text": "<@U0BOT> what are the hours?", "ts": "1767587460.000300", "thread_ts": "1767587400.000100" })),
+            foreign,
+            other_bot,
+            event("e7", json!({ "type":"message","channel":"C0SHOP","user":"U0RAVI","text":"<@U0BOT> what are the hours?", "ts":"1767587460.000300","thread_ts":"1767587400.000100" })),
+            event("e8", json!({ "type":"message","channel":"D0ASHA","channel_type":"channel","user":"U0ASHA","text":"Conflicting privacy","ts":"1767587463.000100" })),
+            event("e9", json!({ "type":"message","channel":"C0SHOP","user":"U0BOT","text":"Own reply","ts":"1767587464.000100" })),
             json!({ "type": "disconnect", "reason": "refresh_requested" }),
         ];
         for f in frames {
@@ -203,6 +217,15 @@ async fn slack_posts_refuses_clearly_and_receives_over_socket_mode() {
     assert_eq!(posted[1]["thread_ts"], "1767587400.000100");
     assert_eq!(posted[1]["channel"], "C0SHOP");
 
+    for thread in ["C0OTHER:1767587400.000100", "D0ASHA"] {
+        assert!(
+            owner
+                .call("slack.send", json!({"to":"C0SHOP","thread":thread,"text":"No rerouting"}))
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(s.posted.lock().unwrap().len(), 2);
     let e = owner.call("slack.send", json!({ "to": "C0SLOW", "text": "x" })).await.unwrap_err();
     assert_eq!(e.code, Code::RateLimited, "{e:?}");
     let e = owner.call("slack.send", json!({ "to": "C0GONE", "text": "x" })).await.unwrap_err();
@@ -212,7 +235,7 @@ async fn slack_posts_refuses_clearly_and_receives_over_socket_mode() {
     // Receiving: the direct message and the mention arrive; the bot's own post and an edit do not.
     k.clock().advance(10_000);
     testkit::eventually("slack messages", || futures::executor::block_on(inbox_count(&k)) == 2).await;
-    testkit::eventually("acknowledged", || s.acks.lock().unwrap().len() == 4).await;
+    testkit::eventually("acknowledged", || s.acks.lock().unwrap().len() >= 9).await;
     let threads = owner.call("inbox.threads", json!({})).await.unwrap();
     let texts: Vec<String> = threads
         .as_array()
@@ -222,12 +245,45 @@ async fn slack_posts_refuses_clearly_and_receives_over_socket_mode() {
         .collect();
     assert!(texts.iter().any(|t| t.contains("Pune")), "{threads}");
 
+    // A reviewed inbox reply keeps the root timestamp. A repeated click
+    // returns its receipt, without a second post.
+    let group = threads.as_array().unwrap().iter().find(|t| t["group_chat"] == true).unwrap();
+    assert_eq!(group["external_thread"], "C0SHOP:1767587400.000100");
+    let group = &group["id"];
+    let view = owner.call("inbox.thread", json!({"id":group})).await.unwrap();
+    let reply = json!({"thread_id":group,"route":view["route"],"text":"Open on Friday","key":"shop-hours"});
+    for _ in 0..2 {
+        let sent = owner.call("inbox.send", reply.clone()).await.unwrap();
+        assert_eq!(sent["state"], "sent");
+    }
+    {
+        let posts = s.posted.lock().unwrap();
+        assert_eq!(posts.len(), 3);
+        assert_eq!(posts[2]["channel"], "C0SHOP");
+        assert_eq!(posts[2]["thread_ts"], "1767587400.000100");
+    }
+
     // A token revoked later: the connection asks for repair.
     *s.revoked.lock().unwrap() = true;
     let e = owner.call("slack.send", json!({ "to": "C0SHOP", "text": "x" })).await.unwrap_err();
     assert_eq!(e.code, Code::AuthRequired, "{e:?}");
     let c = owner.call("connections.get", json!({ "id": id })).await.unwrap();
     assert_eq!(c["state"], "expired", "{c}");
+    owner.call("connections.repair", json!({"id":id})).await.unwrap();
+    let wrong = owner
+        .call(
+            "connections.finish",
+            json!({
+                "connection_id":id, "values":{"token":"other-team","app_token":"xapp-test"}
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(wrong.code, Code::AuthRequired);
+    let original = owner.call("connections.get", json!({"id":id})).await.unwrap();
+    assert_eq!(original["account"]["id"], "T01:U0BOT");
+    assert_eq!(original["state"], "expired");
+    assert_eq!(s.posted.lock().unwrap().len(), 3);
     k.shutdown().await;
 }
 

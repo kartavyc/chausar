@@ -134,10 +134,11 @@ pub(in crate::inbox) fn stamp(db: &Db, c: &Account, t: &Thread) -> Result<Option
     Ok(load(db, c)?.channels.remove(channel_id(&t.external_thread)).map(|r| r.revision))
 }
 
-/// None means the selected bot cannot review this thread. An empty string
-/// means ordinary review, without channel guidance.
-pub(in crate::inbox) fn guidance(db: &Db, t: &Thread) -> Result<Option<String>> {
-    let Some(c) = account(db, t)? else { return Ok((!t.group_chat).then(String::new)) };
+/// None means this bot cannot review the thread. DMs never use channel settings.
+pub(in crate::inbox) fn guidance(db: &Db, t: &Thread) -> Result<Option<(String, SlackListen)>> {
+    let Some(c) = account(db, t)? else {
+        return Ok((!t.group_chat).then(|| (String::new(), SlackListen::All)));
+    };
     let mut saved = load(db, &c)?;
     let policy = match saved.channels.remove(channel_id(&t.external_thread)) {
         Some(row) => {
@@ -148,7 +149,8 @@ pub(in crate::inbox) fn guidance(db: &Db, t: &Thread) -> Result<Option<String>> 
         }
         None => SlackChannelPolicy::default(),
     };
-    Ok((policy.listen.effective(&c) != SlackListen::Off).then_some(policy.guidance))
+    let listen = policy.listen.effective(&c);
+    Ok((listen != SlackListen::Off).then_some((policy.guidance, listen)))
 }
 
 /// Only verified Slack polls consult channel settings. Never give a new
