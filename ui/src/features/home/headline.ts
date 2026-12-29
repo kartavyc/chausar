@@ -13,15 +13,14 @@ export type Waiting = {
 };
 
 /**
- * The heading of Home, from what stands below it. "Nothing needs you" only when nothing waits for an
- * answer, nothing is late or due and nothing is set aside; otherwise the count of what is there.
- * `null` while it is not known yet.
+ * Silence in the current workspace is not a guarantee that nothing is due.
+ * A partial or role-limited view must never give a blanket all-clear.
  */
 export function headline(w: Waiting | null, fresh: boolean, continuing = false): string | null {
   if (!w) return null;
   const all = w.needs + w.yours + w.next + w.aside;
   if (!all && continuing) return t("Pick up where you left off");
-  if (!all) return fresh ? t("What should we start with?") : t("Nothing needs you right now");
+  if (!all) return fresh ? t("What should we start with?") : t("Today’s work");
   if (all === w.needs + w.yours) return tn(all, "One thing needs you", "{n} things need you");
   return tn(all, "One thing for today", "{n} things for today");
 }

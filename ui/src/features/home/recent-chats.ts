@@ -34,7 +34,7 @@ export function useHomeActivity() {
     .filter(
       (chat) => !running.has(chat.id) && (chat.title || chat.preview || chat.active.length || chat.unread),
     )
-    .slice(0, 3);
+    .slice(0, 1);
   return {
     current,
     unread,

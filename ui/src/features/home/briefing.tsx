@@ -1,46 +1,44 @@
-import type { Figure, HomeBriefing, Item } from "@/contracts";
+import type { HomeBriefing, Item } from "@/contracts";
 import { type ReactNode, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Section, clock, money } from "@/kit";
+import { Section, clock, date } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
+import { amounts, idsOf, samePayments } from "./figures";
 import { recordPlace } from "./places";
 
 const linkLook = "underline decoration-line underline-offset-4 hover:decoration-fg";
 
-/** Every currency of a figure, as one amount each. */
-const amounts = (p: Record<string, Figure>) =>
-  Object.values(p)
-    .filter((f) => f.minor !== 0)
-    .map((f) => money({ minor: f.minor, currency: f.currency }))
-    .join(", ");
-const idsOf = (p: Record<string, Figure>) => Object.values(p).flatMap((f) => f.ids);
-
 /** A figure that opens the records it was added up from: the one record, or the list of them. */
-function Fig({ ids, list, children }: { ids: string[]; list: string; children: ReactNode }) {
+export function Fig({ ids, list, children }: { ids: string[]; list: string; children: ReactNode }) {
   const one = ids.length === 1 ? recordPlace(ids[0] ?? "") : null;
   if (one?.panel)
     return (
-      <button type="button" className={`nums ${linkLook}`} onClick={() => openPanel(one.panel, one.id)}>
+      <button
+        type="button"
+        className={`nums max-w-full text-left wrap-anywhere ${linkLook}`}
+        onClick={() => openPanel(one.panel, one.id)}
+      >
         {children}
       </button>
     );
   return (
-    <Link to={list} className={`nums ${linkLook}`}>
+    <Link to={list} className={`nums max-w-full text-left wrap-anywhere ${linkLook}`}>
       {children}
     </Link>
   );
 }
 
 /** A few records by name, each opening its own record. */
-function Named({ items, timed }: { items: Item[]; timed?: boolean }) {
+function Named({ items, timed, day }: { items: Item[]; timed?: boolean; day: string }) {
   const { timezone } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
+  const limit = timed ? 2 : 3;
   return (
     <div className="mt-1">
-      {(expanded ? items : items.slice(0, 3)).map((item) => (
+      {(expanded ? items : items.slice(0, limit)).map((item) => (
         <button
           key={item.id}
           type="button"
@@ -48,22 +46,35 @@ function Named({ items, timed }: { items: Item[]; timed?: boolean }) {
           onClick={() => openPanel("record", item.id)}
         >
           {timed && typeof item.when === "number" && (
-            <span className="nums w-24 shrink-0 text-sm text-fg2">
-              {clock(item.when, { timeZone: timezone })}
-            </span>
+            <span className="nums shrink-0 text-sm text-fg2">{clock(item.when, { timeZone: timezone })}</span>
           )}
-          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{item.title}</span>
+          <span className="min-w-0 flex-1 font-medium wrap-anywhere">
+            {item.title}
+            {!timed &&
+              typeof item.when === "string" &&
+              /^\d{4}-\d{2}-\d{2}$/.test(item.when) &&
+              Number.isFinite(Date.parse(item.when)) && (
+                <span
+                  className={
+                    item.when < day ? "block text-sm text-fail" : "block text-sm font-normal text-fg2"
+                  }
+                >
+                  {item.when < day && <>{t("Overdue")} · </>}
+                  {date(Date.parse(item.when), { timeZone: "UTC" })}
+                </span>
+              )}
+          </span>
           <ChevronRight size={15} className="shrink-0 text-mute group-hover:text-accent-text" aria-hidden />
         </button>
       ))}
-      {items.length > 3 && (
+      {items.length > limit && (
         <button
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           className="min-h-8 rounded text-sm font-medium text-accent-text hover:underline"
         >
-          {expanded ? t("Show less") : t("Show {n} more", { n: items.length - 3 })}
+          {expanded ? t("Show less") : t("Show {n} more", { n: items.length - limit })}
         </button>
       )}
     </div>
@@ -78,15 +89,7 @@ function Named({ items, timed }: { items: Item[]; timed?: boolean }) {
 /** One of the person's own to-dos in the running plan. */
 export type Yours = { task_id: string; title: string };
 
-export function Briefing({
-  b,
-  yours = [],
-  quiet = false,
-}: {
-  b?: HomeBriefing;
-  yours?: Yours[];
-  quiet?: boolean;
-}) {
+export function Briefing({ b, yours = [] }: { b?: HomeBriefing; yours?: Yours[] }) {
   const eod = b?.kind === "end_of_day";
   const title = eod ? t("End of the day") : t("Daily briefing");
   // The person's own to-dos in the running plan are today's too, so Today never says nothing is waiting.
@@ -108,17 +111,6 @@ export function Briefing({
   if (!b) return mine ? <Section title={title}>{mine}</Section> : null;
   const s = b.since;
   const sinceIn = s ? amounts(s.received) : "";
-  if (b.empty && !mine && !sinceIn && !s?.messages && quiet) return null;
-  if (b.empty && !mine && !sinceIn && !s?.messages)
-    return (
-      <Section title={title}>
-        <p className="py-1 text-fg2">
-          {eod
-            ? t("A quiet day: nothing came in, and nothing is planned or due tomorrow.")
-            : t("Nothing is planned, due or waiting today.")}
-        </p>
-      </Section>
-    );
   const lines: ReactNode[] = mine ? [mine] : [];
   if (s && (sinceIn || s.messages > 0)) {
     lines.push(
@@ -138,11 +130,19 @@ export function Briefing({
       </>,
     );
   }
+  // All open invoices, including older ones. The monthly goal has a
+  // narrower scope and cannot substitute for this balance.
+  const owed = amounts(b.outstanding);
+  if (owed)
+    lines.push(
+      <Fig ids={idsOf(b.outstanding)} list="/money">
+        {t("{amount} still owed across all invoices", { amount: owed })}
+      </Fig>,
+    );
   const got = amounts(b.received);
   // Show a single figure when both periods cover exactly the same payments.
   const paymentIds = idsOf(b.received);
-  const seen = new Set(s ? idsOf(s.received) : []);
-  const same = got === sinceIn && paymentIds.length === seen.size && paymentIds.every((id) => seen.has(id));
+  const same = s && samePayments(b.received, s.received);
   if (got && !same)
     lines.push(
       <Fig ids={paymentIds} list="/money?view=payment">
@@ -157,7 +157,7 @@ export function Briefing({
             ? tn(b.appointments.length, "1 appointment tomorrow", "{n} appointments tomorrow")
             : tn(b.appointments.length, "1 appointment today", "{n} appointments today")}
         </div>
-        <Named items={b.appointments} timed />
+        <Named items={b.appointments} timed day={b.day} />
       </>,
     );
   if (b.commitments.length)
@@ -168,7 +168,7 @@ export function Briefing({
             ? tn(b.commitments.length, "1 promise due by tomorrow", "{n} promises due by tomorrow")
             : tn(b.commitments.length, "1 promise due", "{n} promises due")}
         </div>
-        <Named items={b.commitments} />
+        <Named items={b.commitments} day={b.day} />
       </>,
     );
   if (b.invoices_due.length) {

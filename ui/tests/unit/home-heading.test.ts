@@ -12,8 +12,9 @@ describe("the heading of Home", () => {
   it("waits while it is not known", () => {
     expect(headline(null, false)).toBeNull();
   });
-  it("says nothing needs you only when nothing waits, is late or due, or is set aside", () => {
-    expect(headline(none, false)).toBe("Nothing needs you right now");
+  it("avoids an all-clear when a returning reader has no visible items", () => {
+    expect(headline(none, false)).toBe("Today’s work");
+    expect(headline(none, false, true)).toBe("Pick up where you left off");
   });
   it("asks where to start in an empty workspace", () => {
     expect(headline(none, true)).toBe("What should we start with?");

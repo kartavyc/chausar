@@ -13,13 +13,13 @@ import { park, useDraftKey } from "@/features/chat/drafts";
 import { useStartChat } from "@/features/chat/send";
 import { Choices } from "@/features/start/choices";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, IconButton, Tip, useStore, Waiting } from "@/kit";
+import { Button, cx, Dialog, ErrorNote, IconButton, Tip, useStore, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
 import { Begin } from "./begin";
 import { Ideas } from "./ideas";
 import { PrimaryButton, type Primary } from "./primary";
-import { AttachedUpdate, Updates } from "./updates";
+import { AttachedUpdate } from "./updates";
 
 export type HomeBox = Pick<ComposerHandle, "focus" | "pick">;
 
@@ -47,8 +47,14 @@ export function Ask({ home, fresh, box }: { home: Primary; fresh: boolean; box: 
   if (providers.isEnabled && providers.isPending) return <Waiting rows={2} />;
 
   return (
-    <div className="mb-6 last:mb-0 [&_textarea]:min-h-16">
-      <Updates home={home} box={box} />
+    <div
+      className={cx(
+        "min-w-0",
+        fresh
+          ? "[&_textarea[data-message]]:min-h-28 narrow:[&_textarea[data-message]]:min-h-24"
+          : "[&_textarea[data-message]]:min-h-16",
+      )}
+    >
       {draftOnly ? (
         <>
           <DraftOnly ref={box} home={home} choose={mayConnect ? () => setSetup("ai") : undefined} />
@@ -70,6 +76,7 @@ export function Ask({ home, fresh, box }: { home: Primary; fresh: boolean; box: 
             box.current = handle;
           }}
           draftKey="home"
+          autoFocus={window.__CHAUSAR__?.platform === "desktop"}
           checkingRecipient={home.checkingRecipient}
           placeholder={
             target ? t("Ask {name} to do something", { name: agentName(target) }) : t("Ask for something")
@@ -175,15 +182,17 @@ function DraftOnly({ home, choose, ref }: { home: Primary; choose?: () => void; 
               e.target.value = "";
             }}
           />
-          <Tip
-            text={
-              tray.automatic
-                ? t("Attachments are saved in workspace Files immediately.")
-                : t("Files stay here until you send or save them.")
-            }
-          >
-            <IconButton icon={Paperclip} label={t("Attach files")} plainTip onClick={pick} />
-          </Tip>
+          {tray.allowed && (
+            <Tip
+              text={
+                tray.automatic
+                  ? t("Attachments are saved in workspace Files immediately.")
+                  : t("Files stay here until you send or save them.")
+              }
+            >
+              <IconButton icon={Paperclip} label={t("Attach files")} plainTip onClick={pick} />
+            </Tip>
+          )}
           <PrimaryButton home={home} busy={tray.uploading} />
         </div>
       </div>

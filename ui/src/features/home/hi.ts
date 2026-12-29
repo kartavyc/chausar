@@ -1,4 +1,11 @@
 export const hi = {
+  "Review question": "सवाल देखें",
+  "Review all ({n})": "सभी देखें ({n})",
+  "More actions": "और विकल्प",
+  "Received after refunds": "रिफ़ंड घटाकर मिले",
+  "{owed} still owed on invoices issued this month": "इस महीने जारी किए गए बिलों पर {owed} बाकी हैं",
+  "Goal · {amount}": "लक्ष्य · {amount}",
+  "{amount} still owed across all invoices": "सभी बिलों पर कुल {amount} बाकी हैं",
   "New request": "नया अनुरोध",
   "1 approval waiting": "1 मंज़ूरी बाकी है",
   "{n} approvals waiting": "{n} मंज़ूरियाँ बाकी हैं",

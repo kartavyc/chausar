@@ -44,9 +44,16 @@ test("a newer blocked task and a declined request leave the next approval in vie
   const draft = main.locator("textarea[data-message]");
   await expect(draft).toBeFocused();
   await draft.fill("Keep this draft separate");
-  await area.getByRole("button", { name: "Show 2 more" }).click();
+  const second = area.getByRole("button", { name: /Write .*txt/ });
+  const blocked = area.getByRole("button", { name: /Stuck: Pack the delivery/ });
+  await expect(second).toHaveAttribute("aria-expanded", "false");
+  await expect(blocked).toHaveAttribute("aria-expanded", "false");
+  await blocked.press("Enter");
+  await expect(blocked).toHaveAttribute("aria-expanded", "true");
   await expect(area.getByText("Need the address")).toBeVisible();
-  await area.getByRole("button", { name: "Show less" }).click();
+  await blocked.press("Space");
+  await expect(area.getByText("Need the address")).toHaveCount(0);
+  await expect(blocked).toBeFocused();
   await review.getByRole("button", { name: "No", exact: true }).click();
   await expect.poll(async () => (await pending()).length).toBe(1);
   const [left] = await pending();
@@ -112,7 +119,8 @@ test("a failed briefing retries in place and opens every appointment in workspac
   await expect(main.getByText("Ways to start")).toHaveCount(0);
   const fourth = main.getByRole("button", { name: /Fitting 4/ });
   await expect(fourth).toHaveCount(0);
-  await main.getByRole("button", { name: "Show 1 more" }).click();
+  await expect(main.getByRole("button", { name: /Fitting 3/ })).toHaveCount(0);
+  await main.getByRole("button", { name: "Show 2 more" }).click();
   await expect(fourth).toContainText(/12:00/);
   await expect(main).toContainText("Asia/Kolkata");
   await page.screenshot({ path: info.outputPath("briefing.png") });
@@ -188,4 +196,35 @@ test("a question being answered stays open when a newer request arrives", async 
   await main.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(answer).toHaveCount(0);
   await expect(main.getByText("Missing the postcode")).toBeVisible();
+});
+
+test("a narrow Today keeps one resume link and lets the keyboard reach every blocked task", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Fictional fabric shop");
+  for (let i = 1; i <= 5; i++) {
+    const task = (await app.call("tasks.create", { title: "Fitting " + i }, ws)) as Task;
+    await app.call("tasks.update", { id: task.id, event: "start" }, ws);
+    await app.call("tasks.update", { id: task.id, event: "stick", problem: "Missing measurement " + i }, ws);
+  }
+  for (const title of ["Old samples", "New samples"]) await app.call("conversations.create", { title }, ws);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await app.open(page, "/", ws);
+  const main = page.getByRole("main");
+  const recent = main.getByRole("region", { name: "Recent chats" });
+  await expect(recent.getByRole("link", { name: /samples/ })).toHaveCount(1);
+  await expect(recent.getByRole("link", { name: "All chats" })).toHaveAttribute("href", "/chat");
+  const area = main.getByRole("region", { name: "Needs you" });
+  const details = area.getByRole("button", { name: /Stuck: Fitting/ });
+  await expect(details).toHaveCount(2);
+  await area.getByRole("button", { name: "Review all (5)" }).press("Enter");
+  await expect(details).toHaveCount(4);
+  await page.keyboard.press("Tab");
+  await expect(details.nth(2)).toBeFocused();
+  await details.last().press("Space");
+  await expect(area.getByText(/Missing measurement/)).toHaveCount(2);
+  await area.getByRole("button", { name: "Show less" }).press("Enter");
+  await expect(details).toHaveCount(2);
+  expect(await main.locator("#page-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

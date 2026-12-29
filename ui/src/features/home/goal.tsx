@@ -1,27 +1,25 @@
 import { Target, Pencil } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import type { Money } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import type { Money, MoneyGoal } from "@/contracts";
+import { useAction } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, IconButton, MoneyInput, Progress, Section, money } from "@/kit";
+import { Fig } from "./briefing";
 import { useMay } from "@/shell/role";
 
 /** The month's goal, once there is one or there is money to measure. */
-export function Goal() {
-  const enabled = useMay("money.goal");
-  const goal = useOp("money.goal", {}, { enabled });
+export function Goal({ goal: g }: { goal?: MoneyGoal }) {
   const [editing, setEditing] = useState(false);
   const may = useMay("money.goal_save");
-  const g = goal.isEnabled && !goal.error ? goal.data : undefined;
   if (!g) return null;
   if (!g.goal_minor && !g.paid.minor && !g.owed.minor)
     return may ? (
-      <div className="mr-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <div className="flex items-center gap-2 text-sm font-medium text-fg2">
           <Target size={16} aria-hidden />
           {t("Monthly goal")}
         </div>
-        <Button size="sm" onClick={() => setEditing(true)}>
+        <Button size="sm" kind="ghost" onClick={() => setEditing(true)}>
           {t("Set a goal")}
         </Button>
         {editing && <GoalDialog now={null} currency={g.currency} onClose={() => setEditing(false)} />}
@@ -30,24 +28,31 @@ export function Goal() {
   const of = (minor: number) => money({ minor, currency: g.currency });
   return (
     <Section title={t("This month")} className="mb-0! w-full">
-      <p className="nums flex flex-wrap items-baseline gap-x-2 py-1">
-        <span className="text-xl font-semibold">{of(g.paid.minor)}</span>
-        <span className="text-fg2">
-          {g.goal_minor ? t("received of {goal}", { goal: of(g.goal_minor) }) : t("received")}
+      <div className="nums flex flex-wrap items-baseline gap-x-2 gap-y-1 py-1 wrap-anywhere">
+        <span className="min-w-0 text-2xl font-semibold tracking-tight">
+          <Fig ids={g.paid.ids} list="/money?view=payment">
+            {of(g.paid.minor)}
+          </Fig>
         </span>
-        {g.owed.minor > 0 && (
-          <span className="ml-auto text-sm text-mute">
-            {t("{owed} still owed to you", { owed: of(g.owed.minor) })}
-          </span>
-        )}
+        <span className="text-sm text-fg2">{t("Received after refunds")}</span>
+      </div>
+      {g.owed.minor > 0 && (
+        <p className="mt-1 text-sm text-fg2 wrap-anywhere">
+          <Fig ids={g.owed.ids} list="/money">
+            {t("{owed} still owed on invoices issued this month", { owed: of(g.owed.minor) })}
+          </Fig>
+        </p>
+      )}
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg2 wrap-anywhere">
+        {g.goal_minor ? t("Goal · {amount}", { amount: of(g.goal_minor) }) : null}
         {!may ? null : g.goal_minor ? (
           <IconButton size="sm" icon={Pencil} label={t("Change the goal")} onClick={() => setEditing(true)} />
         ) : (
-          <Button size="sm" onClick={() => setEditing(true)}>
+          <Button size="sm" kind="ghost" className="-ml-2" onClick={() => setEditing(true)}>
             {t("Set a goal")}
           </Button>
         )}
-      </p>
+      </div>
       {Boolean(g.goal_minor) && (
         <Progress
           value={g.paid.minor}

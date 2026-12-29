@@ -39,21 +39,12 @@ const opens = (i: Insight): Place | null => {
 };
 const open = (p: Place) => (p.panel !== undefined ? openPanel(p.panel, p.id) : go(p.to));
 
-/**
- * Up to three findings. Interrupted actions need review even when another
- * Home update already mentions the same source.
- */
-export function Next({ items }: { items: Insight[] }) {
-  if (!items?.length) return null;
+/** The full evidence and recovery options stay with the selected finding. */
+export function Next({ item }: { item: Insight }) {
   return (
-    <Section title={t("Worth doing next")}>
-      {!items.some((i) => i.state === "review") && (
-        <p className="text-sm text-mute">{t("Most serious first, then the most money at stake")}</p>
-      )}
+    <Section title={item.state === "review" ? t("Check what happened") : t("Worth doing next")}>
       <List>
-        {items.map((i) => (
-          <Step key={i.id} i={i} />
-        ))}
+        <Step i={item} />
       </List>
     </Section>
   );
@@ -71,9 +62,9 @@ function Step({ i }: { i: Insight }) {
   const stop = useAction("watches.remove", { onSuccess: () => toast(t("No longer watched.")) });
   return (
     <li className="flex flex-col gap-2 py-3">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="font-medium">{said(i.title)}</p>
-        {i.worth && <span className="nums shrink-0 text-sm text-mute">{money(i.worth)}</span>}
+        {i.worth && <span className="nums max-w-full text-sm text-fg2">{money(i.worth)}</span>}
       </div>
       <p className="whitespace-pre-line text-sm text-fg2">{said(i.body)}</p>
       {i.state === "review" ? (

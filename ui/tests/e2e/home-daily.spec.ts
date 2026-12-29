@@ -63,7 +63,7 @@ for (const task of [false, true]) {
   test(
     "Home checks " +
       (task ? "blocked tasks" : "workflow questions") +
-      " before an all-clear and retries without remounting the composer",
+      " before offering to resume and retries without remounting the composer",
     async ({ page, app }, info) => {
       const ws = await app.workspace("Service desk");
       await app.call("conversations.create", { title: "Delivery notes" }, ws);
@@ -107,7 +107,8 @@ for (const task of [false, true]) {
       await page.screenshot({ path: info.outputPath("retry.png") });
       failed = false;
       await check.click();
-      await expect(clean).toBeVisible();
+      await expect(clean).toHaveCount(0);
+      await expect(main.getByRole("heading", { name: "Pick up where you left off" })).toBeVisible();
       await expect(check).toHaveCount(0);
       expect(await handle?.evaluate((node) => node.isConnected)).toBe(true);
       await expect(draft).toHaveValue("Keep the client's draft intact");
@@ -144,4 +145,6 @@ test("Home shows a viewer their own unread result after the owner has read it", 
   await expect(main.locator("textarea[data-message]")).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Check again" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Use computer" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Set a goal" })).toHaveCount(0);
+  await expect(main).not.toContainText("Nothing needs you right now");
 });

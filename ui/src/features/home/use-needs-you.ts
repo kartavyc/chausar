@@ -21,7 +21,7 @@ export function useNeedsYou() {
   const ws = useWorkspace().id;
   const approvals = useWaiting();
   const pending = can("approvals.list") ? approvals.list.filter((a) => a.workspace_id === ws) : [];
-  const approvalCount = can("approvals.list") ? approvals.count : 0;
+  const approvalCount = pending.filter((a) => a.state === "pending").length;
   const runs = useOp(
     "runs.list",
     { state: "waiting", limit: 50 },
@@ -32,7 +32,7 @@ export function useNeedsYou() {
     { focus: "needs_help" },
     { enabled: can("tasks.board"), topics: ["runs"] },
   );
-  // A workflow's question has its own cards (OpenQuestions), under the same heading and count.
+  // Workflow questions share the queue, but have their own answer forms.
   const questions = useOp(
     "workflows.questions",
     {},
@@ -74,6 +74,8 @@ export function useNeedsYou() {
   // background requests there could suppress a new question during an outage.
   const cardChecks = [me, ...(can("approvals.list") ? [approvals.query] : []), runs, stuck];
   const checks = [...cardChecks, questions, skills, jobs, moved.query];
+  const asked = questions.isEnabled ? (questions.data ?? []) : [];
+  const relocated = moved.query.isEnabled ? moved.list : [];
   return {
     /** Conversations with something in them that only the person can move. */
     conversations: new Set(
@@ -83,13 +85,13 @@ export function useNeedsYou() {
     ),
     list: list.toSorted((a, b) => b.at - a.at),
     count:
-      list.length -
-      pending.length +
-      approvalCount +
-      (questions.isEnabled ? (questions.data?.length ?? 0) : 0) +
-      proposed +
-      stopped +
-      (moved.query.isEnabled ? moved.list.length : 0),
+      list.length - pending.length + approvalCount + asked.length + proposed + stopped + relocated.length,
+    asked,
+    relocated,
+    proposed,
+    stopped,
+    approvalCount,
+    moreTasks: stuck.isEnabled && !!stuck.data?.more,
     checks,
     ready: checkHome(checks).ready,
     cardsReady: checkHome(cardChecks).ready,

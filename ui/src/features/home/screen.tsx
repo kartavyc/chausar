@@ -2,30 +2,29 @@ import { SquarePen } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { language, locale, t } from "@/i18n";
-import { Button, Page, Section, prefs, useNow } from "@/kit";
+import { Button, Page, Section, cx, prefs, useNow } from "@/kit";
 import { Ask, type HomeBox } from "./ask";
 import { usePrimary } from "./primary";
 import { ContinuePlan, usePlanStep } from "./continue-plan";
 import { ContinueWork } from "./continue-work";
-import { useReplyReminders, ReplyReminders } from "./reply-reminders";
+import { useReplyReminders } from "./reply-reminders";
 import { Briefing } from "./briefing";
 import { Finished } from "./finished";
 import { Desk } from "./desk";
 import { Daily } from "./daily";
 import { useHomeActivity } from "./recent-chats";
 import { Running } from "./running";
-import { Notices } from "./notices";
-import { OpenQuestions } from "@/features/workflows/waits";
-import { SkillProposals } from "@/features/agents/skills";
+import { homeNotices } from "./notices";
+import { Goal } from "./goal";
+import { Updates } from "./updates";
 import { NeedsYou } from "./needs-you";
-import { Next } from "./next";
+import { suggestionsFor } from "./priority";
 
 import { useNeedsYou } from "./use-needs-you";
-import { MovedList } from "@/features/connections/moved";
-import { MyWork, useMyWork } from "@/features/work/mine";
+import { MyWork } from "@/features/work/mine";
 import { Week } from "@/features/plans/week";
 import { useCan } from "@/shell/role";
-import { BackgroundLine, BackgroundTrouble } from "@/features/activity/background";
+import { BackgroundLine } from "@/features/activity/background";
 import { MeetingReminderRows, useCalendarReminders } from "@/features/calendar/reminders";
 import { Link } from "@/shell/router";
 
@@ -46,7 +45,8 @@ export default function Home() {
   const can = useCan();
   const reminders = useReplyReminders(now);
   const meetings = useCalendarReminders();
-  const dueMeetings = meetings.isEnabled ? (meetings.data?.reminders ?? []).filter((row) => row.due) : [];
+  const dueMeetings =
+    meetings.isEnabled && meetings.isSuccess ? (meetings.data?.reminders ?? []).filter((row) => row.due) : [];
   // Counted as the sections below show them, so the heading and the page tell one story.
   const week = useOp("plans.week", {}, { enabled: can("plans.week"), topics: ["plans", "tasks"] });
   const work = week.isEnabled ? (week.data?.work ?? []) : [];
@@ -56,9 +56,18 @@ export default function Home() {
     { focus: "mine" },
     { enabled: people && can("tasks.board"), topics: ["devices", "runs"] },
   );
-  const personal = useMyWork();
-  const mine = assigned.isEnabled ? personal : [];
-  const yours = work.filter((x) => !x.agent_id && !x.has_person && !SETTLED.has(x.state));
+  const mine = assigned.isEnabled
+    ? (assigned.data?.tasks ?? []).filter(
+        (task) => task.workspace_id === ws && task.state !== "stuck" && task.state !== "failed",
+      )
+    : [];
+  const shown = new Set([
+    ...mine.map((task) => task.id),
+    ...needs.list.filter((n) => n.kind === "stuck").map((n) => n.key),
+  ]);
+  const yours = work.filter(
+    (x) => !shown.has(x.task_id) && !x.agent_id && !x.has_person && !SETTLED.has(x.state),
+  );
   const next = useOp(
     "insights.list",
     { states: ["open", "review"], limit: 3 },
@@ -67,9 +76,21 @@ export default function Home() {
   const said = useOp(
     "notices.list",
     { language: language() },
-    { enabled: can("notices.list"), topics: ["sites"] },
+    {
+      enabled: can("notices.list"),
+      topics: ["sites", "providers", "routines", "workflow_runs"],
+      every: 30_000,
+    },
   );
-  const aside = said.isEnabled ? (said.data?.list ?? []).filter((n) => n.kind === "enquiries").length : 0;
+  const notices =
+    said.isEnabled && said.isSuccess && said.data.workspace_id === ws ? homeNotices(said.data.list) : [];
+  const month = useOp(
+    "money.goal",
+    {},
+    { enabled: can("money.goal"), every: 60_000, topics: ["objects", "money", "workspaces"] },
+  );
+  const goal = month.isEnabled && month.isSuccess ? month.data : undefined;
+  const hasGoal = !!(goal?.goal_minor || goal?.paid.minor || goal?.owed.minor);
   const [since] = useState(() => prefs.get().seen[ws] ?? 0);
   const talks = useHas("conversations.create") && can("conversations.create");
   const resume = usePlanStep();
@@ -80,11 +101,7 @@ export default function Home() {
       enabled: talks && activity.empty && can("objects.query"),
     },
   );
-  const suggestions = next.isEnabled
-    ? (next.data ?? [])
-        .slice(0, 3)
-        .filter((i) => i.state === "review" || !i.evidence.some((id) => updated.has(id)))
-    : [];
+  const suggestions = next.isEnabled ? suggestionsFor(next.data ?? [], needs.list, updated) : [];
   const named = new Set([...updated, ...suggestions.flatMap((i) => i.evidence)]);
   // This read returns figures only. Recheck while Home stays open across
   // the workspace's evening cutoff or midnight, even without record edits.
@@ -113,110 +130,131 @@ export default function Home() {
   const counts = {
     needs: needs.count,
     yours: yours.length + mine.length,
-    next: updated.size + suggestions.length,
-    aside: aside + reminders.items.length + dueMeetings.length,
+    next: home.items.length + suggestions.length,
+    aside: notices.length + reminders.items.length + dueMeetings.length,
   };
-  const room = !resume && !scheduled && !Object.values(counts).some(Boolean);
-  const fresh = talks && room && activity.empty && (!customers.isEnabled || customers.data?.total === 0);
-  const recent = (
-    <ContinueWork
-      chats={activity.recent}
-      earning={resume?.source}
-      waiting={can("approvals.answer") ? needs.conversations : undefined}
-    />
+  const busy = Object.values(counts).some(Boolean);
+  const hasBriefing = !!(
+    scheduled ||
+    data?.since?.messages ||
+    data?.happened.length ||
+    [data?.received, data?.outstanding, data?.since?.received].some((figures) =>
+      Object.values(figures ?? {}).some((f) => f.minor !== 0),
+    )
   );
-  const busy = needs.count > 0 || !!(mine.length || reminders.items.length || dueMeetings.length);
+  const side = !!(
+    hasBriefing ||
+    hasGoal ||
+    mine.length ||
+    yours.length ||
+    activity.current.working.length ||
+    activity.current.pending.length
+  );
+  const fresh =
+    talks &&
+    !busy &&
+    !side &&
+    !resume &&
+    !(week.isEnabled && week.data) &&
+    activity.empty &&
+    (!customers.isEnabled || customers.data?.total === 0);
+  const desktop = window.__CHAUSAR__?.platform === "desktop";
   return (
-    <Page title={t("Home")} width={fresh ? "reading" : "wide"}>
+    <Page title={desktop ? t("Today") : t("Home")} width={side ? "wide" : "reading"}>
       <div className="@container">
-        <div className="grid items-start gap-7 pt-4 narrow:pt-1 @min-[52rem]:grid-cols-[minmax(0,1fr)_18rem] @min-[52rem]:gap-9 @min-[59rem]:grid-cols-[minmax(0,1fr)_19rem] @min-[59rem]:gap-12">
-          <div className="contents min-w-0 @min-[52rem]:block">
-            <div className="min-w-0">
-              <div className="mb-1 flex min-h-7 flex-wrap items-center gap-2">
-                <p className="mr-auto text-sm font-medium text-fg2">
-                  {new Intl.DateTimeFormat(locale(), {
-                    timeZone: timezone,
-                    weekday: "long",
-                    day: "numeric",
-                    month: "long",
-                  }).format(now)}
-                  {away && <span className="font-normal text-mute"> · {timezone}</span>}
-                </p>
-                {talks && busy && (
-                  <Button size="sm" kind="ghost" icon={SquarePen} onClick={() => box.current?.focus()}>
-                    {home.filled ? t("Edit draft") : t("New request")}
-                  </Button>
-                )}
-              </div>
-              <Daily
-                activity={activity}
-                scheduled={scheduled > 0}
-                checks={[
-                  ...needs.checks,
-                  reminders.query,
-                  meetings,
-                  customers,
-                  today,
-                  week,
-                  assigned,
-                  next,
-                  said,
-                  home.settings,
-                  home.updates,
-                ]}
-                counts={counts}
-                fresh={fresh}
-                continuing={Boolean(resume)}
-              />
-              {/* A slow check must not hide an already known request. */}
-              <NeedsYou list={needs.list} />
-              {can("workflows.questions") && <OpenQuestions />}
-              {can("jobs.list") && <BackgroundTrouble />}
-              <ReplyReminders items={reminders.items} />
-              {dueMeetings.length > 0 && (
-                <Section
-                  title={t("Meeting reminders due")}
-                  aside={
-                    <Link to="/calendar?reminders=1" className="text-accent-text hover:underline">
-                      {t("Private meeting reminders")}
-                    </Link>
-                  }
-                >
-                  <MeetingReminderRows reminders={dueMeetings} />
-                </Section>
+        <div
+          className={cx(
+            "grid grid-cols-1 items-start gap-y-6",
+            fresh ? "pt-[clamp(1rem,14dvh,9rem)] narrow:pt-[6dvh]" : "pt-3 narrow:pt-0",
+            side &&
+              "@min-[50rem]:grid-cols-[minmax(0,1fr)_17rem] @min-[50rem]:gap-x-9 @min-[59rem]:grid-cols-[minmax(0,1fr)_18rem] @min-[59rem]:gap-x-12",
+          )}
+        >
+          <div className="min-w-0">
+            <div className="mb-1 flex min-h-7 flex-wrap items-center gap-2">
+              <p className="mr-auto min-w-0 text-sm font-medium wrap-anywhere text-fg2">
+                {new Intl.DateTimeFormat(locale(), {
+                  timeZone: timezone,
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                }).format(now)}
+                {away && <span className="font-normal text-mute"> · {timezone}</span>}
+              </p>
+              {talks && busy && (
+                <Button size="sm" kind="ghost" icon={SquarePen} onClick={() => box.current?.focus()}>
+                  {home.filled ? t("Edit draft") : t("New request")}
+                </Button>
               )}
-              {resume && <ContinuePlan step={resume} />}
-              <MyWork tasks={mine} />
-              {talks && <Ask home={home} box={box} fresh={fresh} />}
-              {room && activity.recent.length > 0 && <div className="mb-7">{recent}</div>}
-              {said.isEnabled && <Notices />}
             </div>
-            <div className="order-3 min-w-0 empty:hidden @min-[52rem]:mt-7">
-              {can("skills.list") && <SkillProposals className="mb-10" />}
-              <MovedList className="mb-10" />
-              <Briefing b={briefing} yours={yours} quiet={talks || !room} />
-              <Next items={suggestions} />
-              {week.isEnabled && <Week leave={[...yours.map((y) => y.task_id), ...mine.map((x) => x.id)]} />}
-              {can("jobs.list") && <BackgroundLine />}
-              {activity.finished.length > 0 && (
-                <Finished
-                  runs={activity.finished}
-                  recent={new Set(activity.recent.map((c) => c.id))}
-                  earning={resume?.source}
-                  since={since}
-                  shown={work.map((x) => x.task_id)}
-                />
-              )}
+            <Daily
+              activity={activity}
+              scheduled={hasBriefing || hasGoal}
+              checks={[
+                ...needs.checks,
+                reminders.query,
+                meetings,
+                customers,
+                today,
+                month,
+                week,
+                assigned,
+                next,
+                said,
+                home.settings,
+                home.updates,
+              ]}
+              counts={counts}
+              fresh={fresh}
+              continuing={!!resume || !!activity.recent.length}
+            />
+            {/* An alert that is due stays visible even while another request is being reviewed. */}
+            {dueMeetings.length > 0 && (
+              <Section
+                className="mb-4! [&>header]:flex-wrap [&>header]:gap-y-1"
+                title={t("Meeting reminders due")}
+                aside={
+                  <Link to="/calendar?reminders=1" className="text-accent-text hover:underline">
+                    {t("Private meeting reminders")}
+                  </Link>
+                }
+              >
+                <MeetingReminderRows reminders={dueMeetings} />
+              </Section>
+            )}
+            <NeedsYou needs={needs} suggestions={suggestions} notices={notices} reminders={reminders.items} />
+            {talks && <Updates home={home} box={box} />}
+            {resume ? (
+              <ContinuePlan step={resume} />
+            ) : (
+              <ContinueWork
+                chats={activity.recent}
+                waiting={can("approvals.answer") ? needs.conversations : undefined}
+              />
+            )}
+            {talks && <Ask home={home} box={box} fresh={fresh} />}
+            <div className={fresh ? "mt-10" : "mt-4"}>
+              <Desk fresh={fresh} talks={talks} goal={hasGoal ? undefined : goal} />
             </div>
           </div>
-          <div className="contents min-w-0 @min-[52rem]:block">
-            <div className="peer order-2 min-w-0 space-y-7 empty:hidden @min-[52rem]:mb-7">
-              <Running {...activity.current} />
-              {!room && recent}
-            </div>
-            <div className="order-last min-w-0 border-t border-line pt-4 @min-[52rem]:peer-empty:border-t-0 @min-[52rem]:peer-empty:pt-0">
-              <Desk fresh={fresh} talks={talks} />
-            </div>
+          <div className="min-w-0 space-y-6 empty:hidden @min-[50rem]:row-span-2 @min-[50rem]:pt-1 [&>section]:mb-0">
+            <Running {...activity.current} />
+            <MyWork tasks={mine} />
+            <Briefing b={briefing} yours={yours} />
+            {hasGoal && <Goal goal={goal} />}
+          </div>
+          <div className="min-w-0 empty:hidden">
+            {week.isEnabled && <Week leave={[...yours.map((y) => y.task_id), ...shown]} />}
+            {can("jobs.list") && <BackgroundLine />}
+            {activity.finished.length > 0 && (
+              <Finished
+                runs={activity.finished}
+                recent={new Set(resume ? [] : activity.recent.map((c) => c.id))}
+                earning={resume?.source}
+                since={since}
+                shown={work.map((x) => x.task_id)}
+              />
+            )}
           </div>
         </div>
       </div>

@@ -1,8 +1,20 @@
-import { type FormEvent, useState } from "react";
-import { useAction } from "@/engine";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { useAction, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, Input, Time, date } from "@/kit";
-import { ClipboardList, ShieldQuestion } from "lucide-react";
+import { Button, Input, Time, date, money, cx } from "@/kit";
+import {
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  ShieldQuestion,
+  type LucideIcon,
+  CircleHelp,
+  CircleAlert,
+  Bell,
+  BookOpen,
+  MessagesSquare,
+  ListChecks,
+} from "lucide-react";
 import { openPanel } from "@/shell/panel";
 import { taskReview, useTaskTeam } from "@/features/work/review";
 import { useResponsiblePeople } from "@/features/work/people";
@@ -10,62 +22,249 @@ import { needsActionReview, taskProblem } from "@/features/work/words";
 import { Link, go } from "@/shell/router";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { WatchedApproval } from "@/features/approvals/watching";
-import type { Need } from "./use-needs-you";
+import type { Need, useNeedsYou } from "./use-needs-you";
 import { agentName } from "@/features/agents/names";
 import { useCan, useMay } from "@/shell/role";
 import { RequiredConnection } from "@/features/connections/required";
 import { ownerConnects, useMayConnectAI } from "@/features/ai/where";
 
-/** Each one can be dealt with here. They share one look, so the eye can run down them. */
-export function NeedsYou({ list }: { list: Need[] }) {
+import type { Insight, NoticeLine, ThreadRow, WorkflowQuestion } from "@/contracts";
+import { heading } from "@/features/approvals/who";
+import { QuestionCard } from "@/features/workflows/question";
+import { BackgroundTrouble } from "@/features/activity/background";
+import { MovedList } from "@/features/connections/moved";
+import { SkillProposals } from "@/features/agents/skills";
+import { said } from "@/i18n/said";
+import { priority, byPriority, type Ranked } from "./priority";
+import { Next } from "./next";
+import { Notice } from "./notices";
+import { ReplyReminders } from "./reply-reminders";
+
+type Row = Ranked & {
+  key: string;
+  title: string;
+  icon: LucideIcon;
+  detail: ReactNode;
+  meta?: string;
+  decided?: boolean;
+};
+
+function request(n: Need): Row {
+  const base = { key: n.key, rank: priority(n), at: -n.at };
+  if (n.kind === "approval") {
+    const a = n.approval;
+    return {
+      ...base,
+      at: a.expires_at,
+      icon: ShieldQuestion,
+      title: heading(a),
+      meta: a.facts.amount && !a.facts.quoted ? money(a.facts.amount) : undefined,
+      decided: a.state !== "pending",
+      detail: <WatchedApproval approval={a} />,
+    };
+  }
+  if (n.kind === "wait") return { ...base, icon: CircleHelp, title: n.wait.title, detail: <Held need={n} /> };
+  return {
+    ...base,
+    icon: ClipboardList,
+    title:
+      n.task.state === "failed"
+        ? t("Did not finish: {what}", { what: n.task.title })
+        : t("Stuck: {what}", { what: n.task.title }),
+    meta: n.task.overdue ? t("Overdue") : undefined,
+    detail: <Stuck need={n} />,
+  };
+}
+
+type Queue = {
+  needs: ReturnType<typeof useNeedsYou>;
+  suggestions: Insight[];
+  notices: NoticeLine[];
+  reminders: ThreadRow[];
+};
+
+// The workflow form focuses its first field on mount. Only mount a form
+// with fields after an explicit request so a new question can't steal typing.
+function Workflow({ question }: { question: WorkflowQuestion }) {
+  const [show, setShow] = useState(false);
+  const answer = useMay("workflows.answer");
+  if (answer && (show || !question.fields.length)) return <QuestionCard question={question} titled />;
+  return (
+    <div className="rounded-lg border border-line bg-surface p-4">
+      <p className="text-sm text-wait-strong">{t("{workflow} asks", { workflow: question.title })}</p>
+      <p className="mt-1 font-medium whitespace-pre-wrap">{question.question}</p>
+      {question.details && <p className="mt-1 text-fg2 whitespace-pre-wrap">{question.details}</p>}
+      {answer && (
+        <Button className="mt-3" onClick={() => setShow(true)}>
+          {t("Review question")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function rowsFor({ needs, suggestions, notices, reminders }: Queue) {
+  const rows = needs.list.map(request);
+  for (const q of needs.asked) {
+    rows.push({
+      key: q.id,
+      icon: CircleHelp,
+      title: q.question,
+      rank: 4,
+      at: -q.asked_at,
+      detail: (
+        <section aria-label={t("Questions from workflows")}>
+          <Workflow question={q} />
+        </section>
+      ),
+    });
+  }
+  if (needs.relocated.length)
+    rows.push({
+      key: "moved",
+      icon: CircleAlert,
+      title: t("Whose record is it?"),
+      rank: 3,
+      at: 0,
+      meta: String(needs.relocated.length),
+      detail: <MovedList />,
+    });
+  if (needs.stopped)
+    rows.push({
+      key: "background",
+      icon: CircleAlert,
+      title: t("Background work that stopped"),
+      rank: 4,
+      at: 0,
+      meta: String(needs.stopped),
+      detail: <BackgroundTrouble />,
+    });
+  if (needs.proposed)
+    rows.push({
+      key: "skills",
+      icon: BookOpen,
+      title: t("Skills waiting for you"),
+      rank: 5,
+      at: 1,
+      meta: String(needs.proposed),
+      detail: <SkillProposals />,
+    });
+  if (reminders.length)
+    rows.push({
+      key: "replies",
+      icon: MessagesSquare,
+      title: t("Still waiting for a reply"),
+      rank: 4,
+      at: 1,
+      meta: String(reminders.length),
+      detail: <ReplyReminders items={reminders} />,
+    });
+  for (const notice of notices)
+    rows.push({
+      key: notice.key,
+      icon: Bell,
+      title: notice.title,
+      rank: 4,
+      at: -notice.at,
+      detail: <Notice item={notice} />,
+    });
+  for (const [at, i] of suggestions.entries())
+    rows.push({
+      key: i.id,
+      icon: i.state === "review" ? CircleAlert : ListChecks,
+      title: said(i.title),
+      meta: i.worth ? money(i.worth) : undefined,
+      rank: i.state === "review" ? 0 : i.kind === "overdue_invoice" || i.severity === "high" ? 3 : 5,
+      at,
+      detail: <Next item={i} />,
+    });
+  return rows.sort(byPriority);
+}
+
+export function NeedsYou(props: Queue) {
+  const { approvalCount, list, moreTasks } = props.needs;
   const [all, setAll] = useState(false);
-  // A new request must not unmount an answer the owner is still typing.
+  const [expanded, setExpanded] = useState<string>();
+  // Keep the actual form mounted when a higher-priority request arrives.
   const [editing, setEditing] = useState(() => new Set<string>());
   const can = useCan();
-  if (!list.length) return null;
-  // Never let a new question or a kept receipt cover a pending decision.
-  // Keep answered cards mounted so the outcome remains visible.
-  const pending = list.filter((n) => n.kind === "approval" && n.approval.state === "pending");
-  const open = list.filter((n) => n.kind !== "approval" || n.approval.state === "pending");
-  const first = pending[0] ?? open[0];
-  const collapsed = list.filter(
-    (n) => n === first || editing.has(n.key) || (n.kind === "approval" && n.approval.state !== "pending"),
-  );
-  const more = list.length - collapsed.length;
+  const rows = rowsFor(props);
+  if (!rows.length) return null;
+  const open = rows.filter((r) => !r.decided);
+  const first = open[0];
+  const more = open.length > 3;
+  const total = props.needs.count + props.suggestions.length + props.notices.length + props.reminders.length;
+  const show = (key: string) => setExpanded(expanded === key ? undefined : key);
   return (
-    <section aria-label={t("Needs you")} className="mb-5 flex flex-col gap-3 last:mb-0">
-      {pending.length > 0 && open.length > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
-          <span className="inline-flex items-center gap-2">
+    <section aria-label={t("Needs you")} className="mb-5 min-w-0 wrap-anywhere">
+      {approvalCount > 0 && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+          <span className="inline-flex items-center gap-2 text-wait-strong">
             <ShieldQuestion size={16} aria-hidden />
-            {tn(pending.length, "1 approval waiting", "{n} approvals waiting")}
+            {tn(approvalCount, "1 approval waiting", "{n} approvals waiting")}
           </span>
           {can("approvals.answer") && (
-            <Link to="/approvals" className="text-accent-text hover:underline">
+            <Link to="/approvals" className="rounded py-1 text-fg2 hover:underline">
               {t("Review all approvals")}
             </Link>
           )}
         </div>
       )}
-      {(all ? list : collapsed).map((n) =>
-        n.kind === "approval" ? (
-          <WatchedApproval key={n.key} approval={n.approval} />
-        ) : n.kind === "wait" ? (
-          <Held key={n.key} need={n} keep={() => setEditing((old) => new Set(old).add(n.key))} />
-        ) : (
-          <Stuck key={n.key} need={n} />
-        ),
-      )}
-      {list.filter((n) => n.kind === "stuck").length > 1 && (
-        <Link to="/work?focus=needs_help" className="self-start text-sm text-link hover:underline">
-          {t("See all tasks needing help")}
-        </Link>
-      )}
-      {more > 0 && (
-        <Button kind="ghost" className="self-start" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? t("Show less") : t("Show {n} more", { n: more })}
-        </Button>
-      )}
+      {rows.map((row, index) => {
+        const pinned = row === first || row.decided || editing.has(row.key);
+        const full = pinned || expanded === row.key;
+        if (index > 2 && !full && !all) return null;
+        const Arrow = full ? ChevronDown : ChevronRight;
+        return (
+          <div key={row.key} className={cx("min-w-0", full ? "mb-2" : "border-b border-line")}>
+            {!pinned && (
+              <button
+                type="button"
+                className="flex min-h-9 w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm hover:bg-hover touch:min-h-10"
+                aria-expanded={full}
+                onClick={() => show(row.key)}
+              >
+                <row.icon size={15} className="shrink-0 text-fg2" aria-hidden />
+                <bdi className="min-w-0 flex-1 truncate font-medium">{row.title}</bdi>
+                {row.meta && <span className="nums max-w-1/2 text-fg2">{row.meta}</span>}
+                <Arrow size={15} className="shrink-0 text-mute" aria-hidden />
+              </button>
+            )}
+            {full && (
+              <div
+                className="min-w-0 [&>section]:mb-0 narrow:[&_button]:h-auto narrow:[&_button]:min-h-8 narrow:[&_button]:max-w-full narrow:[&_button]:whitespace-normal"
+                onChangeCapture={() => {
+                  if (!editing.has(row.key)) setEditing((old) => new Set(old).add(row.key));
+                }}
+              >
+                {row.detail}
+              </div>
+            )}
+            {/* Tab continues into the newly revealed rows. */}
+            {index === 2 && more && (
+              <Button
+                className="my-1"
+                kind="ghost"
+                size="sm"
+                aria-expanded={all}
+                onClick={() => {
+                  setExpanded(undefined);
+                  setAll(!all);
+                }}
+              >
+                {all ? t("Show less") : t("Review all ({n})", { n: total })}
+              </Button>
+            )}
+          </div>
+        );
+      })}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 empty:hidden">
+        {(moreTasks || list.filter((n) => n.kind === "stuck").length > 1) && (
+          <Link to="/work?focus=needs_help" className="text-sm text-link hover:underline">
+            {t("See all tasks needing help")}
+          </Link>
+        )}
+      </div>
     </section>
   );
 }
@@ -73,7 +272,7 @@ export function NeedsYou({ list }: { list: Need[] }) {
 const card = "flex items-start gap-3 rounded-lg border border-line bg-surface p-4";
 
 /** A question, or an account to connect, that work is standing still for. */
-function Held({ need: { run, wait }, keep }: { need: Extract<Need, { kind: "wait" }>; keep: () => void }) {
+function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }) {
   const { byId } = useAgents();
   const [text, setText] = useState("");
   const answer = useAction("messages.answer");
@@ -108,7 +307,6 @@ function Held({ need: { run, wait }, keep }: { need: Extract<Need, { kind: "wait
             <Input
               value={text}
               onChange={(e) => {
-                if (!text) keep();
                 setText(e.target.value);
               }}
               aria-label={t("Your answer")}
@@ -146,6 +344,7 @@ function Held({ need: { run, wait }, keep }: { need: Extract<Need, { kind: "wait
 }
 
 function Stuck({ need: { task } }: { need: Extract<Need, { kind: "stuck" }> }) {
+  const { timezone } = useWorkspace();
   const { current, eligible, source } = useTaskTeam(task);
   const { name } = useResponsiblePeople();
   const key = task.responsibility?.person_key;
@@ -176,7 +375,7 @@ function Stuck({ need: { task } }: { need: Extract<Need, { kind: "stuck" }> }) {
               {" "}
               ·{" "}
               <span className={task.overdue ? "font-medium text-fail" : undefined}>
-                {t("Due {day}", { day: date(task.due_at) })}
+                {t("Due {day}", { day: date(task.due_at, { timeZone: timezone }) })}
               </span>
             </>
           )}

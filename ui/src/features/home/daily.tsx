@@ -1,7 +1,7 @@
 import { Activity, MailOpen, RefreshCw } from "lucide-react";
 import { useHasAll, useStatus, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button } from "@/kit";
+import { Button, cx } from "@/kit";
 import { showActivity } from "@/shell/layout";
 import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
@@ -50,7 +50,7 @@ export function Daily({
   // An invalidated empty response cannot confirm there is nothing to do.
   const known = online && state.ready && !(quiet && !continuing && !fresh && state.refreshing);
   const title =
-    quiet && !continuing && (live || pending.length > 0 || scheduled)
+    quiet && (live || pending.length > 0 || scheduled)
       ? t("Today’s work")
       : !known
         ? state.failed || !online
@@ -60,8 +60,13 @@ export function Daily({
           ? t("Today’s work")
           : headline(counts, fresh, continuing);
   return (
-    <div className="mb-6" aria-live="polite">
-      <h2 className="text-[2rem] leading-snug font-semibold tracking-[-.035em] text-balance narrow:text-2xl">
+    <div className={fresh ? "mb-6" : "mb-4"} aria-live="polite">
+      <h2
+        className={cx(
+          "leading-snug font-semibold tracking-[-.035em] text-balance narrow:text-2xl",
+          fresh ? "text-[2.25rem]" : "text-[1.75rem]",
+        )}
+      >
         {title}
       </h2>
       {live && (
