@@ -41,7 +41,7 @@ test("add a correction to the current reply without stopping the original work",
   await expect(queue.getByText("Sent to the AI. Waiting for confirmation.")).toBeVisible();
   expect((await chat()).active.map((r) => r.id)).toEqual([run.run_id]);
   await expect(queue.getByText("Include paintbrushes too")).toHaveCount(0, { timeout: 20_000 });
-  await expect(page.getByText("The AI accepted the correction.")).toBeVisible();
+  await expect(page.getByText("The AI accepted the correction.", { exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "You said" }).last()).toContainText(
     "Include paintbrushes too",
   );

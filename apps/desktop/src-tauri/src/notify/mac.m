@@ -119,9 +119,9 @@ void chausar_notices_install(void (*callback)(const char *)) {
         [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification
             object:nil queue:nil usingBlock:^(__unused NSNotification *event) { check_permission(); }];
         [NSDistributedNotificationCenter.defaultCenter addObserverForName:@"com.apple.screenIsLocked"
-            object:nil queue:nil usingBlock:^(NSNotification *event) { clear_previews(UNUserNotificationCenter.currentNotificationCenter); }];
+            object:nil queue:nil usingBlock:^(__unused NSNotification *event) { clear_previews(UNUserNotificationCenter.currentNotificationCenter); }];
         [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceSessionDidResignActiveNotification
-            object:nil queue:nil usingBlock:^(NSNotification *event) { clear_previews(UNUserNotificationCenter.currentNotificationCenter); }];
+            object:nil queue:nil usingBlock:^(__unused NSNotification *event) { clear_previews(UNUserNotificationCenter.currentNotificationCenter); }];
     }
 }
 
