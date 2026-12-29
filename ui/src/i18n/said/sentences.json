@@ -3609,6 +3609,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check open orders and the limit in Content under Generations.",
+      "crate": "content"
+    },
+    {
       "text": "Check organization sign-in setup",
       "crate": "server"
     },
@@ -4011,6 +4015,10 @@
     {
       "text": "Check the original mailbox before settling the receipt in Activity.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the original order in Content under Generations.",
+      "crate": "content"
     },
     {
       "text": "Check the original provider account. The request will not be repeated.",
@@ -5107,6 +5115,10 @@
     {
       "text": "Choose one bot to reply.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose one customer for this update.",
+      "crate": "business"
     },
     {
       "text": "Choose one element reference, one named control or one pair of coordinates.",
@@ -12837,6 +12849,10 @@
       "crate": "agents"
     },
     {
+      "text": "Open paid pictures and videos across this workspace",
+      "crate": "content"
+    },
+    {
       "text": "Open runs of the old fee letter and candidate reply workflows will stop. Their pending questions and fee drafts that have yet to start sending will be cancelled. Review any waiting replies in your desk mailbox. For a new agreement, send the fee again with the updated workflow.",
       "crate": "market"
     },
@@ -13151,6 +13167,10 @@
     {
       "text": "Paid per search and per page read; new accounts get free credit. See exa.ai/pricing.",
       "crate": "connect"
+    },
+    {
+      "text": "Paid pictures and videos per run",
+      "crate": "content"
     },
     {
       "text": "Paid so far",
@@ -15483,6 +15503,10 @@
     {
       "text": "Review the current settings again before starting an attempt.",
       "crate": "workflows"
+    },
+    {
+      "text": "Review the customer’s status before adding an update.",
+      "crate": "business"
     },
     {
       "text": "Review the existing customer in Money before recording the fee.",
@@ -23833,6 +23857,10 @@
       "crate": "server"
     },
     {
+      "text": "This customer is no longer active.",
+      "crate": "business"
+    },
+    {
       "text": "This dashboard changed since it was shown for sharing, so it is not published.",
       "crate": "dashboards"
     },
@@ -24377,6 +24405,10 @@
       "crate": "business"
     },
     {
+      "text": "This order key was already used for a different request, price or account.",
+      "crate": "content"
+    },
+    {
       "text": "This package cannot keep automatic AI switching off.",
       "crate": "market"
     },
@@ -24698,6 +24730,10 @@
     },
     {
       "text": "This request would exceed the paid picture and video limit for this run.",
+      "crate": "content"
+    },
+    {
+      "text": "This request would exceed the workspace limit for open paid pictures and videos.",
       "crate": "content"
     },
     {
@@ -25747,6 +25783,10 @@
     {
       "text": "Use a UTF-8 text file.",
       "crate": "providers"
+    },
+    {
+      "text": "Use a UUID for the order key.",
+      "crate": "content"
     },
     {
       "text": "Use a chat title of up to 120 characters on one line.",

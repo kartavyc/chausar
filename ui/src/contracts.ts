@@ -4213,6 +4213,8 @@ export type Create = {
   type: string;
   fields?: Record<string, unknown>;
   links?: LinkInput[];
+  /** For a note or commitment from a customer brief, the active customer version reviewed. */
+  customer_version?: number | null;
   /** `owner`, `playbook:{id}`, `agent:{id}`. */
   origin?: string | null;
   /** Where the values came from (`connector:gmail`, `import:csv`), kept as lineage. */
@@ -6486,6 +6488,8 @@ export type GenerateInput = {
   confirm_cost?: boolean;
   /** The quote viewed before confirming. A change requires a fresh decision. */
   expected_quote?: Quote | null;
+  /** One UUID per paid order. Reuse it only to retry that order, including after a lost reply. */
+  order_key?: string | null;
 };
 
 export type GenerateOutcome = {
@@ -6557,6 +6561,13 @@ export type GenerationSpend = {
   unpriced: number;
   /** In progress or interrupted, without a confirmed charge. */
   outstanding: number;
+  /** Pending estimates by currency, excluded from both actual and finished estimates. */
+  pending_estimates: Money[];
+  pending_unpriced: number;
+  /** All open paid pictures and videos, including direct orders and other runs. */
+  open_units: number;
+  /** No workspace-wide limit until explicitly set by the owner. */
+  open_limit?: number | null;
   limit: number;
   /** Extra owner review of all paid generation by agents and workflows. */
   always_ask: boolean;
@@ -10726,6 +10737,11 @@ export type OpenLink = {
 
 export type OpenLinks = Record<string, unknown>;
 
+/** A change must distinguish "turn off" from an omitted field. */
+export type OpenMediaLimit = "off" | {
+  units: number;
+};
+
 export type OpenMessageSide = {
   id: string;
   message_id: string;
@@ -11479,9 +11495,11 @@ export type Paid = "once" | "monthly";
 export type PaidGenerationLimit = {
   /** Paid pictures and videos combined per agent or workflow run. Zero blocks them. */
   units: number;
-  /** Omit to change only the picture and video limit. */
+  /** Omit to preserve the workspace limit, including on older clients. */
+  open_limit?: OpenMediaLimit | null;
+  /** Omit to preserve the workspace approval rule. */
   always_ask?: boolean | null;
-  /** Required with always_ask. Use the revision shown by content.spend. */
+  /** Required with always_ask or open_limit. Use the revision shown by content.spend. */
   revision?: string | null;
 };
 
