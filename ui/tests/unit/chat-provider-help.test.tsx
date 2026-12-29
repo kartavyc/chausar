@@ -140,7 +140,7 @@ it("distinguishes a launch from success and shows Pi actions and failures in bot
     expect(summary.status).toBe(hi ? "शुरू होने की सूचना मिली" : "Launch reported");
     const html = renderToStaticMarkup(<ProviderHelpDetails summary={summary} />);
     expect(html).toContain(hi ? "नतीजे की सूचना अभी नहीं मिली है" : "hasn’t reported the outcome");
-    expect(html).toContain(hi ? "फ़ाइलें खोजें" : "Search files");
+    expect(html).toContain(hi ? "फ़ाइलें खोजना" : "Search files");
     expect(html).not.toContain(hidden);
     const failure = providerHelpSummary({
       ...step,

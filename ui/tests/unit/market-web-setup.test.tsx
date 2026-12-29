@@ -155,7 +155,9 @@ it("keeps client registration, missing headers and stale accounts out of tool ch
   ]) {
     expect(review(high, [{ ...partial, ...change }], partial.id)).not.toContain(">Check tools<");
   }
-  const installed = review(high, [{ ...partial, origin: "market:mcp/example" }], partial.id);
+  const packaged = { ...partial, origin: "market:mcp/example" };
+  expect(review(high, [packaged], partial.id)).not.toContain("Remove from workspace");
+  const installed = review(high, [{ ...packaged, removal_review: "review-for-this-account" }], partial.id);
   expect(installed).toContain("review the package first");
   expect(installed).not.toContain("Remove from workspace");
 });

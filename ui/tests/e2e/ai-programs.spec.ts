@@ -462,6 +462,19 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
         id: string;
       }
     ).id;
+    // This fixture exercises an actionable warning, even during local quiet hours.
+    await app.call(
+      "briefings.settings_save",
+      {
+        morning: false,
+        morning_at: "08:00",
+        evening: false,
+        evening_at: "18:00",
+        quiet_from: "00:00",
+        quiet_to: "00:00",
+      },
+      ws,
+    );
     const providers = (await app.call("providers.list", {}, ws)) as Provider[];
     const warning = providers.find((provider) => provider.id === "hermes")?.before_connect;
     expect(warning).toBeTruthy();
