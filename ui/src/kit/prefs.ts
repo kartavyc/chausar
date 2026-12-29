@@ -3,8 +3,12 @@ import { servers, windowComputer } from "@/engine/servers";
 import {
   type Appearance,
   type Colors,
+  type Reading,
   type Theme,
   colorsFor,
+  readingDefaults,
+  readingFor,
+  textScaleFor,
   themeFor,
   withColors,
   withTheme,
@@ -26,7 +30,7 @@ export const graphicsRecovery = () =>
   typeof window !== "undefined" && window.__CHAUSAR_GRAPHICS_RECOVERY__ === true;
 
 /** How this device likes to see Chausar. Never sent to the engine. */
-export type Prefs = Appearance & {
+export interface Prefs extends Appearance, Reading {
   language: "en" | "hi";
   textScale: number;
   backdrop: Backdrop;
@@ -57,9 +61,10 @@ export type Prefs = Appearance & {
   /** When Home was last looked at, per workspace: what "finished since you left" counts from. */
   seen: Record<string, number>;
   shortcuts: Record<string, string>;
-};
+}
 
 const defaults: Prefs = {
+  ...readingDefaults,
   theme: "system",
   bubbleStyle: "filled",
   language: "en",
@@ -118,10 +123,17 @@ export function applyPrefs() {
     if (value) root.style.setProperty(key, value);
     else root.style.removeProperty(key);
   }
-  root.lang = p.language;
-  root.style.setProperty("--text-scale", String(p.textScale));
+  root.lang = p.language === "hi" ? "hi" : "en";
+  root.style.setProperty("--text-scale", String(textScaleFor(p.textScale)));
   if (p.font === "system") root.dataset.font = "system";
   else delete root.dataset.font;
+  const reading = readingFor(p);
+  if (reading.codeFont === "auto") delete root.dataset.codeFont;
+  else root.dataset.codeFont = reading.codeFont;
+  if (reading.chatSpacing === "normal") delete root.dataset.chatSpacing;
+  else root.dataset.chatSpacing = reading.chatSpacing;
+  if (reading.menuAnimation) delete root.dataset.menuAnimation;
+  else root.dataset.menuAnimation = "off";
   if (p.reduceMotion === true || graphicsRecovery()) root.dataset.motion = "reduced";
   else delete root.dataset.motion;
   if (p.startupAnimation === false) root.dataset.startupAnimation = "off";

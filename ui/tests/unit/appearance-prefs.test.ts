@@ -78,3 +78,43 @@ test("logo colour is validated, readable in both themes, persisted and reset", a
   again.prefs.set((p) => ({ ...p, logoColor: null }));
   expect((await load()).styles["--logo-color"]).toBeUndefined();
 });
+
+test("reading choices apply live and reset together without changing other device preferences", async () => {
+  const load = device({
+    theme: "dark",
+    font: "system",
+    textScale: 1.25,
+    startupAnimation: false,
+    reduceMotion: true,
+  });
+  const { prefs, shown } = await load();
+  const before = { ...shown };
+  expect(before).toEqual({ theme: "dark", font: "system", startupAnimation: "off", motion: "reduced" });
+  prefs.set((p) => ({ ...p, codeFont: "chausar", chatSpacing: "compact", menuAnimation: false }));
+  expect(shown).toEqual({ ...before, codeFont: "chausar", chatSpacing: "compact", menuAnimation: "off" });
+  const next = await load();
+  expect(next.shown).toEqual(shown);
+  const { readingDefaults } = await import("@/kit/appearance");
+  next.prefs.set((p) => ({ ...p, ...readingDefaults }));
+  expect(next.shown).toEqual(before);
+  const reset = await load();
+  expect(reset.shown).toEqual(before);
+  expect(reset.styles["--text-scale"]).toBe("1.25");
+});
+
+test("malformed choices cannot inject styles or shrink the app out of reach", async () => {
+  for (const textScale of [0, -1, 100, "1.25", null, {}, "var(--bad)"]) {
+    const { shown, styles, prefs } = await device({
+      codeFont: "serif",
+      chatSpacing: ["roomy"],
+      menuAnimation: "false",
+      textScale,
+      theme: "light",
+      font: "system",
+    })();
+    expect(styles["--text-scale"]).toBe("1");
+    expect(shown).toEqual({ theme: "light", font: "system" });
+    const { readingDefaults, readingFor } = await import("@/kit/appearance");
+    expect(readingFor(prefs.get())).toEqual(readingDefaults);
+  }
+});

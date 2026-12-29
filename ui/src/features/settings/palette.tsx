@@ -72,7 +72,7 @@ export function PaletteSettings() {
           <span className="font-medium">{t("Bubble style")}</span>
           <Segmented
             label={t("Bubble style")}
-            value={bubbleStyle}
+            value={bubbleStyle === "outline" || bubbleStyle === "plain" ? bubbleStyle : "filled"}
             onChange={(style) => chooseColors({ bubbleStyle: style })}
             options={[
               { value: "filled", label: t("Filled") },

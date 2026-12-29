@@ -231,6 +231,12 @@
   transition: none !important;
   scroll-behavior: auto !important;
 }
+/* Keep activity indicators and startup independent of menus and dialogs. */
+:root[data-menu-animation="off"]
+  :is(.anim-pop, .anim-menu, .anim-tip, .anim-sheet[role="dialog"], .anim-fade) {
+  animation: none;
+}
+
 /* Opting out of startup animation keeps opening still without changing motion in the rest of the app. */
 :root[data-startup-animation="off"] [data-startup-screen],
 :root[data-startup-animation="off"] [data-startup-screen] *,
@@ -246,6 +252,11 @@
     top: calc(0.5rem + env(safe-area-inset-top));
     bottom: auto;
   }
+}
+
+/* Limit spacing to message text. Leave the composer and fixed-height controls alone. */
+:root[data-chat-spacing] :is(.chat-prose, p[data-find-text].text-read, [data-direct-line] p[dir="auto"]) {
+  line-height: var(--chat-leading);
 }
 
 /* Sent messages only. Leave replies, highlighted text and cards inside messages alone. */
@@ -275,7 +286,17 @@
   color: var(--accent-ink);
 }
 
+/* Keep the selected choice visible when the display replaces background colours. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  [data-reading-options] [role="radio"][aria-checked="true"] {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
 @media (forced-colors: active) {
+  [data-reading-options] [role="switch"] > span {
+    border: 2px solid ButtonText;
+  }
   .chausar-logo-tile {
     fill: CanvasText;
   }

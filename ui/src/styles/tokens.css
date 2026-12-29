@@ -84,7 +84,17 @@
 /* Chosen in Settings, This device. */
 :root[data-font="system"] {
   --ui-sans: system-ui, "Anek Devanagari", sans-serif;
+}
+:root[data-code-font="system"],
+:root[data-font="system"]:not([data-code-font]) {
   --ui-mono: ui-monospace, Menlo, Consolas, "Anek Devanagari", monospace;
+}
+
+:root[data-chat-spacing="compact"] {
+  --chat-leading: 1.4;
+}
+:root[data-chat-spacing="roomy"] {
+  --chat-leading: 1.9;
 }
 
 :root[data-theme="dark"] {

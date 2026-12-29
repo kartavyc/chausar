@@ -97,7 +97,10 @@ test("logo colour changes the mark, survives reload and returns to the brand col
   await app.open(page, "/settings/this-device", ws);
   const picker = page.getByLabel("Logo colour");
   const mark = page.locator(".chausar-logo-tile").first();
-  const brand = await mark.evaluate((el) => getComputedStyle(el).fill);
+  // The startup mark can unmount while the settings page loads.
+  await expect(picker).toBeVisible();
+  const brand = "rgb(47, 182, 124)";
+  await expect(mark).toHaveCSS("fill", brand);
   await picker.fill("#a020c0");
   await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).fill)).not.toBe(brand);
   const chosen = await mark.evaluate((el) => getComputedStyle(el).fill);

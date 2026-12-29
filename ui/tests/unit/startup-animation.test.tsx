@@ -101,6 +101,18 @@ describe("first paint and CSS reduced-motion rules", () => {
     expect(runFirstPaint(null, { dark: true })).toEqual({ theme: "dark" });
   });
 
+  it("applies only known reading choices and a literal menu opt-out before first paint", () => {
+    expect(runFirstPaint({ codeFont: "system", chatSpacing: "roomy", menuAnimation: false })).toEqual({
+      theme: "light",
+      codeFont: "system",
+      chatSpacing: "roomy",
+      menuAnimation: "off",
+    });
+    expect(runFirstPaint({ codeFont: "serif", chatSpacing: 5, menuAnimation: "false" })).toEqual({
+      theme: "light",
+    });
+  });
+
   it("takes the graphics override from the native launch only", () => {
     const saved = { theme: "light", reduceMotion: false, startupAnimation: true, graphicsRecovery: true };
     expect(runFirstPaint(saved, { recovery: true })).toEqual({ theme: "light", motion: "reduced" });

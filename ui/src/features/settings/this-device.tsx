@@ -1,12 +1,13 @@
 import { ActivityStrip } from "./activity-strip";
 import { Awake } from "./awake";
 import { PaletteSettings } from "./palette";
+import { ReadingOptions } from "./reading-options";
 import type { ReactNode } from "react";
 import { SettingTarget } from "./target";
 import { t } from "@/i18n";
 import { Section, Segmented, Switch, chooseTheme, prefs, useStore } from "@/kit";
 import { backdrop, backdropChoice } from "@/kit/backdrop";
-import { themeFor } from "@/kit/appearance";
+import { textScaleFor, themeFor } from "@/kit/appearance";
 import { graphicsRecovery } from "@/kit/prefs";
 import { useReducedMotion } from "@/kit/startup-motion";
 import { servers } from "@/engine/servers";
@@ -30,7 +31,7 @@ function LanguageAndAppearance() {
         <Line label={t("Language")}>
           <Segmented
             label={t("Language")}
-            value={p.language}
+            value={p.language === "hi" ? "hi" : "en"}
             onChange={(language) => prefs.set((v) => ({ ...v, language }))}
             options={[
               { value: "en", label: "English" },
@@ -80,7 +81,7 @@ export function ThisDevice({ navigation }: { navigation?: ReactNode }) {
             <Line label={t("Text size")}>
               <Segmented
                 label={t("Text size")}
-                value={String(p.textScale)}
+                value={String(textScaleFor(p.textScale))}
                 onChange={(v) => set({ textScale: Number(v) })}
                 options={[
                   { value: "0.93", label: t("Small") },
@@ -104,6 +105,7 @@ export function ThisDevice({ navigation }: { navigation?: ReactNode }) {
               />
             </Line>
           </SettingTarget>
+          <ReadingOptions />
           {status !== "unsupported" && (
             <SettingTarget name="window-backdrop">
               <Line label={t("Window background")}>

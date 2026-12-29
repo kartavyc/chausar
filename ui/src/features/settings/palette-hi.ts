@@ -11,6 +11,17 @@ export const paletteHi = {
   "Show what is behind the sidebar and window headers on this Mac. Chats and pages stay solid.":
     "इस Mac पर साइडबार और विंडो के शीर्ष के पीछे की चीज़ें दिखाएँ। चैट और पेज की पृष्ठभूमि ठोस रहेगी।",
   "Computer font": "कंप्यूटर का फ़ॉन्ट",
+  "Chat spacing, code and motion": "चैट की पंक्तियाँ, कोड और हलचल",
+  "Chat line spacing": "चैट में पंक्तियों का अंतर",
+  Roomy: "ज़्यादा",
+  "Code font": "कोड का फ़ॉन्ट",
+  "Match app": "ऐप जैसा",
+  "Chat preview": "चैट की झलक",
+  "Your order is ready.": "आपका ऑर्डर तैयार है।",
+  "Pickup code": "ऑर्डर लेने का कोड",
+  "Animate menus and dialogs": "मेन्यू और डायलॉग का एनिमेशन",
+  "Paused while reduced motion is on.": "हलचल कम करने की सेटिंग चालू है, इसलिए एनिमेशन रुके हैं।",
+  "Reset these three choices": "ये तीनों विकल्प पहले जैसे करें",
   "Reduce motion": "हलचल कम करें",
   "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.":
     "इस डिवाइस पर एनिमेशन और बदलाव के प्रभाव रोकें। यह बंद हो तब भी कंप्यूटर की कम हलचल वाली सेटिंग लागू रहती है।",

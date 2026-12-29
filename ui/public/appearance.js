@@ -41,6 +41,9 @@
 
   const p = read("chausar.prefs");
   if (p.font === "system") root.font = "system";
+  if (p.codeFont === "system" || p.codeFont === "chausar") root.codeFont = p.codeFont;
+  if (p.chatSpacing === "compact" || p.chatSpacing === "roomy") root.chatSpacing = p.chatSpacing;
+  if (p.menuAnimation === false) root.menuAnimation = "off";
   if (p.reduceMotion === true) root.motion = "reduced";
   if (p.startupAnimation === false) root.startupAnimation = "off";
   let theme = p.theme;
