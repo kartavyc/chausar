@@ -60,7 +60,7 @@ pub(crate) fn park(k: &Kernel, tx: &Tx, run: &Run, observed: Option<u32>) -> Res
          AND NOT EXISTS (SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
            WHERE m.run_id=?1 AND m.turn=?2 AND (p.item='private_input' OR p.body->>'$.type'='tool'))
          FROM run_calls WHERE run_id=?1 AND turn=?2",
-        params![run.id, run.turn, n],
+        params![run.id, run.turn, n as i64],
         |r| r.get(0),
     )?;
     if !complete {
