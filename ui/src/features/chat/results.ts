@@ -247,7 +247,8 @@ export function results(m: Message): Result[] {
 // stops. Keep only a link to that step. A staged write, attachment, proposed
 // path or unfinished operation is never proof that the file was saved.
 export function directoryEntries(m: Message): Result[] {
-  if (m.sender.kind !== "agent" || (m.state !== "stopped" && m.state !== "failed")) return results(m);
+  if (m.state === "complete") return results(m);
+  if (m.sender.kind !== "agent" || (m.state !== "stopped" && m.state !== "failed")) return [];
   const out: Result[] = [];
   for (const part of m.parts) {
     if (part.type !== "tool" || (part.name === "files.write" && object(part.input)?.attach_to_reply === true))
