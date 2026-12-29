@@ -139,6 +139,7 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
         message::append(tx, &id, None, &Part::note(DELIVERY_WARNING))?;
         return Ok(());
     }
+    let autonomy = agent::autonomy(tx, &run.agent_id, &run.id)?;
     let mut seen: HashSet<String> = existing
         .into_iter()
         .filter_map(|p| match p {
@@ -163,7 +164,7 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
             || !f.missing.is_empty()
             || f.path.split('/').any(|s| s.starts_with('.'))
             || f.name.chars().any(|c|c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{061c}'|'\u{200e}'|'\u{200f}'))
-            || !match chausar_files::store::reply::publish(tx, &run.id, run.turn, &run.conversation_id, &call, &f)? {
+            || !match chausar_files::store::reply::publish(tx, &run.id, run.turn, &run.conversation_id, &call, &f, autonomy)? {
                 Some(saved) => saved,
                 None => sendable_revision(tx, &run.workspace_id, &f.id, f.version, &f.sha256, &f.path, &f.name)
                     .unwrap_or(false),

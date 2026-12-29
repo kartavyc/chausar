@@ -230,33 +230,51 @@ fn occupied(tx: &Tx, ws: &str, rel: &RelPath) -> Result<bool> {
         .exists(params![ws, rel.key()])?)
 }
 
-// Approval finishes staging, but the owner can still withdraw authority
-// before the reply commits. Include the original and current contributors.
-fn still_allowed(tx: &Tx, run: &str, id: &str) -> Result<bool> {
-    let a = approval::get(tx, id)?;
-    let mut authors: Vec<String> =
-        tx.query_row("SELECT hands FROM runs WHERE id=?", [run], |r| chausar_kernel::json_col(r, "hands"))?;
-    authors.extend(a.agents);
+// A draft is not yet a workspace write. Check the current rules and all
+// contributors before publishing. A past one-time approval can satisfy Ask
+// for that revision only. An automatic write needs current permission.
+fn still_allowed(tx: &Tx, run: &str, id: Option<&str>, file: &File, autonomy: Autonomy) -> Result<bool> {
+    let (agent, mut authors): (String, Vec<String>) =
+        tx.query_row("SELECT agent_id,hands FROM runs WHERE id=?", [run], |r| {
+            Ok((r.get(0)?, chausar_kernel::json_col(r, "hands")?))
+        })?;
+    authors.push(agent.clone());
+    if let Some(id) = id {
+        authors.extend(approval::get(tx, id)?.agents);
+    }
     authors.sort();
     authors.dedup();
+    let facts = Facts { summary: Some(format!("Write {}", file.path)), ..Default::default() };
     let q = policy::Question {
-        workspace_id: &a.workspace_id,
-        agent_id: a.actor.agent_id(),
+        workspace_id: &file.workspace_id,
+        agent_id: Some(&agent),
         workflow_id: None,
         authors: &authors,
-        tool: &a.tool,
+        tool: "files.write",
         usual: Effect::Write,
-        effect: a.effect,
-        facts: &a.facts,
-        autonomy: Autonomy::Suggest,
+        effect: Effect::Write,
+        facts: &facts,
+        autonomy,
         timezone: "UTC",
     };
-    Ok(policy::recheck(tx, tx.now, &q)?.rule != policy::Rule::Deny)
+    Ok(match policy::recheck(tx, tx.now, &q)?.rule {
+        policy::Rule::Deny => false,
+        policy::Rule::Ask => id.is_some(),
+        policy::Rule::Allow => true,
+    })
 }
 
 /// None means an ordinary workspace save. For a draft, verify every revision
 /// against its actual successful host call, without trusting provider events.
-pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) -> Result<Option<bool>> {
+pub fn publish(
+    tx: &Tx,
+    run: &str,
+    turn: u32,
+    chat: &str,
+    call: &str,
+    f: &File,
+    autonomy: Autonomy,
+) -> Result<Option<bool>> {
     if !active(tx)? {
         return Ok(None);
     }
@@ -295,9 +313,8 @@ pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) 
         if !row.get::<_, Option<bool>>(3)?.unwrap_or(false) {
             return Ok(Some(false));
         }
-        if let Some(id) = row.get::<_, Option<String>>(4)?
-            && !still_allowed(tx, run, &id)?
-        {
+        let approved = row.get::<_, Option<String>>(4)?;
+        if !still_allowed(tx, run, approved.as_deref(), f, autonomy)? {
             return Ok(Some(false));
         }
         let v: File = serde_json::from_str(&row.get::<_, String>(0)?)?;

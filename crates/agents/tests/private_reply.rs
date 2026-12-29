@@ -354,3 +354,25 @@ async fn restart_installs_only_a_committed_copy_and_cleans_unreferenced_new_byte
     assert_eq!(files(&d, &chat).await, [part]);
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automatic_write_must_still_be_allowed_when_the_answer_commits() {
+    for rule in ["deny", "ask"] {
+        let d = open(
+            testkit::temp_home(),
+            Scripted::new([draft("first"), draft(BODY), Step::AwaitSteer, answer("Ready.")]),
+        )
+        .await;
+        let (chat, run, f) = pending(&d, 2).await;
+        d.ok(
+            "permissions.save",
+            json!({"policy":{"title":"New restriction","rule":rule,"scope":{"tools":["files.write"]}}}),
+        )
+        .await;
+        finish(&d, &chat, &run).await;
+        hidden(&d, &chat, &run, &f).await;
+        let messages = d.ok("messages.list", json!({"conversation_id":chat})).await;
+        assert!(messages.to_string().contains("Some files could not be attached"), "{messages}");
+        d.k.shutdown().await;
+    }
+}
