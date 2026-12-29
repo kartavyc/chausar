@@ -412,6 +412,7 @@ impl Toolbox {
         let digest = call_digest(&spec.name, input);
         self.ctx.write(|tx| {
             self.scope.check(tx, &spec.name)?;
+            let private = chausar_files::store::reply::private_write(&spec.name, input);
             let mut old = tx
                 .query_row(
                     "SELECT * FROM run_calls WHERE run_id=? AND digest=? AND replay=1 ORDER BY created_at DESC LIMIT 1",
@@ -419,6 +420,11 @@ impl Toolbox {
                     load_call,
                 )
                 .optional()?;
+            // A discarded private draft is not a completed workspace save. A new
+            // request must pass policy again and stage bytes for this turn.
+            if private && let Some(o) = old.take() {
+                tx.execute("UPDATE run_calls SET replay=0 WHERE id=?", [&o.id])?;
+            }
             if effect.leaves_chausar() {
                 let run = run::get(tx, &self.run_id)?;
                 // Its receipts say more than the call does, also for one that is safe to repeat.
@@ -470,7 +476,9 @@ impl Toolbox {
             }
             let id = new_id("call");
             // An opaque selection belongs only to this request and its approval.
-            let saved = if matches!(spec.name.as_str(),
+            let saved = if private {
+                chausar_files::store::reply::admit(tx, &id, &self.run_id, self.turn, &redact::value(input))?
+            } else if matches!(spec.name.as_str(),
                 CHANGE_FOLLOW_UP | crate::agent::profile_proposal::OP | run::routine_report::TOOL
             ) {
                 json!({})

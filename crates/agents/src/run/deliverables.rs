@@ -1,6 +1,6 @@
 //! Only an actual, successful write can offer a file in a chat reply.
-//! The call record stages a reference, never the bytes or a model-supplied
-//! path. Closing a run and making its deliverables visible commit together.
+//! The host receipt identifies a private draft or an explicit workspace save.
+//! Closing a run and making its deliverables visible commit together.
 
 use super::{Run, RunKind};
 use crate::{agent, message, only, types::Part};
@@ -15,6 +15,11 @@ pub(super) const DELIVERY_WARNING: &str =
     "Some files could not be attached. Check the latest versions in Files before using them.";
 
 fn permits(tx: &Tx, run: &Run) -> Result<bool> {
+    if !crate::access::run_is_allowed(tx, run)?
+        || crate::access::limited(tx, &run.workspace_id, &crate::access::of_run(tx, &run.id)?)?
+    {
+        return Ok(false);
+    }
     let device = match &run.actor {
         Actor::Owner => None,
         Actor::Person { device_id, role: Role::Member }
@@ -30,7 +35,8 @@ fn permits(tx: &Tx, run: &Run) -> Result<bool> {
         "SELECT EXISTS(SELECT 1 FROM run_inputs i
             JOIN messages m ON m.id=i.ref
             JOIN conversations c ON c.id=m.conversation_id
-            WHERE i.run_id=?1 AND i.kind='message' AND i.turn IS NOT NULL
+            WHERE i.run_id=?1 AND i.kind='message' AND i.turn IS NOT NULL AND m.edited_at IS NULL
+            AND i.id=(SELECT id FROM run_inputs WHERE run_id=?1 AND kind='message' ORDER BY id DESC LIMIT 1)
             AND c.id=?2 AND c.workspace_id=?3 AND c.kind='direct' AND c.state='open'
             AND m.workspace_id=?3 AND m.state='complete'
             AND ((?4 IS NULL AND m.sender='owner') OR (m.sender='person' AND m.device_id=?4)))",
@@ -51,6 +57,11 @@ fn permits(tx: &Tx, run: &Run) -> Result<bool> {
 }
 
 pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
+    release_files(tx, run)?;
+    chausar_files::store::reply::discard(tx, &run.id)
+}
+
+fn release_files(tx: &Tx, run: &Run) -> Result<()> {
     if run.kind != RunKind::Chat
         || run.parent_run_id.is_some()
         || run.task_id.is_some()
@@ -61,17 +72,17 @@ pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
     // Never load a file body from a tool input. Keep the query bounded even
     // when the same file was revised many times in one turn.
     let mut stmt = tx.prepare_cached(
-        "SELECT output, created_at FROM run_calls WHERE run_id=?1 AND workspace_id=?2 AND turn=?3
-          AND name='files.write' AND state='done' AND output IS NOT NULL
+        "SELECT output, created_at, id FROM run_calls WHERE run_id=?1 AND workspace_id=?2 AND turn=?3
+          AND name='files.write' AND state='done' AND NOT replay AND output IS NOT NULL
           AND json_valid(input) AND json_type(input,'$.attach_to_reply')='true'
           ORDER BY rowid DESC LIMIT 80",
     )?;
     let rows = stmt.query_map(params![run.id, run.workspace_id, run.turn], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
     })?;
-    let requested: Vec<(File, i64)> = rows
+    let requested: Vec<(File, i64, String)> = rows
         .filter_map(|row| match row {
-            Ok((text, at)) => serde_json::from_str(&text).ok().map(|f| Ok((f, at))),
+            Ok((text, at, call)) => serde_json::from_str(&text).ok().map(|f| Ok((f, at, call))),
             Err(e) => Some(Err(e)),
         })
         .collect::<rusqlite::Result<_>>()?;
@@ -82,7 +93,10 @@ pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
         .query_row(
             "SELECT id FROM messages WHERE run_id=?1 AND workspace_id=?2 AND conversation_id=?3
          AND turn=?4 AND sender='agent' AND agent_id=?5 AND state='complete'
-         AND edited_at IS NULL ORDER BY seq DESC LIMIT 1",
+         AND edited_at IS NULL
+         AND seq=(SELECT max(seq) FROM messages WHERE run_id=?1 AND turn=?4 AND sender='agent')
+         AND seq>(SELECT max(m.seq) FROM run_inputs i JOIN messages m ON m.id=i.ref
+                  WHERE i.run_id=?1 AND i.kind='message' AND i.turn IS NOT NULL)",
             params![run.id, run.workspace_id, run.conversation_id, run.turn, run.agent_id],
             |r| r.get(0),
         )
@@ -101,7 +115,7 @@ pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
         .collect();
     let mut parts = Vec::new();
     let mut skipped = false;
-    for (f, at) in requested {
+    for (f, at, call) in requested {
         if seen.contains(&f.id) {
             continue;
         }
@@ -117,8 +131,11 @@ pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
             || !f.missing.is_empty()
             || f.path.split('/').any(|s| s.starts_with('.'))
             || f.name.chars().any(|c|c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{061c}'|'\u{200e}'|'\u{200f}'))
-            || !sendable_revision(tx, &run.workspace_id, &f.id, f.version, &f.sha256, &f.path, &f.name)
-                .unwrap_or(false)
+            || !match chausar_files::store::reply::publish(tx, &run.id, run.turn, &run.conversation_id, &call, &f)? {
+                Some(saved) => saved,
+                None => sendable_revision(tx, &run.workspace_id, &f.id, f.version, &f.sha256, &f.path, &f.name)
+                    .unwrap_or(false),
+            }
         {
             skipped=true;
             continue;

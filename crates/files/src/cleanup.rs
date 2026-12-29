@@ -108,7 +108,7 @@ pub(super) fn command_key(id: &str) -> String {
 mod command;
 pub(super) use command::{prepare_command, queue_command};
 
-fn referenced(db: &Connection, sha: &str) -> Result<bool> {
+pub(crate) fn referenced(db: &Connection, sha: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS (SELECT 1 FROM file_versions WHERE sha256=?1)
              OR EXISTS (SELECT 1 FROM file_snapshots WHERE instr(entries, ?1)>0)",

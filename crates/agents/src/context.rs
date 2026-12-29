@@ -187,7 +187,7 @@ pub(crate) fn system_with_grants(
             can(name) && (p.tools.is_empty() || p.tools.iter().any(|pat| crate::only::fits(pat, name)))
         })
     {
-        s += "In direct chat, when asked to deliver a file, set attach_to_reply to true on the final files.write call for each finished file. Include a short answer and its workspace path. Only a successful turn attaches the exact version to this workspace conversation. Keep drafts, internal work and secrets out.\n";
+        s += "In direct chat, when asked to deliver a file, set attach_to_reply to true on the final files.write call for each finished file. New reply files stay private until the reply succeeds. To update an existing workspace file immediately, pass its expect_version or expect_id. Include a short answer and its workspace path. Only a successful turn attaches the exact version to this workspace conversation. Keep drafts, internal work and secrets out.\n";
     }
     // Kept by the engine, not by this sentence: until the owner says yes, calls that change things are refused.
     match run.plan_gate {

@@ -99,8 +99,10 @@ impl Module for FilesModule {
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         let db = k.db().clone();
+        let home = k.home().clone();
         blocking(move || {
             let cleared = db.write(|tx| {
+                store::reply::recover(tx, home.root())?;
                 tx.execute_batch("PRAGMA secure_delete = ON")?;
                 let result = index::clear_papers(tx, None);
                 tx.execute_batch("PRAGMA secure_delete = OFF")?;

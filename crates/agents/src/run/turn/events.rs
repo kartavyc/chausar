@@ -227,6 +227,12 @@ impl Turn<'_> {
                 })?;
                 if !UNSEEN.contains(&name.as_str()) {
                     let key = toolbox::call_key(&name, &input);
+                    // Never stream pending file bytes, even in a truncated tool argument.
+                    let input = if chausar_files::store::reply::private_write(&name, &input) {
+                        chausar_files::store::reply::summary(&input)
+                    } else {
+                        input
+                    };
                     let part = Part::Tool {
                         call: call.clone(),
                         name,

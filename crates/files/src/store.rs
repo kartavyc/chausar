@@ -5,6 +5,8 @@
 //! editor, a sync client, a script) is noticed by `sync` and recorded as a version `by: "outside"`.
 //! Every method here is blocking; operations call them through `blocking`.
 
+pub mod reply;
+
 use crate::mime;
 use crate::model::{
     Entry, EntryKind, File, FileEvent, FileMachine, FileState, LinkedFolder, Usage, Version, load_file,
@@ -792,17 +794,26 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if let Some(f) = row {
                     // Removed outside Chausar: the last version is safe in the store, so it goes to the trash.
-                    self.k.db().write_as(actor, |tx| {
+                    return self.k.db().write_as(actor, |tx| {
                         if let Some(access) = access {
                             access.check(tx, ws)?;
                         }
-                        if get_row(tx, ws, &f.id).is_ok_and(|now| now.state == FileState::Live && now.version == f.version)
-                            && matches!(std::fs::symlink_metadata(&loc.disk), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-                        {
-                            trash_row(tx, ws, &f.id, "removed outside Chausar")?;
+                        if get_row(tx, ws, &f.id).is_ok_and(|now| {
+                            now.state == FileState::Live && now.version == f.version && now.path == f.path
+                        }) {
+                            // The reply may have committed while its live copy was
+                            // being installed. Do not treat that gap as a deletion.
+                            reply::retry(tx, self.k.home().root(), &f.id)?;
+                            match std::fs::symlink_metadata(&loc.disk) {
+                                Ok(meta) if meta.is_file() => return Ok(Some(f)),
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                                    trash_row(tx, ws, &f.id, "removed outside Chausar")?
+                                }
+                                _ => {}
+                            }
                         }
-                        Ok(())
-                    })?;
+                        Ok(None)
+                    });
                 }
                 return Ok(None);
             }

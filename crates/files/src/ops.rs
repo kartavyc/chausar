@@ -204,7 +204,8 @@ pub struct MarkIn {
 pub struct WriteIn {
     pub path: String,
     /// In a direct chat, include this finished deliverable with your successful reply.
-    /// Leave false for working files, drafts, configuration and private material.
+    /// A new file is private until that reply commits. To edit an existing workspace
+    /// file immediately, pass its expect_version or expect_id. Leave false for working files.
     #[serde(default)]
     pub attach_to_reply: bool,
     #[serde(default)]
@@ -580,6 +581,11 @@ pub fn register(s: &mut Setup) {
         };
         blocking(move || {
             let opts = WriteOpts { expect_version: i.expect_version, note: i.note };
+            if i.attach_to_reply && matches!(c.actor, Actor::Agent { .. })
+                && opts.expect_version.unwrap_or(0) == 0 && i.expect_id.is_none()
+            {
+                return s.stage_reply(&c, &i.path, &bytes, opts);
+            }
             s.write_authorized(&c, &i.path, &bytes, opts, i.expect_id.as_deref())
         }).await
     });

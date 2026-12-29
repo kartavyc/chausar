@@ -1149,7 +1149,8 @@ impl Ctx {
         self.call = Some(id.into());
         self
     }
-    pub(crate) fn tool_call(&self) -> Option<&str> {
+    /// Host-assigned receipt identity. Operation inputs cannot choose it.
+    pub fn tool_call(&self) -> Option<&str> {
         self.call.as_deref()
     }
     /// Only the workflow runner sets this, never a tool argument.

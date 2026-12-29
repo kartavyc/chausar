@@ -83,6 +83,7 @@ pub struct Tx<'a> {
     pub now: Ms,
     actor: String,
     events: RefCell<Vec<Event>>,
+    committed: RefCell<Vec<Box<dyn FnOnce()>>>,
     saved_signin_resets: RefCell<Vec<Reset>>,
     pub(crate) woken: RefCell<Vec<String>>,
 }
@@ -94,6 +95,12 @@ impl std::ops::Deref for Tx<'_> {
 }
 
 impl Tx<'_> {
+    /// Finish a local publication after SQLite succeeds, before events or the next writer.
+    /// The callback must not reenter the database. Rollback drops it without running it.
+    pub fn after_commit(&self, publish: impl FnOnce() + 'static) {
+        self.committed.borrow_mut().push(Box::new(publish));
+    }
+
     pub fn invalidate_host_saved_signins(&self) {
         self.saved_signin_resets.borrow_mut().push(Reset::Host);
     }
@@ -316,6 +323,7 @@ impl Db {
             now: self.inner.clock.now(),
             actor: actor.to_string(),
             events: RefCell::default(),
+            committed: RefCell::default(),
             saved_signin_resets: RefCell::default(),
             woken: RefCell::default(),
         };
@@ -330,6 +338,7 @@ impl Db {
         };
         let (events, woken) = (tx.events.into_inner(), tx.woken.into_inner());
         let resets = tx.saved_signin_resets.into_inner();
+        let publications = tx.committed.into_inner();
         let guard = match before_commit() {
             Ok(guard) => guard,
             Err(error) => {
@@ -342,6 +351,9 @@ impl Db {
         if let Err(error) = committed {
             mark.restore_if_rolled_back(&w)?;
             return Err(error);
+        }
+        for publish in publications {
+            publish();
         }
         // Before the next write can begin, so that no job lies down to sleep without seeing it.
         if !woken.is_empty() {
