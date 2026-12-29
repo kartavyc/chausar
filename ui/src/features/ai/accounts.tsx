@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
-import type { AccountService } from "@/contracts";
+import type { AccountService, Provider } from "@/contracts";
 import { asError, type EngineError, useCall, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, Select, ErrorNote, toast } from "@/kit";
 import { works } from "./ask";
+import { isCodexAccount } from "./plan-credits";
 
 // Older servers know providers.add but accept neither named accounts nor a manual model.
 function useAccountFields() {
@@ -64,7 +65,15 @@ export function ManualModel({
   );
 }
 
-export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (id: string) => void }) {
+export function AddAccount({
+  close,
+  onAdded,
+  list = [],
+}: {
+  close: () => void;
+  onAdded?: (id: string) => void;
+  list?: Provider[];
+}) {
   const supported = !!useAccountFields()?.codex_account;
   const [service, setService] = useState<AccountService | "codex">("openai");
   const codex = service === "codex";
@@ -79,11 +88,20 @@ export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (i
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const [error, failed] = useState<EngineError>();
+  // Offer a way back to an unfinished sign-in, never overwrite it or
+  // mistake a similarly named key or custom program for a Codex login.
+  const existing =
+    !pending &&
+    codex &&
+    onAdded &&
+    list.find(
+      (p) => p.custom && isCodexAccount(p) && p.name.toLowerCase() === `Codex · ${name.trim()}`.toLowerCase(),
+    );
   const short = !name.trim() || (codex ? !supported : !entered);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const value = key.current?.value.trim();
-    if ((!codex && !value) || short || pending) return;
+    if ((!codex && !value) || short || pending || existing) return;
     // Keep credentials out of mutation history and out of failed forms.
     clear();
     setPending(true);
@@ -102,7 +120,10 @@ export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (i
         toast(works(p) ? t("{name} answered", { name: p.name }) : t("Check the connection before using it."));
       close();
     } catch (e) {
-      failed(asError(e));
+      const problem = asError(e);
+      if (problem.get("need") === "different_name")
+        void client.invalidateQueries({ queryKey: ["providers.list"] });
+      failed(problem);
     } finally {
       setPending(false);
     }
@@ -127,15 +148,27 @@ export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (i
           <Button disabled={pending} onClick={close}>
             {t("Cancel")}
           </Button>
-          <Button
-            kind="primary"
-            form="named-account"
-            type="submit"
-            busy={pending}
-            why={short && (codex ? t("Enter an account label") : t("Enter the label and key"))}
-          >
-            {codex ? t("Add account") : t("Add and test")}
-          </Button>
+          {existing ? (
+            <Button
+              kind="primary"
+              onClick={() => {
+                onAdded?.(existing.id);
+                close();
+              }}
+            >
+              {t("Show existing account")}
+            </Button>
+          ) : (
+            <Button
+              kind="primary"
+              form="named-account"
+              type="submit"
+              busy={pending}
+              why={short && (codex ? t("Enter an account label") : t("Enter the label and key"))}
+            >
+              {codex ? t("Add account") : t("Add and test")}
+            </Button>
+          )}
         </>
       }
     >
@@ -170,10 +203,24 @@ export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (i
             autoFocus
             maxLength={60}
             disabled={pending}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              failed(undefined);
+            }}
           />
         </Field>
-        {codex ? (
+        {existing ? (
+          <div role="status" className="space-y-1 text-sm wrap-anywhere">
+            <p className="font-medium">{existing.name}</p>
+            <p className="text-fg2">
+              {existing.state === "needs_sign_in"
+                ? t(
+                    "This label is saved. Sign in beside it to finish, or use a different label for a new account.",
+                  )
+                : t("This label is already in use. Choose a different label to add another account.")}
+            </p>
+          </div>
+        ) : codex ? (
           <p className="rounded-lg border border-line p-3 text-sm text-fg2">
             {t(
               "Next, sign in beside the new label. One short test may use your plan. Check the account shown before allowing a workspace to use it.",
@@ -194,7 +241,7 @@ export function AddAccount({ close, onAdded }: { close: () => void; onAdded?: (i
             <ScopeNote />
           </>
         )}
-        {error && <ErrorNote error={error} />}
+        {!existing && error && <ErrorNote error={error} />}
       </form>
     </Dialog>
   );

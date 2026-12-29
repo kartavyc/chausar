@@ -22,56 +22,11 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { NoticeLine, NoticesNow, Provider } from "../../src/contracts";
 import { standIn } from "./acp-program";
+import { codexStandIn } from "./codex-program";
 import { startEngine } from "./engine";
 
 const ui = process.env.CHAUSAR_UI ?? new URL("../../dist", import.meta.url).pathname;
 const shots = process.env.SHOTS;
-
-/** Codex's app server, signed out, as an empty folder of its own leaves it. It writes down its folder. */
-const codexStandIn = (log: string) => `#!${process.execPath}
-const fs = require("fs"), path = require("path");
-fs.writeFileSync(${JSON.stringify(log)} + "/codex.home", process.env.CODEX_HOME || "");
-const say = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
-const signed = () => fs.existsSync(${JSON.stringify(log)} + "/codex.signed");
-let buf = "";
-process.stdin.on("data", (d) => {
-  buf += d;
-  let i;
-  while ((i = buf.indexOf("\\n")) >= 0) {
-    const line = buf.slice(0, i); buf = buf.slice(i + 1);
-    if (!line.trim()) continue;
-    const m = JSON.parse(line);
-    if (m.id === undefined) continue;
-    const ok = (result) => say({ id: m.id, result });
-    if (m.method === "initialize") ok({ userAgent: "chausar/0.178.0 (Mac OS)" });
-    else if (m.method === "config/read") ok({ config: { cli_auth_credentials_store: "file" } });
-    else if (m.method === "account/read")
-      ok({ account: signed() ? { type: "chatgpt", email: "asha@example.com", planType: "plus" } : null, requiresOpenaiAuth: true });
-    else if (m.method === "account/login/start") {
-      ok({ type: "chatgpt", loginId: "l1", authUrl: "https://auth.openai.com/oauth/authorize?test=1" });
-      const look = setInterval(() => {
-        if (!signed()) return;
-        clearInterval(look);
-        say({ method: "account/login/completed", params: { loginId: "l1", success: true } });
-        say({ method: "account/updated", params: { authMode: "chatgpt" } });
-      }, 100);
-    }
-    else if (m.method === "model/list")
-      ok({ data: signed() ? [{ id: "m1", model: "m1", displayName: "M1", isDefault: true, hidden: false, supportedReasoningEfforts: [], defaultReasoningEffort: "medium", inputModalities: ["text"] }] : [], nextCursor: null });
-    else if (m.method === "thread/start") ok({ thread: { id: "t1" }, model: "m1", activePermissionProfile: { id: "chausar" } });
-    else if (m.method === "turn/start") {
-      fs.appendFileSync(${JSON.stringify(log)} + "/codex.asked", "x");
-      ok({ turn: { id: "u1", status: "inProgress" } });
-      const note = (method, params) => say({ method, params: { threadId: "t1", turnId: "u1", ...params } });
-      note("item/agentMessage/delta", { itemId: "i1", delta: "OK" });
-      note("item/completed", { item: { type: "agentMessage", id: "i1", text: "OK", phase: null } });
-      note("turn/completed", { turn: { id: "u1", status: "completed", error: null } });
-    }
-    else ok({});
-  }
-});
-process.stdin.on("end", () => process.exit(0));
-`;
 
 type P = {
   id: string;

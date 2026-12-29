@@ -1,6 +1,18 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Your label is saved. Sign in with the ChatGPT account you want to use. Workspace access stays off until you allow it.":
+    "नाम सहेज लिया है। जिस ChatGPT खाते का इस्तेमाल करना है, उससे साइन इन करें। आपकी अनुमति के बाद ही इस कार्यक्षेत्र में इसका इस्तेमाल हो सकेगा।",
+  "Show existing account": "मौजूदा खाता दिखाएँ",
+  "This label is saved. Sign in beside it to finish, or use a different label for a new account.":
+    "यह नाम सहेजा हुआ है। साइन इन पूरा करने के लिए इसके पास साइन इन चुनें। नए खाते के लिए दूसरा नाम रखें।",
+  "This label is already in use. Choose a different label to add another account.":
+    "इस नाम का खाता पहले से है। दूसरा खाता जोड़ने के लिए अलग नाम रखें।",
+  "Saved connections": "सहेजे गए कनेक्शन",
+  "Finish signing in": "साइन इन पूरा करें",
+  "Choose as default": "डिफ़ॉल्ट के लिए चुनें",
+  "Set as default": "डिफ़ॉल्ट बनाएँ",
+  "Choose a model for {name}": "{name} के लिए मॉडल चुनें",
   "Choose Sign in beside {name}.": "{name} के पास साइन इन चुनें।",
   "Add a separate sign-in for your own personal ChatGPT account. Other Codex sign-ins stay as they are.":
     "अपने निजी ChatGPT खाते के लिए अलग साइन इन जोड़ें। Codex के बाकी साइन इन वैसे ही रहेंगे।",
@@ -325,6 +337,7 @@ export const hi = {
   "You sign in with its maker. Chausar never sees your password.":
     "आप इसे बनाने वाली कंपनी में साइन इन करते हैं। Chausar आपका पासवर्ड कभी नहीं देखता।",
   "I have signed in": "मैंने साइन इन कर लिया",
+  "Stopping sign-in": "साइन इन रोका जा रहा है",
   "Opening sign-in": "साइन इन खुल रहा है",
   "Waiting for you to finish there": "वहाँ पूरा होने का इंतज़ार है",
   "You are signed in already.": "आप पहले से साइन इन हैं।",

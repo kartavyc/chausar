@@ -69,6 +69,7 @@ export function ProviderRow({
   usageLabel,
   setupCodex,
   onSetup,
+  onPick,
   onReady,
 }: {
   p: Provider;
@@ -83,6 +84,7 @@ export function ProviderRow({
   setupCodex?: boolean;
   /** Keep this row in its original settings section while a dialog is open. */
   onSetup?: (p: Provider | null) => void;
+  onPick?: (p: Provider) => void;
   onReady?: (p: Provider) => void;
 }) {
   const workspace = useWorkspace();
@@ -266,6 +268,7 @@ export function ProviderRow({
   const menu: MenuItem[] = [
     p.connected && p.models.length > 0 && { label: t("Organise models"), onSelect: () => showModels(true) },
     works(p) &&
+      !onPick &&
       !restricted &&
       (!catalog || catalogModels) &&
       !p.default && {
@@ -469,6 +472,12 @@ export function ProviderRow({
                 </Button>
               )
             )}
+            {may && onPick && hasDefault && works(p) && !p.default && !asking && !next && (
+              <Button aria-haspopup="dialog" onClick={() => onPick(p)}>
+                {t("Choose as default")}
+                <span className="sr-only">{p.name}</span>
+              </Button>
+            )}
             {may && !setupCodex && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
             {may && !status && !access.pending && (p.connected || p.custom) && (
               <Menu
@@ -578,15 +587,17 @@ export function ProviderRow({
             )}
           </div>
         )}
-        {promptCache && (p.connected || p.prompt_cache?.mode) && <ProviderPromptCache p={p} />}
+        {promptCache && !(namedCodex && unfinished) && (p.connected || p.prompt_cache?.mode) && (
+          <ProviderPromptCache p={p} />
+        )}
         {p.connected && p.manual_model && (
           <p className="pb-2 pl-11 text-sm text-mute wrap-anywhere narrow:pl-0">
             {t("Model set by you · {model}", { model: p.manual_model })}
           </p>
         )}
-        {may && p.connected && p.works_here != null && (
+        {may && p.connected && p.works_here != null && !(namedCodex && unfinished) && (
           <div className="pb-3 pl-11 narrow:pl-0">
-            {!p.works_here && p.answered_at && p.state === "ready" && (
+            {!namedCodex && !p.works_here && p.answered_at && p.state === "ready" && (
               <p role="status" className="mb-2 text-sm text-fg2">
                 {t("The model answered. Allow access here to chat, or choose another AI.")}
               </p>

@@ -3,6 +3,7 @@ import type { Provider } from "@/engine";
 import { t } from "@/i18n";
 import { Field, Select } from "@/kit";
 
+import { works } from "./ask";
 import { choiceLabels, modelOptions, modelValue } from "./catalogue";
 import { ArrangeModels, capabilities, useModelList } from "./model-list";
 import { OpenRouterSpeed, openRouterRoute } from "./openrouter-speed";
@@ -26,6 +27,8 @@ export function ModelPick({
   onChange,
   usual,
   keepEffort,
+  accountDetails,
+  fixedAccount,
   disabled,
 }: {
   value: Choice;
@@ -34,9 +37,12 @@ export function ModelPick({
   usual?: string;
   /** Where it is kept it can be changed but not cleared, so the way back is not offered. */
   keepEffort?: boolean;
+  accountDetails?: boolean;
+  fixedAccount?: boolean;
   disabled?: boolean;
 }) {
   const p = list.find((x) => x.id === value.provider_id);
+  const locked = disabled || (accountDetails && p && !works(p));
   const model = value.model
     ? p?.models.find((m) => m.id === value.model)
     : p?.models.find((m) => m.is_default);
@@ -49,17 +55,24 @@ export function ModelPick({
 
   return (
     <div className="flex flex-wrap gap-3">
-      <Field label={t("AI")} className="min-w-44 flex-1 wrap-anywhere">
-        <Select
-          value={value.provider_id ?? (usual ? USUAL : null)}
-          disabled={disabled}
-          onChange={(v) => onChange(v === USUAL ? {} : { provider_id: v })}
-          options={[
-            ...(usual ? [{ value: USUAL, label: usual }] : []),
-            ...list.map((x) => ({ value: x.id, label: providers.get(x.id)! })),
-          ]}
-        />
-      </Field>
+      {!fixedAccount && (
+        <Field label={t("AI")} className="min-w-44 flex-1 wrap-anywhere">
+          <Select
+            value={value.provider_id ?? (usual ? USUAL : null)}
+            disabled={disabled}
+            onChange={(v) => onChange(v === USUAL ? {} : { provider_id: v })}
+            options={[
+              ...(usual ? [{ value: USUAL, label: usual }] : []),
+              ...list.map((x) => ({
+                value: x.id,
+                label: providers.get(x.id)!,
+                hint: accountDetails ? (x.account ?? undefined) : undefined,
+                disabled: accountDetails && !works(x),
+              })),
+            ]}
+          />
+        </Field>
+      )}
       {p && (models.length > 0 || !!value.model) && (
         <Field
           hint={detail && <span role="status">{detail}</span>}
@@ -67,7 +80,7 @@ export function ModelPick({
           className="min-w-44 flex-1 wrap-anywhere"
         >
           <Select
-            disabled={disabled}
+            disabled={locked}
             value={value.model ? modelValue(baseId ?? value.model) : USUAL}
             onChange={(v) => {
               if (v === USUAL) return onChange({ provider_id: p.id, model: null });
@@ -101,14 +114,14 @@ export function ModelPick({
           p={p}
           model={baseId}
           selected={model.id}
-          disabled={disabled}
+          disabled={locked}
           onChange={(id) => onChange({ ...value, model: id })}
         />
       )}
       {p && thinks.length > 1 && (
         <Field label={t("How much it thinks")} className="min-w-36 flex-1">
           <Select
-            disabled={disabled}
+            disabled={locked}
             value={value.effort ?? USUAL}
             onChange={(v) => onChange({ ...value, effort: v === USUAL ? null : (v as Effort) })}
             options={[

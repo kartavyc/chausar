@@ -49,9 +49,13 @@ export function impact(p: Provider, action: "stop" | "login" | "copy") {
       saved.backup &&
       t("This is a backup. If you replace or remove it, review your backup list."),
     action === "login" &&
-      t(
-        "Use the same account to continue existing work. For a different account, check workspace access before resuming.",
-      ),
+      (p.codex_account && !p.account && !p.answered_at && !p.works_here
+        ? t(
+            "Your label is saved. Sign in with the ChatGPT account you want to use. Workspace access stays off until you allow it.",
+          )
+        : t(
+            "Use the same account to continue existing work. For a different account, check workspace access before resuming.",
+          )),
   ]
     .filter(Boolean)
     .join(" ");

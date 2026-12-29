@@ -372,7 +372,8 @@ function SignInDialog({
   const access = useProviderAccess(p, useMayConnectAI());
   const [step, setStep] = useState<SignIn>();
   const [error, setError] = useState<EngineError>();
-  const [opening, setOpening] = useState(false);
+  const opening = useRef<Promise<SignIn> | null>(null);
+  const [stopping, setStopping] = useState(false);
   const mounted = useRef(false);
   const cancel = useAction("providers.sign_in_cancel");
   const [renewing] = useState(() => {
@@ -400,7 +401,7 @@ function SignInDialog({
   const check = useAction("providers.detect", {
     quiet: true,
     onSuccess: (list) => {
-      if (!mounted.current) return;
+      if (!mounted.current || stopping) return;
       const now = list.find((x) => x.id === p.id);
       if (now && (renewing ? renewed(now) : nextFor(now) !== "sign_in")) onFound(now);
     },
@@ -411,10 +412,14 @@ function SignInDialog({
         p,
         "sign_in",
         (warning, signal) => {
-          setOpening(true);
           setError(undefined);
           const review = warning ? { reviewed_access: warning } : {};
-          return call("providers.sign_in", { id: p.id, way, ...review, ...reviewedConnection(p) }, signal);
+          opening.current = call(
+            "providers.sign_in",
+            { id: p.id, way, ...review, ...reviewedConnection(p) },
+            signal,
+          );
+          return opening.current;
         },
         opener,
       );
@@ -423,7 +428,7 @@ function SignInDialog({
     } catch (e) {
       setError(asError(e));
     } finally {
-      setOpening(false);
+      opening.current = null;
     }
   };
   const onOpen = useEffectEvent(begin);
@@ -443,11 +448,27 @@ function SignInDialog({
   const waits = step?.step === "open_url" || step?.step === "code";
   const complete = renewing ? (waits || step?.step === "done") && renewed(p) : ready;
   useEffect(() => {
-    if (step && complete) found();
-  }, [step, complete]);
-  const close = () => {
-    if (waits || opening) cancel.mutate({ id: p.id });
-    onClose();
+    if (!stopping && step && complete) found();
+  }, [step, complete, stopping]);
+  const close = async () => {
+    if (stopping) return;
+    if (waits || opening.current) {
+      // The program learns which login to cancel only when start returns.
+      // Keep this row pinned until cancellation finishes so a fast retry
+      // cannot be cancelled by the previous dialog.
+      setStopping(true);
+      const result = await opening.current?.catch(() => undefined);
+      if (waits || result?.step === "code" || result?.step === "open_url") {
+        try {
+          await cancel.mutateAsync({ id: p.id });
+        } catch {
+          // The action shows the error. Keep the page available for retry.
+          setStopping(false);
+          return;
+        }
+      }
+    }
+    if (mounted.current) onClose();
   };
   if (changed)
     return (
@@ -463,6 +484,20 @@ function SignInDialog({
       </Dialog>
     );
   if (access.dialog) return access.dialog;
+  if (stopping)
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => !open && void close()}
+        title={t("Sign in to {name}", { name: p.name })}
+        width="sm"
+        returnTo={opener}
+      >
+        <p className="flex items-center gap-2 text-fg2" role="status">
+          <Spinner /> {t("Stopping sign-in")}
+        </p>
+      </Dialog>
+    );
   if (!access.pending && !step && !error) return null;
   return (
     <Dialog

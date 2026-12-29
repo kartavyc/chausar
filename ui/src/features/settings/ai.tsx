@@ -10,6 +10,8 @@ import { Button, ErrorNote, List, Load, Section, Spinner } from "@/kit";
 import { CodexCopies } from "@/features/ai/codex-copies";
 import { Backups } from "@/features/ai/backups";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
+import { DefaultAccount } from "@/features/ai/default-account";
+import { isCodexAccount } from "@/features/ai/plan-credits";
 import { AccountGuide } from "@/features/ai/account-guide";
 import { works } from "@/features/ai/ask";
 import { AcpRegistry } from "@/features/ai/acp-registry";
@@ -26,6 +28,7 @@ import { AddAccount, useAccountSetup } from "@/features/ai/accounts";
 import { useMayConnectAI, useComputer } from "@/features/ai/where";
 
 function section(p: Provider) {
+  if (p.custom && isCodexAccount(p) && p.state === "needs_sign_in" && !p.answered_at) return "unfinished";
   if (p.connected) return "saved";
   if (p.kind === "api") return "key";
   if (p.kind === "local" && p.custom) return "server";
@@ -43,6 +46,7 @@ export function Ai() {
   const target = parameters.get("show");
   const renew = parameters.get("provider");
   const [added, setAdded] = useState<string>();
+  const [pick, setPick] = useState<Provider>();
   const program = added ?? parameters.get("program");
   // A jump to a preference should not start discovery of local programs.
   const { query, list, looking, look, error } = useProviders(
@@ -56,6 +60,7 @@ export function Ai() {
   const discover = useLocalServerDiscovery();
   const accounts = may && usage ? usageAccounts(list) : [];
   const mine = list.filter((p) => p.connected);
+  const hasNamedCodex = mine.some((p) => p.custom && isCodexAccount(p));
   // Some programs become connected as soon as sign-in starts. Moving the
   // row then would discard the browser code, cancel button and progress.
   // Pin only the section. Every fact and permission still comes from list.
@@ -97,6 +102,7 @@ export function Ai() {
               key={JSON.stringify([workspace.id, p.id])}
               p={p}
               onSetup={onSetup}
+              onPick={hasNamedCodex && isCodexAccount(p) ? setPick : undefined}
               usageLabel={accounts.find((a) => a.provider.id === p.id)?.label}
               promptCache
               plain={plain}
@@ -119,7 +125,13 @@ export function Ai() {
           {may && (
             <div className="flex flex-wrap items-center gap-2">
               {setup && (
-                <Button icon={UserRoundPlus} onClick={() => requestAccount(true)}>
+                <Button
+                  icon={UserRoundPlus}
+                  onClick={() => {
+                    setAdded(undefined);
+                    requestAccount(true);
+                  }}
+                >
                   {t("Add account")}
                 </Button>
               )}
@@ -145,9 +157,16 @@ export function Ai() {
             </SettingTarget>
           )}
           {may && error && !query.error && <ErrorNote error={error} onRetry={look} />}
-          {group(t("In use"), rows("saved"))}
+          {group(t("Finish signing in"), rows("unfinished"))}
+          {group(hasNamedCodex ? t("Saved connections") : t("In use"), rows("saved"))}
+          {may && pick && <DefaultAccount account={pick} list={list} close={() => setPick(undefined)} />}
           {may && (mine.length > 0 || target === "default-ai") && (
-            <Usual key={workspace.id} list={mine} requested={target === "default-ai"} />
+            <Usual
+              key={workspace.id}
+              list={mine}
+              requested={target === "default-ai"}
+              onPick={hasNamedCodex ? setPick : undefined}
+            />
           )}
           {may && (
             <SettingTarget name="chat-summaries" className="empty:hidden">
@@ -178,6 +197,7 @@ export function Ai() {
           {may && account && setup && (
             <AddAccount
               key={`add-account:${workspace.id}`}
+              list={list}
               onAdded={setAdded}
               close={() => requestAccount(false)}
             />
@@ -206,7 +226,15 @@ export function Ai() {
 }
 
 /** What agents use when nothing else was chosen for them, and what to try when it fails. */
-function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
+function Usual({
+  list,
+  requested,
+  onPick,
+}: {
+  list: Provider[];
+  requested: boolean;
+  onPick?: (p: Provider) => void;
+}) {
   const choices = useOp("providers.choices", {}, { topics: ["providers"] });
   const choose = useAction("providers.set_default", {
     quiet: true,
@@ -245,14 +273,18 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
               disabled={choose.isPending}
               value={now}
               list={ready}
-              onChange={(v) =>
-                v.provider_id &&
+              accountDetails={!!onPick}
+              onChange={(v) => {
+                const account = ready.find((p) => p.id === v.provider_id);
+                if (!account || !works(account)) return;
+                if (onPick && account.id !== now.provider_id && isCodexAccount(account))
+                  return onPick(account);
                 choose.mutate({
-                  id: v.provider_id,
+                  id: account.id,
                   model: v.model ?? undefined,
                   effort: v.effort ?? undefined,
-                })
-              }
+                });
+              }}
             />
           )}
           {(others.length > 0 || spare.length > 0) && (
