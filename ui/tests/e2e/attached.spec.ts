@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { deflateSync } from "node:zlib";
 import { expect, test, sendFromHome } from "./fixtures";
+import { recording } from "./recording";
 
 /** What an agent's `show` adds to its message: a card naming a thing. */
 function attach(home: string, conversation: string, cards: { kind: string; id: string }[]) {
@@ -169,15 +170,11 @@ for (const [language, width, scheme] of [
       { base64: png(), name: "Marigold garland.png", kind: "image" },
       ws,
     )) as { asset: { id: string } };
-    // A video kept in Files, so the card has a file to play (its bytes need not be a real film).
-    await app.call(
-      "files.write",
-      { path: "Shop tour.mp4", base64: Buffer.from("not a film").toString("base64") },
-      ws,
-    );
+    // Invalid bytes replace the player with its retry action before it can take focus.
+    await app.call("files.write", { path: "Shop tour.webm", base64: await recording(page) }, ws);
     const video = (await app.call(
       "content.asset_import",
-      { file_path: "Shop tour.mp4", name: "Shop tour.mp4", kind: "video" },
+      { file_path: "Shop tour.webm", name: "Shop tour.webm", kind: "video" },
       ws,
     )) as { asset: { id: string } };
     await app.open(page, "/", ws);
@@ -216,9 +213,12 @@ for (const [language, width, scheme] of [
     await expect
       .poll(() => pic.getByRole("img").evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth))
       .toBeGreaterThan(0);
-    const film = main.getByRole("region", { name: "Shop tour.mp4" });
-    await expect(film.locator("video")).toHaveAttribute("controls", "");
+    const film = main.getByRole("region", { name: "Shop tour.webm" });
+    const player = film.locator("video");
+    await expect(player).toHaveAttribute("controls", "");
+    await expect(player).toHaveJSProperty("videoWidth", 300);
+    await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2);
     if (process.env.OUT) await main.screenshot({ path: `${process.env.OUT}/media-${width}-${language}.png` });
-    await film.locator("video").focus();
-    await expect(film.locator("video")).toBeFocused();
+    await player.focus();
+    await expect(player).toBeFocused();
   });
