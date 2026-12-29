@@ -61,6 +61,19 @@ vi.mock("@/kit", async (original) => ({
   ),
   Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
 }));
+vi.mock("@/features/chat/workspace-context", () => ({
+  useWorkspaceFiles: () => true,
+  WorkspaceBrowse: ({ attach, close }: { attach: (file: unknown) => void; close: () => void }) => (
+    <button
+      onClick={() => {
+        attach(selectedPicture);
+        close();
+      }}
+    >
+      Attach this version
+    </button>
+  ),
+}));
 vi.mock("@/features/chat/conversation", () => ({
   ConversationView: ({ conversation }: { conversation: Conversation }) => (
     <p>{draftStore(key(conversation.id)).get().text}</p>
@@ -472,4 +485,41 @@ it("offers a way out of a closed profile chat without deleting its unsent draft"
   } finally {
     chat.state = "open";
   }
+});
+
+const selectedPicture = {
+  id: "file-leaf",
+  version: 7,
+  sha256: "e".repeat(64),
+  name: "leaf.webp",
+  path: "Shop/leaf.webp",
+  mime: "image/webp",
+  size: 512 * 1024,
+  workspace_id: agent.workspace_id,
+  state: "live",
+};
+
+it.each([true, false])("binds only the selected picture to the unsent draft, changed=%s", async (changed) => {
+  await render();
+  await click("Ask for profile changes");
+  await click("Choose a workspace picture");
+  await click("Attach this version");
+  expect(host.textContent).toContain("leaf.webp");
+  call
+    .mockResolvedValueOnce(agent)
+    .mockResolvedValueOnce(changed ? { ...selectedPicture, version: 8 } : selectedPicture);
+  await submit();
+  const draft = draftStore(key(chat.id)).get();
+  if (changed) {
+    expect(host.textContent).toContain("The picture changed or is unavailable.");
+    expect(draft.files).toEqual([]);
+    expect(call.mock.calls.some(([op]) => op === "conversations.create")).toBe(false);
+  } else {
+    expect(draft.text).toContain("Use the attached picture for this profile.");
+    expect(draft.text).not.toContain(selectedPicture.path);
+    expect(draft.files.map((item) => item.file)).toEqual([
+      { id: selectedPicture.id, version: 7, sha256: selectedPicture.sha256 },
+    ]);
+  }
+  expect(call.mock.calls.some(([op]) => op === "messages.send" || op === "content.generate")).toBe(false);
 });

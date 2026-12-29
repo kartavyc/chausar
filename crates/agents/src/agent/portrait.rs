@@ -1,7 +1,7 @@
-//! An owner chooses the cropped pixels, never an external address or a file
-//! for the server to open. Reads are bound to exactly the version on screen.
+//! The owner reviews a local crop or the square from a selected workspace attachment.
+//! Reads are bound to the saved revision or the pending review on screen.
 use super::in_workspace;
-use chausar_kernel::{Actor, Code, Ctx, Effect, Error, NewEvent, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, NewEvent, Op, Result, Setup, Tx};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -10,7 +10,9 @@ use serde_json::json;
 #[derive(Deserialize, JsonSchema)]
 struct GetPortrait {
     id: String,
+    /// The saved revision, or the exact review bound for a pending proposal.
     revision: String,
+    proposal_id: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -51,6 +53,23 @@ pub(crate) fn validate(rgba: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn replace(tx: &Tx, id: &str, rgba: Option<&str>) -> Result<Option<String>> {
+    let revision = if let Some(rgba) = rgba {
+        validate(rgba)?;
+        let revision = uuid::Uuid::new_v4().simple().to_string();
+        tx.execute(
+            "INSERT INTO agent_portraits(agent_id,revision,rgba) VALUES(?,?,?)
+             ON CONFLICT(agent_id) DO UPDATE SET revision=excluded.revision,rgba=excluded.rgba",
+            params![id, revision, rgba],
+        )?;
+        Some(revision)
+    } else {
+        tx.execute("DELETE FROM agent_portraits WHERE agent_id=?", [id])?;
+        None
+    };
+    Ok(revision)
+}
+
 fn save(c: &Ctx, i: SetPortrait) -> Result<Option<String>> {
     let ws = c.workspace()?;
     if c.actor != Actor::Owner {
@@ -61,19 +80,7 @@ fn save(c: &Ctx, i: SetPortrait) -> Result<Option<String>> {
         if a.portrait.as_deref().unwrap_or_default() != i.previous {
             return Err(changed());
         }
-        let revision = if let Some(rgba) = i.rgba {
-            validate(&rgba)?;
-            let revision = uuid::Uuid::new_v4().simple().to_string();
-            tx.execute(
-                "INSERT INTO agent_portraits(agent_id,revision,rgba) VALUES(?,?,?)
-                 ON CONFLICT(agent_id) DO UPDATE SET revision=excluded.revision,rgba=excluded.rgba",
-                params![i.id, revision, rgba],
-            )?;
-            Some(revision)
-        } else {
-            tx.execute("DELETE FROM agent_portraits WHERE agent_id=?", [&i.id])?;
-            None
-        };
+        let revision = replace(tx, &i.id, i.rgba.as_deref())?;
         tx.execute("UPDATE agents SET updated_at=? WHERE id=?", params![tx.now, i.id])?;
         tx.emit(NewEvent::new(ws, "agents", "updated", &i.id, json!({})))?;
         Ok(revision)
@@ -83,7 +90,13 @@ fn save(c: &Ctx, i: SetPortrait) -> Result<Option<String>> {
 pub(crate) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("agents.portrait", "See an agent’s picture").ui_only(),
-        |c: Ctx, i: GetPortrait| async move { read(&c, i) },
+        |c: Ctx, i: GetPortrait| async move {
+            if let Some(request) = &i.proposal_id {
+                super::profile_proposal::picture::preview(&c, &i.id, request, &i.revision).await
+            } else {
+                read(&c, i)
+            }
+        },
     );
     s.ops.add(
         Op::new(Effect::Admin, "agents.set_portrait", "Change an agent’s picture").ui_only(),

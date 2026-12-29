@@ -4,8 +4,24 @@ export const profileHi = {
   "Review increased access": "बढ़ी हुई पहुँच जाँचें",
   "The reviewed access is in place.": "जाँची गई पहुँच लागू हो गई है।",
   "Pending requests still need their own answers.": "लंबित अनुरोधों का जवाब अभी भी अलग से देना होगा।",
-  "After saving, choose the picture, extra access and your own notifications here.":
-    "सहेजने के बाद तस्वीर, अतिरिक्त पहुँच और अपनी सूचनाएँ यहीं चुनें।",
+  "After saving, you can review extra access and your own notifications here.":
+    "सहेजने के बाद अतिरिक्त पहुँच और अपनी सूचनाएँ यहीं जाँच सकते हैं।",
+  "Choose a workspace picture": "वर्कस्पेस से तस्वीर चुनें",
+  "Choose another picture": "दूसरी तस्वीर चुनें",
+  "Choose a picture that is ready to share from this workspace.":
+    "इस वर्कस्पेस से ऐसी तस्वीर चुनें जो साझा करने के लिए तैयार हो।",
+  "Choose a PNG, JPEG or WebP picture up to 512 KB.": "512 KB तक की PNG, JPEG या WebP तस्वीर चुनें।",
+  "PNG, JPEG or WebP up to 512 KB. You can also request changes without a picture.":
+    "512 KB तक की PNG, JPEG या WebP तस्वीर। आप बिना तस्वीर के भी बदलाव माँग सकते हैं।",
+  "Sending the draft shares this picture with the AI. Review the square crop before saving.":
+    "मसौदा भेजने पर यह तस्वीर एआई को भी मिलेगी। सहेजने से पहले तस्वीर का चौकोर हिस्सा जाँच लें।",
+  "Use the attached picture for this profile.": "इस प्रोफ़ाइल में साथ भेजी गई तस्वीर लगाएँ।",
+  "The picture changed or is unavailable. Choose it again.": "तस्वीर बदल गई है या उपलब्ध नहीं है। फिर से चुनें।",
+  "Proposed profile picture": "प्रोफ़ाइल के लिए सुझाई गई तस्वीर",
+  "Check the proposed picture first.": "पहले सुझाई गई तस्वीर जाँचें।",
+  "This picture could not be checked. Try again or attach it in a new request.":
+    "तस्वीर की जाँच नहीं हो सकी। फिर कोशिश करें या नए अनुरोध में तस्वीर दोबारा जोड़ें।",
+  "This is how the picture will look in chat.": "चैट में तस्वीर ऐसी दिखेगी।",
   "Choose a text file up to 64 KB.": "64 KB तक की टेक्स्ट फ़ाइल चुनें।",
   "Use plain text without hidden controls.": "बिना छिपे नियंत्रण चिह्नों वाला सादा टेक्स्ट इस्तेमाल करें।",
   "Choose instructions": "निर्देश चुनें",

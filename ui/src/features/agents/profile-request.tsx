@@ -1,7 +1,16 @@
 import { MessageSquare } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Agent, Conversation } from "@/contracts";
-import { asError, EngineError, useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
+import {
+  type StoredFile,
+  asError,
+  EngineError,
+  useCall,
+  useCurrentServer,
+  useHasAll,
+  useOp,
+  useWorkspace,
+} from "@/engine";
 import { AgentModel } from "@/features/chat/agent-model";
 import { draftStore, hasContents, needsOriginalWindow, useDraftKeys } from "@/features/chat/drafts";
 import { ProfilePortraitTarget } from "@/features/content/chat-asset-portrait";
@@ -10,6 +19,7 @@ import { Button, Dialog, ErrorNote, Field, Textarea, Waiting } from "@/kit";
 import { useAgentAccess, useConversationAccess, useOwner } from "@/shell/role";
 import { agentName } from "./names";
 import { ProfilePortrait, type ProfilePortraits } from "./profile-portrait";
+import { WorkspacePortrait, pictureProblem } from "./workspace-portrait";
 import { allowsTool } from "./tool-access";
 
 const Chat = lazy(() =>
@@ -114,6 +124,7 @@ function Request({ agent }: { agent: Agent }) {
   const [open, show] = useState(false);
   const [review, setReview] = useState<ProfileReview>();
   const [text, write] = useState("");
+  const [file, select] = useState<StoredFile>();
   const [chatId, setChat] = useState<string>();
   // A reviewed tool restriction may remove the ability to propose another edit.
   // Keep the existing chat open so the owner can see the result and finish the picture.
@@ -180,7 +191,9 @@ function Request({ agent }: { agent: Agent }) {
   }
 
   function openDraft() {
-    const words = text.trim();
+    const words = [file && t("Use the attached picture for this profile."), text.trim()]
+      .filter(Boolean)
+      .join("\n");
     if (!words || !review) return;
     const { saved } = review;
     void run(async (signal) => {
@@ -188,6 +201,23 @@ function Request({ agent }: { agent: Agent }) {
       const latest = await call("agents.get", { id: saved.id }, signal);
       check(signal, review);
       if (!canRequestProfile(latest) || !sameProfile(saved, latest)) throw changed();
+      if (file) {
+        const current = await call("files.get", { id: file.id }, signal);
+        check(signal, review);
+        if (
+          !allowsTool(latest, "files.read") ||
+          current.workspace_id !== saved.workspace_id ||
+          current.id !== file.id ||
+          current.version !== file.version ||
+          current.sha256 !== file.sha256 ||
+          current.name !== file.name ||
+          pictureProblem(current)
+        )
+          throw new EngineError({
+            code: "conflict",
+            message: t("The picture changed or is unavailable. Choose it again."),
+          });
+      }
       const chat = await call("conversations.create", { agent_ids: [saved.id], title }, signal);
       check(signal, review);
       if (!isProfileChat(chat, saved) || (chat.agent_access && chat.agent_access !== "manage"))
@@ -221,7 +251,23 @@ function Request({ agent }: { agent: Agent }) {
           id: saved.id,
         },
       );
-      draft.set({ ...before, team: [saved.id], text: prompt + "\n\n" + words });
+      draft.set({
+        ...before,
+        team: [saved.id],
+        text: prompt + "\n\n" + words,
+        files: file
+          ? [
+              {
+                key: crypto.randomUUID(),
+                name: file.name,
+                size: file.size,
+                mime: file.mime,
+                file: { id: file.id, version: file.version, sha256: file.sha256 },
+              },
+            ]
+          : [],
+      });
+      select(undefined);
       write("");
       setChat(chat.id);
     });
@@ -287,6 +333,9 @@ function Request({ agent }: { agent: Agent }) {
                 openDraft();
               }}
             >
+              {(file || allowsTool(agent, "files.read")) && (
+                <WorkspacePortrait file={file} select={select} disabled={opening} />
+              )}
               <Field label={t("What would you like to change?")}>
                 <Textarea
                   ref={input}
@@ -297,11 +346,11 @@ function Request({ agent }: { agent: Agent }) {
                 />
               </Field>
               <p className="text-sm text-mute">
-                {t("After saving, choose the picture, extra access and your own notifications here.")}
+                {t("After saving, you can review extra access and your own notifications here.")}
               </p>
               {error && <ErrorNote error={error} />}
               <div className="flex flex-wrap justify-end gap-2">
-                <Button type="submit" kind="primary" busy={opening} disabled={!text.trim()}>
+                <Button type="submit" kind="primary" busy={opening} disabled={!text.trim() && !file}>
                   {t("Open chat draft")}
                 </Button>
                 {error?.code === "conflict" && (
@@ -313,6 +362,7 @@ function Request({ agent }: { agent: Agent }) {
                   type="button"
                   onClick={() => {
                     write("");
+                    select(undefined);
                     close();
                   }}
                 >

@@ -2,6 +2,7 @@
 
 mod access;
 mod ai;
+pub(super) mod picture;
 
 use super::{
     Agent, AgentState, AgentUpdate, Avatar, Notify, ai_choice, in_workspace, update, validated_patch, yes,
@@ -39,7 +40,7 @@ struct ProfileProposal {
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum DeferredProfileChange {
-    /// A new or replacement picture, or removal of a custom picture.
+    /// A picture the owner still needs to choose or generate.
     Portrait,
     /// Access beyond the agent’s level, internet and tool list, including grants and folders.
     FurtherAccess,
@@ -86,6 +87,11 @@ struct ProfileChanges {
     personality: Option<String>,
     /// A colour for the default icon, as #rrggbb. Empty restores its default colour.
     avatar_color: Option<String>,
+    /// Only the exact file_id and version attached by the owner to this request.
+    portrait: Option<picture::ProfilePictureSelection>,
+    /// Restore the original icon or initials.
+    #[serde(default)]
+    remove_portrait: bool,
     /// Replace the complete AI choice. An empty object follows the workspace default. Omit effort
     /// to follow the default thinking level. Do not combine with the individual AI fields.
     ai: Option<ProfileAi>,
@@ -208,7 +214,7 @@ fn committed(db: &Connection, a: &Approval) -> Result<Option<Value>> {
     found.then(|| serde_json::to_value(DONE).map_err(Into::into)).transpose()
 }
 
-fn revision(a: &Agent, route: &ai::Route) -> String {
+fn revision(a: &Agent, route: &ai::Route, file: Option<&chausar_files::model::File>) -> String {
     let mut before = vec![
         json!(a.id),
         json!(a.name),
@@ -222,6 +228,9 @@ fn revision(a: &Agent, route: &ai::Route) -> String {
         before.push(json!({"required_ai": required}));
     }
     before.extend(route.stamps.iter().cloned());
+    if let Some(f) = file {
+        before.push(json!([f.id, f.version, f.sha256, f.path, f.mime, f.size]));
+    }
     let before = Value::Array(before);
     hex::encode(Sha256::digest(before.to_string()))
 }
@@ -254,8 +263,17 @@ fn ready(c: &Ctx, db: &Connection, ws: &str, v: &Value) -> Result<()> {
         return Err(Error::invalid("List each remaining profile change once."));
     }
     let a = target(db, ws, &i.id)?;
+    if (ch.remove_portrait && (a.portrait.is_none() || ch.portrait.is_some()))
+        || ((ch.remove_portrait || ch.portrait.is_some())
+            && i.deferred.contains(&DeferredProfileChange::Portrait))
+    {
+        return Err(Error::invalid("Choose one picture change for this profile."));
+    }
+    if let Some(selection) = &ch.portrait {
+        selection.current(c, db, &r)?;
+    }
     let patch = i.patch(&a);
-    validate(c, db, ws, &a, &patch)?;
+    validate(c, db, ws, &a, &patch, ch.remove_portrait || ch.portrait.is_some())?;
     ai::Route::read(c, db, &a, &patch)?;
     Ok(())
 }
@@ -268,13 +286,13 @@ fn target(db: &Connection, ws: &str, id: &str) -> Result<Agent> {
     Ok(a)
 }
 
-fn validate(c: &Ctx, db: &Connection, ws: &str, old: &Agent, i: &AgentUpdate) -> Result<()> {
+fn validate(c: &Ctx, db: &Connection, ws: &str, old: &Agent, i: &AgentUpdate, picture: bool) -> Result<()> {
     let (name, _, mut next) = validated_patch(db, ws, old, i)?;
     let changed_primary = i.ai.is_some();
     let before = &old.profile;
     // A pending choice is what the owner can replace, even when reverting to the active choice.
     super::set_ai(&mut next, &ai_choice(before));
-    if name == old.name && next == *before && !changed_primary {
+    if name == old.name && next == *before && !changed_primary && !picture {
         return Err(Error::invalid("This proposal would leave the agent profile as it is."));
     }
     if let Some(tools) = &i.tools
@@ -292,16 +310,31 @@ fn review(
     old: &Agent,
     i: &AgentUpdate,
     route: &ai::Route,
-    deferred: &[DeferredProfileChange],
+    proposal: &ProfileProposal,
+    picture: Option<&picture::Picture>,
 ) -> Result<Vec<Shown>> {
     let (_, _, next) = super::patched(old, i);
     let before = &old.profile;
     let mut lines = yes::change(old, i, &Default::default());
     lines.retain(|line| !matches!(line.label.as_str(), "AI account" | "Change"));
     route.show(old, i, &mut lines)?;
+    if let Some(picture) = picture {
+        lines.push(picture.shown());
+        lines.push(Shown::new("Picture version", picture.file.version.to_string()));
+        lines.push(Shown::new("Profile note", "Everyone in this workspace will see this square crop."));
+    } else if proposal.changes.remove_portrait {
+        lines.push(Shown::new(
+            "Profile note",
+            "Remove the picture and show the original icon or initials to everyone in this workspace.",
+        ));
+    }
     if before.avatar != next.avatar {
         lines.push(Shown::change(
-            if old.portrait.is_some() { "Colour without a picture" } else { "Icon colour" },
+            if picture.is_some() || (old.portrait.is_some() && !proposal.changes.remove_portrait) {
+                "Colour without a picture"
+            } else {
+                "Icon colour"
+            },
             before.avatar.color.as_deref().unwrap_or_default(),
             next.avatar.color.as_deref().unwrap_or_default(),
         ));
@@ -322,7 +355,7 @@ fn review(
         lines.push(Shown::new("Access needs your permission",
             "Save the profile first. Allow more access separately here. Pending requests still need their own answers."));
     }
-    lines.extend(deferred.iter().copied().map(DeferredProfileChange::shown));
+    lines.extend(proposal.deferred.iter().copied().map(DeferredProfileChange::shown));
     Ok(lines)
 }
 
@@ -331,7 +364,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(RecoverCommittedApproval(OP, committed)));
     s.ops.add(
         Op::new(Effect::Admin, OP, "Review agent profile changes")
-            .describe("Propose one review for all requested profile edits, including your own profile. Use agents.list for the ID and providers.list for connected account IDs and models. Job title is role. Use ai for a complete account, model and reasoning choice, fallbacks in requested order with distinct accounts, wait_for_ai false to enable backups. Use autonomy, network and tools for access and notify for the workspace notification level. Include only requested edits. Keep portrait, further_access and personal_notifications in deferred when requested. The owner finishes pictures, further access and private alerts in the same review. Increased access always needs a separate owner decision after saving. Never report that access was granted or personal settings changed based on profile approval. If all changes are deferred, explain where to review them instead.")
+            .describe("Propose one review for all requested profile edits, including your own profile. Use agents.list for the ID and providers.list for connected account IDs and models. Job title is role. Use ai for a complete account, model and reasoning choice, fallbacks in requested order with distinct accounts, wait_for_ai false to enable backups. Use autonomy, network and tools for access and notify for the workspace notification level. Include only requested edits. For an explicitly requested picture use changes.portrait with file_id and version from the current owner attachment (PNG, JPEG or WebP up to 512 KB), or remove_portrait true to restore initials. Never use paths, substitute files or generate a picture. Ask for a missing attachment. Keep unchosen pictures (portrait), further_access and personal_notifications in deferred when requested. Increased access always needs a separate owner decision after saving. Never report that access was granted or personal settings changed based on profile approval. If all changes are deferred, explain where to review them instead.")
             .owners_yes("The owner reviews each profile change before saving it.")
             .fixed_approval()
             .discover_when(|c| super::management::available(c, OP))
@@ -339,28 +372,31 @@ pub(super) fn register(s: &mut Setup) {
             .facts_in(|c, v| async move {
                 let facts = c.read(|db| {
                     let ws = c.workspace()?;
-                    source(&c, db, ws, true)?;
+                    let run = source(&c, db, ws, true)?;
                     let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
                     let route = ai::Route::read(&c, db, &a, &i.patch(&a)).map_err(|_| stale())?;
-                    Ok(Facts { content: Some(revision(&a, &route)), object_id: Some(a.id), ..Default::default() })
+                    let file = i.changes.portrait.as_ref().map(|p| p.current(&c, db, &run)).transpose()?;
+                    Ok(Facts { content: Some(revision(&a, &route, file.as_ref())), object_id: Some(a.id), ..Default::default() })
                 });
                 facts.unwrap_or_else(|e| Facts { unread: Some(e), ..Default::default() })
             })
             .shows_or(|c, v| async move {
+                let i: ProfileProposal = chausar_kernel::op::parse(v)?;
+                let picture = picture::prepare(&c, &i).await?;
                 c.read(|db| {
                     let ws = c.workspace()?;
                     source(&c, db, ws, true)?;
-                    let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
                     let patch = i.patch(&a);
                     let route = ai::Route::read(&c, db, &a, &patch).map_err(|_| stale())?;
-                    review(&a, &patch, &route, &i.deferred)
+                    review(&a, &patch, &route, &i, picture.as_ref())
                 })
             }),
         |c: Ctx, i: ProfileProposal| async move {
             let id = c.approval().ok_or_else(|| Error::new(Code::Denied, "Save profile changes from the owner review."))?;
             let ws = c.workspace()?;
+            let picture = picture::prepare(&c, &i).await?;
             crate::run::revocation::save(&c, &i.id, i.changes.autonomy.is_some() || i.changes.tools.is_some(), |tx| {
                 let a = approval::get(tx, id)?;
                 if a.tool != OP || a.state != ApprovalState::Approved || a.actor != c.actor || a.workspace_id != ws {
@@ -370,14 +406,21 @@ pub(super) fn register(s: &mut Setup) {
                 if a.facts.object_id.as_deref() != Some(i.id.as_str()) {
                     return Err(stale());
                 }
-                source(&c, tx, ws, true)?;
+                let run = source(&c, tx, ws, true)?;
+                let file = i.changes.portrait.as_ref().map(|p| p.current(&c, tx, &run)).transpose()?;
                 let old = target(tx, ws, &i.id)?;
                 let mut patch = i.patch(&old);
                 let route = ai::Route::read(&c, tx, &old, &patch).map_err(|_| stale())?;
-                if a.facts.content.as_deref() != Some(revision(&old, &route).as_str()) {
+                if a.facts.content.as_deref() != Some(revision(&old, &route, file.as_ref()).as_str()) {
                     return Err(stale());
                 }
-                validate(&c, tx, ws, &old, &patch)?;
+                validate(&c, tx, ws, &old, &patch, picture.is_some() || i.changes.remove_portrait)?;
+                if let Some(picture) = &picture {
+                    picture.check(&a)?;
+                    super::portrait::replace(tx, &i.id, Some(&picture.rgba))?;
+                } else if i.changes.remove_portrait {
+                    super::portrait::replace(tx, &i.id, None)?;
+                }
                 let grant = access::separate(&old, &mut patch);
                 let agent = update(tx, ws, patch, None)?;
                 let access = grant.map(|_| access::revision(&c, tx, &agent)).transpose()?;

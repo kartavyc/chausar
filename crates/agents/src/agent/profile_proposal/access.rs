@@ -104,7 +104,7 @@ pub(super) fn register(s: &mut Setup) {
                 }
                 let proposal: ProfileProposal = chausar_kernel::op::parse(a.input)?;
                 let grant = separate(&old, &mut proposal.patch(&old)).ok_or_else(stale)?;
-                validate(&c, tx, ws, &old, &grant)?;
+                validate(&c, tx, ws, &old, &grant, false)?;
                 let saved = update(tx, ws, grant, None)?;
                 tx.emit(NewEvent::new(ws, "approvals", ALLOWED, &a.id, json!({"agent_id":i.id})))?;
                 Ok((old, saved))

@@ -7,7 +7,16 @@ import { useMay } from "@/shell/role";
 import { agentName } from "./names";
 import { PortraitGeneration } from "./portrait-generation";
 import { Face } from "./use-agents";
-import { type Crop, centre, clamp, drawCrop, localPicture, saveCrop, span } from "./portrait-pixels";
+import {
+  type Crop,
+  centre,
+  clamp,
+  drawCrop,
+  localPicture,
+  portraitLimit,
+  saveCrop,
+  span,
+} from "./portrait-pixels";
 
 export function Appearance({ a, change }: { a: Agent; change: (color: string | null) => void }) {
   const may = useMay("agents.set_portrait");
@@ -77,7 +86,7 @@ export function PictureButtons({ a, generation = true }: { a: Agent; generation?
   const choose = useRef<HTMLButtonElement>(null);
   const ticket = useRef(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"large" | "invalid">();
   const [choice, setChoice] = useState<{ bitmap: ImageBitmap; previous: string } | null>(null);
   const remove = useAction("agents.set_portrait");
   const latest = a.portrait ?? "";
@@ -91,15 +100,15 @@ export function PictureButtons({ a, generation = true }: { a: Agent; generation?
   async function pick(image: File) {
     const i = ++ticket.current;
     setLoading(true);
-    setError(false);
-    const bitmap = await localPicture(image).catch(() => null);
+    setError(undefined);
+    const bitmap = image.size <= portraitLimit ? await localPicture(image).catch(() => null) : null;
     if (i !== ticket.current) {
       bitmap?.close();
       return;
     }
     setLoading(false);
     if (bitmap) setChoice({ bitmap, previous: latest });
-    else setError(true);
+    else setError(image.size > portraitLimit ? "large" : "invalid");
   }
   async function clear() {
     const i = ticket.current;
@@ -150,10 +159,12 @@ export function PictureButtons({ a, generation = true }: { a: Agent; generation?
           </Button>
         )}
       </div>
-      <p className="text-xs text-mute">{t("PNG, JPEG or WebP up to 12 MB. A still picture is saved.")}</p>
+      <p className="text-xs text-mute">{t("PNG, JPEG or WebP up to 512 KB. A still picture is saved.")}</p>
       {error && (
         <p role="alert" className="text-sm text-fail">
-          {t("Choose a readable picture up to 24 megapixels and 8,192 pixels per side.")}
+          {error === "large"
+            ? t("Choose a PNG, JPEG or WebP picture up to 512 KB.")
+            : t("Choose a readable picture up to 24 megapixels and 8,192 pixels per side.")}
         </p>
       )}
       {choice && (

@@ -103,8 +103,8 @@ export const hi = {
   "Generate a portrait": "पोर्ट्रेट बनाएँ",
   "A square illustrated portrait for an agent, with a simple background.":
     "एजेंट के लिए सादी पृष्ठभूमि वाला एक चौकोर चित्र।",
-  "PNG, JPEG or WebP up to 12 MB. A still picture is saved.":
-    "12 MB तक की PNG, JPEG या WebP फ़ाइल। सिर्फ़ स्थिर तस्वीर सहेजी जाएगी।",
+  "PNG, JPEG or WebP up to 512 KB. A still picture is saved.":
+    "512 KB तक की PNG, JPEG या WebP फ़ाइल। सिर्फ़ स्थिर तस्वीर सहेजी जाएगी।",
   "Choose a readable picture up to 24 megapixels and 8,192 pixels per side.":
     "ऐसी तस्वीर चुनें जो खुल सके, 24 मेगापिक्सेल तक हो और जिसकी कोई भुजा 8,192 पिक्सेल से बड़ी न हो।",
   "Picture saved": "तस्वीर सहेजी गई",

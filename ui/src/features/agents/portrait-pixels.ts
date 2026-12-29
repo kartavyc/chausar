@@ -83,15 +83,15 @@ export async function localPicture(file: File) {
   return decodePicture(await file.arrayBuffer(), 8192);
 }
 
-const previewLimit = 512 * 1024;
+export const portraitLimit = 512 * 1024;
 
 /** Content makes a small WebP from the stored asset. Treat the inline bytes
  * like a local file and check both lengths and picture bounds before decoding. */
 export async function portraitPreview({ mime, base64 }: Thumbnail) {
-  if (mime !== "image/webp" || !base64 || base64.length > Math.ceil(previewLimit / 3) * 4) return null;
+  if (mime !== "image/webp" || !base64 || base64.length > Math.ceil(portraitLimit / 3) * 4) return null;
   try {
     const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-    if (bytes.length > previewLimit) return null;
+    if (bytes.length > portraitLimit) return null;
     const format = new DataView(bytes.buffer);
     if (format.getUint32(0) !== 0x52494646 || format.getUint32(8) !== 0x57454250) return null;
     return await decodePicture(bytes.buffer, 320);

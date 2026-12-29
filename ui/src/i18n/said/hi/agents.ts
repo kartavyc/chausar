@@ -232,6 +232,17 @@ export const hi: Words = {
     "इस चैट का संदर्भ संक्षिप्त करने से पहले जवाबों और कतार में लगे संदेशों का इंतज़ार करें।",
   "There is no more history to shorten.": "संक्षिप्त करने के लिए कोई और पुरानी बातचीत नहीं है।",
   "The summary was too long to use.": "सार इस्तेमाल करने के लिए बहुत लंबा था।",
+  "Profile picture": "प्रोफ़ाइल की तस्वीर",
+  "Picture version": "तस्वीर का संस्करण",
+  "Choose one picture change for this profile.": "इस प्रोफ़ाइल की तस्वीर के लिए एक ही बदलाव चुनें।",
+  "Everyone in this workspace will see this square crop.":
+    "इस वर्कस्पेस में सभी को तस्वीर का यह चौकोर हिस्सा दिखेगा।",
+  "Remove the picture and show the original icon or initials to everyone in this workspace.":
+    "तस्वीर हटाकर इस वर्कस्पेस में सभी को पुराना चिह्न या नाम के शुरुआती अक्षर दिखाएँ।",
+  "The selected picture is unavailable or has changed. Attach it again and ask for a new proposal.":
+    "चुनी हुई तस्वीर उपलब्ध नहीं है या बदल गई है। इसे दोबारा जोड़कर नया प्रस्ताव माँगें।",
+  "Attach a readable PNG, JPEG or WebP picture up to 512 KB, 24 megapixels and 8,192 pixels per side.":
+    "ऐसी PNG, JPEG या WebP तस्वीर जोड़ें जो खुल सके, 512 KB और 24 मेगापिक्सेल तक हो और जिसकी कोई भुजा 8,192 पिक्सेल से बड़ी न हो।",
   "Review agent profile changes": "एजेंट की प्रोफ़ाइल के बदलाव देखें",
   "Ask for profile changes from an owner chat.": "प्रोफ़ाइल में बदलाव के लिए मालिक की चैट से कहें।",
   "Use up to 16,000 characters per proposed field and leave out secrets.":

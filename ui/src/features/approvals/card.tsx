@@ -46,6 +46,7 @@ import { ExecutorReview, executorPaths } from "./executor";
 import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
 import { useMailConfirmation } from "./member-mail";
 import { OwnPermissionOutcome } from "./own-permission";
+import { hasProfilePicture, ProfilePictureReview } from "./profile-picture";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
 import { OWN } from "./own-request";
 import {
@@ -196,6 +197,7 @@ export function ApprovalCard({
   const late = newest.state === "pending" && newest.expires_at <= clock;
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const profile = aboutProfile(a.tool);
+  const picture = profile && hasProfilePicture(a);
   const savingPermission = a.tool === "permissions.save";
   const privateFile = privateReply(a);
   const unavailable = unavailableFile(a) || (privateFile && !a.facts.bound);
@@ -322,6 +324,7 @@ export function ApprovalCard({
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
   const blocked =
+    (picture && (!compared || compared !== a.facts.bound) && t("Check the proposed picture first.")) ||
     (replyChange && (!compared || compared !== a.facts.bound) && t("Check the proposed change first.")) ||
     (mismatch && (batch || !connected) && t("The request changed. Undo your changes and review it again.")) ||
     (mismatch && t("Check the message fields and account. Undo your changes if the request has changed.")) ||
@@ -445,6 +448,9 @@ export function ApprovalCard({
             <Place approval={now} changed={!!since} />
           )}
           {open && canAnswer && executor && a.state === "pending" && <ExecutorReview approval={a} />}
+          {open && picture && canAnswer && a.state === "pending" && (
+            <ProfilePictureReview key={a.facts.bound} approval={a} ready={setCompared} />
+          )}
           {!open ? null : replyChange && a.state === "pending" ? (
             canAnswer && <ReplyChangeReview key={a.facts.bound} approval={a} ready={setCompared} />
           ) : history ? (
