@@ -36,7 +36,7 @@ async fn apply(c: &Ctx, id: &str) -> Result<()> {
     let ws = c.workspace()?.to_string();
     let i = c.read(|db| {
         crate::out::may_import(db, &ws)?;
-        get(db, id)
+        get(db, &ws, id)
     })?;
     let old = Old::open(&i.folder)?;
     if old.files != i.files {
@@ -63,11 +63,12 @@ async fn apply(c: &Ctx, id: &str) -> Result<()> {
     c.write(|tx| {
         // Looked at again here, where nobody can be turned on in between.
         crate::out::may_import(tx, &ws)?;
+        get(tx, &ws, id)?;
         let mut r = bring(tx, &ws, id, &old, &i.options, &contact)?;
         r.safety = safety;
         tx.execute(
-            "UPDATE careers_imports SET report=?, problem=NULL, updated_at=? WHERE id=?",
-            params![serde_json::to_string(&r)?, tx.now, id],
+            "UPDATE careers_imports SET report=?, problem=NULL, updated_at=? WHERE workspace_id=? AND id=?",
+            params![serde_json::to_string(&r)?, tx.now, ws, id],
         )?;
         tx.advance::<ImportMachine>(id, ImportEvent::Finish, None)?;
         Ok(())
@@ -84,18 +85,24 @@ impl JobHandler for ImportJob {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let p: Payload = job.payload()?;
         // A restart can hand over a job whose work had just been saved.
-        if job.read(|c| get(c, &p.id))?.state == ImportState::Running {
+        if job.read(|c| get(c, job.workspace()?, &p.id))?.state == ImportState::Running {
             apply(&Ctx::clone(&job).with_actor(Actor::system("careers")), &p.id).await?;
         }
         Outcome::done()
     }
     async fn gave_up(&self, k: &Kernel, job: &chausar_kernel::job::Job, error: &Error) {
         let Some(id) = job.payload["id"].as_str() else { return };
+        let Some(ws) = job.workspace_id.as_deref() else { return };
         let done = k.db().write_as("system:careers", |tx| {
+            // Jobs queued by older versions may reference another desk.
+            // Never mark that desk's import failed on a retry.
+            if get(tx, ws, id)?.state != ImportState::Running {
+                return Ok(());
+            }
             let why = [error.message.as_str(), error.recovery.as_deref().unwrap_or_default()].join(" ");
             tx.execute(
-                "UPDATE careers_imports SET problem=?, updated_at=? WHERE id=?",
-                params![why.trim(), tx.now, id],
+                "UPDATE careers_imports SET problem=?, updated_at=? WHERE workspace_id=? AND id=?",
+                params![why.trim(), tx.now, ws, id],
             )?;
             tx.advance::<ImportMachine>(id, ImportEvent::Fail, Some(why.trim()))?;
             Ok(())
@@ -140,18 +147,20 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
                 crate::out::may_import(db, &ws)?;
-                get(db, &i.id)
+                get(db, &ws, &i.id)
             })?;
             crate::out::settle_down(&c, "Sending is off until moving over is finished.").await?;
             c.write(|tx| {
+                get(tx, &ws, &i.id)?;
+                crate::out::may_import(tx, &ws)?;
                 tx.advance::<ImportMachine>(&i.id, ImportEvent::Apply, None)?;
                 tx.enqueue(NewJob::new(&ws, "careers.import", json!({"id": i.id})).dedupe(format!("careers.import:{ws}")).attempts(3))?;
-                get(tx, &i.id)
+                get(tx, &ws, &i.id)
             })
         },
     );
     s.ops.add(Op::read("careers.import", "See one import"), |c: Ctx, i: ById| async move {
-        c.read(|db| get(db, &i.id))
+        c.read(|db| get(db, c.workspace()?, &i.id))
     });
     s.ops.add(
         Op::read("careers.imports", "List imports from the old service"),

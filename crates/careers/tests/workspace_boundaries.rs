@@ -151,3 +151,44 @@ async fn only_the_original_desk_can_read_or_stop_its_shadow_run() {
     w.ok("careers.shadow_stop", stop).await;
     assert_eq!(w.ok("careers.shadow", show).await["state"], "stopped");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changing_or_reading_a_board_requires_its_original_workspace() {
+    let w = world().await;
+    let other = other_owner(&w).await;
+    let source = w
+        .ok(
+            "careers.sources_add",
+            json!({
+                "company": "Orbit Labs", "company_domain": "orbitlabs.example",
+                "url": "https://job-boards.greenhouse.io/orbitlabs"
+            }),
+        )
+        .await;
+    let id = json!({"id":source["id"]});
+    absent(&other, "careers.sources_sweep", &id).await;
+    absent(&other, "careers.sources_off", &id).await;
+    assert_eq!(w.ok("careers.sources", json!({})).await, json!([source]));
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_sweeps"), 0);
+    let off = w.ok("careers.sources_off", id.clone()).await;
+    absent(&other, "careers.sources_on", &id).await;
+    assert_eq!(w.ok("careers.sources", json!({})).await, json!([off]));
+    assert_eq!(w.ok("careers.sources_on", id).await["state"], "active");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checked_folder_can_only_be_opened_and_applied_by_the_original_desk() {
+    let (w, _) = desk().await;
+    let other = other_owner(&w).await;
+    let copies = common::hermes::Hermes::empty();
+    let checked = common::moves::check(&w, &copies).await;
+    let id = json!({"id":checked["id"]});
+    absent(&other, "careers.import", &id).await;
+    absent(&other, "careers.import_apply", &id).await;
+    assert_eq!(w.ok("careers.import", id.clone()).await, checked);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM jobs WHERE kind='careers.import'"), 0);
+    w.ok("careers.import_apply", id.clone()).await;
+    w.calm().await;
+    assert_eq!(w.ok("careers.import", id).await["state"], "done");
+    assert_eq!(other.call("careers.imports", json!({})).await.unwrap(), json!([]));
+}

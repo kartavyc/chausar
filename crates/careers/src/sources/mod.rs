@@ -47,7 +47,7 @@ pub struct Source {
     pub open_roles: i64,
     pub next_at: Ms,
 }
-const SELECT: &str = "SELECT s.*, c.name AS company, c.domain AS domain, (SELECT count(*) FROM careers_roles r WHERE r.company_id=s.company_id AND r.state='open' AND EXISTS(SELECT 1 FROM careers_sightings p WHERE p.role_id=r.id AND p.withdrawn_at IS NULL AND p.origin IN (s.id, s.id || ':fallback'))) AS open_roles FROM careers_sources s JOIN careers_companies c ON c.id=s.company_id";
+const SELECT: &str = "SELECT s.*, c.name AS company, c.domain AS domain, (SELECT count(*) FROM careers_roles r WHERE r.workspace_id=s.workspace_id AND r.company_id=s.company_id AND r.state='open' AND EXISTS(SELECT 1 FROM careers_sightings p WHERE p.role_id=r.id AND p.withdrawn_at IS NULL AND p.origin IN (s.id, s.id || ':fallback'))) AS open_roles FROM careers_sources s JOIN careers_companies c ON c.id=s.company_id AND c.workspace_id=s.workspace_id";
 fn row(r: &Row) -> rusqlite::Result<Source> {
     Ok(Source {
         id: r.get("id")?,
@@ -67,8 +67,9 @@ fn row(r: &Row) -> rusqlite::Result<Source> {
         next_at: r.get("next_at")?,
     })
 }
-pub fn get(c: &Connection, id: &str) -> Result<Source> {
-    opt(c, &format!("{SELECT} WHERE s.id=?"), [id], row)?.ok_or_else(|| Error::not_found("job source", id))
+pub fn get(c: &Connection, ws: &str, id: &str) -> Result<Source> {
+    opt(c, &format!("{SELECT} WHERE s.workspace_id=? AND s.id=?"), [ws, id], row)?
+        .ok_or_else(|| Error::not_found("job source", id))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -111,7 +112,7 @@ impl Sweep {
 pub async fn sweep(c: &Ctx, id: &str) -> Result<Sweep> {
     let cfg = Config::of(c);
     let ws = c.workspace()?.to_string();
-    let src = c.read(|db| get(db, id))?;
+    let src = c.read(|db| get(db, &ws, id))?;
     let started = c.k.now();
     match src.state {
         SourceState::Off => return Err(Error::conflict("This source is turned off.")),
@@ -128,7 +129,11 @@ pub async fn sweep(c: &Ctx, id: &str) -> Result<Sweep> {
         _ => {}
     }
     let was_blocked: bool = c.read(|db| {
-        Ok(db.query_row("SELECT ever_blocked FROM careers_sources WHERE id=?", [id], |r| r.get(0))?)
+        Ok(db.query_row(
+            "SELECT ever_blocked FROM careers_sources WHERE workspace_id=? AND id=?",
+            [&ws, id],
+            |r| r.get(0),
+        )?)
     })?;
     let mut got = Err(ReadError::HumanCheck);
     // After a human check, the employer's own site goes first.
@@ -138,8 +143,8 @@ pub async fn sweep(c: &Ctx, id: &str) -> Result<Sweep> {
         let own = c
             .read(|db| {
                 Ok(db.query_row(
-                    "SELECT careers_url FROM careers_companies WHERE id=?",
-                    [&src.company_id],
+                    "SELECT careers_url FROM careers_companies WHERE workspace_id=? AND id=?",
+                    [&ws, &src.company_id],
                     |r| r.get::<_, Option<String>>(0),
                 )?)
             })?
@@ -158,7 +163,7 @@ pub async fn sweep(c: &Ctx, id: &str) -> Result<Sweep> {
     }
     let id = if fallback { format!("{id}:fallback") } else { id.to_string() };
     c.write(|tx| {
-        let current = get(tx, &src.id)?;
+        let current = get(tx, &ws, &src.id)?;
         if current.state == SourceState::Off {
             return Err(Error::conflict("This source is turned off."));
         }
@@ -457,7 +462,7 @@ pub fn register(s: &mut Setup) {
             let id = new_id("src");
             tx.execute("INSERT INTO careers_sources(id,workspace_id,company_id,platform,slug,state,next_at,created_at,updated_at) VALUES(?,?,?,?,?,'active',?,?,?) ON CONFLICT DO NOTHING", params![id, ws, comp, platform.as_str(), slug, tx.now, tx.now, tx.now])?;
             let held: String = tx.query_row("SELECT id FROM careers_sources WHERE workspace_id=? AND platform=? AND slug=?", params![ws, platform.as_str(), slug], |r| r.get(0))?;
-            let existing = get(tx, &held)?;
+            let existing = get(tx, &ws, &held)?;
             if existing.company_id != comp {
                 return Err(Error::conflict("This board is already linked to a different employer.")
                     .recovery("Check the employer and the public board link before continuing."));
@@ -483,13 +488,15 @@ pub fn register(s: &mut Setup) {
         ("careers.sources_on", "Read an employer's jobs again", SourceEvent::TurnOn),
     ] {
         s.ops.add(Op::write(name, title), move |c: Ctx, i: ById| async move {
+            let ws = c.workspace()?;
             c.write(|tx| {
+                get(tx, ws, &i.id)?;
                 tx.advance::<SourceMachine>(&i.id, ev, None)?;
                 tx.execute(
-                    "UPDATE careers_sources SET next_at=?, errors=0, last_error=NULL WHERE id=?",
-                    params![tx.now, i.id],
+                    "UPDATE careers_sources SET next_at=?, errors=0, last_error=NULL WHERE workspace_id=? AND id=?",
+                    params![tx.now, ws, i.id],
                 )?;
-                get(tx, &i.id)
+                get(tx, ws, &i.id)
             })
         });
     }

@@ -169,17 +169,7 @@ async fn compare(c: &Ctx, i: Compare) -> Result<Day> {
     let ws = c.workspace()?.to_string();
     let (s, imp, before, zone) = c.read(|db| {
         let s = get(db, &ws, &i.id)?;
-        if opt(
-            db,
-            "SELECT 1 FROM careers_imports WHERE workspace_id=? AND id=?",
-            [&ws, &i.import_id],
-            |_| Ok(()),
-        )?
-        .is_none()
-        {
-            return Err(Error::not_found("import", &i.import_id));
-        }
-        Ok((s, import::get(db, &i.import_id)?, days(db, &ws, &i.id)?, flags::zone(db, &ws)?))
+        Ok((s, import::get(db, &ws, &i.import_id)?, days(db, &ws, &i.id)?, flags::zone(db, &ws)?))
     })?;
     if s.state != ShadowState::Running {
         return Err(Error::conflict("This comparison is over."));
@@ -208,7 +198,7 @@ async fn compare(c: &Ctx, i: Compare) -> Result<Day> {
         return Err(Error::invalid("These copies are not from today.").recovery("Make new ones."));
     }
     let stale = match last {
-        Some((d, _)) => c.read(|db| Ok(import::get(db, &d.import_id)?.files == imp.files))?,
+        Some((d, _)) => c.read(|db| Ok(import::get(db, &ws, &d.import_id)?.files == imp.files))?,
         None => false,
     };
     let look = compare::Look {

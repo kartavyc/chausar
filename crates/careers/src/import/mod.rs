@@ -375,8 +375,8 @@ fn line(r: &Line) -> rusqlite::Result<Import> {
         updated_at: r.get("updated_at")?,
     })
 }
-pub fn get(c: &Connection, id: &str) -> Result<Import> {
-    opt(c, "SELECT * FROM careers_imports WHERE id=?", [id], line)?
+pub fn get(c: &Connection, ws: &str, id: &str) -> Result<Import> {
+    opt(c, "SELECT * FROM careers_imports WHERE workspace_id=? AND id=?", [ws, id], line)?
         .ok_or_else(|| Error::not_found("import", id))
 }
 fn record(tx: &Tx, ws: &str, folder: &str, old: &Old, opt: &Options, report: &Report) -> Result<Import> {
@@ -386,5 +386,5 @@ fn record(tx: &Tx, ws: &str, folder: &str, old: &Old, opt: &Options, report: &Re
         params![id, ws, folder, serde_json::to_string(&old.files)?, serde_json::to_string(opt)?, serde_json::to_string(report)?, tx.now, tx.now],
     )?;
     tx.emit(NewEvent::new(ws, "careers_imports", "created", &id, json!({})))?;
-    get(tx, &id)
+    get(tx, ws, &id)
 }

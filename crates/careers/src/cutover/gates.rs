@@ -212,7 +212,7 @@ fn brought_in(c: &Ctx, x: &Cutover, i: &Decide, ws: &str, g: &mut Gate) -> Resul
         Some(id) => Some(id.clone()),
         None => c.read(|db| newest(db, ws))?,
     };
-    let imp = id.map(|id| c.read(|db| import::get(db, &id))).transpose()?;
+    let imp = id.map(|id| c.read(|db| import::get(db, ws, &id))).transpose()?;
     let found = imp.as_ref().map(|m| m.options.found_sent.clone()).unwrap_or_default();
     let done = imp.as_ref().filter(|m| m.state == ImportState::Done && m.files == x.files);
     let newest = c.read(|db| newest(db, ws))?;
