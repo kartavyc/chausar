@@ -117,22 +117,40 @@ test("an unselected edit supersedes a staged version and an invented path never 
 test("a stopped reply does not deliver the file it was preparing", async ({ app }) => {
   const ws = await app.workspace("Interrupted delivery");
   const { messages, send } = await mailbox(app, ws);
+  // After a private write, partial provider text must never be checkpointed.
+  // The next provider request proves the write returned while the reply is live.
+  const streaming = Promise.withResolvers<void>();
   app.ai.turns.push({
     when,
-    steps: [write(phrase), () => ({ text: "Long answer ".repeat(450), slow: true })],
+    steps: [
+      write(phrase),
+      () => {
+        streaming.resolve();
+        return { text: "Long answer ".repeat(450), slow: true };
+      },
+    ],
   });
   const { run_id } = (await send(when)) as { run_id: string };
+  await streaming.promise;
   await expect
     .poll(async () =>
       (await messages()).some(
         (m) =>
-          m.state === "writing" && m.parts.some((p) => p.type === "text" && p.text.includes("Long answer")),
+          m.run_id === run_id &&
+          m.state === "writing" &&
+          m.parts.some((p) => p.type === "tool" && p.name === "files.write" && p.state === "done"),
       ),
     )
     .toBe(true);
+  expect(JSON.stringify(await messages())).not.toMatch(/Long answer|Ask which two time slots/);
   await app.call("runs.stop", { id: run_id }, ws);
   await expect
     .poll(async () => ((await app.call("runs.list", { open: true }, ws)) as unknown[]).length)
     .toBe(0);
-  expect((await messages()).flatMap((m) => m.parts.filter((p) => p.type === "file"))).toHaveLength(0);
+  const stopped = await messages();
+  expect(stopped.some((m) => m.run_id === run_id && m.state === "stopped")).toBe(true);
+  expect(stopped.flatMap((m) => m.parts.filter((p) => p.type === "file"))).toHaveLength(0);
+  expect(JSON.stringify(stopped)).not.toMatch(/Long answer|Ask which two time slots/);
+  await expect(app.call("files.agent_results", {}, ws)).resolves.toMatchObject({ items: [] });
+  await expect(app.call("files.read", { path }, ws)).rejects.toThrow();
 });

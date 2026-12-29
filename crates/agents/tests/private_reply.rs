@@ -444,3 +444,52 @@ async fn publication_respects_the_current_workspace_clock() {
         d.k.shutdown().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_write_history_rechecks_the_readers_file_access() {
+    let d = open(
+        testkit::temp_home(),
+        Scripted::new([
+            call("files.write", json!({"path":PATH,"text":BODY,"expect_version":1,"attach_to_reply":true})),
+            call("files.write", json!({"path":"working.txt","text":"Working note"})),
+            answer("Ready."),
+        ]),
+    )
+    .await;
+    let ws = testkit::first_workspace(&d.k);
+    let first = d.ok("files.write", json!({"path":PATH,"text":"Rough cut"})).await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Prepare captions.").await, "run_id");
+    let agent = text(&d.until(&run, "done").await, "agent_id");
+    d.owner()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+             VALUES('reader','Fictional','member','synthetic',0,?)",
+                [json!([ws]).to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let member = d.k.ctx(Actor::Person { device_id: "reader".into(), role: Role::Member }, Some(&ws));
+    let messages = || member.call("messages.list", json!({"conversation_id":chat}));
+    let full = messages().await.unwrap();
+    let revision = d.ok("files.get", json!({"path":PATH})).await;
+    assert_eq!(revision["id"], first["id"]);
+    assert_eq!(revision["version"], 2);
+    let tools =
+        full[0]["parts"].as_array().unwrap().iter().filter(|p| p["type"] == "tool").collect::<Vec<_>>();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0]["output"]["id"], revision["id"]);
+    assert_eq!(tools[0]["output"]["sha256"], revision["sha256"]);
+    assert!(full.to_string().contains("working.txt"));
+    assert!(!full.to_string().contains("Working note"));
+    d.ok("devices.set_agents", json!({"id":"reader","workspace_id":ws,"agents":{(agent):"view"}})).await;
+    let limited = messages().await.unwrap();
+    assert!(limited.to_string().contains("Ready."));
+    assert!(!limited.to_string().contains("working.txt"));
+    assert!(member.call("files.agent_results", json!({})).await.is_err());
+    d.ok("devices.set_agents", json!({"id":"reader","workspace_id":ws,"agents":null})).await;
+    assert_eq!(messages().await.unwrap(), full);
+    d.k.shutdown().await;
+}

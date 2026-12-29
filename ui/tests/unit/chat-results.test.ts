@@ -157,6 +157,16 @@ test("one reply links its exact written revision once without hiding a second ve
     sha256: "a".repeat(64),
   } as const;
   const saved = { ...write, output: { ...file, version: 1 } };
+  const activity = { ...write, input: { path: file.path, attach_to_reply: true }, output: null };
+  const host = { ...write, output: { ...file, sha256: attachment.sha256 } };
+  expect(collect([activity])).toEqual([]);
+  expect(collect([activity, attachment])).toEqual([
+    expect.objectContaining({ file: attachment, attached: true }),
+  ]);
+  expect(collect([attachment, saved, host])).toMatchObject([
+    { action: "save", file: { version: 1 } },
+    { action: "save", attached: true, file: attachment },
+  ]);
   expect(collect([saved, write, attachment])).toMatchObject([
     { action: "save", path: file.path, file: { version: 1 } },
     { action: "save", attached: true, file: attachment },

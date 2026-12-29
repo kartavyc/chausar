@@ -279,3 +279,58 @@ async fn a_lost_write_receipt_warns_without_repeating_or_hiding_a_good_write() {
     assert_eq!(d.ok("files.read", json!({"path":"kept.q93"})).await["text"], "Confirmed");
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_history_uses_committed_host_versions_without_posting_working_files() {
+    for host_only in [false, true] {
+        let d = desk([
+            draft("Delivery/final.txt", "First version"),
+            call("files.write", json!({"path":"scratch.txt","text":"Working note"})),
+            draft("Delivery/final.txt", "Final version"),
+            answer("Ready."),
+        ])
+        .await;
+        if host_only {
+            d.brain.with_unattributed_tool_steps();
+        }
+        let chat = d.chat().await;
+        let run = text(&d.say(&chat, "Write the checklist.").await, "run_id");
+        d.until(&run, "done").await;
+        let reply = replies(&d, &chat, &run).await.remove(0);
+        let parts = reply["parts"].as_array().unwrap();
+        let tools: Vec<_> = parts.iter().filter(|p| p["type"] == "tool").collect();
+        assert_eq!(tools.len(), 3, "{reply}");
+        assert!(!reply.to_string().contains("Working note"));
+        assert!(!reply.to_string().contains("Final version"));
+        let file = parts.iter().find(|p| p["type"] == "file").unwrap();
+        let saved = tools.iter().map(|p| &p["output"]).collect::<Vec<_>>();
+        assert_eq!(saved.iter().filter(|f| f["name"] == "scratch.txt").count(), 1);
+        for version in [1, 2] {
+            let f = saved.iter().find(|f| f["id"] == file["file_id"] && f["version"] == version).unwrap();
+            let read = d.ok("files.read", json!({"id":file["file_id"],"version":version})).await;
+            assert_eq!(f["sha256"], read["file"]["sha256"]);
+            assert_eq!(f["path"], "Delivery/final.txt");
+        }
+        let posted = d.ok("files.agent_results", json!({})).await;
+        assert_eq!(posted["items"].as_array().unwrap().len(), 1);
+        assert_eq!(posted["items"][0]["target"]["sha256"], file["sha256"]);
+        d.ok("files.write", json!({"path":"Delivery/final.txt","text":"Owner change","expect_version":2}))
+            .await;
+        let again = d.ok("messages.get", json!({"id":reply["id"]})).await;
+        assert_eq!(again["parts"], reply["parts"]);
+        d.owner()
+            .write(|tx| {
+                tx.execute(
+                    "UPDATE run_calls SET output=json_set(output,'$.sha256',?2)
+                WHERE run_id=?1 AND output->>'$.version'=2",
+                    rusqlite::params![run, "0".repeat(64)],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let damaged = d.ok("messages.get", json!({"id":reply["id"]})).await;
+        assert!(damaged["parts"].as_array().unwrap().iter().all(|p| p["output"].is_null()));
+        assert_eq!(d.ok("files.agent_results", json!({})).await, posted);
+        d.k.shutdown().await;
+    }
+}

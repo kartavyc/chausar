@@ -164,6 +164,9 @@ function changes(part: ToolPart, ws: string, out: Item[]) {
       });
     }
   }
+  // The live step for a private write is only activity. Without a verified
+  // receipt it says nothing about which revision, if any, was published.
+  if (action === "save" && input?.attach_to_reply === true && part.output == null) return;
   if (start === out.length) {
     const path = action === "save" ? input?.path : input?.to;
     if (relative(path)) out.push({ kind: "change", path });
@@ -176,37 +179,37 @@ export function results(m: Message): Result[] {
   if (m.sender.kind === "agent" && m.state !== "complete") return [];
   const items: Item[] = [];
   for (const part of m.parts) {
-    if (part.type === "file") {
-      // An explicit attachment may also have a write receipt in this reply.
-      // Preserve distinct edits, repeats in later messages and renamed files.
-      const write =
-        m.sender.kind === "agent" &&
-        part.version &&
-        part.sha256 &&
-        items.findLast(
-          (item) =>
-            item.kind === "file" &&
-            item.action === "save" &&
-            !item.attached &&
-            item.file.file_id === part.file_id &&
-            item.file.version === part.version &&
-            // Receipts commonly mask the hash. A mismatch when present vetoes a match.
-            (!item.file.sha256 || item.file.sha256 === part.sha256) &&
-            item.file.size === part.size &&
-            item.file.mime === part.mime &&
-            item.file.name === part.name,
-        );
-      if (write && write.kind === "file") {
-        write.file = part;
-        write.attached = true;
-      } else items.push({ kind: "file", file: part, attached: true });
-    }
+    if (part.type === "file") items.push({ kind: "file", file: part, attached: true });
     if (m.sender.kind !== "agent") continue;
     if (part.type === "tool") changes(part, m.workspace_id, items);
     if (part.type === "view") collect(readView(part.spec), items);
     if (part.type === "text") charts(part.text, items);
   }
-  return items.map((item, n) => ({
+  // A host receipt can follow the attachment when the provider omitted the
+  // step. Match within this message only, and consume each save at most once.
+  const distinct = items.filter((attachment) => {
+    if (m.sender.kind !== "agent" || attachment.kind !== "file" || attachment.action) return true;
+    const part = attachment.file;
+    if (!part.version || !part.sha256) return true;
+    const write = items.findLast(
+      (item) =>
+        item.kind === "file" &&
+        item.action === "save" &&
+        !item.attached &&
+        item.file.file_id === part.file_id &&
+        item.file.version === part.version &&
+        // Legacy receipts mask the hash. A mismatch when present vetoes a match.
+        (!item.file.sha256 || item.file.sha256 === part.sha256) &&
+        item.file.size === part.size &&
+        item.file.mime === part.mime &&
+        item.file.name === part.name,
+    );
+    if (write?.kind !== "file") return true;
+    write.file = part;
+    write.attached = true;
+    return false;
+  });
+  return distinct.map((item, n) => ({
     ...item,
     key: m.id + "-" + m.updated_at + "-" + n,
     message: m.id,

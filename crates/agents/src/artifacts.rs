@@ -14,6 +14,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
+pub(crate) mod history;
 mod open;
 
 #[derive(Default, Deserialize, JsonSchema)]

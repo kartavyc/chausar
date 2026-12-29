@@ -174,6 +174,9 @@ pub(crate) fn register(s: &mut Setup) {
                 }
                 if human {
                     link_requests(db, &mut out)?;
+                    for m in &mut out {
+                        crate::artifacts::history::for_reader(&c, db, m)?;
+                    }
                 }
                 Ok(out)
             })
@@ -181,7 +184,14 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("messages.get", "Read one message"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| single(db, human_reader(&c.actor), in_workspace(db, &ws, &i.id)?))
+        c.read(|db| {
+            let human = human_reader(&c.actor);
+            let mut m = single(db, human, in_workspace(db, &ws, &i.id)?)?;
+            if human {
+                crate::artifacts::history::for_reader(&c, db, &mut m)?;
+            }
+            Ok(m)
+        })
     });
     o.add(
         Op::write("messages.edit", "Edit a message")
