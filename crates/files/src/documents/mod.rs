@@ -9,6 +9,7 @@ pub mod table_pdf;
 pub mod table_text;
 pub mod text;
 pub mod xlsx;
+pub mod xml;
 
 use chausar_kernel::{Error, Result};
 use schemars::JsonSchema;

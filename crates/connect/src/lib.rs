@@ -20,6 +20,7 @@ pub mod http;
 pub mod hub;
 pub mod inbox;
 mod inventory;
+mod mail_autoconfig;
 pub mod manifest;
 pub mod mcp;
 pub mod mcp_import;
@@ -129,6 +130,7 @@ impl Module for Connect {
         s.tools("connect", tools::Tools(self.hub.clone()));
         signin::register(s);
         inventory::register(s);
+        mail_autoconfig::register(s);
         allowance::register(s);
         need::register(s);
         mcp::register(s);

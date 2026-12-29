@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import type { Connection, ConnectStep } from "@/contracts";
-import { useOp, useWorkspace } from "@/engine";
+import { useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Input } from "@/kit";
+
+import { MailLookup, outsideDomain, ServerWarning, type Lookup } from "./mail-lookup";
 
 type Form = Extract<ConnectStep, { step: "form" }>;
 type Servers = { imap_host: string; imap_port: string; smtp_host: string; smtp_port: string };
@@ -50,6 +52,8 @@ export function mailDefaults(account: Connection) {
 
 export function MailFields({ form, busy, repair }: { form: Form; busy: boolean; repair: () => void }) {
   const ws = useWorkspace();
+  const call = useCall();
+  const supported = useHasAll(["connections.mail_autoconfig"]);
   const query = useOp("connections.get", { id: form.connection_id }, { topics: ["connections"] });
   const row = query.data;
   if (
@@ -72,18 +76,28 @@ export function MailFields({ form, busy, repair }: { form: Form; busy: boolean; 
         {t("Review mailbox settings")}
       </Button>
     );
+  const review = row.removal_review;
+  const lookup: Lookup | undefined =
+    supported && review && !row.orphaned && (row.config as { plain?: boolean } | null)?.plain !== true
+      ? (domain, signal) =>
+          call("connections.mail_autoconfig", { connection_id: row.id, domain, review }, signal)
+      : undefined;
   return (
-    <MailForm key={JSON.stringify([row.updated_at, row.account, row.config])} account={row} busy={busy} />
+    <MailForm
+      key={JSON.stringify([ws.id, row.id, row.removal_review, row.updated_at, row.account, row.config])}
+      account={row}
+      busy={busy}
+      lookup={lookup}
+    />
   );
 }
 
-export function MailForm({ account, busy }: { account: Connection; busy: boolean }) {
+export function MailForm({ account, busy, lookup }: { account: Connection; busy: boolean; lookup?: Lookup }) {
   const [values, set] = useState(() => mailDefaults(account));
   const password = useRef<HTMLInputElement>(null);
   const preset = mailPreset(values.address);
-  const outlook = ["outlook.com", "hotmail.com", "live.com", "msn.com"].includes(
-    domain(values.address) ?? "",
-  );
+  const name = domain(values.address);
+  const outlook = ["outlook.com", "hotmail.com", "live.com", "msn.com"].includes(name ?? "");
   function change(patch: Partial<typeof values>) {
     if (password.current) password.current.value = "";
     set({ ...values, ...patch });
@@ -141,6 +155,26 @@ export function MailForm({ account, busy }: { account: Connection; busy: boolean
           {t("Use suggested servers for {domain}", { domain: domain(values.address)! })}
         </Button>
       )}
+      {lookup &&
+        !busy &&
+        !preset &&
+        !outlook &&
+        name &&
+        /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/.test(name) && (
+          <MailLookup
+            key={JSON.stringify(values)}
+            domain={name}
+            lookup={lookup}
+            apply={(found) =>
+              change({
+                imap_host: found.imap_host,
+                imap_port: String(found.imap_port),
+                smtp_host: found.smtp_host,
+                smtp_port: String(found.smtp_port),
+              })
+            }
+          />
+        )}
       {outlook && (
         <p role="status" className="text-sm text-fg2">
           {t("Use the Outlook connection for Microsoft sign-in.")}
@@ -152,6 +186,9 @@ export function MailForm({ account, busy }: { account: Connection; busy: boolean
         {host("smtp_host", t("SMTP server"))}
         {port("smtp_port", t("SMTP port"))}
       </div>
+      {!preset && name && outsideDomain(name, values.imap_host, values.smtp_host) && (
+        <ServerWarning domain={name} />
+      )}
       <p className="text-sm text-fg2">
         {t(
           "Confirm both servers with your provider. Setup checks incoming mail. Use Check IMAP and SMTP after connecting to test both without sending email.",

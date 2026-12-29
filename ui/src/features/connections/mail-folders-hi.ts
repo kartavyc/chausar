@@ -1,4 +1,13 @@
 export const mailFoldersHi = {
+  "Find mail servers": "मेल सर्वर खोजें",
+  "Check {domain}, then Mozilla if needed. Only the domain is shared. Your email address and password stay private.":
+    "पहले {domain} पर और ज़रूरत पड़ने पर Mozilla पर जाँचें। सिर्फ़ डोमेन साझा होगा। आपका ईमेल पता और पासवर्ड निजी रहेंगे।",
+  "Suggested by {source}": "{source} का सुझाव",
+  "Use these servers": "ये सर्वर भरें",
+  "A server is outside {domain}. Confirm both names with your provider before entering a password.":
+    "एक सर्वर {domain} के बाहर है। पासवर्ड डालने से पहले अपनी ईमेल सेवा से दोनों नामों की पुष्टि करें।",
+  "Could not find secure settings. Enter the servers from your mail provider below.":
+    "सुरक्षित सेटिंग नहीं मिलीं। नीचे अपनी ईमेल सेवा के बताए सर्वर भरें।",
   "IMAP server": "IMAP सर्वर",
   "SMTP server": "SMTP सर्वर",
   "IMAP port": "IMAP पोर्ट",
