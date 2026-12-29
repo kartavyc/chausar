@@ -6213,6 +6213,7 @@ export type ForecastMonth = {
 
 export type ForegroundInput = {
   tab: string;
+  viewer?: string | null;
   document?: string | null;
   lease?: string | null;
   events?: unknown[];
@@ -7426,6 +7427,7 @@ export type InputIn = {
 
 export type InputIn2 = {
   tab: string;
+  viewer?: string | null;
   document?: string | null;
   /** Raw events from the live view: `{"kind":"mouse","type":"mousePressed","x":..,"y":..,"button":"left","clicks":1}`, `{"kind":"wheel","x":..,"y":..,"dx":..,"dy":..}`, `{"kind":"key","type":"keyDown","key":"a","code":"KeyA","text":"a"}`, `{"kind":"text","text":"..."}`. */
   events: unknown[];
@@ -20703,6 +20705,12 @@ export type WatchId = {
 export type WatchIn = {
   tab: string;
   on: boolean;
+  /** A unique live view on this connection. Omit for the original signal feed. */
+  viewer?: string | null;
+  /** The last displayed serial. Omit to start, use zero to resynchronise. */
+  after?: number | null;
+  /** A private pull must never start a public stream after hand-back. */
+  private?: boolean | null;
 };
 
 export type WatchOffer = {

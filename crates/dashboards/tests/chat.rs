@@ -12,7 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-const REPORT: &str = r#"Private note
+const REPORT: &str = r#"Private note about sample invoice INV-072
 
 ````markdown
 ```bar
@@ -178,9 +178,11 @@ async fn pin_tracks_source_access_without_copying_the_reply_or_publishing_by_def
     for show in ["Booked", "Mon &lt;script&gt;", "Jobs &amp; leads"] {
         assert!(html.contains(show), "{show}");
     }
-    for hide in
-        ["<script>", "chat_private", "memo", "workspaces.create", chart["fingerprint"].as_str().unwrap()]
-    {
+    // The shared reader adds one fixed script. Even a second copy, or a script
+    // with attributes supplied by the widget, must fail this check.
+    assert_eq!(html.to_ascii_lowercase().matches("<script").count(), 1);
+    assert!(html.contains(concat!("<script>", include_str!("../src/reader_state.js"), "</script>")));
+    for hide in ["chat_private", "memo", "workspaces.create", chart["fingerprint"].as_str().unwrap()] {
         assert!(!html.contains(hide), "{hide}");
     }
     deleted.store(true, Ordering::SeqCst);
@@ -259,7 +261,9 @@ async fn text_pins_follow_one_exact_block_even_when_titles_repeat() {
     for visible in ["West", "Tues &lt;b&gt;", "hours", "2.30"] {
         assert!(html.contains(visible), "{visible}");
     }
-    for hidden in ["<b>", "Private note", "Answered", "Secret", "chat_private"] {
+    for hidden in
+        ["<b>", "Private note about sample invoice", "INV-072", "Answered", "Secret", "chat_private"]
+    {
         assert!(!html.contains(hidden), "{hidden}");
     }
     deleted.store(true, Ordering::SeqCst);
