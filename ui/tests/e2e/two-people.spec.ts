@@ -267,10 +267,11 @@ test("both members can ask Chausar in the team room and get separate answers in 
           .getByRole("region", { name: "Switch workspace" })
           .getByRole("button", { name: /Personal/ })
           .click();
-        await tab
-          .getByText(i === 0 ? "Mina’s notes" : "Hari’s notes", { exact: true })
-          .first()
-          .click();
+        await expect(tab).toHaveURL(fresh.url + "/chat/new");
+        const notes = tab.locator(`[data-chat-link][href="/chat/${personal}"]`);
+        if (!(await tab.getByRole("complementary", { name: "Conversations" }).isVisible()))
+          await tab.getByRole("button", { name: "Conversations", exact: true }).click();
+        await notes.getByText(i === 0 ? "Mina’s notes" : "Hari’s notes", { exact: true }).click();
         await expect(tab).toHaveURL(fresh.url + "/chat/" + personal);
         await ask("Personal question number " + i);
         await expect(answers(tab)).toHaveCount(1, { timeout: 15000 });

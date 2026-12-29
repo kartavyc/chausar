@@ -25,7 +25,7 @@ export function WindowNavigation() {
           // The Mac window moves this control between the sidebar and toolbar.
           if (!narrow && event.detail === 0)
             requestAnimationFrame(() => {
-              if (!button.isConnected && document.activeElement === document.body)
+              if (!button.isConnected && !document.querySelector('[role="dialog"]'))
                 document.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus();
             });
         }}

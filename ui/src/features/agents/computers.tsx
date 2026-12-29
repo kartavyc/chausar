@@ -39,8 +39,10 @@ const valid = (w: Workspace, me: Me) =>
 // pages share the same switcher, including setup from the Agents screen.
 export function useComputers({ chat = false, onlyWhenLinked = false } = {}) {
   const all = useComputerBindings();
-  const desktop = typeof window !== "undefined" && window.__CHAUSAR__;
-  return desktop && chat && onlyWhenLinked && all.length > 1 ? <Computers all={all} /> : null;
+  const correct = useCorrectComputer();
+  // A linked local chat can also request only linked computers. Its chooser
+  // already lives in the shell. Only a failed address needs in-page recovery.
+  return chat && !correct && onlyWhenLinked && all.length > 1 ? <Computers all={all} /> : null;
 }
 
 export function ComputerSwitcher({ rail }: { rail: boolean }) {

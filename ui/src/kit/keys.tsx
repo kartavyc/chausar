@@ -67,8 +67,12 @@ export function useShortcut(
       e.preventDefault();
       handle(e);
     };
-    window.addEventListener("keydown", f);
-    return () => window.removeEventListener("keydown", f);
+    // Tooltips handle Escape at document capture, even with Shift held.
+    // Give the assigned chord its turn first. Bare Escape, text editors
+    // and commands blocked by a dialog keep their usual behavior.
+    const capture = combo === "shift+escape";
+    window.addEventListener("keydown", f, capture);
+    return () => window.removeEventListener("keydown", f, capture);
   }, [combo, enabled]);
 }
 

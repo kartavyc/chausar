@@ -126,7 +126,8 @@ test("desktop bindings drive chat, navigation, search and agent creation after r
   await page.keyboard.press("Escape");
   await search.focus();
   await page.keyboard.press("F3");
-  await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  const sidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+  await expect(sidebar).toBeVisible();
   await page.keyboard.press("F4");
   await expect(page).toHaveURL(/\/chat\/new$/);
   await page.getByRole("button", { name: "Conversations", exact: true }).click();
@@ -147,6 +148,11 @@ test("desktop bindings drive chat, navigation, search and agent creation after r
   const message = page.locator("#main textarea[data-message]");
   await expect(page.getByRole("heading", { name: "Morning", exact: true })).toBeVisible();
   await expect(message).toBeVisible();
+  // Start outside the editor so a default composer focus cannot pass
+  // this check without the recorded shortcut actually moving focus.
+  await sidebar.focus();
+  await expect(sidebar).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText("Show sidebar");
   await page.keyboard.press("Shift+Escape");
   await expect(message).toBeFocused();
   await expect(filter).toBeVisible();

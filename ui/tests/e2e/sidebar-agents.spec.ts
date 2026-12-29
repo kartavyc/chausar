@@ -376,7 +376,7 @@ test("creating a workspace from a conversation opens its own Home", async ({ pag
   for (const width of [820, 900]) {
     await page.setViewportSize({ width, height: 760 });
     const column = page.locator("[data-chat-main]");
-    const button = column.getByRole("button", { name: "Conversations", exact: true });
+    const button = page.getByRole("main").getByRole("button", { name: "Conversations", exact: true });
     await expect(button).toBeVisible();
     const bounds = await button.boundingBox();
     const content = await column.locator(":scope > div:last-child").boundingBox();

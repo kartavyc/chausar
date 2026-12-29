@@ -220,8 +220,14 @@ test("stop shortcut confirms the workspace and refuses a changed list", async ({
   const a = await chat(fresh, ws, dev, "First");
   const b = await chat(fresh, ws, dev, "Second");
   await fresh.open(page, "/agents", ws);
+  // Finish entering the workspace before taking the AI offline. Stop
+  // must remain available while the provider cannot answer.
+  await expect(page.getByRole("heading", { level: 1, name: "Agents" })).toBeVisible();
   await fresh.call("messages.send", { conversation_id: a, text: "Please begin" }, ws);
   await fresh.ai.stop();
+  await expect(button(page, "Stop everything")).toBeVisible();
+  // A returning owner can still review and stop work with the AI offline.
+  await page.reload();
   await expect(button(page, "Stop everything")).toBeVisible();
   // Option can change the character on macOS. The shortcut follows the physical S key.
   const key = { key: "Ы", altKey: true, shiftKey: true };
@@ -252,6 +258,7 @@ test("stop all works in place from chat via shortcut and command menu without lo
   const dev = await agent(fresh, ws, "Dev");
   const c = await chat(fresh, ws, dev, "Active brief");
   await fresh.open(page, "/chat/" + c, ws);
+  await expect(editor(page)).toBeVisible();
   await fresh.call("messages.send", { conversation_id: c, text: "Draft the brief" }, ws);
   await fresh.ai.stop();
   const count = async () => ((await fresh.call("runs.list", { open: true }, ws)) as unknown[]).length;

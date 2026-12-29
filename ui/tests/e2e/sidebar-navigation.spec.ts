@@ -272,7 +272,12 @@ test("a small Mac keeps the traffic lights clear and restores the user's desktop
   await expect(nav.getByRole("link", { name: "Files", exact: true })).toHaveCount(0);
   await verifyClearance();
   await toggle.press("Enter");
-  await expect(nav.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
+  const hide = nav.getByRole("button", { name: "Hide sidebar" });
+  await expect(hide).toBeFocused();
+  await hide.press("Space");
+  await expect(toggle).toBeFocused();
+  await toggle.press("Enter");
+  await expect(hide).toBeFocused();
   await verifyClearance();
   await page.getByRole("separator", { name: "Sidebar width" }).press("Home");
   await verifyClearance();
@@ -342,6 +347,13 @@ test("a paired local server remains second after old desktop launches, even with
   await expect(chooser).not.toContainText(old.id);
   await page.keyboard.press("Escape");
   await expect(switcher).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 610 });
+  await expect(switcher).toHaveCount(1);
+  await switcher.press("Enter");
+  await expect(chooser).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 620 });
   await page.keyboard.press("Control+Meta+2");
   await expect(page.getByRole("button", { name: "Workspace: Warehouse" })).toBeVisible();
   await expect(switcher).toContainText(paired.id);

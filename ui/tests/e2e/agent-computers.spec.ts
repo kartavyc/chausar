@@ -73,6 +73,13 @@ test("a selected member starts exactly one new chat on the chosen computer witho
   await page.reload();
   await expect(page.getByRole("alert").filter({ hasText: "Check which computer" })).toBeVisible();
   await expect(page.locator("textarea")).toHaveCount(0);
+  // Recovery is the one case where the chooser lives inside the page.
+  await expect(header).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("button", { name: /All computers/ })).toBeVisible();
+  await header.press("Enter");
+  await expect(other).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(header).toBeFocused();
   await page.goto("http://tauri.localhost/chat/new");
   await expect(draft).toHaveValue("Keep this local");
 });
