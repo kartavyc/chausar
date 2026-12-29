@@ -9,7 +9,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-const DEADLINE: Duration = Duration::from_secs(5);
+mod dns;
+
+// Four possible XML reads and two DNS rounds share the original 15 second budget.
+const DEADLINE: Duration = Duration::from_secs(3);
+const DIRECTORY: &str = "autoconfig.thunderbird.net";
 const LIMIT: usize = 128 * 1024;
 
 #[derive(Deserialize, JsonSchema)]
@@ -39,6 +43,7 @@ fn hostname(raw: &str) -> Option<String> {
     let name = address::domain(raw).ok()?;
     if !name.eq_ignore_ascii_case(raw)
         || matches!(name.rsplit('.').next()?, "localhost" | "local" | "internal" | "lan" | "onion" | "home")
+        || name == "home.arpa"
         || name.ends_with(".home.arpa")
         || !matches!(url::Host::parse(&name).ok()?, url::Host::Domain(_))
     {
@@ -115,6 +120,41 @@ fn check(ctx: &Ctx, input: &MailLookup) -> Result<()> {
     })
 }
 
+struct Discovery<'a, F> {
+    ctx: &'a Ctx,
+    input: &'a MailLookup,
+    fetch: F,
+}
+
+impl<F, Fut> Discovery<'_, F>
+where
+    F: Fn(Request) -> Fut,
+    Fut: Future<Output = Result<Answer>>,
+{
+    // Only the domain and fixed protocol parameters can enter a request. Recheck
+    // access even after a failed or empty answer, before any further disclosure.
+    async fn read(&self, path: &str, deadline: Duration, limit: usize) -> Result<Option<Vec<u8>>> {
+        check(self.ctx, self.input)?;
+        let Ok(url) = Url::parse(path) else { return Ok(None) };
+        let mut request = Request::get(url.clone());
+        request.timeout = deadline;
+        request.max_bytes = limit;
+        let answer = tokio::time::timeout(deadline, (self.fetch)(request)).await;
+        check(self.ctx, self.input)?;
+        Ok(match answer {
+            Ok(Ok(a)) if a.status == 200 && a.url.origin() == url.origin() && a.body.len() <= limit => {
+                Some(a.body)
+            }
+            _ => None,
+        })
+    }
+
+    async fn directory(&self, domain: &str) -> Result<Option<MailSuggestion>> {
+        let path = format!("https://{DIRECTORY}/v1.1/{domain}");
+        Ok(self.read(&path, DEADLINE, LIMIT).await?.and_then(|body| parse(&body, domain, DIRECTORY)))
+    }
+}
+
 async fn lookup<F: Future<Output = Result<Answer>>>(
     ctx: &Ctx,
     input: MailLookup,
@@ -122,28 +162,23 @@ async fn lookup<F: Future<Output = Result<Answer>>>(
 ) -> Result<Option<MailSuggestion>> {
     let domain =
         hostname(&input.domain).ok_or_else(|| Error::invalid("Check the mail server sign-in details."))?;
-    // Only disclose the domain to the directory if both first-party locations fail.
-    for path in [
-        format!("https://autoconfig.{domain}/mail/config-v1.1.xml"),
-        format!("https://{domain}/.well-known/autoconfig/mail/config-v1.1.xml"),
-        format!("https://autoconfig.thunderbird.net/v1.1/{domain}"),
+    let discovery = Discovery { ctx, input: &input, fetch };
+    // Try both first-party locations before sharing the domain with a directory or resolver.
+    for (host, file) in [
+        (format!("autoconfig.{domain}"), "mail/config-v1.1.xml"),
+        (domain.clone(), ".well-known/autoconfig/mail/config-v1.1.xml"),
     ] {
-        check(ctx, &input)?;
-        let Ok(url) = Url::parse(&path) else { continue };
-        let mut request = Request::get(url.clone());
-        request.timeout = DEADLINE;
-        request.max_bytes = LIMIT;
-        // The outer deadline also covers DNS and all same-origin redirects.
-        if let Ok(Ok(answer)) = tokio::time::timeout(DEADLINE, fetch(request)).await
-            && answer.status == 200
-            && answer.url.origin() == url.origin()
-            && let Some(suggestion) = parse(&answer.body, &domain, url.host_str().unwrap_or_default())
+        if host.len() <= 253
+            && let Some(body) = discovery.read(&format!("https://{host}/{file}"), DEADLINE, LIMIT).await?
+            && let Some(settings) = parse(&body, &domain, &host)
         {
-            check(ctx, &input)?;
-            return Ok(Some(suggestion));
+            return Ok(Some(settings));
         }
     }
-    Ok(None)
+    if let Some(settings) = discovery.directory(&domain).await? {
+        return Ok(Some(settings));
+    }
+    discovery.from_dns(&domain).await
 }
 
 pub(crate) fn register(s: &mut Setup) {

@@ -4,7 +4,7 @@ import { useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Input } from "@/kit";
 
-import { MailLookup, outsideDomain, ServerWarning, type Lookup } from "./mail-lookup";
+import { discoveryHost, MailLookup, outsideDomain, ServerWarning, type Lookup } from "./mail-lookup";
 import { MailHelp, mailHost, serverAndPort } from "./mail-manual";
 
 type Form = Extract<ConnectStep, { step: "form" }>;
@@ -207,27 +207,21 @@ export function MailForm({ account, busy, lookup }: { account: Connection; busy:
           {t("Use suggested servers for {domain}", { domain: domain(values.address)! })}
         </Button>
       )}
-      {lookup &&
-        !busy &&
-        !preset &&
-        !outlook &&
-        name &&
-        mailHost(name) &&
-        /\.[a-z][a-z0-9-]*$/.test(name) && (
-          <MailLookup
-            key={JSON.stringify(values)}
-            domain={name}
-            lookup={lookup}
-            apply={(found) =>
-              suggest({
-                imap_host: found.imap_host,
-                imap_port: String(found.imap_port),
-                smtp_host: found.smtp_host,
-                smtp_port: String(found.smtp_port),
-              })
-            }
-          />
-        )}
+      {lookup && !busy && !preset && !outlook && name && discoveryHost(name) && (
+        <MailLookup
+          key={JSON.stringify(values)}
+          domain={name}
+          lookup={lookup}
+          apply={(found) =>
+            suggest({
+              imap_host: found.imap_host,
+              imap_port: String(found.imap_port),
+              smtp_host: found.smtp_host,
+              smtp_port: String(found.smtp_port),
+            })
+          }
+        />
+      )}
       {outlook && (
         <p role="status" className="text-sm text-fg2">
           {t("Use the Outlook connection for Microsoft sign-in.")}

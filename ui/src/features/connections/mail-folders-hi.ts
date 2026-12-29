@@ -40,14 +40,19 @@ export const mailFoldersHi = {
   "Cells show the original text. Formulas and links stay inactive.":
     "खानों में मूल टेक्स्ट दिखता है। फ़ॉर्मूले और लिंक काम नहीं करते।",
   "Find mail servers": "मेल सर्वर खोजें",
-  "Check {domain}, then Mozilla if needed. Only the domain is shared. Your email address and password stay private.":
-    "पहले {domain} पर और ज़रूरत पड़ने पर Mozilla पर जाँचें। सिर्फ़ डोमेन साझा होगा। आपका ईमेल पता और पासवर्ड निजी रहेंगे।",
+  "Check {domain}, then Mozilla and Google Public DNS if needed. Only the domain is shared. Your email address and password stay private.":
+    "पहले {domain} पर और ज़रूरत पड़ने पर Mozilla और Google Public DNS पर जाँचें। सिर्फ़ डोमेन साझा होगा। आपका ईमेल पता और पासवर्ड निजी रहेंगे।",
   "Suggested by {source}": "{source} का सुझाव",
+  "These servers are listed in the public mail records for {domain}.":
+    "{domain} के सार्वजनिक मेल रिकॉर्ड में ये सर्वर दिए गए हैं।",
+  "Delivery records for {domain} suggest {provider}. This service may only filter mail. Check Mozilla’s settings with your provider.":
+    "{domain} के मेल रिकॉर्ड में {provider} का संकेत मिला। यह सेवा सिर्फ़ मेल फ़िल्टर भी कर सकती है। अपनी ईमेल सेवा से Mozilla की सेटिंग की पुष्टि करें।",
+  "Keep my settings": "मेरी सेटिंग रहने दें",
   "Use these servers": "ये सर्वर भरें",
   "A server is outside {domain}. Confirm both names with your provider before entering a password.":
     "एक सर्वर {domain} के बाहर है। पासवर्ड डालने से पहले अपनी ईमेल सेवा से दोनों नामों की पुष्टि करें।",
-  "Could not find secure settings. Enter the servers from your mail provider below.":
-    "सुरक्षित सेटिंग नहीं मिलीं। नीचे अपनी ईमेल सेवा के बताए सर्वर भरें।",
+  "Could not find secure settings. Your entries are unchanged. Try again or enter both servers and ports from your mail provider below.":
+    "सुरक्षित सेटिंग नहीं मिलीं। आपके भरे हुए विवरण नहीं बदले हैं। फिर कोशिश करें या नीचे अपनी ईमेल सेवा के बताए दोनों सर्वर और पोर्ट भरें।",
   "IMAP server": "IMAP सर्वर",
   "SMTP server": "SMTP सर्वर",
   "IMAP port": "IMAP पोर्ट",
