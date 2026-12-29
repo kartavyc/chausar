@@ -5,6 +5,7 @@ import { AddOwn } from "@/features/ai/add-own";
 import { AccountGuide } from "@/features/ai/account-guide";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
+import { DesktopWelcome } from "./welcome";
 import { Example } from "./example";
 import { ComputerPicker } from "@/features/agents/computer-picker";
 import { WelcomeInvites } from "@/shell/join";
@@ -13,7 +14,7 @@ import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
 import { useChoosingAcpModel } from "./opencode";
 import { hasRoute } from "./route";
-import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
+import { useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
 import { go, usePlace } from "@/shell/router";
@@ -26,6 +27,18 @@ import { useRole, useMay } from "@/shell/role";
  * the work is, never by taking the whole window away.
  */
 export function useFirstStart(): boolean | undefined {
+  const needed = useSetupDecision();
+  const { state } = useStatus();
+  // An interrupted welcome can offer a transport retry, never cached access.
+  const [inSetup, remember] = useState(needed === true);
+  if (globalThis.window?.__CHAUSAR__?.platform === "desktop") {
+    if (needed !== undefined && needed !== inSetup) remember(needed);
+    if (state === "connecting" && inSetup) return true;
+  }
+  return needed;
+}
+
+function useSetupDecision(): boolean | undefined {
   const { has, query, list } = useProviders();
   const asking = useAsking();
   // Providers are shared by workspaces on one server. Older builds saved the
@@ -88,25 +101,67 @@ export function First() {
     prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, url])] }));
     go(to);
   };
+  const header = (
+    <header className="mb-5 flex flex-wrap items-center justify-between gap-3 px-1">
+      <div className="flex items-center gap-3 text-lg font-semibold tracking-tight">
+        <Logo size={26} />
+        {t("Chausar")}
+      </div>
+      <Segmented
+        label={t("Language")}
+        value={language}
+        onChange={(v) => prefs.set((p) => ({ ...p, language: v }))}
+        options={[
+          { value: "en", label: "English" },
+          { value: "hi", label: "हिन्दी" },
+        ]}
+      />
+    </header>
+  );
+  const protections = (
+    <section aria-labelledby="start-protections" className="mb-5 text-sm text-fg2">
+      <p>{t("Choose a connection for your first chat. A short test may use your plan or cost money.")}</p>
+      <details className="group mt-2">
+        <summary className="-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-1 font-medium text-fg2 transition-colors hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
+          <ShieldCheck size={15} strokeWidth={1.75} aria-hidden className="shrink-0" />
+          <h2 className="inline font-medium" id="start-protections">
+            {t("What Chausar asks you to approve")}
+          </h2>
+          <ChevronDown
+            size={14}
+            aria-hidden
+            className="shrink-0 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <p className="mt-2">
+          {t(
+            "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.",
+          )}
+        </p>
+        <p className="mt-2">
+          {t(
+            "Some AI programs use their own tools and may act without a prompt from Chausar. With full access, a program can read or change files, run commands and go online with the permissions of the account running it. You must agree to that access before connecting a program Chausar cannot restrict.",
+          )}
+        </p>
+      </details>
+    </section>
+  );
+  if (globalThis.window?.__CHAUSAR__?.platform === "desktop") {
+    return (
+      <DesktopWelcome
+        key={JSON.stringify([url, ws])}
+        header={header}
+        protections={protections}
+        accounts={<MoreConnections />}
+        start={start}
+      />
+    );
+  }
   return (
     <main className="h-dvh overflow-y-auto bg-bg">
       <title>Chausar</title>
       <div className="anim-rise mx-auto flex min-h-full max-w-[63rem] flex-col justify-center px-8 py-8 narrow:max-w-xl narrow:px-4 narrow:py-6">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 px-1">
-          <div className="flex items-center gap-3 text-lg font-semibold tracking-tight">
-            <Logo size={26} />
-            {t("Chausar")}
-          </div>
-          <Segmented
-            label={t("Language")}
-            value={language}
-            onChange={(v) => prefs.set((p) => ({ ...p, language: v }))}
-            options={[
-              { value: "en", label: "English" },
-              { value: "hi", label: "हिन्दी" },
-            ]}
-          />
-        </header>
+        {header}
         <div className="grid min-w-0 grid-cols-[minmax(15rem,0.85fr)_minmax(0,1.65fr)] grid-rows-[1fr_auto] items-stretch narrow:grid-rows-none overflow-hidden rounded-xl border border-line bg-surface shadow-[0_2px_4px_-2px_var(--line),0_14px_36px_-24px_var(--line-strong)] narrow:grid-cols-1">
           <div className="flex min-w-0 flex-col border-r border-line bg-inner p-7 narrow:border-r-0 narrow:border-b narrow:p-5">
             <h1 className="mb-4 text-lg font-semibold tracking-tight">{t("Where should Chausar run?")}</h1>
@@ -152,34 +207,7 @@ export function First() {
             >
               {t("Which AI should do the work?")}
             </h2>
-            <section aria-labelledby="start-protections" className="mb-5 text-sm text-fg2">
-              <p>
-                {t("Choose a connection for your first chat. A short test may use your plan or cost money.")}
-              </p>
-              <details className="group mt-2">
-                <summary className="-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-1 font-medium text-fg2 transition-colors hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
-                  <ShieldCheck size={15} strokeWidth={1.75} aria-hidden className="shrink-0" />
-                  <h2 className="inline font-medium" id="start-protections">
-                    {t("What Chausar asks you to approve")}
-                  </h2>
-                  <ChevronDown
-                    size={14}
-                    aria-hidden
-                    className="shrink-0 transition-transform group-open:rotate-180"
-                  />
-                </summary>
-                <p className="mt-2">
-                  {t(
-                    "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.",
-                  )}
-                </p>
-                <p className="mt-2">
-                  {t(
-                    "Some AI programs use their own tools and may act without a prompt from Chausar. With full access, a program can read or change files, run commands and go online with the permissions of the account running it. You must agree to that access before connecting a program Chausar cannot restrict.",
-                  )}
-                </p>
-              </details>
-            </section>
+            {protections}
             {/* A row can finish before the new default and workspace access reach the list.
                 Only useFirstStart marks the server ready after both reads agree. */}
             <LocalModelOffer onReady={() => go("/")} onReview={() => start("/settings/ai?show=default-ai")} />

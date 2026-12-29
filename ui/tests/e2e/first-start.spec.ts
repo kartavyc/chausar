@@ -265,16 +265,29 @@ test("exploring a saved server leaves this computer's welcome in place", async (
   const there = page.getByRole("button", { name: "Open " + host });
   const here = page.getByRole("main").getByRole("button", { name: "This computer", exact: true });
   const remote = page.getByRole("button", { name: "Continue on " + host });
+  const computers = page.getByRole("button", { name: "Join a team or switch computers" });
+  const heading = page.getByRole("heading", { name: "Connect AI" });
+  await expect(heading).toBeVisible();
+  await expect(there).toBeHidden();
+  await computers.press("Enter");
   await there.click();
+  await expect(page.getByText("Server · " + host, { exact: true })).toBeVisible();
+  await computers.click();
   await expect(remote).toBeVisible();
   await here.click();
+  await expect(heading).toBeVisible();
+  await computers.click();
   await expect(there).toBeVisible();
   await there.click();
+  await computers.click();
   await expect(remote).toBeVisible();
+  await remote.press("Enter");
+  await expect(heading).toBeFocused();
   await page.getByRole("button", { name: "Look around first" }).click();
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav).toBeVisible();
   await page.reload();
+  await computers.click();
   await expect(here).toBeVisible();
   await there.click();
   await expect(nav).toBeVisible();
@@ -315,4 +328,44 @@ test("first chat survives a restart without another test or an automatic send", 
   await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Here is a short answer.", { exact: true }).first()).toBeVisible();
   expect(await fresh.call("conversations.list", {}, ws)).toHaveLength(1);
+});
+
+test("desktop offers a single key path without starting a test on open, language change or cancel", async ({
+  page,
+  fresh,
+}, info) => {
+  const ws = await fresh.workspace("Sparrow Studio");
+  fresh.ai.asked = [];
+  await desktopComputers(page, fresh, ws, []);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("http://tauri.localhost/");
+  const main = page.getByRole("main");
+  const add = main.getByRole("button", { name: "Add key OpenAI" });
+  await expect(add).toBeVisible();
+  await expect(main.getByRole("button", { name: "Choose a specialist" })).toBeHidden();
+  await expect(main.getByRole("button", { name: "Join by invitation" })).toBeHidden();
+  await expect(main.getByText(/Your key and the test go to/)).toContainText(new URL(fresh.ai.url).origin);
+  await page.screenshot({ path: info.outputPath("desktop-welcome.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 360, height: 720 });
+  await main.getByRole("radio", { name: "हिन्दी" }).click();
+  await expect(main.getByRole("heading", { name: "AI जोड़ें", exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "AI के दूसरे विकल्प", exact: true }).press("Enter");
+  await expect(main.getByRole("button", { name: "AI के दूसरे विकल्प जाँचें" })).toBeVisible();
+  expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await main.getByRole("button", { name: "कम विकल्प दिखाएँ" }).press("Enter");
+  await page.screenshot({ path: info.outputPath("desktop-welcome-hi.png"), animations: "disabled" });
+  await main.getByRole("radio", { name: "English" }).click();
+  await add.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Connect OpenAI" });
+  await expect(dialog).toContainText("This key can be used across workspaces.");
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
+  expect(fresh.ai.asked).toEqual([]);
+  await add.press("Enter");
+  const key = dialog.getByLabel("Key", { exact: true });
+  await key.fill(KEYS.good);
+  await key.press("Enter");
+  await expect(main.locator("textarea[data-message]").first()).toBeVisible();
+  expect(fresh.ai.asked).toHaveLength(1);
+  expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
 });

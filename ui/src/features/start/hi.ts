@@ -1,4 +1,25 @@
 export const hi = {
+  "Your key and the test go to {origin}. Check who runs this server and what they charge.":
+    "आपकी कुंजी और जाँच संदेश {origin} पर जाएँगे। देखें कि यह सर्वर कौन चलाता है और कितना शुल्क लेता है।",
+  "This Mac": "यह Mac",
+  "Server · {host}": "सर्वर · {host}",
+  "Connect AI": "AI जोड़ें",
+  "Join a team or switch computers": "टीम से जुड़ें या कंप्यूटर बदलें",
+  "Back to AI setup": "AI सेटअप पर लौटें",
+  "Setup and privacy": "सेटअप और निजता",
+  "Waiting to reconnect. You can try an example offline.":
+    "कनेक्शन बहाल होने का इंतज़ार है। आप ऑफ़लाइन एक उदाहरण आज़मा सकते हैं।",
+  "Use an OpenAI API key. You pay for usage separately from ChatGPT.":
+    "OpenAI की API कुंजी इस्तेमाल करें। इसके इस्तेमाल का शुल्क ChatGPT से अलग लगता है।",
+  "Use a ChatGPT plan that includes Codex. You’ll sign in if needed.":
+    "आपके ChatGPT प्लान में Codex शामिल होना चाहिए। ज़रूरत पड़ने पर साइन इन करें।",
+  "Use a Claude plan that includes Claude Code. You’ll sign in if needed.":
+    "आपके Claude प्लान में Claude Code शामिल होना चाहिए। ज़रूरत पड़ने पर साइन इन करें।",
+  "Show fewer options": "कम विकल्प दिखाएँ",
+  "Other AI options": "AI के दूसरे विकल्प",
+  "Check for free options, local models and other accounts": "मुफ़्त विकल्प, स्थानीय मॉडल और दूसरे खाते देखें",
+  "No AI connections are available yet. Check AI settings or look around first.":
+    "अभी कोई AI कनेक्शन उपलब्ध नहीं है। AI की सेटिंग जाँचें या पहले ऐप देख लें।",
   "More ways to connect": "जोड़ने के और तरीके",
   "Show fewer key providers": "कुंजी वाली कम सेवाएँ दिखाएँ",
   "Show 1 more key provider": "कुंजी वाली 1 और सेवा दिखाएँ",

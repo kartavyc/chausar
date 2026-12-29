@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type Provider, useAction, useHas, useOp } from "@/engine";
 import { useAsking, works } from "@/features/ai/ask";
 import { useCodexStatus } from "@/features/ai/codex-copies";
@@ -13,15 +13,56 @@ import { useMay } from "@/shell/role";
 import { listedModel, offersAcpModels, offersZenFree } from "./opencode";
 import { hasRoute } from "./route";
 
+function firstOffer(list: Provider[]) {
+  const installed = list.find(
+    (p) =>
+      p.kind === "program" &&
+      !p.custom &&
+      ["codex", "claude"].includes(p.id) &&
+      (p.state === "off" || nextFor(p) === "sign_in"),
+  );
+  return (
+    installed ??
+    list.find(
+      (p) =>
+        p.kind === "api" &&
+        !p.custom &&
+        p.id === "openai" &&
+        p.state !== "not_installed" &&
+        nextFor(p) === "key",
+    )
+  );
+}
+
+function offerText(p: Provider) {
+  if (p.kind === "api") {
+    // A saved API connection may point to a different operator. Never show a
+    // query string, credentials or private path in the welcome screen.
+    if (p.base_url && URL.canParse(p.base_url)) {
+      const url = new URL(p.base_url);
+      if (["https:", "http:"].includes(url.protocol) && url.origin !== "https://api.openai.com")
+        return t("Your key and the test go to {origin}. Check who runs this server and what they charge.", {
+          origin: url.origin,
+        });
+    }
+    return t("Use an OpenAI API key. You pay for usage separately from ChatGPT.");
+  }
+  return p.id === "codex"
+    ? t("Use a ChatGPT plan that includes Codex. You’ll sign in if needed.")
+    : t("Use a Claude plan that includes Claude Code. You’ll sign in if needed.");
+}
+
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({
   onReady,
   checkOnOpen = true,
   firstSetup = false,
+  welcome,
 }: {
   onReady?: () => void;
   checkOnOpen?: boolean;
   firstSetup?: boolean;
+  welcome?: { resume: boolean; review: boolean; local: ReactNode; accounts: ReactNode };
 }) {
   const { error, list, looking, look, query } = useProviders(checkOnOpen);
   const hasDetect = useHas("providers.detect");
@@ -32,7 +73,15 @@ export function Choices({
   const [checked, setChecked] = useState(false);
   const busy = Object.values(useAsking()).some(Boolean);
   const pc = useComputer();
-  const codex = firstSetup && list.find((p) => p.id === "codex" && !p.custom);
+  // Keep the same row mounted through a sign-in, including when a test changes
+  // the order of the list. Never suggest a replacement for a saved connection.
+  const [featuredId] = useState(() =>
+    welcome && !welcome.resume && !welcome.review ? firstOffer(list)?.id : undefined,
+  );
+  const featured = list.find((p) => p.id === featuredId && !p.custom);
+  const [showOptions, expand] = useState(welcome?.resume ?? false);
+  const options = featured ? list.filter((p) => p !== featured) : list;
+  const codex = firstSetup && options.find((p) => p.id === "codex" && !p.custom);
   const mayConnect = useMay("providers.connect");
   const ready = (p: Provider) => {
     if (works(p) && (!firstSetup || p.default)) onReady?.();
@@ -40,14 +89,17 @@ export function Choices({
   const managed = useCodexStatus(!!codex && mayConnect);
   const managedCodex = managed.available && managed.query.data && codex;
   // Keep the managed row in place while a release is checked, downloaded and selected.
-  const other = managedCodex ? list.filter((p) => p.id !== managedCodex.id) : list;
+  const other = managedCodex ? options.filter((p) => p.id !== managedCodex.id) : options;
   const here = other
     .filter((p) => p.kind !== "api" && p.state !== "not_installed")
     .sort((a, b) => Number(offersZenFree(b)) - Number(offersZenFree(a)));
-  const installed = here.length > 0 || (managedCodex && managedCodex.state !== "not_installed");
+  const installed =
+    featured?.kind === "program" ||
+    here.length > 0 ||
+    (managedCodex && managedCodex.state !== "not_installed");
   // New rows begin as not_installed with no action. Offer real setup steps as
   // they arrive, even if another provider has yet to answer.
-  const keys = list.filter((p) => p.kind === "api" && p.state !== "not_installed");
+  const keys = options.filter((p) => p.kind === "api" && p.state !== "not_installed");
   const starters = keys.filter((p) => p.connected || p.custom || p.id === "openai" || p.id === "anthropic");
   const extraKeys = firstSetup && starters.length > 0 ? keys.filter((p) => !starters.includes(p)) : [];
   const absent = other.filter(
@@ -56,6 +108,19 @@ export function Choices({
   const offered = installed ? [] : absent.slice(0, 2);
   const rest = absent.slice(offered.length);
   const plans = offered.every((p) => p.kind === "program");
+  const alternatives =
+    canCheck ||
+    here.length > 0 ||
+    !!managedCodex ||
+    absent.length > 0 ||
+    keys.length > 0 ||
+    !!welcome?.local ||
+    !!welcome?.accounts;
+  // A download started earlier needs its progress and cancellation controls on return.
+  const downloading = !!managedCodex && !!managed.query.data?.download;
+  const interrupted = !!managedCodex && !!managed.query.data?.download_recovery;
+  if (welcome && downloading && !showOptions) expand(true);
+  const expanded = showOptions || downloading || interrupted || !!welcome?.review;
   const rows = (some: Provider[], { main = false, plain = false } = {}) => (
     <List>
       {some.map((p, i) => (
@@ -86,9 +151,8 @@ export function Choices({
       {t("Check other AI options")}
     </Button>
   );
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {firstSetup && mayConnect && !error && !busy && <FinishChoice list={list} />}
+  const remaining = (
+    <>
       {error ? (
         <ErrorNote
           error={error}
@@ -166,6 +230,59 @@ export function Choices({
           </Button>
           {more && rows(rest)}
         </div>
+      )}
+    </>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {firstSetup && mayConnect && !error && !busy && <FinishChoice list={list} />}
+      {welcome && featured && (
+        <div>
+          <p className="text-sm text-fg2 wrap-anywhere">{offerText(featured)}</p>
+          <List>
+            <ProviderRow
+              key={featured.base_url ?? featured.id}
+              p={featured}
+              plain={featured.kind === "api"}
+              main={!expanded && !busy}
+              setupCodex={featured.id === "codex"}
+              onReady={ready}
+            />
+          </List>
+        </div>
+      )}
+      {welcome && alternatives && !downloading && !interrupted && !welcome.review && (
+        <div>
+          <Button
+            kind={featured || expanded ? "ghost" : "primary"}
+            size={featured || expanded ? "md" : "lg"}
+            className="h-auto! min-h-10 w-full py-2 whitespace-normal!"
+            icon={expanded ? ChevronUp : ChevronDown}
+            aria-expanded={expanded}
+            onClick={() => expand(!expanded)}
+          >
+            {expanded ? t("Show fewer options") : featured ? t("Other AI options") : t("Choose an AI")}
+          </Button>
+          {!expanded && (
+            <p className="mt-1 text-center text-sm text-fg2">
+              {t("Check for free options, local models and other accounts")}
+            </p>
+          )}
+        </div>
+      )}
+      {welcome && !alternatives && !error && !featured && (
+        <p role="status" className="text-sm text-fg2">
+          {t("No AI connections are available yet. Check AI settings or look around first.")}
+        </p>
+      )}
+      {welcome ? (
+        <div className={expanded ? "contents" : "hidden"}>
+          {welcome.local}
+          {remaining}
+          {welcome.accounts}
+        </div>
+      ) : (
+        remaining
       )}
     </div>
   );

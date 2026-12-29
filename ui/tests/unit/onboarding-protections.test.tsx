@@ -9,12 +9,19 @@ import { Powers } from "@/features/agents/powers";
 import { AddAccount } from "@/features/ai/accounts";
 import { AddOwn } from "@/features/ai/add-own";
 import { ProviderRow } from "@/features/ai/provider-row";
-import { First } from "@/features/start/first";
+import { First, useFirstStart } from "@/features/start/first";
 import { TipProvider } from "@/kit";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
-const { call, confirm, go, ownersDevice, providers } = vi.hoisted(() => ({
+const { call, confirm, go, ownersDevice, providers, connection } = vi.hoisted(() => ({
+  connection: {
+    url: "http://127.0.0.1:4680",
+    online: true,
+    retryNow: vi.fn(),
+    refetch: vi.fn(),
+    error: null as EngineError | null,
+  },
   call: vi.fn(),
   confirm: vi.fn<(ask: { title: string; about: ReactNode; action: string }) => Promise<boolean>>(),
   go: vi.fn(),
@@ -23,22 +30,33 @@ const { call, confirm, go, ownersDevice, providers } = vi.hoisted(() => ({
 }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
-  useAction: (op: string) => ({ mutateAsync: (input: unknown) => call(op, input) }),
+  useAction: (op: string) => ({
+    mutate: (input: unknown) => call(op, input),
+    mutateAsync: (input: unknown) => call(op, input),
+  }),
   useCall: () => call,
-  useStatus: () => ({ state: "online" }),
-  useCurrentServer: () => ({ url: "http://127.0.0.1:4680" }),
+  useEngine: () => connection,
+  useStatus: () => ({ state: connection.online ? "online" : "connecting" }),
+  useCurrentServer: () => ({ url: connection.url }),
   useHas: () => false,
   useHasAll: () => false,
   useOp: () => ({}),
   useOperations: () => ({}),
   useWorkspace: () => ({ id: "workspace-fixture", name: "Sample business" }),
 }));
-vi.mock("@/features/ai/use-providers", () => ({ useProviders: () => ({ list: providers() }) }));
+vi.mock("@/features/ai/use-providers", () => ({
+  useProviders: () => ({
+    has: true,
+    list: providers(),
+    query: { data: providers(), error: connection.error, refetch: connection.refetch },
+  }),
+}));
 vi.mock("@/features/privacy/controls", () => ({ UsageChoice: () => null }));
 vi.mock("@/features/specialists/picker", () => ({ SpecialistPicker: () => null }));
 vi.mock("@/features/start/example", () => ({ Example: () => null }));
 vi.mock("@/shell/join", () => ({ WelcomeInvites: () => null }));
 vi.mock("@/shell/role", () => ({
+  useRole: () => (connection.online ? "owner" : undefined),
   useOwner: ownersDevice,
   useMay: ownersDevice,
   useCan: () => ownersDevice,
@@ -46,11 +64,13 @@ vi.mock("@/shell/role", () => ({
 vi.mock("@/shell/router", async (original) => ({
   ...(await original<typeof import("@/shell/router")>()),
   go,
+  usePlace: () => ({ path: "/" }),
   useQueryValue: () => [null],
 }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   confirm,
+  isMac: true,
   Avatar: () => null,
   Select: ({ onChange }: { onChange: (value: string) => void }) => (
     <button type="button" onClick={() => onChange("anthropic")}>
@@ -112,6 +132,11 @@ let root: ReturnType<typeof createRoot>;
 let host: Element;
 
 beforeEach(() => {
+  connection.online = true;
+  connection.url = "http://127.0.0.1:4680";
+  connection.retryNow.mockReset();
+  connection.refetch.mockReset();
+  connection.error = null;
   call.mockReset();
   confirm.mockReset();
   go.mockReset();
@@ -124,6 +149,7 @@ beforeEach(() => {
   doc.documentElement.insertBefore(head, doc.body);
   doc.defaultView = Object.assign(new EventTarget(), {
     document: doc,
+    location: { origin: "http://tauri.localhost" },
     HTMLIFrameElement: class {},
     setTimeout,
     clearTimeout,
@@ -505,4 +531,150 @@ it("discards a named account key when switching services and after a failed test
   });
   expect(client.getMutationCache().getAll()).toHaveLength(0);
   client.clear();
+});
+
+const desktop = () =>
+  Object.assign(window, {
+    __CHAUSAR__: { url: "http://127.0.0.1:4680", platform: "desktop", token: "fixture" },
+  });
+const codex = { ...signInProgram, id: "codex", name: "Codex", before_connect: null, note: null };
+const api: Provider = {
+  ...program,
+  id: "openai",
+  name: "OpenAI",
+  kind: "api",
+  before_connect: null,
+  note: null,
+};
+function Startup() {
+  const needed = useFirstStart();
+  return needed === undefined ? null : needed ? <First /> : <h1>Home</h1>;
+}
+
+it("offers the installed plan first on this Mac and cancels an unfinished browser login before retry", async () => {
+  desktop();
+  providers.mockReturnValue([api, codex]);
+  await render(<Startup />);
+  expect(host.textContent).toContain("This Mac");
+  expect(host.textContent).toContain("Use a ChatGPT plan that includes Codex. You’ll sign in if needed.");
+  expect(host.textContent).toContain("may use your plan or cost money");
+  expect(host.textContent).not.toContain("Where should Chausar run?");
+  expect(button("Sign inCodex")?.getAttribute("class")).toContain("bg-accent ");
+  expect(button("Other AI options")?.getAttribute("aria-expanded")).toBe("false");
+  await click("हिन्दी");
+  expect(host.textContent).toContain("यह Mac");
+  expect(host.textContent).toContain("AI जोड़ें");
+  expect(host.textContent).toContain("आपके ChatGPT प्लान में Codex शामिल होना चाहिए। ज़रूरत पड़ने पर साइन इन करें।");
+  await click("AI के दूसरे विकल्प");
+  expect(button("कम विकल्प दिखाएँ")?.getAttribute("aria-expanded")).toBe("true");
+  expect(button("कुंजी जोड़ेंOpenAI")).toBeDefined();
+  await click("कम विकल्प दिखाएँ");
+  await click("English");
+  expect(call).not.toHaveBeenCalled();
+  call
+    .mockResolvedValueOnce({ step: "open_url" })
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Fixture is offline" }))
+    .mockResolvedValueOnce({ step: "open_url" });
+  await click("Sign inCodex");
+  expect(dialog()?.textContent).toContain("Waiting for you");
+  await click("Cancel");
+  expect(dialog()).toBeUndefined();
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["providers.sign_in", "providers.sign_in_cancel"]);
+  await click("Sign inCodex");
+  expect(dialog()?.textContent).toContain("Fixture is offline");
+  await click("Try again");
+  expect(dialog()?.textContent).toContain("Waiting for you");
+  expect(call.mock.calls.map(([op, input]) => [op, input])).toEqual([
+    ["providers.sign_in", { id: "codex", way: "browser" }],
+    ["providers.sign_in_cancel", { id: "codex" }],
+    ["providers.sign_in", { id: "codex", way: "browser" }],
+    ["providers.sign_in", { id: "codex", way: "browser" }],
+  ]);
+  expect(go).not.toHaveBeenCalled();
+  expect(prefs.get().lookedAround).toEqual([]);
+  providers.mockReturnValue([{ ...codex, connected: true, default: true, state: "ready", answered_at: 1 }]);
+  await render(<Startup />);
+  expect(host.textContent).toBe("Home");
+  expect(prefs.get().lookedAround).toEqual([connection.url]);
+  expect(call).toHaveBeenCalledTimes(4);
+});
+
+it("shows separate key charges, leaves saved servers selected and never treats another loopback as this Mac", async () => {
+  desktop();
+  connection.url = "http://127.0.0.1:4700";
+  providers.mockReturnValue([api]);
+  await render(<First />);
+  expect(host.textContent).toContain("Server · 127.0.0.1:4700");
+  expect(host.textContent).not.toContain("This Mac");
+  expect(host.textContent).toContain("separately from ChatGPT");
+  expect(button("Add keyOpenAI")?.getAttribute("class")).toContain("bg-accent ");
+  await click("Add keyOpenAI");
+  expect(dialog()?.textContent).toContain("This key can be used across workspaces.");
+  await click("Cancel");
+  providers.mockReturnValue([{ ...api, base_url: "https://model.example.invalid/private/path" }]);
+  await render(<First />);
+  expect(host.textContent).toContain("Your key and the test go to https://model.example.invalid");
+  expect(host.textContent).not.toContain("private/path");
+  await click("Add keyOpenAI");
+  providers.mockReturnValue([{ ...api, base_url: "https://another.example.invalid" }]);
+  await render(<First />);
+  expect(dialog()).toBeUndefined();
+  await click("Join a team or switch computers");
+  expect(button("Back to AI setup")).toBeDefined();
+  await click("Back to AI setup");
+  await click("Look around first");
+  expect(prefs.get().lookedAround).toEqual([connection.url]);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("retries only the failed read or transport and resumes with the incomplete account visible", async () => {
+  desktop();
+  connection.error = new EngineError({ code: "unavailable", message: "Fixture read failed" });
+  providers.mockReturnValue([
+    codex,
+    { ...api, connected: true, default: true, state: "unhealthy", reason: "Fixture needs credit" },
+  ]);
+  await render(<Startup />);
+  expect(host.textContent).toContain("Fixture read failed");
+  expect(button("Sign inCodex")).toBeUndefined();
+  await click("Try again");
+  expect(connection.refetch).toHaveBeenCalledOnce();
+  connection.error = null;
+  await render(<Startup />);
+  expect(button("Show fewer options")?.getAttribute("aria-expanded")).toBe("true");
+  expect(host.textContent).toContain("Fixture needs credit");
+  connection.online = false;
+  await render(<Startup />);
+  expect(host.textContent).toContain("Waiting to reconnect");
+  expect(button("Sign inCodex")).toBeUndefined();
+  await click("Try again");
+  expect(connection.retryNow).toHaveBeenCalledOnce();
+  connection.online = true;
+  await render(<Startup />);
+  expect(host.textContent).toContain("Fixture needs credit");
+  expect(prefs.get().lookedAround).toEqual([]);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("keeps a program’s access review ahead of sign-in on desktop and refuses a changed account", async () => {
+  desktop();
+  const guarded = {
+    ...codex,
+    before_connect: "Fixture program requires file access.",
+    note: "Review the account first.",
+  };
+  providers.mockReturnValue([guarded]);
+  await render(<Startup />);
+  await click("Sign inCodex");
+  expect(dialog()?.textContent).toContain(guarded.before_connect);
+  expect(call).not.toHaveBeenCalled();
+  await click("Cancel");
+  expect(call).not.toHaveBeenCalled();
+  await click("Sign inCodex");
+  call.mockResolvedValueOnce([{ ...guarded, account: "Different fixture account" }]);
+  await click("Agree and sign in");
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["providers.list"]);
+  expect(host.textContent).toContain("Review its access again.");
+  expect(prefs.get().lookedAround).toEqual([]);
 });
