@@ -712,6 +712,9 @@ export const hi: Words = {
     "स्टेटमेंट की प्रविष्टि फिर से खोलें और नई जानकारी की समीक्षा करें।",
   "This receipt cannot be linked to the statement line.": "इस रसीद को स्टेटमेंट की प्रविष्टि से नहीं जोड़ा जा सकता।",
   "A person must review the receipt link.": "रसीद जोड़ने की समीक्षा किसी व्यक्ति को करनी होगी।",
+  "Statement amount": "स्टेटमेंट में दर्ज रकम",
+  "The requester can read this line and any possible receipt, invoice and customer matches. No records will change.":
+    "अनुरोध करने वाला यह प्रविष्टि और इससे मेल खा सकने वाली रसीदों, बिलों और ग्राहकों का विवरण पढ़ सकता है। कोई रिकॉर्ड नहीं बदलेगा।",
   "Statement date": "स्टेटमेंट की तारीख",
   "Matching details": "मिलान का विवरण",
   "The amounts match. Verify the transfer before linking.": "रकम मेल खाती है। जोड़ने से पहले लेनदेन की पुष्टि करें।",

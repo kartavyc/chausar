@@ -126,6 +126,19 @@ pub(super) fn bank_shown(line: &BankLine) -> Vec<Shown> {
     shown
 }
 
+// The review proof binds the candidates. Keep their private details out of the question.
+pub(crate) fn review_shown(db: &Connection, ws: &str, id: &str) -> Result<Vec<Shown>> {
+    let line = reconcile::open_line(db, ws, id)?;
+    let mut shown = bank_shown(&line);
+    shown.push(Shown::new("Statement date", &line.on_date));
+    shown.push(Shown::money("Statement amount", &Money::new(line.amount_minor, &line.currency)?));
+    shown.push(Shown::new(
+        "After your yes",
+        "The requester can read this line and any possible receipt, invoice and customer matches. No records will change.",
+    ));
+    Ok(shown)
+}
+
 fn unused(db: &Connection, ws: &str, id: &str) -> Result<()> {
     // The record remains the claim even if the payment is later reversed or the cheque bounces.
     // Include legacy records and use the same check for both entry points under the write lock.

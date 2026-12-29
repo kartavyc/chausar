@@ -896,6 +896,11 @@ pub fn register(st: &mut Setup) {
                     ..Default::default()
                 })
             })
+            .shows_or(|c, v| async move {
+                let i: LineId = chausar_kernel::op::parse(v)?;
+                let id = i.line.ok_or_else(|| Error::invalid("Choose a statement line to review."))?;
+                c.read(|db| payment_review::review_shown(db, c.workspace()?, &id))
+            })
             .describe("Shows possible receipts and open invoices for a statement line, and returns a proof for this review."),
         |c: Ctx, i: LineId| async move {
             let ws = c.workspace()?;

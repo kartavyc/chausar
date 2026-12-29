@@ -210,6 +210,8 @@ export const hi: Words = {
   "Delete one empty mail folder": "एक खाली मेल फ़ोल्डर हटाएँ",
   "Approve only if you created this folder and want to delete it permanently.":
     "मंज़ूरी तभी दें जब आपने यह फ़ोल्डर बनाया हो और आप इसे हमेशा के लिए हटाना चाहते हों।",
+  "Chausar will check this folder on the mail server. Deleting it needs a separate approval.":
+    "चौसर मेल सर्वर पर इस फ़ोल्डर की जाँच करेगा। इसे हटाने के लिए अलग से मंज़ूरी चाहिए।",
   "Before deleting": "हटाने से पहले",
   "Chausar checks that the folder is still empty just before deletion. IMAP cannot lock it between the check and deletion. New mail or a replacement folder could be deleted in that gap.":
     "हटाने से ठीक पहले चौसर जाँचता है कि फ़ोल्डर अभी भी खाली है। जाँच और हटाने के बीच IMAP फ़ोल्डर को लॉक नहीं कर सकता। इस दौरान आया नया ईमेल या इसी नाम से दोबारा बना फ़ोल्डर भी हट सकता है।",

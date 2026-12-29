@@ -38,6 +38,25 @@ fn connection(ctx: &Ctx, id: &str, folder: &str) -> Result<Conn> {
     Ok(c)
 }
 
+impl CheckMailFolder {
+    fn content(&self, c: &Conn, credential: &str) -> String {
+        crate::content_hash(&json!([email::binding(&c.row), self.folder, credential]))
+    }
+
+    fn facts(&self, ctx: &Ctx) -> Result<Facts> {
+        let c = connection(ctx, &self.connection_id, &self.folder)?;
+        let key = crate::connection::secret_name(&c.row.id, "password");
+        let credential = ctx.read(|db| ctx.k.vault().revision_in(db, &key))?.ok_or_else(stale)?;
+        Ok(Facts {
+            connector: Some("mail".into()),
+            account: Some(crate::who::account_name(&c.row)),
+            object_id: Some(self.folder.clone()),
+            content: Some(self.content(&c, &credential)),
+            ..Facts::default()
+        })
+    }
+}
+
 impl MailFolderDeletion {
     fn checked(&self, ctx: &Ctx) -> Result<Conn> {
         let c = connection(ctx, &self.connection_id, &self.folder)?;
@@ -76,23 +95,27 @@ pub(super) fn register(s: &mut Setup) {
         Op::new(Effect::Fetch, "mail.review_folder_deletion", "Check an empty mail folder for deletion")
             .owner_only()
             .facts_in(|ctx, input| async move {
-                let row = input["connection_id"]
-                    .as_str()
-                    .and_then(|id| crate::who::account(&ctx, id))
-                    .filter(|r| r.connector == "mail");
-                Facts {
-                    connector: Some("mail".into()),
-                    account: row.as_ref().map(crate::who::account_name),
-                    object_id: input["folder"].as_str().map(str::to_owned),
-                    content: row.as_ref().map(|r| email::content(r, &input)),
-                    ..Facts::default()
-                }
+                parse::<CheckMailFolder>(input)
+                    .and_then(|i| i.facts(&ctx))
+                    .unwrap_or_else(|e| Facts { unread: Some(e), ..Facts::default() })
+            })
+            .shows_or(|ctx, input| async move {
+                let i: CheckMailFolder = parse(input)?;
+                let c = connection(&ctx, &i.connection_id, &i.folder)?;
+                Ok(vec![
+                    Shown::new("Account", crate::who::account_name(&c.row)),
+                    Shown::new("Folder", i.folder),
+                    Shown::new("After your yes", "Chausar will check this folder on the mail server. Deleting it needs a separate approval."),
+                ])
             })
             .describe("Check a user-created IMAP folder from mail.folders. Pass the whole result unchanged to mail.delete_folder to request the owner's approval."),
         |ctx: Ctx, i: CheckMailFolder| async move {
             let c = connection(&ctx, &i.connection_id, &i.folder)?;
             let account_id = c.row.account.as_ref().ok_or_else(stale)?.id.clone();
             let before = revision(&c)?;
+            if ctx.agreed()?.is_some_and(|facts| facts.content != Some(i.content(&c, &before))) {
+                return Err(stale());
+            }
             let mut m = open_account(&c).await?;
             let change = Edit::Delete { folder: i.folder.clone() };
             let prepared = prepare(&c, &mut m, &change).await?;
