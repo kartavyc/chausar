@@ -1,67 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import { t, language } from "@/i18n";
+import { useId, useState } from "react";
+import { t } from "@/i18n";
 import { isMac, Segmented, Switch } from "@/kit";
 import { useLocalMacOwner } from "@/shell/desktop-menu";
 import { SettingTarget } from "./target";
-
-type Size = "compact" | "standard" | "large";
-type Preference = { enabled: boolean; size?: Size };
-type Change =
-  | { kind: "set_enabled"; enabled: boolean; expected: boolean }
-  | { kind: "set_size"; size: Size; expected: Size };
-type Options = { server: string; hindi: boolean } & (
-  { request: { kind: "read" } | Change } | { enabled: boolean; expected: boolean }
-);
-type Shell = { core?: { invoke: (name: "activity_strip", args: Options) => Promise<unknown> } };
-
-function readPreference(value: unknown): Preference | undefined {
-  // Older desktop shells return the switch value alone.
-  if (typeof value === "boolean") return { enabled: value };
-  if (value == null || typeof value !== "object") return;
-  const { enabled, size } = value as { enabled?: unknown; size?: unknown };
-  if (typeof enabled === "boolean" && (size === "compact" || size === "standard" || size === "large")) {
-    return { enabled, size };
-  }
-}
+import {
+  type Change,
+  type Size,
+  type Filter,
+  readPreference,
+  useStripPreference,
+} from "./activity-preference";
+import { useStripComputers, filterKey } from "./activity-computers";
 
 export function ActivityStrip() {
   const local = useLocalMacOwner();
-  const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
-  const [preference, setPreference] = useState<Preference>();
+  const { preference, setPreference, sequenceRef, invoke, server, hindi } = useStripPreference(local);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const sequence = useRef(0);
-  const server = window.__CHAUSAR__?.url;
-  const hindi = language() === "hi";
-  useEffect(() => {
-    if (!local || !invoke || !server || !isMac) return;
-    let closed = false;
-    const refresh = () => {
-      const id = ++sequence.current;
-      void invoke("activity_strip", { server, hindi, request: { kind: "read" } })
-        .then((response) => {
-          if (!closed && id === sequence.current) setPreference(readPreference(response));
-        })
-        .catch(() => {
-          /* An older shell has no activity strip. */
-        });
-    };
-    refresh();
-    const stop = window.__TAURI__?.event?.listen?.("activity-strip-changed", refresh).catch(() => undefined);
-    window.addEventListener("focus", refresh);
-    return () => {
-      closed = true;
-      window.removeEventListener("focus", refresh);
-      void stop?.then((off) => off?.()).catch(() => {});
-    };
-  }, [local, invoke, server, hindi]);
   if (!local || !isMac || !server || !invoke || !preference) return null;
-  const { enabled, size } = preference;
+  const { enabled, size, filter } = preference;
   const change = async (request: Change) => {
     if (saving) return;
     setSaving(true);
     setError("");
-    const id = ++sequence.current;
+    const id = ++sequenceRef.current;
     try {
       const input =
         size === undefined && request.kind === "set_enabled"
@@ -69,7 +31,7 @@ export function ActivityStrip() {
           : { request };
       const next = readPreference(await invoke("activity_strip", { server, hindi, ...input }));
       if (!next || (size !== undefined && next.size === undefined)) throw new Error("unsupported");
-      if (id === sequence.current) setPreference(next);
+      if (id === sequenceRef.current) setPreference(next);
     } catch (err) {
       setError(
         err === "save"
@@ -79,7 +41,7 @@ export function ActivityStrip() {
       const current = readPreference(
         await invoke("activity_strip", { server, hindi, request: { kind: "read" } }).catch(() => undefined),
       );
-      if (id === sequence.current && current) setPreference(current);
+      if (id === sequenceRef.current && current) setPreference(current);
     } finally {
       setSaving(false);
     }
@@ -88,9 +50,15 @@ export function ActivityStrip() {
     <SettingTarget name="activity-strip">
       <Switch
         label={t("Show activity above other windows")}
-        hint={t(
-          "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.",
-        )}
+        hint={
+          filter
+            ? t(
+                "Counts work and approvals across workspaces. No names or messages. Hide it before sharing your screen, since some apps can still capture it.",
+              )
+            : t(
+                "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.",
+              )
+        }
         checked={enabled}
         disabled={saving}
         onChange={(next) => change({ kind: "set_enabled", enabled: next, expected: enabled })}
@@ -110,6 +78,13 @@ export function ActivityStrip() {
           />
         </div>
       )}
+      {filter && (
+        <ComputerFilter
+          filter={filter}
+          saving={saving}
+          onChange={(next) => change({ kind: "set_filter", filter: next, expected: filter })}
+        />
+      )}
       {enabled && (
         <p className="mt-2 text-sm text-fg2">
           {t("Drag the strip to move it. Open brings Chausar forward. Hide turns the strip off.")}
@@ -121,5 +96,64 @@ export function ActivityStrip() {
         </p>
       )}
     </SettingTarget>
+  );
+}
+
+function ComputerFilter({
+  filter,
+  saving,
+  onChange,
+}: {
+  filter: Filter;
+  saving: boolean;
+  onChange: (filter: Filter) => void;
+}) {
+  const name = useId();
+  const computers = useStripComputers();
+  if (!computers || (!computers.length && filter === "local")) return null;
+  const choices: { value: Filter; label: string }[] = [
+    { value: "local", label: t("This Mac only") },
+    ...computers.map(({ server, key }) => ({
+      value: key,
+      label:
+        !server.name || server.name === server.id || server.name === "This computer"
+          ? server.id
+          : server.name + " · " + server.id,
+    })),
+    { value: "all", label: t("All computers") },
+  ];
+  const selected = filterKey(filter);
+  return (
+    <fieldset className="mt-4 min-w-0" aria-busy={saving}>
+      <legend className="font-medium">{t("Count activity from")}</legend>
+      <p className="mt-1 text-sm text-fg2">
+        {t(
+          "Only computers where you’re an owner can share counts. Alerts from this Mac always stay on the strip.",
+        )}
+      </p>
+      <div className="mt-1 flex flex-wrap gap-x-5">
+        {choices.map(({ value, label }) => (
+          <label
+            key={filterKey(value)}
+            className="flex min-h-9 min-w-0 max-w-full items-center gap-2 py-1 touch:min-h-11"
+          >
+            <input
+              type="radio"
+              name={name}
+              className="size-4 shrink-0 accent-accent-text"
+              checked={selected === filterKey(value)}
+              aria-disabled={saving}
+              onChange={() => !saving && onChange(value)}
+            />
+            <bdi className="min-w-0 wrap-anywhere">{label}</bdi>
+          </label>
+        ))}
+      </div>
+      {!choices.some(({ value }) => selected === filterKey(value)) && (
+        <p role="status" className="text-sm text-fg2">
+          {t("That computer is unavailable. Choose this Mac or all computers.")}
+        </p>
+      )}
+    </fieldset>
   );
 }

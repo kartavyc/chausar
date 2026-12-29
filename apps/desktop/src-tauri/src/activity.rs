@@ -19,6 +19,30 @@ pub enum Size {
 pub struct Preference {
     enabled: bool,
     size: Size,
+    #[serde(default)]
+    filter: Filter,
+}
+
+/// An opaque key binds one choice to a saved login, never to its list position.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Filter {
+    #[default]
+    Local,
+    All,
+    Computer([u8; 32]),
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Totals {
+    online: u32,
+    unavailable: u32,
+    running: u32,
+    waiting: u32,
+    approvals: u32,
 }
 
 #[cfg(target_os = "macos")]
@@ -28,6 +52,8 @@ pub enum Request {
     Read,
     SetEnabled { enabled: bool, expected: bool },
     SetSize { size: Size, expected: Size },
+    SetFilter { filter: Filter, expected: Filter },
+    Report { revision: u64, started: u64, totals: Option<Totals> },
 }
 
 #[cfg(target_os = "macos")]
@@ -35,7 +61,11 @@ pub enum Request {
 #[serde(untagged)]
 pub enum Reply {
     Legacy(bool),
-    Preference(Preference),
+    Preference {
+        #[serde(flatten)]
+        preference: Preference,
+        revision: u64,
+    },
 }
 
 #[cfg(target_os = "macos")]
@@ -61,12 +91,21 @@ pub fn activity_strip(
     };
     if host.url != server
         || crate::dock::is_dock(window.label())
-        || (!matches!(action, Request::Read) && !window.is_focused().unwrap_or(false))
+        || !window.url().is_ok_and(|url| crate::permissions::local(window.label(), &url))
+        || match action {
+            Request::Read => false,
+            Request::Report { .. } => window.label() != "main",
+            _ => !window.is_focused().unwrap_or(false),
+        }
     {
         return Err("local");
     }
-    let preference = mac::setting(app, action, hindi)?;
-    Ok(if request.is_some() { Reply::Preference(preference) } else { Reply::Legacy(preference.enabled) })
+    let (preference, revision) = mac::setting(app, action, hindi)?;
+    Ok(if request.is_some() {
+        Reply::Preference { preference, revision }
+    } else {
+        Reply::Legacy(preference.enabled)
+    })
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -387,6 +387,15 @@ export const hi = {
     "गतिविधि पट्टी की सेटिंग फिर जाँचें। हो सकता है कि किसी दूसरी विंडो में इसे बदला गया हो।",
   "Could not save the activity strip setting on this Mac.": "इस Mac पर गतिविधि पट्टी की सेटिंग सहेजी नहीं जा सकी।",
   "Show activity above other windows": "दूसरी विंडो के ऊपर गतिविधि दिखाएँ",
+  "Counts work and approvals across workspaces. No names or messages. Hide it before sharing your screen, since some apps can still capture it.":
+    "सभी कार्यस्थलों के काम और मंज़ूरी की संख्या दिखती है। कोई नाम या संदेश नहीं दिखता। स्क्रीन साझा करने से पहले इसे छिपाएँ क्योंकि कुछ ऐप इसे रिकॉर्ड कर सकते हैं।",
+  "Count activity from": "कहाँ की गतिविधि गिनें",
+  "This Mac only": "सिर्फ़ यह Mac",
+  "All computers": "सभी कंप्यूटर",
+  "Only computers where you’re an owner can share counts. Alerts from this Mac always stay on the strip.":
+    "सिर्फ़ उन कंप्यूटरों के आँकड़े दिखेंगे जिनके आप मालिक हैं। इस Mac की चेतावनियाँ पट्टी पर हमेशा दिखेंगी।",
+  "That computer is unavailable. Choose this Mac or all computers.":
+    "वह कंप्यूटर उपलब्ध नहीं है। यह Mac या सभी कंप्यूटर चुनें।",
   "Activity strip size": "गतिविधि पट्टी का आकार",
   Compact: "सघन",
   "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.":

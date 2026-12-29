@@ -1,6 +1,6 @@
 //! One non-activating utility panel. AppKit owns the controls, accessibility
 //! and drag behaviour. Only main-thread code touches Objective-C objects.
-use super::{Counts, Size, labels, set_from_mac, sharing::Sharing};
+use super::{Display, Size, labels, set_from_mac, sharing::Sharing};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSButton, NSColor, NSControl, NSFloatingWindowLevel, NSFont, NSPanel,
@@ -182,7 +182,7 @@ struct Panel {
     dismiss: Retained<NSButton>,
     stop: Retained<NSButton>,
     target: Retained<Target>,
-    last: Option<(Option<Counts>, bool, Size)>,
+    last: Option<(Display, bool, Size)>,
     layout: Option<Layout>,
 }
 
@@ -280,7 +280,7 @@ impl Panel {
     fn show(
         &mut self,
         mtm: MainThreadMarker,
-        counts: Option<Counts>,
+        counts: Display,
         hindi: bool,
         size: Size,
         share: Option<Sharing>,
@@ -320,9 +320,9 @@ impl Panel {
                 self.status.setToolTip(None);
             } else {
                 self.status.setToolTip(Some(&NSString::from_str(if hindi {
-                    "इस Mac के सभी कार्यस्थलों के कुल आँकड़े"
+                    "चुने हुए कंप्यूटरों के सभी कार्यस्थलों के कुल आँकड़े"
                 } else {
-                    "Totals across all workspaces on this Mac"
+                    "Totals across workspaces on the computers shown"
                 })));
             }
             self.dismiss.setToolTip(Some(&NSString::from_str(if hindi {
@@ -393,7 +393,7 @@ pub fn hide() {
 pub fn render(
     app: &AppHandle,
     visible: bool,
-    counts: Option<Counts>,
+    counts: Display,
     hindi: bool,
     size: Size,
     share: Option<Sharing>,

@@ -1,5 +1,6 @@
-use super::{Preference, Request, Size};
+use super::{Filter, Preference, Request, Size, Totals};
 use crate::computer;
+use filters::{Display, State, labels};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,8 @@ use tauri::menu::{CheckMenuItem, Menu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_dialog::DialogExt;
 
+#[path = "filters.rs"]
+mod filters;
 #[path = "panel.rs"]
 mod panel;
 #[path = "sharing.rs"]
@@ -56,35 +59,10 @@ impl Reading {
     }
 }
 
-fn labels(counts: Option<Counts>, hindi: bool) -> (String, String) {
-    let t = |en, hi| if hindi { hi } else { en };
-    let menu = |en| crate::locale::menu::t(hindi, en);
-    let Some(c) = counts else {
-        return ("Chausar".into(), menu("Activity unavailable").into());
-    };
-    let title = if c.window_request {
-        menu("Window request")
-    } else if c.sharing {
-        menu("Window sharing on")
-    } else if c.busy {
-        menu("Computer in use")
-    } else if c.handover {
-        menu("You have control")
-    } else if c.control_unknown {
-        t("Control status unknown", "नियंत्रण की स्थिति अज्ञात है")
-    } else if c.approvals > 0 {
-        t("Review needed", "समीक्षा करें")
-    } else {
-        t("This Mac", "यह Mac")
-    };
-    let summary = crate::tray::status::counts(c.running, c.waiting, c.approvals, hindi);
-    (format!("Chausar · {title}"), summary)
-}
-
 struct Control {
     path: PathBuf,
     button: CheckMenuItem<Wry>,
-    preference: Mutex<Preference>,
+    state: Mutex<State>,
     hindi: AtomicBool,
     capture: AtomicBool,
     reading: Mutex<Reading>,
@@ -93,7 +71,7 @@ struct Control {
 
 impl Control {
     fn preference(&self) -> Preference {
-        *self.preference.lock().unwrap_or_else(|p| p.into_inner())
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).preference
     }
 }
 
@@ -118,6 +96,9 @@ fn save(path: &Path, current: &mut Preference, request: Request) -> Result<(), &
             Preference { enabled, ..*current }
         }
         Request::SetSize { size, expected } if expected == current.size => Preference { size, ..*current },
+        Request::SetFilter { filter, expected } if expected == current.filter => {
+            Preference { filter, ..*current }
+        }
         _ => return Err("changed"),
     };
     if persist(path, next).is_ok() {
@@ -135,19 +116,13 @@ fn save(path: &Path, current: &mut Preference, request: Request) -> Result<(), &
 pub fn install(app: &AppHandle, menu: &Menu<Wry>, home: &Path) -> tauri::Result<()> {
     let path = home.join("activity-strip-v1");
     let preference = preference(&path);
-    let button = CheckMenuItem::with_id(
-        app,
-        "strip",
-        "Show activity for this Mac",
-        true,
-        preference.enabled,
-        None::<&str>,
-    )?;
+    let button =
+        CheckMenuItem::with_id(app, "strip", "Show activity strip", true, preference.enabled, None::<&str>)?;
     menu.insert(&button, 8)?;
     app.manage(Control {
         path,
         button,
-        preference: Mutex::new(preference),
+        state: Mutex::new(State::new(preference)),
         hindi: AtomicBool::new(false),
         capture: AtomicBool::new(false),
         reading: Mutex::default(),
@@ -158,9 +133,14 @@ pub fn install(app: &AppHandle, menu: &Menu<Wry>, home: &Path) -> tauri::Result<
 
 pub fn publish(app: &AppHandle, data: Option<(&Value, &computer::State)>) {
     let c = app.state::<Control>();
+    let counts = data.and_then(|(h, computer)| Counts::read(h, computer));
+    if counts.is_none()
+        && let Ok(mut state) = c.state.lock()
+    {
+        state.disconnect();
+    }
     if let Ok(mut reading) = c.reading.lock() {
-        reading.0 =
-            data.and_then(|(h, computer)| Counts::read(h, computer)).map(|counts| (Instant::now(), counts));
+        reading.0 = counts.map(|counts| (Instant::now(), counts));
     }
 }
 
@@ -191,7 +171,8 @@ fn refresh(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let c = handle.state::<Control>();
-        let Preference { enabled, size } = c.preference();
+        let state = c.state.lock().unwrap_or_else(|p| p.into_inner());
+        let Preference { enabled, size, .. } = state.preference;
         let now = Instant::now();
         let share = c.sharing.lock().ok().and_then(|mut s| s.current(now));
         // Sharing has its own Stop even when the activity strip is disabled.
@@ -199,7 +180,9 @@ fn refresh(app: &AppHandle) {
         let visible = (enabled || share.is_some()) && !c.capture.load(Ordering::Relaxed);
         let reading =
             if visible && share.is_none() { c.reading.lock().ok().and_then(|r| r.fresh(now)) } else { None };
-        panel::render(&handle, visible, reading, c.hindi.load(Ordering::Relaxed), size, share);
+        let display = state.display(reading, now);
+        drop(state);
+        panel::render(&handle, visible, display, c.hindi.load(Ordering::Relaxed), size, share);
     });
 }
 
@@ -208,22 +191,34 @@ pub fn language(app: &AppHandle, hindi: bool) {
         && c.hindi.swap(hindi, Ordering::Relaxed) != hindi
     {
         let _ = c.button.set_text(if hindi {
-            "इस Mac की गतिविधि दिखाएँ"
+            "गतिविधि पट्टी दिखाएँ"
         } else {
-            "Show activity for this Mac"
+            "Show activity strip"
         });
     }
 }
 
-pub fn setting(app: &AppHandle, request: Request, hindi: bool) -> Result<Preference, &'static str> {
+pub fn setting(app: &AppHandle, request: Request, hindi: bool) -> Result<(Preference, u64), &'static str> {
     let c = app.state::<Control>();
+    let mut state = c.state.lock().map_err(|_| "save")?;
     if matches!(request, Request::Read) {
-        return Ok(c.preference());
+        return Ok((state.preference, state.revision));
     }
-    let (result, preference) = {
-        let mut current = c.preference.lock().map_err(|_| "save")?;
-        (save(&c.path, &mut current, request), *current)
-    };
+    if let Request::Report { revision, started, totals } = request {
+        state.report(revision, started, totals, Instant::now())?;
+        let reply = (state.preference, state.revision);
+        drop(state);
+        refresh(app);
+        return Ok(reply);
+    }
+    let previous = state.preference;
+    let result = save(&c.path, &mut state.preference, request);
+    let preference = state.preference;
+    if preference.enabled != previous.enabled || preference.filter != previous.filter {
+        state.invalidate();
+    }
+    let revision = state.revision;
+    drop(state);
     if result == Err("changed") {
         return Err("changed");
     }
@@ -237,7 +232,7 @@ pub fn setting(app: &AppHandle, request: Request, hindi: bool) -> Result<Prefere
     }
     refresh(app);
     let _ = app.emit("activity-strip-changed", ());
-    result.map(|_| preference)
+    result.map(|_| (preference, revision))
 }
 
 pub fn toggle(app: &AppHandle) {
@@ -293,6 +288,7 @@ mod tests {
         let value = Counts::read(&h, &state).unwrap();
         let now = Instant::now();
         let reading = Reading(Some((now, value)));
+        let labels = |counts, hindi| labels(State::default().display(counts, now), hindi);
         assert_eq!(
             labels(reading.fresh(now), false),
             ("Chausar · Review needed".into(), "2 running · 7 waiting · 6 to review".into())
@@ -317,24 +313,26 @@ mod tests {
         ));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("activity-strip-v1");
-        let default = Preference { enabled: false, size: Size::Standard };
+        let default = Preference::default();
         assert_eq!(preference(&path), default);
         fs::write(&path, b"off").unwrap();
         assert_eq!(preference(&path), default);
+        fs::write(&path, br#"{"enabled":true,"size":"standard"}"#).unwrap();
+        assert_eq!(preference(&path), Preference { enabled: true, ..default });
         fs::write(&path, b"on").unwrap();
         assert_eq!(preference(&path), Preference { enabled: true, ..default });
 
         let mut current = preference(&path);
         save(&path, &mut current, Request::SetSize { size: Size::Large, expected: Size::Standard }).unwrap();
-        assert_eq!(preference(&path), Preference { enabled: true, size: Size::Large });
+        assert_eq!(preference(&path), Preference { enabled: true, size: Size::Large, ..default });
         assert_eq!(
             save(&path, &mut current, Request::SetSize { size: Size::Compact, expected: Size::Standard }),
             Err("changed")
         );
         save(&path, &mut current, Request::SetEnabled { enabled: false, expected: true }).unwrap();
-        assert_eq!(preference(&path), Preference { enabled: false, size: Size::Large });
+        assert_eq!(preference(&path), Preference { enabled: false, size: Size::Large, ..default });
         save(&path, &mut current, Request::SetSize { size: Size::Compact, expected: Size::Large }).unwrap();
-        assert_eq!(preference(&path), Preference { enabled: false, size: Size::Compact });
+        assert_eq!(preference(&path), Preference { enabled: false, size: Size::Compact, ..default });
 
         let unavailable = dir.join("missing/activity-strip-v1");
         assert_eq!(
@@ -347,12 +345,20 @@ mod tests {
             save(&unavailable, &mut current, Request::SetSize { size: Size::Large, expected: Size::Compact }),
             Err("save")
         );
-        assert_eq!(current, Preference { enabled: true, size: Size::Compact });
+        assert_eq!(current, Preference { enabled: true, size: Size::Compact, ..default });
         assert_eq!(
             save(&unavailable, &mut current, Request::SetEnabled { enabled: false, expected: true }),
             Err("save")
         );
-        assert_eq!(current, Preference { enabled: false, size: Size::Compact });
+        assert_eq!(current, Preference { enabled: false, size: Size::Compact, ..default });
+        let filter = Filter::Computer([5; 32]);
+        save(&path, &mut current, Request::SetFilter { filter, expected: Filter::Local }).unwrap();
+        assert_eq!(preference(&path), Preference { filter, ..current });
+        assert!(!preference(&path).enabled);
+        assert_eq!(
+            save(&path, &mut current, Request::SetFilter { filter: Filter::All, expected: Filter::Local }),
+            Err("changed")
+        );
         fs::write(&path, br#"{"enabled":true,"size":"oversized"}"#).unwrap();
         assert_eq!(preference(&path), default);
         fs::remove_dir_all(dir).unwrap();

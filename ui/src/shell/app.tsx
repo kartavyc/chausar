@@ -42,6 +42,7 @@ import { Asleep } from "./asleep";
 import { CommandKey, useCommands } from "./commands";
 import { placeIn } from "./desktop";
 import { DesktopBadge } from "./desktop-badge";
+import { ActivityStripReporter } from "@/features/settings/activity-reporter";
 import { listenToDesktopHistory } from "./desktop-history";
 import { useDesktopMenu } from "./desktop-menu";
 import { useDesktopRecentAgents } from "./desktop-recent-agents";
@@ -185,6 +186,7 @@ function WorkspaceDesk({
   return (
     <WorkspaceProvider workspace={workspace}>
       <DesktopBadge />
+      <ActivityStripReporter />
       {archived ? (
         <Suspense fallback={<Waiting />}>
           <SharedArchive chat={archived} />
