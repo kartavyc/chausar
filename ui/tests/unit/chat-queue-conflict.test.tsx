@@ -8,6 +8,7 @@ import { prefs, TipProvider } from "@/kit";
 
 const row = vi.hoisted(() => ({
   id: "message",
+  conversation_id: "proofs",
   text: "Proof",
   reason: "",
   skills: [],
@@ -28,12 +29,15 @@ vi.mock("@/engine", async (load) => ({
 vi.mock("@/features/agents/use-agents", () => ({
   useWho: () => ({ self: "owner", mine: () => true, actor: () => "Me" }),
 }));
-vi.mock("@/shell/role", () => ({ useCan: () => () => true }));
+vi.mock("@/shell/role", () => ({
+  useCan: () => () => true,
+  useConversationAccess: (chat: Conversation) => () => chat.agent_access !== "view",
+}));
 
 const original = prefs.get();
 afterEach(() => prefs.set(original));
 
-function render(state: QueueState, reason = "") {
+function render(state: QueueState, reason = "", access?: "view" | "chat", scheduled = false) {
   row.state = state;
   row.reason = reason;
   const chat: Conversation = {
@@ -41,13 +45,15 @@ function render(state: QueueState, reason = "") {
     workspace_id: "studio",
     title: "Proofs",
     kind: "direct",
-    state: "paused",
+    state: access ? "open" : "paused",
+    agent_access: access,
+    next_ai: scheduled ? { choice: { provider_id: "fixture-private" } } : null,
     agent_ids: ["lead"],
     pinned: false,
     preview: "",
     unread: 0,
     queued: 1,
-    active: [],
+    active: access ? [{ id: "run", agent_id: "lead", turn: 1, state: "working", waiting_for: [] }] : [],
     origin: "owner",
     created_at: 1,
     updated_at: 1,
@@ -109,3 +115,18 @@ it.each([
     expect(render("waiting", "steer_next")).toContain(next);
   },
 );
+
+it("shows the same queue reason when access drops to view and removes every write control", () => {
+  const reason = "You asked for it to wait.";
+  expect(render("waiting", reason, "chat")).toContain("Stop and send");
+  const view = render("waiting", reason, "view");
+  expect(view).toContain(reason);
+  expect(view).not.toContain("<button");
+});
+
+it("explains only an actual scheduled AI change and never exposes the provider identifier", () => {
+  expect(render("waiting", "", "chat")).not.toContain("keep the current AI");
+  const scheduled = render("waiting", "", "chat", true);
+  expect(scheduled).toContain("keep the current AI");
+  expect(scheduled).not.toMatch(/fixture-private|restart/);
+});

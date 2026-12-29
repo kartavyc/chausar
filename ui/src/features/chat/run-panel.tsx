@@ -35,6 +35,8 @@ import type { PanelProps } from "@/shell/feature";
 import { usePanelNotes } from "@/shell/panel-tabs";
 import { usePath } from "@/shell/router";
 import { readRunTarget, recordedModel } from "./run-selection";
+import { useRunChat } from "./run-access";
+import { Plan } from "./message-plan";
 import { Panel } from "@/shell/panel";
 import { callProgress, validCallLimit, workCost } from "@/features/agents/work-budget";
 import { useAgents } from "@/features/agents/use-agents";
@@ -130,7 +132,6 @@ function CarryOn({ run }: { run: Run }) {
         resume.mutate({ id: run.id, note: note.trim() || null, budget });
       }}
     >
-      {run.error && <ErrorNote error={run.error} />}
       <Field label={review ? t("Review note") : t("Anything it should know before it goes on")}>
         <Textarea rows={2} required={review} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
@@ -235,7 +236,7 @@ export default function RunPanel({ id }: PanelProps) {
     { id: target?.run ?? "" },
     {
       enabled: may && !!target,
-      topics: ["messages", "agents", "approvals", "devices", "workspaces", "run_calls", "runs"],
+      topics: ["messages", "agents", "approvals", "devices", "workspaces", "run_calls", "runs", "run_waits"],
     },
   );
   const current =
@@ -272,27 +273,19 @@ export default function RunPanel({ id }: PanelProps) {
 
 function RunDetails({ run: r, title, selected }: { run: Run; title: string; selected?: string }) {
   const current = usePath("/chat/:id")?.id;
-  const canRead = useMay("conversations.get");
-  const chat = useOp(
-    "conversations.get",
-    { id: r.conversation_id },
-    {
-      enabled: canRead,
-      topics: ["agents", "devices", "workspaces"],
-    },
-  );
-  const name =
-    canRead && !chat.error && chat.data?.workspace_id === r.workspace_id && chat.data.id === r.conversation_id
-      ? cleanText(chat.data.title)
-      : "";
+  const access = useRunChat(r);
+  const name = cleanText(access.chat?.title);
   const record = useRunReply(r, selected);
   const { model, provider, requested, requestedProvider } = recordedModel(r, record.reply);
   const when = record.reply?.created_at ?? r.started_at ?? r.created_at;
   const delivery = <RunDelivery run={r} record={record} selected={selected} />;
-  const stop = useAction("runs.stop");
-  const mayStop = useMay("runs.stop");
+  const stop = useAction("runs.stop", { quiet: true });
+  const supported = useHas("runs.stop");
+  const mayStop = useMay("runs.stop") && supported && access.current;
   const { byId } = useAgents();
-  const open = !r.ended_at;
+  const open =
+    r.ended_at == null && ["queued", "working", "waiting", "checking", "blocked"].includes(r.state);
+  const providerWait = r.state === "waiting" && r.waiting.some((wait) => wait.kind === "provider");
   const used = r.used;
   const tokens = (used.input_tokens ?? 0) + (used.output_tokens ?? 0);
   if (selected && !record.reply) return delivery;
@@ -316,11 +309,24 @@ function RunDetails({ run: r, title, selected }: { run: Run; title: string; sele
         <StateLabel state={r.state} />
         {open && r.started_at && <Elapsed since={r.started_at} />}
         {open && mayStop && (
-          <Button size="sm" icon={Square} className="ml-auto" onClick={() => stop.mutate({ id: r.id })}>
+          <Button
+            size="sm"
+            icon={Square}
+            className="ml-auto"
+            busy={stop.isPending}
+            disabled={stop.isPending}
+            onClick={() => stop.mutate({ id: r.id })}
+          >
             {t("Stop")}
           </Button>
         )}
       </div>
+      {stop.error && <ErrorNote error={stop.error} />}
+      {r.stuck && r.stuck !== r.error?.message && (
+        <p className="mb-3 text-sm wrap-anywhere">{cleanText(r.stuck)}</p>
+      )}
+      {r.error && <ErrorNote className="mb-3 wrap-anywhere" error={r.error} />}
+      {r.plan.length > 0 && <Plan steps={r.plan} live={r.state === "working" || r.state === "checking"} />}
       {r.finish_review ? (
         <FinishReview reason={r.finish_review} />
       ) : (
@@ -331,7 +337,7 @@ function RunDetails({ run: r, title, selected }: { run: Run; title: string; sele
       )}
       {r.report?.met === false && <p className="mb-5 text-sm text-fg2">{t("Some criteria are not met.")}</p>}
       <RunWaits run={r} />
-      {stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
+      {access.writable && !providerWait && stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
       {delivery}
       <Facts
         rows={[

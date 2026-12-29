@@ -25,7 +25,7 @@ import {
 } from "@/engine";
 import { type QueueDrafts, useQueueDrafts } from "./queue-drafts";
 import { providerHoldRuns, QueueProviderHold } from "./queue-provider-hold";
-import { AddToReply, queueReplies, steeringReason, type Reply } from "./queue-reply";
+import { AddToReply, queueReplies, steeringReason, waitingReason, type Reply } from "./queue-reply";
 import { QueueTool } from "./queue-tool";
 import { SavedTool } from "./use-tool-choice";
 import { DraftQuoteList } from "./message-quotes";
@@ -34,7 +34,7 @@ import { t, tn } from "@/i18n";
 import { Button, ErrorNote, IconButton, Menu, Textarea, cx, toast } from "@/kit";
 import { go } from "@/shell/router";
 import { openPanel } from "@/shell/panel";
-import { useCan } from "@/shell/role";
+import { useCan, useConversationAccess } from "@/shell/role";
 import { useWho } from "@/features/agents/use-agents";
 
 type QueueProps = { chat: Conversation; messages: Message[]; enabled: boolean };
@@ -48,7 +48,8 @@ export function Queue({ chat, messages, enabled }: QueueProps) {
 function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: string }) {
   const drafts = useQueueDrafts(scope);
   const conversation = chat.id;
-  const here = enabled && chat.kind !== "work";
+  const writable = useConversationAccess(chat)("chat");
+  const here = writable && enabled && chat.kind !== "work" && chat.channel_state !== "archived";
   const destination =
     here && chat.kind !== "group" && chat.agent_ids.length === 1 ? chat.agent_ids[0] : undefined;
   const fresh = useAction("messages.queue_new_chat", { quiet: true });
@@ -80,7 +81,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   const patch = usePatch();
   const reorder = useAction("messages.queue_reorder");
   const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
-  const list = q.data ?? [];
+  const list = q.error ? [] : (q.data ?? []);
   // Local dispatch cannot say whether the provider accepted the correction.
   // Wait for the transaction that publishes it, including for fresh messages.
   useEvents((event) => {
@@ -90,12 +91,13 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   });
   const who = useWho();
   const owner = who.self === "owner";
+  const mine = (m: QueuedMessage) => (m.sender ? who.mine(m.sender) : owner);
   const removed =
     q.data && !q.error
       ? [...drafts.open].filter(([id, d]) => d.text !== d.seen.text && !list.some((m) => m.id === id))
       : [];
   const providerHolds = providerHoldRuns(chat);
-  if (!list.length && !error && !removed.length && !providerHolds.length) return null;
+  if (!list.length && !q.error && !error && !removed.length && !providerHolds.length) return null;
   const movable = list.length > 1 && (owner || list.every((m) => m.sender && who.mine(m.sender)));
   const stopped = list.some(
     (m) => m.state === "after_stop" && m.reason !== "handoff_limit" && m.reason !== "steer_pending",
@@ -110,9 +112,14 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   };
   return (
     <section aria-label={t("Waiting in line")} className="mb-2">
-      {providerHolds.map((active) => (
-        <QueueProviderHold key={active.id} active={active} chat={chat} />
-      ))}
+      {q.error && <ErrorNote error={q.error} onRetry={() => void q.refetch()} />}
+      {providerHolds.length > 0 && (
+        <div className="max-h-[18dvh] overflow-y-auto">
+          {providerHolds.map((active) => (
+            <QueueProviderHold key={active.id} active={active} chat={chat} />
+          ))}
+        </div>
+      )}
       {error && (
         <ErrorNote
           error={{ message: steeringReason(error.message) ?? error.message, recovery: error.recovery }}
@@ -148,12 +155,21 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
             {tn(list.length, "1 message waiting", "{n} messages waiting")}
             {stopped && <> · {t("Held messages stay here until you send them again.")}</>}
           </p>
+          {chat.next_ai && (
+            <p className="mb-1 px-1 text-xs text-fg2">
+              {t(
+                "These messages keep the current AI. The change takes effect when work ends and the queue clears.",
+              )}
+            </p>
+          )}
           <ul className="max-h-[30dvh] overflow-y-auto rounded-lg border border-line bg-surface">
             {list.map((m: HandoffMessage, i) => (
               <Waiting
                 key={m.id}
                 m={m}
-                mine={m.sender ? who.mine(m.sender) : owner}
+                mine={mine(m)}
+                readOnly={!writable}
+                reason={waitingReason(chat, list, i, mine(m))}
                 owner={owner}
                 continueHandoff={owner && chat.state === "open" && chat.channel_state !== "archived"}
                 handoffTo={m.handoff_to
@@ -230,6 +246,8 @@ function Waiting({
   m,
   from,
   mine,
+  reason,
+  readOnly,
   owner,
   continueHandoff,
   handoffTo,
@@ -251,6 +269,8 @@ function Waiting({
   m: QueuedMessage;
   from?: string;
   mine: boolean;
+  reason?: string;
+  readOnly: boolean;
   owner: boolean;
   continueHandoff: boolean;
   handoffTo?: string;
@@ -277,7 +297,8 @@ function Waiting({
   const edit = useAction("messages.queue_edit");
   const patch = usePatch();
   // A viewer sees what waits, and nothing to change it with.
-  const can = useCan();
+  const allowed = useCan();
+  const can = (op: string) => !readOnly && allowed(op);
   const draft = drafts.open.get(m.id);
   const seen = { text: m.text, state: m.state };
   const held = m.state === "held";
@@ -329,7 +350,7 @@ function Waiting({
         </span>
       </li>
     );
-  if (draft && mine)
+  if (draft && mine && can("messages.queue_edit"))
     return (
       <li className="flex flex-col gap-2 border-b border-line p-2 last:border-0">
         <Textarea
@@ -407,7 +428,7 @@ function Waiting({
       <span
         className={cx(
           "min-w-0 flex-1",
-          (stopped || held || m.requested_tool) && "narrow:basis-full narrow:pb-1",
+          (stopped || held || m.requested_tool || reason) && "narrow:basis-full narrow:pb-1",
           n === 1 && "pl-2",
         )}
         title={m.text}
@@ -444,11 +465,6 @@ function Waiting({
           )
         )}
         {held && <span className="block truncate text-xs text-wait-strong">{t("Waiting for edits")}</span>}
-        {m.state === "waiting" && m.reason === "channel_capacity" && (
-          <span className="block whitespace-normal text-xs text-wait-strong">
-            {t("Waiting for other work in this channel to finish.")}
-          </span>
-        )}
         {m.requested_tool && (
           <span className="block text-xs text-mute">
             {t("Requested tool")} · <SavedTool request={m.requested_tool} />
@@ -483,7 +499,7 @@ function Waiting({
           {handoff ? t("Continue handoff") : t("Send again")}
         </Button>
       )}
-      {mine && interrupt && !stopped && !held && can("messages.queue_now") && (
+      {mine && interrupt && !stopped && !held && can("runs.stop") && can("messages.queue_now") && (
         <Button
           key={JSON.stringify([m.text, interrupt.id, interrupt.turn])}
           disabled={pending}
@@ -565,6 +581,7 @@ function Waiting({
           )}
         </>
       )}
+      {reason && <span className="w-full px-2 text-xs wrap-anywhere text-fg2">{reason}</span>}
       {mine && can("messages.queue_steer") && m.state === "waiting" && (
         <AddToReply
           message={m}

@@ -10,16 +10,24 @@ import {
   useSignal,
   useWorkspace,
 } from "@/engine";
+import { agentName } from "@/features/agents/names";
+import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { Button, Empty, ErrorNote, Waiting } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { useRoomy } from "@/shell/layout";
-import { closePanel, Panel } from "@/shell/panel";
+import { closePanel, openPanel, Panel } from "@/shell/panel";
 import { usePanelNotes } from "@/shell/panel-tabs";
 import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
-import { ProviderHelpDetails, providerHelpSummary } from "./provider-help";
-import { isProviderReplyThread, providerHelpPart, providerHelpSource } from "./provider-help-source";
+import { ProviderHelpDetails, providerHelpSummary, reportNames } from "./provider-help";
+import {
+  isProviderReplyThread,
+  providerHelpPart,
+  providerHelpSource,
+  providerReports,
+} from "./provider-help-source";
+import { runTarget } from "./run-selection";
 import { usePanelChat } from "./side-panel-chat";
 
 const topics = ["conversations", "agents", "devices", "workspaces"];
@@ -79,9 +87,20 @@ function Report({
   const tools = usePanelNotes();
   const roomy = useRoomy();
   const message = query.isFetchedAfterMount && !query.error ? query.data : undefined;
-  const step = message ? providerHelpPart(message, source, workspace) : undefined;
+  const { byId } = useAgents();
+  const hasRun = useHas("runs.get");
+  const canInspect = useMay("runs.get") && hasRun;
+  const reports = providerReports(message?.parts ?? []);
+  const step = message ? providerHelpPart(message, source, workspace, reports) : undefined;
   const summary = step ? providerHelpSummary(step) : undefined;
-  const label = summary?.name ?? t("Provider helper");
+  const position = reports.findIndex(
+    (r) => r.index === source.index || (step?.call && r.step.call === step.call),
+  );
+  const label = summary
+    ? (reportNames(reports.map((r) => r.step))[position] ?? summary.name)
+    : t("Provider helper");
+  const agent = message?.sender.kind === "agent" && byId.get(message.sender.agent_id);
+  const run = message && runTarget(message);
   const back = () => {
     if (tools) tools.close("chat");
     const beside = source.chat !== source.room;
@@ -97,10 +116,22 @@ function Report({
     <Panel title={label} tabTitle={label}>
       {summary ? (
         <div className="space-y-4">
+          {agent && (
+            <p className="text-sm text-fg2 wrap-anywhere">
+              {t("Part of {agent}’s reply", { agent: agentName(agent) })}
+            </p>
+          )}
           <ProviderHelpDetails summary={summary} />
-          <Button size="sm" onClick={back}>
-            {t("Back to the reply")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canInspect && run && (
+              <Button size="sm" onClick={() => openPanel("run", run)}>
+                {t("View reply progress")}
+              </Button>
+            )}
+            <Button size="sm" onClick={back}>
+              {t("Back to the reply")}
+            </Button>
+          </div>
         </div>
       ) : message || (query.error && ["not_found", "denied"].includes(query.error.code)) ? (
         unavailable()

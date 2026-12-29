@@ -1,5 +1,18 @@
-import type { ActiveRun, Agent, Conversation } from "@/engine";
+import type { WaitKind } from "@/contracts";
+import type { ActiveRun, Agent, Conversation, Run } from "@/engine";
 import { t } from "@/i18n";
+
+// The conversation and run are fetched separately. Never borrow a hold,
+// recovery action or plan from another turn while they catch up.
+export function matchingRun(chat: Conversation, active: ActiveRun, record?: Run) {
+  return record?.id === active.id &&
+    record.workspace_id === chat.workspace_id &&
+    record.conversation_id === chat.id &&
+    record.agent_id === active.agent_id &&
+    record.turn === active.turn
+    ? record
+    : undefined;
+}
 
 /** Several agents can share a chat. Never describe a pending or blocked turn as live work. */
 export function progress(c: Conversation, asleep: boolean, byId: ReadonlyMap<string, Agent>) {
@@ -43,4 +56,17 @@ export function progressLabel(state: ReturnType<typeof progress>["state"]) {
     default:
       return null;
   }
+}
+
+export function waitLabel(kind: WaitKind) {
+  const labels: Record<WaitKind, string> = {
+    approval: t("Waiting for approval"),
+    connection: t("Waiting for a connection"),
+    task: t("Waiting for another task"),
+    time: t("Waiting for the scheduled time"),
+    owner: t("Waiting for an answer"),
+    provider: t("Waiting for AI"),
+    routine: t("Waiting for a routine"),
+  };
+  return labels[kind];
 }

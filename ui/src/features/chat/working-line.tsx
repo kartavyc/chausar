@@ -1,6 +1,6 @@
 /** The conversation and its list use the same turn and state. */
 import { Clock, ListChecks, WifiOff } from "lucide-react";
-import { type Conversation, type Message, type Run, useOp, useStatus } from "@/engine";
+import { type Conversation, type Message, type Run, useHas, useOp, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Elapsed, IconButton, StateIcon, Working, cx, useNow } from "@/kit";
 import { useMay } from "@/shell/role";
@@ -14,7 +14,8 @@ import { ProviderRecovery } from "./provider-recovery";
 import { ReplyProgress, useDeviceOffline } from "./provider-silence";
 import { providerStatus } from "./provider-status";
 import { useHelperGroups, waitingFor } from "./helpers";
-import { busy, progress } from "./progress";
+import { providerHoldRuns } from "./queue-provider-hold";
+import { busy, matchingRun, progress, progressLabel } from "./progress";
 
 const finished = (state: Run["state"]) =>
   state === "done" || state === "stopped" || state === "failed" || state === "over_budget";
@@ -35,24 +36,14 @@ export function WorkingLine({
   const offline = useDeviceOffline();
   const now = useNow();
   const { state, run } = progress(conversation, asleep, byId);
-  const mayRead = useMay("runs.get");
+  const hasRun = useHas("runs.get");
+  const mayRead = useMay("runs.get") && hasRun;
   const whole = useOp(
     "runs.get",
     { id: run?.id ?? "" },
     { enabled: !!run && mayRead, topics: ["runs", "run_waits"] },
   );
-  const record =
-    mayRead &&
-    !whole.error &&
-    run &&
-    whole.data &&
-    whole.data.id === run.id &&
-    whole.data.workspace_id === conversation.workspace_id &&
-    whole.data.conversation_id === conversation.id &&
-    whole.data.agent_id === run.agent_id &&
-    whole.data.turn === run.turn
-      ? whole.data
-      : undefined;
+  const record = mayRead && !whole.error && run ? matchingRun(conversation, run, whole.data) : undefined;
   const current = record?.state === run?.state ? record : undefined;
   const held = state === "waiting" ? (current?.waiting ?? []) : [];
   const family = useHelperGroups(
@@ -79,9 +70,11 @@ export function WorkingLine({
   if (!run || state === "paused" || finished(run.state)) return null;
   // The final run event and the refreshed conversation can arrive in either order.
   const latest = steps.get(run.id);
-  const signal = latest?.run_id === run.id && latest.agent_id === run.agent_id ? latest : undefined;
+  const signal =
+    mayRead && latest?.run_id === run.id && latest.agent_id === run.agent_id ? latest : undefined;
   if ((record && finished(record.state)) || (signal && finished(signal.state) && !current)) return null;
-  const others = conversation.active.filter((r) => r !== run && busy(r)).length;
+  const separate = new Set(providerHoldRuns(conversation));
+  const others = conversation.active.filter((r) => r !== run && !separate.has(r) && !finished(r.state));
   const name = agentName(byId.get(run.agent_id));
   const step =
     signal && signal.state === state ? signal.step : current?.plan.find((s) => s.state === "active")?.text;
@@ -115,7 +108,12 @@ export function WorkingLine({
       case "waiting": {
         if (!held.length) return t("Waiting");
         const visible = held.filter((w) => w.kind === "task" || w.kind === "time");
-        const summary = waitingFor(run.id, visible, family?.data?.groups.flat() ?? [], byId);
+        const summary = waitingFor(
+          run.id,
+          visible,
+          family?.error ? [] : (family?.data?.groups.flat() ?? []),
+          byId,
+        );
         return (
           [forYou && !aiNeedsYou && t("Waiting for you"), notice?.text, summary]
             .filter(Boolean)
@@ -163,6 +161,13 @@ export function WorkingLine({
             : state !== "blocked" && !observe && "truncate",
         )}
       >
+        {(state === "waiting" ||
+          (state === "working" && step) ||
+          (state === "blocked" && (current?.stuck || current?.error))) && (
+          <>
+            <bdi className="font-medium">{name}</bdi> ·{" "}
+          </>
+        )}
         {observe && current ? (
           <ReplyProgress
             key={JSON.stringify([current.workspace_id, current.conversation_id, run.id, run.turn])}
@@ -174,7 +179,6 @@ export function WorkingLine({
         ) : (
           line()
         )}
-        {!asleep && others > 0 && <span className="text-mute"> {t("and {n} more", { n: others })}</span>}
       </span>
       {notice && ai && (
         <ProviderRecovery
@@ -204,6 +208,42 @@ export function WorkingLine({
           label={t("See progress and steps")}
           onClick={() => openPanel("run", run.id)}
         />
+      )}
+      {!asleep && others.length > 0 && (
+        <details className="min-w-0 basis-full">
+          <summary className="cursor-pointer text-xs">
+            {t("Other work in this chat ({n})", { n: others.length })}
+          </summary>
+          <ul className="max-h-[18dvh] overflow-y-auto">
+            {others.map((other) => {
+              const agent = agentName(byId.get(other.agent_id));
+              const update = steps.get(other.id);
+              const activity =
+                mayRead &&
+                busy(other) &&
+                update?.run_id === other.id &&
+                update.agent_id === other.agent_id &&
+                update.state === other.state &&
+                update.step;
+              return (
+                <li key={other.id} className="flex items-center gap-2 py-1">
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    <bdi>{agent}</bdi> · {progressLabel(other.state)}
+                    {activity && <span className="block text-xs">{said(activity)}</span>}
+                  </span>
+                  {mayRead && (
+                    <IconButton
+                      size="sm"
+                      icon={ListChecks}
+                      label={t("View progress for {agent}", { agent })}
+                      onClick={() => openPanel("run", other.id)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
       )}
     </div>
   );

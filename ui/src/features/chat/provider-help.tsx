@@ -75,6 +75,20 @@ export function providerHelpSummary(step: ToolPart) {
 
 type Summary = ReturnType<typeof providerHelpSummary>;
 
+// A role alone need not be unique. Number only ambiguous rows in reply order.
+export function reportNames(steps: ToolPart[]) {
+  const names = steps.map((step) => providerHelpSummary(step).name);
+  const counts = new Map<string, number>();
+  const seen = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return names.map((name) => {
+    if (counts.get(name) === 1) return name;
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return t("{helper} ({n})", { helper: name, n });
+  });
+}
+
 /** The related thread rendered in a conversation tab can also open helper details. */
 export const ProviderHelpThread = createContext<string | null | undefined>(undefined);
 
@@ -86,19 +100,20 @@ export function ProviderHelpers({
   source?: (step: ToolPart) => ProviderReply;
 }) {
   const allowed = useMay("messages.get");
-  if (!allowed) return null;
+  if (!allowed || !steps.length) return null;
+  const names = reportNames(steps);
   return (
     <ol aria-label={t("Provider helpers")} className="my-2 divide-y divide-line text-sm">
       {steps.map((step, index) => (
         <li key={step.call || index}>
-          <ProviderHelp step={step} source={source?.(step)} />
+          <ProviderHelp step={step} name={names[index]!} source={source?.(step)} />
         </li>
       ))}
     </ol>
   );
 }
 
-function ProviderHelp({ step, source }: { step: ToolPart; source?: ProviderReply }) {
+function ProviderHelp({ step, source, name }: { step: ToolPart; source?: ProviderReply; name: string }) {
   const [open, toggle] = useState(false);
   const current = usePanelChat();
   const supported = useHas("messages.get");
@@ -114,7 +129,7 @@ function ProviderHelp({ step, source }: { step: ToolPart; source?: ProviderReply
     } else toggle(!open);
   };
   const summary = providerHelpSummary(step);
-  const { name, recent } = summary;
+  const { recent } = summary;
   const last = recent.at(-1);
   return (
     <div className="min-w-0">
@@ -160,15 +175,26 @@ function HelperStatus({ summary, last }: { summary: Summary; last?: string }) {
 
 export function ProviderHelpDetails({ summary, inline }: { summary: Summary; inline?: boolean }) {
   return (
-    <div className="space-y-2 text-sm">
+    <div className="min-w-0 space-y-2 text-sm wrap-anywhere">
       {!inline && <HelperStatus summary={summary} />}
+      {summary.tone === "trouble" && (
+        <p className="text-fg2">{t("Check the reply for missing work before asking again.")}</p>
+      )}
       {summary.launchOnly && (
         <p className="text-fg2">{t("The provider confirmed the start but hasn’t reported the outcome.")}</p>
       )}
       {summary.recent.length > 0 ? (
         <>
           <h3 className="font-medium">{t("Recent actions")}</h3>
-          <ol className="nums space-y-1 text-fg2">
+          {summary.count > summary.recent.length && (
+            <p className="text-xs text-fg2">
+              {t("Showing details for {shown} of {total} calls.", {
+                shown: summary.recent.length,
+                total: summary.count,
+              })}
+            </p>
+          )}
+          <ol aria-label={t("Recent actions")} className="nums space-y-1 text-fg2">
             {summary.recent.map((label, i) => (
               <li key={i} className="flex items-center gap-2">
                 <span className="size-1.5 shrink-0 rounded-full bg-line-strong" aria-hidden />

@@ -23,6 +23,10 @@ const state = vi.hoisted(() => ({
   >(),
   owner: true,
 }));
+vi.mock("@/kit", async (load) => ({
+  ...(await load<typeof import("@/kit")>()),
+  useNow: () => 100,
+}));
 vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
   useAction: () => ({}),
@@ -45,10 +49,11 @@ vi.mock("@/features/agents/use-agents", () => ({
     self: state.owner ? "owner" : "member",
     mine: () => false,
     actor: () => "Fictional writer",
-    byId: new Map(),
+    byId: new Map([["lead", { name: "Anita" }]]),
   }),
 }));
 vi.mock("@/shell/role", () => ({
+  useConversationAccess: () => () => state.owner,
   useOwner: () => state.owner,
   useMay: (op: string) => state.owner || op === "runs.get",
   useCan: () => (op: string) => state.owner || op === "runs.get",
@@ -65,7 +70,7 @@ afterEach(() => {
 const signIn = "The AI for this chat needs sign-in or an updated key.";
 const reconnect = "The AI connection was interrupted. Chausar will try again automatically.";
 
-function render(waits: Wait[] = [], primary = false) {
+function render(waits: Wait[] = [], primary = false, turn = 1) {
   const chat: Conversation = {
     id: "proofs",
     workspace_id: "studio",
@@ -102,7 +107,7 @@ function render(waits: Wait[] = [], primary = false) {
       conversation_id: chat.id,
       workspace_id: chat.workspace_id,
       agent_id: "lead",
-      turn: 1,
+      turn,
       choice: {},
       state: "waiting",
       kind: "chat",
@@ -172,4 +177,19 @@ it("keeps account details away from members and ignores unrelated or cleared wai
   expect(render([wait(signIn, { kind: "owner" })])).not.toContain(signIn);
   expect(render([wait("The AI reached its limit.", { until: 2 })])).toBe("");
   expect(render()).toBe("");
+});
+
+it("names the held reply, shows its next check only while pending and rejects stale turns", () => {
+  const later = wait(reconnect, { until: 20_000 });
+  const html = render([later]);
+  expect(html).toContain("View progress for Anita");
+  expect(html).toContain("Next check at");
+  expect(html).not.toMatch(/AI settings|Sign in|selected-fixture|restart/);
+  expect(render([wait(reconnect, { until: 99 })])).not.toContain("Next check");
+  expect(render([later], false, 2)).not.toContain("View progress");
+  expect(render([wait(signIn, { until: 1000 })])).not.toContain("AI settings");
+  expect(render([wait("private trace Trying again soon.", { until: 300 })])).not.toContain("private trace");
+  const limited = render([wait("Sample has reached its limit for now.", { until: 300 })]);
+  expect(limited).toContain("AI limit reached");
+  expect(limited).not.toMatch(/Next check|Work resumes after|Sample/);
 });

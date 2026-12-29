@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ActiveRun } from "../../src/contracts";
-import { queueReplies } from "../../src/features/chat/queue-reply";
+import type { ActiveRun, Conversation, QueuedMessage } from "../../src/contracts";
+import { queueReplies, waitingReason } from "../../src/features/chat/queue-reply";
 
 const a: ActiveRun = { id: "outline", agent_id: "a", state: "working", turn: 2, waiting_for: [] };
 const b: ActiveRun = { ...a, id: "samples", agent_id: "b", turn: 1 };
@@ -46,5 +46,33 @@ describe("Adding a queued correction", () => {
     expect(queueReplies(chat, { ...message, text: "@Bina" }, duplicate, [])).toEqual([]);
     expect(queueReplies(chat, message, new Map(), [])).toEqual([]);
     expect(targets(message.text)).toEqual([a, b]);
+  });
+});
+
+describe("What keeps a message in line", () => {
+  const open = { ...chat, state: "open" } as Conversation;
+  const row = { ...message, state: "waiting", reason: "You asked for it to wait." } as QueuedMessage;
+  it("changes the reason when an edit moves ahead and ignores held-after-stop rows", () => {
+    expect(waitingReason(open, [row], 0, true)).toBe(row.reason);
+    expect(waitingReason(open, [{ ...row, state: "held" }, row], 1, true)).toMatch(/earlier message/);
+    expect(waitingReason(open, [{ ...row, state: "after_stop" }, row], 1, true)).toBe(row.reason);
+    expect(waitingReason({ ...open, state: "paused" }, [row], 0, true)).toMatch(/resume/);
+    expect(waitingReason(open, [{ ...row, state: "held" }], 0, true)).toBeUndefined();
+  });
+  it("does not reveal private admission reasons or guess which provider a queued request needs", () => {
+    expect(waitingReason(open, [row], 0, false)).toBe("In line for a separate reply.");
+    expect(waitingReason({ ...open, kind: "direct" }, [row], 0, false)).toBe(
+      "Waiting for work in this chat to finish.",
+    );
+    const waiting = {
+      ...open,
+      active: [{ ...a, state: "waiting" as const, waiting_for: ["provider:private"] }],
+    };
+    for (const reason of ["provider:private", "http://debug.invalid", row.reason]) {
+      expect(waitingReason(waiting, [{ ...row, reason }], 0, false)).toBe("In line for a separate reply.");
+    }
+    expect(waitingReason(waiting, [{ ...row, reason: "channel_capacity" }], 0, false)).toMatch(
+      /other work in this channel/,
+    );
   });
 });

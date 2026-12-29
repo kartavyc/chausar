@@ -8,6 +8,16 @@ const LIMIT = "The AI has reached its limit. Chausar will check again automatica
 const RESET = "The AI has reached its limit. This work will continue automatically when the limit resets.";
 const OLD_CLAUDE = "This version of Claude Code is too old for Chausar.";
 
+// The chat list carries titles only. Verify the full wait on the same
+// run and turn before displaying a reason or offering an account.
+export function providerWaitTitle(title: string) {
+  return (
+    [SIGN_IN, RECONNECT, LIMIT, RESET, OLD_CLAUDE].includes(title) ||
+    title.endsWith(" has reached its limit for now.") ||
+    title.endsWith(" Trying again soon.")
+  );
+}
+
 export type Issue = "access" | "login" | "update" | "limit" | "credit" | "service" | "offline" | "retry";
 
 // A hold names the connection actually used, even when this chat follows
@@ -40,6 +50,7 @@ export function providerStatus(run: Run, wait: Wait, waits: AgentWait[] = [], no
     delay?.because === LIMIT ||
     delay?.because === RESET ||
     wait.title === LIMIT ||
+    wait.title === RESET ||
     wait.title.endsWith(" has reached its limit for now.")
   )
     return notice("limit", t("AI limit reached. Chausar will check again automatically."));

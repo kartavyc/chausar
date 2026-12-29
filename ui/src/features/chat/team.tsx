@@ -1,8 +1,8 @@
 import { Search, UserCheck, Users } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ActiveRun, Conversation } from "@/contracts";
-import { useAction, useOperations } from "@/engine";
-import { agentName } from "@/features/agents/names";
+import { useAction, useHas, useOperations, useOp } from "@/engine";
+import { agentName, cleanText } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { useChannelMembers } from "@/features/channel-roster/members";
 import { ChannelRoster, rosterLimit } from "@/features/channel-roster/roster";
@@ -12,14 +12,27 @@ import { ChecklistEntry, CheckItem, checklistItem } from "./checklist";
 import { NewTask } from "@/features/work/new-task";
 import { taskWords } from "@/features/work/words";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, IconButton, Input, List, Load, Row, StateLabel } from "@/kit";
+import {
+  Button,
+  Dialog,
+  ErrorNote,
+  Field,
+  IconButton,
+  Input,
+  List,
+  Load,
+  Row,
+  StateLabel,
+  useNow,
+} from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
 import { useAgentAccess, useCan, useConversationAccess, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { ChannelPictureField, ChannelPurposeField, useChannelPicture } from "./channel-metadata-fields";
 import { ChatToolButton } from "./tool-button";
-import { progress, progressLabel } from "./progress";
+import { providerStatus } from "./provider-status";
+import { matchingRun, progress, progressLabel, waitLabel } from "./progress";
 
 /** The first agent answers unless the message names a teammate. Each linked task has its own owner. */
 export function TeamButton({ conversation: c }: { conversation?: Conversation }) {
@@ -289,15 +302,38 @@ function Current({ run, c, close }: { run: ActiveRun; c: Conversation; close: ()
   const { byId } = useAgents();
   const can = useCan();
   const stop = useAction("runs.stop");
+  const access = useConversationAccess(c);
+  const now = useNow();
+  const mayStop = useHas("runs.stop") && can("runs.stop") && access("chat");
+  const inspect = useHas("runs.get") && can("runs.get");
+  const detail = useOp(
+    "runs.get",
+    { id: run.id },
+    { enabled: inspect && run.state === "waiting", topics: ["run_waits", "runs"] },
+  );
+  const record = inspect && !detail.error ? matchingRun(c, run, detail.data) : undefined;
+  const waits =
+    record?.state === "waiting" && run.state === "waiting"
+      ? record.waiting.filter((w) => run.waiting_for.includes(w.title))
+      : [];
+  const wait = waits.find((w) => w.kind === "provider");
+  const reasons = waits
+    .filter((w) => w.kind !== "provider")
+    .map((w) => (w.kind === "task" ? cleanText(w.title) : waitLabel(w.kind)));
   const state = progress({ ...c, active: [run] }, useAsleep(), byId).state;
   const name = agentName(byId.get(run.agent_id));
   return (
-    <div className="flex items-center gap-2">
-      <div className="min-w-0 flex-1 wrap-anywhere">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 flex-1 basis-32 wrap-anywhere">
         {name} · {progressLabel(state)}
-        {run.waiting_for.length > 0 && <p className="text-sm text-fg2">{run.waiting_for.join(", ")}</p>}
+        {reasons.length > 0 && <p className="text-sm text-fg2">{reasons.join(" · ")}</p>}
+        {wait && record && (
+          <p className="text-sm text-fg2">
+            {providerStatus(record, wait, byId.get(run.agent_id)?.waiting, now).text}
+          </p>
+        )}
       </div>
-      {can("runs.get") && (
+      {inspect && (
         <Button
           size="sm"
           onClick={() => {
@@ -308,7 +344,7 @@ function Current({ run, c, close }: { run: ActiveRun; c: Conversation; close: ()
           {t("View progress")}
         </Button>
       )}
-      {can("runs.stop") && (
+      {mayStop && (
         <Button
           size="sm"
           busy={stop.isPending}

@@ -2,7 +2,7 @@
 import { ArrowUpRight, ChevronRight, Square } from "lucide-react";
 import { useState } from "react";
 import type { Agent, HelperJob, HelperScope, Wait } from "@/contracts";
-import { type Conversation, type Run, useOp, useAction } from "@/engine";
+import { type Conversation, type Run, useOp, useHas, useWorkspace, useAction } from "@/engine";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { agentName, cleanText } from "@/features/agents/names";
 import { locale, t, tn } from "@/i18n";
@@ -12,12 +12,24 @@ import { usePanelNotes } from "@/shell/panel-tabs";
 import type { PanelProps } from "@/shell/feature";
 import { go } from "@/shell/router";
 import { useCan, useMay } from "@/shell/role";
+import { useRunChat } from "./run-access";
+import { Plan } from "./message-plan";
+import { waitLabel } from "./progress";
+import { ProviderWait } from "./provider-wait";
 import { useRunStep } from "./live";
 
-const topics = ["tasks", "messages", "agents", "conversations"];
+const topics = ["tasks", "messages", "agents", "conversations", "runs", "run_waits", "devices", "workspaces"];
 const active = (j: HelperJob) => ["working", "queued", "checking", "waiting", "blocked"].includes(j.state);
 const needs = (j: HelperJob) => ["failed", "blocked", "over_budget"].includes(j.state);
-const status = (j: HelperJob) => cleanText(j.step || j.preview);
+// The snapshot only has a title for a wait. It can contain a provider
+// diagnostic. Wait for its kind and use the safe wording in Details.
+const status = (j: HelperJob) => (j.state === "waiting" ? "" : cleanText(j.step || j.preview));
+
+function useJobStep(job: HelperJob) {
+  const live = job.state === "working" || job.state === "checking";
+  const signal = useRunStep(live ? job.conversation_id : "").get(job.id);
+  return live && signal?.agent_id === job.agent_id && signal.state === job.state ? signal.step : undefined;
+}
 
 export function useHelperGroups(scope: HelperScope, enabled = true) {
   const may = useMay("runs.helpers");
@@ -78,7 +90,7 @@ export function WorkHelpers() {
 function Groups({ scope, move }: { scope: HelperScope; move?: (n: number) => void }) {
   const results = useHelperGroups(scope);
   if (!results) return null;
-  const groups = results.data?.groups ?? [];
+  const groups = results.error ? [] : (results.data?.groups ?? []);
   const offset = scope.scope === "active" ? scope.offset : 0;
   const compact = scope.scope === "chat";
   if (!groups.length && !offset) return null;
@@ -168,7 +180,8 @@ export function HelperPanel({ id }: PanelProps) {
       title={t("Working together")}
       tabTitle={may && family.data?.groups[0]?.length && !family.error ? t("Working together") : null}
     >
-      {may && (
+      {may && family.error && <ErrorNote error={family.error} onRetry={() => void family.refetch()} />}
+      {may && !family.error && (
         <Load query={family}>
           {(page) => {
             const jobs = page.groups[0] ?? [];
@@ -205,7 +218,7 @@ function JobRow({
   const { byId } = useAgents();
   const agent = byId.get(job.agent_id);
   const parent = jobs.find((x) => x.id === job.parent_run_id);
-  const step = useRunStep(active(job) ? job.conversation_id : "").get(job.id)?.step;
+  const step = useJobStep(job);
   return (
     <button
       type="button"
@@ -235,16 +248,44 @@ function JobRow({
 function Details({ job, jobs, pick }: { job: HelperJob; jobs: HelperJob[]; pick: (id: string) => void }) {
   const { byId } = useAgents();
   const can = useCan();
-  const may = can("runs.get");
-  const detail = useOp("runs.get", { id: job.id }, { enabled: may, topics: ["messages"] });
-  const r = detail.data;
+  const access = useRunChat(job);
+  const workspace = useWorkspace().id;
+  const may = useHas("runs.get") && can("runs.get");
+  const detail = useOp("runs.get", { id: job.id }, { enabled: may, topics });
+  const data = detail.data;
+  const r =
+    may &&
+    !detail.error &&
+    data?.id === job.id &&
+    data.workspace_id === workspace &&
+    data.agent_id === job.agent_id &&
+    data.conversation_id === job.conversation_id &&
+    data.state === job.state &&
+    data.turn === job.turn
+      ? data
+      : undefined;
   const parent = jobs.find((j) => j.id === job.parent_run_id);
   const agent = byId.get(job.agent_id);
   const name = agentName(agent);
-  const step = useRunStep(active(job) ? job.conversation_id : "").get(job.id)?.step;
+  const step = useJobStep(job);
   const outcome = job.state === "done" ? r?.result : undefined;
-  const waiting = r && waitingFor(job.id, r.waiting, jobs, byId);
-  const notice = cleanText(r?.stuck || r?.error?.message || waiting || step || job.step);
+  const provider = r?.waiting.find((w) => w.kind === "provider");
+  const waiting =
+    r &&
+    waitingFor(
+      job.id,
+      r.waiting.filter((w) => w.kind === "task" || w.kind === "time"),
+      jobs,
+      byId,
+    );
+  const otherWait = r?.waiting.find((w) => w.kind !== "provider");
+  const notice = cleanText(
+    r?.stuck ||
+      waiting ||
+      (otherWait && waitLabel(otherWait.kind)) ||
+      step ||
+      (job.state !== "waiting" && !r?.plan.length ? job.step : undefined),
+  );
   return (
     <div className="min-w-0 space-y-3 text-sm">
       <div className="flex items-center gap-2">
@@ -273,20 +314,17 @@ function Details({ job, jobs, pick }: { job: HelperJob; jobs: HelperJob[]; pick:
         </div>
       </div>
       <h3 className="wrap-anywhere text-base font-semibold">{cleanText(job.title)}</h3>
-      {detail.error && <ErrorNote error={detail.error} />}
-      {notice && <p className="wrap-anywhere rounded-md bg-inner p-2 text-fg2">{notice}</p>}
-      {r?.plan.length ? (
-        <ol className="space-y-1">
-          {r.plan.map((s, i) => (
-            <li key={i} className="flex items-start gap-2">
-              <span className="text-xs">
-                <StateLabel state={s.state === "active" ? "working" : s.state} />
-              </span>
-              <span className="min-w-0 wrap-anywhere">{cleanText(s.text)}</span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      {may && detail.error && <ErrorNote error={detail.error} onRetry={() => void detail.refetch()} />}
+      {r?.error && <ErrorNote className="wrap-anywhere" error={r.error} />}
+      {provider && r && (
+        <div className="flex flex-wrap items-center gap-2">
+          <ProviderWait run={r} wait={provider} />
+        </div>
+      )}
+      {notice && notice !== r?.error?.message && (
+        <p className="wrap-anywhere rounded-md bg-inner p-2 text-fg2">{notice}</p>
+      )}
+      {r && <Plan steps={r.plan} live={r.state === "working" || r.state === "checking"} />}
       {outcome && (
         <section>
           <h4 className="mb-1 font-medium">{t("Result")}</h4>
@@ -301,7 +339,7 @@ function Details({ job, jobs, pick }: { job: HelperJob; jobs: HelperJob[]; pick:
         )}
         {job.task_id && can("tasks.get") && (
           <Button size="sm" onClick={() => openPanel("task", job.task_id!)}>
-            {active(job) && can("tasks.handoff") ? t("Task and handoff") : t("Open task")}
+            {access.current && active(job) && can("tasks.handoff") ? t("Task and handoff") : t("Open task")}
           </Button>
         )}
         {may && (
@@ -310,12 +348,22 @@ function Details({ job, jobs, pick }: { job: HelperJob; jobs: HelperJob[]; pick:
           </Button>
         )}
       </div>
-      {parent && <Controls job={job} jobs={jobs} name={name} />}
+      {parent && <Controls job={job} jobs={jobs} name={name} current={!!r && access.current} />}
     </div>
   );
 }
 
-function Controls({ job, jobs, name }: { job: HelperJob; jobs: HelperJob[]; name: string }) {
+function Controls({
+  job,
+  jobs,
+  name,
+  current,
+}: {
+  job: HelperJob;
+  jobs: HelperJob[];
+  name: string;
+  current: boolean;
+}) {
   const can = useCan();
   const stop = useAction("runs.stop", { quiet: true });
   const guide = useAction("runs.guide", { quiet: true });
@@ -326,7 +374,13 @@ function Controls({ job, jobs, name }: { job: HelperJob; jobs: HelperJob[]; name
   const done = guide.data;
   const scope = new Set([job.id]);
   for (const j of jobs) if (j.parent_run_id && scope.has(j.parent_run_id) && active(j)) scope.add(j.id);
-  const canGuide = can("runs.guide") && job.can_guide && (!note || draft.turn === job.turn);
+  const canStop = useHas("runs.stop") && current && can("runs.stop");
+  const canGuide =
+    useHas("runs.guide") &&
+    current &&
+    can("runs.guide") &&
+    job.can_guide &&
+    (!note || draft.turn === job.turn);
   const receipt = done && done.message_id === job.latest_message && job.message_turn;
   return (
     <div className="space-y-2">
@@ -369,7 +423,7 @@ function Controls({ job, jobs, name }: { job: HelperJob; jobs: HelperJob[]; name
         </div>
       )}
       {active(job) &&
-        can("runs.stop") &&
+        canStop &&
         (review ? (
           <div className="space-y-2 rounded-md bg-inner p-3">
             <p>

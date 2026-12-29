@@ -24,7 +24,41 @@ export function staleHelperSignal(current: Part | undefined, signal: Part) {
   if (current.state !== "running" && old.status !== "launched") return true;
   if (signal.state !== "running" && next.status !== "launched") return false;
   if (next.status === "pending" && old.status !== "pending") return true;
-  return typeof old.calls === "number" && typeof next.calls === "number" && old.calls > next.calls;
+  if (typeof old.calls === "number" && typeof next.calls === "number" && old.calls > next.calls) return true;
+  // A provider may count a call before naming the action. A delayed count-only
+  // update must not erase the names that arrived while the count stayed put.
+  return (
+    old.calls === next.calls &&
+    Array.isArray(old.actions) &&
+    old.actions.length > (Array.isArray(next.actions) ? next.actions.length : 0)
+  );
+}
+
+// One observation per call within a reply. Keep distinct calls with the same
+// role and even identical actions. Missing identifiers cannot prove a replay.
+export function providerReports(parts: readonly Part[]) {
+  const rows = new Map<string | number, { index: number; step: ToolPart }>();
+  parts.forEach((part, index) => {
+    if (part.type !== "tool" || !isProviderHelper(part)) return;
+    const key = part.call || index;
+    const previous = rows.get(key);
+    if (!staleHelperSignal(previous?.step, part)) rows.set(key, { index, step: part });
+  });
+  return [...rows.values()];
+}
+
+// Choose the latest observations before a closed reply turns unfinished
+// steps into interruptions. Keep the displayed objects for the panel links.
+export function groupProviderParts(parts: Part[], displayed: Part[]) {
+  const reports = providerReports(parts);
+  if (!reports.length) return displayed;
+  let placed = false;
+  return displayed.flatMap((part): Part[] => {
+    if (part.type !== "tool" || !isProviderHelper(part)) return [part];
+    if (placed) return [];
+    placed = true;
+    return reports.map(({ index }) => displayed[index]!);
+  });
 }
 
 // The address uses local chat and message IDs and the durable part position.
@@ -38,7 +72,12 @@ export function providerHelpSource(id: string) {
   if (Number.isSafeInteger(index)) return { room: match[1]!, chat: match[2]!, message: match[3]!, index };
 }
 
-export function providerHelpPart(message: Message, source: ProviderReply, workspace: string) {
+export function providerHelpPart(
+  message: Message,
+  source: ProviderReply,
+  workspace: string,
+  reports = providerReports(message.parts),
+) {
   if (
     message.id !== source.message ||
     message.workspace_id !== workspace ||
@@ -46,8 +85,12 @@ export function providerHelpPart(message: Message, source: ProviderReply, worksp
     message.sender.kind !== "agent"
   )
     return undefined;
-  const step = message.parts[source.index];
-  if (step?.type !== "tool" || !isProviderHelper(step)) return;
+  const anchor = message.parts[source.index];
+  if (anchor?.type !== "tool" || !isProviderHelper(anchor)) return;
+  const step = reports.find(
+    ({ index, step }) => index === source.index || (anchor.call && step.call === anchor.call),
+  )?.step;
+  if (!step) return;
   return message.state !== "writing" && step.state === "running"
     ? { ...step, state: "interrupted" as const }
     : step;

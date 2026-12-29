@@ -1,4 +1,9 @@
 export const providerHelpHi = {
+  "{helper} ({n})": "{helper} ({n})",
+  "Part of {agent}’s reply": "{agent} के जवाब का हिस्सा",
+  "View reply progress": "जवाब की प्रगति देखें",
+  "Showing details for {shown} of {total} calls.": "कुल {total} में से {shown} बार के इस्तेमाल का ब्यौरा दिख रहा है।",
+  "Check the reply for missing work before asking again.": "दोबारा कहने से पहले जवाब में देखें कि क्या अधूरा है।",
   "Claude helper": "Claude का सहायक",
   "Pi helper": "Pi का सहायक",
   "Provider helpers": "प्रदाता के सहायक",

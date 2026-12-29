@@ -17,6 +17,7 @@ import {
   useEvents,
   useOp,
   useSignal,
+  useStatus,
   useWorkspace,
 } from "@/engine";
 
@@ -36,6 +37,13 @@ type Overlay = {
   version: number;
 };
 const NONE: Part[] = [];
+
+// A signal can arrive before an earlier part. Rendering skips those holes,
+// but an inspector link must still point at the engine's original index.
+const sparsePositions = new WeakMap<Part[], number[]>();
+export function storedPosition(parts: Part[], index: number) {
+  return sparsePositions.get(parts)?.[index] ?? index;
+}
 
 const isWriting = (p: Part | undefined): p is Extract<Part, { type: "text" | "thinking" }> =>
   p?.type === "text" || p?.type === "thinking";
@@ -247,6 +255,13 @@ export class Transcript {
       parts[i] = p;
     }
     const out = parts.filter(Boolean);
+    if (out.length !== parts.length) {
+      const indices: number[] = [];
+      parts.forEach((part, index) => {
+        if (part) indices.push(index);
+      });
+      sparsePositions.set(out, indices);
+    }
     this.cache.set(id, { base: m, version: o.version, parts: out });
     return out;
   }
@@ -369,11 +384,27 @@ export function useParts(store: Transcript, id: string): Part[] {
 
 /** What the working agent is doing this moment, in a few words. */
 export function useRunStep(conversation: string): Map<string, RunSignal> {
-  const [runs, setRuns] = useState<Map<string, RunSignal>>(new Map());
+  const connection = useStatus();
+  const workspace = useWorkspace().id;
+  const [last, setLast] = useState(() => ({
+    connection,
+    workspace,
+    conversation,
+    runs: new Map<string, RunSignal>(),
+  }));
+  // Live step text has no turn number. A reconnect must fall back to
+  // the saved plan until this connection observes another step.
+  const current = (snapshot: typeof last) =>
+    snapshot.connection === connection &&
+    snapshot.workspace === workspace &&
+    snapshot.conversation === conversation;
   useSignal(conversation, (s) => {
-    if (s.kind !== "run") return;
+    if (connection.state !== "online" || s.workspace_id !== workspace || s.kind !== "run") return;
     const r = s.data as RunSignal;
-    setRuns((m) => new Map(m).set(r.run_id, r));
+    setLast((prior) => {
+      const runs = new Map(current(prior) ? prior.runs : undefined);
+      return { connection, workspace, conversation, runs: runs.set(r.run_id, r) };
+    });
   });
-  return runs;
+  return current(last) ? last.runs : new Map();
 }

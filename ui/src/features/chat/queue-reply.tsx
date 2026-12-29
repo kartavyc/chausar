@@ -75,6 +75,34 @@ export function steeringReason(reason: string) {
   return Object.hasOwn(steeringHi, reason) ? t(reason) : undefined;
 }
 
+// The reason on a row describes admission. A pause or an earlier edit
+// can block delivery later. Provider waits belong to runs, never to an
+// inferred recipient of a queued message.
+export function waitingReason(chat: Conversation, rows: QueuedMessage[], i: number, mine: boolean) {
+  const row = rows[i];
+  if (!row || row.state !== "waiting" || row.reason === "handoff_limit") return;
+  if (row.reason === "channel_capacity") return t("Waiting for other work in this channel to finish.");
+  if (mine && row.reason === "steer_next") return t("In line for a separate reply.");
+  if (chat.state === "paused" || chat.channel_state === "paused")
+    return t("Waiting for this chat to resume.");
+  if (rows.slice(0, i).some((m) => m.state === "held"))
+    return t("An earlier message is being edited. This one stays in line.");
+  if (mine) {
+    const why = steeringReason(row.reason);
+    if (why) return why;
+    if (row.reason === "You asked for it to wait.") return t("You asked for it to wait.");
+  }
+  // Several channel assignments can proceed independently. Another
+  // member working in the same channel is not itself a capacity hold.
+  if (
+    chat.kind !== "group" &&
+    !chat.channel_id &&
+    chat.active.some((r) => r.state === "working" || r.state === "checking")
+  )
+    return t("Waiting for work in this chat to finish.");
+  return t("In line for a separate reply.");
+}
+
 export function AddToReply({
   message,
   replies,
@@ -90,8 +118,6 @@ export function AddToReply({
   pending: boolean;
   indent: boolean;
 }) {
-  const reason =
-    message.reason === "steer_next" ? t("In line for a separate reply.") : steeringReason(message.reason);
   if (
     !replies.length ||
     !message.text.trim() ||
@@ -99,7 +125,7 @@ export function AddToReply({
     message.requested_tool ||
     message.files.length
   )
-    return reason ? <span className="w-full px-2 text-xs text-mute">{reason}</span> : null;
+    return null;
   const only = replies.length === 1 ? replies[0] : undefined;
   const label = ({ name }: Reply) =>
     name ? t("Add to current reply from {name}", { name }) : t("Add to current reply");
@@ -112,14 +138,7 @@ export function AddToReply({
         indent ? "pl-5" : "pl-2",
       )}
     >
-      <span>
-        {reason ??
-          (!only
-            ? t("Only the intended agent can take this message.")
-            : message.reason === "You asked for it to wait."
-              ? t("You asked for it to wait.")
-              : t("Waiting for this reply to finish"))}
-      </span>
+      {!only && <span>{t("Only the intended agent can take this message.")}</span>}
       {only ? (
         <Button
           kind="ghost"

@@ -1,10 +1,16 @@
-import { Transcript } from "@/features/chat/live";
+import { Transcript, storedPosition } from "@/features/chat/live";
 import { groupSteps } from "@/features/chat/steps";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Message, ToolPart } from "@/engine";
-import { ProviderHelpDetails, providerHelpSummary } from "@/features/chat/provider-help";
-import { providerHelpPart, providerHelpSource } from "@/features/chat/provider-help-source";
+import { ProviderHelpDetails, providerHelpSummary, reportNames } from "@/features/chat/provider-help";
+import {
+  providerHelpPart,
+  providerHelpSource,
+  providerReports,
+  groupProviderParts,
+} from "@/features/chat/provider-help-source";
+import { activityTools, displayParts } from "@/features/chat/tool-progress";
 import { prefs } from "@/kit/prefs";
 
 const original = prefs.get();
@@ -177,6 +183,127 @@ it("reconciles a live helper with a missed result while its parent is still writ
     store.newest([reply(failed)]);
     signal(running);
     expect(store.partsOf("msg_reply")).toEqual([failed]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("groups replayed observations across text without combining independent helpers or repeated actions", () => {
+  const start: ToolPart = {
+    type: "tool",
+    name: "provider_helper",
+    call: "one",
+    title: "fixture-private-action",
+    state: "running",
+    input: { provider: "pi", role: "worker", status: "running", calls: 2, actions: [] },
+  };
+  const second = { ...start, call: "two" };
+  const final: ToolPart = {
+    ...start,
+    state: "failed",
+    input: {
+      provider: "pi",
+      role: "worker",
+      status: "failed",
+      calls: 4,
+      actions: ["read", "read", "fixture-private-action"],
+    },
+  };
+  const tool = { ...start, name: "files.list" };
+  const parts: Message["parts"] = [start, { type: "text", text: "Two edits" }, second, tool, final, start];
+  const reports = providerReports(parts);
+  expect(reports).toEqual([
+    { index: 4, step: final },
+    { index: 2, step: second },
+  ]);
+  const displayed = displayParts(parts, false);
+  expect(groupProviderParts(parts, displayed)).toEqual([
+    final,
+    { ...second, state: "interrupted" },
+    parts[1],
+    displayed[3],
+  ]);
+  expect(activityTools(parts)).toEqual([tool]);
+  expect(
+    providerReports([
+      { ...start, call: "" },
+      { ...start, call: "" },
+    ]),
+  ).toHaveLength(2);
+  const message = {
+    id: "reply",
+    conversation_id: "chat",
+    workspace_id: "room",
+    sender: { kind: "agent", agent_id: "asha" },
+    state: "complete",
+    parts,
+  } as Message;
+  for (const index of [0, 4, 5])
+    expect(providerHelpPart(message, { index, chat: "chat", message: "reply" }, "room")).toBe(final);
+  for (const language of ["en", "hi"] as const) {
+    prefs.set({ ...original, language });
+    const names = reportNames(reports.map((r) => r.step));
+    expect(names[0]).toContain("(1)");
+    expect(names[1]).toContain("(2)");
+    const summary = providerHelpSummary(final);
+    expect(summary.recent).toHaveLength(2);
+    const html = renderToStaticMarkup(<ProviderHelpDetails summary={summary} />);
+    expect(html).not.toContain("fixture-private-action");
+    expect(html).toContain(language === "hi" ? "कुल 4 में से 2" : "Showing details for 2 of 4 calls.");
+    expect(html).toContain(language === "hi" ? "अधूरा" : "missing work");
+  }
+});
+
+it("protects named actions from late count-only signals, including during a refresh", () => {
+  const part = (actions: string[]): ToolPart => ({
+    type: "tool",
+    name: "provider_helper",
+    call: "child",
+    state: "running",
+    title: "Helper",
+    input: { provider: "acp", status: "running", calls: 1, actions },
+  });
+  const known = part(["search"]);
+  const pending = part([]);
+  const store = new Transcript();
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => run());
+  try {
+    store.put([{ id: "reply", state: "writing", parts: [pending], updated_at: 1 } as Message]);
+    store.part({ message_id: "reply", index: 0, part: known });
+    store.part({ message_id: "reply", index: 0, part: pending });
+    expect(store.partsOf("reply")).toEqual([known]);
+    store.newest([{ id: "reply", state: "writing", parts: [known], updated_at: 2 } as Message]);
+    expect(store.partsOf("reply")).toEqual([known]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the durable position of a helper that arrived before an earlier signal", () => {
+  const store = new Transcript();
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => run());
+  try {
+    store.put([{ id: "reply", state: "writing", parts: [], updated_at: 1 } as unknown as Message]);
+    const helper: ToolPart = {
+      type: "tool",
+      name: "provider_helper",
+      call: "child",
+      state: "running",
+      title: "Helper",
+    };
+    store.part({ message_id: "reply", index: 3, part: helper });
+    const visible = store.partsOf("reply");
+    expect(visible).toEqual([helper]);
+    expect(storedPosition(visible, 0)).toBe(3);
+    store.newest([
+      {
+        id: "reply",
+        state: "writing",
+        parts: [{ type: "text", text: "Notes" }, helper],
+        updated_at: 2,
+      } as Message,
+    ]);
+    expect(storedPosition(store.partsOf("reply"), 1)).toBe(1);
   } finally {
     vi.unstubAllGlobals();
   }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Agent, HelperJob, WaitKind } from "@/contracts";
+import type { Agent, HelperJob } from "@/contracts";
 import { type FilePart, type Message, type Run, useHas, useOp } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { t } from "@/i18n";
@@ -20,6 +20,11 @@ import { openPanel } from "@/shell/panel";
 import { useCan, useMay } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { AttachmentPreview } from "./apps";
+import { waitLabel } from "./progress";
+import { ProviderWait } from "./provider-wait";
+import { ProviderHelpers } from "./provider-help";
+import { providerReports } from "./provider-help-source";
+import { displayParts } from "./tool-progress";
 import { useHelperGroups } from "./helpers";
 import { deliveredReply, matchesReply } from "./run-selection";
 import { FileChip } from "./parts";
@@ -140,15 +145,6 @@ const chatPath = (id: string) => `/chat/${encodeURIComponent(id)}`;
 export function RunWaits({ run }: { run: Run }) {
   const can = useCan();
   if (!run.waiting.length) return null;
-  const labels: Record<WaitKind, string> = {
-    approval: t("Waiting for approval"),
-    connection: t("Waiting for a connection"),
-    task: t("Waiting for another task"),
-    time: t("Waiting for the scheduled time"),
-    owner: t("Waiting for an answer"),
-    provider: t("Waiting for AI"),
-    routine: t("Waiting for a routine"),
-  };
   return (
     <Section title={t("What is holding this up")} className="mb-5">
       <ul className="space-y-1 text-sm text-fg2">
@@ -156,7 +152,11 @@ export function RunWaits({ run }: { run: Run }) {
           const approval = wait.kind === "approval" && /^approval:([\w-]+)$/.exec(wait.key)?.[1];
           return (
             <li key={wait.id} className="flex flex-wrap items-center gap-x-2">
-              <span>{labels[wait.kind]}</span>
+              {wait.kind === "provider" ? (
+                <ProviderWait run={run} wait={wait} />
+              ) : (
+                <span>{waitLabel(wait.kind)}</span>
+              )}
               {approval && can("approvals.get") && (
                 <Button size="sm" onClick={() => openPanel("approval", approval)}>
                   {t("Open approval")}
@@ -266,6 +266,10 @@ export function RunDelivery({ run, record, selected }: { run: Run; record: Recor
 function SavedReply({ reply }: { reply: Message }) {
   const [file, show] = useState<FilePart>();
   const mayPreview = useMay("files.preview");
+  const helpers = displayParts(
+    providerReports(reply.parts).map((r) => r.step),
+    false,
+  ).filter((p) => p.type === "tool");
   const text = reply.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
   const files = reply.parts.filter((p) => p.type === "file");
   const views = reply.parts.flatMap((p) => (p.type === "view" ? [recordView(p.spec)] : [])).filter(Boolean);
@@ -284,7 +288,13 @@ function SavedReply({ reply }: { reply: Message }) {
           ))}
         </div>
       )}
-      {!text && !views.length && !files.length && (
+      {helpers.length > 0 && (
+        <section>
+          <h3 className="text-sm font-medium">{t("Provider helpers")}</h3>
+          <ProviderHelpers steps={helpers} />
+        </section>
+      )}
+      {!text && !views.length && !files.length && !helpers.length && (
         <p className="text-sm text-fg2">{t("Card content omitted")}</p>
       )}
       {files.map((part, index) => (

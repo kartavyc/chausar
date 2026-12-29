@@ -33,6 +33,8 @@ import { cardWords } from "./card-words";
 import { RoutineCard } from "./routine-card";
 import { SideResult, isSideResult } from "./side-result";
 import { Plan, repeatsPlan } from "./message-plan";
+import { storedPosition } from "./live";
+import { groupProviderParts } from "./provider-help-source";
 import { type Step, Steps, ToolActivity } from "./steps";
 import { activityTools, displayParts, isActivityTool } from "./tool-progress";
 import { ChatTasks } from "../t3-code/card";
@@ -135,7 +137,7 @@ export function Parts({
   const live = activityMessage?.state === "writing" && liveRun;
   // Preserve durable part positions for helper panels, attachments and pinned charts.
   const displayed = displayParts(parts, live);
-  const blocks = blocksOf(displayed);
+  const blocks = blocksOf(groupProviderParts(parts, displayed));
   const activity = activityMessage ? activityTools(parts, live) : [];
   const firstActivity = activity.length
     ? blocks.findIndex((block) => block.kind === "steps" && block.steps.some(isActivityTool))
@@ -200,7 +202,11 @@ export function Parts({
           separateTools={firstActivity >= 0}
           source={
             messageId && requestingChat
-              ? (step) => ({ chat: requestingChat, message: messageId, index: displayed.indexOf(step) })
+              ? (step) => ({
+                  chat: requestingChat,
+                  message: messageId,
+                  index: storedPosition(parts, displayed.indexOf(step)),
+                })
               : undefined
           }
         />

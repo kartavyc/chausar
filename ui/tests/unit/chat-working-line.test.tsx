@@ -18,7 +18,14 @@ vi.mock("@/engine", async (load) => ({
   useHas: () => true,
   useSignal: () => {},
 }));
-vi.mock("@/features/agents/use-agents", () => ({ useWho: () => ({ byId: new Map() }) }));
+vi.mock("@/features/agents/use-agents", () => ({
+  useWho: () => ({
+    byId: new Map([
+      ["second", { name: "Meera" }],
+      ["held", { name: "Anita" }],
+    ]),
+  }),
+}));
 vi.mock("@/shell/role", () => ({ useMay: () => data.allowed, useOwner: () => data.owner }));
 vi.mock("@/features/chat/helpers", () => ({ useHelperGroups: () => undefined, waitingFor: () => "" }));
 
@@ -164,4 +171,36 @@ it("does not turn a timed provider hold into a disconnected device or a login re
       200,
     ),
   ).toContain("Check the internet on the computer running Chausar");
+});
+
+it("lists each other active reply once, leaving separately verified provider holds to the queue", () => {
+  const second = { ...running, id: "next", agent_id: "second" };
+  const held: ActiveRun = {
+    ...running,
+    id: "login",
+    agent_id: "held",
+    state: "waiting",
+    requested_by: { kind: "owner" },
+    waiting_for: [login],
+  };
+  const render = (agent_id: string) =>
+    renderToStaticMarkup(
+      <TipProvider>
+        <WorkingLine
+          conversation={{ ...chat, active: [running, second, held] }}
+          asleep={false}
+          steps={
+            new Map([[second.id, { run_id: second.id, agent_id, state: "working", step: "Count parcels" }]])
+          }
+        />
+      </TipProvider>,
+    );
+  const html = render("second");
+  expect(html).toContain("Other work in this chat (1)");
+  expect(html).toContain("View progress for Meera");
+  expect(html).toContain("Count parcels");
+  expect(html).not.toMatch(/Anita|sign-in/);
+  expect(render("someone-else")).not.toContain("Count parcels");
+  data.allowed = false;
+  expect(render("second")).not.toMatch(/Count parcels|View progress/);
 });

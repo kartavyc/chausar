@@ -24,6 +24,13 @@ export const steeringHi = {
 
 export const queueHi = {
   ...steeringHi,
+  "These messages keep the current AI. The change takes effect when work ends and the queue clears.":
+    "इन संदेशों के लिए मौजूदा AI ही रहेगा। काम पूरा होने और कतार खाली होने के बाद AI बदलेगा।",
+  "Waiting for work in this chat to finish.": "इस चैट में चल रहे काम के पूरा होने का इंतज़ार है।",
+  "Waiting for this chat to resume.": "इस चैट के फिर शुरू होने का इंतज़ार है।",
+  "An earlier message is being edited. This one stays in line.":
+    "पहले के एक संदेश में बदलाव हो रहे हैं। तब तक यह संदेश कतार में रहेगा।",
+  "View progress for {agent}": "{agent} की प्रगति देखें",
   "Sent to the AI. Waiting for confirmation.": "AI को भेज दिया है। पुष्टि का इंतज़ार है।",
   "The AI accepted the correction.": "AI ने बदलाव स्वीकार कर लिया है।",
   "The message was saved for the next turn.": "संदेश अगली बारी के लिए सहेज लिया गया है।",

@@ -1,4 +1,6 @@
 export const workingHi = {
+  "Other work in this chat ({n})": "इस चैट के दूसरे काम ({n})",
+  "Next check at {time}": "अगली जाँच {time} पर होगी",
   "This device is offline. Check Wi-Fi or mobile data.": "यह डिवाइस ऑफ़लाइन है। वाई-फ़ाई या मोबाइल डेटा जाँचें।",
   "No update for a minute. You can wait or check progress.":
     "एक मिनट से कोई ख़बर नहीं मिली। आप इंतज़ार कर सकते हैं या काम की प्रगति देख सकते हैं।",
