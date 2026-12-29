@@ -374,3 +374,23 @@ async fn the_wait_origin_requester_and_approved_result_must_still_match() {
         d.k.shutdown().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steered_automatic_revision_cannot_publish_the_previous_requests_history() {
+    let (d, chat, run, req) = pending().await;
+    d.brain.then([
+        Step::AwaitSteer,
+        call("files.write", json!({"path":PATH,"text":"Different request","attach_to_reply":true})),
+        answer("Ready."),
+    ]);
+    d.ok("approvals.answer", yes(&req)).await;
+    testkit::eventually("resumed", || d.brain.seen().len() == 2).await;
+    let rule = d.ok("permissions.list", json!({})).await[0].clone();
+    d.ok("permissions.remove", json!({"id":rule["id"]})).await;
+    d.ok("messages.send", json!({"conversation_id":chat,"mode":"steer","text":"Start a different request."}))
+        .await;
+    d.until(&run, "done").await;
+    assert!(attachments(&d, &chat).await.is_empty());
+    assert!(d.call("files.read", json!({"path":PATH})).await.is_err());
+    d.k.shutdown().await;
+}

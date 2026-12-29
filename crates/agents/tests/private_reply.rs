@@ -376,3 +376,67 @@ async fn an_automatic_write_must_still_be_allowed_when_the_answer_commits() {
         d.k.shutdown().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_last_revision_cannot_publish_the_first_without_a_goal() {
+    for change in ["UPDATE run_calls SET state='lost',output=NULL", "DELETE FROM reply_drafts"] {
+        let d = open(
+            testkit::temp_home(),
+            Scripted::new([draft(BODY), draft("New version"), Step::AwaitSteer, answer("Ready.")]),
+        )
+        .await;
+        let (chat, run, f) = pending(&d, 2).await;
+        d.owner()
+            .write(|tx| {
+                let condition = if change.starts_with("DELETE") {
+                    "run=? AND file->>'$.version'=2"
+                } else {
+                    "run_id=? AND output->>'$.version'=2"
+                };
+                assert_eq!(tx.execute(&format!("{change} WHERE {condition}"), [&run])?, 1);
+                Ok(())
+            })
+            .unwrap();
+        finish(&d, &chat, &run).await;
+        hidden(&d, &chat, &run, &f).await;
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn publication_respects_the_current_workspace_clock() {
+    // START is 04:30 in UTC and 10:00 in Kolkata. Switch the workspace
+    // after admission, before the agent can release the private file.
+    for (zone, allowed) in [("Asia/Kolkata", false), ("UTC", true)] {
+        let d = open(testkit::temp_home(), Scripted::new([draft(BODY), Step::AwaitSteer, answer("Ready.")]))
+            .await;
+        let workspace = testkit::first_workspace(&d.k);
+        let set_zone = |zone: &str| {
+            d.owner()
+                .write(|tx| {
+                    assert_eq!(
+                        tx.execute("UPDATE workspaces SET timezone=? WHERE id=?", [zone, &workspace])?,
+                        1
+                    );
+                    Ok(())
+                })
+                .unwrap()
+        };
+        set_zone("UTC");
+        d.ok(
+            "permissions.save",
+            json!({"policy":{"title":"Morning files","rule":"allow",
+           "scope":{"tools":["files.write"]},"limits":{"hours":[4,7]}}}),
+        )
+        .await;
+        let (chat, run, f) = pending(&d, 1).await;
+        set_zone(zone);
+        finish(&d, &chat, &run).await;
+        if allowed {
+            assert_eq!(files(&d, &chat).await.len(), 1);
+        } else {
+            hidden(&d, &chat, &run, &f).await;
+        }
+        d.k.shutdown().await;
+    }
+}

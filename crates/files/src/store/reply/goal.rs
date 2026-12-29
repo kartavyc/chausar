@@ -47,7 +47,7 @@ pub fn pin(
     // Choose the last actual write *before* testing its receipt. A damaged
     // or stale last write must not make an earlier version eligible again.
     let mut stmt = tx.prepare_cached(
-        "SELECT d.call,d.digest,d.file,d.bytes,d.approval,d.turn
+        "SELECT d.call,d.digest,d.file,d.bytes,d.approval
          FROM temp.reply_drafts d
          JOIN runs r ON r.id=d.run AND r.workspace_id=d.workspace AND r.agent_id=d.agent
            AND r.actor=d.requester AND r.conversation_id=d.chat AND r.turn=d.continuation
@@ -61,9 +61,6 @@ pub fn pin(
            AND w.name='files.write' AND w.state='done' AND w.effect='write' AND NOT w.replay
            AND w.digest<>'' AND w.digest=d.digest AND w.output=d.file AND w.approval_id IS d.approval
            AND json_valid(w.input) AND json_type(w.input,'$.attach_to_reply')='true'
-           AND NOT EXISTS (SELECT 1 FROM run_calls newer WHERE newer.run_id=d.run
-             AND newer.name='files.write' AND json_valid(newer.output)
-             AND newer.output->>'$.id'=d.file->>'$.id' AND newer.output->>'$.version'>d.file->>'$.version')
            AND (d.approval IS NULL OR EXISTS(
              SELECT 1 FROM approvals p JOIN run_inputs i ON i.run_id=d.run AND i.kind='news'
                AND i.ref='approval:'||p.id AND i.turn>d.turn AND i.turn<=d.continuation
@@ -73,20 +70,6 @@ pub fn pin(
     let mut rows =
         stmt.query(params![run_id, path.key(), ws, agent_id, turn, chat, serde_json::to_string(requester)?])?;
     let Some(row) = rows.next()? else { return Ok(None) };
-    // Losing a receipt deletes its private row. If that write could have
-    // replaced this version, there is no longer proof of the latest bytes.
-    let mut lost = tx.prepare_cached(
-        "SELECT input->>'$.path' FROM run_calls WHERE run_id=? AND turn BETWEEN ? AND ?
-         AND name='files.write' AND (state='lost' OR (state='done' AND output IS NULL))
-         AND json_valid(input) AND json_type(input,'$.attach_to_reply')='true'",
-    )?;
-    let mut unknown = lost.query(params![run_id, row.get::<_, u32>(5)?, turn])?;
-    while let Some(call) = unknown.next()? {
-        let name: Option<String> = call.get(0)?;
-        if name.as_deref().and_then(|p| RelPath::parse(p).ok()).is_none_or(|p| p.key() == path.key()) {
-            return Ok(None);
-        }
-    }
     let file: String = row.get(2)?;
     let Ok(f) = serde_json::from_str::<File>(&file) else { return Ok(None) };
     let ValueRef::Blob(bytes) = row.get_ref(3)? else { return Ok(None) };
@@ -102,7 +85,9 @@ pub fn pin(
         return Ok(None);
     }
     let approved = row.get::<_, Option<String>>(4)?;
-    if !still_allowed(tx, run_id, approved.as_deref(), &f, autonomy)? {
+    if !super::history::intact(tx, run_id, turn, &f)?
+        || !still_allowed(tx, run_id, approved.as_deref(), &f, autonomy)?
+    {
         return Ok(None);
     }
     Ok(Some(Pin { call: row.get(0)?, digest: row.get(1)?, file }))
