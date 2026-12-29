@@ -217,8 +217,10 @@ test("pin two text charts with identical titles beside a code example and discar
   await picker.getByRole("button", { name: "Pin and open" }).click();
   const bookings = page.getByRole("region", { name: "Bookings", exact: true });
   await expect(bookings.getByRole("figure")).toBeVisible();
-  await bookings.getByRole("radio", { name: "Data", exact: true }).click();
-  await expect(bookings.getByText("March, west", { exact: true })).toBeVisible();
+  const table = bookings.getByRole("table", { name: "Bookings" });
+  const march = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "March, west" }) });
+  await expect(march.getByRole("cell")).toHaveText("9");
+  await expect(bookings.getByRole("group", { name: /Bookings/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("text-results.png") });
   const [updated] = (await app.call("dashboards.list", {}, ws)) as Dashboard[];
   expect(updated!.pages[0]!.widgets!.map((w) => w.kind)).toEqual(["table", "line"]);

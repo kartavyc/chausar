@@ -66,7 +66,9 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   const select = popup.getByRole("combobox", { name: "Summary timing for this workspace" });
   await select.click();
   await page.getByRole("option", { name: "Earlier", exact: true }).click();
-  await expect(popup.getByText(/At 65% of a reported context limit/)).toBeVisible();
+  await expect(
+    popup.getByText(/Around 65% of the context limit the AI reports, or above about 24,000 tokens/),
+  ).toBeVisible();
   const saved = async () =>
     ((await app.call("conversations.context_policy", {}, ws)) as ContextPolicy).timing;
   await expect.poll(saved).toBe("earlier");
@@ -76,7 +78,7 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   await expect(shorten).toBeEnabled();
   await page.screenshot({ path: info.outputPath("usage.png"), animations: "disabled" });
   await shorten.click();
-  await expect(popup.getByText("Waiting for the next fresh request on this connection.")).toBeVisible();
+  await expect(popup.getByText("Waiting for chat history to be shortened.")).toBeVisible();
   await expect(popup.getByText("Request queued. Your messages stay here.")).toBeVisible();
   await expect(popup.getByText("AI summary of earlier messages")).toHaveCount(0);
   const view = await context();
@@ -89,7 +91,7 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   await page.setViewportSize({ width: 390, height: 840 });
   await page.getByRole("button", { name: "More for this conversation" }).click();
   await page.getByRole("menuitem", { name: "Chat history and AI usage" }).click();
-  await expect(popup.getByText("Waiting for the next fresh request on this connection.")).toBeVisible();
+  await expect(popup.getByText("Waiting for chat history to be shortened.")).toBeVisible();
   await expect(shorten).toHaveCount(0);
   expect(app.ai.asked).toEqual([]);
   expect(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -110,5 +112,7 @@ test("small chats can inspect history without a made-up limit or a new request",
   await page.keyboard.press("Escape");
   await app.open(page, "/settings/ai", ws);
   await page.locator("summary").filter({ hasText: "Automatic summaries" }).click();
-  await expect(page.getByText(/At 80% of a reported context limit/)).toBeVisible();
+  await expect(
+    page.getByText(/Around 80% of the context limit the AI reports, or above about 36,000 tokens/),
+  ).toBeVisible();
 });

@@ -94,7 +94,9 @@ test("the chat still says who it is waiting for after a restart during an AI lim
     limited = false;
     await app.call("runs.resume", { id: helper.id }, ws);
     await expect.poll(async () => (await run(lead)).state).toBe("done");
-    await expect(page.getByRole("main").getByText(settled, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("log", { name: "Conversation" }).getByText(settled, { exact: true }),
+    ).toBeVisible();
     await expect(line).toHaveCount(0);
   } finally {
     service.close();

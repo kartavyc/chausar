@@ -75,7 +75,9 @@ test("a Codex download needs a separate switch, and the previous choice remains 
   await fresh.open(page, "/settings/ai");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.getByRole("button", { name: /^(Get|Manage) Codex$/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Codex on this Mac" });
+  const dialog = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: /^(Get|Manage) Codex$/ }) });
   await expect(dialog).toBeVisible();
   expect(called).toEqual([]);
   await dialog.getByRole("button", { name: "Check for updates" }).click();
@@ -266,7 +268,9 @@ test("a restarted host recovers an interrupted download and rejects its stale re
   });
   await fresh.open(page, "/settings/ai");
   await page.getByRole("button", { name: /^(Get|Manage) Codex$/ }).click();
-  const panel = page.getByRole("dialog", { name: "Codex on this Mac" });
+  const panel = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: /^(Get|Manage) Codex$/ }) });
   const retry = panel.getByRole("button", { name: "Retry download", exact: true });
   const review = page.getByRole("dialog", { name: "Download Codex 0.184.0?" });
   await expect(panel.getByText("The download of Codex 0.184.0 was interrupted.")).toBeVisible();
@@ -357,9 +361,14 @@ test("cancel and failure require fresh download consent, and cancel targets the 
   });
   await fresh.open(page, "/settings/ai");
   const trigger = page.getByRole("button", { name: /^(Get|Manage) Codex$/ });
-  await expect(trigger).toContainText("25%");
+  await expect(page.getByRole("progressbar", { name: "Downloading Codex" })).toHaveAttribute(
+    "aria-valuenow",
+    "25",
+  );
   await trigger.click();
-  const panel = page.getByRole("dialog", { name: "Codex on this Mac" });
+  const panel = page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name: /^(Get|Manage) Codex$/ }) });
   const progress = panel.getByRole("progressbar", { name: "Downloading Codex" });
   const cancel = panel.getByRole("button", { name: "Cancel download", exact: true });
   const tryAgain = panel.getByRole("button", { name: "Retry download", exact: true });
