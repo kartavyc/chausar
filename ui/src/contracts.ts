@@ -3625,6 +3625,16 @@ export type Connect = {
   reviewed_access?: string | null;
 };
 
+export type ConnectGo = {
+  /** The host owner's current work_revision, including the previous usual AI. */
+  reviewed: string;
+  agreed: boolean;
+  model: string;
+  /** Omit to retest the current connection without changing access. */
+  key?: string | null;
+  use_as_default: boolean;
+};
+
 /** What the owner does next to finish connecting. */
 export type ConnectStep = {
   step: "form";
@@ -24958,6 +24968,8 @@ export interface Ops {
   "providers.codex_status": { input: Empty; output: CodexProgram | null };
   /** Connect an AI provider (admin) */
   "providers.connect": { input: Connect; output: Provider };
+  /** Test and connect OpenCode Go (spend) */
+  "providers.connect_opencode_go": { input: ConnectGo; output: Provider };
   /** Look for AI providers (fetch) */
   "providers.detect": { input: Detect; output: Provider[] };
   /** Switch off an AI provider (admin) */
