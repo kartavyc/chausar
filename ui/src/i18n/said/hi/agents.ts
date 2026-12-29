@@ -759,6 +759,8 @@ export const hi: Words = {
   "Accept the assigned skill before exporting this agent.":
     "इस एजेंट को एक्सपोर्ट करने से पहले इसे दी गई स्किल स्वीकार करें।",
   "Choose either no skills or a list of skills.": "कोई स्किल न देने का विकल्प चुनें या स्किल की सूची चुनें।",
+  "This setting changed elsewhere. Review the current permissions and try again.":
+    "यह सेटिंग कहीं और बदली गई है। मौजूदा अनुमतियाँ जाँचें और फिर कोशिश करें।",
   "This setting changed elsewhere. Check the latest text before saving.":
     "यह सेटिंग कहीं और बदली गई है। सहेजने से पहले नया पाठ देख लें।",
   "This agent’s skills changed. Check them and try again.":

@@ -25177,6 +25177,10 @@
       "crate": "agents"
     },
     {
+      "text": "This setting changed elsewhere. Review the current permissions and try again.",
+      "crate": "agents"
+    },
+    {
       "text": "This shared item changed or is unavailable. Check the original before sharing again.",
       "crate": "server"
     },

@@ -619,6 +619,9 @@ export type AgentUpdate = {
   wait_for_ai?: boolean | null;
   autonomy?: Autonomy | null;
   tools?: string[] | null;
+  /** The level and tool list shown when the owner reviewed an access change. */
+  expected_autonomy?: Autonomy | null;
+  expected_tools?: string[] | null;
   /** Host owner only. Include the revision received with the agent. */
   management?: AgentManagement | null;
   /** Empty for ordinary active skills, ["@none"] for none, or a list of allowed skill IDs. */

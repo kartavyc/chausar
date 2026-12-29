@@ -2,6 +2,7 @@
  * What an agent may do: how far it goes alone, its tools and skills, its budget and the standing
  * permissions that name it. Anything that gives it more is said in full before it is saved.
  */
+import { useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Budget, OperationInfo, Policy } from "@/contracts";
@@ -46,6 +47,7 @@ const sentence = (all: string[]) =>
 type Save = ((change: AgentUpdate, more?: string[]) => void) | null;
 
 export function Powers({ a: given }: { a: Agent }) {
+  const client = useQueryClient();
   const [saved, setSaved] = useState<Agent>();
   const [savingBudget, setSavingBudget] = useState(false);
   const update = useAction("agents.update", {
@@ -86,7 +88,21 @@ export function Powers({ a: given }: { a: Agent }) {
             action: t("Allow it"),
           })
         : true;
-      if (yes) await update.mutateAsync({ id: a.id, ...change }).catch(() => undefined);
+      if (!yes) return;
+      const access = change.autonomy != null || change.tools != null;
+      const reviewed = access
+        ? { expected_autonomy: a.autonomy ?? "prepare", expected_tools: a.tools ?? [] }
+        : {};
+      try {
+        await update.mutateAsync({ id: a.id, ...change, ...reviewed });
+      } catch {
+        // useAction shows the error. Reopen the choice with the latest permissions.
+        if (access) {
+          setSaved(undefined);
+          void client.invalidateQueries({ queryKey: ["agents.get", a.workspace_id, { id: a.id }] });
+          void client.invalidateQueries({ queryKey: ["agents.list", a.workspace_id] });
+        }
+      }
     } finally {
       if (change.budget) setSavingBudget(false);
     }

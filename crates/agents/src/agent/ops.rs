@@ -88,6 +88,11 @@ pub struct AgentUpdate {
     pub wait_for_ai: Option<bool>,
     pub autonomy: Option<Autonomy>,
     pub tools: Option<Vec<String>>,
+    /// The level and tool list shown when the owner reviewed an access change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_autonomy: Option<Autonomy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_tools: Option<Vec<String>>,
     /// Host owner only. Include the revision received with the agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management: Option<super::AgentManagement>,

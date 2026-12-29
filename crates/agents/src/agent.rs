@@ -559,6 +559,14 @@ fn apply_update(tx: &Tx, old: Agent, i: AgentUpdate, device: Option<&str>, resto
     {
         return Err(Error::conflict("The reply colour changed. Open it again before saving."));
     }
+    // A change to either setting can change which actions the owner is granting.
+    if i.expected_autonomy.is_some_and(|seen| seen != old.profile.autonomy)
+        || i.expected_tools.as_ref().is_some_and(|seen| seen != &old.profile.tools)
+    {
+        return Err(Error::conflict(
+            "This setting changed elsewhere. Review the current permissions and try again.",
+        ));
+    }
     if i.expected_skills.as_ref().is_some_and(|expected| expected != &old.profile.skills) {
         return Err(Error::conflict("This agent’s skills changed. Check them and try again."));
     }
