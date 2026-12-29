@@ -165,6 +165,9 @@ export const test = base.extend<{
   app: async ({}, give, info) =>
     isolated(info.workerIndex, async (s) => {
       await s.call("providers.connect", { id: "openai", key: KEYS.good });
+      // The connected fixture has already tested its loopback account twice. Count all
+      // traffic from the start of the scenario. The fresh fixture retains setup history.
+      s.ai.seen = [];
       await give(s);
     }),
   // oxlint-disable-next-line no-empty-pattern
