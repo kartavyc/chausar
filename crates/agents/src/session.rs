@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod destination;
-pub(crate) use destination::destination;
+pub(crate) use destination::{Origin, destination};
 
 #[derive(Clone, Copy, Default)]
 pub(super) enum Reason<'a> {
@@ -30,7 +30,8 @@ pub(super) const JOB: &str = "agents.leave_session";
 /// Ask the runtime to delete its copy after the turn that used it has settled.
 /// Only for sessions given up on purpose. A session id that merely changed can be the same session.
 pub fn leave(tx: &Tx, ws: &str, provider: &str, session: &str, conversation: Option<&str>) -> Result<()> {
-    enqueue(tx, ws, provider, session, conversation, &[], Reason::Other)
+    // Without a turn or a saved binding there is no evidence of a managed login.
+    Origin { provider: provider.into(), proof: None }.leave(tx, ws, session, conversation)
 }
 
 fn key(session: &str) -> &str {
@@ -44,12 +45,13 @@ fn lane(provider: &str, session: &str) -> Result<String> {
 fn enqueue(
     tx: &Tx,
     ws: &str,
-    provider: &str,
+    origin: &Origin,
     session: &str,
     conversation: Option<&str>,
     runs: &[String],
     reason: Reason<'_>,
 ) -> Result<()> {
+    let provider = &origin.provider;
     let removal = match reason {
         Reason::Removal(id) => Some(id),
         _ => None,
@@ -58,7 +60,7 @@ fn enqueue(
         "provider_id": provider, "session": session, "conversation_id": conversation, "runs": runs,
         "channel_history": matches!(reason,Reason::Transcript{channel:true}),
         "transcript": matches!(reason,Reason::Transcript{..}),
-        "removal": removal, "destination": destination(tx,provider)?
+        "removal": removal, "destination": origin.verified(tx)?
     });
     // Every release records its own settling turns. A running job may already have seen
     // the binding we are taking away, so reusing that job could lose this release.
@@ -66,7 +68,7 @@ fn enqueue(
     Ok(())
 }
 
-pub(super) fn leave_from_turn(tx: &Tx, run: &Run, provider: &str, session: &str) -> Result<()> {
+pub(super) fn leave_from_turn(tx: &Tx, run: &Run, origin: &Origin, session: &str) -> Result<()> {
     // A cancelled turn can still return a previously unknown session. Attach
     // it to its deletion even when the original chat has already gone.
     let removal: Option<String> = tx
@@ -91,7 +93,7 @@ pub(super) fn leave_from_turn(tx: &Tx, run: &Run, provider: &str, session: &str)
     enqueue(
         tx,
         &run.workspace_id,
-        provider,
+        origin,
         session,
         Some(&run.conversation_id),
         std::slice::from_ref(&run.id),
@@ -106,7 +108,8 @@ pub fn drop_all(tx: &Tx, conversation: &str, agent: Option<&str>, provider: Opti
 }
 
 /// The provider already has private arguments, even if it never reaches the tool host.
-pub(super) fn release_private(tx: &Tx, run: &Run, provider: &str, session: Option<&str>) -> Result<()> {
+pub(super) fn release_private(tx: &Tx, run: &Run, origin: &Origin, session: Option<&str>) -> Result<()> {
+    let provider = origin.provider.as_str();
     if !crate::run::holds(tx, &run.id, run.turn)? {
         // A late event can still affect the session this turn used. Leave a replacement alone.
         let bound: Option<String> = tx
@@ -118,7 +121,7 @@ pub(super) fn release_private(tx: &Tx, run: &Run, provider: &str, session: Optio
             .optional()?
             .flatten();
         if !bound.as_deref().zip(session).is_some_and(|(bound, used)| key(bound) == key(used)) {
-            return session.map_or(Ok(()), |id| leave_from_turn(tx, run, provider, id));
+            return session.map_or(Ok(()), |id| leave_from_turn(tx, run, origin, id));
         }
     }
     let mut runs = open_turns(tx, &run.conversation_id, Some(&run.agent_id))?;
@@ -149,13 +152,18 @@ pub(super) fn release(
     reason: Reason<'_>,
 ) -> Result<()> {
     let mut q = tx.prepare_cached(
-        "SELECT c.workspace_id, s.provider_id, min(s.session) FROM agent_session_history s
+        "SELECT c.workspace_id, s.provider_id, min(s.session),
+           CASE WHEN count(*)=count(s.destination) AND min(s.destination)=max(s.destination)
+                THEN min(s.destination) END
+         FROM agent_session_history s
          JOIN conversations c ON c.id=s.conversation_id
          WHERE s.conversation_id=?1 AND (?2 IS NULL OR s.agent_id=?2) AND (?3 IS NULL OR s.provider_id=?3)
          GROUP BY c.workspace_id,s.provider_id,s.session_key",
     )?;
-    let all: Vec<(String, String, String)> = q
-        .query_map(params![conversation, agent, provider], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let all: Vec<(String, Origin, String)> = q
+        .query_map(params![conversation, agent, provider], |r| {
+            Ok((r.get(0)?, Origin { provider: r.get(1)?, proof: r.get(3)? }, r.get(2)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     tx.execute(
         "DELETE FROM agent_sessions WHERE conversation_id=?1 AND (?2 IS NULL OR agent_id=?2) AND (?3 IS NULL OR provider_id=?3)",
@@ -165,8 +173,8 @@ pub(super) fn release(
         "DELETE FROM agent_session_history WHERE conversation_id=?1 AND (?2 IS NULL OR agent_id=?2) AND (?3 IS NULL OR provider_id=?3)",
         params![conversation, agent, provider],
     )?;
-    for (ws, provider, session) in all {
-        enqueue(tx, &ws, &provider, &session, Some(conversation), runs, reason)?;
+    for (ws, origin, session) in all {
+        enqueue(tx, &ws, &origin, &session, Some(conversation), runs, reason)?;
     }
     Ok(())
 }
@@ -183,9 +191,10 @@ pub(super) struct Seen<'a> {
 
 /// Remember the session of a turn. `had` says one was on record when the turn began: if it is gone
 /// now, or the turn was cut off, something was deleted or forgotten meanwhile and this copy knows it.
-pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result<()> {
+pub(super) fn save(tx: &Tx, run: &Run, origin: &Origin, seen: Seen<'_>) -> Result<()> {
+    let provider = origin.provider.as_str();
     if !crate::run::holds(tx, &run.id, run.turn)? {
-        return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
+        return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, origin, s));
     }
     let there: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE conversation_id=? AND agent_id=? AND provider_id=?)",
@@ -193,7 +202,10 @@ pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result
         |r| r.get(0),
     )?;
     if seen.had && !there {
-        return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
+        return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, origin, s));
+    }
+    if let Some(session) = seen.id {
+        origin.remember(tx, run, session)?;
     }
     // Stamp the rules assembled for this turn, even if the owner applied a new
     // version while it ran. Older bindings stay in history for normal removal.
@@ -477,11 +489,16 @@ impl JobHandler for Leave {
             },
             Some(r) => remove_once(&job, r.as_ref(), &l.session).await?,
         };
-        let outcome = match attempt {
-            Attempt::Finished(outcome) => outcome,
-            Attempt::Failed => SessionRemoval::Retained,
-        };
-        job.k.db().write(|tx| tell(tx, job.workspace()?, &l, job.job.created_at, outcome))?;
+        let outcome = job.k.db().write(|tx| {
+            // A successful reply cannot confirm deletion for a login that
+            // changed during the request. Never dispatch again to find out.
+            let outcome = match attempt {
+                Attempt::Finished(outcome) if l.destination == destination(tx, &l.provider_id)? => outcome,
+                _ => SessionRemoval::Retained,
+            };
+            tell(tx, job.workspace()?, &l, job.job.created_at, outcome)?;
+            Ok(outcome)
+        })?;
         if matches!(attempt, Attempt::Failed) {
             return Err(unconfirmed());
         }

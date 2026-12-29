@@ -190,6 +190,7 @@ async fn run(
             cancel,
             steer,
         };
+        let origin = c.read(|db| crate::session::Origin::capture(db, &r, None))?;
         let started = std::time::Instant::now();
         let out = tokio::time::timeout(Duration::from_secs(600), async {
             match mode {
@@ -207,7 +208,7 @@ async fn run(
         let opened = opened.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(s) = out.as_ref().ok().and_then(|e| e.session.clone()).or(opened) {
             let ws = c.workspace()?;
-            c.k.db().write(|tx| crate::session::leave(tx, ws, &r.provider_id, &s, None))?;
+            c.k.db().write(|tx| origin.leave(tx, ws, &s, None))?;
         }
         if let Some(check) = &prompt_guard {
             check()?;

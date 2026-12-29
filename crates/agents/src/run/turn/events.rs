@@ -67,7 +67,7 @@ impl Turn<'_> {
                             && !crate::run::holds(tx, &self.run.id, self.run.turn)?
                         {
                             return session.as_deref().map_or(Ok(()), |id| {
-                                crate::session::leave_from_turn(tx, &self.run, &self.r.provider_id, id)
+                                crate::session::leave_from_turn(tx, &self.run, &self.origin, id)
                             });
                         }
                         self.save_session(tx, told, session.as_deref(), seen, None)
@@ -274,12 +274,7 @@ impl Turn<'_> {
 
     pub(super) fn release_private_session(&self) -> Result<()> {
         self.k.db().write(|tx| {
-            crate::session::release_private(
-                tx,
-                &self.run,
-                &self.r.provider_id,
-                self.provider_session.as_deref(),
-            )
+            crate::session::release_private(tx, &self.run, &self.origin, self.provider_session.as_deref())
         })
     }
 }

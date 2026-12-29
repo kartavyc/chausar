@@ -83,6 +83,7 @@ struct Turn<'a> {
     unsettled_host_call: bool,
     unclassified_tool_stream: bool,
     provider_session: Option<String>,
+    origin: session::Origin,
     last_words: Option<String>,
     // A possible no-update marker stays out of chat until it becomes ordinary text.
     routine_text: HashMap<String, Option<String>>,
@@ -466,7 +467,15 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         .iter()
         .map(|o| (o.spec.name.replace(['.', '-'], "_"), (o.spec.name.clone(), o.spec.title.clone())))
         .collect();
+    let origin = k.db().read(|db| {
+        session::Origin::capture(
+            db,
+            &r,
+            s.id.as_deref().map(|id| (run.conversation_id.as_str(), run.agent_id.as_str(), id)),
+        )
+    })?;
     let mut t = Turn {
+        origin,
         k,
         run,
         agent: a,
@@ -739,7 +748,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     || t.private_project(tx)?
                     || conversation::history_changed_since(tx, &t.run.conversation_id, told.history_mark)?
                 {
-                    session::leave_from_turn(tx, &t.run, &t.r.provider_id, id)?;
+                    session::leave_from_turn(tx, &t.run, &t.origin, id)?;
                 }
                 Ok(())
             })?;
@@ -991,7 +1000,7 @@ impl Turn<'_> {
                     || self.private_project(tx)?
                     || conversation::history_changed_since(tx, &self.run.conversation_id, told.history_mark)?)
             {
-                session::leave_from_turn(tx, &self.run, &self.r.provider_id, s)?;
+                session::leave_from_turn(tx, &self.run, &self.origin, s)?;
             }
             if run.is_some() {
                 self.count(tx)?;
@@ -1010,16 +1019,16 @@ impl Turn<'_> {
         // A later requester may have joined since these facts were reviewed.
         // Never resume a provider copy that could bypass the audience check.
         if told.transient_memory || self.supervised_excerpt || self.private_project(tx)? {
-            return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
+            return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.origin, id));
         }
         let chat = &self.run.conversation_id;
         if conversation::history_changed_since(tx, chat, told.history_mark)? {
-            return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
+            return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.origin, id));
         }
         session::save(
             tx,
             &self.run,
-            &self.r.provider_id,
+            &self.origin,
             session::Seen {
                 id,
                 upto: seen,
@@ -1089,7 +1098,7 @@ impl Turn<'_> {
             let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);
             if uncertain {
                 // The provider's copy might contain a rejected correction.
-                session::release_private(tx, &run, &self.r.provider_id, id)?;
+                session::release_private(tx, &run, &self.origin, id)?;
             } else {
                 self.save_session(tx, told, id, seen, Some(&self.usage))?;
             }

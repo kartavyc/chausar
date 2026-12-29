@@ -141,6 +141,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         && run.budget.tool_calls.is_none()
         && r.runtime.capabilities().compact
     {
+        let origin = c.read(|db| crate::session::Origin::capture(db, r, Some((chat, &a.id, id))))?;
         match r.runtime.compact(id).await {
             Ok(Some(new)) => {
                 c.write(|tx| {
@@ -150,7 +151,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
                     )?;
                     if there == 0 {
                         // Given up meanwhile, because something in it was deleted.
-                        crate::session::leave(tx, &run.workspace_id, &r.provider_id, &new, Some(chat))?;
+                        origin.leave(tx, &run.workspace_id, &new, Some(chat))?;
                     } else {
                         tx.emit(NewEvent::new(&run.workspace_id, "conversations", "context_compacted", chat, json!({})))?;
                     }

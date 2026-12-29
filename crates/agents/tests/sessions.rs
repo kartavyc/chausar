@@ -1,4 +1,6 @@
 //! What is deleted here is deleted from the runtime's own copy of the conversation as well.
+#[path = "sessions/accounts.rs"]
+mod accounts;
 mod common;
 use chausar_kernel::testkit::{self, eventually};
 use chausar_kernel::{Code, Error};

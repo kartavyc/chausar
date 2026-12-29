@@ -322,7 +322,7 @@ async fn native(
     // An in-place request may still be running at the provider after a lost
     // response or cancellation. Keep its copy on record, but fence off reuse
     // until the provider confirms which session is safe to continue with.
-    job.write(|tx| {
+    let origin = job.write(|tx| {
         check(tx)?;
         let detached = tx.execute(
             "UPDATE agent_sessions SET session=NULL,usage=json_remove(usage,'$.context_tokens')
@@ -332,7 +332,7 @@ async fn native(
         if detached != 1 {
             return Err(Error::conflict(CHANGED));
         }
-        Ok(())
+        crate::session::Origin::capture(tx, &client, Some((&request.chat, &request.agent, session)))
     })?;
     let updated = tokio::select! {
         biased;
@@ -360,7 +360,7 @@ async fn native(
             return Ok(true);
         }
         if let Some(new) = updated.as_deref().filter(|new| *new != session) {
-            crate::session::leave(tx, ws, &client.provider_id, new, Some(&request.chat))?;
+            origin.leave(tx, ws, new, Some(&request.chat))?;
         }
         Ok(false)
     })?;
