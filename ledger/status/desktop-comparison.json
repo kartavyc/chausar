@@ -624,8 +624,8 @@
       {
         "id": "OB-providers-012",
         "status": "partial",
-        "file": "crates/providers/tests/manage.rs",
-        "note": "Settings supports account setup, model visibility and selected cache controls. A changed sign-in prevents an old approval granting business access even if the label and expiry stay the same. Rechecking the same login preserves approval. Older callers, equivalent settings across providers and live usage still need work."
+        "file": "ui/tests/unit/connection-owner.test.tsx",
+        "note": "Settings separates connection checks, model replies and business access. Checks stay with the chosen business. A changed account or destination blocks a stale approval or key form. Model visibility and selected cache controls exist. Older callers, consistent controls across providers and live usage still need work."
       },
       {
         "id": "OB-providers-013",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/mail-filing.spec.ts",
-        "note": "New mail can be filed by exact sender or domain. Older messages stay put, stopping is effective and uncertain moves never repeat. Local tests cover domain HTTPS and Mozilla lookup, basic formatting with embedded pictures, signed drafts, reviewed files, folders and Reply all for the latest incoming host-owner IMAP message. Older copies need manual entry. MX and SRV discovery, richer formats and live delivery remain open."
+        "file": "ui/tests/e2e/mail-owner-proof.spec.ts",
+        "note": "After an empty lookup, the owner can review provider settings before connecting. Local tests cover domain and Mozilla lookup, filing by sender or domain, signatures, inline pictures, bounded text, table and image previews and Reply all on the latest incoming owner message. Older copies need manual entry. MX and SRV discovery, richer formats and live delivery remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1296,8 +1296,8 @@
       {
         "id": "OB-workflows-009",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-agent-edits.spec.ts",
-        "note": "The canvas shows which steps an agent changed. The owner can review and recover a draft after a concurrent edit. The upstream animated editing cursor differs."
+        "file": "ui/tests/e2e/workflow-owner-proof.spec.ts",
+        "note": "After a verified agent save, the pointer visits the changed steps. Reduced motion hides it. The owner can review the exact edits and prices without starting a run. Concurrent drafts are recoverable. Live editing before save and equivalent starter templates are unverified."
       },
       {
         "id": "OB-workflows-010",
@@ -1314,8 +1314,8 @@
       {
         "id": "OB-workflows-012",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-media-cost.spec.ts",
-        "note": "The canvas shows known dollar estimates, free steps and unknown prices separately after reopening in English or Hindi. Paid steps require review. Provider credit estimates remain open."
+        "file": "ui/tests/e2e/workflow-owner-proof.spec.ts",
+        "note": "Review shows individual media orders, their price source, disconnected services and approval steps without running the workflow. English and Hindi checks separate known dollar estimates, free steps and unknown prices. Provider credit estimates remain open."
       },
       {
         "id": "OB-workflows-013",
@@ -1398,8 +1398,8 @@
       {
         "id": "OB-files-006",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-deliverable.spec.ts",
-        "note": "Open Files and results to see saved and attached versions in one thread. Look up folders, review moves and copies, and return to the message. Only changes recorded in that chat appear. Unverified paths have no download action."
+        "file": "ui/tests/e2e/deliverables-owner-proof.spec.ts",
+        "note": "Files and results shows saved and attached versions from the current chat. Compare two recorded text revisions and return to the source message without losing a draft. Later private edits stay out of the comparison. Unverified paths have no download action. Changes outside this chat are not covered."
       },
       {
         "id": "OB-files-007",
@@ -1608,8 +1608,8 @@
       {
         "id": "OB-onboarding-002",
         "status": "partial",
-        "file": "ui/tests/unit/onboarding-protections.test.tsx",
-        "note": "Desktop can lead with installed Codex or Claude, then an API key option. Other choices include installed OpenCode Zen models without a key. Mac Codex setup has download progress and recovery. Local checks cover explicit selection and cancellation. There is no equivalent hosted free plan first or verified progress for every provider."
+        "file": "ui/src/features/start/choices.tsx",
+        "note": "Returning owners see their usual AI or a single saved connection first. Setup avoids guessing between multiple accounts. It offers installed Codex or Claude, API keys and OpenCode Zen models. Mac Codex download progress and recovery work locally. A hosted free plan and progress for every provider remain open."
       },
       {
         "id": "OB-onboarding-003",
@@ -1746,8 +1746,8 @@
       {
         "id": "OB-settings-016",
         "status": "partial",
-        "file": "ui/tests/unit/content-paid-review.test.tsx",
-        "note": "Owners can require approval for automated paid media and cap pictures and videos per run or across open orders. The separate account spending ceiling links to those limits for eligible owners. Selecting a pooled credit balance or different approval rules by type remains open."
+        "file": "ui/tests/e2e/spending-owner-proof.spec.ts",
+        "note": "Owners can require approval for paid media and cap requests per run or across open orders. The spending screen explains what counts, shows remaining media orders separately from money and updates without changing the account. Choosing a shared balance or different approval rules by type remains open."
       },
       {
         "id": "OB-desktop_shell-001",

@@ -55,10 +55,10 @@ test("only the successful final answer carries the deliverable and keeps its rev
   const search = picker.getByPlaceholder("Search names, columns or senders");
   await search.fill("Delivery/");
   await expect(rows).toHaveCount(2);
-  await rows
+  const history = rows
     .filter({ hasText: "Version 2" })
-    .getByRole("button", { name: "History of Checklist.txt" })
-    .click();
+    .getByRole("button", { name: "History of Checklist.txt" });
+  await history.click();
   await expect(picker).toContainText("File history in this chat");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("Saved and attached · Version 2");
@@ -68,8 +68,14 @@ test("only the successful final answer carries the deliverable and keeps its rev
   await expect(prior).toContainText("Saved version 1");
   await expect(prior).toContainText("First version");
   await page.keyboard.press("Escape");
+  await expect(prior).toBeHidden();
   await picker.getByRole("button", { name: "Back to results" }).click();
+  await expect(history).toBeFocused();
   await expect(search).toHaveValue("Delivery/");
+  // The refocused History icon can have a tooltip, which gets Escape first.
+  await page.keyboard.press("Tab");
+  await expect(rows.filter({ hasText: "Version 2" }).getByRole("button", { name: "Preview" })).toBeFocused();
+  await expect(page.getByRole("tooltip")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await app.call("files.write", { path, text: "Changed by the owner", expect_version: 2 }, ws);

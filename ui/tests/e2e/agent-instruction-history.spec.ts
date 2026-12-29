@@ -124,7 +124,15 @@ test("unsaved instructions block restore and a stale revision requires a new rev
   const latest = await read();
   expect(latest.current).toBe("Edited during restore");
 
-  await chooseVersion(dialog, /^Version 1,/);
+  // The conflict response and the edit event each refresh the menu. A refresh can
+  // disable the picker between focus and Enter. Reopen only if it stayed closed.
+  const picker = dialog.getByRole("combobox", { name: "Earlier version" });
+  const version = page.getByRole("option", { name: /^Version 1,/ });
+  await expect(async () => {
+    if (!(await version.isVisible())) await picker.press("Enter", { timeout: 1000 });
+    await expect(version).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 7000 });
+  await version.press("Enter");
   await expect(dialog.getByRole("textbox", { name: "Current instructions" })).toHaveValue(latest.current);
   await restore.click();
   await expect(dialog).toBeHidden();
