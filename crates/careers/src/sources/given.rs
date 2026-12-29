@@ -26,15 +26,37 @@ pub fn own_page(domain: &str) -> String {
 
 /// The board and the employer's name on it, or the page to read.
 pub fn source(url: &str) -> Result<(Platform, String)> {
-    let Some((platform, name)) = adapters::detect(url.trim()) else {
-        return Ok((Platform::Website, address(url)?.to_string()));
+    let parsed = address(url)?;
+    let host = parsed.host_str().unwrap_or_default();
+    let invalid = || {
+        Error::invalid("That is not how an employer is named on a job board.")
+            .recovery("Copy the address of the employer's list of jobs.")
     };
-    if adapters::is_name(&name) {
-        Ok((platform, name))
-    } else {
-        Err(Error::invalid("That is not how an employer is named on a job board.")
-            .recovery("Copy the address of the employer's list of jobs."))
+    if parsed.password().is_some() || !parsed.username().is_empty() {
+        return Err(invalid());
     }
+    let known = matches!(
+        host,
+        "jobs.lever.co"
+            | "jobs.ashbyhq.com"
+            | "boards.greenhouse.io"
+            | "job-boards.greenhouse.io"
+            | "job-boards.eu.greenhouse.io"
+            | "boards-api.greenhouse.io"
+            | "jobs.smartrecruiters.com"
+            | "careers.smartrecruiters.com"
+            | "apply.workable.com"
+    );
+    if known && parsed.path().trim_matches('/').is_empty() {
+        return Err(invalid());
+    }
+    let Some((platform, name)) = adapters::detect(url.trim()) else {
+        if known {
+            return Err(invalid());
+        }
+        return Ok((Platform::Website, parsed.to_string()));
+    };
+    if adapters::is_name(&name) { Ok((platform, name)) } else { Err(invalid()) }
 }
 
 /// What will be opened because of a company and, where there is one, a page of theirs. A company we

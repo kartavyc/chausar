@@ -5,6 +5,10 @@ use super::adapters::{Posting, Reading, yearly};
 use super::fetch::{ReadError, Reader, origin, same_site};
 use crate::text::{self, pat};
 use crate::time;
+use chausar_connect::adapters::jobboards::{
+    deadline,
+    evidence::{labels, with_employment},
+};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -115,15 +119,19 @@ fn posting(j: &Value, at: &str) -> Option<Posting> {
     let pay = first(&j["baseSalary"]);
     let range = &pay["value"];
     Some(Posting {
-        city,
+        city: if remote { labels(&j["applicantLocationRequirements"]).unwrap_or(city) } else { city },
         remote: text::remote_of(&title, None, Some(remote)),
         url,
         external_id: None,
         posted_at: time::parse(&j["datePosted"]),
-        text: text::strip_html(j["description"].as_str().unwrap_or("")),
+        text: with_employment(
+            &j["employmentType"],
+            text::strip_html(j["description"].as_str().unwrap_or("")),
+        ),
+        valid_through: deadline(&j["validThrough"]),
         salary: yearly(
-            if range.is_object() { &range["minValue"] } else { range },
-            if range.is_object() { &range["maxValue"] } else { range },
+            range.get("minValue").or_else(|| range.get("value")).unwrap_or(&Value::Null),
+            range.get("maxValue").or_else(|| range.get("value")).unwrap_or(&Value::Null),
             pay["currency"].as_str().unwrap_or(""),
             range["unitText"].as_str().unwrap_or(""),
         ),

@@ -219,6 +219,28 @@ pub fn wake_rested(tx: &Tx, ws: &str) -> Result<()> {
 fn touching_role(c: &Connection, role: &str, states: &str) -> Result<Vec<Opportunity>> {
     all(c, &format!("{SELECT} WHERE o.role_id=? AND o.state IN ({states})"), [role], row)
 }
+/// A quote or grade for an earlier version cannot justify a new shortlist.
+/// Leave the candidate's answers, applications and historical records intact.
+pub(crate) fn posting_changed(tx: &Tx, role: &str, title: &str, url: &str) -> Result<()> {
+    for o in touching_role(tx, role, "'found','eligible','shown','unsuitable'")? {
+        if o.decided_at.is_some() {
+            continue;
+        }
+        if matches!(o.state, OpportunityState::Eligible | OpportunityState::Shown) {
+            advance(tx, &o.id, OpportunityEvent::Drop, Some("the posting changed"))?;
+            advance(tx, &o.id, OpportunityEvent::Reconsider, None)?;
+        }
+        tx.execute(
+            "UPDATE careers_opportunities SET title=?,url=?,grade=NULL,summary=NULL,reasons='[]',gaps='[]' WHERE id=?",
+            params![title, url, o.id],
+        )?;
+        if o.state == OpportunityState::Shown {
+            due::tidy(tx, &o.candidate_id)?;
+        }
+    }
+    Ok(())
+}
+
 /// A job left the pool. Candidates hear about it only if they had already been shown it.
 pub fn role_gone(tx: &Tx, ws: &str, role: &str, why: &str) -> Result<()> {
     for o in touching_role(tx, role, "'found','eligible','shown','accepted'")? {

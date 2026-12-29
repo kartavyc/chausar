@@ -7,6 +7,9 @@ use chausar_net::Guard;
 use reqwest::{Method, StatusCode, header};
 use std::time::Duration;
 
+const BOARD_MISSING: &str =
+    "The board was not found. Check the employer’s public careers link before trying again.";
+
 const MAX_BODY: usize = 24 * 1024 * 1024;
 pub const AGENT: &str = "Mozilla/5.0 (compatible; job-board-reader/1.0)";
 
@@ -29,6 +32,7 @@ impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             ReadError::HumanCheck => write!(f, "The site asked for a human check."),
+            ReadError::Status(404 | 410) => f.write_str(BOARD_MISSING),
             ReadError::Status(s) => write!(f, "The site answered with error {s}."),
             ReadError::Shape(s) => write!(f, "The site's answer was not in the usual form: {s}."),
             ReadError::Network(s) => write!(f, "The site could not be reached: {s}."),

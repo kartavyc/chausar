@@ -35,8 +35,10 @@ pub enum Slot {
     NotThis,
     /// A company they do not want. One at a time.
     ExcludedCompany,
-    /// true or false.
+    /// Only explicit freelance or contract work without a full-time requirement.
     FreelanceOnly,
+    /// Only remote roles explicitly advertised worldwide. Local eligibility still needs checking.
+    WorldwideRemoteOnly,
     /// The kind of work, in a few words.
     Field,
 }
@@ -64,7 +66,7 @@ impl Slot {
                 }
                 if list.is_empty() { bad("Give at least one.") } else { Ok(json!(list)) }
             }
-            Slot::RemoteOk | Slot::FreelanceOnly => {
+            Slot::RemoteOk | Slot::FreelanceOnly | Slot::WorldwideRemoteOnly => {
                 if v.is_boolean() {
                     Ok(v)
                 } else {
@@ -147,13 +149,15 @@ pub struct Prefs {
     pub not_these: Vec<String>,
     pub excluded_companies: Vec<String>,
     pub freelance_only: bool,
+    #[serde(default)]
+    pub worldwide_remote_only: bool,
     pub field: Option<String>,
 }
 impl Prefs {
     /// Enough to look for roles: something to search for and somewhere to search.
     pub fn searchable(&self) -> bool {
         !(self.roles.is_empty() && self.keywords.is_empty())
-            && (!self.cities.is_empty() || self.remote_ok == Some(true))
+            && (!self.cities.is_empty() || self.remote_ok == Some(true) || self.worldwide_remote_only)
     }
 }
 pub fn active(c: &Connection, candidate: &str) -> Result<Vec<Constraint>> {
@@ -180,6 +184,7 @@ pub fn load(c: &Connection, candidate: &str) -> Result<Prefs> {
             Slot::NotThis => p.not_these.push(s()),
             Slot::ExcludedCompany => p.excluded_companies.push(s()),
             Slot::FreelanceOnly => p.freelance_only = x.value == true,
+            Slot::WorldwideRemoteOnly => p.worldwide_remote_only = x.value == true,
             Slot::Field => p.field = Some(s()),
         }
     }
@@ -353,7 +358,7 @@ fn audit(c: &Connection, candidate: &str) -> Result<Vec<String>> {
 pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.candidate_prefer", "Record what a candidate wants")
-            .describe("One preference at a time. Mark it explicit only when the candidate said it, with the statement and their exact words. The latest explicit answer wins; inferred ones never replace it."),
+            .describe("Record one preference at a time. Use freelance_only for freelance or contract work without a full-time requirement. Use worldwide_remote_only only if they require worldwide listings. Mark explicit only with their statement and exact words. Their latest explicit answer wins over inference."),
         |c: Ctx, i: PrefSave| async move {
             access::check(&c, &i.candidate_id, "careers.candidate_prefer")?;
             let ws = c.workspace()?.to_string();

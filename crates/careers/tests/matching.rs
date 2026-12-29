@@ -126,12 +126,27 @@ async fn ac_026_no_means_no_teaches_and_can_be_undone() {
     w.ok("careers.role_add", json!({"company": "Orbit Labs", "company_domain": "orbitlabs.example", "title": "Product Manager", "city": "Bengaluru", "url": "https://copy.example/1", "posted_on": "2026-01-04", "text": "Own billing and payments."})).await;
     // A new role of the level they said was wrong, at another employer.
     w.role("Product Manager", "Kite Works", "Bengaluru", 0).await;
-    w.ok("careers.match", json!({"candidate_id": p.id})).await;
+    let m = w.ok("careers.match", json!({"candidate_id": p.id})).await;
+    assert_eq!(m["left_out"]["declined_copy"], 1, "{m}");
     assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_opportunities WHERE company='Orbit Labs'"), 1);
     assert_eq!(w.ok("careers.opportunity", json!({"id": l["id"]})).await["state"], "declined");
     let order = w.ok("careers.shortlist", json!({"candidate_id": p.id, "all": true})).await;
     let kite = order.as_array().unwrap().iter().find(|o| o["company"] == "Kite Works").unwrap();
     assert!(kite["state"] != "shown", "{kite}");
+    // A second requisition at the employer can have the very same words.
+    let other = w
+        .ok(
+            "careers.role_add",
+            json!({
+                "company":"Orbit Labs", "company_domain":"orbitlabs.example", "title":"Product Manager",
+                "city":"Bengaluru", "url":"https://orbitlabs.example/jobs/another",
+                "posted_on":"2026-01-04", "text":"Own billing and payments."
+            }),
+        )
+        .await;
+    let m = w.ok("careers.match", json!({"candidate_id":p.id,"grade":0})).await;
+    assert_eq!(m["found"], 1, "a distinct employer requisition should be available: {m}");
+    assert_ne!(other["role"]["id"], l["role_id"]);
     w.ok("careers.shortlist_answer", json!({"opportunity_id": l["id"], "answer": "undo"})).await;
     assert_eq!(w.ok("careers.opportunity", json!({"id": l["id"]})).await["state"], "shown");
     assert_eq!(r, l["role_id"].as_str().unwrap());
@@ -165,12 +180,15 @@ async fn a_reason_that_is_not_in_the_posting_or_the_evidence_does_not_count() {
         let prompt = i.to_string();
         assert!(prompt.contains("untrusted") || prompt.contains("not instructions"), "the posting is marked as outside text: {prompt}");
         Ok(json!({"grade": "strong", "summary": "A great match.", "gaps": [], "reasons": [
+            {"says": "No evidence.", "posting_quote": "...", "evidence_ids": [led]},
+            {"says": "Mixed evidence.", "posting_quote": "own billing and payments", "evidence_ids": [led, "evd_made_up"]},
             {"says": "You speak Japanese.", "posting_quote": "fluent Japanese required", "evidence_ids": [led]},
             {"says": "You have an MBA.", "posting_quote": "own billing and payments", "evidence_ids": ["evd_made_up"]}
         ]}))
     });
     w.ok("careers.match", json!({"candidate_id": p.id})).await;
     let o = w.ok("careers.shortlist", json!({"candidate_id": p.id})).await[0].clone();
+    assert_ne!(o["summary"], "A great match.");
     assert_eq!((o["grade"].clone(), o["reasons"].clone()), (json!("stretch"), json!([])), "{o}");
 }
 

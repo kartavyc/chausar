@@ -8,10 +8,17 @@ use crate::prefs::{self, Prefs};
 use crate::roles::{self, Role};
 use crate::text::{self, pat};
 use crate::{guard, time};
+use chausar_connect::adapters::jobboards::evidence::{contract_quote, worldwide};
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Error, Ms, Result, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+const UNVERIFIED: &str = "The last board check failed. Check the listing before choosing it.";
+const CONTRACT_UNCONFIRMED: &str =
+    "The listing does not confirm freelance or contract work without a full-time requirement.";
+const WORLDWIDE_UNCONFIRMED: &str = "The listing does not confirm worldwide remote work.";
+const NO_REMOTE: &str = "They do not want remote work.";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Reason {
@@ -36,7 +43,7 @@ pat!(
     BANKING,
     r"\b(?:investment bank(?:ing|er)?|ibd|m&a advisory|equity capital markets|debt capital markets)\b"
 );
-pat!(CONTRACT, r"\b(?:contract|contractor|freelance|consultant|part[- ]time|gig|temporary|interim)\b");
+
 pat!(
     NEGATION,
     r"^(?:please )?(?:no|not|avoid|never|nothing in|no more|anything but|don't want|do not want)\s+(?:any\s+|in\s+)?"
@@ -48,6 +55,7 @@ pub struct Judge {
     employers: guard::Employers,
     /// Levels the candidate turned down as wrong.
     wrong_levels: Vec<i32>,
+    unavailable: std::collections::HashSet<String>,
     estate: bool,
     banking: bool,
     phrases: Vec<String>,
@@ -61,12 +69,23 @@ impl Judge {
             [candidate],
             |r| r.get::<_, String>(0),
         )?;
-        Ok(Judge::new(
+        let mut judge = Judge::new(
             prefs::load(c, candidate)?,
             guard::employers(c, candidate)?,
             wrong.iter().filter_map(|l| text::band(l)).collect(),
             now,
-        ))
+        );
+        // A failed read is neither a withdrawal nor evidence the job is still open.
+        judge.unavailable = all(
+            c,
+            "SELECT s.id FROM careers_sources s JOIN careers_candidates c
+            ON c.workspace_id=s.workspace_id WHERE c.id=? AND s.state IN ('failing','blocked')",
+            [candidate],
+            |r| r.get::<_, String>(0),
+        )?
+        .into_iter()
+        .collect();
+        Ok(judge)
     }
     pub fn new(prefs: Prefs, employers: guard::Employers, wrong_levels: Vec<i32>, now: Ms) -> Judge {
         let (mut estate, mut banking, mut phrases) = (false, false, vec![]);
@@ -81,14 +100,29 @@ impl Judge {
                 phrases.push(p);
             }
         }
-        Judge { prefs, employers, wrong_levels, estate, banking, phrases, now }
+        Judge {
+            prefs,
+            employers,
+            wrong_levels,
+            estate,
+            banking,
+            phrases,
+            now,
+            unavailable: Default::default(),
+        }
     }
 
     /// The first rule a role breaks, or `None` when it passes them all.
     pub fn against(&self, r: &Role) -> Option<Reason> {
         let p = &self.prefs;
-        if r.state != RoleState::Open || r.posted_at < time::posting_cutoff(self.now) {
+        if r.state != RoleState::Open
+            || r.posted_at > self.now
+            || r.posted_at < time::posting_cutoff(self.now)
+        {
             return no("old", "It is no longer advertised, or was posted more than a month ago.");
+        }
+        if r.origin.as_deref().is_some_and(|o| self.unavailable.contains(o.trim_end_matches(":fallback"))) {
+            return no("unverified", UNVERIFIED);
         }
         let key = text::company_key(&r.company);
         if p.excluded_companies.iter().any(|x| {
@@ -137,8 +171,8 @@ impl Judge {
         {
             return no("pay", "It pays less than they need.");
         }
-        if p.freelance_only && !CONTRACT.is_match(&format!("{about} {body}")) {
-            return no("contract", "It is not contract or freelance work.");
+        if p.freelance_only && contract_quote(None, &r.title, r.text.as_deref().unwrap_or("")).is_none() {
+            return no("contract", CONTRACT_UNCONFIRMED);
         }
         if !(p.roles.is_empty() && p.keywords.is_empty()) && !self.wanted(&about, &r.title) {
             return no("work", "The job title does not match what they want.");
@@ -152,7 +186,17 @@ impl Judge {
     }
     fn place(&self, r: &Role) -> Option<Reason> {
         let p = &self.prefs;
-        if r.remote.as_deref() == Some("remote") && p.remote_ok == Some(true) {
+        let remote = r.remote.as_deref() == Some("remote");
+        if remote && p.remote_ok == Some(false) {
+            return no("city", NO_REMOTE);
+        }
+        if p.worldwide_remote_only {
+            if !worldwide(remote, &r.city, &r.title, r.text.as_deref().unwrap_or("")) {
+                return no("worldwide", WORLDWIDE_UNCONFIRMED);
+            }
+            return None;
+        }
+        if remote && p.remote_ok == Some(true) {
             return None;
         }
         let city = text::city(&r.city);
@@ -206,7 +250,7 @@ fn estate(about: &str, body: &str) -> bool {
     ESTATE_BRANDS.is_match(about) || ESTATE.is_match(&clean(about)) || ESTATE.is_match(&clean(body))
 }
 /// Whole words only: "sales" is not in "salesforce".
-fn has(text: &str, phrase: &str) -> bool {
+pub(crate) fn has(text: &str, phrase: &str) -> bool {
     let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     !phrase.is_empty()
         && text

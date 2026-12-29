@@ -43,7 +43,7 @@ pub(super) struct Proposal {
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::write(CREATE, "Create a customer or lead")
-            .describe("Propose one new customer or lead with its fields and starting stage. The owner reviews it before it is saved.")
+            .describe("Propose one known customer or lead with supported fields and starting stage. Leave unknown terms out. A job listing alone does not establish a customer or permission to contact them. The owner reviews the record before it is saved.")
             .owners_yes("The owner reviews each new customer or lead.")
             .fixed_approval()
             .owner_only()

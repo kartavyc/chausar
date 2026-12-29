@@ -2,6 +2,25 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This board is already linked to a different employer.": "यह बोर्ड पहले से किसी दूसरे नियोक्ता से जुड़ा है।",
+  "Check the employer and the public board link before continuing.":
+    "आगे बढ़ने से पहले नियोक्ता और सार्वजनिक जॉब बोर्ड का लिंक जाँचें।",
+  "The posting or candidate details changed during grading.":
+    "मिलान के दौरान विज्ञापन या उम्मीदवार की जानकारी बदल गई।",
+  "Review the changes and match again.": "बदलाव जाँचकर फिर से मिलान करें।",
+  "The board was not found. Check the employer’s public careers link before trying again.":
+    "जॉब बोर्ड नहीं मिला। फिर कोशिश करने से पहले नियोक्ता के सार्वजनिक करियर पेज का लिंक जाँचें।",
+  "The last board check failed. Check the listing before choosing it.":
+    "पिछली बार बोर्ड की जाँच नहीं हो पाई। चुनने से पहले विज्ञापन जाँचें।",
+  "The listing does not confirm freelance or contract work without a full-time requirement.":
+    "विज्ञापन से यह पक्का नहीं होता कि फ़ुल टाइम की शर्त के बिना फ़्रीलांस या अनुबंध पर काम मिल सकता है।",
+  "The listing does not confirm worldwide remote work.":
+    "विज्ञापन से यह पक्का नहीं होता कि दुनिया में कहीं से भी काम कर सकते हैं।",
+  "They do not want remote work.": "उन्हें रिमोट काम नहीं चाहिए।",
+  "Check where you can work from and which hours are required.": "जाँचें कि आप कहाँ से और किन घंटों में काम कर सकते हैं।",
+  "Check the pay and currency with the employer.": "नियोक्ता से भुगतान की राशि और मुद्रा की पुष्टि करें।",
+  "We could not tie this role to anything you have confirmed.":
+    "इस पद का मिलान आपकी किसी पक्की की गई जानकारी से नहीं हो सका।",
   "The job search desk must check the last letter before erasing a candidate.":
     "उम्मीदवार का डेटा मिटाने से पहले नौकरी खोज डेस्क को आख़िरी पत्र की जाँच करनी होगी।",
   "Update the job search playbook and run the erasure workflow again.":

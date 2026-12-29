@@ -4,7 +4,8 @@
 use super::fetch::{ReadError, Reader};
 use super::website;
 use crate::{text, time};
-use chausar_kernel::Ms;
+use chausar_connect::adapters::jobboards::{deadline, evidence::with_employment};
+use chausar_kernel::{Money, Ms};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -98,9 +99,10 @@ pub struct Posting {
     pub url: String,
     pub external_id: Option<String>,
     pub posted_at: Option<Ms>,
+    pub valid_through: Option<Ms>,
     pub text: String,
     /// Yearly, in the currency's smallest unit.
-    pub salary: Option<(i64, i64, String)>,
+    pub salary: Option<AnnualPay>,
     pub field: Option<String>,
     /// The board's id, when the text needs a second request.
     pub detail: Option<String>,
@@ -129,19 +131,25 @@ pub struct Reading {
 pub fn detect(url: &str) -> Option<(Platform, String)> {
     let host = text::domain(url);
     let path = url.split_once("://").map_or(url, |x| x.1).split_once('/').map_or("", |x| x.1);
-    let mut parts = path.split(['/', '?', '#']).filter(|p| !p.is_empty());
+    let path = path.split(['?', '#']).next()?;
+    let mut parts = path.split('/').filter(|p| !p.is_empty());
     let mut first = || parts.next().map(str::to_string);
     let found = |p, s: Option<String>| s.filter(|s| !s.is_empty()).map(|s| (p, s));
     match host.as_str() {
         "boards.greenhouse.io" | "job-boards.greenhouse.io" | "job-boards.eu.greenhouse.io" => {
             match first() {
                 Some(s) if s == "embed" => url
-                    .split_once("for=")
-                    .and_then(|x| found(Platform::Greenhouse, x.1.split('&').next().map(Into::into))),
+                    .split_once('?')
+                    .and_then(|(_, query)| {
+                        query.split('#').next()?.split('&').find_map(|p| p.strip_prefix("for="))
+                    })
+                    .and_then(|name| found(Platform::Greenhouse, Some(name.into()))),
                 s => found(Platform::Greenhouse, s),
             }
         }
-        "boards-api.greenhouse.io" => found(Platform::Greenhouse, path.split('/').nth(2).map(Into::into)),
+        "boards-api.greenhouse.io" => {
+            found(Platform::Greenhouse, path.strip_prefix("v1/boards/")?.split('/').next().map(Into::into))
+        }
         "jobs.lever.co" => found(Platform::Lever, first()),
         "jobs.ashbyhq.com" => found(Platform::Ashby, first()),
         "jobs.smartrecruiters.com" | "careers.smartrecruiters.com" => {
@@ -205,25 +213,40 @@ fn posting_id(v: &Value) -> Option<String> {
         .map(str::to_owned)
         .or_else(|| v.as_u64().map(|id| id.to_string()))
 }
-/// Yearly pay in minor units. Monthly, hourly and unclear figures are left out instead of guessed.
-pub fn yearly(min: &Value, max: &Value, currency: &str, period: &str) -> Option<(i64, i64, String)> {
-    let p = period.to_lowercase();
-    if !(p.contains("year") || p.contains("annual") || p == "yr") || currency.len() != 3 {
+/// Advertised lower and upper bounds in minor units, and their currency.
+/// A missing bound is unknown. Never copy the other bound into it.
+pub type AnnualPay = (Option<i64>, Option<i64>, String);
+
+/// Monthly, hourly and unclear figures are left out instead of guessed.
+pub fn yearly(min: &Value, max: &Value, currency: &str, period: &str) -> Option<AnnualPay> {
+    if !matches!(
+        period.trim().to_ascii_lowercase().as_str(),
+        "year"
+            | "yearly"
+            | "1 year"
+            | "annual"
+            | "annually"
+            | "yr"
+            | "per-year-salary"
+            | "per year"
+            | "per_year"
+    ) {
         return None;
     }
-    let cur = currency.to_uppercase();
-    let exp = chausar_kernel::money::exponent(&cur);
-    // Boards send whole units, as a number or a string. Anything after the point is dropped from a
-    // yearly figure, which is how they are advertised.
-    let n = |v: &Value| -> Option<i64> {
-        let whole = v.as_i64().or_else(|| v.as_f64().map(|f| f.trunc() as i64)).or_else(|| {
-            v.as_str().and_then(|s| s.split('.').next()).and_then(|s| s.replace(',', "").parse().ok())
-        })?;
-        whole.checked_mul(10i64.pow(exp)).filter(|x| *x > 0)
+    let cur = currency.trim().to_ascii_uppercase();
+    let amount = |v: &Value| -> Option<Option<i64>> {
+        if v.is_null() {
+            return Some(None);
+        }
+        let raw = v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string());
+        let m = Money::parse(&raw, &cur).ok()?;
+        (m.minor > 0).then_some(Some(m.minor))
     };
-    let (a, z) = (n(min), n(max));
-    let (a, z) = (a.or(z)?, z.or(a)?);
-    Some((a.min(z), a.max(z), cur))
+    let (lo, hi) = (amount(min)?, amount(max)?);
+    if lo.is_none() && hi.is_none() || lo.zip(hi).is_some_and(|(a, b)| a > b) {
+        return None;
+    }
+    Some((lo, hi, cur))
 }
 
 async fn greenhouse(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError> {
@@ -241,6 +264,7 @@ async fn greenhouse(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadE
                 external_id: posting_id(&j["id"]),
                 // `updated_at` moves with every edit, so it is not a posting date.
                 posted_at: time::parse(&j["first_published"]),
+                valid_through: deadline(&j["application_deadline"]),
                 text: text::strip_html(&s(&j["content"])),
                 field: j["departments"][0]["name"].as_str().map(Into::into),
                 ..Default::default()
@@ -277,7 +301,7 @@ async fn lever(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                 url: s(&j["hostedUrl"]),
                 external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["createdAt"]),
-                text: body,
+                text: with_employment(&j["categories"]["commitment"], body),
                 salary: yearly(
                     &pay["min"],
                     &pay["max"],
@@ -285,7 +309,7 @@ async fn lever(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                     pay["interval"].as_str().unwrap_or(""),
                 ),
                 field: j["categories"]["team"].as_str().map(Into::into),
-                detail: None,
+                ..Default::default()
             });
         }
         if page.len() < STEP {
@@ -307,7 +331,9 @@ async fn ashby(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|c| c["compensationType"] == "Salary")
+                .find(|c| {
+                    j["shouldDisplayCompensationOnJobPostings"] != false && c["compensationType"] == "Salary"
+                })
                 .cloned()
                 .unwrap_or_default();
             let place = s(&j["location"]);
@@ -318,7 +344,7 @@ async fn ashby(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                 url: s(&j["jobUrl"]),
                 external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["publishedAt"]),
-                text: s(&j["descriptionPlain"]),
+                text: with_employment(&j["employmentType"], s(&j["descriptionPlain"])),
                 salary: yearly(
                     &pay["minValue"],
                     &pay["maxValue"],
@@ -326,7 +352,7 @@ async fn ashby(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                     pay["interval"].as_str().unwrap_or(""),
                 ),
                 field: j["department"].as_str().map(Into::into),
-                detail: None,
+                ..Default::default()
             }
         })
         .collect();
@@ -345,7 +371,8 @@ async fn smart(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
         let page = list(&v, "content")?;
         out.pages += 1;
         for j in page {
-            let id = s(&j["id"]);
+            let id =
+                posting_id(&j["id"]).ok_or_else(|| ReadError::Shape("a job identifier is missing".into()))?;
             let place = &j["location"];
             out.postings.push(Posting {
                 title: s(&j["name"]),
@@ -359,11 +386,14 @@ async fn smart(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadError>
                 external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["releasedDate"]),
                 field: j["department"]["label"].as_str().map(Into::into),
+                text: with_employment(&j["typeOfEmployment"]["label"], String::new()),
                 detail: Some(id),
                 ..Default::default()
             });
         }
-        let total = v["totalFound"].as_u64().unwrap_or(0) as usize;
+        let total = v["totalFound"]
+            .as_u64()
+            .ok_or_else(|| ReadError::Shape("the job count is missing".into()))? as usize;
         if page.is_empty() || out.postings.len() >= total {
             out.complete = out.postings.len() >= total;
             break;
@@ -396,7 +426,7 @@ async fn workable(r: &Reader, base: &str, slug: &str) -> Result<Reading, ReadErr
             url: s(&j["url"]),
             external_id: posting_id(&j["shortcode"]),
             posted_at: time::parse(&j["published_on"]).or_else(|| time::parse(&j["created_at"])),
-            text: text::strip_html(&s(&j["description"])),
+            text: with_employment(&j["employment_type"], text::strip_html(&s(&j["description"]))),
             field: j["department"].as_str().map(Into::into),
             ..Default::default()
         })
@@ -423,13 +453,16 @@ async fn recruitee(r: &Reader, base: &str) -> Result<Reading, ReadError> {
                 url: s(&j["careers_url"]),
                 external_id: posting_id(&j["id"]),
                 posted_at: time::parse(&j["published_at"]),
-                text: format!(
-                    "{}\n{}",
-                    text::strip_html(&s(&j["description"])),
-                    text::strip_html(&s(&j["requirements"]))
-                )
-                .trim()
-                .to_string(),
+                text: with_employment(
+                    &j["employment_type_code"],
+                    format!(
+                        "{}\n{}",
+                        text::strip_html(&s(&j["description"])),
+                        text::strip_html(&s(&j["requirements"]))
+                    )
+                    .trim()
+                    .to_string(),
+                ),
                 salary: yearly(
                     &pay["min"],
                     &pay["max"],
@@ -437,7 +470,7 @@ async fn recruitee(r: &Reader, base: &str) -> Result<Reading, ReadError> {
                     pay["period"].as_str().unwrap_or(""),
                 ),
                 field: j["department"].as_str().map(Into::into),
-                detail: None,
+                ..Default::default()
             }
         })
         .collect();
@@ -472,13 +505,16 @@ mod tests {
     fn only_yearly_pay_is_kept() {
         assert_eq!(
             yearly(&json!(2500000), &json!("3500000"), "INR", "per-year-salary"),
-            Some((250_000_000, 350_000_000, "INR".into()))
+            Some((Some(250_000_000), Some(350_000_000), "INR".into()))
         );
         assert_eq!(yearly(&json!(90), &json!(120), "USD", "per-hour-wage"), None);
+        assert_eq!(yearly(&json!(90), &json!(120), "USD", "2 years"), None);
+        assert_eq!(yearly(&json!(120), &json!(90), "USD", "annual"), None);
+        assert_eq!(yearly(&json!("100.501"), &json!(120), "USD", "annual"), None);
         assert_eq!(yearly(&json!(null), &json!(null), "INR", "year"), None);
         assert_eq!(
             yearly(&json!(5_000_000), &json!(null), "JPY", "1 YEAR"),
-            Some((5_000_000, 5_000_000, "JPY".into()))
+            Some((Some(5_000_000), None, "JPY".into()))
         );
     }
     #[test]

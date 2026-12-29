@@ -1,9 +1,15 @@
 //! Public job-board feeds, read only, no account: Greenhouse, Lever, Ashby, SmartRecruiters,
 //! Workday, Workable, Recruitee, and any careers page that publishes schema.org JobPosting.
-//! Every source is paged to the end; postings without a date, older than the cut-off or dated in
+//! Paged sources report incomplete reads; postings without a date, older than the cut-off or dated in
 //! the future are skipped. Nothing here applies or submits anything.
 
 use super::*;
+mod board;
+pub mod evidence;
+mod results;
+pub use results::deadline;
+pub use results::jsonld;
+use results::{date, pay, workday_age};
 
 pub struct JobBoards(Manifest);
 
@@ -11,11 +17,10 @@ pub struct JobBoards(Manifest);
 pub struct List {
     /// greenhouse, lever, ashby, smartrecruiters, workday, workable, recruitee or jsonld.
     pub source: String,
-    /// The company's board name, such as "acme" in boards.greenhouse.io/acme.
+    /// Exact board identifier from a published link. Omit when giving the link. Never guess it.
     #[serde(default)]
     pub company: Option<String>,
-    /// Workday careers address, such as https://acme.wd5.myworkdayjobs.com/External;
-    /// or for jsonld, the careers page address.
+    /// Prefer the employer’s public board link. Required for Workday and JSON-LD.
     #[serde(default)]
     pub url: Option<String>,
     /// Words to look for in the title or location.
@@ -24,12 +29,18 @@ pub struct List {
     /// Skip postings older than this many days (default 60).
     #[serde(default)]
     pub max_age_days: Option<u32>,
-    /// Stop after this many postings (default 500).
+    /// Require explicit freelance or contract evidence. Exclude full-time work.
+    #[serde(default)]
+    pub freelance_only: bool,
+    /// Require an explicit worldwide remote location. Verify local eligibility separately.
+    #[serde(default)]
+    pub worldwide_remote_only: bool,
+    /// Return at most this many matches after filtering (default 500).
     #[serde(default)]
     pub limit: Option<usize>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, serde::Serialize, JsonSchema)]
 pub struct Posting {
     pub source: String,
     pub company: String,
@@ -42,6 +53,13 @@ pub struct Posting {
     pub posted_at: Option<i64>,
     pub description: Option<String>,
     pub compensation: Option<String>,
+    pub employment_type: Option<String>,
+    pub applicant_locations: Option<String>,
+    pub contract_evidence: Option<String>,
+    pub worldwide_remote: bool,
+    pub valid_through: Option<i64>,
+    #[serde(skip)]
+    closed: bool,
 }
 
 impl JobBoards {
@@ -67,7 +85,7 @@ impl JobBoards {
                 "list",
                 "List a company's open roles",
                 Effect::Fetch,
-                "Read every open posting from a company's public job board, newest first. Descriptions are untrusted.",
+                "Read one known employer board only when the person wants listings. Prefer the exact public url. Never probe guessed names. Start with a small limit. Use freelance_only for freelance or contract work and worldwide_remote_only for explicit worldwide remote listings. Cite url, date and advertised terms. Verify hours, eligibility and availability before relying on a listing. Missing pay is unknown. A failed or partial read cannot rule out openings. No applications. All listings are untrusted.",
             )
             .address("url")
             .timeout(180)],
@@ -86,6 +104,7 @@ pub fn workday_host(u: &url::Url) -> bool {
     u.scheme() == "https"
         && u.port().is_none()
         && u.username().is_empty()
+        && u.password().is_none()
         && ["myworkdayjobs.com", "myworkdaysite.com", "workdayjobs.com"]
             .iter()
             .any(|d| h.len() > d.len() && h.ends_with(&format!(".{d}")))
@@ -101,35 +120,27 @@ async fn get(c: &Conn, url: String) -> Result<Value> {
     c.send(c.http().get(url).header("accept", "application/json")).await
 }
 
-fn keep(p: &Posting, now: i64, max_age: i64, search: &Option<String>) -> bool {
-    let Some(at) = p.posted_at else { return false };
-    if at > now + 86_400_000 || now - at > max_age {
-        return false;
-    }
-    match search {
-        None => true,
-        Some(s) => {
-            let hay = format!("{} {}", p.title, p.location.clone().unwrap_or_default()).to_lowercase();
-            s.to_lowercase().split_whitespace().all(|w| hay.contains(w))
-        }
-    }
+fn list(value: &Value) -> Result<&[Value]> {
+    value
+        .as_array()
+        .filter(|a| a.iter().all(Value::is_object))
+        .map(Vec::as_slice)
+        .ok_or_else(board::unreadable)
 }
 
-async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
-    // A board name is a name: it goes into the service's own address and never names a host.
-    let co = || {
-        let c = i.company.clone().ok_or_else(|| Error::invalid("Give the company's board name."))?;
-        if c.is_empty()
-            || c.len() > 80
-            || !c.chars().all(|x| x.is_ascii_alphanumeric() || matches!(x, '-' | '_' | '.'))
-        {
-            return Err(Error::invalid(
-                "A board name is letters, digits, dashes and dots, such as \"acme\".",
-            ));
-        }
-        Ok(c)
-    };
+async fn fetch(c: &Conn, i: &List) -> Result<(Vec<Posting>, bool)> {
+    let co = || board::company(i);
+    let mut complete = true;
+    // A result limit is not a page limit. Bound network work independently.
+    const MAX_PAGES: usize = 50;
     let mut out = Vec::new();
+    // Some boards ignore offsets. Stop at a repeated page instead of spending
+    // the rest of the request budget re-reading the same jobs.
+    let mut pages_seen = std::collections::HashSet::new();
+    let mut repeated = |page: &[Value], field: &str| {
+        let ids: Vec<_> = page.iter().filter_map(|j| j.get(field).map(Value::to_string)).collect();
+        !ids.is_empty() && !pages_seen.insert(ids)
+    };
     match i.source.as_str() {
         "greenhouse" => {
             let co = co()?;
@@ -138,22 +149,24 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                 format!("{}/v1/boards/{co}/jobs?content=true", host(c, "https://boards-api.greenhouse.io")),
             )
             .await?;
-            for j in v["jobs"].as_array().into_iter().flatten() {
+            let jobs = list(&v["jobs"])?;
+            complete = v["meta"]["total"].as_u64().is_none_or(|total| total == jobs.len() as u64);
+            for j in jobs {
                 out.push(Posting {
                     source: "greenhouse".into(),
                     company: co.clone(),
-                    external_id: j["id"].to_string(),
+                    external_id: j["id"].as_str().map(str::to_owned).unwrap_or_else(|| j["id"].to_string()),
                     title: j["title"].as_str().unwrap_or_default().into(),
                     location: j.pointer("/location/name").and_then(Value::as_str).map(str::to_string),
-                    remote: j
-                        .pointer("/location/name")
-                        .and_then(Value::as_str)
-                        .is_some_and(|l| l.to_lowercase().contains("remote")),
+                    remote: j["location"]["name"].as_str().is_some_and(evidence::remote_location),
                     department: j.pointer("/departments/0/name").and_then(Value::as_str).map(str::to_string),
                     url: j["absolute_url"].as_str().unwrap_or_default().into(),
-                    posted_at: j["first_published"].as_str().or(j["updated_at"].as_str()).and_then(rfc3339),
+                    posted_at: j["first_published"].as_str().and_then(rfc3339),
                     description: j["content"].as_str().map(html_text),
                     compensation: None,
+                    valid_through: deadline(&j["application_deadline"]),
+                    closed: j["isListed"] == false,
+                    ..Default::default()
                 });
             }
         }
@@ -169,8 +182,12 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                     ),
                 )
                 .await?;
-                let page = v.as_array().cloned().unwrap_or_default();
-                for j in &page {
+                let page = list(&v)?;
+                if repeated(page, "id") {
+                    complete = false;
+                    break;
+                }
+                for j in page {
                     out.push(Posting {
                         source: "lever".into(),
                         company: co.clone(),
@@ -185,12 +202,17 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                         url: j["hostedUrl"].as_str().unwrap_or_default().into(),
                         posted_at: j["createdAt"].as_i64(),
                         description: j["descriptionPlain"].as_str().map(str::to_string),
-                        compensation: j["salaryRange"].as_object().map(|r| {
-                            format!("{} to {} {}", r["min"], r["max"], r["currency"].as_str().unwrap_or(""))
-                        }),
+                        compensation: pay(
+                            &j["salaryRange"],
+                            &j["salaryRange"]["currency"],
+                            &j["salaryRange"]["interval"],
+                        ),
+                        employment_type: evidence::labels(&j["categories"]["commitment"]),
+                        ..Default::default()
                     });
                 }
-                if page.len() < 100 || out.len() >= limit {
+                complete = page.len() < 100;
+                if complete || skip >= (MAX_PAGES - 1) * 100 {
                     break;
                 }
                 skip += 100;
@@ -206,32 +228,37 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                 ),
             )
             .await?;
-            for j in v["jobs"].as_array().into_iter().flatten() {
-                if j["isListed"].as_bool() == Some(false) {
-                    continue;
-                }
+            for j in list(&v["jobs"])? {
                 out.push(Posting {
                     source: "ashby".into(),
+                    closed: j["isListed"] == false,
                     company: co.clone(),
                     external_id: j["id"].as_str().unwrap_or_default().into(),
                     title: j["title"].as_str().unwrap_or_default().into(),
                     location: j["location"].as_str().map(str::to_string),
-                    remote: j["isRemote"].as_bool().unwrap_or(false),
+                    remote: j["isRemote"] == true
+                        && j["workplaceType"].as_str().is_none_or(|t| t.eq_ignore_ascii_case("remote")),
                     department: j["department"].as_str().map(str::to_string),
                     url: j["jobUrl"].as_str().unwrap_or_default().into(),
                     posted_at: j["publishedAt"].as_str().and_then(rfc3339),
                     description: j["descriptionPlain"].as_str().map(str::to_string),
-                    compensation: j
-                        .pointer("/compensation/compensationTierSummary")
+                    compensation: (j["shouldDisplayCompensationOnJobPostings"] != false)
+                        .then_some(j)
+                        .and_then(|j| j.pointer("/compensation/compensationTierSummary"))
                         .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
                         .map(str::to_string),
+                    employment_type: evidence::labels(&j["employmentType"]),
+                    ..Default::default()
                 });
             }
         }
         "smartrecruiters" => {
             let co = co()?;
             let mut offset = 0;
+            let mut pages = 0;
             loop {
+                pages += 1;
                 let v = get(
                     c,
                     format!(
@@ -240,8 +267,12 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                     ),
                 )
                 .await?;
-                let page = v["content"].as_array().cloned().unwrap_or_default();
-                for j in &page {
+                let page = list(&v["content"])?;
+                if repeated(page, "id") {
+                    complete = false;
+                    break;
+                }
+                for j in page {
                     let loc = &j["location"];
                     out.push(Posting {
                         source: "smartrecruiters".into(),
@@ -253,7 +284,7 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                             .flatten()
                             .map(str::to_string)
                             .reduce(|a, b| format!("{a}, {b}")),
-                        remote: loc["remote"].as_bool().unwrap_or(false),
+                        remote: loc["remote"] == true && loc["hybrid"] != true,
                         department: j
                             .pointer("/department/label")
                             .and_then(Value::as_str)
@@ -265,39 +296,26 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                         posted_at: j["releasedDate"].as_str().and_then(rfc3339),
                         description: None,
                         compensation: None,
+                        employment_type: evidence::labels(&j["typeOfEmployment"]["label"]),
+                        closed: j["visibility"].as_str().is_some_and(|s| !s.eq_ignore_ascii_case("public")),
+                        ..Default::default()
                     });
                 }
                 offset += page.len();
-                let total = v["totalFound"].as_u64().unwrap_or(0) as usize;
-                if page.is_empty() || offset >= total || out.len() >= limit {
+                let total = v["totalFound"].as_u64().ok_or_else(board::unreadable)?;
+                complete = offset as u64 >= total;
+                if page.is_empty() || complete || pages >= MAX_PAGES {
                     break;
                 }
             }
         }
         "workday" => {
-            let u = url::Url::parse(
-                i.url.as_deref().ok_or_else(|| Error::invalid("Give the Workday careers address."))?,
-            )
-            .map_err(|_| Error::invalid("That is not a web address."))?;
-            let host_name = u.host_str().unwrap_or_default().to_string();
-            // The search words go to Workday and nowhere else (safety finding 15).
-            if c.base().is_empty() && !workday_host(&u) {
-                return Err(Error::new(
-                    chausar_kernel::Code::Denied,
-                    format!("{host_name} is not a Workday address, so nothing was sent there."),
-                )
-                .recovery("Give the company's careers address on myworkdayjobs.com."));
-            }
-            let tenant = host_name.split('.').next().unwrap_or_default().to_string();
-            let site = u
-                .path_segments()
-                .and_then(|mut s| s.find(|p| !p.is_empty() && p.len() != 5))
-                .unwrap_or("External")
-                .to_string();
-            let origin =
-                if c.base().is_empty() { format!("{}://{}", u.scheme(), host_name) } else { c.base() };
+            let (host_name, tenant, site) = board::workday(i)?;
+            let origin = if c.base().is_empty() { format!("https://{host_name}") } else { c.base() };
             let mut offset = 0;
+            let mut pages = 0;
             loop {
+                pages += 1;
                 let body = json!({ "appliedFacets": {}, "limit": 20, "offset": offset, "searchText": i.search.clone().unwrap_or_default() });
                 let to = format!("{origin}/wday/cxs/{tenant}/{site}/jobs");
                 let v = if c.base().is_empty() {
@@ -315,13 +333,16 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                     if !(200..300).contains(&a.status) {
                         return Err(crate::http::status("Workday", "jobboards", a.status, &a.text(), None));
                     }
-                    serde_json::from_slice(&a.body)
-                        .map_err(|_| Error::unavailable("Workday sent something unreadable."))?
+                    serde_json::from_slice(&a.body).map_err(|_| board::unreadable())?
                 } else {
                     c.send(c.http().post(to).json(&body)).await?
                 };
-                let page = v["jobPostings"].as_array().cloned().unwrap_or_default();
-                for j in &page {
+                let page = list(&v["jobPostings"])?;
+                if repeated(page, "externalPath") {
+                    complete = false;
+                    break;
+                }
+                for j in page {
                     let path = j["externalPath"].as_str().unwrap_or_default();
                     out.push(Posting {
                         source: "workday".into(),
@@ -329,17 +350,20 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                         external_id: j["bulletFields"][0].as_str().unwrap_or(path).into(),
                         title: j["title"].as_str().unwrap_or_default().into(),
                         location: j["locationsText"].as_str().map(str::to_string),
-                        remote: j["remoteType"].as_str().is_some_and(|r| r.to_lowercase().contains("remote")),
+                        remote: j["remoteType"].as_str().is_some_and(|r| r.eq_ignore_ascii_case("remote")),
                         department: None,
-                        url: format!("{}://{}/{site}{path}", u.scheme(), host_name),
+                        url: format!("https://{host_name}/{site}{path}"),
                         posted_at: workday_age(j["postedOn"].as_str().unwrap_or_default(), c.ctx.k.now()),
                         description: None,
                         compensation: None,
+                        closed: !path.starts_with('/'),
+                        ..Default::default()
                     });
                 }
                 offset += page.len();
-                let total = v["total"].as_u64().unwrap_or(0) as usize;
-                if page.is_empty() || offset >= total || out.len() >= limit {
+                let total = v["total"].as_u64().ok_or_else(board::unreadable)?;
+                complete = offset as u64 >= total;
+                if page.is_empty() || complete || pages >= MAX_PAGES {
                     break;
                 }
             }
@@ -348,7 +372,7 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
             let co = co()?;
             let v = get(c, format!("{}/api/v1/widget/accounts/{co}", host(c, "https://apply.workable.com")))
                 .await?;
-            for j in v["jobs"].as_array().into_iter().flatten() {
+            for j in list(&v["jobs"])? {
                 out.push(Posting {
                     source: "workable".into(),
                     company: co.clone(),
@@ -364,8 +388,10 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
                     department: j["department"].as_str().map(str::to_string),
                     url: j["url"].as_str().or(j["shortlink"].as_str()).unwrap_or_default().into(),
                     posted_at: j["published_on"].as_str().or(j["created_at"].as_str()).and_then(date),
-                    description: None,
+                    description: j["description"].as_str().map(html_text),
                     compensation: None,
+                    employment_type: evidence::labels(&j["employment_type"]),
+                    ..Default::default()
                 });
             }
         }
@@ -373,26 +399,36 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
             let co = co()?;
             let base = if c.base().is_empty() { format!("https://{co}.recruitee.com") } else { c.base() };
             let v = get(c, format!("{base}/api/offers/")).await?;
-            for j in v["offers"].as_array().into_iter().flatten() {
+            for j in list(&v["offers"])? {
                 out.push(Posting {
                     source: "recruitee".into(),
                     company: co.clone(),
-                    external_id: j["id"].to_string(),
+                    external_id: j["id"].as_str().map(str::to_owned).unwrap_or_else(|| j["id"].to_string()),
                     title: j["title"].as_str().unwrap_or_default().into(),
                     location: j["location"].as_str().map(str::to_string),
-                    remote: j["remote"].as_bool().unwrap_or(false),
+                    remote: j["remote"] == true && j["hybrid"] != true,
                     department: j["department"].as_str().map(str::to_string),
                     url: j["careers_url"].as_str().unwrap_or_default().into(),
                     posted_at: j["published_at"].as_str().and_then(date),
                     description: j["description"].as_str().map(html_text),
-                    compensation: None,
+                    compensation: pay(&j["salary"], &j["salary"]["currency"], &j["salary"]["period"]),
+                    employment_type: evidence::labels(&j["employment_type_code"]),
+                    closed: j["status"].as_str().is_some_and(|s| s != "published"),
+                    ..Default::default()
                 });
             }
         }
         "jsonld" => {
-            let u = i.url.clone().ok_or_else(|| Error::invalid("Give the careers page address."))?;
-            let page = super::web::fetch_raw(c, &u).await?;
-            out.extend(jsonld(&page, &u));
+            let u = i.url.as_deref().filter(|s| !s.trim().is_empty()).ok_or_else(|| {
+                Error::invalid("Give the careers page address.").recovery(
+                    "Copy the public board link from the employer’s careers page, or ask for the link.",
+                )
+            })?;
+            let page = super::web::fetch_raw(c, u).await?;
+            out.extend(jsonld(&page, u));
+            if out.is_empty() {
+                return Err(board::unreadable());
+            }
         }
         other => {
             return Err(Error::invalid(format!(
@@ -400,94 +436,7 @@ async fn fetch(c: &Conn, i: &List, limit: usize) -> Result<Vec<Posting>> {
             )));
         }
     }
-    Ok(out)
-}
-
-/// Workday shows "Posted Today", "Posted Yesterday", "Posted 3 Days Ago", "Posted 30+ Days Ago".
-fn workday_age(s: &str, now: i64) -> Option<i64> {
-    let l = s.to_lowercase();
-    let days = if l.contains("today") {
-        0
-    } else if l.contains("yesterday") {
-        1
-    } else {
-        l.split_whitespace().find_map(|w| w.trim_end_matches('+').parse::<i64>().ok())?
-    };
-    Some(now - days * 86_400_000)
-}
-
-fn date(s: &str) -> Option<i64> {
-    rfc3339(s)
-        .or_else(|| {
-            chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S %Z")
-                .ok()
-                .map(|d| d.and_utc().timestamp_millis())
-        })
-        .or_else(|| {
-            chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
-                .ok()
-                .map(|d| d.and_utc().timestamp_millis())
-        })
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d")
-                .ok()
-                .map(|d| d.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis())
-        })
-}
-
-/// schema.org JobPosting objects in a page's JSON-LD blocks.
-pub fn jsonld(html: &str, page: &str) -> Vec<Posting> {
-    let doc = scraper::Html::parse_document(html);
-    let Ok(sel) = scraper::Selector::parse("script[type='application/ld+json']") else { return vec![] };
-    let mut found = Vec::new();
-    fn walk(v: &Value, out: &mut Vec<Value>) {
-        match v {
-            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
-            Value::Object(o) => {
-                if o.get("@type").and_then(Value::as_str) == Some("JobPosting") {
-                    out.push(v.clone());
-                }
-                if let Some(g) = o.get("@graph") {
-                    walk(g, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    for s in doc.select(&sel) {
-        if let Ok(v) = serde_json::from_str::<Value>(&s.text().collect::<String>()) {
-            walk(&v, &mut found);
-        }
-    }
-    found
-        .iter()
-        .map(|j| {
-            let addr = j.pointer("/jobLocation/address").or(j.pointer("/jobLocation/0/address"));
-            Posting {
-                source: "jsonld".into(),
-                company: j
-                    .pointer("/hiringOrganization/name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .into(),
-                external_id: j
-                    .pointer("/identifier/value")
-                    .map(|v| v.to_string().trim_matches('"').to_string())
-                    .or(j["url"].as_str().map(str::to_string))
-                    .unwrap_or_else(|| j["title"].as_str().unwrap_or_default().into()),
-                title: j["title"].as_str().unwrap_or_default().into(),
-                location: addr
-                    .and_then(|a| a["addressLocality"].as_str().or(a["addressCountry"].as_str()))
-                    .map(str::to_string),
-                remote: j["jobLocationType"].as_str() == Some("TELECOMMUTE"),
-                department: None,
-                url: j["url"].as_str().unwrap_or(page).into(),
-                posted_at: j["datePosted"].as_str().and_then(date),
-                description: j["description"].as_str().map(html_text),
-                compensation: None,
-            }
-        })
-        .collect()
+    Ok((out, complete))
 }
 
 #[async_trait::async_trait]
@@ -503,17 +452,10 @@ impl Connector for JobBoards {
             return Err(unknown_verb(&self.0.name, verb));
         }
         let i: List = parse(input)?;
-        let limit = i.limit.unwrap_or(500).min(5000);
-        let now = c.ctx.k.now();
-        let max_age = i.max_age_days.unwrap_or(60) as i64 * 86_400_000;
-        let all = fetch(c, &i, limit).await?;
-        let seen = all.len();
-        let mut keep_list: Vec<Posting> =
-            all.into_iter().filter(|p| keep(p, now, max_age, &i.search)).collect();
-        keep_list.sort_by_key(|p| std::cmp::Reverse(p.posted_at));
-        keep_list.truncate(limit);
-        Ok(
-            json!({ "postings": keep_list, "seen": seen, "skipped": seen - keep_list.len(), "untrusted": true }),
-        )
+        if i.limit == Some(0) {
+            return Err(Error::invalid("Give a result limit of at least one."));
+        }
+        let (all, complete) = fetch(c, &i).await.map_err(board::problem)?;
+        Ok(results::report(all, complete, &i, c.ctx.k.now()))
     }
 }

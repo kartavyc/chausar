@@ -455,6 +455,7 @@ export const hi = {
   "Not these": "ये नहीं",
   "Not these companies": "ये कंपनियाँ नहीं",
   "Freelance only": "सिर्फ़ फ़्रीलांस",
+  "Worldwide remote only": "सिर्फ़ दुनिया में कहीं से भी किए जा सकने वाले काम",
 
   // Terms
   Price: "क़ीमत",

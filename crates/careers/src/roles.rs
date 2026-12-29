@@ -203,7 +203,7 @@ pub(crate) fn land(
         return Err(Error::conflict("This posting link points to two different jobs."));
     }
     let mut held = identify(tx, ws, company_id, domain, &print, p, issued.as_deref())?;
-    let posted = p.posted_at.filter(|d| *d <= tx.now + DAY);
+    let posted = p.posted_at.filter(|d| *d <= tx.now);
     if let (Some(r), Some(o), Some(external_id), Some(date)) = (&held, origin, &p.external_id, posted)
         && issued.is_none()
         && text::posting_key(&r.url) != key
@@ -226,8 +226,7 @@ pub(crate) fn land(
     };
     let fresh = first >= time::posting_cutoff(tx.now);
     let reader = origin.map(|o| o.id);
-    let (min, max, cur) =
-        p.salary.clone().map_or((None, None, None), |(a, b, c)| (Some(a), Some(b), Some(c)));
+    let (min, max, cur) = p.salary.clone().map_or((None, None, None), |(a, b, c)| (a, b, Some(c)));
     let (id, new) = if let Some(role) = held {
         let same_link = text::posting_key(&role.url) == key;
         let better = priority(platform, reader, &p.url, domain)
@@ -260,6 +259,7 @@ pub(crate) fn land(
                     min, max, cur, p.field, url, key, platform.as_str(), print, body, reader, first, tx.now, tx.now, i64::from(material), role.id],
             )?;
             if material {
+                opportunities::posting_changed(tx, &role.id, &p.title, url)?;
                 changed(tx, ws, "careers_roles", &role.id, "posting")?;
             }
             match (role.state, fresh) {
@@ -471,7 +471,7 @@ pub fn register(s: &mut Setup) {
         })
     });
     s.ops.add(
-        Op::write("careers.role_add", "Add a role found elsewhere").describe("For a job found by search. Needs the date on the posting and the employer's own domain. The same job already in the pool is not added twice.").ready(|c, v| async move { role_opens(&c, &v).map(drop) }).facts_in(|c, v| async move { given::facts(&c, "Add a role found elsewhere", role_opens(&c, &v)) }),
+        Op::write("careers.role_add", "Add a role found elsewhere").describe("Save only a verified posting with its publication date, exact link, employer domain and original terms. An edit date is not a publication date. The same job already in the pool is not added twice.").ready(|c, v| async move { role_opens(&c, &v).map(drop) }).facts_in(|c, v| async move { given::facts(&c, "Add a role found elsewhere", role_opens(&c, &v)) }),
         |c: Ctx, i: RoleAdd| async move {
             let ws = c.workspace()?.to_string();
             let found = crate::sources::adapters::detect(i.url.trim()).map_or(Platform::Other, |x| x.0);

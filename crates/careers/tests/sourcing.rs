@@ -368,3 +368,125 @@ async fn a_private_address_is_never_read() {
     assert_eq!(r["outcome"], "error");
     assert_eq!(w.no("careers.role_add", json!({"company": "X", "company_domain": "x.example", "title": "T", "url": "file:///etc/passwd", "posted_on": "2026-01-03"})).await.code, Code::InvalidInput);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_board_holds_matches_until_recovery_without_losing_the_candidates_choice() {
+    let (w, site) = World::with_site().await;
+    let p = w.ready("Sample Analyst", "+447700900051").await;
+    w.prefer(&p.id, "freelance_only", json!(true), "सिर्फ़ फ्रीलांस काम चाहिए").await;
+    w.prefer(&p.id, "worldwide_remote_only", json!(true), "दुनिया में कहीं से भी काम करना है").await;
+    let s = source(&w, "https://jobs.lever.co/orbitlabs").await;
+    let page = "/lever/v0/postings/orbitlabs";
+    let job = |id: &str, kind: &str, location: &str| {
+        json!({
+            "id":id,"createdAt":w.now()-DAY,"text":"Product Manager",
+            "categories":{"commitment":kind,"location":location},
+            "hostedUrl": format!("https://jobs.lever.co/orbitlabs/{id}"),
+            "workplaceType":"remote","descriptionPlain":"Own billing and payments for freelance teams.",
+            "salaryRange":{"min":"15000.50","interval":"per-year-salary","currency":"USD"}
+        })
+    };
+    let jobs = json!([
+        job("regional", "Contract", "Remote, US"),
+        job("staff", "Full-time", "Worldwide"),
+        job("side", "Contract", "Remote - Worldwide"),
+        job("unknown", "Contract", "Remote")
+    ]);
+    site.put(page, 200, &jobs.to_string());
+    assert_eq!(sweep(&w, &s).await["added"], 4);
+    let role = roles(&w).await.into_iter().find(|r| r["url"].as_str().unwrap().ends_with("/side")).unwrap();
+    assert_eq!(role["salary_min"]["minor"], 1_500_050);
+    assert!(role["salary_max"].is_null());
+    let d = w.ok("careers.role", json!({"id":role["id"]})).await;
+    assert!(d["text"].as_str().unwrap().contains("Employment type: Contract"));
+    assert_eq!(d["sightings"].as_array().unwrap().len(), 1);
+    let run = json!({"candidate_id":p.id});
+    site.put(page, 404, "{}");
+    let failure = sweep(&w, &s).await;
+    assert_eq!(failure["outcome"], "error");
+    assert!(failure["error"].as_str().unwrap().contains("careers link"), "{failure}");
+    let m = w.ok("careers.match", run.clone()).await;
+    assert_eq!(m["left_out"]["unverified"], 4, "{m}");
+    assert_eq!(roles(&w).await.len(), 4);
+    assert!(w.o.called("agents.ask").is_empty());
+    site.put(page, 200, &jobs.to_string());
+    assert_eq!(sweep(&w, &s).await["added"], 0);
+    w.grades("good", &p.led);
+    let m = w.ok("careers.match", run.clone()).await;
+    assert_eq!(m["left_out"]["worldwide"], 2, "{m}");
+    assert_eq!(m["left_out"]["contract"], 1, "{m}");
+    assert_eq!(m["graded"], 1, "{m}");
+    let l = w.ok("careers.shortlist_build", run.clone()).await;
+    assert_eq!(l["roles"][0]["role_id"], role["id"], "{l}");
+    assert_eq!(w.ok("careers.applications", run.clone()).await, json!([]));
+    let pref = w.prefer(&p.id, "remote_ok", json!(false), "I no longer want remote work.").await;
+    assert_eq!(pref["removed_roles"], 1, "{pref}");
+    assert_eq!(w.ok("careers.shortlist", run).await, json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deadlines_retract_a_listing_and_an_invalid_board_cannot_reassign_an_employer() {
+    let (w, site) = World::with_site().await;
+    for bad in [
+        "https://jobs.lever.co/",
+        "https://boards.greenhouse.io/embed/job_board?notfor=wrong",
+        "https://user@jobs.lever.co/mistake",
+    ] {
+        let e = w
+            .no("careers.sources_add", json!({"company":"Other","company_domain":"other.example","url":bad}))
+            .await;
+        assert_eq!(e.code, Code::InvalidInput);
+        assert!(e.recovery.is_some());
+    }
+    assert!(site.asked().is_empty());
+    let url = "https://boards.greenhouse.io/orbitlabs";
+    let s = source(&w, url).await;
+    let err = w
+        .no("careers.sources_add", json!({"company":"Other","company_domain":"other.example","url":url}))
+        .await;
+    assert_eq!(err.code, Code::Conflict);
+    let job = json!({"id":1,"title":"Analyst","absolute_url":"https://boards.greenhouse.io/orbitlabs/jobs/1","first_published":"{{-1}}","application_deadline":"{{+1}}"});
+    site.put(GREENHOUSE, 200, &json!({"jobs":[job]}).to_string());
+    assert_eq!(sweep(&w, &s).await["added"], 1);
+    w.k.clock().advance(2 * DAY);
+    assert_eq!(sweep(&w, &s).await["closed"], 1);
+    assert!(roles(&w).await.is_empty());
+    let home = format!("{}/jobs", site.base);
+    site.put("/robots.txt", 200, "");
+    site.put("/jobs", 200, &include_str!("fixtures/careers_job.html").replace("{{day+20}}", "{{day-2}}"));
+    let website = source(&w, &home).await;
+    assert_eq!(sweep(&w, &website).await["added"], 0);
+    assert!(roles(&w).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn editing_a_posting_removes_its_old_grade_before_the_candidate_answers() {
+    let (w, site) = World::with_site().await;
+    let p = w.ready("Sample Reader", "+447700900053").await;
+    let s = source(&w, "https://boards.greenhouse.io/orbitlabs").await;
+    let listing = |text: &str| {
+        json!({"jobs":[{
+            "id":7,"title":"Product Manager","location":{"name":"Bengaluru"},
+            "absolute_url":"https://boards.greenhouse.io/orbitlabs/jobs/7",
+            "first_published":"{{-2}}","content":text
+        }]})
+        .to_string()
+    };
+    site.put(GREENHOUSE, 200, &listing("Own billing and payments."));
+    sweep(&w, &s).await;
+    let run = json!({"candidate_id":p.id});
+    w.grades("strong", &p.led);
+    w.ok("careers.match", run.clone()).await;
+    let first = w.ok("careers.shortlist_build", run.clone()).await;
+    let id = &first["roles"][0]["id"];
+    site.put(GREENHOUSE, 200, &listing("Lead a new team."));
+    sweep(&w, &s).await;
+    let o = w.ok("careers.opportunity", json!({"id":id})).await;
+    assert_eq!(o["state"], "found");
+    assert!(o["grade"].is_null());
+    assert_eq!(o["reasons"], json!([]));
+    assert_eq!(w.ok("careers.shortlist", run.clone()).await, json!([]));
+    assert_eq!(w.ok("careers.match", run).await["graded"], 1);
+    let after = w.ok("careers.opportunity", json!({"id":id})).await;
+    assert_eq!(after["grade"], "stretch", "the old quotation no longer supports a strong match");
+}

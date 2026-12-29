@@ -170,7 +170,7 @@ pub async fn sweep(c: &Ctx, id: &str) -> Result<Sweep> {
             return Err(Error::conflict("A newer read of this source has already finished."));
         }
         match got {
-            Ok(got) => landed(tx, &ws, &current, platform, &id, &got, started),
+            Ok(got) => landed(tx, &ws, &current, platform, &id, got, started),
             Err(e) => failed(tx, &ws, &current, &e, started),
         }
     })
@@ -183,7 +183,7 @@ async fn fill_text(c: &Ctx, cfg: &Config, slug: &str, got: &mut Reading) {
         if let Some(id) = &p.detail
             && let Ok(body) = adapters::smart_text(&cfg.reader, &cfg.bases, slug, id).await
         {
-            p.text = body;
+            p.text.push_str(&body);
             p.detail = None;
         }
     }
@@ -223,7 +223,7 @@ fn landed(
     src: &Source,
     platform: Platform,
     id: &str,
-    got: &Reading,
+    mut got: Reading,
     started: Ms,
 ) -> Result<Sweep> {
     let origin = Origin { id, url: &got.page };
@@ -231,12 +231,15 @@ fn landed(
     {
         return failed(tx, ws, src, &ReadError::Refused(EMPTY.into()), started);
     }
+    let complete = got.complete && got.postings.iter().all(|p| p.has_url() && !p.title.trim().is_empty());
+    // A dated expiry is positive evidence even if every listing expired.
+    got.postings.retain(|p| p.valid_through.is_none_or(|at| at >= tx.now));
     let mut s = Sweep {
         outcome: "read".into(),
         error: None,
         pages: got.pages,
         listed: got.postings.len() as u32,
-        complete: got.complete && got.postings.iter().all(|p| p.has_url()),
+        complete,
         ..Sweep::failed(&src.id, "read", "")
     };
     let mut links = BTreeMap::new();
@@ -269,7 +272,7 @@ fn landed(
     if s.complete {
         s.closed = roles::finish_read(tx, ws, &origin, &got.postings)?;
         if id == src.id {
-            s.closed += close_legacy(tx, ws, src, got)?;
+            s.closed += close_legacy(tx, ws, src, &got)?;
         }
     }
     tx.advance::<SourceMachine>(&src.id, SourceEvent::Worked, None)?;
@@ -441,7 +444,7 @@ pub fn register(s: &mut Setup) {
             c.read(|db| coverage(db, &ws, now))
         },
     );
-    s.ops.add(Op::write("careers.sources_add", "Read an employer's jobs on a schedule").describe("Give the job board or careers page. Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Recruitee are recognised; other pages work when they describe jobs with schema.org.").ready(|c, v| async move { source_opens(&c, &v).map(drop) }).facts_in(|c, v| async move { given::facts(&c, "Read an employer's jobs on a schedule", source_opens(&c, &v)) }), |c: Ctx, i: SourceAdd| async move {
+    s.ops.add(Op::write("careers.sources_add", "Read an employer's jobs on a schedule").describe("Only for ongoing monitoring the owner requested. Check careers.sources first. Copy the employer’s exact public board or careers page. Never guess board names. Use jobboards.list for a one-time read.").ready(|c, v| async move { source_opens(&c, &v).map(drop) }).facts_in(|c, v| async move { given::facts(&c, "Read an employer's jobs on a schedule", source_opens(&c, &v)) }), |c: Ctx, i: SourceAdd| async move {
         let ws = c.workspace()?.to_string();
         let opens = added(&c, &i)?;
         let (platform, slug) = given::source(&i.url)?;
@@ -454,7 +457,12 @@ pub fn register(s: &mut Setup) {
             let id = new_id("src");
             tx.execute("INSERT INTO careers_sources(id,workspace_id,company_id,platform,slug,state,next_at,created_at,updated_at) VALUES(?,?,?,?,?,'active',?,?,?) ON CONFLICT DO NOTHING", params![id, ws, comp, platform.as_str(), slug, tx.now, tx.now, tx.now])?;
             let held: String = tx.query_row("SELECT id FROM careers_sources WHERE workspace_id=? AND platform=? AND slug=?", params![ws, platform.as_str(), slug], |r| r.get(0))?;
-            get(tx, &held)
+            let existing = get(tx, &held)?;
+            if existing.company_id != comp {
+                return Err(Error::conflict("This board is already linked to a different employer.")
+                    .recovery("Check the employer and the public board link before continuing."));
+            }
+            Ok(existing)
         })
     });
     s.ops.add(

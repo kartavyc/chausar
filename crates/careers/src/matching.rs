@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+const CHECK_LOCATION: &str = "Check where you can work from and which hours are required.";
+const CHECK_PAY: &str = "Check the pay and currency with the employer.";
+const NO_EVIDENCE: &str = "We could not tie this role to anything you have confirmed.";
+
 /// New roles taken on per run, and roles graded per run. Grading costs money; filtering does not.
 const TAKE: usize = 200;
 const GRADE: u32 = 20;
@@ -73,9 +77,9 @@ fn prompt(r: &Role, claims: &[Evidence], p: &prefs::Prefs) -> Result<String> {
     Ok(format!(
         "Grade how well one job fits one candidate.\n\n\
          strong: they clearly meet the must-haves. good: they meet most. stretch: possible, with a real gap. no: it does not fit.\n\
-         Every reason needs exact words from the posting and the ids of the claims it rests on. Use only the claims listed. If a must-have is not shown by a claim, say so in gaps; do not assume it.\n\n\
+         Every reason needs exact words from the posting and the ids of the claims it rests on. Use only the claims listed. Flag missing requirements in gaps. Never assume earnings, hours, country eligibility or availability.\n\n\
          What the candidate wants: {}\n\n{}\n\n{}",
-        serde_json::to_string(p)?,
+        text::untrusted("candidate preferences", &serde_json::to_string(p)?),
         text::untrusted("claims confirmed by the candidate", &facts.join("\n")),
         text::untrusted(
             "job posting",
@@ -91,23 +95,27 @@ fn prompt(r: &Role, claims: &[Evidence], p: &prefs::Prefs) -> Result<String> {
 }
 /// Keep only reasons whose quotation and evidence are real.
 fn grounded(g: Graded, r: &Role, claims: &[Evidence]) -> Graded {
-    let posting = format!("{} {} {}", r.title, r.city, r.text.as_deref().unwrap_or(""));
+    let posting = [&r.title[..], &r.city[..], r.text.as_deref().unwrap_or("")];
     let reasons: Vec<Fit> = g
         .reasons
         .into_iter()
-        .filter_map(|mut f| {
-            f.evidence_ids.retain(|id| claims.iter().any(|e| &e.id == id));
-            (!f.evidence_ids.is_empty() && text::quotes(&posting, &f.posting_quote)).then_some(f)
+        .filter(|f| {
+            !f.evidence_ids.is_empty()
+                && f.evidence_ids.iter().all(|id| claims.iter().any(|e| &e.id == id))
+                && f.posting_quote.chars().any(char::is_alphanumeric)
+                && posting.iter().any(|part| text::quotes(part, &f.posting_quote))
         })
         .collect();
     let mut gaps = g.gaps;
     let mut grade = g.grade;
+    let mut summary = text::clip(&g.summary, 300);
     if reasons.is_empty() && matches!(grade, Grade::Strong | Grade::Good) {
         // A good grade nobody can trace is an opinion.
         grade = Grade::Stretch;
-        gaps.insert(0, "We could not tie this role to anything you have confirmed.".into());
+        summary = NO_EVIDENCE.into();
+        gaps.insert(0, summary.clone());
     }
-    Graded { grade, summary: text::clip(&g.summary, 300), reasons, gaps }
+    Graded { grade, summary, reasons, gaps }
 }
 
 async fn grade_one(c: &Ctx, ws: &str, o: &opportunities::Opportunity) -> Result<()> {
@@ -124,27 +132,38 @@ async fn grade_one(c: &Ctx, ws: &str, o: &opportunities::Opportunity) -> Result<
             what: "Grading roles",
             about: &o.candidate_id,
             title,
-            prompt: body,
+            prompt: body.clone(),
             schema: schema(),
             key: Some(key),
         },
     )
     .await?;
     let mut g = grounded(g, &role, &claims);
-    // Words in a posting's body are no proof of what an employer does (most offer health insurance),
-    // so the rules leave such a role in. The candidate is told, whatever the model thought.
-    if let Some(x) = c.read(|db| {
-        Ok(Judge::load(db, &o.candidate_id, role.posted_at)?.mentions(&role).map(str::to_string))
-    })? {
-        g.gaps.insert(
-            0,
-            format!("The posting mentions {x}, which you said no to. Check before you choose it."),
-        );
+    if role.remote.as_deref() == Some("remote") {
+        g.gaps.push(CHECK_LOCATION.into());
+    }
+    if let Some(want) = &p.salary_min
+        && role
+            .salary_min
+            .as_ref()
+            .is_none_or(|floor| want.currency != floor.currency || floor.minor < want.minor)
+    {
+        g.gaps.push(CHECK_PAY.into());
     }
     c.write(|tx| {
         let now = opportunities::get(tx, &o.id)?;
-        if now.state != OpportunityState::Found {
-            return Ok(());
+        let current = roles::get(tx, &role.id)?;
+        let judge = Judge::load(tx, &o.candidate_id, tx.now)?;
+        if now.state != OpportunityState::Found || current.revision != role.revision
+            || judge.against(&current).is_some()
+            || filter::employer_out(tx, &current.company_id, tx.now)?.is_some()
+            || prompt(&current, &evidence::confirmed(tx, &o.candidate_id)?, &judge.prefs)? != body {
+            return Err(Error::conflict("The posting or candidate details changed during grading.")
+                .recovery("Review the changes and match again."));
+        }
+        // A mention in the description can be incidental. Keep the role and flag it for review.
+        if let Some(x) = judge.mentions(&current) {
+            g.gaps.insert(0, format!("The posting mentions {x}, which you said no to. Check before you choose it."));
         }
         tx.execute(
             "UPDATE careers_opportunities SET grade=?, summary=?, reasons=?, gaps=? WHERE id=? AND workspace_id=?",
@@ -157,6 +176,34 @@ async fn grade_one(c: &Ctx, ws: &str, o: &opportunities::Opportunity) -> Result<
             opportunities::advance(tx, &o.id, OpportunityEvent::Grade, None)?;
         }
         Ok(())
+    })
+}
+
+/// A third-party excerpt can be a copy of a job this candidate declined.
+/// Keep the pool and its evidence separate. Only suppress automatic suggestions,
+/// and never conflate two official requisitions or transfer a candidate's answer.
+fn mirrors_decline(role: &Role, declined: &[Role]) -> bool {
+    if declined.is_empty()
+        || role.origin.is_some()
+        || role.platform.is_board()
+        || text::within(&text::domain(&role.url), &role.domain)
+    {
+        return false;
+    }
+    let Some(body) = role.text.as_deref() else { return false };
+    let excerpt = text::squash(body);
+    let excerpt = excerpt.trim_matches(|c: char| !c.is_alphanumeric());
+    if excerpt.split_whitespace().count() < 4 {
+        return false;
+    }
+    declined.iter().any(|other| {
+        role.id != other.id
+            && role.company_id == other.company_id
+            && (other.platform.is_board() || text::within(&text::domain(&other.url), &other.domain))
+            && text::squash(&role.title) == text::squash(&other.title)
+            && text::squash(&role.city) == text::squash(&other.city)
+            && role.remote == other.remote
+            && other.text.as_deref().is_some_and(|original| filter::has(&text::squash(original), excerpt))
     })
 }
 
@@ -179,6 +226,16 @@ pub async fn run(c: &Ctx, candidate: &str, grade: u32) -> Result<Matched> {
         // News fades and the owner may allow an employer again, so look at ruled-out roles too.
         filter::recheck(tx, &ws, candidate)?;
         let judge = Judge::load(tx, candidate, tx.now)?;
+        let declined = all(
+            tx,
+            &format!(
+                "{} JOIN careers_opportunities o ON o.role_id=r.id
+            WHERE o.candidate_id=? AND o.state='declined' AND r.workspace_id=?",
+                roles::SELECT
+            ),
+            [candidate, &ws],
+            roles::row,
+        )?;
         for r in all(
             tx,
             &format!("{} WHERE r.workspace_id=? AND r.state='open' ORDER BY r.posted_at DESC", roles::SELECT),
@@ -188,6 +245,8 @@ pub async fn run(c: &Ctx, candidate: &str, grade: u32) -> Result<Matched> {
             out.looked_at += 1;
             if let Some(why) = judge.against(&r).or(filter::employer_out(tx, &r.company_id, tx.now)?) {
                 *out.left_out.entry(why.code).or_default() += 1;
+            } else if mirrors_decline(&r, &declined) {
+                *out.left_out.entry("declined_copy".into()).or_default() += 1;
             } else if (out.found as usize) < TAKE && opportunities::find(tx, &ws, candidate, &r)?.is_some() {
                 out.found += 1;
             }
@@ -223,7 +282,7 @@ pub async fn run(c: &Ctx, candidate: &str, grade: u32) -> Result<Matched> {
 pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::new(Effect::Write, "careers.match", "Find and grade roles for a candidate")
-            .describe("Applies every rule in code first, then grades what is left against confirmed evidence. Says how many each rule left out.")
+            .describe("For an existing candidate who wants a job search. Check preferences first, including freelance_only and worldwide_remote_only. Set grade to 0 for a rules-only pass. Check careers.sources_coverage for gaps. This never applies or authorizes contact.")
             .timeout(1800),
         |c: Ctx, i: Match| async move {
             access::check(&c, &i.candidate_id, "careers.match")?;

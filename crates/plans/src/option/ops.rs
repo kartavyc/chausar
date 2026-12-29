@@ -250,7 +250,7 @@ pub(crate) fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::write("options.propose", "Propose ways to earn")
-            .describe("Show the person two or three ways to earn, each with who has the problem, the offer, why them, the first customer and money, what speaks against it and the figures. Chausar works out every sum from `figures`, checks that each claim's page was opened and says so, and refuses promises, praise and figures from nowhere. Amounts are in the figures' currency.")
+            .describe("For someone exploring ways to earn, respect their current job, time, location and preferences. Ask about missing constraints before researching openings. Compare two or three offers, who needs each, fit, first customer, costs and risks. Use opened sources for claims. Label assumptions, never invent customer terms or promise income. Chausar calculates the estimates from `figures` in their stated currency.")
             .timeout(120),
         |c: Ctx, i: OptionsPropose| async move { propose(&c, i).await },
     );

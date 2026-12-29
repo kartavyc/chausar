@@ -280,7 +280,7 @@ pub(crate) fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::write("plans.save", "Write the plan")
-            .describe("Start the person's plan from the way to earn they chose, or change it: give only the sections that change. Use it whenever they want the plan changed, in any conversation. Chausar checks claims, figures and names, and works out every sum. A plan that runs does not change until the person has said yes to the difference. Switching it on is theirs alone, on the plan's page.")
+            .describe("Save a plan only for the way to earn the person chose. For a request to discuss a plan first, outline it in chat and wait for their choice. For revisions give only the changed sections. Chausar checks claims, figures and names and calculates the sums. Only the person can activate a plan or accept changes to a running plan.")
             .timeout(120),
         |c: Ctx, i: PlanSave| async move { save(&c, i).await },
     );

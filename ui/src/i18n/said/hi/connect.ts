@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Give a result limit of at least one.": "कम से कम एक नतीजा चुनें।",
+  "The board name or address does not match this source.": "बोर्ड का नाम या पता इस स्रोत से मेल नहीं खाता।",
+  "Use the exact public board link from the employer’s careers page. Do not guess another name.":
+    "नियोक्ता के करियर पेज से सार्वजनिक जॉब बोर्ड का सही लिंक लें। दूसरा नाम अनुमान से न डालें।",
+  "Copy the public board link from the employer’s careers page, or ask for the link.":
+    "नियोक्ता के करियर पेज से सार्वजनिक जॉब बोर्ड का लिंक कॉपी करें या लिंक माँगें।",
+  "This public job board could not be found.": "यह सार्वजनिक जॉब बोर्ड नहीं मिला।",
+  "The board did not return a readable list of jobs.": "बोर्ड से नौकरियों की ऐसी सूची नहीं मिली जिसे पढ़ा जा सके।",
+  "Check the employer’s public listings. Availability is unknown.":
+    "नियोक्ता के सार्वजनिक विज्ञापन देखें। अभी यह पता नहीं है कि पद खाली हैं या नहीं।",
+  "The board refused public access.": "बोर्ड ने सार्वजनिक पहुँच की अनुमति नहीं दी।",
   "Assign direct iMessage, RCS and SMS texts on your Linq number to one agent. Review replies in Inbox.":
     "अपने Linq नंबर के निजी iMessage, RCS और SMS संदेश एक एजेंट को सौंपें। जवाब इनबॉक्स में जाँचें।",
   "Your Linq plan and carrier charges apply.": "Linq प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",
@@ -758,8 +769,6 @@ export const hi: Words = {
   '"{other}" is not a job board this reads. Choose greenhouse, lever, ashby, smartrecruiters, workday, workable, recruitee or jsonld.':
     '"{other}" ऐसा जॉब बोर्ड नहीं है जिसे यह पढ़ता है। greenhouse, lever, ashby, smartrecruiters, workday, workable, recruitee या jsonld चुनें।',
   '"{tz_name}" is not a time zone.': '"{tz_name}" कोई समय क्षेत्र नहीं है।',
-  'A board name is letters, digits, dashes and dots, such as "acme".':
-    'बोर्ड का नाम अक्षरों, अंकों, डैश और बिंदुओं से बनता है, जैसे "acme"।',
   "A calendar change whose guests could not be read": "कैलेंडर में ऐसा बदलाव जिसके मेहमान पढ़े नहीं जा सके",
   "A program on this computer takes its key in its environment.":
     "इस कंप्यूटर का कोई प्रोग्राम अपनी कुंजी अपने एनवायरनमेंट में लेता है।",
@@ -1120,7 +1129,6 @@ export const hi: Words = {
   "We can't tell whether this message was sent.": "हम नहीं कह सकते कि यह संदेश भेजा गया या नहीं।",
   "WhatsApp only allows a free message within 24 hours of their last message.":
     "WhatsApp सामने वाले के आख़िरी संदेश के 24 घंटे के भीतर ही मुफ़्त संदेश भेजने देता है।",
-  "Workday sent something unreadable.": "Workday ने कुछ ऐसा भेजा जो पढ़ा नहीं जा सकता।",
   "Write a message or choose a template.": "संदेश लिखें या कोई टेम्पलेट चुनें।",
   "Write something to send.": "भेजने के लिए कुछ लिखें।",
   "Write the follow-up message.": "बाद में याद दिलाने वाला संदेश लिखें।",

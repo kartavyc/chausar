@@ -241,6 +241,7 @@ export const SLOT: Record<string, string> = {
   not_this: "Not these",
   excluded_company: "Not these companies",
   freelance_only: "Freelance only",
+  worldwide_remote_only: "Worldwide remote only",
   field: "Field",
 };
 
