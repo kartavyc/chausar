@@ -148,10 +148,16 @@ def isolation(w, a, b, other):
     w.ws = other
     read = w.call("careers.candidate", id=a["id"])
     change = w.call("careers.candidate_approvals", id=a["id"], level="sequence")
+    contact = w.call("careers.candidate_contact_set", id=a["id"], timezone="Europe/London")
+    reopen = w.call("careers.candidate_reopen", id=a["id"], why="Requested a change")
     w.check("AC-058 other desk cannot read a candidate",
             read.get("error", {}).get("code") == "not_found" and not w.ok("careers.candidates"))
     w.ws = desk
-    level = w.ok("careers.candidate", id=a["id"])["candidate"]["approval_level"]
+    person = w.ok("careers.candidate", id=a["id"])["candidate"]
+    level = person["approval_level"]
+    w.check("AC-058 contact and reopen stay in the original business",
+            all(r.get("error", {}).get("code") == "not_found" and a["phone"] not in str(r)
+                for r in (contact, reopen)) and person["timezone"] == a["timezone"])
     w.check("AC-058/059 other desk cannot change approval level or receive candidate details",
             change.get("error", {}).get("code") in ("denied", "not_found")
             and a["phone"] not in str(change) and level == "each",
@@ -302,6 +308,8 @@ def retention(w, a, doc):
     last = candidate()["last_activity_at"]
     move(w, last + 182 * DAY + MINUTE)
     w.check("AC-057 still present at day 182", candidate()["name"] == a["name"])
+    records = [r for r in w.ok("consent.history")
+               if r["address"] == a["phone"] or (r["about"] or {}).get("id") == a["id"]]
     move(w, last + 183 * DAY + MINUTE)
     gone = candidate()
     draft = w.ok("careers.document", id=doc["id"])
@@ -310,6 +318,20 @@ def retention(w, a, doc):
             gone["name"] == "Erased" and gone["phone"] is None and block[0]["suppressed"]
             and not draft["lines"] and doc["fingerprint"] and draft["fingerprint"] == doc["fingerprint"],
             (gone["name"], block[0]["suppressed"], len(draft["lines"])))
+    kept = {r["id"]: r for r in w.ok("consent.history")}
+    w.check("AC-057 agreement and refusal survive only as anonymous decisions",
+            {r["granted"] for r in records} == {True, False}
+            and not w.ok("consent.history", address=a["phone"], channel="whatsapp")
+            and all(r["id"] in kept and all(kept[r["id"]][key] == r[key]
+                    for key in ("purpose", "granted", "recorded_at"))
+                    and kept[r["id"]]["about"] is None and kept[r["id"]]["address"] is None
+                    and all(kept[r["id"]]["evidence"][key] == "[forgotten]" for key in ("source", "text"))
+                    for r in records), len(records))
+    for op, values in (("candidate_contact_set", {"phone": a["phone"]}),
+                       ("candidate_approvals", {"level": "sequence"})):
+        result = w.call("careers." + op, id=a["id"], **values)
+        w.check("AC-057 erased file refuses " + op,
+                result.get("error", {}).get("code") == "not_found" and candidate()["phone"] is None)
     refused = w.no("careers.candidate_create", name=a["name"], phone=a["phone"])
     w.check("AC-057 erased number cannot be re-enrolled", refused["code"] == "conflict", refused)
 

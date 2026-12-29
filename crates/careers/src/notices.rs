@@ -82,12 +82,15 @@ pub fn add(tx: &Tx, ws: &str, t: &Tell) -> Result<()> {
 
 /// Decide what goes to one candidate now, and when the rest does.
 pub fn plan(tx: &Tx, ws: &str, id: &str) -> Result<()> {
-    let zone: String =
-        tx.query_row("SELECT timezone FROM careers_candidates WHERE id=?", [id], |r| r.get(0))?;
+    let zone: String = tx.query_row(
+        "SELECT timezone FROM careers_candidates WHERE workspace_id=? AND id=?",
+        [ws, id],
+        |r| r.get(0),
+    )?;
     let rows = all(
         tx,
-        "SELECT * FROM careers_notices WHERE candidate_id=? AND batch IS NULL AND state IN ('waiting','announced','held') ORDER BY created_at, rowid",
-        [id],
+        "SELECT * FROM careers_notices WHERE workspace_id=? AND candidate_id=? AND batch IS NULL AND state IN ('waiting','announced','held') ORDER BY created_at, rowid",
+        [ws, id],
         line,
     )?;
     // A complaint gets only the owner's acknowledgement. Bundling it with an employer's
@@ -195,11 +198,11 @@ struct Batch {
     candidate_id: String,
     batch: String,
 }
-fn batch(c: &Connection, b: &str) -> Result<Vec<Line>> {
+fn batch(c: &Connection, ws: &str, id: &str, b: &str) -> Result<Vec<Line>> {
     all(
         c,
-        "SELECT * FROM careers_notices WHERE batch=? AND state IN ('waiting','announced','held') ORDER BY created_at, rowid",
-        [b],
+        "SELECT * FROM careers_notices WHERE workspace_id=? AND candidate_id=? AND batch=? AND state IN ('waiting','announced','held') ORDER BY created_at, rowid",
+        [ws, id, b],
         line,
     )
 }
@@ -212,23 +215,30 @@ impl JobHandler for Deliver {
         let b: Batch = job.payload()?;
         let (ws, now) = (job.workspace()?.to_string(), job.k.now());
         let (who, wrote, lines) = job.read(|c| {
-            Ok((candidates::get(c, &b.candidate_id)?, wrote(c, &b.candidate_id)?, batch(c, &b.batch)?))
+            Ok((
+                candidates::get_in(c, &ws, &b.candidate_id)?,
+                wrote(c, &b.candidate_id)?,
+                batch(c, &ws, &b.candidate_id, &b.batch)?,
+            ))
         })?;
         let here = wrote.is_some_and(|t| now - t < HERE);
         // The night began while this waited its turn.
         if !here && lines.iter().any(|l| l.proactive) && time::quiet(now, &who.timezone) {
             job.write(|tx| {
-                tx.execute("UPDATE careers_notices SET batch=NULL WHERE batch=?", [&b.batch])?;
+                tx.execute("UPDATE careers_notices SET batch=NULL WHERE workspace_id=? AND candidate_id=? AND batch=?", [&ws, &who.id, &b.batch])?;
                 plan(tx, &ws, &who.id)
             })?;
             return done(false, "it waits for the morning");
         }
         let (mut going, mut parts, mut filled) = (vec![], vec![], false);
         for l in lines {
-            let made = match messages::ready(&job, &ws, &who, &l.tell).await? {
-                Ok(wording) => messages::words(&job, &ws, &who, &l.tell, &wording).await?,
-                Err(why) => Err(why),
-            };
+            let made =
+                match messages::ready(&job, &ws, &who, &l.tell, here && l.state == NoticeState::Announced)
+                    .await?
+                {
+                    Ok(wording) => messages::words(&job, &ws, &who, &l.tell, &wording).await?,
+                    Err(why) => Err(why),
+                };
             match made {
                 Ok(w) => {
                     filled |= w.filled;
@@ -243,7 +253,7 @@ impl JobHandler for Deliver {
         }
         if here {
             job.write(|tx| {
-                tx.execute("UPDATE careers_notices SET proactive=0 WHERE batch=?", [&b.batch])?;
+                tx.execute("UPDATE careers_notices SET proactive=0 WHERE workspace_id=? AND candidate_id=? AND batch=?", [&ws, &who.id, &b.batch])?;
                 Ok(())
             })?;
         }
@@ -289,8 +299,9 @@ impl JobHandler for Deliver {
             return;
         }
         let (Some(ws), Some(b)) = (job.workspace_id.clone(), job.payload["batch"].as_str()) else { return };
+        let Some(id) = job.payload["candidate_id"].as_str() else { return };
         let done = k.db().write_as("system:careers", |tx| {
-            for l in batch(tx, b)? {
+            for l in batch(tx, &ws, id, b)? {
                 let name = candidates::name(tx, &l.tell.candidate_id)?;
                 hand_over(tx, &ws, &name, &l, &error.message)?;
             }

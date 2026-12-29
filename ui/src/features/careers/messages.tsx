@@ -608,7 +608,7 @@ function Rules({ owner }: { owner: boolean }) {
     >
       <p className="mb-2 max-w-[60ch] text-fg2 text-pretty">
         {t(
-          "Every agent reads these before it does anything for a person. After a change, agents already at work are stopped until they have read the new ones.",
+          "Every agent reads these before it does anything for a person. If you change the rules, start the work again so the agent uses the new rules.",
         )}
       </p>
       {open ? (

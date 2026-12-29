@@ -2,7 +2,7 @@
 //! credit, samples too small to tell, and rules that changed. Everybody here is invented.
 
 mod common;
-use chausar_kernel::{Autonomy, Code, DAY, Error, MINUTE, Ms};
+use chausar_kernel::{Actor, Autonomy, Code, DAY, Error, MINUTE, Ms};
 use common::phone::{Phone, window};
 use common::{HOUR, Make, Ready, START, World, world};
 use serde_json::{Value, json};
@@ -99,6 +99,65 @@ async fn ac_056_a_night_time_shortlist_waits_and_goes_as_one_template() {
     assert_eq!(all.len(), 2, "{all:?}");
     assert_eq!(all[1]["text"], "Hello Leela, 1 role for you.\n\nThere is news for you.");
     assert_eq!(w.ok("careers.notices", json!({})).await, json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_056_a_reply_after_acceptance_and_restart_gets_the_announced_digest_once() {
+    let (w, p, her) = phone().await;
+    p.template("news_ready", "UTILITY", TEMPLATE, Some("Show me"));
+    w.ok("careers.template_save", json!({"which":"notice","name":"news_ready"})).await;
+    w.hears(HER, "Thanks").await;
+    until(&w, at(3, 23, 10)).await;
+    w.o.forget();
+    shortlist(&w, &her, "Orbit Labs").await;
+    until(&w, at(4, 8, 31)).await;
+    assert_eq!(sends(&w).len(), 1);
+    let list = w.ok("careers.shortlist", json!({"candidate_id":her.id})).await;
+    w.ok("careers.shortlist_answer", json!({"opportunity_id":list[0]["id"],"answer":"accept"})).await;
+    w.calm().await;
+    let w = w.restart().await;
+    w.o.sends(|_| Ok(json!({"state":"sent","message":{"id":"msg_after"}})));
+    w.hears(HER, "Show me").await;
+    w.hears(HER, "Show me").await;
+    let all = sends(&w);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[1]["text"], "Hello Leela, 1 role for you.");
+    assert_eq!(w.ok("careers.notices", json!({})).await, json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_058_candidate_settings_and_notices_stay_in_their_business() {
+    let (w, _, her) = phone().await;
+    until(&w, at(1, 23, 10)).await;
+    shortlist(&w, &her, "Orbit Labs").await;
+    let wait = w.ok("careers.notices", json!({})).await;
+    let other = w.ok("workspaces.create", json!({"name":"Another desk","kind":"business"})).await;
+    let elsewhere = w.k.ctx(Actor::Owner, other["id"].as_str());
+    let change = json!({"id":her.id,"level":"sequence"});
+    assert_eq!(w.as_(&elsewhere, "careers.notices", json!({})).await.unwrap(), json!([]));
+    for (op, i) in [
+        ("careers.candidate", json!({"id":her.id})),
+        ("careers.candidate_contact_set", json!({"id":her.id,"timezone":"Europe/London"})),
+        ("careers.candidate_reopen", json!({"id":her.id,"why":"Asked again"})),
+        ("careers.candidate_approvals", change.clone()),
+        ("careers.notice_drop", json!({"id":wait[0]["id"]})),
+        ("careers.notice_retry", json!({"id":wait[0]["id"]})),
+    ] {
+        assert_eq!(w.as_(&elsewhere, op, i).await.unwrap_err().code, Code::NotFound, "{op}");
+    }
+    for level in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
+        let agent = w.at("run_settings", level);
+        assert_eq!(
+            w.as_(&agent, "careers.candidate_approvals", change.clone()).await.unwrap_err().code,
+            Code::Denied
+        );
+    }
+    let w = w.restart().await;
+    assert_eq!(w.ok("careers.notices", json!({})).await, wait);
+    let record = w.ok("careers.candidate", json!({"id":her.id})).await;
+    assert_eq!(record["candidate"]["approval_level"], "each");
+    assert_eq!(record["candidate"]["timezone"], "Asia/Kolkata");
+    assert_eq!(w.ok("careers.candidate_approvals", change).await["approval_level"], "sequence");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -294,7 +353,7 @@ async fn ac_055_two_openers_are_counted_and_thirty_each_may_not_be_enough() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn ac_060_an_agent_on_old_rules_is_refused_until_it_has_the_new_ones() {
+async fn ac_060_only_a_fresh_run_can_work_under_changed_rules() {
     let w = world().await;
     w.ok("careers.access_save", json!({"agent_id": "agt_helper", "everyone": true})).await;
     let p = w.ready("Leela Iyer", HER).await;
@@ -329,9 +388,23 @@ async fn ac_060_an_agent_on_old_rules_is_refused_until_it_has_the_new_ones() {
     // Another run reading the rules does not help this one.
     w.as_(&w.at("run_new", Autonomy::Autonomous), "careers.policy", json!({})).await.unwrap();
     assert!(go("d").await.is_err());
-    w.as_(&a, "careers.policy", json!({})).await.unwrap();
-    go("e").await.unwrap();
-    assert_eq!(w.o.called("inbox.send").len(), 2);
+    assert_eq!(w.as_(&a, "careers.policy", json!({})).await.unwrap()["version"], 2);
+    assert_eq!(go("e").await.unwrap_err().code, Code::NotAllowedNow);
+    let w = w.restart().await;
+    let old = w.at("run_old", Autonomy::Autonomous);
+    let fresh = w.at("run_new", Autonomy::Autonomous);
+    assert_eq!(w.as_(&old, "careers.write", write("e")).await.unwrap_err().code, Code::NotAllowedNow);
+    w.as_(&fresh, "careers.write", write("e")).await.unwrap();
+    assert_eq!(sends(&w).len(), 2);
+    // Imported or restored content must still match the version the run reviewed.
+    w.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE careers_policies SET text='Different terms' WHERE version=2", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(w.as_(&fresh, "careers.write", write("f")).await.unwrap_err().code, Code::NotAllowedNow);
+    assert_eq!(sends(&w).len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

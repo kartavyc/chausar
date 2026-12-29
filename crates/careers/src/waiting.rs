@@ -1,11 +1,11 @@
 //! Messages that wait for their time, or could not go out: what a person sees of them, trying one
 //! again, and letting one go.
 
-use crate::db::all;
+use crate::db::{all, opt};
 use crate::machines::*;
 use crate::notices::plan;
 use chausar_kernel::rusqlite::params;
-use chausar_kernel::{ById, Ctx, Ms, Op, Setup, enum_col};
+use chausar_kernel::{ById, Ctx, Error, Ms, Op, Result, Setup, Tx, enum_col};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -30,19 +30,31 @@ pub struct OfOne {
     /// Only this candidate's.
     pub candidate_id: Option<String>,
 }
+fn recipient(tx: &Tx, ws: &str, id: &str) -> Result<String> {
+    opt(
+        tx,
+        "SELECT n.candidate_id FROM careers_notices n JOIN careers_candidates c
+         ON c.id=n.candidate_id AND c.workspace_id=n.workspace_id WHERE n.workspace_id=? AND n.id=?",
+        [ws, id],
+        |r| r.get(0),
+    )?
+    .ok_or_else(|| Error::not_found("message", id))
+}
+
 pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("careers.notices", "List messages that wait for their time")
             .describe("Messages to candidates held for the morning, announced and waiting for an answer, or held back by WhatsApp."),
         |c: Ctx, i: OfOne| async move {
-            let (ws, pin) = (c.workspace()?.to_string(), crate::access::scope(&c)?);
+            let ws = c.workspace()?;
             if let Some(id) = &i.candidate_id {
                 crate::access::check(&c, id, "careers.notices")?;
             }
+            let pin = crate::access::scope(&c)?;
             let rows = c.read(|db| {
                 all(
                     db,
-                    "SELECT n.*, c.name AS candidate FROM careers_notices n JOIN careers_candidates c ON c.id=n.candidate_id WHERE n.workspace_id=?1 AND n.state IN ('waiting','announced','asked','held') AND (?2 IS NULL OR n.candidate_id=?2) ORDER BY n.state='held' DESC, n.send_at LIMIT 300",
+                    "SELECT n.*, c.name AS candidate FROM careers_notices n JOIN careers_candidates c ON c.id=n.candidate_id AND c.workspace_id=n.workspace_id WHERE n.workspace_id=?1 AND n.state IN ('waiting','announced','asked','held') AND (?2 IS NULL OR n.candidate_id=?2) ORDER BY n.state='held' DESC, n.send_at LIMIT 300",
                     params![ws, i.candidate_id],
                     |r| {
                         Ok(Notice {
@@ -70,11 +82,8 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
+                let who = recipient(tx, &ws, &i.id)?;
                 tx.advance::<NoticeMachine>(&i.id, NoticeEvent::TryAgain, Some("a person asked for it"))?;
-                let who: String =
-                    tx.query_row("SELECT candidate_id FROM careers_notices WHERE id=?", [&i.id], |r| {
-                        r.get(0)
-                    })?;
                 tx.execute(
                     "UPDATE careers_notices SET send_at=?, proactive=1 WHERE id=?",
                     params![tx.now, i.id],
@@ -88,6 +97,7 @@ pub fn register(s: &mut Setup) {
         Op::write("careers.notice_drop", "Let a waiting message go").ui_only().for_team(),
         |c: Ctx, i: ById| async move {
             c.write(|tx| {
+                recipient(tx, c.workspace()?, &i.id)?;
                 tx.advance::<NoticeMachine>(&i.id, NoticeEvent::Drop, Some("a person let it go"))?;
                 Ok(chausar_kernel::DONE)
             })

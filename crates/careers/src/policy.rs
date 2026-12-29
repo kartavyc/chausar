@@ -1,8 +1,8 @@
 //! The rules agents work by. The owner saves them, and each saving is a new version. A run works by
 //! the version it read: once a newer one is in force, nothing that run does for a candidate goes
-//! through until it has read the rules again. Without saved rules there is nothing to compare.
+//! through. Reading again can explain a change, but cannot rebuild an old run.
 
-use crate::db::opt;
+use crate::db::{opt, set, setting};
 use crate::heard;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Empty, Error, Ms, NewEvent, Op, Result, Setup, new_id};
@@ -27,6 +27,11 @@ pub fn current(c: &Connection, ws: &str) -> Result<Option<Policy>> {
 /// What somebody asks for themselves is never refused because of our paperwork.
 const ALWAYS: &[&str] = &["careers.candidate_opt_out", "careers.candidate_pause"];
 
+// Keep the content stamp alongside the per-run version, without storing a second copy of the rules.
+fn stamp(run_id: &str) -> String {
+    format!("policy_review:{run_id}")
+}
+
 /// Whether this run may do this for a candidate. Every operation that names one asks.
 pub fn check(c: &Ctx, what: &str) -> Result<()> {
     let Actor::Agent { run_id, .. } = &c.actor else { return Ok(()) };
@@ -35,25 +40,39 @@ pub fn check(c: &Ctx, what: &str) -> Result<()> {
         return Ok(());
     }
     let ws = c.workspace()?;
-    let (now, read) = c.read(|db| {
+    let Some((now, read)) = c.read(|db| {
+        let Some(active) = current(db, ws)? else { return Ok(None) };
         let read: Option<i64> = opt(
             db,
             "SELECT version FROM careers_policy_reads WHERE workspace_id=? AND run_id=?",
             [ws, run_id],
             |r| r.get(0),
         )?;
-        Ok((current(db, ws)?.map(|p| p.version), read))
-    })?;
-    let Some(now) = now.filter(|v| read != Some(*v)) else { return Ok(()) };
-    crate::access::log(c, ws, None, what, "the rules are newer than the ones this run works by")?;
+        if read == Some(active.version)
+            && setting::<String>(db, ws, &stamp(run_id))? == Some(crate::text::sha(&active.text))
+        {
+            return Ok(None);
+        }
+        Ok(Some((active.version, read)))
+    })?
+    else {
+        return Ok(());
+    };
+    crate::access::log(c, ws, None, what, "this run has not reviewed the rules in force")?;
     let words = match read {
+        Some(v) if v == now => "This run could not verify the current rules.".to_string(),
         Some(v) => format!(
             "The service's rules changed. This run works by version {v}, and version {now} is in force."
         ),
         None => format!("This run has not read the service's rules. Version {now} is in force."),
     };
+    let recovery = if read.is_some() {
+        "Start a new run and read careers.policy before continuing."
+    } else {
+        "Read careers.policy, work by what it says now, then try again."
+    };
     Err(Error::new(Code::NotAllowedNow, words)
-        .recovery("Read careers.policy, work by what it says now, then try again.")
+        .recovery(recovery)
         .data(json!({ "active": now, "read": read })))
 }
 
@@ -65,7 +84,7 @@ pub struct PolicySave {
 pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::write("careers.policy_save", "Change the rules agents work by")
-            .describe("Makes a new version. Agents already at work have to read it before they do anything more.")
+            .describe("Makes a new version. Start a new run for each agent working under earlier rules.")
             .ui_only(),
         |c: Ctx, i: PolicySave| async move {
             heard::owner_only(&c, "change the rules")?;
@@ -93,20 +112,23 @@ pub fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::read("careers.policy", "Read the rules of the service")
-            .describe("Read this first. What you do for a candidate is refused until you have read the version in force."),
+            .describe("Read this first. If the rules change after you read them, start a new run."),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
-            let p = c.read(|db| current(db, &ws))?;
-            if let (Some(p), Actor::Agent { run_id, .. }) = (&p, &c.actor) {
-                c.write(|tx| {
-                    tx.execute(
-                        "INSERT INTO careers_policy_reads VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET version=excluded.version, at=excluded.at",
-                        params![ws, run_id, p.version, tx.now],
-                    )?;
-                    Ok(())
-                })?;
-            }
-            Ok(p)
+            let Actor::Agent { run_id, .. } = &c.actor else {
+                return c.read(|db| current(db, &ws));
+            };
+            c.write(|tx| {
+                let p = current(tx, &ws)?;
+                let first = tx.execute(
+                    "INSERT INTO careers_policy_reads(workspace_id,run_id,version,at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
+                    params![ws, run_id, p.as_ref().map_or(0, |p| p.version), tx.now],
+                )?;
+                if first == 1 && let Some(policy) = &p {
+                    set(tx, &ws, &stamp(run_id), &json!(crate::text::sha(&policy.text)))?;
+                }
+                Ok(p)
+            })
         },
     );
 }

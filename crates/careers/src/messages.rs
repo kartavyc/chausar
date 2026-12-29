@@ -116,7 +116,19 @@ pub type Maybe<T> = std::result::Result<T, String>;
 
 /// The owner's wording for a message that may go now, or why it does not go. What has to be noted
 /// about not sending it is noted here.
-pub async fn ready(c: &Ctx, ws: &str, who: &candidates::Candidate, t: &Tell) -> Result<Maybe<String>> {
+pub async fn ready(
+    c: &Ctx,
+    ws: &str,
+    who: &candidates::Candidate,
+    t: &Tell,
+    announced_reply: bool,
+) -> Result<Maybe<String>> {
+    if let Err(e) = crate::policy::check(&c.clone().with_actor(t.by.clone()), "careers.write") {
+        if e.code == Code::NotAllowedNow {
+            return Ok(Err(e.message));
+        }
+        return Err(e);
+    }
     if c.read(|db| stages::paused(db, &who.id))? || who.opted_out_at.is_some() {
         return Ok(Err("they are paused or asked us to stop".into()));
     }
@@ -137,7 +149,20 @@ pub async fn ready(c: &Ctx, ws: &str, who: &candidates::Candidate, t: &Tell) -> 
             return Ok(Err("it has happened already".into()));
         }
     }
-    if !c.read(|db| due::wanted(db, &who.id, &t.kind, &t.key, 0))? {
+    let wanted = c.read(|db| {
+        if t.kind == "shortlist_ready" {
+            // A reply can come after they accepted through the page. The announced list still
+            // belongs in that digest, but a later list must never revive an obsolete notice.
+            return Ok(crate::db::opt(db,
+                "SELECT 1 FROM careers_opportunities WHERE workspace_id=? AND candidate_id=?
+                 AND 'shortlist:' || candidate_id || ':' || shown_at=?
+                 AND (state='shown' OR (? AND state IN ('accepted','working','replied','interview','resting','won'))) LIMIT 1",
+                chausar_kernel::rusqlite::params![ws, who.id, t.key, announced_reply && who.stage != crate::machines::Stage::Closed],
+                |_| Ok(()))?.is_some());
+        }
+        due::wanted(db, &who.id, &t.kind, &t.key, 0)
+    })?;
+    if !wanted {
         return Ok(Err("it has happened already".into()));
     }
     if let Some(why) = c.read(|db| crate::out::shut(db, ws, &who.id))? {
@@ -258,8 +283,8 @@ impl JobHandler for TellJob {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let t: Tell = job.payload()?;
         let ws = job.workspace()?.to_string();
-        let who = job.read(|c| candidates::get(c, &t.candidate_id))?;
-        if let Err(why) = ready(&job, &ws, &who, &t).await? {
+        let who = job.read(|c| candidates::get_in(c, &ws, &t.candidate_id))?;
+        if let Err(why) = ready(&job, &ws, &who, &t, false).await? {
             return Ok(Outcome::Done(json!({ "sent": false, "why": why })));
         }
         job.write(|tx| notices::add(tx, &ws, &t))?;
@@ -280,7 +305,7 @@ pub struct Write {
 /// Checked as a service message is, and sent as whoever wrote it, so their permissions decide.
 async fn write(c: &Ctx, i: Write) -> Result<Value> {
     let ws = c.workspace()?.to_string();
-    let who = c.read(|db| candidates::get(db, &i.candidate_id))?;
+    let who = c.read(|db| candidates::get_in(db, &ws, &i.candidate_id))?;
     if who.opted_out_at.is_some() || c.read(|db| stages::paused(db, &who.id))? {
         return Err(Error::new(Code::NotAllowedNow, format!("{} is paused or asked us to stop.", who.name)));
     }
@@ -299,6 +324,7 @@ async fn write(c: &Ctx, i: Write) -> Result<Value> {
     }
     let to = who.phone.clone().or(who.email.clone());
     let message = json!({"to": to, "channel": connector(c, &who).await?, "text": i.text.trim(), "purpose": purpose(&who), "key": format!("careers:write:{}:{}", who.id, i.key.trim())});
+    crate::policy::check(c, "careers.write")?;
     crate::out::call_as(c, &who.id, "inbox.send", "Messaging", message).await
 }
 #[derive(Debug, serde::Serialize, JsonSchema)]

@@ -83,6 +83,21 @@ pub fn get(c: &Connection, id: &str) -> Result<Candidate> {
     x.employers = guard::employers(c, id)?;
     Ok(x)
 }
+/// Settings are read and changed inside the same workspace transaction. In particular,
+/// changing an address must never put personal details back into a tombstone.
+pub(crate) fn get_in(c: &Connection, ws: &str, id: &str) -> Result<Candidate> {
+    let mut x = opt(c, &format!("{SELECT} WHERE c.workspace_id=? AND c.id=?"), [ws, id], row)?
+        .ok_or_else(|| Error::not_found("candidate", id))?;
+    x.employers = guard::employers(c, id)?;
+    Ok(x)
+}
+fn editable(c: &Connection, ws: &str, id: &str) -> Result<Candidate> {
+    let x = get_in(c, ws, id)?;
+    if x.name == "Erased" {
+        return Err(Error::not_found("candidate", id));
+    }
+    Ok(x)
+}
 pub fn list(c: &Connection, ws: &str) -> Result<Vec<Candidate>> {
     let mut out = all(
         c,
@@ -323,7 +338,7 @@ pub fn register(s: &mut Setup) {
     s.ops.add(Op::read("careers.candidate", "Open a candidate"), |c: Ctx, i: ById| async move {
         access::check(&c, &i.id, "careers.candidate")?;
         c.read(|db| {
-            let mut candidate = get(db, &i.id)?;
+            let mut candidate = get_in(db, c.workspace()?, &i.id)?;
             if matches!(c.actor, Actor::Workflow { .. }) {
                 // A workflow uses this address to decide which desk replies it can act on.
                 // Hold it back while the file's confirmation or link needs the owner's review.
@@ -400,6 +415,7 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::invalid("Use a timezone such as Asia/Kolkata."));
             }
             c.write(|tx| {
+                editable(tx, &ws, &i.id)?;
                 let email = if let Some(email) = &email
                     && let Some(confirmed) = service_email::for_candidate(tx, &ws, &i.id)?
                 {
@@ -419,11 +435,11 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::conflict("Another candidate already has that number."));
                 }
                 tx.execute(
-                    "UPDATE careers_candidates SET phone=coalesce(?,phone), email=coalesce(?,email), timezone=coalesce(?,timezone), updated_at=? WHERE id=?",
-                    params![phone, email, i.timezone, tx.now, i.id],
+                    "UPDATE careers_candidates SET phone=coalesce(?,phone), email=coalesce(?,email), timezone=coalesce(?,timezone), updated_at=? WHERE workspace_id=? AND id=?",
+                    params![phone, email, i.timezone, tx.now, ws, i.id],
                 )?;
                 crate::db::changed(tx, &ws, "careers_candidates", &i.id, "updated")?;
-                get(tx, &i.id)
+                get_in(tx, &ws, &i.id)
             })
         },
     );
@@ -574,7 +590,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Reason| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                let x = get(tx, &i.id)?;
+                let x = get_in(tx, &ws, &i.id)?;
                 if x.name == "Erased" {
                     return Err(Error::conflict("This person's record was erased, so it cannot be reopened."));
                 }
@@ -583,8 +599,8 @@ pub fn register(s: &mut Setup) {
                 crate::page::revoke_live(tx, &i.id, "reopened")?;
                 flags::withdraw_questions(tx, &i.id, "offer_proof", "reopened")?;
                 stages::enter(tx, &ws, &i.id, if keep { StageEvent::Reopen } else { StageEvent::Restart }, &i.why)?;
-                tx.execute("UPDATE careers_candidates SET close_reason=NULL, last_activity_at=?, opted_out_at=NULL WHERE id=?", params![tx.now, i.id])?;
-                get(tx, &i.id)
+                tx.execute("UPDATE careers_candidates SET close_reason=NULL, last_activity_at=?, opted_out_at=NULL WHERE workspace_id=? AND id=?", params![tx.now, ws, i.id])?;
+                get_in(tx, &ws, &i.id)
             })
         },
     );
@@ -604,14 +620,17 @@ pub fn register(s: &mut Setup) {
         },
     );
     s.ops.add(
-        Op::write("careers.candidate_approvals", "Choose how a candidate approves emails").ui_only(),
+        Op::write("careers.candidate_approvals", "Choose how a candidate approves emails").ui_only().owner_only(),
         |c: Ctx, i: Approval| async move {
+            let ws = c.workspace()?;
             c.write(|tx| {
+                editable(tx, ws, &i.id)?;
                 tx.execute(
-                    "UPDATE careers_candidates SET approval_level=? WHERE id=?",
-                    params![enum_str(&i.level)?, i.id],
+                    "UPDATE careers_candidates SET approval_level=?, updated_at=? WHERE workspace_id=? AND id=?",
+                    params![enum_str(&i.level)?, tx.now, ws, i.id],
                 )?;
-                get(tx, &i.id)
+                crate::db::changed(tx, ws, "careers_candidates", &i.id, "updated")?;
+                get_in(tx, ws, &i.id)
             })
         },
     );

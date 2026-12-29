@@ -948,8 +948,8 @@ export const hi = {
   "Leave both empty to take it away.": "इसे हटाने के लिए दोनों खाली छोड़ें।",
   "Rules for agents": "एजेंटों के लिए नियम",
   "Write them": "लिखें",
-  "Every agent reads these before it does anything for a person. After a change, agents already at work are stopped until they have read the new ones.":
-    "हर एजेंट किसी के लिए कुछ करने से पहले इन्हें पढ़ता है। बदलाव के बाद, काम कर रहे एजेंट तब तक रुके रहते हैं जब तक वे नए नियम न पढ़ लें।",
+  "Every agent reads these before it does anything for a person. If you change the rules, start the work again so the agent uses the new rules.":
+    "हर एजेंट किसी के लिए कुछ करने से पहले इन्हें पढ़ता है। नियम बदलने पर काम दोबारा शुरू करें ताकि एजेंट नए नियमों का इस्तेमाल करे।",
   "Write the rules first": "पहले नियम लिखें",
   "The rules": "नियम",
   "Version {n}, since {day}": "संस्करण {n}, {day} से",
