@@ -55,6 +55,15 @@ for (const { language, sidebar, nav, labels } of layouts) {
       await expect(page.getByRole("main").getByRole("heading", { name: label, exact: true })).toBeVisible();
       await expect(main.locator('[aria-current="page"]')).toHaveCount(1);
       await expect(link).toHaveAttribute("aria-current", "page");
+      if (index === 0) {
+        await page.keyboard.press("Tab");
+        await expect(
+          main.getByRole("button", {
+            name: language === "en" ? "Plan limits" : "प्लान की सीमाएँ",
+            exact: true,
+          }),
+        ).toBeFocused();
+      }
       if (index < labels.length - 1) await page.keyboard.press("Tab");
     }
     await main.getByRole("link", { name: labels[2], exact: true }).press("Escape");
@@ -213,6 +222,9 @@ for (const layout of [
     await expect(workspaceChoice("Private print room")).toHaveCount(0);
     await page.keyboard.press("Escape");
     for (const name of [usage, plans, servers]) await expect(link(name)).toHaveCount(0);
+    await expect(
+      nav.getByRole("button", { name: language === "en" ? "Plan limits" : "प्लान की सीमाएँ", exact: true }),
+    ).toHaveCount(0);
     if (role === "viewer") {
       if (await overflow.count()) await expect(overflow).toHaveAttribute("aria-expanded", "true");
       for (const name of ["काम", "नियमित काम", "वर्कफ़्लो", "फ़ाइलें", "इनबॉक्स", "डैशबोर्ड", "बाज़ार"]) {

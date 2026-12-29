@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { cx } from "@/kit/cx";
 import { Tip } from "@/kit/overlay";
 import { ui } from "./layout";
+import { SidebarLimits } from "./sidebar-limits";
 import { useOwner } from "./role";
 import { Link, usePlace } from "./router";
 
@@ -28,13 +29,13 @@ const ownerSettingsLinks = [
 export function useSettingsLinks(shortcuts: boolean) {
   const { path } = usePlace();
   const owner = useOwner();
-  const { data: ops } = useOperations();
+  const { data: ops, error } = useOperations();
   const visible = shortcuts && owner ? ownerSettingsLinks.filter(({ needs }) => ops?.has(needs)) : [];
   const current = path.replace(/\/$/, "");
   const active =
     visible.find(({ to }) => to === current)?.to ??
     (current === "/settings" || current.startsWith("/settings/") ? "/settings" : undefined);
-  return { visible, active };
+  return { visible, active, limits: !error && ops?.has("providers.list") };
 }
 
 export type SettingsState = ReturnType<typeof useSettingsLinks>;
@@ -74,12 +75,19 @@ export function SettingsLinks({
         {!rail && <span className="truncate">{title}</span>}
       </Link>
     );
-    return rail ? (
+    const destination = rail ? (
       <Tip key={to} text={title} side="right">
         {link}
       </Tip>
     ) : (
       link
+    );
+    if (to !== "/settings/usage" || !settings.limits) return destination;
+    return (
+      <div key={to} className={cx("flex items-center", rail ? "flex-col" : "[&_a]:min-w-0")}>
+        {destination}
+        <SidebarLimits />
+      </div>
     );
   });
 }

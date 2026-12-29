@@ -126,6 +126,27 @@ describe("desktop settings shortcuts", () => {
     for (const to of destinations) expect(html).not.toContain(`href="${to}"`);
   });
 
+  it("offers limits only with the desktop owner's supported usage link", () => {
+    const button = 'aria-label="Plan limits"';
+    expect(render()).not.toContain(button);
+    ops = reads(["providers.list"]);
+    expect(render()).not.toContain(button);
+    ops = reads(["providers.list", "usage.summary"]);
+    expect(render()).toContain(button);
+    expect(render(true)).toContain(button);
+    pages.set({ expanded: false });
+    expect(render()).not.toContain(button);
+    path = "/settings/usage";
+    expect(render()).toContain(button);
+    online = false;
+    expect(render()).not.toContain(button);
+    online = true;
+    for (const role of ["viewer", "member"] as const) {
+      me = { role, may: ["providers.list", "usage.summary"] };
+      expect(render()).not.toContain(button);
+    }
+  });
+
   it("keeps the browser sidebar and narrow navigation sheet on their existing settings link", () => {
     const sheet = renderToStaticMarkup(<NavContent />);
     vi.stubGlobal("window", {});

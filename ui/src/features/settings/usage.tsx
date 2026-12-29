@@ -2,17 +2,19 @@ import { SettingTarget } from "./target";
 import { ArrowDownToLine, ChevronRight, SlidersHorizontal, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { UsageRow, Span, Workspace } from "@/contracts";
-import { useCurrentServer, useOp, useWorkspace } from "@/engine";
+import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t, tn, locale } from "@/i18n";
-import { Button, ErrorNote, Field, Input, Load, Segmented, Select, count, useNow } from "@/kit";
+import { Button, ErrorNote, Field, Input, Load, Segmented, Select, Waiting, count, useNow } from "@/kit";
+import { useQueryValue } from "@/shell/router";
 import { Chart } from "@/kit/chart";
 import { csv } from "@/kit/view/cells";
 import { useAgents } from "@/features/agents/use-agents";
 import { dayReader, shift } from "@/features/routines/week-days";
+import { usageAccounts } from "./usage-accounts";
 import { isoDay, periodOf, dollars, dayLabel, type Period, type Window } from "./usage-dates";
 
 type Group = "provider" | "model" | "agent" | "day";
-type Focus = { by: Exclude<Group, "day">; key: string; name: string };
+type Focus = { by: Exclude<Group, "day">; key: string; name: string; label?: string };
 const options = { topics: ["usage"] };
 const category = (by: Group | "workspace") =>
   ({ provider: t("AI"), agent: t("Agent"), model: t("Model"), day: t("Day"), workspace: t("Workspace") })[by];
@@ -34,8 +36,33 @@ export function Usage() {
 
 function Report({ ws }: { ws: Workspace }) {
   const [period, setPeriod] = useState<Period>("last30");
-  const [all, showAll] = useState(false);
-  const [focus, filter] = useState<Focus[]>([]);
+  const [provider, setProvider] = useQueryValue("provider");
+  const available = useHas("providers.list");
+  const accounts = useOp("providers.list", {}, { enabled: provider !== null && available });
+  const account =
+    provider !== null && available && !accounts.error
+      ? usageAccounts(accounts.data ?? []).find((a) => a.provider.id === provider)
+      : undefined;
+  // Opening a different sign-in starts a workspace report. Removing its filter
+  // keeps the owner's dates and any narrower model or agent selection.
+  const [selection, select] = useState({ provider, all: false, filters: [] as Focus[] });
+  if (selection.provider !== provider) select({ provider, all: false, filters: [] });
+  const { all, filters } = selection;
+  const focus: Focus[] = account
+    ? [
+        { by: "provider", key: account.provider.id, name: account.provider.name, label: account.label },
+        ...filters,
+      ]
+    : filters;
+  function change(next: Focus[], allWorkspaces = all) {
+    const clear = provider !== null && !next.some((f) => f.by === "provider");
+    select({
+      provider: clear ? null : provider,
+      all: allWorkspaces,
+      filters: account ? next.filter((f) => f.by !== "provider") : next,
+    });
+    if (clear) setProvider(null);
+  }
   const now = useNow();
   const today = useMemo(() => dayReader(ws.timezone)(now), [ws.timezone, now]);
   const [start, chooseStart] = useState(() => isoDay(shift(today, -6)));
@@ -44,6 +71,19 @@ function Report({ ws }: { ws: Workspace }) {
     () => periodOf(period, today, ws.timezone, start, end),
     [period, today, ws.timezone, start, end],
   );
+  if (provider !== null && !account) {
+    if (available && accounts.isPending) return <Waiting />;
+    return (
+      <div className="space-y-3">
+        {accounts.error && available ? (
+          <ErrorNote error={accounts.error} onRetry={() => void accounts.refetch()} />
+        ) : (
+          <p role="alert">{t("This AI account is unavailable in this workspace.")}</p>
+        )}
+        <Button onClick={() => setProvider(null)}>{t("Show all AI usage")}</Button>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <div className="flex gap-3 flex-wrap justify-between items-center">
@@ -94,10 +134,7 @@ function Report({ ws }: { ws: Workspace }) {
         <Segmented
           label={t("Usage scope")}
           value={all ? "all" : "one"}
-          onChange={(v) => {
-            showAll(v === "all");
-            filter([]);
-          }}
+          onChange={(v) => change([], v === "all")}
           options={[
             { value: "one", label: t("This workspace") },
             { value: "all", label: t("All workspaces") },
@@ -116,24 +153,25 @@ function Report({ ws }: { ws: Workspace }) {
           {focus.map((item) => (
             <Button
               size="sm"
+              className="max-w-full"
               key={item.by}
-              aria-label={t("Remove filter for {name}", { name: item.name })}
-              onClick={() => filter(focus.filter((f) => f.by !== item.by))}
+              aria-label={t("Remove filter for {name}", { name: item.label ?? item.name })}
+              onClick={() => change(focus.filter((f) => f.by !== item.by))}
             >
-              <span className="truncate">{item.name}</span>
-              <X size={14} aria-hidden />
+              <span className="truncate">{item.label ?? item.name}</span>
+              <X size={14} aria-hidden className="shrink-0" />
             </Button>
           ))}
         </div>
       )}
       {range ? (
         <Totals
-          key={String(all)}
+          key={JSON.stringify([all, provider])}
           ws={ws}
           range={range}
           all={all}
           filters={focus}
-          onFocus={(f) => filter([...focus.filter((o) => o.by !== f.by), f])}
+          onFocus={(f) => change([...focus.filter((o) => o.by !== f.by), f])}
         />
       ) : (
         <p role="alert" className="text-sm text-fail">
@@ -157,7 +195,9 @@ function Totals({
   filters: Focus[];
   onFocus: (f: Focus) => void;
 }) {
-  const [split, show] = useState<Group | "workspace">(all ? "workspace" : "provider");
+  const [split, show] = useState<Group | "workspace">(
+    all ? "workspace" : filters.some((f) => f.by === "provider") ? "model" : "provider",
+  );
   const { byId } = useAgents();
   const span: Span = {
     from: range.from,

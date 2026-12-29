@@ -1,8 +1,8 @@
-import type { Limit } from "@/contracts";
 import { type Provider, useAction, useHas } from "@/engine";
-import { t, tn, locale } from "@/i18n";
+import { t } from "@/i18n";
 import { Button, ErrorNote, percent, when, useNow } from "@/kit";
 import { CreditNotice } from "./plan-credits";
+import { planWindow, resetTime } from "./plan-window";
 import { useMayConnectAI } from "./where";
 
 /** How much of its plan is used, as the provider tells it, and when that starts again. */
@@ -48,20 +48,19 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
                   </svg>
                 )}
                 {elapsed
-                  ? t("{limit} reset time has passed. Check again for current usage.", { limit: span(l) })
+                  ? t("{limit} reset time has passed. Check again for current usage.", {
+                      limit: planWindow(l),
+                    })
                   : reset
                     ? t("{limit}: {used} used, starts again {when}", {
-                        limit: span(l),
+                        limit: planWindow(l),
                         used: percent(l.used_percent / 100),
-                        when: new Intl.DateTimeFormat(locale(), {
-                          day: "numeric",
-                          month: "short",
-                          hour: "numeric",
-                          minute: "2-digit",
-                          timeZoneName: "short",
-                        }).format(reset),
+                        when: resetTime(reset),
                       })
-                    : t("{limit}: {used} used", { limit: span(l), used: percent(l.used_percent / 100) })}
+                    : t("{limit}: {used} used", {
+                        limit: planWindow(l),
+                        used: percent(l.used_percent / 100),
+                      })}
               </li>
             );
           })}
@@ -81,21 +80,4 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
       {refresh && detect.error && <ErrorNote error={detect.error} />}
     </div>
   );
-}
-/**
- * The engine names a limit after its window, in English (`codex/health.rs` `limits`). Such a name is
- * said again in the person's language; one the provider named itself stays as it is.
- */
-function span(l: Limit): string {
-  const m = l.window_minutes;
-  if (m == null) return l.name === "Plan" ? t("Plan") : l.name;
-  const [english, ours] =
-    m === 10_080
-      ? ["Weekly", t("Weekly")]
-      : m % 1440 === 0
-        ? [`${m / 1440} days`, tn(m / 1440, "1 day", "{n} days")]
-        : m % 60 === 0
-          ? [`${m / 60} hours`, tn(m / 60, "1 hour", "{n} hours")]
-          : [`${m} minutes`, tn(m, "1 minute", "{n} minutes")];
-  return l.name === english ? ours : l.name;
 }
