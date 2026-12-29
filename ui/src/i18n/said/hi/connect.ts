@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Read formatted email from the original mailbox": "मूल मेल खाते से फ़ॉर्मैट सहित ईमेल पढ़ें",
   "That is more than 50 addresses.": "यह 50 से ज़्यादा पते हैं।",
   "Find mail servers": "मेल सर्वर खोजें",
   "Ask for saved reply changes in a private chat with the owner.":

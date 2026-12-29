@@ -14181,6 +14181,10 @@
       "crate": "connect"
     },
     {
+      "text": "Read formatted email from the original mailbox",
+      "crate": "connect"
+    },
+    {
       "text": "Read from the service or this computer",
       "crate": "market"
     },

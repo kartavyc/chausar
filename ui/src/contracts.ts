@@ -8575,10 +8575,25 @@ export type MailFolderDeletion = {
   review: string;
 };
 
+export type MailLookup = {
+  connection_id: string;
+  /** The installation revision supplied by connections.get. */
+  review: string;
+  domain: string;
+};
+
 export type MailPdfPage = {
   page: number;
   pages: number;
   png: string;
+};
+
+export type MailSuggestion = {
+  source: string;
+  imap_host: string;
+  imap_port: number;
+  smtp_host: string;
+  smtp_port: number;
 };
 
 export type Mailbox = {
@@ -11446,6 +11461,8 @@ export type OwnerAccessReview = {
 export type OwnerCc = {
   addresses: string;
   mailbox_updated_at: number;
+  /** For a reply, echo the source of the latest visible recipient list. */
+  reply_source?: string | null;
   /** Returned with the saved letter. Required to send that exact draft. */
   review?: string | null;
 };
@@ -15269,8 +15286,23 @@ export type ReplyChange = {
   reply_revision: string;
   /** Add a reply or replace only the reply with this exact title. */
   reply?: ReplySnippet | null;
-  /** Set the shared signature instead of a reply. */
+  /** Rename one exact title without changing its words or replacing another reply. */
+  rename?: ReplyRename | null;
+  /** Remove only the reply with this exact title. */
+  remove?: string | null;
+  /** Set a nonempty shared signature. */
   signature?: string | null;
+  /** Use true only when the owner asks to remove the shared signature. */
+  clear_signature?: boolean | null;
+};
+
+export type ReplyCopies = {
+  message_id: string;
+  subject: string;
+  addresses: string[];
+  sender: string;
+  mailbox_updated_at: number;
+  source: string;
 };
 
 /** Something a reply may mean, in a playbook's own terms. */
@@ -15296,6 +15328,11 @@ export type ReplyReminder = {
   previous?: number | null;
   /** A future Unix timestamp in milliseconds. Omit to remove the reminder. */
   at?: number | null;
+};
+
+export type ReplyRename = {
+  from: string;
+  to: string;
 };
 
 export type ReplyRequest = {
@@ -17037,7 +17074,7 @@ export type SendIn = {
 };
 
 export type SendInput = {
-  /** Host owner only. Save visible copies on a new IMAP draft, then echo its review. */
+  /** Host owner only. Save visible copies on an IMAP draft, then echo its review. */
   owner_cc?: OwnerCc | null;
   /** The account to send from. A reply always leaves from the account the conversation came in on. A new message needs it when more than one account could send it. */
   from?: From | null;
@@ -19903,6 +19940,7 @@ export type ThreadRow = {
 export type ThreadState = "open" | "waiting" | "closed";
 
 export type ThreadView = {
+  reply_copies?: ReplyCopies | null;
   slack_channel?: SlackChannel | null;
   slack_review?: boolean | null;
   reply_watches?: ReplyWatch[];
@@ -23355,6 +23393,8 @@ export interface Ops {
   "connections.inventory": { input: Empty; output: IntegrationInventory | null };
   /** List connected accounts (read) */
   "connections.list": { input: ConnectionsList; output: Connection[] };
+  /** Find mail servers (fetch) */
+  "connections.mail_autoconfig": { input: MailLookup; output: MailSuggestion | null };
   /** Choose whether to check an IMAP folder for new mail (admin) */
   "connections.mail_choose_folder": { input: Choose; output: Selected2[] };
   /** List IMAP folders to manage (fetch) */
