@@ -53,7 +53,7 @@ export function WatchedApproval(props: ComponentProps<typeof ApprovalCard>) {
   }, [enabled, a.id, seen, all]);
   return (
     <div ref={card} className="min-w-0">
-      <ApprovalCard {...props} />
+      <ApprovalCard key={JSON.stringify([workspace, a.id])} {...props} />
     </div>
   );
 }

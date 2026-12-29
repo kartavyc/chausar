@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Approval } from "@/contracts";
 import { READ_MS } from "@/features/approvals/answer";
 import { ApprovalCard } from "@/features/approvals/card";
+import { FutureAccess } from "@/features/approvals/future-access";
 import Approvals from "@/features/approvals/screen";
 import { TipProvider } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
@@ -398,4 +399,50 @@ it("hides private metadata and controls outside the owner's workspace", () => {
   for (const review of [wrong, readOnly])
     expect(review).not.toMatch(/Hidden|first.z93q|Allow once|>No<|Edit first|>More</);
   expect(readOnly).toContain("Only the owner can answer this.");
+});
+
+it.each(["en", "hi"] as const)(
+  "distinguishes a future recipient list from every recipient in %s",
+  (language) => {
+    prefs.set((p) => ({ ...p, language }));
+    const a = email("meera@example.test", 2);
+    a.facts.recipients = ["asha@example.test", "nila@example.test"];
+    const review = (scope: "same" | "tool") =>
+      renderToStaticMarkup(<FutureAccess approval={a} name="Neel" scope={scope} />);
+    const same = review("same");
+    const all = review("tool");
+    for (const address of ["meera@example.test", "asha@example.test", "nila@example.test"]) {
+      expect(same).toContain(address);
+      expect(all).not.toContain(address);
+    }
+    for (const notice of [same, all]) {
+      expect(notice).toContain("Neel");
+      expect(notice).toContain(language === "hi" ? "किसी भी उपलब्ध खाते" : "any available account");
+      expect(notice).toContain(language === "hi" ? "कोई आखिरी तारीख नहीं" : "no end date");
+    }
+    expect(all).toContain(language === "hi" ? "किसी भी व्यक्ति" : "anyone and anything");
+  },
+);
+
+it("shows the command, folder, and single use independently of the program's title", () => {
+  const review = html({
+    ...email("unused@example.test", 1),
+    summary: "Review sample command",
+    tool: "runs.own_tool",
+    effect: "admin",
+    input: {
+      act: {
+        kind: "command",
+        program: "Sample tool",
+        what: "wc -l labels.txt",
+        confined: true,
+        paths: ["labels.txt"],
+        request: { rawInput: { cwd: "/sample/packing" } },
+      },
+    },
+    facts: { bound: "command-version" },
+  });
+  for (const text of ["wc -l labels.txt", "/sample/packing", "Allow once", "Decline permission"])
+    expect(review).toContain(text);
+  expect(review).not.toContain("Edit first");
 });

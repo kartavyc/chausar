@@ -11,6 +11,22 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "Checking the decision": "फ़ैसला जाँच रहे हैं",
+  "Approve this request and allow future requests": "इस अनुरोध को मंज़ूरी दें और आगे के लिए भी अनुमति दें",
+  "{name} can create or replace any file in this workspace across chats, including linked folders.":
+    "{name} किसी भी चैट से इस वर्कस्पेस में कोई भी फ़ाइल बना या बदल सकते हैं। इसमें जुड़े हुए फ़ोल्डर भी शामिल हैं।",
+  "{name} can repeat this action with different details using any available account.":
+    "{name} किसी भी उपलब्ध खाते से अलग जानकारी के साथ यह काम दोहरा सकते हैं।",
+  "Anyone reached by this control at {place}": "{place} पर इस बटन के ज़रिए किसी को भी",
+  "Any of these recipients": "इनमें से किसी को भी",
+  "This can apply to anyone and anything in this workspace.":
+    "यह इस वर्कस्पेस में किसी भी व्यक्ति और किसी भी चीज़ पर लागू हो सकता है।",
+  "There is no end date. You can remove this rule in Permissions.":
+    "इसकी कोई आखिरी तारीख नहीं है। आप अनुमतियों में जाकर यह नियम हटा सकते हैं।",
+  "Review who this covers before you decide.": "फ़ैसले से पहले देखें कि यह अनुमति किसके लिए है।",
+  "Review access to all files in this workspace.": "इस वर्कस्पेस की सभी फ़ाइलों की अनुमति जाँचें।",
+  "Approve and save rule": "मंज़ूरी दें और नियम सहेजें",
+  "Your approval covers this file change once.": "आपकी मंज़ूरी इस फ़ाइल के इस बदलाव के लिए सिर्फ़ एक बार है।",
   "Current saved reply": "अभी सहेजा गया जवाब",
   "Current signature": "मौजूदा हस्ताक्षर",
   "Remove saved reply": "सहेजा गया जवाब हटाएँ",
@@ -146,15 +162,9 @@ export const hi = {
   "Undo my changes": "मेरे बदलाव हटाएँ",
   "Edit first": "पहले बदलें",
   "From now on, without asking": "आगे से, बिना पूछे",
-  "{name}, this action only": "{name}, सिर्फ़ यही काम",
-  "When {others} asks {name}, this action only": "जब {others} {name} से कहे, सिर्फ़ यही काम",
   "Always allow when {others} asks {name}": "जब {others} {name} से कहे, हमेशा अनुमति दें",
-  "To anyone, this action only": "किसी को भी, सिर्फ़ यही काम",
-  "This action only": "सिर्फ़ यही काम",
   "{name}, for {others}": "{name}, {others} के लिए",
   "Always allow {place}": "{place} की हमेशा अनुमति दें",
-  "This covers anyone it reaches there, not only this message.":
-    "यह वहाँ जिस किसी तक पहुँचे उन सब पर लागू होगा, सिर्फ़ इस संदेश पर नहीं।",
   "Open the picture of the page": "पेज की तस्वीर खोलें",
   "The page, with what would be pressed marked": "पेज, जिसमें दबाया जाने वाला बटन दिखाया गया है",
   "Always, to anyone": "हमेशा, किसी को भी",
@@ -166,8 +176,6 @@ export const hi = {
   "Approve this change and up to 10 more. {name} can create or replace any file in this workspace across chats, including linked folders. Repeating this won’t extend the time or limit. Revoke in Permissions.":
     "इस बदलाव और 10 और बदलावों की अनुमति दें। {name} किसी भी चैट से इस कार्यक्षेत्र में, जुड़े हुए फ़ोल्डरों समेत, कोई भी फ़ाइल बना या बदल सकता है। दोबारा चुनने से समय या सीमा नहीं बढ़ेगी। अनुमतियों में इसे वापस लें।",
   "Say no": "मना करें",
-  "Let {name} pay {who} without asking, up to": "{name} बिना पूछे {who} को इतना भुगतान कर सके",
-  "Let {name} do this without asking, up to": "{name} बिना पूछे यह कर सके, इतने तक",
   "Each time": "हर बार",
   "In a day": "एक दिन में",
   "In a month": "एक महीने में",

@@ -207,3 +207,38 @@ it("links a side conversation to its full chat before opening any browser panel"
   expect(buttons("Take over and open tab")).toHaveLength(0);
   expect(call).not.toHaveBeenCalled();
 });
+
+it("keeps a double press and a late selection from opening a replacement request", async () => {
+  const selection = Promise.withResolvers<void>();
+  call.mockResolvedValueOnce({}).mockReturnValueOnce(selection.promise);
+  const { click, render, buttons } = await mount();
+  await click("Take over and open tab");
+  expect(buttons("Take over and open tab")[0]?.getAttribute("aria-busy")).toBe("true");
+  await click("Take over and open tab");
+  scope.requests = [{ ...asked, request: "replacement" }];
+  await render();
+  await act(async () => selection.resolve());
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["browser.take", "browser.select_tab"]);
+  expect(openPanel).not.toHaveBeenCalled();
+  expect(buttons("Take over and open tab")).toHaveLength(1);
+});
+
+it("keeps hand-back locked until the updated request is read after a lost acknowledgement", async () => {
+  scope.requests = [{ ...asked, state: "person" }];
+  const read = Promise.withResolvers<void>();
+  refetch.mockReturnValueOnce(read.promise);
+  call.mockRejectedValueOnce({ code: "uncertain" });
+  const { host, click, render, buttons } = await mount();
+  expect(host.textContent).toContain("gives the agent a blank tab");
+  await click("Hand back");
+  expect(host.textContent).toContain("Check who has control");
+  expect(host.textContent).not.toContain("Handed back to the agent");
+  expect(buttons("Hand back")[0]?.getAttribute("aria-busy")).toBe("true");
+  await click("Hand back");
+  scope.requests = [];
+  await render();
+  await act(async () => read.resolve());
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(buttons("Hand back")).toHaveLength(0);
+});

@@ -1,18 +1,36 @@
-import { type FormEvent, useId, useRef, useState } from "react";
-import { type QuestionPart, useAction, useHas } from "@/engine";
+import { type FormEvent, useEffect, useId, useState } from "react";
+import { type Message, type QuestionPart, asError, useAction, useHas } from "@/engine";
 import { useWho } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Checkbox, Input, cx } from "@/kit";
+import { Button, Checkbox, ErrorNote, Input, cx } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
 import { PlanWords, proposalLines } from "./message-plan";
+import { store, useStore } from "@/kit/store";
+import { emptyAnswer, type AnswerDraft, useAnswerDraft } from "./question-draft";
+import { QuestionCheck } from "./question-check";
 import { QuestionReaction } from "./question-reaction";
 
 /** A question can also be answered by the agent that requested delegated work. */
-export function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScope?: string }) {
+type QuestionProps = { part: QuestionPart; reactionScope?: string; message?: Message };
+
+export function Question(props: QuestionProps) {
+  const { part: q, reactionScope } = props;
+  const [local] = useState(() => store(null, emptyAnswer));
+  if (!reactionScope || !q.id.startsWith("qst_")) return <QuestionCard {...props} draft={local} />;
+  const scope = JSON.stringify([reactionScope, q.id, q.text, q.options, q.multiple]);
+  return <ChatQuestion key={scope} {...props} scope={scope} />;
+}
+
+function ChatQuestion({ scope, ...props }: QuestionProps & { scope: string }) {
+  const draft = useAnswerDraft(scope);
+  return <QuestionCard {...props} draft={draft} />;
+}
+
+function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps & { draft: AnswerDraft }) {
   const { actor } = useWho();
-  const options = q.options ?? [];
-  const answer = useAction("messages.answer");
+  const options = [...new Set(q.options?.filter((o) => o.trim()))];
+  const answer = useAction("messages.answer", { quiet: true });
   // A plan is put by the engine itself, and only the owner's yes starts the work.
   const plan = q.id.startsWith("pln");
   const ordinary = q.id.startsWith("qst_");
@@ -22,19 +40,35 @@ export function Question({ part: q, reactionScope }: { part: QuestionPart; react
   const owner = useOwner();
   const may = useMay("messages.answer") && (!plan || owner === true);
   const hasAnswer = useHas("messages.answer");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [own, setOwn] = useState("");
-  const sending = useRef(false);
-  const done = q.answer ?? (answer.isSuccess ? answer.variables.answer : null);
+  const { picked, own, sending, sent, error, checked } = useStore(draft);
+  const done = q.answer ?? sent ?? null;
+  const check =
+    ordinary &&
+    message &&
+    error &&
+    !checked &&
+    ["uncertain", "not_found", "not_allowed_now", "conflict"].includes(error.code);
+  useEffect(() => {
+    if (q.answer != null || q.gone) draft.set(emptyAnswer);
+  }, [draft, q.answer, q.gone]);
   const send = async (text: string) => {
-    if (!may || done !== null || q.gone || sending.current) return;
-    sending.current = true;
+    if (
+      !may ||
+      !hasAnswer ||
+      !text.trim() ||
+      done !== null ||
+      q.gone ||
+      check ||
+      draft.get().sending ||
+      draft.get().sent
+    )
+      return;
+    draft.set((d) => ({ ...d, sending: true, error: undefined }));
     try {
       await answer.mutateAsync({ id: q.id, answer: text });
-    } catch {
-      // The usual answer action reports the engine's error.
-    } finally {
-      sending.current = false;
+      draft.set((d) => (d.sending ? { ...emptyAnswer, sent: text } : d));
+    } catch (e) {
+      draft.set((d) => (d.sending ? { ...d, sending: false, checked: false, error: asError(e) } : d));
     }
   };
   const submit = (e: FormEvent) => {
@@ -96,14 +130,23 @@ export function Question({ part: q, reactionScope }: { part: QuestionPart; react
       ) : q.gone ? (
         // Taken back by the engine: another plan came, or none is needed. It answers no yes now.
         <p className="mt-1 text-sm text-fg2">{said(q.gone)}</p>
-      ) : !may ? (
+      ) : !may || !hasAnswer ? (
         <p className="mt-1 text-sm text-mute">
           {plan
             ? t("Waiting for the owner's yes to this plan.")
             : t("Waiting for an answer from someone who works here.")}
         </p>
+      ) : check && message ? (
+        <QuestionCheck message={message} id={q.id} draft={draft} />
       ) : (
         <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
+          {ordinary && options.length > 0 && (
+            <p className="text-sm text-fg2">
+              {q.multiple
+                ? t("Choose as many as you like. You can add your own answer too.")
+                : t("Choose an option to answer now, or write your own answer.")}
+            </p>
+          )}
           {options.length > 0 && (
             <div className={cx("flex gap-2", q.multiple ? "flex-col" : "flex-wrap")}>
               {options.map((o) =>
@@ -112,14 +155,19 @@ export function Question({ part: q, reactionScope }: { part: QuestionPart; react
                     key={o}
                     label={o}
                     checked={picked.includes(o)}
-                    disabled={answer.isPending}
-                    onChange={(on) => setPicked((l) => (on ? [...l, o] : l.filter((x) => x !== o)))}
+                    disabled={sending}
+                    onChange={(on) =>
+                      draft.set((d) => ({
+                        ...d,
+                        picked: on ? [...d.picked, o] : d.picked.filter((x) => x !== o),
+                      }))
+                    }
                   />
                 ) : (
                   <Button
                     key={o}
                     className="h-auto! min-h-8 max-w-full whitespace-normal! wrap-anywhere"
-                    disabled={answer.isPending}
+                    disabled={sending}
                     onClick={() => void send(o)}
                   >
                     {plan ? t(o) : o}
@@ -131,28 +179,35 @@ export function Question({ part: q, reactionScope }: { part: QuestionPart; react
           <div className="flex gap-2">
             <Input
               value={own}
-              disabled={answer.isPending}
-              onChange={(e) => setOwn(e.target.value)}
+              disabled={sending}
+              onChange={(e) => draft.set({ picked, own: e.target.value })}
               aria-label={t("Your answer")}
               placeholder={
                 plan
                   ? t("Or say what to change")
-                  : options.length
+                  : options.length && !q.multiple
                     ? t("Or say it your way")
                     : t("Your answer")
               }
             />
-            <Button type="submit" kind="primary" busy={answer.isPending} disabled={answer.isPending}>
+            <Button
+              type="submit"
+              kind="primary"
+              busy={sending}
+              disabled={!!sending || (!picked.length && !own.trim())}
+            >
               {t("Answer")}
             </Button>
           </div>
-          {hasAnswer && reactionScope && ordinary && (
-            <QuestionReaction
-              key={JSON.stringify([reactionScope, q.id, q.text, q.options, q.multiple])}
-              question={q.text}
-              busy={answer.isPending}
-              onAnswer={send}
-            />
+          {checked && error?.code === "uncertain" ? (
+            <p role="status" className="text-sm text-fg2">
+              {t("This question is still open. Review your answer before sending it again.")}
+            </p>
+          ) : (
+            error && <ErrorNote error={error} />
+          )}
+          {reactionScope && ordinary && (
+            <QuestionReaction question={q.text} busy={!!sending} onAnswer={send} />
           )}
         </form>
       )}

@@ -27,6 +27,7 @@ import { Settle } from "@/features/activity/settle";
 import { agentName } from "@/features/agents/names";
 import { useCan, useOwner } from "@/shell/role";
 import { REPLY_CHANGE, ReplyChangeReview } from "./reply-change";
+import { FutureAccess } from "./future-access";
 import { Summary } from "./summary";
 import { useWho } from "@/features/agents/use-agents";
 import { useWideAsk } from "@/features/permissions/grant";
@@ -148,12 +149,10 @@ export function ApprovalCard({
   );
   // Once answered here, follow it to the end.
   const native = given.tool === OWN;
-  // A provider can stop waiting before the expiry, so read the actual state after a refusal.
-  const live = useOp(
-    "approvals.get",
-    { id: given.id },
-    { enabled: answer.isSuccess || (native && answer.error?.code === "not_allowed_now") },
-  );
+  // A refusal may mean another window already answered. Read the decision,
+  // even when its event or our acknowledgement never arrived.
+  const recheck = owner === true && given.workspace_id === workspace && !!answer.error;
+  const live = useOp("approvals.get", { id: given.id }, { enabled: answer.isSuccess || recheck });
   const clock = useNow();
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
   const since = privateReply(given) ? undefined : sinceSeen(answerError, given);
@@ -175,11 +174,7 @@ export function ApprovalCard({
         : newest,
     given,
   );
-  // Past its time a request can no longer be answered (`approvals.answer`, 7 days): the clock says
-  // so before anyone tries, and the engine if this computer's clock is behind.
-  const late =
-    newest.state === "pending" &&
-    (newest.expires_at <= clock || (!native && answer.error?.code === "not_allowed_now"));
+  const late = newest.state === "pending" && newest.expires_at <= clock;
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const profile = aboutProfile(a.tool);
   const savingPermission = a.tool === "permissions.save";
@@ -260,7 +255,14 @@ export function ApprovalCard({
     : (!edited || fresh) && incompleteMail(now);
   const each = limit === undefined ? (facts.amount ?? null) : limit;
   const back = () => setMode(edited || editingBound ? "edit" : "ask");
-  const reply = (approve: boolean, as: Remember = "no") =>
+  const sending = useRef(false);
+  useEffect(() => {
+    if (answerError) sending.current = false;
+  }, [answerError]);
+  const reply = (approve: boolean, as: Remember = "no") => {
+    if (!canAnswer || a.state !== "pending" || sending.current || answer.isPending || (approve && blocked))
+      return;
+    sending.current = true;
     answer.mutate(
       answerOf(
         a,
@@ -279,21 +281,24 @@ export function ApprovalCard({
         },
         edited ? facts.bound : read.read,
       ),
-      // It stays where it was, saying so, instead of vanishing from the list.
       {
-        onError: (e) =>
-          !native &&
-          !restrictedFile &&
-          e.code === "not_allowed_now" &&
-          keepAnswered({ ...a, state: "expired" }),
+        onError: async () => {
+          const current = await live.refetch();
+          if (
+            !current.error &&
+            current.data &&
+            current.data.state !== "pending" &&
+            current.data.id === a.id &&
+            current.data.workspace_id === workspace
+          )
+            keepAnswered(current.data);
+        },
       },
     );
-  const always = (as: Remember) => {
-    // Money from now on always has a limit, so ask for it before remembering.
-    if (a.effect === "spend") {
-      setRemember({ scope: as, bound: facts.bound });
-      setMode("always");
-    } else reply(true, as);
+  };
+  const always = (as: "same" | "tool") => {
+    setRemember({ scope: as, bound: facts.bound });
+    setMode("always");
   };
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
@@ -353,12 +358,7 @@ export function ApprovalCard({
         "place" in may.same
           ? t("Always allow {place}", { place: may.same.place })
           : t(toPerson[a.effect] ?? "Always for {who}", { who: may.same.person }),
-      hint:
-        "place" in may.same
-          ? t("This covers anyone it reaches there, not only this message.")
-          : team
-            ? t("When {others} asks {name}, this action only", { others: team.others, name: team.lead })
-            : t("{name}, this action only", { name }),
+      hint: t("Review who this covers before you decide."),
       onSelect: () => always("same"),
     },
     may.tool && {
@@ -367,11 +367,10 @@ export function ApprovalCard({
         : person
           ? t("Always, to anyone")
           : t("Always"),
-      hint: team
-        ? person
-          ? t("To anyone, this action only")
-          : t("This action only")
-        : t("{name}, this action only", { name }),
+      hint:
+        a.tool === "files.write"
+          ? t("Review access to all files in this workspace.")
+          : t("Review who this covers before you decide."),
       onSelect: () => always("tool"),
     },
   ];
@@ -553,15 +552,25 @@ export function ApprovalCard({
               <p className="mt-2 text-sm text-fg2">{t("Check the outcome before repeating this action.")}</p>
             )}
           </>
+        ) : recheck && (live.isFetching || live.error) ? (
+          live.error ? (
+            <ErrorNote error={live.error} onRetry={() => void live.refetch()} className="mt-3" />
+          ) : (
+            <p role="status" className="mt-3 text-sm text-fg2">
+              {t("Checking the decision")}
+            </p>
+          )
         ) : canConfirmMail ? (
           <div className="mt-3.5">
             <Button
               kind={actionKind}
               busy={confirmMail.isPending}
               why={blocked}
-              onClick={() =>
-                confirmMail.mutate({ name: "approvals.confirm_mail", input: { id: a.id, seen: read.read } })
-              }
+              onClick={() => {
+                if (sending.current || blocked) return;
+                sending.current = true;
+                confirmMail.mutate({ name: "approvals.confirm_mail", input: { id: a.id, seen: read.read } });
+              }}
             >
               {t("Send this email")}
             </Button>
@@ -587,44 +596,51 @@ export function ApprovalCard({
             <Button type="submit" kind="danger" busy={answer.isPending}>
               {t("Say no")}
             </Button>
-            <Button kind="ghost" onClick={back}>
+            <Button kind="ghost" disabled={answer.isPending} onClick={back}>
               {t("Back")}
             </Button>
           </form>
         ) : mode === "always" ? (
           <div className="mt-3.5 flex flex-col gap-3">
-            <p className="font-medium">
-              {remember.scope === "same" && person
-                ? t("Let {name} pay {who} without asking, up to", { name, who: person })
-                : t("Let {name} do this without asking, up to", { name })}
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <Field label={t("Each time")} className="w-40 max-w-full">
-                <MoneyInput value={each} currency={facts.amount?.currency ?? currency} onChange={setEach} />
-              </Field>
-              <Field label={t("In a day")} className="w-40 max-w-full">
-                <MoneyInput value={day} currency={facts.amount?.currency ?? currency} onChange={setDay} />
-              </Field>
-              <Field label={t("In a month")} className="w-40 max-w-full">
-                <MoneyInput value={month} currency={facts.amount?.currency ?? currency} onChange={setMonth} />
-              </Field>
-            </div>
+            <FutureAccess
+              approval={now}
+              scope={remember.scope}
+              name={team ? [team.lead, team.others].join(", ") : name}
+            />
+            {a.effect === "spend" && (
+              <div className="flex flex-wrap gap-3">
+                <Field label={t("Each time")} className="w-40 max-w-full">
+                  <MoneyInput value={each} currency={facts.amount?.currency ?? currency} onChange={setEach} />
+                </Field>
+                <Field label={t("In a day")} className="w-40 max-w-full">
+                  <MoneyInput value={day} currency={facts.amount?.currency ?? currency} onChange={setDay} />
+                </Field>
+                <Field label={t("In a month")} className="w-40 max-w-full">
+                  <MoneyInput
+                    value={month}
+                    currency={facts.amount?.currency ?? currency}
+                    onChange={setMonth}
+                  />
+                </Field>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
-                kind={actionKind}
+                kind="plain"
                 busy={answer.isPending}
                 why={
                   blocked ||
                   ((remember.bound !== facts.bound || !(remember.scope === "same" ? may.same : may.tool)) &&
                     t("The request changed. Go back and check the limits again.")) ||
-                  (!each && !day && !month && t("Set at least one limit."))
+                  (a.effect === "spend" && !each && !day && !month && t("Set at least one limit."))
                 }
                 onClick={() => reply(true, remember.scope)}
               >
-                {yesLabel(now)}
+                {a.effect === "spend" ? yesLabel(now) : t("Approve and save rule")}
               </Button>
               <Button
                 kind="ghost"
+                disabled={answer.isPending}
                 onClick={() => {
                   if (remember.bound !== facts.bound) {
                     setEach(undefined);
@@ -659,6 +675,11 @@ export function ApprovalCard({
           </div>
         ) : (
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            {a.tool === "files.write" && !restrictedFile && (
+              <p className="basis-full text-sm text-fg2">
+                {t("Your approval covers this file change once.")}
+              </p>
+            )}
             <Button
               className="min-h-9"
               aria-describedby={privateFile && open ? details : undefined}

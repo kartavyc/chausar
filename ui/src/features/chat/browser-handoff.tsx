@@ -68,12 +68,14 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
   const panel = query.get("panel");
   const pending = useRef<AbortController | null>(null);
   const mayOpen = useRef(writes);
+  const latest = useRef(requests.data);
   const liveStatus = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState<{ request: string; action: HandoffAction }>();
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   useLayoutEffect(() => {
     mayOpen.current = writes;
-  }, [writes]);
+    latest.current = requests.error ? undefined : requests.data;
+  }, [writes, requests.data, requests.error]);
   useLayoutEffect(
     () => () => {
       pending.current?.abort();
@@ -89,6 +91,17 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
     pending.current = work;
     setBusy({ request: item.request, action });
     setNotice(undefined);
+    const current = () =>
+      !work.signal.aborted &&
+      mayOpen.current &&
+      address === window.location.pathname + window.location.search &&
+      latest.current?.some(
+        (x) =>
+          x.request === item.request &&
+          x.tab === item.tab &&
+          x.live &&
+          (x.state === "person" || (action === "take" && x.state === "asked")),
+      );
     const input = { tab: item.tab, handoff: { conversation_id: chat, request: item.request } };
     try {
       if (action === "return") {
@@ -102,31 +115,25 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
         }
       } else {
         if (action === "take") await call("browser.take", input, work.signal);
-        if (
-          work.signal.aborted ||
-          !mayOpen.current ||
-          address !== window.location.pathname + window.location.search
-        )
-          return;
+        if (!current()) return;
         await call("browser.select_tab", input, work.signal);
-        if (
-          !work.signal.aborted &&
-          mayOpen.current &&
-          address === window.location.pathname + window.location.search
-        )
-          openPanel("browser-tab", item.tab);
+        if (current()) openPanel("browser-tab", item.tab);
       }
-    } catch {
+    } catch (error) {
       if (!work.signal.aborted)
         setNotice({
-          text: t("The browser request could not be updated. Check its current state and try again."),
+          text:
+            error && typeof error === "object" && "code" in error && error.code === "uncertain"
+              ? t("The connection dropped. Check who has control before continuing.")
+              : t("The browser request could not be updated. Check its current state and try again."),
           error: true,
         });
     } finally {
+      // Do not unlock a stale Take or Hand back button while the new state loads.
+      if (pending.current === work) await requests.refetch();
       if (pending.current === work) {
         pending.current = null;
         setBusy(undefined);
-        void requests.refetch();
       }
     }
   }
@@ -196,8 +203,10 @@ function BrowserHandoffCard({
         {!item.live
           ? t("This tab is unavailable. Ask the agent to open it again.")
           : asked
-            ? t("An agent in this chat needs you to take over a browser tab.")
-            : t("You have control. Hand the tab back when you’re done.")}
+            ? t("An agent needs your help in this tab. Keep private details out of chat.")
+            : t(
+                "You have control. Closing the panel keeps it with you. Handing back gives the agent a blank tab.",
+              )}
       </p>
       {item.live && openChat && (
         <Button asChild size="sm" className="mt-2">
@@ -210,7 +219,7 @@ function BrowserHandoffCard({
         <p className="mt-1 text-fg2">{t("Continue writing here to use the tab beside this chat.")}</p>
       )}
       {item.live && writes && (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-2 flex flex-wrap gap-2 [&_button]:h-auto! [&_button]:min-h-8 [&_button]:max-w-full [&_button]:whitespace-normal!">
           {asked ? (
             <Button
               kind="primary"
@@ -227,6 +236,7 @@ function BrowserHandoffCard({
               {!shown && (
                 <Button
                   size="sm"
+                  kind="primary"
                   aria-describedby={status}
                   busy={busy === "open"}
                   disabled={disabled || Boolean(busy && busy !== "open")}

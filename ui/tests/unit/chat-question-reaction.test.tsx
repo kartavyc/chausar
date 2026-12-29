@@ -184,3 +184,25 @@ it.each([
   await click(second.text);
   expect(open).toHaveBeenCalledExactlyOnceWith(questions[1]);
 });
+
+it("keeps a pending option with its original reader and question across remounts", async () => {
+  const waiting = Promise.withResolvers<void>();
+  mutate.mockReturnValueOnce(waiting.promise);
+  const question = { ...first, options: ["Packed", "Packed", "  "] };
+  await render([question]);
+  expect(buttons("Packed")).toHaveLength(1);
+  await click("Packed");
+  await render([]);
+  await render([question], "reader-b");
+  expect(buttons("Answer")[0]?.getAttribute("aria-busy")).toBeNull();
+  await render([{ ...question, text: "Is the next box ready?" }]);
+  expect(buttons("Answer")[0]?.getAttribute("aria-busy")).toBeNull();
+  await render([question]);
+  expect(buttons("Answer")[0]?.getAttribute("aria-busy")).toBe("true");
+  await click("Packed");
+  expect(mutate).toHaveBeenCalledTimes(1);
+  await act(async () => waiting.resolve());
+  expect(buttons("Packed")).toHaveLength(0);
+  await render([question], "reader-b");
+  expect(buttons("Packed")).toHaveLength(1);
+});

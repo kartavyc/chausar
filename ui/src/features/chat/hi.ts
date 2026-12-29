@@ -101,10 +101,20 @@ export const hi = {
   "Browser handoff {n}": "ब्राउज़र का नियंत्रण {n}",
   "This tab is unavailable. Ask the agent to open it again.":
     "यह टैब उपलब्ध नहीं है। एजेंट से इसे फिर खोलने के लिए कहें।",
-  "An agent in this chat needs you to take over a browser tab.":
-    "इस चैट में एक एजेंट चाहता है कि आप ब्राउज़र के एक टैब का नियंत्रण लें।",
-  "You have control. Hand the tab back when you’re done.":
-    "टैब आपके नियंत्रण में है। काम पूरा होने पर इसे एजेंट को वापस दें।",
+  "An agent needs your help in this tab. Keep private details out of chat.":
+    "एजेंट को इस टैब में आपकी मदद चाहिए। निजी जानकारी चैट में न लिखें।",
+  "You have control. Closing the panel keeps it with you. Handing back gives the agent a blank tab.":
+    "टैब आपके नियंत्रण में है। पैनल बंद करने पर भी नियंत्रण आपके पास रहेगा। वापस सौंपने पर एजेंट को खाली टैब मिलेगा।",
+  "The connection dropped. Check who has control before continuing.":
+    "कनेक्शन टूट गया। आगे बढ़ने से पहले जाँचें कि टैब किसके नियंत्रण में है।",
+  "Choose as many as you like. You can add your own answer too.":
+    "जितने चाहें उतने विकल्प चुनें। साथ में अपना जवाब भी लिख सकते हैं।",
+  "Choose an option to answer now, or write your own answer.":
+    "तुरंत जवाब देने के लिए कोई विकल्प चुनें या अपना जवाब लिखें।",
+  "This question is still open. Review your answer before sending it again.":
+    "इस सवाल का जवाब अभी बाकी है। फिर से भेजने से पहले अपना जवाब जाँच लें।",
+  "Check for an answer": "देखें कि जवाब मिला या नहीं",
+  "Checking whether this question was answered": "देख रहे हैं कि इस सवाल का जवाब मिला या नहीं",
   "Continue writing here to use the tab beside this chat.":
     "इस चैट के बगल में टैब इस्तेमाल करने के लिए यहाँ लिखना जारी रखें।",
   "Take over and open tab": "नियंत्रण लें और टैब खोलें",

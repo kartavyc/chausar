@@ -245,7 +245,7 @@ export function Parts({
         agent={firstTaskAgent}
       />
     ) : b.part.type === "question" ? (
-      <Question key={b.part.id} part={b.part} reactionScope={reactionScope} />
+      <Question key={b.part.id} part={b.part} reactionScope={reactionScope} message={activityMessage} />
     ) : (
       <One
         key={i}
