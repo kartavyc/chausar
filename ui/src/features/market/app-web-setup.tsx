@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { useCall, useHas, useOp, useWorkspace } from "@/engine";
+import { useCall, useWorkspace } from "@/engine";
 import type { PluginPlan } from "@/features/connections/plugin-file";
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { t } from "@/i18n";
-import { Button, Field, Input, Segmented, Waiting } from "@/kit";
+import { useSetupPolicy } from "./app-setup-policy";
+import { Button, Field, Input, Segmented } from "@/kit";
 import { webAccounts } from "./app-catalog";
 
 export function privateHeaders(plan: PluginPlan, values: string[]) {
@@ -17,30 +18,22 @@ export function privateHeaders(plan: PluginPlan, values: string[]) {
   return { headers };
 }
 
-export function AppWebSetup({
-  name,
-  plan,
-  choose,
-  refresh,
-  refreshing,
-}: {
+type WebSetupProps = {
   name: string;
   plan: PluginPlan;
   choose: (id: string) => void;
   refresh: () => void;
   refreshing: boolean;
-}) {
+};
+
+export function AppWebSetup(props: WebSetupProps) {
+  const policy = useSetupPolicy();
+  return policy.notice ?? <WebForm {...props} refreshing={props.refreshing || policy.refreshing} />;
+}
+
+function WebForm({ name, plan, choose, refresh, refreshing }: WebSetupProps) {
   const workspace = useWorkspace().id;
   const call = useCall();
-  const canReadPolicy = useHas("devices.team_integration_policy");
-  const policy = useOp(
-    "devices.team_integration_policy",
-    {},
-    {
-      enabled: canReadPolicy,
-      topics: ["devices", "mcp_servers"],
-    },
-  );
   const [key, setKey] = useState(!plan.login && !!plan.fields.length);
   const [invalid, setInvalid] = useState<number>();
   const [failed, setFailed] = useState(false);
@@ -54,18 +47,6 @@ export function AppWebSetup({
       live.current = false;
     };
   }, []);
-  if (canReadPolicy && policy.error)
-    return (
-      <div role="alert">
-        <p>{t("Could not check this workspace’s integration policy.")}</p>
-        <Button onClick={() => void policy.refetch()}>{t("Try again")}</Button>
-      </div>
-    );
-  // A workspace outside a saved team has a successful null policy.
-  if (canReadPolicy && policy.isPending) return <Waiting />;
-  if (policy.data?.allow_personal_integrations === false)
-    return <p role="status">{t("Personal integrations are switched off for this team.")}</p>;
-
   async function save() {
     if (saving.current || refreshing) return;
     // Never put access keys in mutation caches, URLs or retried requests.

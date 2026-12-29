@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { useHas, useOp, useWorkspace } from "@/engine";
+import { useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
 import { Add } from "@/features/connections/servers";
 import { openPanel } from "@/shell/panel";
 import { ImportPlugin } from "@/features/connections/import-plugin";
 import { t } from "@/i18n";
+import { useSetupPolicy } from "./app-setup-policy";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
-import type { WebAccount } from "./app-catalog";
+import { webAccounts, type WebAccount } from "./app-catalog";
 import { unsupportedReason } from "./app-service-needs";
 import { AppReview } from "./app-review";
 import { categoryNames, taskSuggestion, type Service } from "./app-services-index";
@@ -16,6 +17,8 @@ const accountRef = (s: WebAccount): AccountRef => ({ id: s.id, url: s.transport.
 const sameAccount = (s: WebAccount, ref: AccountRef) => s.id === ref.id && s.transport.url === ref.url;
 
 export function AppServiceReview({
+  open,
+  browse,
   service,
   accounts,
   loading,
@@ -23,6 +26,8 @@ export function AppServiceReview({
   refresh,
   close,
 }: {
+  open: boolean;
+  browse: () => void;
   service: Service;
   accounts: WebAccount[];
   loading: boolean;
@@ -32,63 +37,73 @@ export function AppServiceReview({
 }) {
   const ws = useWorkspace();
   const [manual, setManual] = useState(false);
-  const hasPolicy = useHas("devices.team_integration_policy");
-  const policy = useOp(
-    "devices.team_integration_policy",
-    {},
-    { enabled: hasPolicy, topics: ["devices", "mcp_servers"] },
-  );
-  const allowed =
-    !hasPolicy || (!policy.error && !policy.isPending && policy.data?.allow_personal_integrations !== false);
+  const policy = useSetupPolicy();
   const reason = unsupportedReason(service.id);
-  const options = accounts.filter((s) => !s.restricted);
+  const options = webAccounts(accounts, ws.id).filter((s) => !s.restricted);
   const [choice, choose] = useState<AccountRef>();
   const [review, setReview] = useState<AccountRef>();
   const selected = choice && options.find((s) => sameAccount(s, choice));
 
-  if (manual && allowed)
+  if (manual && open && !policy.notice)
     return (
       <Add
         initial={{ name: "", url: "" }}
         checkOnAdd={false}
         onClose={() => setManual(false)}
         onAdded={(server) => {
-          close();
-          if (server.workspace_id === ws.id) openPanel("mcp", server.id);
+          setManual(false);
+          refresh();
+          if (server.workspace_id !== ws.id) return;
+          const added = webAccounts([server], ws.id)[0];
+          if (added) {
+            choose(accountRef(added));
+            setReview(accountRef(added));
+          } else openPanel("mcp", server.id);
         }}
       />
     );
   if (review) {
     return (
       <AppReview
+        open={open}
+        onManage={(id) => openPanel("mcp", id)}
         target={{ url: review.url, account: review.id }}
         accounts={options.filter((s) => sameAccount(s, review))}
         refreshing={loading}
         refresh={refresh}
         unavailable={unavailable}
-        close={close}
+        close={() => {
+          choose(undefined);
+          setReview(undefined);
+        }}
       />
     );
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && close()} title={service.name}>
+    <Dialog open={open} onOpenChange={(open) => !open && close()} title={service.name}>
       <div className="space-y-4">
         <div>
           <p className="font-medium">{t(categoryNames[service.category])}</p>
           <p className="mt-1 text-sm wrap-anywhere">{t("Workspace · {name}", { name: ws.name })}</p>
         </div>
-        <div className="rounded-lg bg-wash p-3">
-          <h3 className="mb-1 text-sm font-medium">{t("Task idea")}</h3>
-          <p className="text-fg2">{taskSuggestion(service.category)}</p>
-        </div>
         <div className="space-y-2">
+          <p className="font-medium">{t("No built-in setup")}</p>
           {reason && <p>{reason}</p>}
+          <Button size="sm" onClick={browse}>
+            {t("Browse this category")}
+          </Button>
+        </div>
+        <details className="text-sm text-fg2">
+          <summary className="cursor-pointer font-medium">{t("Task idea")}</summary>
+          <p>{taskSuggestion(service.category)}</p>
+        </details>
+        <div className="space-y-2">
           <p className="text-sm text-fg2">
             {t(
               "This directory has no built-in setup for this service. If the provider gave you a compatible plugin file, you can inspect it here.",
             )}
           </p>
-          {allowed ? (
+          {policy.notice ?? (
             <>
               <p className="text-sm text-fg2">
                 {t("You can also add a server you trust. Verify its address or program independently.")}
@@ -100,14 +115,6 @@ export function AppServiceReview({
                 </Button>
               </div>
             </>
-          ) : policy.error ? (
-            <Button size="sm" onClick={() => void policy.refetch()}>
-              {t("Try again")}
-            </Button>
-          ) : policy.isPending ? (
-            <Waiting />
-          ) : (
-            <p role="status">{t("Personal integrations are switched off for this team.")}</p>
           )}
         </div>
         {unavailable ? (

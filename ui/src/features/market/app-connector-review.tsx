@@ -1,7 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Connection } from "@/contracts";
-import { useHasAll, useOp, useWorkspace } from "@/engine";
-import { cleanText } from "@/features/agents/names";
+import { useHas, useHasAll, useOp, useWorkspace } from "@/engine";
+import { googleGrant, grantLabel, grantNote, isGoogle } from "@/features/connections/google-access";
+import { kinds } from "@/features/permissions/lines";
+import {
+  AccountNotice,
+  accountLabel,
+  endedReview,
+  RemoveAccount,
+  useAccountActions,
+  type AccountActions,
+} from "./app-account-actions";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, StateLabel, Waiting } from "@/kit";
@@ -15,11 +24,13 @@ const SignIn = lazy(() =>
 
 export function AppConnectorReview({
   service,
+  selected,
   route,
   open,
   close,
 }: {
   service: Service;
+  selected?: Connection;
   route: DirectRoute;
   open: boolean;
   close: () => void;
@@ -45,11 +56,22 @@ export function AppConnectorReview({
     void catalog.refetch();
     void refetch();
   };
-  const accounts = directServiceAccounts(route, ws.id, saved.data ?? []);
-  // The shared bot form can be left pending before a region is chosen.
-  const incomplete = saved.data?.some(
-    (a) => a.workspace_id === ws.id && a.connector === route.connector && a.state === "signing_in",
+  const actions = useAccountActions(open, refresh);
+  const accounts = directServiceAccounts(route, ws.id, saved.data ?? []).filter(
+    (a) => !selected || (a.id === selected.id && a.account?.id === selected.account?.id),
   );
+  // The shared bot form can be left pending before a region is chosen.
+  const incomplete = selected
+    ? accounts.some((a) => a.state === "signing_in")
+    : saved.data?.some(
+        (a) => a.workspace_id === ws.id && a.connector === route.connector && a.state === "signing_in",
+      );
+  if (endedReview(actions))
+    return (
+      <Dialog open={open} onOpenChange={(v) => !v && close()} title={service.name}>
+        <AccountNotice actions={actions} close={close} />
+      </Dialog>
+    );
   return (
     <>
       <Dialog open={open} title={service.name} onOpenChange={(value) => !value && close()}>
@@ -64,6 +86,24 @@ export function AppConnectorReview({
                     region: route.region,
                   })}
                 </p>
+              )}
+              {!!card.verbs.length && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium">
+                    {t("Actions this service supports")}
+                  </summary>
+                  <p className="mt-1 text-fg2">
+                    {t("Available actions depend on your account and workspace permissions.")}
+                  </p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {card.verbs.map((v) => (
+                      <li key={v.tool} className="flex flex-wrap justify-between gap-x-3 py-1 wrap-anywhere">
+                        <span>{t(v.title)}</span>
+                        <span className="text-fg2">{t(kinds[v.effect])}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
               <details className="text-sm text-fg2">
                 <summary className="cursor-pointer font-medium">{t("Cost and requirements")}</summary>
@@ -83,12 +123,19 @@ export function AppConnectorReview({
             </div>
           ) : !card || !saved.data || saved.isFetching ? (
             <Waiting />
+          ) : selected && !accounts.length ? (
+            <p role="alert">{t("The account changed. Review it in Connections.")}</p>
           ) : (
             <>
               {accounts.length > 0 && (
                 <ul aria-label={t("Direct accounts")} className="space-y-2 border-t border-line pt-3">
                   {accounts.map((account) => (
-                    <DirectAccount key={account.id} account={account} />
+                    <DirectAccount
+                      key={account.id}
+                      account={account}
+                      actions={actions}
+                      service={service.name}
+                    />
                   ))}
                 </ul>
               )}
@@ -104,12 +151,12 @@ export function AppConnectorReview({
                 <p role="status">{t("This server does not offer direct setup for this service.")}</p>
               )}
               <div className="flex flex-wrap gap-2">
-                {!incomplete && canSetUp && (
-                  <Button kind="primary" onClick={() => setSetup(true)}>
+                {!selected && !incomplete && canSetUp && (
+                  <Button disabled={!!actions.busy} kind="primary" onClick={() => setSetup(true)}>
                     {accounts.length ? t("Connect another account") : t("Set up a direct account")}
                   </Button>
                 )}
-                <Button onClick={() => openPanel("connector", route.connector)}>
+                <Button disabled={!!actions.busy} onClick={() => openPanel("connector", route.connector)}>
                   {t("Manage in Connections")}
                 </Button>
               </div>
@@ -139,20 +186,69 @@ export function AppConnectorReview({
   );
 }
 
-function DirectAccount({ account }: { account: Connection }) {
-  const label = account.account?.email ?? account.account?.handle ?? account.account?.name ?? account.label;
+function DirectAccount({
+  account,
+  actions,
+  service,
+}: {
+  account: Connection;
+  actions: AccountActions;
+  service: string;
+}) {
+  const canCheck = useHas("connections.test");
+  const provider = account.connector;
+  const checkable =
+    !!account.account &&
+    !account.orphaned &&
+    (account.state === "ready" || account.state === "needs_attention");
+  const grant = checkable && isGoogle(provider) ? googleGrant(provider, account.scopes) : undefined;
+  const result = actions.outcome?.id === account.id ? actions.outcome.kind : undefined;
+  const needs =
+    result === "failed" ||
+    account.orphaned ||
+    !!account.problem ||
+    (account.state === "ready" && !account.account);
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2">
-      <span className="min-w-0 wrap-anywhere">
-        <bdi>{cleanText(label)}</bdi>
-      </span>
-      {account.orphaned || (account.state === "ready" && !account.account) ? (
-        <span className="text-sm text-fg2">{t("Needs you")}</span>
-      ) : account.state === "signing_in" ? (
-        <span className="text-sm text-fg2">{t("Setup incomplete")}</span>
-      ) : (
-        <StateLabel state={account.state} />
+    <li className="space-y-2 wrap-anywhere">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <bdi className="font-medium">{accountLabel(account)}</bdi>
+        {needs ? (
+          <span className="text-sm text-fg2">{t("Needs you")}</span>
+        ) : account.state === "signing_in" ? (
+          <span className="text-sm text-fg2">{t("Setup incomplete")}</span>
+        ) : grant && grant !== "full" ? (
+          <span className="text-sm text-fg2">{grantLabel(grant)}</span>
+        ) : (
+          <StateLabel state={account.state} />
+        )}
+      </div>
+      {grant && grant !== "full" && isGoogle(provider) && (
+        <p className="text-sm text-fg2">{grantNote(provider, grant)}</p>
       )}
+      {needs || account.state === "expired" || account.state === "needs_attention" ? (
+        <p role="status" className="text-sm">
+          {t("Review this account in Connections before using it.")}
+        </p>
+      ) : (
+        result === "checked" && (
+          <p role="status" className="text-sm">
+            {t("Account check finished. Review the permissions before using it.")}
+          </p>
+        )
+      )}
+      <div className="flex flex-wrap gap-2">
+        {canCheck && checkable && (
+          <Button
+            size="sm"
+            busy={actions.busy?.id === account.id && actions.busy.intent === "check"}
+            disabled={!!actions.busy}
+            onClick={() => void actions.run(account, "check")}
+          >
+            {t("Check account")}
+          </Button>
+        )}
+        <RemoveAccount actions={actions} row={account} service={service} disabled={false} />
+      </div>
     </li>
   );
 }

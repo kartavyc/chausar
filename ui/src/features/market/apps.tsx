@@ -71,6 +71,7 @@ export function AppChoices(props: ChoicesProps) {
 }
 function Choices({ list, query, services = [] }: ChoicesProps) {
   const [expanded, expand] = useState<string>();
+  const [more, showMore] = useState<string>();
   const [directory, open] = useState(false);
   const [add, setAdd] = useState<Destination>();
   const servers = useOp("mcp.list", {}, { topics: ["mcp_servers"], enabled: directory || list.length > 0 });
@@ -147,12 +148,17 @@ function Choices({ list, query, services = [] }: ChoicesProps) {
       )}
       {services.length > 0 && (
         <ul aria-label={t("Included services")} className="mt-3 grid gap-x-6 md:grid-cols-2">
-          {services.slice(0, 4).map((service) => (
+          {services.slice(0, more === query ? undefined : 4).map((service) => (
             <li key={service.id}>
               <ServiceLink service={service} />
             </li>
           ))}
         </ul>
+      )}
+      {services.length > 4 && more !== query && (
+        <Button size="sm" kind="ghost" onClick={() => showMore(query)}>
+          {t("See all {n} matching apps", { n: services.length })}
+        </Button>
       )}
       {directory && (
         <Directory

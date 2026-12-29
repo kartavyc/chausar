@@ -146,7 +146,18 @@ it("keeps client registration, missing headers and stale accounts out of tool ch
   expect(review(high, [partial], partial.id)).not.toContain(">Check tools<");
   partial.transport.headers.locationId = "";
   expect(review(high, [partial], partial.id)).toContain(">Check tools<");
-  expect(review(high, [{ ...partial, restricted: true }], partial.id)).not.toContain(">Check tools<");
+  for (const change of [
+    { workspace_id: "elsewhere" },
+    { state: "removed" as const },
+    { restricted: true },
+    { offered: { assigned: false, current: true } },
+    { offered: { assigned: true, current: false } },
+  ]) {
+    expect(review(high, [{ ...partial, ...change }], partial.id)).not.toContain(">Check tools<");
+  }
+  const installed = review(high, [{ ...partial, origin: "market:mcp/example" }], partial.id);
+  expect(installed).toContain("review the package first");
+  expect(installed).not.toContain("Remove from workspace");
 });
 
 it("offers reviewed local program setup for all 8 catalog programs without downloading or running anything", () => {

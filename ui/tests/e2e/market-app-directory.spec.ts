@@ -22,7 +22,7 @@ async function offline(
     socket.onMessage((raw) => {
       const msg = JSON.parse(String(raw));
       const changes =
-        /^(mcp\.(add|add_account|test|sign_in|directory)|connections\.(start|finish|repair|test|remove|native_key)|market\.install|messages\.send)$/.test(
+        /^(mcp\.(add|add_account|test|sign_in|directory|remove)|connections\.(start|finish|repair|test|remove|native_key)|market\.install|messages\.send)$/.test(
           msg.op,
         );
       if (changes) calls.push({ op: msg.op, input: msg.input });
@@ -67,7 +67,7 @@ test("browse all services, filter the pinned categories and open a service with 
   await result.press("Enter");
   const review = page.getByRole("dialog", { name: "Google Drive" });
   await expect(review).toContainText("Documents");
-  await expect(review).toContainText("Outline a handover document");
+  await expect(review).toContainText("Ask which folder and file name");
   await expect(review).toContainText("https://drivemcp.googleapis.com/mcp/v1");
   await expect(review).toContainText("your own OAuth app");
   await expect(review.getByRole("button", { name: "Add to workspace" })).toBeEnabled();
@@ -443,6 +443,19 @@ test("team policy blocks new catalog setup before asking for a key", async ({ ap
   await expect(review).toContainText("Personal integrations are switched off");
   await expect(review.getByLabel("Bearer token")).toHaveCount(0);
   await expect(review.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
+  for (const id of ["parallel", "service-svelte", "service-obsidian", "service-heyreach"]) {
+    await page.goto(app.url + "/market?view=apps&app=" + id);
+    const blocked = page.getByRole("dialog");
+    await expect(blocked).toContainText("Personal integrations are switched off");
+    await expect(
+      blocked.getByRole("button", { name: /Add to workspace|Add program|Set up manually|Import plugin/ }),
+    ).toHaveCount(0);
+    await expect(blocked.locator('input[type="password"]')).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Browse this category" }).press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "App category" })).toContainText("Automation");
+  await expect(page.getByRole("link", { name: /Buffer/ })).toBeVisible();
   expect(calls).toEqual([]);
   expect(outside).toEqual([]);
 });
@@ -599,3 +612,167 @@ for (const [service, language] of [
     expect(outside).toEqual([]);
   });
 }
+
+test("an account changed during confirmation is neither removed nor replaced by a namesake", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Store accounts");
+  const row: McpServer = {
+    id: "store-123456",
+    workspace_id: ws,
+    name: "archive",
+    title: "Shop records",
+    transport: { kind: "http", url: "https://local.invalid/mcp" },
+    state: "added",
+    enabled: true,
+    signed_in: false,
+    origin: "owner",
+    own_client: false,
+    tools: [],
+    created_at: 1,
+    updated_at: 1,
+  };
+  const rows = [row, { ...row, id: "other-654321" }];
+  const { calls, outside } = await offline(page, app.url, rows);
+  await app.open(page, "/market?view=apps", ws);
+  await page.getByRole("radio", { name: "Added", exact: true }).click();
+  await page.getByRole("button", { name: /Shop records · 123456/ }).click();
+  await page.getByRole("button", { name: "Remove from workspace" }).click();
+  const question = page.getByRole("dialog", { name: "Remove this connection?" });
+  await expect(question).toContainText("123456");
+  rows[0] = { ...row, transport: { kind: "http", url: "https://changed.invalid/mcp" } };
+  await question.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not confirm the same account");
+  await expect(page.getByRole("button", { name: "Check tools" })).toHaveCount(0);
+  expect(calls).toEqual([]);
+  expect(outside).toEqual([]);
+});
+
+test("Hindi task search finds a direct account, shows partial access and checks only that login", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("दुकान");
+  const row: Connection = {
+    id: "con_123456",
+    connector: "gcal",
+    account: { id: "one", name: "Bookings", email: "shop@orchard.example" },
+    workspace_id: ws,
+    method: "oauth",
+    scopes: ["https://www.googleapis.com/auth/calendar.readonly"],
+    state: "ready",
+    label: "Bookings",
+    orphaned: false,
+    config: {},
+    created_at: 1,
+    updated_at: 1,
+  };
+  const sibling = {
+    ...row,
+    id: "con_654321",
+    account: { id: "two", name: "Private", email: "other@orchard.example" },
+  };
+  const { calls, outside } = await offline(page, app.url, [], (op) => {
+    if (op === "connections.list")
+      return { ok: [row, sibling, { ...row, id: "hidden", workspace_id: "other" }] };
+    if (op === "connections.get" || op === "connections.test") return { ok: row };
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
+  );
+  await page.setViewportSize({ width: 390, height: 740 });
+  await app.open(page, "/market?view=apps", ws);
+  await page.getByRole("searchbox", { name: "ऐप, काम या वेबसाइट खोजें" }).fill("बुकिंग");
+  const saved = page.getByRole("region", { name: "इस कार्यस्थल में सेव है" });
+  await expect(saved.getByRole("button")).toHaveCount(2);
+  await saved.getByRole("button", { name: /shop@orchard.example/ }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Google Calendar", exact: true });
+  await expect(dialog).not.toContainText("other@orchard.example");
+  await expect(dialog).toContainText("shop@orchard.example");
+  await dialog.getByText("इस सेवा से होने वाले काम").press("Enter");
+  await expect(dialog).toContainText("कार्यस्थल की अनुमतियों");
+  expect(calls).toEqual([]);
+  await dialog.getByRole("button", { name: "खाता जाँचें" }).press("Enter");
+  await expect(dialog).toContainText("खाते की जाँच पूरी हुई");
+  await expect(dialog).toContainText("दोनों अनुमतियाँ");
+  await dialog.getByRole("button", { name: "अलग करें", exact: true }).press("Enter");
+  const disconnect = page.getByRole("dialog", { name: "इस खाते का कनेक्शन हटाएँ?" });
+  await expect(disconnect).toContainText("shop@orchard.example");
+  await expect(disconnect).not.toContainText("other@orchard.example");
+  await disconnect.getByRole("button", { name: "अलग करें", exact: true }).press("Enter");
+  await expect(page.getByRole("alert")).toContainText("हटाने की पुष्टि नहीं हो सकी");
+  await expect(page.getByRole("button", { name: "अलग करें", exact: true })).toHaveCount(0);
+  expect(calls).toEqual([
+    { op: "connections.test", input: { id: row.id } },
+    { op: "connections.remove", input: { id: row.id } },
+  ]);
+  expect(outside).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a failed check hides prior tools, a retry recovers and a changed offer stops the next check", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Clinic");
+  const tool = {
+    name: "list_visits",
+    tool: "mcp.clinic.list_visits",
+    access_id: "visit-id",
+    description: "Provider details",
+    classified: true,
+    effect: "fetch" as const,
+    input_schema: {},
+  };
+  const row: McpServer = {
+    id: "mcp_clinic",
+    workspace_id: ws,
+    title: "Appointments",
+    name: "clinic",
+    origin: "owner",
+    enabled: true,
+    signed_in: true,
+    own_client: false,
+    tools: [tool],
+    transport: { kind: "http", url: "https://clinic.invalid/mcp" },
+    created_at: 1,
+    updated_at: 1,
+    state: "ready",
+  };
+  const rows = [
+    row,
+    { ...row, id: "hidden_account", title: "Hidden", restricted: true },
+    { ...row, id: "disabled_account", title: "Off", enabled: false },
+  ];
+  let failed = true;
+  const { calls, outside } = await offline(page, app.url, rows, (op) => {
+    if (op === "mcp.test")
+      return failed ? { error: { code: "denied", message: "Private provider response" } } : { ok: row };
+    if (op === "messages.tool_choices") return { ok: [] };
+  });
+  await app.open(page, "/market?view=apps", ws);
+  const field = page.getByRole("searchbox", { name: "Search apps, tasks or websites" });
+  await field.fill("list visits");
+  const saved = page.getByRole("region", { name: "Saved in this workspace" });
+  await expect(saved.getByRole("button")).toHaveCount(1);
+  await saved.getByRole("button").click();
+  const review = page.getByRole("dialog", { name: "clinic.invalid" });
+  const tools = review.getByText(/Tools from the last check/);
+  await tools.click();
+  await expect(review).toContainText("Provider details");
+  await expect(review).toContainText("No tools from this account are available to this agent.");
+  await review.getByRole("button", { name: "Check again" }).click();
+  await expect(review.getByRole("alert")).toContainText("Could not check tools");
+  await expect(review).not.toContainText(
+    /Private provider response|Provider details|Tools from the last check|Choose tools/,
+  );
+  failed = false;
+  await review.getByRole("button", { name: "Check tools", exact: true }).click();
+  await expect(tools).toBeVisible();
+  rows[0] = { ...row, offered: { assigned: false, current: false } };
+  await review.getByRole("button", { name: "Check again" }).click();
+  await expect(review.getByRole("alert")).toContainText("Could not confirm the same account");
+  expect(calls).toEqual(Array(2).fill({ op: "mcp.test", input: { id: row.id } }));
+  expect(outside).toEqual([]);
+});

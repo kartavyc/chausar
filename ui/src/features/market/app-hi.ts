@@ -1,4 +1,73 @@
 export const appHi = {
+  "Browse this category": "इस श्रेणी के ऐप देखें",
+  "Tools from the last check": "पिछली जाँच में मिले टूल",
+  "This list comes from the service. Check which tools your agent can use below.":
+    "यह सूची सेवा से मिली है। आपका एजेंट कौन से टूल इस्तेमाल कर सकता है, यह नीचे देखें।",
+  "This tool changed or is no longer available. Choose again.":
+    "यह टूल बदल गया है या अब उपलब्ध नहीं है। दोबारा चुनें।",
+  "Open Manage connection to review the sign-in or replace the key.":
+    "साइन इन जाँचने या कुंजी बदलने के लिए कनेक्शन सँभालें खोलें।",
+  "Remove this connection?": "यह कनेक्शन हटाएँ?",
+  "Disconnect this account?": "इस खाते का कनेक्शन हटाएँ?",
+  "Chausar will delete this connection’s saved sign-in and keys. Agents and workflows will lose its tools. Check the service separately to revoke access there.":
+    "चौसर इस कनेक्शन की सेव की हुई साइन इन जानकारी और कुंजियाँ मिटा देगा। एजेंट और वर्कफ़्लो इसके टूल इस्तेमाल नहीं कर पाएँगे। सेवा में दी गई अनुमति अलग से हटाएँ।",
+  "Chausar will delete the saved sign-in and try to revoke access at the service. Work that uses this account may stop.":
+    "चौसर साइन इन की सेव की हुई जानकारी मिटाएगा और सेवा में दी गई अनुमति हटाने की कोशिश करेगा। इस खाते से होने वाला काम रुक सकता है।",
+  "Removed {name} from this workspace.": "इस कार्यस्थल से {name} को हटा दिया गया।",
+  "Could not confirm the same account and settings. Close this review and check again.":
+    "खाते और सेटिंग की पुष्टि नहीं हो सकी। यह समीक्षा बंद करके दोबारा जाँचें।",
+  "Removal could not be confirmed. Check Connections before trying again.":
+    "हटाने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले कनेक्शन में जाँचें।",
+  "To remove this package, open Manage connection and review the package first.":
+    "पैकेज हटाने के लिए पहले कनेक्शन सँभालें खोलें और पैकेज की समीक्षा करें।",
+  "Remove from workspace": "कार्यस्थल से हटाएँ",
+  "Actions this service supports": "इस सेवा से होने वाले काम",
+  "Available actions depend on your account and workspace permissions.":
+    "आप कौन से काम कर सकते हैं, यह खाते और कार्यस्थल की अनुमतियों पर निर्भर है।",
+  "Review this account in Connections before using it.": "इस्तेमाल से पहले कनेक्शन में इस खाते की जाँच करें।",
+  "Account check finished. Review the permissions before using it.":
+    "खाते की जाँच पूरी हुई। इस्तेमाल से पहले अनुमतियाँ देख लें।",
+  "Check account": "खाता जाँचें",
+  "Saved in this workspace": "इस कार्यस्थल में सेव है",
+  "Search for a task like appointments or leads. Added shows saved accounts and their last tool lists.":
+    "अपॉइंटमेंट या लीड जैसे काम खोजें। जोड़े गए ऐप में सेव किए खाते और पिछली जाँच में मिले टूल देखें।",
+  "This is a saved label. Confirm the account with the service before sharing data.":
+    "यह सेव किया हुआ नाम है। जानकारी साझा करने से पहले सेवा में खाते की पुष्टि करें।",
+  "Review email": "ईमेल जाँचें",
+  "List messages that need a reply. Ask which inbox and date range first. Leave every message unchanged.":
+    "पहले इनबॉक्स और तारीख़ें पूछें। जिन संदेशों का जवाब देना है उनकी सूची बनाएँ। कोई संदेश न बदलें।",
+  "Check appointments": "अपॉइंटमेंट जाँचें",
+  "Ask which dates to check, then flag overlapping appointments. Do not book or change anything.":
+    "पहले तारीख़ें पूछें। एक ही समय पर तय अपॉइंटमेंट दिखाएँ। कोई बुकिंग या बदलाव न करें।",
+  "Follow up with leads": "संभावित ग्राहकों से फ़ॉलो अप",
+  "Find leads waiting for a reply. Ask which list first, then suggest a next step for each. Do not contact anyone.":
+    "पहले पूछें कि कौन सी सूची देखनी है। जवाब का इंतज़ार कर रहे हर संभावित ग्राहक के लिए अगला कदम सुझाएँ। किसी से संपर्क न करें।",
+  "Review a spreadsheet": "स्प्रेडशीट जाँचें",
+  "Ask which table to review, then flag missing or duplicate entries without editing it.":
+    "पूछें कि कौन सी तालिका जाँचनी है। उसमें बदलाव किए बिना छूटी या दोहराई गई प्रविष्टियाँ बताएँ।",
+  "Find files": "फ़ाइलें खोजें",
+  "Ask which folder and file name to look for. List likely matches without sharing or moving files.":
+    "फ़ोल्डर और फ़ाइल का नाम पूछें। मेल खाती फ़ाइलों की सूची बनाएँ। फ़ाइलें साझा न करें और उनकी जगह न बदलें।",
+  "Plan social posts": "सोशल मीडिया पोस्ट की योजना",
+  "Help me draft a week of posts for one audience. Ask who first. Leave them unpublished and unscheduled.":
+    "पहले पूछें कि पोस्ट किसके लिए हैं। एक हफ़्ते की पोस्ट के मसौदे बनाएँ। उन्हें प्रकाशित न करें और न ही उनका समय तय करें।",
+  "Prepare a design brief": "डिज़ाइन की रूपरेखा बनाएँ",
+  "Ask about the audience and offer, then suggest a headline and a layout. Do not create or publish anything.":
+    "दर्शकों और प्रस्ताव के बारे में पूछें। फिर एक शीर्षक और लेआउट सुझाएँ। कुछ बनाएँ या प्रकाशित न करें।",
+  "Review job applications": "नौकरी के आवेदन जाँचें",
+  "Ask which vacancy to review. Summarise application counts by stage without naming applicants.":
+    "पहले पद के बारे में पूछें। आवेदकों के नाम बताए बिना हर चरण में आवेदनों की संख्या दिखाएँ।",
+  "Review meeting notes": "बैठक के नोट जाँचें",
+  "Ask which meeting to review. List decisions and follow-ups with links to the notes.":
+    "पूछें कि कौन सी बैठक देखनी है। नोट के लिंक के साथ फ़ैसलों और अगले कामों की सूची बनाएँ।",
+  "Review overdue tasks": "देरी वाले काम जाँचें",
+  "Ask which project to review. Group late tasks by due date without changing assignments.":
+    "पहले प्रोजेक्ट पूछें। ज़िम्मेदारियाँ बदले बिना देरी वाले काम उनकी तय तारीख़ के हिसाब से दिखाएँ।",
+  "Ask which period to check. List payments and refunds separately by currency without making changes.":
+    "पहले अवधि पूछें। कोई बदलाव किए बिना हर मुद्रा में भुगतान और लौटाई गई रकम अलग-अलग दिखाएँ।",
+  "Review ad costs": "विज्ञापन का खर्च जाँचें",
+  "Ask which campaign to review, then compare recorded costs by week. Do not change the budget.":
+    "पहले अभियान पूछें। दर्ज खर्च की हफ़्ते के हिसाब से तुलना करें। बजट न बदलें।",
   "Datadog US1": "Datadog यूएस1",
   "Browse app directory": "ऐप सूची देखें",
   "Browse services by name or category. Open a service to see its setup and account options.":

@@ -1,11 +1,11 @@
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { ChevronRight, Globe2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { McpServer } from "@/contracts";
+import { SavedApps, type SavedListing } from "./app-saved";
+import { taskFor } from "./app-tasks";
 import { useAction, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
-import { cleanText } from "@/features/agents/names";
 import { AppMark } from "@/features/connections/app-mark";
-import { t, tn } from "@/i18n";
+import { t } from "@/i18n";
 import { Button, ErrorNote, SearchField, Segmented, Select, Waiting } from "@/kit";
 import { closePanel, openPanel } from "@/shell/panel";
 import { Link, useQueryValue } from "@/shell/router";
@@ -53,18 +53,20 @@ function Directory() {
   const ws = useWorkspace().id;
   const saved = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
   const [term, search] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const query = term.trim().toLowerCase();
   const [filter, setFilter] = useState<Filter>("all");
   const [category, setCategory] = useState<Category | "all">("all");
   const [app, select] = useQueryValue("app");
   const [panel] = useQueryValue("panel");
+  const [savedListing, show] = useState<SavedListing>();
   const [target, review] = useState<ReviewTarget>();
   const canSearch = useHas("mcp.directory");
   const local = guides();
   const aliases = serviceMcpGuides(local);
   const allGuides = [...local, ...aliases];
   const byName = new Map(allGuides.map((g) => [g.name, g]));
-  const listing = app ? serviceById.get(app) : undefined;
+  const listing = app ? serviceById.get(app) : savedListing?.service;
   const direct = listing && directService(listing);
   const program = listing && serviceProgram(listing);
   const preset = listing && serviceMcp(listing);
@@ -79,19 +81,26 @@ function Directory() {
         : app
           ? undefined
           : target;
-  const hasPreset = !!(preset || preview?.web || program);
-  const managing = !!(direct || hasPreset) && !!panel && /^(connector|mcp):/.test(panel);
+  const managing = !!(listing || selected) && !!panel && /^(connector|mcp|package):/.test(panel);
   const wasManaging = useRef(managing);
   const { refetch } = saved;
   useEffect(() => {
-    if (wasManaging.current && !managing && hasPreset) void refetch();
+    if (wasManaging.current && !managing) void refetch();
     wasManaging.current = managing;
-  }, [managing, hasPreset, refetch]);
+  }, [managing, refetch]);
   const close = () => {
     review(undefined);
+    show(undefined);
     if (app) select(null);
   };
   const refresh = () => void refetch();
+  function browse(category: Category | "all") {
+    close();
+    search("");
+    setFilter("all");
+    setCategory(category);
+    requestAnimationFrame(() => searchInput.current?.focus());
+  }
   const rows = saved.error ? undefined : saved.data;
   const accounts = useMemo(() => webAccounts(rows ?? [], ws), [rows, ws]);
   const locals = useMemo(() => localAccounts(rows ?? [], ws), [rows, ws]);
@@ -117,27 +126,6 @@ function Directory() {
           if (filter === "check") return guide?.login === false && !guide.web?.fields.length;
           return true;
         });
-  const added =
-    filter === "added"
-      ? accounts.filter((s) => {
-          const haystack = [s.title, s.transport.url, ...s.tools.map((tool) => tool.name)]
-            .join(" ")
-            .toLowerCase();
-          return (
-            query.split(/\s+/).every((word) => haystack.includes(word)) ||
-            allGuides.some((g) => sameAddress(g.url, s.transport.url) && matchesApp(g, query))
-          );
-        })
-      : [];
-  const addedLocals =
-    filter === "added"
-      ? locals.filter((s) => {
-          const haystack = [s.title, s.transport.command, ...s.tools.map((tool) => tool.name)]
-            .join(" ")
-            .toLowerCase();
-          return query.split(/\s+/).every((word) => haystack.includes(word));
-        })
-      : [];
   const guideDetails = (g: AppGuide) => (
     <Details
       name={g.name}
@@ -145,7 +133,7 @@ function Directory() {
       category={serviceByName.get(g.name)?.category}
       note={
         accounts.some((s) => sameAddress(s.transport.url, g.url))
-          ? t("Already added")
+          ? t("Saved in this workspace")
           : g.login
             ? t("Browser sign-in")
             : t("Check first")
@@ -156,7 +144,9 @@ function Directory() {
     <section aria-label={t("App directory")}>
       <h2 className="text-lg font-semibold">{t("Find an app for a task")}</h2>
       <p className="mt-1 text-sm text-fg2">
-        {t("Browse services by name or category. Open a service to see its setup and account options.")}
+        {t(
+          "Search for a task like appointments or leads. Added shows saved accounts and their last tool lists.",
+        )}
       </p>
       {managing && listing && (
         <Button size="sm" onClick={closePanel}>
@@ -165,6 +155,7 @@ function Directory() {
       )}
       <div className="my-4 flex flex-wrap items-center gap-3">
         <SearchField
+          ref={searchInput}
           className="min-w-0 flex-1 basis-56"
           value={term}
           maxLength={120}
@@ -206,41 +197,22 @@ function Directory() {
           </Button>
         </div>
       )}
-      {filter === "added" ? (
-        saved.error ? (
-          <ErrorNote error={saved.error} onRetry={refresh} />
-        ) : !rows ? (
-          <Waiting />
-        ) : added.length || addedLocals.length ? (
-          <div className="grid gap-x-6 md:grid-cols-2">
-            {added.map((s) => {
-              const url = s.transport.url;
-              const guide = allGuides.find((g) => sameAddress(g.url, url));
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={row}
-                  onClick={() => review({ url, guide, account: s.id })}
-                >
-                  <Details name={cleanText(s.title)} url={url} note={accountState(s)} />
-                </button>
-              );
-            })}
-            {addedLocals.map((s) => (
-              <button key={s.id} type="button" className={row} onClick={() => openPanel("mcp", s.id)}>
-                <Details name={cleanText(s.title)} url={s.transport.command} note={accountState(s)} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p role="status">
-            {accounts.length || locals.length
-              ? t("No matches. Try another name or filter.")
-              : t("No apps added yet.")}
-          </p>
-        )
-      ) : (
+      {(filter === "added" || (filter === "all" && category === "all" && !!query)) && (
+        <>
+          {saved.error ? <ErrorNote error={saved.error} onRetry={refresh} /> : !rows && <Waiting />}
+          <SavedApps
+            query={query}
+            guides={allGuides}
+            web={accounts}
+            local={locals}
+            review={review}
+            show={show}
+            only={filter === "added" && !!rows}
+            reset={() => browse("all")}
+          />
+        </>
+      )}
+      {filter !== "added" && (
         <>
           {listings.length > 0 && (
             <ServiceResults key={JSON.stringify([query, category, filter])} listings={listings}>
@@ -265,7 +237,12 @@ function Directory() {
             </ServiceResults>
           )}
           {!matches.length && !listings.length && (
-            <p role="status">{t("No included apps match. Try another name or filter.")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status">{t("No included apps match. Try another name or filter.")}</p>
+              <Button size="sm" onClick={() => browse("all")}>
+                {t("Clear filters")}
+              </Button>
+            </div>
           )}
           {[...new Set(matches.map((g) => g.task))].map((task) => (
             <section key={task} aria-label={task} className="mb-5">
@@ -291,6 +268,9 @@ function Directory() {
           key={listing.id}
           service={listing}
           route={direct}
+          selected={
+            !app && savedListing && "connector" in savedListing.account ? savedListing.account : undefined
+          }
           open={!managing}
           close={close}
         />
@@ -299,6 +279,7 @@ function Directory() {
           key={listing.id}
           service={listing}
           program={program}
+          account={!app ? savedListing?.account.id : undefined}
           accounts={locals}
           refreshing={saved.isFetching || !saved.data}
           unavailable={!!saved.error}
@@ -308,17 +289,17 @@ function Directory() {
           onManage={(id) => openPanel("mcp", id)}
         />
       ) : selected ? (
-        rows || hasPreset ? (
+        rows || preview?.web || preset || selected.account || saved.data ? (
           <AppReview
             key={JSON.stringify([app, selected.url, selected.account])}
             target={selected}
             accounts={accounts}
-            refreshing={saved.isFetching || (hasPreset && !saved.data)}
+            refreshing={saved.isFetching || !saved.data}
             unavailable={!!saved.error}
             refresh={refresh}
             close={close}
             open={!managing}
-            onManage={hasPreset ? (id) => openPanel("mcp", id) : undefined}
+            onManage={(id) => openPanel("mcp", id)}
           />
         ) : saved.error ? (
           <ErrorNote error={saved.error} onRetry={refresh} />
@@ -331,6 +312,8 @@ function Directory() {
             key={listing.id}
             service={listing}
             accounts={accounts}
+            open={!managing}
+            browse={() => browse(listing.category)}
             loading={saved.isFetching}
             unavailable={!!saved.error}
             refresh={refresh}
@@ -400,13 +383,18 @@ function setupLabel(service: Service) {
 }
 
 export function ServiceLink({ service, added }: { service: Service; added?: boolean }) {
+  const task = taskFor(service.name);
   return (
     <Link className={row} to={serviceLink(service)}>
       <span className="min-w-0 flex-1">
         <bdi className="font-medium wrap-anywhere">{service.name}</bdi>
-        <span className="block text-xs text-fg2">{t(categoryNames[service.category])}</span>
+        <span className="block text-xs text-fg2">
+          {task ? t(task.label) : t(categoryNames[service.category])}
+        </span>
       </span>
-      <span className="text-xs text-fg2">{added ? t("Already added") : setupLabel(service)}</span>
+      <span className="max-w-[45%] text-right text-xs text-fg2">
+        {added ? t("Saved in this workspace") : setupLabel(service)}
+      </span>
       <ChevronRight aria-hidden className="shrink-0 text-mute" size={16} />
     </Link>
   );
@@ -440,13 +428,6 @@ function Details({
       <ChevronRight aria-hidden className="shrink-0 text-mute" size={16} />
     </>
   );
-}
-
-function accountState(s: McpServer) {
-  if (!s.enabled) return t("Switched off");
-  if (s.asking || s.state === "failed") return t("Needs you");
-  if (s.state !== "ready") return t("Not tried yet");
-  return tn(s.tools.length, "1 tool listed", "{n} tools listed");
 }
 
 function PublicSearch({

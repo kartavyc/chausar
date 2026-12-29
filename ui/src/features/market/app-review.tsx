@@ -1,6 +1,6 @@
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { useState } from "react";
-import { useAction, useWorkspace } from "@/engine";
+import { useWorkspace } from "@/engine";
 import { ToolSelection } from "@/features/connections/tool-selection";
 import { cleanText } from "@/features/agents/names";
 import type { Destination } from "@/features/connections/catalog";
@@ -9,7 +9,14 @@ import { mayStart, PluginSignIn, usePluginSignIn } from "@/features/connections/
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
 import { openPanel } from "@/shell/panel";
-import type { AppGuide, WebAccount } from "./app-catalog";
+import {
+  AccountNotice,
+  endedReview,
+  RemoveAccount,
+  useAccountActions,
+  type AccountActions,
+} from "./app-account-actions";
+import { webAccounts, type AppGuide, type WebAccount } from "./app-catalog";
 import { AppChat } from "./app-chat";
 import { needsRegisteredApp, serviceNeeds } from "./app-service-needs";
 import { AppWebSetup } from "./app-web-setup";
@@ -39,25 +46,35 @@ export function AppReview({
   const { guide, url, preset } = target;
   const pinned = !!(preset || guide?.web);
   const needs = guide?.web && serviceNeeds(guide.id);
-  const matches = accounts.filter((s) => sameAddress(s.transport.url, url));
+  const matches = webAccounts(accounts, ws.id).filter((s) =>
+    target.account ? s.id === target.account && s.transport.url === url : sameAddress(s.transport.url, url),
+  );
+  const actions = useAccountActions(open, refresh);
   // Never follow a replacement by title or by address after the review opened.
   const [chosen, choose] = useState(
-    target.account ?? (!pinned && matches.length === 1 ? matches[0]?.id : undefined),
+    target.account ??
+      (!pinned && matches.length === 1 && !matches[0]?.account_of ? matches[0]?.id : undefined),
   );
   const server = matches.find((s) => s.id === chosen);
-  const add = useAction("mcp.add", { quiet: true });
+
   const host = new URL(url).hostname;
   const show = (id: string) => {
     if (onManage) return onManage(id);
     close();
     openPanel("mcp", id);
   };
+  if (endedReview(actions))
+    return (
+      <Dialog open={open} onOpenChange={(v) => !v && close()} title={guide?.name ?? host}>
+        <AccountNotice actions={actions} close={close} />
+      </Dialog>
+    );
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()} title={guide?.name ?? host}>
       <div className="space-y-4">
         <div>
           <div className="font-medium">
-            {guide?.task ?? (target.account ? t("Already added") : t("Public listing"))}
+            {guide?.task ?? (target.account ? t("Saved in this workspace") : t("Public listing"))}
           </div>
           <p className="mt-1 break-all text-fg2" dir="ltr">
             {server?.transport.url ?? url}
@@ -95,19 +112,26 @@ export function AppReview({
             )}
           </p>
         )}
-        {!unavailable && matches.length > 0 && (!chosen || matches.length > 1 || pinned) && (
-          <Field label={t("Account")}>
-            <Select
-              value={server?.id ?? null}
-              placeholder={t("Choose an account")}
-              onChange={choose}
-              options={matches.map((s) => ({
-                value: s.id,
-                label: cleanText(s.title) + " · " + s.id.slice(-6),
-              }))}
-            />
-          </Field>
-        )}
+        {!unavailable &&
+          matches.length > 0 &&
+          !target.account &&
+          (!chosen || matches.length > 1 || pinned) && (
+            <Field label={t("Account")}>
+              <Select
+                value={server?.id ?? null}
+                placeholder={t("Choose an account")}
+                disabled={!!actions.busy || refreshing}
+                onChange={(id) => {
+                  actions.reset();
+                  choose(id);
+                }}
+                options={matches.map((s) => ({
+                  value: s.id,
+                  label: cleanText(s.title) + " · " + s.id.slice(-6),
+                }))}
+              />
+            </Field>
+          )}
         {unavailable ? (
           <div className="space-y-2">
             <p role="alert">{t("Could not check your existing connections.")}</p>
@@ -121,64 +145,43 @@ export function AppReview({
         ) : server ? (
           <FollowThrough
             key={JSON.stringify([server.id, server.signed_in, server.enabled])}
+            actions={actions}
+            refreshing={refreshing}
             server={server}
             guide={guide}
             refresh={refresh}
             show={show}
           />
-        ) : !chosen && !matches.length && guide?.web && guide.web.url === url ? (
+        ) : chosen ? (
+          refreshing ? (
+            <Waiting />
+          ) : (
+            <p role="alert">{t("The account changed. Review it in Connections.")}</p>
+          )
+        ) : !matches.length && (!guide?.web || guide.web.url === url) ? (
           <AppWebSetup
-            name={guide.name}
-            plan={guide.web}
+            name={preset?.name ?? guide?.name ?? host}
+            plan={guide?.web ?? { url, host, login: !!guide?.login, fields: [] }}
             choose={choose}
             refresh={refresh}
             refreshing={refreshing}
           />
-        ) : refreshing || add.isPending ? (
-          <Waiting />
-        ) : chosen ? (
-          <p role="alert">{t("The account changed. Review it in Connections.")}</p>
-        ) : (
-          !matches.length &&
-          !guide?.web && (
-            <>
-              <p>
-                {guide?.login
-                  ? t("After adding, sign in through your browser and check the tools.")
-                  : t("Adding only saves the address. Check the tools next to see what is available.")}
-              </p>
-              <Button
-                kind="primary"
-                onClick={() =>
-                  add.mutate(
-                    {
-                      origin: "import:plugin",
-                      name: preset?.name ?? guide?.name ?? host,
-                      transport: { kind: "http", url, headers: {} },
-                    },
-                    { onSuccess: (saved) => choose(saved.id), onSettled: refresh },
-                  )
-                }
-              >
-                {t("Add to workspace")}
-              </Button>
-            </>
-          )
-        )}
-        {add.error && (
-          <p role="alert">{t("Could not confirm the addition. Check Connections before trying again.")}</p>
-        )}
+        ) : null}
       </div>
     </Dialog>
   );
 }
 
 function FollowThrough({
+  actions,
+  refreshing,
   server,
   guide,
   refresh,
   show,
 }: {
+  actions: AccountActions;
+  refreshing: boolean;
   server: WebAccount;
   guide?: AppGuide;
   refresh: () => void;
@@ -188,7 +191,8 @@ function FollowThrough({
   const url = server.transport.url;
   const plan = { url, host: new URL(url).hostname, login: !!guide?.login, fields: [] };
   const login = usePluginSignIn(plan);
-  const check = useAction("mcp.test", { quiet: true });
+  const failed = actions.outcome?.id === server.id && actions.outcome.kind === "failed";
+  const busy = !!actions.busy || refreshing;
   const headers = Object.keys(server.transport.headers ?? {}).map((key) => key.toLowerCase());
   const hasKey = headers.length > 0;
   const needsLogin = !hasKey && !server.signed_in && (!!guide?.login || !!server.account_of);
@@ -197,18 +201,16 @@ function FollowThrough({
     !guide.login &&
     guide.web.fields.some((field) => !headers.includes(field.header.toLowerCase()));
   const blocked =
-    !server.enabled || !!server.asking || server.restricted || (server.offered && !server.offered.current);
+    !server.enabled ||
+    !!server.asking ||
+    server.restricted ||
+    (server.offered && (!server.offered.assigned || !server.offered.current));
   const ready =
-    !server.reconnect_epoch &&
-    !blocked &&
-    !needsLogin &&
-    !check.isPending &&
-    !check.error &&
-    server.state === "ready";
+    !server.reconnect_epoch && !blocked && !needsLogin && !busy && !failed && server.state === "ready";
   const needsClient = guide?.web && needsRegisteredApp(guide.id) && !server.own_client;
   const signInHere = !needsClient && Boolean(mayStart(server, plan, ws.id));
   const manage = (
-    <Button size="sm" onClick={() => show(server.id)}>
+    <Button size="sm" disabled={!!actions.busy} onClick={() => show(server.id)}>
       {t("Manage connection")}
     </Button>
   );
@@ -216,14 +218,19 @@ function FollowThrough({
     <div className="space-y-3 border-t border-line pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 wrap-anywhere font-medium">
-          <bdi>{cleanText(server.title)}</bdi> ·{" "}
+          <bdi>{cleanText(server.title)}</bdi> · {server.id.slice(-6)} ·{" "}
           {server.signed_in ? t("Signed in") : hasKey ? t("Access key") : t("Added")}
         </span>
         {manage}
       </div>
+      {server.account_of && (
+        <p className="text-sm text-fg2">
+          {t("This is a saved label. Confirm the account with the service before sharing data.")}
+        </p>
+      )}
       {blocked ? (
         <p role="status">
-          {server.offered && !server.offered.current
+          {server.offered && (!server.offered.assigned || !server.offered.current)
             ? t("Offer withdrawn")
             : server.restricted
               ? t("This tool server is unavailable under this workspace’s policy.")
@@ -258,18 +265,19 @@ function FollowThrough({
             {!needsLogin && (
               <Button
                 kind={ready ? "plain" : "primary"}
-                busy={check.isPending}
-                onClick={() => check.mutate({ id: server.id }, { onSettled: refresh })}
+                busy={actions.busy?.intent === "check"}
+                disabled={busy}
+                onClick={() => void actions.run(server, "check")}
               >
                 {ready ? t("Check again") : t("Check tools")}
               </Button>
             )}
-            {!server.signed_in && !hasKey && (needsLogin || check.error || server.state === "failed") && (
+            {!server.signed_in && !hasKey && (needsLogin || failed || server.state === "failed") && (
               <Button
                 kind={needsLogin ? "primary" : "plain"}
-                disabled={check.isPending}
+                disabled={busy}
                 onClick={() => {
-                  check.reset();
+                  actions.reset();
                   if (signInHere) void login.start(server.id);
                   else show(server.id);
                 }}
@@ -279,14 +287,18 @@ function FollowThrough({
             )}
           </div>
           {server.reconnect_epoch && (
-            <p role="status">{t("The account changed. Review it in Connections.")}</p>
+            <p role="status">{t("Open Manage connection to review the sign-in or replace the key.")}</p>
           )}
-          {check.error && (
+          {(failed || server.state === "failed") && !actions.busy && (
             <p role="alert">
-              {t("Could not check tools. Review the address and sign-in before trying again.")}
+              {t("Could not check tools. Review the address and sign-in before trying again.")}{" "}
+              {(hasKey || server.signed_in) &&
+                t("Open Manage connection to review the sign-in or replace the key.")}
             </p>
           )}
-          <ToolSelection s={server} disabled={check.isPending} refresh={async () => refresh()} />
+          {!needsLogin && !server.reconnect_epoch && !failed && server.state !== "failed" && (
+            <ToolSelection s={server} disabled={busy} refresh={async () => refresh()} />
+          )}
           {ready &&
             (server.tools.length ? (
               <AppChat server={server} example={guide?.example} />
@@ -299,6 +311,7 @@ function FollowThrough({
             ))}
         </>
       )}
+      <RemoveAccount row={server} actions={actions} disabled={refreshing || !!login.pending?.busy} />
     </div>
   );
 }

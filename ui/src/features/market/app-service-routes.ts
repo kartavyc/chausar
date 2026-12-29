@@ -1,3 +1,4 @@
+import { taskFor } from "./app-tasks";
 import type { Connection } from "@/contracts";
 import { browserRoute } from "@/features/connections/browser-route";
 import { destinations } from "@/features/connections/catalog";
@@ -87,13 +88,15 @@ export const serviceWeb = (service: Service) =>
 export function serviceMcpGuide(service: Service, current: AppGuide[]): AppGuide | undefined {
   const plan = serviceWeb(service);
   if (plan) {
+    const task = taskFor(service.name);
     return {
       id: service.id,
       name: service.name,
       url: plan.url,
       login: plan.login,
       task: t(categoryNames[service.category]),
-      example: taskSuggestion(service.category),
+      example: task ? t(task.example) : taskSuggestion(service.category),
+      keywords: task?.words,
       web: plan,
     };
   }

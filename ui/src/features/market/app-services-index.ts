@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
 import { matchesApp, type AppGuide } from "./app-catalog";
+import { taskWords } from "./app-tasks";
 import { serviceNames } from "./app-services";
 
 export type Category = keyof typeof serviceNames;
@@ -53,7 +54,7 @@ export function searchServices(
       continue;
     }
     const guide = guides?.get(item.name);
-    const haystack = name + " " + labels.get(item.category);
+    const haystack = [name, labels.get(item.category), normalize(taskWords(item.name))].join(" ");
     if (words.every((word) => haystack.includes(word)) || (guide && matchesApp(guide, term))) {
       related.push(item);
     }

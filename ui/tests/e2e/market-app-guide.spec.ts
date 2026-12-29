@@ -315,3 +315,82 @@ test("a list of public tools does not prove browser sign-in and a disabled accou
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   expect(calls).toEqual(["mcp.add", "mcp.sign_in"]);
 });
+
+test("find a checked tool, return from settings and remove only the reviewed login", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Pine studio");
+  const other = await app.workspace("Another studio");
+  const notes = await namedAccounts({
+    name: "find_fulfilment",
+    description: "Review a delivery",
+    inputSchema: { type: "object" },
+  });
+  try {
+    const add = (workspace: string) =>
+      app.call(
+        "mcp.add",
+        { name: "Archive", transport: { kind: "http", url: notes.url } },
+        workspace,
+      ) as Promise<McpServer>;
+    const base = await add(ws);
+    const elsewhere = await add(other);
+    const account = (await app.call(
+      "mcp.add_account",
+      { id: base.id, label: "Orders", token: "local-first" },
+      ws,
+    )) as McpServer;
+    const spare = (await app.call(
+      "mcp.add_account",
+      { id: base.id, label: "Other", token: "local-second" },
+      ws,
+    )) as McpServer;
+    await app.call("mcp.test", { id: account.id }, ws);
+    notes.seen.length = 0;
+    await page.setViewportSize({ width: 390, height: 760 });
+    await app.open(page, "/market?view=apps", ws);
+    const search = page.getByRole("searchbox", { name: "Search apps, tasks or websites" });
+    await search.fill("fulfilment");
+    const saved = page.getByRole("region", { name: "Saved in this workspace" });
+    const result = saved.getByRole("button", { name: /Archive · Orders/ });
+    await expect(result).toContainText("find_fulfilment");
+    await expect(saved.getByRole("button")).toHaveCount(1);
+    await result.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "127.0.0.1" });
+    await expect(dialog).not.toContainText("Archive · Other");
+    await dialog.getByText(/Tools from the last check/).press("Enter");
+    await expect(dialog.getByText("Review a delivery")).toBeVisible();
+    await expect(dialog.getByRole("combobox", { name: "Account", exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Manage connection" }).press("Enter");
+    await expect(page).toHaveURL(new RegExp("panel=mcp%3A" + account.id));
+    await page.getByRole("button", { name: "Close panel", exact: true }).click();
+    await expect(dialog).toContainText("Archive · Orders");
+    const remove = dialog.getByRole("button", { name: "Remove from workspace" });
+    await remove.press("Enter");
+    const question = page.getByRole("dialog", { name: "Remove this connection?" });
+    await expect(question).toContainText("Pine studio");
+    await expect(question).toContainText("Archive · Orders");
+    await expect(question).toContainText("1 tool listed");
+    await expect(question).not.toContainText(/local-first|local-second/);
+    await question.getByRole("button", { name: "Cancel" }).press("Enter");
+    await expect(remove).toBeFocused();
+    expect(await app.call("mcp.list", {}, ws)).toHaveLength(3);
+    await remove.press("Enter");
+    await question.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+    await expect(dialog.getByRole("status")).toContainText("Removed Archive · Orders");
+    await dialog.getByRole("button", { name: "Done" }).press("Enter");
+    await expect(result).toHaveCount(0);
+    await expect(search).toHaveValue("fulfilment");
+    expect(((await app.call("mcp.list", {}, ws)) as McpServer[]).map((s) => s.id).sort()).toEqual(
+      [base.id, spare.id].sort(),
+    );
+    expect(await app.call("mcp.list", {}, other)).toMatchObject([{ id: elsewhere.id }]);
+    expect(notes.calls).toEqual([]);
+    expect(notes.seen).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  } finally {
+    notes.server.close();
+    notes.server.closeAllConnections();
+  }
+});

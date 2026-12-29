@@ -9,14 +9,65 @@ import { newChatArea } from "@/features/chat/new-draft";
 import { matchingTools, sameTool } from "@/features/chat/tool-choice";
 import { useToolOptions } from "@/features/chat/use-tool-choice";
 import { kinds } from "@/features/permissions/lines";
-import { t } from "@/i18n";
+import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Field, SearchField, Select, Waiting } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { go } from "@/shell/router";
 
 type Props = { server: McpServer; example?: string };
 
+// An owner can inspect what the last check returned even if AI setup is
+// unfinished or the selected agent has no permission to use this account.
 export function AppChat(props: Props) {
+  const { server } = props;
+  const [open, setOpen] = useState(false);
+  const [term, search] = useState("");
+  const words = term.trim().toLowerCase().split(/\s+/);
+  const shown = open
+    ? server.tools.filter((tool) => {
+        const name = cleanText(tool.name).toLowerCase();
+        return words.every((word) => name.includes(word));
+      })
+    : [];
+  return (
+    <>
+      <details className="space-y-2 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer font-medium">
+          {t("Tools from the last check")} · {tn(server.tools.length, "1 tool listed", "{n} tools listed")}
+        </summary>
+        {open && (
+          <>
+            <p className="text-fg2">
+              {t("This list comes from the service. Check which tools your agent can use below.")}
+            </p>
+            {server.tools.length > 6 && (
+              <SearchField placeholder={t("Search tools")} value={term} onChange={search} />
+            )}
+            <ul tabIndex={0} className="max-h-48 divide-y divide-line overflow-auto wrap-anywhere">
+              {shown.map((tool) => (
+                <li key={tool.tool} className="py-2">
+                  <bdi className="font-medium">{cleanText(tool.name)}</bdi>
+                  <span className="block text-fg2">
+                    {tool.classified ? t(kinds[tool.effect]) : t("Counts as sending until you choose.")}
+                  </span>
+                  {tool.description && (
+                    <span className="block">
+                      {t("From the service")} · <bdi>{cleanText(tool.description).slice(0, 320)}</bdi>
+                    </span>
+                  )}
+                </li>
+              ))}
+              {!shown.length && <li>{t("No matches. Try another name or filter.")}</li>}
+            </ul>
+          </>
+        )}
+      </details>
+      <ChatChoice {...props} />
+    </>
+  );
+}
+
+function ChatChoice(props: Props) {
   const supported = useHasAll([
     "agents.list",
     "messages.tool_choices",
@@ -60,13 +111,30 @@ function Tools({ server, agent, example }: Props & { agent: Agent }) {
   const [term, search] = useState("");
   const [choice, choose] = useState<RequestedTool>();
   const byId = new Map(server.tools.map((tool) => [tool.access_id, tool]));
-  const options = tools.options.filter((o) => o.request.server_id === server.id);
+  const options = tools.options.filter(({ request }) => {
+    const tool = byId.get(request.access_id);
+    return (
+      request.server_id === server.id &&
+      request.agent_id === agent.id &&
+      tool?.tool === request.tool &&
+      tool.effect === request.effect
+    );
+  });
   const shown = matchingTools(options, term);
   const selected = choice && shown.find((o) => sameTool(choice, o.request));
   const provider = agent.provider_id || defaults.data?.default?.provider_id;
   const available = providers.data?.some((p) => (provider ? p.id === provider : p.default) && works(p));
   const error = providers.error ?? defaults.error;
-  if (error) return <ErrorNote error={error} />;
+  if (error)
+    return (
+      <ErrorNote
+        error={error}
+        onRetry={() => {
+          void providers.refetch();
+          void defaults.refetch();
+        }}
+      />
+    );
   if (tools.failed)
     return (
       <div role="alert">
@@ -81,7 +149,7 @@ function Tools({ server, agent, example }: Props & { agent: Agent }) {
     return <p role="status">{t("No tools from this account are available to this agent.")}</p>;
   return (
     <>
-      {options.length > 6 && (
+      {(options.length > 6 || !!term) && (
         <SearchField
           value={term}
           onChange={(v) => {
@@ -123,6 +191,9 @@ function Tools({ server, agent, example }: Props & { agent: Agent }) {
           );
         })}
       </div>
+      {choice && !selected && (
+        <p role="status">{t("This tool changed or is no longer available. Choose again.")}</p>
+      )}
       {!available ? (
         <Button onClick={() => go("/settings/ai")}>{t("Connect an AI")}</Button>
       ) : selected ? (

@@ -10,6 +10,7 @@ import {
   parseProgramArgs,
   localPrograms,
 } from "@/features/market/app-service-programs";
+import { taskFor } from "@/features/market/app-tasks";
 import { privateHeaders } from "@/features/market/app-web-setup";
 import {
   directService,
@@ -76,6 +77,26 @@ describe("included Marketplace services", () => {
       expect(serviceMcp(service), name).toBeUndefined();
       expect(serviceWeb(service)?.login, name).toBe(true);
       expect(serviceWeb({ ...service, id: "service-gmail" })).toBeUndefined();
+    }
+  });
+
+  it("finds owner tasks in both languages and translates the editable examples", () => {
+    expect(search("sales leads").map((s) => s.name)).toEqual([
+      "Attio",
+      "Close",
+      "HighLevel",
+      "HubSpot",
+      "Pipedrive",
+    ]);
+    expect(search("बुकिंग").map((s) => s.name)).toEqual(["Calendly", "Google Calendar"]);
+    expect(search("review a spreadsheet").map((s) => s.name)).toEqual(["Airtable", "Google Sheets"]);
+    expect(taskFor("HeyReach")).toBeUndefined();
+    prefs.set({ ...prefs.get(), language: "hi" });
+    for (const service of services) {
+      const task = taskFor(service.name);
+      if (!task) continue;
+      expect(t(task.label), service.name).not.toBe(task.label);
+      expect(t(task.example), service.name).not.toBe(task.example);
     }
   });
 

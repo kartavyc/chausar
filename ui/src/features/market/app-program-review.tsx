@@ -1,5 +1,6 @@
+import { taskFor } from "./app-tasks";
 import { useLayoutEffect, useRef, useState } from "react";
-import { useAction, useCall, useHas, useOp, useWorkspace } from "@/engine";
+import { useCall, useWorkspace } from "@/engine";
 import { ToolSelection } from "@/features/connections/tool-selection";
 import { cleanText } from "@/features/agents/names";
 import {
@@ -8,9 +9,17 @@ import {
   startupRecovery,
 } from "@/features/connections/startup-recovery";
 import { t } from "@/i18n";
+import { useSetupPolicy } from "./app-setup-policy";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Waiting } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { localAccounts, type LocalAccount } from "./app-catalog";
+import {
+  AccountNotice,
+  endedReview,
+  RemoveAccount,
+  useAccountActions,
+  type AccountActions,
+} from "./app-account-actions";
 import { AppChat } from "./app-chat";
 import { serviceNeeds } from "./app-service-needs";
 import {
@@ -55,26 +64,35 @@ export function AppProgramReview({
   onManage?: (id: string) => void;
 }) {
   const ws = useWorkspace();
+  const actions = useAccountActions(open, refresh);
   const here = localAccounts(accounts, ws.id);
-  const matches = here.filter((s) => matchesProgram(program, s));
+  const matches = here.filter((s) => (!account || s.id === account) && matchesProgram(program, s));
   const [chosen, setChosen] = useState(() => {
     const saved = matches.find((s) => s.id === account);
     return account ? { id: account, config: saved && reviewedProgram(saved.transport) } : undefined;
   });
   // Pin the exact command and argument boundaries the owner reviewed, never secret values.
   function choose(id: string, config: ReviewedProgram) {
+    actions.reset();
     setChosen({ id, config });
   }
   const server = matches.find(
     (s) => s.id === chosen?.id && chosen.config && sameLocalTransport(s.transport, chosen.config),
   );
   const needs = serviceNeeds(service.id);
-  const example = taskSuggestion(service.category);
+  const task = taskFor(service.name);
+  const example = task ? t(task.example) : taskSuggestion(service.category);
   const show = (id: string) => {
     if (onManage) return onManage(id);
     close();
     openPanel("mcp", id);
   };
+  if (endedReview(actions))
+    return (
+      <Dialog open={open} onOpenChange={(v) => !v && close()} title={service.name}>
+        <AccountNotice actions={actions} close={close} />
+      </Dialog>
+    );
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()} title={service.name}>
       <div className="space-y-4">
@@ -117,9 +135,10 @@ export function AppProgramReview({
             </p>
           </>
         )}
-        {!unavailable && matches.length > 0 && (
+        {!unavailable && !account && matches.length > 0 && (
           <Field label={t("Saved program")}>
             <Select
+              disabled={!!actions.busy || refreshing}
               value={server?.id ?? null}
               placeholder={t("Choose a saved program")}
               onChange={(id) => {
@@ -141,6 +160,7 @@ export function AppProgramReview({
         ) : server ? (
           <LocalFollowThrough
             key={JSON.stringify([server.id, server.enabled, server.state, !!server.asking])}
+            actions={actions}
             server={server}
             program={program}
             example={example}
@@ -192,29 +212,8 @@ type SetupProps = {
 };
 
 export function AppLocalSetup(props: SetupProps) {
-  const canReadPolicy = useHas("devices.team_integration_policy");
-  const policy = useOp(
-    "devices.team_integration_policy",
-    {},
-    {
-      enabled: canReadPolicy,
-      topics: ["devices", "mcp_servers"],
-    },
-  );
-  if (!canReadPolicy || policy.error)
-    return (
-      <div role="alert">
-        <p>{t("Could not check this workspace’s integration policy.")}</p>
-        {canReadPolicy && <Button onClick={() => void policy.refetch()}>{t("Try again")}</Button>}
-      </div>
-    );
-  // A workspace outside a saved team has a successful null policy.
-  if (policy.isPending || policy.data === undefined) return <Waiting />;
-  if (policy.data?.allow_personal_integrations === false)
-    return <p role="status">{t("Personal integrations are switched off for this team.")}</p>;
-
-  // Losing the policy unmounts the form, clearing keys and cancelling a pending preflight.
-  return <ProgramForm {...props} refreshing={props.refreshing || policy.isFetching} />;
+  const policy = useSetupPolicy();
+  return policy.notice ?? <ProgramForm {...props} refreshing={props.refreshing || policy.refreshing} />;
 }
 
 function ProgramForm({ service, program, choose, refresh, refreshing }: SetupProps) {
@@ -400,6 +399,7 @@ function ProgramForm({ service, program, choose, refresh, refreshing }: SetupPro
 }
 
 function LocalFollowThrough({
+  actions,
   server,
   program,
   example,
@@ -407,6 +407,7 @@ function LocalFollowThrough({
   show,
   refreshing,
 }: {
+  actions: AccountActions;
   server: LocalAccount;
   program: LocalProgramPlan;
   example: string;
@@ -414,14 +415,14 @@ function LocalFollowThrough({
   show: (id: string) => void;
   refreshing: boolean;
 }) {
-  const check = useAction("mcp.test", { quiet: true });
+  const failed = actions.outcome?.id === server.id && actions.outcome.kind === "failed";
   const envKeys = new Set(Object.keys(server.transport.env ?? {}));
   const missingKey = program.fields.some((field) => !envKeys.has(field.env));
   const withdrawn = server.offered && (!server.offered.assigned || !server.offered.current);
   const launcher = packageLauncher(server.transport.command);
   const blocked = !server.enabled || !!server.asking || server.restricted || withdrawn || launcher;
   const ready =
-    !blocked && !missingKey && !refreshing && !check.isPending && !check.error && server.state === "ready";
+    !blocked && !missingKey && !refreshing && !actions.busy && !failed && server.state === "ready";
   const failure =
     canReviewStartup(server) && server.state === "failed"
       ? (startupRecovery(server.last_error) ?? previousStartupFailure)
@@ -430,9 +431,9 @@ function LocalFollowThrough({
     <div className="space-y-3 border-t border-line pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 wrap-anywhere font-medium">
-          <bdi>{cleanText(server.title)}</bdi> · {t("Local program")}
+          <bdi>{cleanText(server.title)}</bdi> · {server.id.slice(-6)} · {t("Local program")}
         </span>
-        <Button size="sm" onClick={() => show(server.id)}>
+        <Button size="sm" disabled={!!actions.busy} onClick={() => show(server.id)}>
           {t("Manage connection")}
         </Button>
       </div>
@@ -470,17 +471,23 @@ function LocalFollowThrough({
           <div className="flex flex-wrap gap-2">
             <Button
               kind={ready ? "plain" : "primary"}
-              busy={check.isPending}
-              disabled={refreshing}
-              onClick={() => check.mutate({ id: server.id }, { onSettled: refresh })}
+              busy={actions.busy?.intent === "check"}
+              disabled={refreshing || !!actions.busy}
+              onClick={() => void actions.run(server, "check")}
             >
               {ready ? t("Check again") : t("Check tools")}
             </Button>
           </div>
-          {check.error && !failure && (
+          {failed && !failure && (
             <p role="alert">{t("Could not check tools. Review the program settings before trying again.")}</p>
           )}
-          <ToolSelection s={server} disabled={check.isPending} refresh={async () => refresh()} />
+          {!failed && !failure && (
+            <ToolSelection
+              s={server}
+              disabled={!!actions.busy || refreshing}
+              refresh={async () => refresh()}
+            />
+          )}
           {ready &&
             (server.tools.length ? (
               <AppChat server={server} example={example} />
@@ -493,6 +500,7 @@ function LocalFollowThrough({
             ))}
         </>
       )}
+      <RemoveAccount row={server} actions={actions} disabled={refreshing} />
     </div>
   );
 }
