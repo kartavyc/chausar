@@ -79,7 +79,7 @@ test("the Mac menu follows this window, protects zoom and Settings, and checks o
       reset: true,
     });
   await click(page, "mac-stop-agents");
-  await expect(page.getByText("Nothing is running")).toBeVisible();
+  await expect(page.getByText("Nothing is running", { exact: true })).toBeVisible();
   await click(page, "mac-chat");
   await expect(page).toHaveURL(/\/chat\/new$/);
   const message = page.locator("textarea[data-message]").first();
@@ -140,7 +140,7 @@ test("a view-only login cannot create chats and a manual release never checks", 
   await click(page, "mac-stop-agents");
   await click(page, "https://other.example/");
   await expect(page).toHaveURL(app.url + "/");
-  await expect(page.getByText("Nothing is running")).toHaveCount(0);
+  await expect(page.getByText("Nothing is running", { exact: true })).toHaveCount(0);
   await click(page, "mac-updates");
   await expect(page.getByText("This build uses manual updates.")).toBeInViewport();
   expect(await checks(page)).toBeNull();

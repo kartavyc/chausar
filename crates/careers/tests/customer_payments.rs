@@ -421,8 +421,20 @@ async fn a_signed_payment_event_confirms_one_entry_once_and_after_reopening() {
     assert!(d.linked(&mira, "confirmed_payments").await.is_empty());
     assert_eq!(d.ok("money.summary", json!({})).await["received"], books, "confirming adds no money");
 
-    // A second entry for the same link is in the books, but one payment cannot prove two.
-    let again = d.entry(&link, AMOUNT, "INR").await;
+    // An accidental repeat adds nothing. Even an explicitly reviewed second
+    // entry for the same link cannot reuse the first payment's provider proof.
+    let mut repeat = json!({
+        "method": "payment_link", "reference": link, "amount_minor": AMOUNT, "currency": "INR",
+    });
+    let conflict = d.c.call("money.payment_record", repeat.clone()).await.unwrap_err();
+    assert_eq!(conflict.code, Code::Conflict);
+    let data = conflict.data.unwrap();
+    assert_eq!(data["code"], "PAYMENT_DUPLICATE");
+    assert_eq!(data["matches"][0]["payment"], entry);
+    assert_eq!(d.ok("money.summary", json!({})).await["received"], books);
+    repeat["reviewed_duplicate"] = data["review"].clone();
+    let again = d.ok("money.payment_record", repeat).await["id"].as_str().unwrap().to_owned();
+    assert_ne!(again, entry);
     assert!(!d.confirmed(&mira, &again).await);
     assert_eq!((provider.asked(), d.proofs()), (asked + 1, 1));
 
