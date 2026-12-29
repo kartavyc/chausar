@@ -61,7 +61,7 @@ async fn browser_wrappers_need_the_whole_area_in_both_tool_lists() {
             d.ok("agents.update", json!({"id": id, "tools": profile, "autonomy": level})).await;
             d.brain.then([
                 call("tools.search", json!({"query": "browser"})),
-                call("browser.snapshot", json!({})),
+                call("browser.snapshot", json!({"tab":"sample"})),
                 call("browser.run_steps", json!({})),
                 call("browser.replay", json!({})),
                 call("tools.call", json!({"name": "browser.run_steps", "input": {}})),
