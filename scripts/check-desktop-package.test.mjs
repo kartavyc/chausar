@@ -70,6 +70,7 @@ function fixture(t) {
   for (const file of [
     "apps/desktop/src-tauri/icons/icon.icns",
     "ui/public/icon.svg",
+    "ui/public/appearance.js",
     "crates/server/assets/icon.svg",
     "playbooks/demo/playbook.yaml",
     "playbooks/demo/guide.md",
@@ -79,6 +80,7 @@ function fixture(t) {
     "icon.icns",
     "ui/icons/icon.svg",
     "ui/icon.svg",
+    "ui/appearance.js",
     "playbooks/demo/playbook.yaml",
     "playbooks/demo/guide.md",
     "ui/assets/site.css",
@@ -89,7 +91,7 @@ function fixture(t) {
   put(join(ui, "assets/third-party-notices.txt"), "Third-party notices");
   put(
     join(ui, "index.html"),
-    '<script type="module" src="/assets/app.js"></script><link rel="stylesheet" href="/assets/site.css">',
+    '<script src="/appearance.js"></script><script type="module" src="/assets/app.js"></script><link rel="stylesheet" href="/assets/site.css">',
   );
   cpSync(ui, frontend, { recursive: true });
   rmSync(join(frontend, "icons"), { recursive: true });
@@ -235,4 +237,18 @@ test("distribution checks require a matching Apple team, runtime and signature o
   );
   f.native.fail = true;
   assert.throws(() => f.check(), /invalid signature/);
+});
+
+test("checks the appearance script against source and still needs a built app", (t) => {
+  const f = fixture(t);
+  const index = join(f.ui, "index.html");
+  f.put(join(f.ui, "appearance.js"), "different");
+  assert.throws(() => f.check(), /appearance bootstrap/);
+  f.put(join(f.ui, "appearance.js"));
+  f.put(index, '<script src="/appearance.js"></script><link href="/assets/site.css">');
+  assert.throws(() => f.check(), /built JavaScript/);
+  for (const url of ["/other.js", "https://example.test/appearance.js"]) {
+    f.put(index, `<script src="${url}"></script>`);
+    assert.throws(() => f.check(), /local assets/);
+  }
 });

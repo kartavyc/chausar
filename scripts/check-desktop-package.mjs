@@ -189,6 +189,14 @@ function verifyUi(resources, root, frontend) {
   for (const [, tag, value] of index.matchAll(
     /<(script|link)\b[^>]*?\s(?:src|href)=["']([^"']+)["']/gi,
   )) {
+    if (tag.toLowerCase() === "script" && value === "/appearance.js") {
+      compare(
+        join(root, "ui/public/appearance.js"),
+        join(ui, "appearance.js"),
+        "appearance bootstrap",
+      );
+      continue;
+    }
     requireThat(
       /^\/(?:icon\.svg|assets\/[\w.-]+)$/.test(value),
       "Use the built UI with local assets.",
