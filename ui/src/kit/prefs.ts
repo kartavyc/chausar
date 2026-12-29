@@ -9,6 +9,7 @@ import {
   withColors,
   withTheme,
 } from "./appearance";
+import { type Backdrop, watchBackdrop } from "./backdrop";
 import { watchFrame } from "./frame";
 import { store } from "./store";
 import { paletteKeys, themeOverrides, tones, validColor, validPalette } from "./palette";
@@ -28,6 +29,7 @@ export const graphicsRecovery = () =>
 export type Prefs = Appearance & {
   language: "en" | "hi";
   textScale: number;
+  backdrop: Backdrop;
   /** The fonts Chausar ships, or the ones this computer already uses. */
   font: "chausar" | "system";
   /** Stops movement here too. The computer's own reduced motion setting applies either way. */
@@ -60,6 +62,7 @@ const defaults: Prefs = {
   bubbleStyle: "filled",
   language: "en",
   textScale: 1,
+  backdrop: "solid",
   font: "chausar",
   reduceMotion: false,
   startupAnimation: true,
@@ -121,10 +124,12 @@ export function applyPrefs() {
   else delete root.dataset.startupAnimation;
 }
 export function watchPrefs() {
+  const backdrop = watchBackdrop(() => prefs.get().backdrop);
   const frame = watchFrame(() => themeFor(prefs.get()));
   const apply = () => {
     applyPrefs();
     frame();
+    backdrop();
   };
   apply();
   prefs.subscribe(apply);

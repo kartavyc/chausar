@@ -74,6 +74,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "tray_recent_report",
     "tray_recent_scope",
     "update_joined_notices",
+    "window_backdrop",
   ];
   assert.match(
     read("src/notify.rs"),
@@ -315,3 +316,28 @@ test(
     }
   },
 );
+
+test("Mac backdrops respect display settings and keep windows reachable", { skip: process.platform !== "darwin" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "chausar-backdrop-"));
+  try {
+    const check = join(dir, "backdrop");
+    execFileSync("clang", [
+      "-mmacosx-version-min=12.0",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-fobjc-arc",
+      "-fblocks",
+      "-framework",
+      "AppKit",
+      "-framework",
+      "WebKit",
+      fileURLToPath(new URL("tests/appearance.m", root)),
+      "-o",
+      check,
+    ]);
+    execFileSync(check, { env: { HOME: dir, CFFIXED_USER_HOME: dir, CHAUSAR_HOME: dir, CODEX_HOME: dir } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

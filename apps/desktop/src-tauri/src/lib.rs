@@ -6,6 +6,7 @@ mod account_browser;
 mod account_passkey;
 mod activity;
 mod app_menu;
+mod appearance;
 mod awake;
 mod badge;
 mod chat_drop;
@@ -606,6 +607,7 @@ pub fn run() {
             badge::end_badge,
             picture::browser_picture,
             chat_drop::take_chat_drop,
+            appearance::window_backdrop,
             palettes::device_palettes,
             palettes::show_palettes,
             updates::desktop_update,

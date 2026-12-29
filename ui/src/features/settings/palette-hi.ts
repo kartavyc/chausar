@@ -1,5 +1,15 @@
 export const paletteHi = {
   Font: "फ़ॉन्ट",
+  "Window background": "विंडो की पृष्ठभूमि",
+  Solid: "ठोस",
+  Translucent: "पारभासी",
+  Blurred: "धुंधली",
+  "Your display settings keep windows solid. Your choice is saved.":
+    "डिस्प्ले की सेटिंग के कारण विंडो की पृष्ठभूमि ठोस है। आपकी पसंद सहेजी गई है।",
+  "The window is solid because the effect could not be applied. Switch back to this window to try again.":
+    "प्रभाव लागू नहीं हो सका, इसलिए विंडो की पृष्ठभूमि ठोस है। फिर से कोशिश करने के लिए इस विंडो पर वापस आएँ।",
+  "Show what is behind the sidebar and window headers on this Mac. Chats and pages stay solid.":
+    "इस Mac पर साइडबार और विंडो के शीर्ष के पीछे की चीज़ें दिखाएँ। चैट और पेज की पृष्ठभूमि ठोस रहेगी।",
   "Computer font": "कंप्यूटर का फ़ॉन्ट",
   "Reduce motion": "हलचल कम करें",
   "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.":

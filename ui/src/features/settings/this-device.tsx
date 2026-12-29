@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { SettingTarget } from "./target";
 import { t } from "@/i18n";
 import { Section, Segmented, Switch, chooseTheme, prefs, useStore } from "@/kit";
+import { backdrop, backdropChoice } from "@/kit/backdrop";
 import { themeFor } from "@/kit/appearance";
 import { graphicsRecovery } from "@/kit/prefs";
 import { useReducedMotion } from "@/kit/startup-motion";
@@ -63,6 +64,7 @@ function LanguageAndAppearance() {
 export function ThisDevice({ navigation }: { navigation?: ReactNode }) {
   const p = useStore(prefs);
   const reducedMotion = useReducedMotion();
+  const { status } = useStore(backdrop);
   const set = (change: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...change }));
   return (
     <>
@@ -102,6 +104,33 @@ export function ThisDevice({ navigation }: { navigation?: ReactNode }) {
               />
             </Line>
           </SettingTarget>
+          {status !== "unsupported" && (
+            <SettingTarget name="window-backdrop">
+              <Line label={t("Window background")}>
+                <Segmented
+                  label={t("Window background")}
+                  value={backdropChoice(p.backdrop)}
+                  onChange={(backdrop) => set({ backdrop })}
+                  options={[
+                    { value: "solid", label: t("Solid") },
+                    { value: "translucent", label: t("Translucent"), disabled: status !== "available" },
+                    { value: "blurred", label: t("Blurred"), disabled: status !== "available" },
+                  ]}
+                />
+              </Line>
+              <p role="status" className="mt-1 text-sm text-mute">
+                {status === "accessibility"
+                  ? t("Your display settings keep windows solid. Your choice is saved.")
+                  : status === "failed"
+                    ? t(
+                        "The window is solid because the effect could not be applied. Switch back to this window to try again.",
+                      )
+                    : t(
+                        "Show what is behind the sidebar and window headers on this Mac. Chats and pages stay solid.",
+                      )}
+              </p>
+            </SettingTarget>
+          )}
           <PaletteSettings />
           <SettingTarget name="motion" className="pr-2">
             <Switch

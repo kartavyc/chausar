@@ -5,6 +5,7 @@ export type Availability =
   | "online"
   | "active-workspace"
   | "app-updates"
+  | "window-backdrop"
   | "activity-strip"
   | "keep-awake"
   | "desktop-page-launchers"
@@ -59,6 +60,15 @@ export const destinations = [
     title: "Appearance",
     section: "this-device",
     words: "theme system light dark mode look रंग थीम डार्क मोड हल्का गहरा रूप",
+  },
+  {
+    id: "window-backdrop",
+    title: "Window background",
+    section: "this-device",
+    words: "transparent translucent blur vibrancy backdrop solid contrast पारदर्शी धुंधली पृष्ठभूमि",
+    desktop: true,
+    mac: true,
+    available: "window-backdrop",
   },
   {
     id: "accent",

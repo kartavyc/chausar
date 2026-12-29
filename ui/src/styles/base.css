@@ -280,3 +280,45 @@
     fill: CanvasText;
   }
 }
+
+/* Only native-confirmed windows expose the desktop. Loading, sign-in, recovery
+   and reading panes keep their opaque page colour, including custom palettes. */
+/* A forced root colour scheme can give WebKit an opaque canvas. Keep the
+   selected scheme on the controls inside it instead. */
+:root[data-backdrop]:has([data-window-shell]) {
+  color-scheme: normal;
+  background-color: transparent;
+}
+:root[data-backdrop] body {
+  color-scheme: light;
+}
+:root[data-backdrop][data-theme="dark"] body {
+  color-scheme: dark;
+}
+:root[data-backdrop] body:has([data-window-shell]),
+:root[data-backdrop] [data-window-shell] {
+  background: transparent;
+}
+:root[data-backdrop] [data-window-content] {
+  background: var(--bg);
+}
+/* Bound both ends of the contrast range, even over pure black or white.
+   Limit these text overrides to chrome, outside the themed reading surface. */
+:root[data-backdrop] [data-window-chrome] {
+  background: rgb(255 255 255 / 80%);
+  color: var(--fg);
+  --fg: #16181b;
+  --fg2: #303438;
+  --mute: #494d52;
+  --dim: var(--mute);
+  --accent-text: #085d34;
+  --wait-strong: #823c06;
+}
+:root[data-backdrop][data-theme="dark"] [data-window-chrome] {
+  background: rgb(0 0 0 / 84%);
+  --fg: #eceef0;
+  --fg2: #c4c8cc;
+  --mute: #9aa0a6;
+  --accent-text: #5fcf94;
+  --wait-strong: #e5a54b;
+}

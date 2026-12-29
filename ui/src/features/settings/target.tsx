@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useCurrentServer, useOp, useOperations, useStatus, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
+import { backdrop } from "@/kit/backdrop";
+import { useStore } from "@/kit/store";
 import { cx, useNow } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { go, usePlace } from "@/shell/router";
@@ -166,6 +168,7 @@ export function useSettingsAccess() {
     online: status.state === "online",
     "active-workspace": workspace.state === "active",
     "app-updates": Boolean(currentNative?.appUpdates),
+    "window-backdrop": useStore(backdrop).status !== "unsupported",
     "activity-strip": Boolean(currentNative?.activityStrip),
     "keep-awake": Boolean(currentNative?.keepAwake),
     "desktop-page-launchers": Boolean(currentNative?.desktopPageLaunchers),

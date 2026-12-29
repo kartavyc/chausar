@@ -35,6 +35,7 @@ import { SidebarAgents } from "./sidebar-agents";
 export function Sidebar({ rail, width }: { rail: boolean; width: number }) {
   return (
     <nav
+      data-window-chrome
       aria-label={t("Main")}
       className="flex min-h-0 shrink-0 flex-col bg-inner"
       style={{ width: rail ? 52 : width }}

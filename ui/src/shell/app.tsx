@@ -274,9 +274,10 @@ function Desk({ shared = false }: { shared?: boolean }) {
       >
         {t("Skip to content")}
       </a>
-      <div className="flex h-full min-h-0 flex-col">
+      <div data-window-shell className="flex h-full min-h-0 flex-col">
         {toolbar && (
           <div
+            data-window-chrome
             data-tauri-drag-region
             className={cx("flex min-h-[40px] shrink-0 items-center bg-inner pr-2", mac && "pl-[112px]")}
           >
@@ -304,7 +305,7 @@ function Desk({ shared = false }: { shared?: boolean }) {
               )}
             </>
           )}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div data-window-content className="flex min-h-0 min-w-0 flex-1 flex-col">
             <Offline />
             <Asleep />
             {!shared && !narrow && online && path !== "/settings/billing" && <PlanNotice />}

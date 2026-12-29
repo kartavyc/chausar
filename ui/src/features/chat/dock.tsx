@@ -151,8 +151,11 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
     }
   };
   return (
-    <div className="flex h-dvh min-h-0 flex-col bg-page">
-      <header className="flex items-center gap-1 border-b border-line bg-surface px-3 py-2">
+    <div data-window-shell className="flex h-dvh min-h-0 flex-col bg-page">
+      <header
+        data-window-chrome
+        className="flex items-center gap-1 border-b border-line bg-surface px-3 py-2"
+      >
         {!fixed && (menu || active) && (
           <IconButton
             icon={ChevronLeft}
@@ -226,7 +229,7 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
       )}
       <Offline />
       <Asleep />
-      <div className="flex min-h-0 flex-1">
+      <div data-window-content className="flex min-h-0 flex-1">
         <PanelSlot room={chat || active?.id}>
           <main className="flex min-w-0 flex-1 flex-col">
             {menu ? (

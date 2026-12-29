@@ -6,6 +6,7 @@ import { FindSetting } from "@/features/settings/find-setting";
 import { SettingTarget, useSettingsAccess } from "@/features/settings/target";
 import { t } from "@/i18n";
 import { prefs } from "@/kit/prefs";
+import { backdrop } from "@/kit/backdrop";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const state = vi.hoisted(() => ({
@@ -218,6 +219,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   prefs.set({ ...prefs.get(), language: "en" });
+  backdrop.set({ status: "unsupported" });
   vi.unstubAllGlobals();
 });
 
@@ -461,6 +463,36 @@ it("respects platform, desktop host, and native bridge availability", async () =
   expect(await search("Show activity above other windows")).toEqual([]);
   expect(await search("MCP client keys")).toEqual([]);
   expect(await search("Desktop page launchers")).toEqual([]);
+});
+
+it("routes backdrop searches only to a capable Mac window and preserves keyboard focus", async () => {
+  setPlatform("MacIntel");
+  win.__TAURI__ = { core: { invoke: fullNativeInvoke() } };
+  await render();
+  expect(await search("vibrancy")).toEqual([]);
+  await act(async () => backdrop.set({ status: "available" }));
+  for (const query of ["vibrancy", "धुंधली"]) {
+    expect((await search(query))[0]).toContain("Window background");
+    await open();
+    expect(state.go).toHaveBeenLastCalledWith("/settings/this-device?show=window-backdrop");
+  }
+  state.place = { path: "/settings/this-device", query: new URLSearchParams("show=window-backdrop") };
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+    cb();
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const row = (label: string) => (
+    <SettingTarget name="window-backdrop">
+      <button>{label}</button>
+    </SettingTarget>
+  );
+  await act(async () => root.render(row("Solid")));
+  expect(doc.activeElement.getAttribute("id")).toBe("setting-window-backdrop");
+  const control = host.find((el) => el.tagName === "BUTTON")[0]!;
+  control.focus();
+  await act(async () => root.render(row("Blurred")));
+  expect(doc.activeElement).toBe(control);
 });
 
 it("focuses an async SettingTarget when its control arrives unless the person navigated elsewhere", async () => {

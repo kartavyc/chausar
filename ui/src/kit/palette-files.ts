@@ -44,6 +44,7 @@ export function watchPalettes(usingFolder: () => boolean, update: () => void) {
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", refresh);
   window.setInterval(() => {
-    if (usingFolder() && paletteFiles.get().state === "available") refresh();
+    // Keep following the selected file if its directory was briefly unavailable.
+    if (usingFolder()) refresh();
   }, 5000);
 }
