@@ -865,6 +865,9 @@ export type AppLinkResult = {
 export type AppLinkReview = {
   page: unknown;
   content: string;
+  added_controls: string[];
+  previous_version?: number | null;
+  generation?: string | null;
   expires_at?: number | null;
 };
 
@@ -2642,6 +2645,7 @@ export type ChannelMembers = {
 
 export type ChannelMemories = {
   entries: ChannelMemory[];
+  sources?: ChannelMemorySource[] | null;
   revision: string;
 };
 
@@ -2649,6 +2653,25 @@ export type ChannelMemory = {
   id: string;
   text: string;
   active: boolean;
+  source?: ChannelMemorySource | null;
+  source_unavailable?: boolean | null;
+};
+
+export type ChannelMemoryQuery = {
+  id: string;
+  include_sources?: boolean;
+};
+
+export type ChannelMemoryReference = {
+  message_id: string;
+  updated_at: number;
+};
+
+export type ChannelMemorySource = {
+  reference: ChannelMemoryReference;
+  owner: boolean;
+  created_at: number;
+  text: string;
 };
 
 export type ChannelSettings = {
@@ -3237,10 +3260,12 @@ export type CodexAction = {
 } | {
   action: "use";
   revision: string;
+  reviewed_connection?: string | null;
   sha256: string;
 } | {
   action: "use_system";
   revision: string;
+  reviewed_connection?: string | null;
 } | {
   action: "remove";
   revision: string;
@@ -3263,6 +3288,7 @@ export type CodexProgram = {
   download_recovery?: DownloadRecovery | null;
   release_check: CheckStatus;
   system_found: boolean;
+  switch_busy?: boolean | null;
 };
 
 export type CodexRelease = {
@@ -3356,6 +3382,14 @@ export type Compact = {
   id: string;
   /** Run a standalone command as soon as the current reply finishes. */
   when_idle?: boolean;
+  /** Connection shown when requesting a separate summary after this reply. */
+  idle_revision?: string | null;
+};
+
+export type CompactNow = {
+  id: string;
+  /** Connection shown in the context meter. */
+  idle_revision?: string | null;
 };
 
 export type Compacted = {
@@ -3560,6 +3594,7 @@ export type Conflict = {
 
 export type Connect = {
   id: string;
+  reviewed_connection?: string | null;
   /** For services paid with a key. Kept encrypted and never shown again. */
   key?: string | null;
   /** Only if it is not at its usual address. */
@@ -3671,6 +3706,18 @@ export type ConnectionFinish = {
   use_settings_key?: boolean;
   /** Required when using a saved key. Return the reference from the reviewed form. */
   settings_choice?: string | null;
+};
+
+export type ConnectionReview = {
+  revision: string;
+  /** A caller holds this client for work. Copies of the same handle count only once. */
+  in_use: boolean;
+  /** Work parked specifically on this connection, including its plan limit. */
+  waiting: boolean;
+  backup: boolean;
+  expires_soon: boolean;
+  /** The current subscription deadline, never a quota or token refresh time. */
+  expires_at?: number | null;
 };
 
 export type ConnectionSettings = {
@@ -4058,6 +4105,10 @@ export type ConversationContext = {
   policy: ContextPolicy;
   can_compact: boolean;
   can_compact_now: boolean;
+  /** A resumable reply at its limit must keep its full working context. */
+  summary_paused?: boolean;
+  /** Binds a separate summary now or after the active reply to this connection. */
+  idle_revision?: string | null;
   /** Earlier messages, folded into a summary. */
   summary?: string | null;
   messages_summarised: number;
@@ -4584,6 +4635,11 @@ export type Device = {
   before_choosing: boolean;
   /** The device's own agent limits by workspace, applied together with any custom role. A workspace omitted here has no separate device limit. Always empty for the owner role. */
   agents?: Record<string, Record<string, AgentLevel>>;
+};
+
+export type DeviceAgentReview = {
+  role: Role;
+  agents?: Record<string, AgentLevel> | null;
 };
 
 export type DeviceCustomRole = {
@@ -5373,6 +5429,8 @@ export type Entry = {
   name: string;
   size: number;
   modified: number;
+  /** Opaque directory identities from the workspace root down. A client can match these against a fresh listing without keeping names on the device. Absent for linked folders and disks without reliable directory identities. */
+  folder_ids?: string[] | null;
   /** Present for files. */
   file?: File | null;
   /** A linked folder the owner added. */
@@ -7820,11 +7878,22 @@ export type LaunchIn = {
 
 export type LauncherAccess = {
   targets: DesktopPageTarget[];
+  /** Inspect individual installed copies without reading or running the page. */
+  launchers?: string[];
 };
 
 export type LauncherAccessResult = {
   account: string;
   current: boolean[];
+  permissions: LauncherPermissions[];
+};
+
+export type LauncherPermissions = {
+  launcher: string;
+  version: number;
+  current: boolean;
+  ask: boolean;
+  notify: boolean;
 };
 
 export type Layout = {
@@ -7977,6 +8046,13 @@ export type Limit = {
   credits_available?: boolean | null;
   window_minutes?: number | null;
   resets_at?: number | null;
+};
+
+export type LimitTeamAgents = {
+  personal_id: string;
+  revision: string;
+  /** An explicit ceiling for every reviewed agent, including "none". */
+  limits: Record<string, AgentLevel>;
 };
 
 /** What an `allow` may reach. An unknown name is refused: a misspelt limit would be no limit. */
@@ -9638,12 +9714,15 @@ export type MeetingJoin = {
   confirm_cost: boolean;
   everyone_agreed_live_captions?: boolean;
   confirm_live_captions_cost?: boolean;
+  everyone_agreed_chat?: boolean;
 };
 
 export type MeetingLanguage = "en" | "hi";
 
 export type MeetingLine = {
   recording: number;
+  /** Public meeting chat, never part of a downloaded transcript. */
+  chat: boolean;
   participant_id: number;
   name?: string | null;
   seconds?: number | null;
@@ -9677,6 +9756,8 @@ export type MeetingRequest = {
   link: string;
   /** Ask Recall to process meeting audio for short-lived live captions. */
   live_captions?: boolean;
+  /** Subscribe to public mentions during a manually reviewed real-time Google Meet visit. */
+  chat_mentions?: boolean;
 };
 
 export type MeetingReview = {
@@ -9684,6 +9765,7 @@ export type MeetingReview = {
   region: string;
   review: string;
   live_captions_available: boolean;
+  chat_mentions_available: boolean;
 };
 
 export type MeetingStatus = {
@@ -9736,6 +9818,7 @@ export type MeetingVisit = {
   bot?: string | null;
   terminal?: MeetingPhase | null;
   live_captions: boolean;
+  chat_mentions: boolean;
 };
 
 export type MemberImpact = {
@@ -11344,6 +11427,8 @@ export type PageListChoice = {
   field: string;
   label: string;
   schema: number;
+  /** Each value can be granted on its own. The schema fixes both type and order. */
+  values: unknown[];
 };
 
 export type PageListGrant = {
@@ -11354,6 +11439,7 @@ export type PageListGrant = {
   field: string;
   schema: number;
   revision: string;
+  edit_value?: unknown;
 };
 
 export type PageMeasure = {
@@ -11438,6 +11524,7 @@ export type PageReviewer = {
   role: Role;
   first_version?: number | null;
   edit_widget?: string | null;
+  edit_value?: unknown;
 };
 
 export type PageReviewers = {
@@ -11744,6 +11831,8 @@ export type PaymentAsk = {
   payment_id?: string | null;
 };
 
+export type PaymentConcern = "earlier_check" | "interrupted" | "restored" | "account_changed" | "duplicate";
+
 /** Observations of the provider, independent of the state of the local books. */
 export type PaymentFinding = "confirmed" | "pending" | "reversed" | "partial_refund" | "disputed" | "unavailable" | "disconnected" | "mismatch" | "unknown";
 
@@ -11780,6 +11869,8 @@ export type PaymentReview = {
   last_confirmed_at?: number | null;
   reversed_at?: number | null;
   status: PaymentFinding;
+  concern?: PaymentConcern | null;
+  flag_id?: string | null;
   checked_at?: number | null;
   last_result?: PaymentFinding | null;
   last_result_at?: number | null;
@@ -14001,6 +14092,8 @@ export type Provider = {
   /** Who is signed in. Hidden from agents. */
   account?: string | null;
   base_url?: string | null;
+  /** Impact of changing this saved connection, shown only to the owner. */
+  continuity?: ConnectionReview | null;
   /** Owner-only review of this account for automatic backups in the current workspace. */
   backup_revision?: string | null;
   /** Owner-only review of a program for a grant in the current workspace. */
@@ -14065,6 +14158,8 @@ export type Publish = {
 export type PublishAppLink = {
   source: AppLinkSource;
   content: string;
+  /** Exact projected controls reviewed individually, in page order. */
+  approved_controls?: string[];
 };
 
 /** What publishing would put out, fixed by `content`: a yes to publish is a yes to exactly this. */
@@ -15456,6 +15551,10 @@ export type ReviewStatus = {
   memory_ai: MemoryAiStatus;
 };
 
+export type ReviewTeamAgents = {
+  personal_id: string;
+};
+
 export type ReviewTeamRemoval = {
   personal_id: string;
 };
@@ -16405,6 +16504,7 @@ export type SaveChannelMemory = {
   id: string;
   revision: string;
   memory_id?: string | null;
+  source?: ChannelMemoryReference | null;
   text: string;
 };
 
@@ -16444,6 +16544,11 @@ export type Saved = {
   because: string;
   /** Open shortlist roles that no longer fit and were taken off. */
   removed_roles: number;
+};
+
+export type SavedConnection = {
+  id: string;
+  reviewed_connection?: string | null;
 };
 
 export type SavedSigninCreate = {
@@ -17079,6 +17184,8 @@ export type SetAgents = {
   workspace_id: string;
   /** The agents it may use there and how far. One left out is hidden from it. Without a list this device limit is removed, and its paired role and any custom role decide again. */
   agents?: Record<string, AgentLevel> | null;
+  /** Older clients supplied no snapshot. New editors must not undo a concurrent team limit. */
+  review?: DeviceAgentReview | null;
 };
 
 export type SetApprovalDefaults = {
@@ -17148,6 +17255,10 @@ export type SetPageReviewer = {
   first_version?: number | null;
   /** Only for an existing member reviewer. Omission keeps page access read-only. */
   edit_widget?: string | null;
+  /** Restrict this list edit to a single choice or checkbox value. */
+  edit_value?: unknown;
+  /** Required to widen an existing single-value grant. */
+  all_values?: boolean | null;
 };
 
 export type SetPortrait = {
@@ -17497,6 +17608,7 @@ export type SignInKind = "none" | "oauth" | "device_code" | "api_key" | "bot_tok
 
 export type SignInTo = {
   id: string;
+  reviewed_connection?: string | null;
   /** `code` when the engine runs on another computer than the browser. */
   way?: SignInWay;
   /** Exact raw `before_connect` warning the owner agreed to before signing in. */
@@ -19085,6 +19197,35 @@ export type TeamAccess = {
   readers: WorkspacePerson[];
 };
 
+export type TeamAgentChoice = {
+  id: string;
+  name: string;
+  archived: boolean;
+  maximum: AgentLevel;
+};
+
+export type TeamAgentDevice = {
+  device: ReviewedDevice;
+  roles: string[];
+  /** Effective after combining custom roles, direct limits and the paired role. */
+  levels: Record<string, AgentLevel>;
+  includes_future: boolean;
+  /** The direct limit already matches today's effective grants. */
+  fixed: boolean;
+  live: number;
+};
+
+export type TeamAgentReview = {
+  revision: string;
+  workspace_id: string;
+  workspace_name: string;
+  personal_id: string;
+  member_name: string;
+  agents: TeamAgentChoice[];
+  devices: TeamAgentDevice[];
+  invites: ReviewedInvite[];
+};
+
 export type TeamAttachmentRevision = {
   id: string;
   version: number;
@@ -20575,6 +20716,8 @@ export type WatchPaths = {
   agent_id: string;
   /** One to twenty file or folder paths relative to this agent's folder. */
   paths: string[];
+  /** Include empty folder names and replacements that keep the old size and modification time. Omit for a watch using the original baseline. */
+  include_replacements?: boolean;
 };
 
 export type WatchSave = {
@@ -23200,7 +23343,7 @@ export interface Ops {
   /** See team chat members (read) */
   "conversations.channel_members": { input: ChannelMemberQuery; output: ChannelMembers };
   /** See team chat memories (read) */
-  "conversations.channel_memories": { input: ById; output: ChannelMemories };
+  "conversations.channel_memories": { input: ChannelMemoryQuery; output: ChannelMemories };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Clear a conversation (delete) */
@@ -23210,7 +23353,7 @@ export interface Ops {
   /** Make room in a long conversation (write) */
   "conversations.compact": { input: Compact; output: Compacted };
   /** Shorten a conversation now (write) */
-  "conversations.compact_now": { input: ById; output: Done };
+  "conversations.compact_now": { input: CompactNow; output: Done };
   /** How full a conversation is (read) */
   "conversations.context": { input: ById; output: ConversationContext };
   /** See when long chats are shortened (read) */
@@ -23437,6 +23580,8 @@ export interface Ops {
   "devices.end_owner_access": { input: EndOwnerAccess; output: Done };
   /** Review changes to device access (read) */
   "devices.history": { input: Empty; output: AccessChange[] };
+  /** Limit a teammate's agent access (admin) */
+  "devices.limit_team_agents": { input: LimitTeamAgents; output: Done };
   /** List paired devices (read) */
   "devices.list": { input: Empty; output: Device[] };
   /** Turn off task callbacks for an MCP client key (admin) */
@@ -23473,6 +23618,8 @@ export interface Ops {
   "devices.rename": { input: Rename; output: Done };
   /** Review who has owner access (read) */
   "devices.review_owner_access": { input: Empty; output: OwnerAccessReview };
+  /** Review a teammate's agent access (read) */
+  "devices.review_team_agents": { input: ReviewTeamAgents; output: TeamAgentReview };
   /** Disconnect a device (admin) */
   "devices.revoke": { input: Revoke2; output: Revoked };
   /** Save a scoped custom role (admin) */
@@ -24464,7 +24611,7 @@ export interface Ops {
   /** Look for AI providers (fetch) */
   "providers.detect": { input: Detect; output: Provider[] };
   /** Switch off an AI provider (admin) */
-  "providers.disconnect": { input: ById; output: Provider };
+  "providers.disconnect": { input: SavedConnection; output: Provider };
   /** Find local model servers (fetch) */
   "providers.find_local_servers": { input: Scan; output: LocalServer[] };
   /** Install a reviewed ACP program (admin) */
@@ -24474,7 +24621,7 @@ export interface Ops {
   /** Check for newly installed AI programs (fetch) */
   "providers.recheck": { input: Recheck; output: ProgramPresence[] };
   /** Remove your own AI provider (admin) */
-  "providers.remove": { input: ById; output: Done };
+  "providers.remove": { input: SavedConnection; output: Done };
   /** Choose the default AI provider (admin) */
   "providers.set_default": { input: Pick; output: Choices };
   /** Choose what to use when the default fails (admin) */

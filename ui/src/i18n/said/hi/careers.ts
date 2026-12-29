@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "That flag no longer exists.": "वह सूचना अब मौजूद नहीं है।",
   "This board is already linked to a different employer.": "यह बोर्ड पहले से किसी दूसरे नियोक्ता से जुड़ा है।",
   "Check the employer and the public board link before continuing.":
     "आगे बढ़ने से पहले नियोक्ता और सार्वजनिक जॉब बोर्ड का लिंक जाँचें।",

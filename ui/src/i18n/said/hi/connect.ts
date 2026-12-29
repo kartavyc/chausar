@@ -125,6 +125,8 @@ export const hi: Words = {
   "Pairing needs a direct Telegram or WhatsApp Business chat that this person has written in.":
     "जोड़ने के लिए Telegram या WhatsApp Business पर इस व्यक्ति की निजी चैट चाहिए, जिसमें उन्होंने संदेश भेजा हो।",
   "This agent already handles the conversation.": "यह एजेंट पहले से इस बातचीत को संभाल रहा है।",
+  "Ask Recall.ai to join one meeting and share live captions and chat, with additional charges possible":
+    "Recall.ai से एक बैठक में शामिल होकर लाइव कैप्शन और चैट साझा करने को कहें। अतिरिक्त शुल्क लग सकता है।",
   "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible":
     "Recall.ai को एक बैठक में शामिल होकर लाइव कैप्शन के लिए आवाज़ प्रोसेस करने को कहें। अतिरिक्त शुल्क लग सकता है।",
   "MCP connection": "MCP कनेक्शन",

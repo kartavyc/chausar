@@ -324,7 +324,6 @@ export const hi: Words = {
   "It is tried again after a while.": "कुछ देर बाद इसे फिर आज़माया जाता है।",
   "It needs a list, but it was given {value}.": "इसे सूची चाहिए, पर इसे {value} दिया गया।",
   "It was changed just now.": "इसे अभी-अभी बदला गया।",
-  "It was changed since you looked at it.": "आपके देखने के बाद इसे बदल दिया गया।",
   "It was changed while you were publishing.": "आपके प्रकाशित करते समय इसे बदल दिया गया।",
   "It was done": "यह हो चुका है",
   "Its time has passed.": "इसका समय निकल चुका है।",

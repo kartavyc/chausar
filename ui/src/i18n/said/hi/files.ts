@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "It was changed since you looked at it.": "आपके देखने के बाद इसे बदल दिया गया।",
   "Attach an unlocked copy or paste the relevant text. Do not share the password.":
     "बिना पासवर्ड वाली कॉपी अटैच करें या ज़रूरी पाठ पेस्ट करें। पासवर्ड साझा न करें।",
   "Export a fresh copy or paste the relevant text.": "नई कॉपी एक्सपोर्ट करें या ज़रूरी पाठ पेस्ट करें।",

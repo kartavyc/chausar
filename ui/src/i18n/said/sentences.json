@@ -1717,6 +1717,10 @@
       "crate": "careers"
     },
     {
+      "text": "Another email arrived after this draft was saved.",
+      "crate": "connect"
+    },
+    {
       "text": "Another run is drafting this bill now.",
       "crate": "market"
     },
@@ -1962,6 +1966,10 @@
     },
     {
       "text": "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible",
+      "crate": "connect"
+    },
+    {
+      "text": "Ask Recall.ai to join one meeting and share live captions and chat, with additional charges possible",
       "crate": "connect"
     },
     {
@@ -9242,7 +9250,7 @@
     },
     {
       "text": "It was changed since you looked at it.",
-      "crate": "workflows"
+      "crate": "files"
     },
     {
       "text": "It was changed while you were publishing.",
@@ -9647,6 +9655,10 @@
     {
       "text": "Level",
       "crate": "agents"
+    },
+    {
+      "text": "Limit a teammate's agent access",
+      "crate": "server"
     },
     {
       "text": "Limits",
@@ -14193,6 +14205,10 @@
       "crate": "computer"
     },
     {
+      "text": "Read the latest email and check the recipient before writing a new reply.",
+      "crate": "connect"
+    },
+    {
       "text": "Read the new version, then accept it.",
       "crate": "agents"
     },
@@ -15263,6 +15279,10 @@
     {
       "text": "Review a statement line",
       "crate": "business"
+    },
+    {
+      "text": "Review a teammate's agent access",
+      "crate": "server"
     },
     {
       "text": "Review a timeline edit",
@@ -19093,6 +19113,10 @@
       "crate": "business"
     },
     {
+      "text": "That flag no longer exists.",
+      "crate": "careers"
+    },
+    {
       "text": "That folder cannot be removed from here.",
       "crate": "files"
     },
@@ -20615,10 +20639,6 @@
     {
       "text": "The charge changed. Check the current amount first.",
       "crate": "content"
-    },
-    {
-      "text": "The chat changed while it was being shortened. Try again.",
-      "crate": "agents"
     },
     {
       "text": "The chat changed. Review it again before deleting.",
@@ -25955,10 +25975,6 @@
     {
       "text": "Use a version like 1.0.0.",
       "crate": "market"
-    },
-    {
-      "text": "Use an ASCII folder name for this mail server.",
-      "crate": "connect"
     },
     {
       "text": "Use an MCP client key.",
