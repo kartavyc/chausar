@@ -324,8 +324,8 @@
       {
         "id": "OB-messaging-019",
         "status": "partial",
-        "file": "ui/tests/e2e/content-resume.spec.ts",
-        "note": "Send the selected picture to Content or request a priced variation. Stopping a remote generation warns that the provider may still charge. Accepted jobs can resume checks on their original account. Chat playback, live provider recovery and expiring links remain unverified."
+        "file": "ui/tests/e2e/chat-saved-media.spec.ts",
+        "note": "Chat plays a completed video and opens a saved image after its link expires, including after restart. Saving checks the exact message version. The local fixture recorded no duplicate order. Paid providers and the three-day recovery guarantee need verification."
       },
       {
         "id": "OB-messaging-020",
@@ -360,14 +360,14 @@
       {
         "id": "OB-messaging-025",
         "status": "partial",
-        "file": "ui/src/features/chat/working-line.tsx",
-        "note": "The live status offers reconnection or another AI. It lacks a direct credit purchase option."
+        "file": "ui/tests/e2e/chat-plan-recovery.spec.ts",
+        "note": "Quota recovery opens the affected account and plan without another AI request. The unsent message stays in place in English and narrow Hindi chat. Finishing the interrupted reply with a different AI still needs proof."
       },
       {
         "id": "OB-messaging-026",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/private_reply.rs",
-        "note": "A new reply file can be read privately in the same turn and remains hidden from lists and search until the reply commits. Local cases include an unusual extension, stop, lost receipts and rollback. Checks on guarded revisions, late policy changes and provider failure are in progress."
+        "note": "An unusual extension and its exact revisions stay private until the reply commits. Additional checks cover approval and refusal, cancellation, restart, revoked access, damaged receipts and competing saves. A lost draft cannot overwrite a workspace file with the same name and version."
       },
       {
         "id": "OB-messaging-027",
@@ -930,8 +930,8 @@
       {
         "id": "OB-marketplace-001",
         "status": "partial",
-        "file": "ui/tests/e2e/market-app-guide.spec.ts",
-        "note": "Desktop searches by task in English and Hindi, opens a listing, checks a saved account and can use a selected tool without replacing a draft. Owners review the exact login before removal. Creative listings still open the matching editor after access checks. Full cross-client install and removal coverage remains open."
+        "file": "ui/tests/e2e/market-workspace.spec.ts",
+        "note": "Owners find, install, try and remove skills, agents and app connections. A second window or new dependency can invalidate removal at the last instant. Closing a review keeps its setup filter. Desktop and narrow browser checks cover English, Hindi and limited roles. Independent phone access remains unverified."
       },
       {
         "id": "OB-marketplace-002",
@@ -1044,14 +1044,14 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "crates/connect/tests/mail_folder_management/sync.rs",
-        "note": "Local setup checks IMAP and SMTP without sending. Inbox and selected folders keep polling across old jobs and preserve international folder names. Draft review shows sender, recipient, subject, text and files. Other local cases cover inline content, PDF changes, uncertain moves and stale drafts. Live server variations and full mail composition remain unverified."
+        "file": "ui/tests/e2e/inbox-mail-composition.spec.ts",
+        "note": "A signed draft reopens with the selected mailbox. Replacing a stale file requires a fresh review. The owner confirmed one loopback delivery with the reviewed attachment. PDF preview, inline content and folder sync have separate local checks. Outgoing Cc and live interoperability remain open."
       },
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "crates/connect/tests/mail/refresh.rs",
-        "note": "A member can confirm a reviewed email under an exact mailbox and sender grant. Local IMAP and SMTP cases reject stale drafts after newer arrivals or mailbox replacement and recheck the original sender grant. Revocation also blocks queued dispatch. The full agent template, signature and delivery flow remains unverified."
+        "file": "crates/engine/tests/agent_mail.rs",
+        "note": "One owner request saves a reply and a signature in two decisions. Sending needs separate approval. Loopback checks cover search, reading, marking, filing, delivery, declined changes and a lost acknowledgement. A changed saved reply disables the open card. Member confirmation and countdown have separate tests. Renaming and deleting saved replies remain manual."
       },
       {
         "id": "OB-communications-010",
@@ -1464,8 +1464,8 @@
       {
         "id": "OB-automation-010",
         "status": "partial",
-        "file": "crates/engine/tests/routine_file_watch.rs",
-        "note": "History retains requester, schedule, failure and child runs. Scheduled file checks can identify a change after restart, rename or replacement. Manual starts and trials keep their own cause. The desktop checks the saved revision or run evidence before showing that reason. Full script, webhook and cross-machine attribution remain unverified."
+        "file": "crates/engine/tests/workflow_run_origin.rs",
+        "note": "History distinguishes script, schedule, trial and webhook starts. Starting-server evidence survives a workspace move between two fictional homes. Local tests also reopen the first reply and a separate routine conversation. Destination selection and later edits need a combined check."
       },
       {
         "id": "OB-automation-011",
@@ -2597,9 +2597,9 @@
         "id": "RZ-048",
         "area": "Desktop",
         "name": "Quit while leaving work running or stop the local server",
-        "status": "partial",
-        "file": "apps/desktop/src-tauri/src/lib.rs",
-        "note": "Quit offers Cancel, Keep work running and Stop server. Extra servers always stop. The main stop command ignores its result, so a failed stop and a busy job surviving quit still need checks.",
+        "status": "tested",
+        "file": "apps/desktop/src-tauri/src/engine/quit/tests.rs",
+        "note": "Mac tests ran a timed job through disconnect and reattachment to a real local engine. Cancel and Keep preserve the job. Stop waits for the server to release its home and listener. Refusal, stalled shutdown and a replaced server exercise retry or cancellation. The menu choice was driven by a test harness.",
         "upstream": [
           "apps/desktop/src/main/this-computer/stop-local-stack.ts",
           "apps/desktop/src/main/windows/app-menu.ts"
@@ -2677,9 +2677,9 @@
         "id": "RZ-055",
         "area": "Desktop",
         "name": "Ask from the tray and reopen recent bots",
-        "status": "partial",
-        "file": "apps/desktop/src-tauri/src/tray/recent.rs",
-        "note": "The tray lists up to five recent agents for the last focused desk. It rejects stale selections. Reopening the right writable chat from the tray needs a full click-to-composer check.",
+        "status": "tested",
+        "file": "ui/tests/e2e/desktop-tray.spec.ts",
+        "note": "Selecting a recent agent reopens the correct writable chat, draft and keyboard focus. Archived and read-only choices are refused. Screen questions keep a separate draft. Native tests cover stale reports and floating windows. The app menu events and screen pixels used local fixtures.",
         "upstream": [
           "apps/desktop/src/main/system/tray-quick-ask.ts"
         ]
@@ -2925,9 +2925,9 @@
         "id": "RZ-076",
         "area": "Connections",
         "name": "Hide app-only tools from model discovery and calls",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/mcp_app_visibility.rs",
-        "note": "App-only tools disappear from discovery and calls, including when cached visibility changes. Chausar also hides malformed visibility metadata that the reference permits.",
+        "note": "App-only tools stay out of model discovery, direct calls and delegated calls even after cached visibility changes. The local server also demonstrated that Chausar refuses malformed visibility metadata. This is stricter than the reference.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-app.ts"
         ]
@@ -3020,7 +3020,7 @@
         "name": "Discover and poll MCP event types for routines",
         "status": "partial",
         "file": "crates/engine/tests/mcp_event_routines.rs",
-        "note": "An owner discovers polling events and saves a paused routine. Loopback tests cover resuming, deduplication and rechecking access before starting work. Live server behavior remains unverified.",
+        "note": "A local event server exercised review, activation, restart, multiple pages, duplicate entries and lost grants. Polls bound work and surface incomplete history. A changed definition or stale cursor cannot silently begin new work. External interoperability still needs verification.",
         "upstream": [
           "packages/adapters/src/mcp/events/event-client.ts",
           "packages/adapters/src/mcp/events/event-protocol.ts"
@@ -3409,9 +3409,9 @@
         "id": "RZ-117",
         "area": "Approvals",
         "name": "Recheck a checkout total before committing a purchase",
-        "status": "partial",
-        "file": "crates/browser/tests/price_changes.rs",
-        "note": "Eight local shop tests covered basket changes, amount and currency swaps, ambiguous totals, renewed approval and the shared limit. No real merchant or wallet was used.",
+        "status": "tested",
+        "file": "ui/tests/e2e/browser-order-review.spec.ts",
+        "note": "A local shop changed the basket from one chair to 40 after the owner read the price. Desktop English and narrow Hindi checks compared the old and new totals, retired the earlier preview, and confirmed the shop got one order only after a fresh decision. Chrome checks also covered ambiguous and changing currencies. No real merchant, payment or wallet was involved.",
         "upstream": [
           "packages/adapters/src/payments/purchase-gate.ts",
           "docs/approvals.md"
@@ -3937,7 +3937,7 @@
         "name": "Link direct messages from Microsoft Teams or Feishu/Lark",
         "status": "partial",
         "file": "ui/tests/e2e/teams-lark.spec.ts",
-        "note": "Teams and Feishu/Lark support direct conversations and reviewed replies. Four English and Hindi fixture checks covered owner restrictions and stale reviews. Policy and grant changes need a fresh combined run. No live sign-in or delivery.",
+        "note": "Eight English and Hindi cases cover Teams and Feishu/Lark direct conversations, changed quiet hours, personal integrations, device and owner access, sync withdrawal and account repair. Stale decisions create no outbound message or receipt. No live sign-in or delivery.",
         "upstream": [
           "packages/adapters/src/providers/messaging/teams/teams-messaging.ts",
           "packages/adapters/src/providers/messaging/lark/lark-messaging.ts"
