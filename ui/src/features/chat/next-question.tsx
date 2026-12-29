@@ -260,7 +260,25 @@ function Offer({
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold">{enabled ? state : t("Follow-up suggestion")}</h3>
-            <IconButton icon={X} label={t("Close")} size="sm" onClick={() => show(false)} />
+            <IconButton
+              icon={X}
+              label={t("Close")}
+              size="sm"
+              plainTip
+              onClick={() => show(false)}
+              onKeyDown={(event) => {
+                // Focus reaches this button before the popover's document listener on some Macs.
+                if (
+                  event.key !== "Escape" ||
+                  event.defaultPrevented ||
+                  event.nativeEvent.isComposing ||
+                  event.keyCode === 229
+                )
+                  return;
+                event.preventDefault();
+                show(false);
+              }}
+            />
           </div>
           {automatic && offer.error ? (
             <div className="space-y-2">
