@@ -8075,6 +8075,20 @@ export type LeaveOut = {
   when: When;
 };
 
+export type LeaveServer = {
+  revision: string;
+};
+
+export type LeaveServerReview = {
+  device_id: string;
+  member_name: string;
+  linked: boolean;
+  devices: number;
+  invitations: number;
+  client_keys: number;
+  revision: string;
+};
+
 export type LeftOut = {
   row: number;
   why: string;
@@ -15788,6 +15802,8 @@ export type ReviewInput2 = {
   event_id: string;
   connection_id: string;
 };
+
+export type ReviewLeaveServer = Record<string, unknown>;
 
 export type ReviewOutcome = "allowed" | "asked" | "exhausted" | "malformed" | "changed" | "invalid_settings";
 
@@ -23906,6 +23922,8 @@ export interface Ops {
   "devices.end_owner_access": { input: EndOwnerAccess; output: Done };
   /** Review changes to device access (read) */
   "devices.history": { input: Empty; output: AccessChange[] };
+  /** Leave this server (admin) */
+  "devices.leave_server": { input: LeaveServer; output: Done };
   /** Limit a teammate's agent access (admin) */
   "devices.limit_team_agents": { input: LimitTeamAgents; output: Done };
   /** List paired devices (read) */
@@ -23932,6 +23950,8 @@ export interface Ops {
   "devices.pair_start": { input: PairStart; output: Pairing };
   /** List unused device codes (read) */
   "devices.pairings": { input: Empty; output: PendingPairing[] };
+  /** Review leaving this server (read) */
+  "devices.preview_leave_server": { input: ReviewLeaveServer; output: LeaveServerReview };
   /** Review removing a custom role (read) */
   "devices.preview_remove_custom_role": { input: PreviewRemoval; output: RemovalPreview };
   /** Review removing a teammate (read) */
