@@ -241,7 +241,12 @@ test("the Mac menu preserves native editing and keeps the inspector out of relea
   assert.match(menu, /#\[cfg\(debug_assertions\)\]\s+&item\("mac-inspector"/);
   assert.doesNotMatch(read("Cargo.toml"), /"devtools"/);
   assert.match(menu, /emit_to\(current\.label\(\), "app-menu", id\)/);
-  assert.match(menu, /permissions::local\(v\.label\(\), &url\)/);
+  assert.match(menu, /focused_desk\(app\.webview_windows\(\)\.into_values\(\), super::active\)/);
+  assert.match(menu, /focused && visible && crate::permissions::main_local\(label, owner, url\)/);
+  assert.match(
+    read("src/permissions.rs"),
+    /label == window_label && !crate::dock::is_dock\(label\) && local\(label, url\)/,
+  );
 });
 
 test("only the active main window may check screen access or open a fixed privacy pane", () => {
