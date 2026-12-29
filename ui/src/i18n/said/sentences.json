@@ -7549,6 +7549,10 @@
       "crate": "providers"
     },
     {
+      "text": "Find mail servers",
+      "crate": "connect"
+    },
+    {
       "text": "Find new messages in a group chat",
       "crate": "agents"
     },
@@ -19334,7 +19338,7 @@
     },
     {
       "text": "That is more than 50 addresses.",
-      "crate": "providers"
+      "crate": "connect"
     },
     {
       "text": "That is no goal of this week.",
