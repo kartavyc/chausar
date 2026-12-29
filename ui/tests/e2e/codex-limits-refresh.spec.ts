@@ -29,7 +29,7 @@ type RateLimitWindow = {
 
 type RateLimitsPayload = {
   rateLimits: {
-    primary: RateLimitWindow;
+    primary?: RateLimitWindow;
     secondary?: RateLimitWindow | null;
   };
 };
@@ -239,6 +239,12 @@ test("Codex owner refreshes plan limits from the local program without making mo
     expect(rateReadsBefore).toBeGreaterThanOrEqual(1);
     expect(turnStartsBefore).toBe(1);
 
+    writeLimits({ rateLimits: {} });
+    await refresh.click();
+    await expect(limitsList).toHaveCount(0);
+    await expect(codexRow).toContainText("Usage not reported");
+    await expect(codexRow).toContainText("Account · asha@example.com, ChatGPT Plus");
+    await expect(refresh).toBeEnabled();
     writeLimits({
       rateLimits: {
         primary: { usedPercent: 67, windowDurationMins: 300, resetsAt: nextPrimaryResetSec },
@@ -254,7 +260,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
     await expect(limitsList).not.toContainText(firstPrimaryReset);
     await expect(limitsList).not.toContainText("reset time has passed");
 
-    expect(countMethod("account/rateLimits/read")).toBe(rateReadsBefore + 1);
+    expect(countMethod("account/rateLimits/read")).toBe(rateReadsBefore + 2);
     expect(countMethod("thread/start")).toBe(threadStartsBefore);
     expect(countMethod("turn/start")).toBe(turnStartsBefore);
 

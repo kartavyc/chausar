@@ -10,12 +10,19 @@ import { prefs } from "@/kit/prefs";
 import { TipProvider } from "@/kit";
 import { Document, type Element, dispatch } from "./fake-dom";
 
-const session = vi.hoisted(() => ({ call: vi.fn(), list: [] as Provider[] }));
+const session = vi.hoisted(() => ({
+  call: vi.fn(),
+  list: [] as Provider[],
+  saved: {} as { default?: { provider_id: string; model: string } },
+}));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useHas: () => true,
   useStatus: () => ({ state: "online" }),
-  useOp: (name: string) => ({ data: name === "providers.list" ? session.list : {}, isPending: false }),
+  useOp: (name: string) => ({
+    data: name === "providers.list" ? session.list : name === "providers.choices" ? session.saved : {},
+    isPending: false,
+  }),
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: () => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),
@@ -103,6 +110,7 @@ beforeEach(() => {
   root = createRoot(container as unknown as HTMLElement);
   client = new QueryClient();
   ready.mockClear();
+  session.saved = {};
   session.list = [installed];
   session.call.mockReset().mockImplementation(async (name: string) => {
     if (name === "providers.list") return session.list;
@@ -118,7 +126,7 @@ afterEach(async () => {
 });
 
 function Setup() {
-  return useFirstStart() ? <Choices checkOnOpen={false} onReady={ready} /> : <h1>Home</h1>;
+  return useFirstStart() ? <Choices firstSetup checkOnOpen={false} onReady={ready} /> : <h1>Home</h1>;
 }
 
 const render = () =>
@@ -148,7 +156,8 @@ const group = (title: string) =>
 const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
 it("keeps Settings available when a previously answered program disconnects on a new device", async () => {
-  session.list = [answered];
+  session.list = [{ ...answered, default: true, works_here: true }];
+  session.saved = { default: { provider_id: answered.id, model: chosen.id } };
   await render();
   expect(container.textContent).toBe("Home");
   session.list = [installed];
@@ -160,7 +169,7 @@ it("keeps Settings available when a previously answered program disconnects on a
 it("reviews OpenCode program access before discovery and lists free and other advertised models separately", async () => {
   await render();
   expect(button("Check OpenCode models")).toBeDefined();
-  expect(container.textContent).not.toContain("OpenCode Zen free models are available");
+  expect(container.textContent).not.toContain("OpenCode Zen lists models without a key");
   expect(session.call).not.toHaveBeenCalled();
   await click("Check OpenCode models");
   expect(container.textContent).toContain(warning);
@@ -182,9 +191,9 @@ it("reviews OpenCode program access before discovery and lists free and other ad
     ["providers.list", {}, expect.any(AbortSignal)],
     ["providers.connect", { id: "opencode", agreed: true, reviewed_access: warning }],
   ]);
-  expect(group("OpenCode Zen free models")?.textContent).toContain(chosen.name);
-  expect(group("OpenCode Zen free models")?.textContent).not.toContain(paid.name);
-  expect(group("OpenCode Zen free models")?.textContent).not.toContain(misleading.name);
+  expect(group("OpenCode Zen without a key")?.textContent).toContain(chosen.name);
+  expect(group("OpenCode Zen without a key")?.textContent).not.toContain(paid.name);
+  expect(group("OpenCode Zen without a key")?.textContent).not.toContain(misleading.name);
   expect(group("Other OpenCode models")?.textContent).toContain(paid.name);
   expect(group("Other OpenCode models")?.textContent).toContain(misleading.name);
   expect(button("Test and use by default")?.getAttribute("disabled")).not.toBeNull();
@@ -211,13 +220,22 @@ it("tests only the chosen no-key model and waits for its default to be saved dur
     ["providers.test", { id: "opencode", model: chosen.id }, expect.any(AbortSignal)],
     ["providers.set_default", { id: "opencode", model: chosen.id }, expect.any(AbortSignal)],
   ]);
-  expect(container.textContent).toContain("To let OpenCode work for this business");
+  expect(container.textContent).toContain("Access stays off until you agree.");
   expect(container.textContent).not.toBe("Home");
   expect(ready).not.toHaveBeenCalled();
-  await act(() => save.resolve({ default: { provider_id: "opencode", model: chosen.id } }));
+  session.saved = { default: { provider_id: "opencode", model: chosen.id } };
+  session.list = [{ ...answered, default: true }];
+  await act(() => save.resolve(session.saved));
   await tick();
-  expect(ready).toHaveBeenCalledOnce();
+  await render();
+  expect(ready).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Saved choice · OpenCode · opencode/beam-free");
+  expect(container.textContent).toContain("The model answered. Allow access here to chat");
+  expect(prefs.get().lookedAround).toEqual([]);
+  session.list = [{ ...answered, default: true, works_here: true }];
+  await render();
   expect(container.textContent).toBe("Home");
+  expect(session.call).toHaveBeenCalledTimes(2);
 });
 
 it("does not present unconfirmed model names as free or replace a rejected choice", async () => {
@@ -225,7 +243,7 @@ it("does not present unconfirmed model names as free or replace a rejected choic
   session.call.mockResolvedValueOnce({ ok: false, message: "This model needs a key.", provider: connected });
   await render();
   await click("Choose a modelOpenCode");
-  expect(group("OpenCode Zen free models")).toBeUndefined();
+  expect(group("OpenCode Zen without a key")).toBeUndefined();
   await select(misleading.id);
   await click("Test and use by default");
   await tick();
@@ -246,7 +264,7 @@ it("allows a deliberate configured-model test when OpenCode advertises no models
     provider: connected,
   });
   await render();
-  expect(container.textContent).not.toContain("OpenCode Zen free models are available");
+  expect(container.textContent).not.toContain("OpenCode Zen lists models without a key");
   expect(container.textContent).toContain("This test may use your OpenCode plan or key.");
   expect(session.call).not.toHaveBeenCalled();
   await click("Test configured model");
@@ -259,7 +277,7 @@ it("allows a deliberate configured-model test when OpenCode advertises no models
 it("retries saving an answered model without sending another test", async () => {
   session.list = [connected];
   session.call
-    .mockResolvedValueOnce({ ok: true, provider: answered })
+    .mockResolvedValueOnce({ ok: true, provider: { ...answered, works_here: true } })
     .mockRejectedValueOnce(
       new EngineError({ code: "unavailable", message: "Could not save the usual model." }),
     )
@@ -316,3 +334,103 @@ for (const language of ["en", "hi"] as const)
       expect(ready).not.toHaveBeenCalled();
     },
   );
+
+it("does not finish setup with an implicit, removed or stale catalogue choice", async () => {
+  session.list = [{ ...answered, default: true, works_here: true }];
+  for (const saved of [
+    undefined,
+    { provider_id: "another", model: chosen.id },
+    { provider_id: answered.id, model: "removed" },
+  ]) {
+    session.saved = { default: saved };
+    await render();
+    expect(container.textContent).toContain("Choose a model for OpenCode");
+    expect(prefs.get().lookedAround).toEqual([]);
+  }
+  session.saved = { default: { provider_id: answered.id, model: chosen.id } };
+  await render();
+  expect(container.textContent).toBe("Home");
+  expect(session.call).not.toHaveBeenCalled();
+});
+
+it("keeps a failed default in setup and switches to a working account only on request", async () => {
+  const failed: Provider = {
+    ...answered,
+    default: true,
+    works_here: true,
+    state: "needs_sign_in",
+    account: "former",
+    fix: { kind: "sign_in", label: "Sign in" },
+  };
+  const active: Provider = {
+    ...answered,
+    id: "studio",
+    name: "Studio",
+    kind: "api",
+    works_here: true,
+    before_connect: null,
+    fix: null,
+  };
+  session.list = [failed, active];
+  session.call
+    .mockRejectedValueOnce(new EngineError({ code: "conflict", message: "Account changed." }))
+    .mockResolvedValueOnce({ default: { provider_id: active.id } });
+  await render();
+  expect(container.textContent).toContain("Sign-in needed");
+  expect(container.textContent).not.toContain("former");
+  expect(prefs.get().lookedAround).toEqual([]);
+  expect(session.call).not.toHaveBeenCalled();
+  await click("Use Studio by default");
+  await tick();
+  expect(container.textContent).toContain("Account changed.");
+  await click("Use Studio by default");
+  await tick();
+  expect(session.call.mock.calls).toEqual(Array(2).fill(["providers.set_default", { id: "studio" }]));
+  session.list = [
+    { ...failed, default: false },
+    { ...active, default: true },
+  ];
+  await render();
+  expect(container.textContent).toBe("Home");
+});
+
+it("rejects a test without real answer evidence and checks the exact result of saving", async () => {
+  session.list = [connected];
+  session.call
+    .mockResolvedValueOnce({ ok: true, provider: { ...answered, answered_at: null } })
+    .mockResolvedValueOnce({ ok: true, provider: { ...answered, works_here: true } })
+    .mockResolvedValueOnce({ default: { provider_id: "other", model: chosen.id } });
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  await click("Test and use by default");
+  await tick();
+  expect(session.call).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain("It did not answer");
+  await click("Test and use by default");
+  await tick();
+  expect(container.textContent).toContain("Review your usual AI in settings");
+  expect(ready).not.toHaveBeenCalled();
+  expect(prefs.get().lookedAround).toEqual([]);
+});
+
+it("leaves saved and custom accounts visible when collapsing other key providers", async () => {
+  const api: Provider = { ...installed, kind: "api", id: "openai", name: "OpenAI", before_connect: null };
+  session.list = [
+    api,
+    { ...api, id: "second", name: "Second" },
+    { ...api, id: "connected", name: "Studio", connected: true, state: "unhealthy" },
+    { ...api, id: "custom", name: "My account", custom: true },
+  ];
+  await render();
+  expect(button("Add keyOpenAI")).toBeDefined();
+  expect(button("Add keySecond")).toBeUndefined();
+  expect(container.textContent).toContain("My account");
+  expect(container.textContent).toContain("Studio");
+  await click("Show 1 more key provider");
+  expect(button("Add keySecond")).toBeDefined();
+  await click("Show fewer key providers");
+  expect(button("Add keySecond")).toBeUndefined();
+  expect(container.textContent).toContain("Studio");
+  expect(session.call).not.toHaveBeenCalled();
+});

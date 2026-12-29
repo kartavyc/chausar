@@ -1,16 +1,16 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { type Provider, useHas } from "@/engine";
-import { useAsking } from "@/features/ai/ask";
+import { type Provider, useAction, useHas, useOp } from "@/engine";
+import { useAsking, works } from "@/features/ai/ask";
 import { useCodexStatus } from "@/features/ai/codex-copies";
 import { nextFor } from "@/features/ai/next";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { useProviders } from "@/features/ai/use-providers";
 import { useComputer } from "@/features/ai/where";
-import { t } from "@/i18n";
+import { t, tn } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
-import { offersZenFree } from "./opencode";
+import { offersAcpModels, offersZenFree } from "./opencode";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({
@@ -27,11 +27,15 @@ export function Choices({
   const mayDetect = useMay("providers.detect");
   const canCheck = hasDetect && mayDetect;
   const [more, setMore] = useState(false);
+  const [allKeys, showKeys] = useState(false);
   const [checked, setChecked] = useState(false);
   const busy = Object.values(useAsking()).some(Boolean);
   const pc = useComputer();
   const codex = firstSetup && list.find((p) => p.id === "codex" && !p.custom);
   const mayConnect = useMay("providers.connect");
+  const ready = (p: Provider) => {
+    if (works(p) && (!firstSetup || p.default)) onReady?.();
+  };
   const managed = useCodexStatus(!!codex && mayConnect);
   const managedCodex = managed.available && managed.query.data && codex;
   // Keep the managed row in place while a release is checked, downloaded and selected.
@@ -43,6 +47,8 @@ export function Choices({
   // New rows begin as not_installed with no action. Offer real setup steps as
   // they arrive, even if another provider has yet to answer.
   const keys = list.filter((p) => p.kind === "api" && p.state !== "not_installed");
+  const starters = keys.filter((p) => p.connected || p.custom || p.id === "openai" || p.id === "anthropic");
+  const extraKeys = firstSetup && starters.length > 0 ? keys.filter((p) => !starters.includes(p)) : [];
   const absent = other.filter(
     (p) => p.kind !== "api" && p.state === "not_installed" && p.fix?.kind === "install",
   );
@@ -56,21 +62,39 @@ export function Choices({
           key={p.id}
           p={p}
           plain={plain}
-          main={main && !busy && i === 0 && !p.before_connect && !p.note && nextFor(p) !== null}
-          onReady={onReady}
+          main={
+            !firstSetup && main && !busy && i === 0 && !p.before_connect && !p.note && nextFor(p) !== null
+          }
+          onReady={ready}
         />
       ))}
     </List>
   );
+  const refresh = !checkOnOpen && canCheck && (
+    <Button
+      icon={RefreshCw}
+      size="sm"
+      kind="ghost"
+      className="-mx-2 self-start"
+      onClick={() => {
+        setChecked(true);
+        look();
+      }}
+      busy={looking}
+    >
+      {t("Check other AI options")}
+    </Button>
+  );
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-4">
+      {firstSetup && mayConnect && !error && !busy && <FinishChoice list={list} />}
       {error ? (
         <ErrorNote
           error={error}
           onRetry={query?.error ? () => void query.refetch() : canCheck ? look : undefined}
         />
       ) : (
-        (checkOnOpen || checked || installed) && (
+        (checkOnOpen || checked || looking) && (
           <p className="flex items-center gap-2 text-fg2" role="status">
             {looking ? (
               <>
@@ -86,28 +110,16 @@ export function Choices({
           </p>
         )
       )}
-      {!checkOnOpen && canCheck && (
-        <div>
-          <Button
-            onClick={() => {
-              setChecked(true);
-              look();
-            }}
-            busy={looking}
-          >
-            {t("Check other AI options")}
-          </Button>
-        </div>
-      )}
+      {!here.length && refresh}
       {here.length > 0 && (
-        <Section className="mb-0!" title={pc.on}>
+        <Section className="mb-0! [&>header]:flex-wrap [&>header]:gap-y-1" title={pc.on} aside={refresh}>
           {rows(here, { main: true })}
         </Section>
       )}
       {managedCodex && (
         <Section className="mb-0!" title={t("Codex on this Mac")}>
           <List>
-            <ProviderRow p={managedCodex} setupCodex onReady={onReady} />
+            <ProviderRow p={managedCodex} setupCodex onReady={ready} />
           </List>
         </Section>
       )}
@@ -121,7 +133,22 @@ export function Choices({
       )}
       {keys.length > 0 && (
         <Section className="mb-0!" title={t("Pay as you go with a key")}>
-          {rows(keys, { plain: true })}
+          {rows(extraKeys.length ? starters : keys, { plain: true })}
+          {extraKeys.length > 0 && (
+            <Button
+              icon={allKeys ? ChevronUp : ChevronDown}
+              kind="ghost"
+              size="sm"
+              className="-ml-2"
+              aria-expanded={allKeys}
+              onClick={() => showKeys(!allKeys)}
+            >
+              {allKeys
+                ? t("Show fewer key providers")
+                : tn(extraKeys.length, "Show 1 more key provider", "Show {n} more key providers")}
+            </Button>
+          )}
+          {allKeys && extraKeys.length > 0 && rows(extraKeys, { plain: true })}
         </Section>
       )}
       {rest.length > 0 && (
@@ -129,7 +156,8 @@ export function Choices({
           <Button
             kind="ghost"
             icon={more ? ChevronUp : ChevronDown}
-            className="-ml-3"
+            size="sm"
+            className="-ml-2"
             aria-expanded={more}
             onClick={() => setMore(!more)}
           >
@@ -137,6 +165,58 @@ export function Choices({
           </Button>
           {more && rows(rest)}
         </div>
+      )}
+    </div>
+  );
+}
+
+// A second working account need not be the default. Surface the choice here
+// instead of quietly replacing the first account or repeating a paid test.
+function FinishChoice({ list }: { list: Provider[] }) {
+  const choose = useAction("providers.set_default", { quiet: true });
+  const hasDefault = useHas("providers.set_default");
+  const may = useMay("providers.set_default");
+  const usual = list.find((p) => p.default);
+  const catalog = usual && offersAcpModels(usual) && usual.state === "ready" && !!usual.answered_at;
+  const choices = useOp("providers.choices", {}, { enabled: !!catalog });
+  const saved = choices.data?.default;
+  const alternatives = list.filter(
+    (p) => works(p) && !p.default && !offersAcpModels(p) && (p.custom || p.kind !== "local"),
+  );
+  if (!hasDefault || !may) return null;
+  if (catalog && choices.error)
+    return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
+  const model =
+    catalog && saved?.provider_id === usual.id && usual.models.find((entry) => entry.id === saved.model);
+  if (!catalog && !alternatives.length) return null;
+  return (
+    <div className="grid gap-2 text-sm text-fg2">
+      {catalog && !choices.isPending && (
+        <p role="status" className="wrap-anywhere">
+          {model
+            ? t("Saved choice · {name} · {model}", { name: usual.name, model: model.id })
+            : t("Choose a model for {name} before starting a chat.", { name: usual.name })}
+        </p>
+      )}
+      {alternatives.length > 0 && (
+        <>
+          <p>
+            {t("Choose which account agents use by default across workspaces. This won’t send another test.")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {alternatives.map((p) => (
+              <Button
+                key={p.id}
+                className="h-auto! max-w-full py-1.5 whitespace-normal! wrap-anywhere"
+                disabled={choose.isPending}
+                onClick={() => choose.mutate({ id: p.id })}
+              >
+                {t("Use {name} by default", { name: p.name })}
+              </Button>
+            ))}
+          </div>
+          {choose.error && <ErrorNote error={choose.error} />}
+        </>
       )}
     </div>
   );

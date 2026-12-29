@@ -1,6 +1,27 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Allow {name} in {workspace}?": "{workspace} में {name} को अनुमति दें?",
+  "Allow for this business": "इस कारोबार के लिए अनुमति दें",
+  "Agents here can send work to this program and use its account. Waiting work may resume immediately. You can turn access off in AI settings.":
+    "यहाँ के एजेंट इस प्रोग्राम को काम भेज सकते हैं और इसका खाता इस्तेमाल कर सकते हैं। रुका हुआ काम तुरंत फिर शुरू हो सकता है। AI सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "This key can be used across workspaces. Connecting sends a short test that may cost money.":
+    "इस कुंजी का इस्तेमाल सभी वर्कस्पेस में हो सकता है। जोड़ने पर जाँच के लिए छोटा संदेश भेजा जाता है जिसका शुल्क लग सकता है।",
+  "After sign-in, a short test may use your plan or cost money.":
+    "साइन इन के बाद छोटा जाँच संदेश आपके प्लान में गिना जा सकता है या उसका शुल्क लग सकता है।",
+  "Sign-in isn’t confirmed yet. Finish in your browser or cancel and start again.":
+    "साइन इन की पुष्टि अभी नहीं हुई। ब्राउज़र में साइन इन पूरा करें या रद्द करके फिर शुरू करें।",
+  "Not tested": "अभी जाँचा नहीं गया",
+  "Sign-in needed": "साइन इन ज़रूरी है",
+  "Access off": "अनुमति नहीं है",
+  "Account · {account}": "खाता · {account}",
+  "Renew this program’s sign-in to keep scheduled work running. Check the account before continuing.":
+    "तय समय पर काम जारी रखने के लिए इस प्रोग्राम में फिर साइन इन करें। आगे बढ़ने से पहले खाता जाँच लें।",
+  "The model answered. Allow access here to chat, or choose another AI.":
+    "मॉडल ने जवाब दिया। बातचीत के लिए यहाँ अनुमति दें या दूसरा AI चुनें।",
+  "The usual AI can’t work here. Check its connection and access, or choose another account.":
+    "डिफ़ॉल्ट AI यहाँ काम नहीं कर सकता। इसका कनेक्शन और अनुमति जाँचें या दूसरा खाता चुनें।",
+
   "Antigravity CLI uses a separate Google sign-in for Chausar. Starting a new sign-in removes the previous CLI sign-in, its local history, saved AI choices and business permissions for this connection. Connecting opens an empty session with Google to list your plan’s models. The session may stay in your history. No message is sent until you test a model.":
     "Antigravity CLI में Chausar के लिए Google से अलग साइन इन होता है। नया साइन इन शुरू करने पर इस कनेक्शन का पुराना CLI साइन इन, उसका स्थानीय इतिहास, सहेजे गए AI विकल्प और व्यवसायों की अनुमतियाँ हट जाएँगी। जोड़ने पर आपके प्लान के मॉडल देखने के लिए Google के साथ एक खाली सत्र खुलेगा। यह सत्र आपके इतिहास में रह सकता है। आपके मॉडल परखने तक कोई संदेश नहीं भेजा जाएगा।",
   "Run this once in a terminal on the computer running Chausar. Follow Google’s link and enter the code only in that terminal. After the CLI finishes, press Connect.":
@@ -12,8 +33,6 @@ export const hi = {
   "Models on your Google AI plan": "आपके Google AI प्लान के मॉडल",
   "Testing sends one short message to Google and uses your plan’s allowance. It may stay in Antigravity history.":
     "जाँच के लिए Google को एक छोटा संदेश भेजा जाएगा जो आपके प्लान की सीमा में गिना जाएगा। यह Antigravity के इतिहास में रह सकता है।",
-  "To let Antigravity CLI work for this business, allow it in AI settings.":
-    "Antigravity CLI को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
   "Use Gemini with your Google AI plan, including Pro or Ultra. Gemini CLI and the Antigravity editor are separate.":
     "अपने Google AI प्लान के साथ Gemini इस्तेमाल करें। इसमें Pro और Ultra भी शामिल हैं। Gemini CLI और Antigravity एडिटर अलग हैं।",
   "Sign in on the computer running Chausar. Use the Google account with your AI plan and keep the code in the terminal.":
@@ -35,8 +54,6 @@ export const hi = {
   "Models listed by Hermes": "Hermes की मॉडल सूची",
   "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.":
     "जाँच के लिए चुने हुए मॉडल को एक छोटा संदेश भेजा जाएगा। इसका शुल्क लग सकता है और संदेश Hermes के इतिहास में रह सकता है।",
-  "To let Hermes work for this business, allow it in AI settings.":
-    "Hermes को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
   "Check the models available through your Hermes sign-ins. Change accounts in Hermes, then check again.":
     "Hermes में जिन खातों से आपने साइन इन किया है उनके मॉडल देखें। खाता बदलने के लिए Hermes में जाएँ, फिर दोबारा जाँचें।",
   "Connecting starts {name} from the ACP registry and sends a test message that may cost money.":

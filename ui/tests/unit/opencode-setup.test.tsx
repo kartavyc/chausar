@@ -27,7 +27,7 @@ vi.mock("@/engine", async (original) => ({
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: (value: unknown) => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),
-  useWorkspace: () => ({ id: "fixture-workspace" }),
+  useWorkspace: () => ({ id: "fixture-workspace", name: "Sample business" }),
   useCurrentServer: () => ({ url: "http://127.0.0.1:43119" }),
 }));
 
@@ -319,12 +319,10 @@ it("passes exact reviewed consent and no key when rechecking OpenCode models in 
   });
 
   await renderRow();
-  expect(container.textContent).toContain("OpenCode Zen के मुफ़्त मॉडल बिना API कुंजी के उपलब्ध हैं।");
+  expect(container.textContent).toContain("OpenCode Zen में बिना कुंजी के मॉडल हैं। परखने से पहले मौजूदा कीमतें जाँचें।");
   await click("मॉडल चुनेंOpenCode");
   expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["OpenCode से मॉडल चुनें"]);
-  expect(container.textContent).toContain(
-    "OpenCode को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
-  );
+  expect(container.textContent).toContain("आपकी सहमति तक अनुमति बंद रहेगी।");
 
   await click("OpenCode के मॉडल जाँचें");
   expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["OpenCode जोड़ने से पहले"]);
@@ -342,7 +340,7 @@ it("passes exact reviewed consent and no key when rechecking OpenCode models in 
   ]);
   expect(connectCalls[0]?.[1]).not.toHaveProperty("key");
 
-  const zenGroup = fieldset("OpenCode Zen के मुफ़्त मॉडल");
+  const zenGroup = fieldset("बिना कुंजी के OpenCode Zen मॉडल");
   const otherGroup = fieldset("OpenCode के दूसरे मॉडल");
   expect(zenGroup?.textContent).toContain(zenBigPickle.name);
   expect(zenGroup?.textContent).toContain(zenGlmFree.name);
@@ -402,7 +400,7 @@ it("deduplicates models, excludes blank/default IDs, locks controls during test,
   // While testing, Cancel, Check OpenCode models, and radio fieldsets are disabled, and repeat clicks do nothing.
   expect(button("Cancel")?.getAttribute("disabled")).not.toBeNull();
   expect(button("Check OpenCode models")?.getAttribute("disabled")).not.toBeNull();
-  expect(fieldset("OpenCode Zen free models")?.getAttribute("disabled")).not.toBeNull();
+  expect(fieldset("OpenCode Zen without a key")?.getAttribute("disabled")).not.toBeNull();
   await click("Test and use by default");
   expect(session.call).toHaveBeenCalledTimes(1);
 
@@ -495,12 +493,18 @@ it.each(["en", "hi"] as const)(
       models: [model("first:shared", "Shared"), model("custom:studio:shared", "Shared")],
     };
     session.list = [hermes];
-    session.call.mockImplementation(async (name: string) => {
+    session.call.mockImplementation(async (name: string, input: { model?: string }) => {
       if (name === "providers.list") return session.list;
       if (name === "providers.connect") return listed;
       if (name === "providers.test")
         return { ok: true, provider: { ...listed, state: "ready", answered_at: 1 } };
-      if (name === "providers.set_default") return {};
+      if (name === "providers.set_default")
+        return {
+          default: {
+            provider_id: listed.id,
+            model: input.model,
+          },
+        };
       throw new Error(`Unexpected operation ${name}`);
     });
     await renderRow();
@@ -584,12 +588,18 @@ it.each(["en", "hi"] as const)(
       models: [model("gemini-fixture", "Gemini"), model("gemini-test", "Gemini"), zenBeamFree],
     };
     session.list = [antigravity];
-    session.call.mockImplementation(async (name: string) => {
+    session.call.mockImplementation(async (name: string, input: { model?: string }) => {
       if (name === "providers.list") return session.list;
       if (name === "providers.connect") return listed;
       if (name === "providers.test")
         return { ok: true, provider: { ...listed, state: "ready", answered_at: 1 } };
-      if (name === "providers.set_default") return {};
+      if (name === "providers.set_default")
+        return {
+          default: {
+            provider_id: listed.id,
+            model: input.model,
+          },
+        };
       throw new Error(`Unexpected operation ${name}`);
     });
     await renderRow();
@@ -688,3 +698,138 @@ it.each(["en", "hi"] as const)(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+it("reviews native workspace access separately, rejects a changed account and revokes immediately", async () => {
+  const p = { ...connectedOpenCode, state: "ready" as const, answered_at: 1, account: "Studio plan" };
+  session.list = [p];
+  await renderRow(p);
+  const toggle = "Let it work for this business";
+  expect(container.textContent).toContain("Account · Studio plan");
+  await click(toggle);
+  expect(dialogs()[0]?.getAttribute("aria-label")).toBe("Allow OpenCode in Sample business?");
+  expect(dialogs()[0]?.textContent).toContain("Waiting work may resume immediately");
+  await click("Cancel");
+  expect(session.call).not.toHaveBeenCalled();
+  session.call.mockResolvedValueOnce([{ ...p, account: "Changed account" }]);
+  await click(toggle);
+  await click("Allow for this business");
+  await tick();
+  expect(container.textContent).toContain("The program changed.");
+  expect(session.call.mock.calls.map(([op]) => op)).toEqual(["providers.list"]);
+  session.call.mockResolvedValueOnce([p]).mockResolvedValueOnce({ ...p, works_here: true });
+  await click(toggle);
+  await click("Allow for this business");
+  await tick();
+  expect(session.call).toHaveBeenLastCalledWith("providers.allow_work", { id: p.id, allowed: true });
+  await renderRow({ ...p, works_here: true });
+  session.call.mockResolvedValueOnce(p);
+  await click(toggle);
+  await tick();
+  expect(session.call).toHaveBeenLastCalledWith("providers.allow_work", { id: p.id, allowed: false });
+  expect(dialogs()).toHaveLength(0);
+});
+
+it("keeps a missing Codex allowance unknown and retries only the limit check", async () => {
+  const codex: Provider = {
+    ...connectedOpenCode,
+    id: "codex",
+    name: "Codex",
+    account: "Studio",
+    before_connect: null,
+    note: null,
+    fix: null,
+    works_here: true,
+    answered_at: 1,
+    state: "ready",
+    models: [],
+  };
+  session.list = [codex];
+  session.call
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Usage unavailable" }))
+    .mockResolvedValueOnce([codex]);
+  await renderRow(codex);
+  expect(container.textContent).toContain("Account · Studio");
+  expect(container.textContent).toContain("Usage not reported");
+  expect(session.call).not.toHaveBeenCalled();
+  await click("Refresh limits");
+  await tick();
+  expect(container.textContent).toContain("Usage unavailable");
+  await click("Refresh limits");
+  await tick();
+  expect(container.textContent).not.toContain("Usage unavailable");
+  expect(session.call.mock.calls).toEqual([
+    ["providers.detect", { id: "codex" }],
+    ["providers.detect", { id: "codex" }],
+  ]);
+});
+
+it("offers an explicit test for a signed-in program without a recorded reply", async () => {
+  const program: Provider = {
+    ...connectedOpenCode,
+    id: "sample",
+    name: "Sample",
+    before_connect: null,
+    note: null,
+    account: "Studio",
+    fix: null,
+    works_here: true,
+    default: true,
+    state: "ready",
+    models: [],
+  };
+  session.list = [program];
+  session.call.mockResolvedValueOnce({ ok: true, provider: { ...program, answered_at: 1 } });
+  await renderRow(program);
+  expect(container.textContent).toContain("Not tested");
+  expect(container.textContent).not.toContain("Ready");
+  expect(session.call).not.toHaveBeenCalled();
+  await click("Test itSample");
+  expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.test", { id: "sample", model: undefined });
+  expect(onReady).toHaveBeenCalledOnce();
+  await renderRow({ ...program, state: "needs_sign_in", fix: { kind: "sign_in", label: "Sign in" } });
+  expect(container.textContent).not.toContain("Studio");
+  expect(container.textContent).toContain("Sign-in needed");
+  expect(button("Sign inSample")).toBeDefined();
+  expect(session.call).toHaveBeenCalledOnce();
+});
+
+it("lets the owner recheck a browser sign-in without reopening it or repeating a failed account test", async () => {
+  const p: Provider = {
+    ...installedOpenCode,
+    id: "sample",
+    name: "Sample",
+    before_connect: null,
+    note: null,
+    state: "needs_sign_in",
+    fix: { kind: "sign_in", label: "Sign in" },
+  };
+  session.list = [p];
+  session.call
+    .mockResolvedValueOnce({ step: "open_url", url: "https://fixture.invalid/" })
+    .mockResolvedValueOnce([p])
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Check interrupted" }))
+    .mockResolvedValueOnce([
+      { ...p, connected: true, state: "unhealthy", fix: { kind: "test", label: "Test" } },
+    ]);
+  await renderRow(p);
+  await click("Sign inSample");
+  await tick();
+  expect(dialogs()[0]?.textContent).toContain("After sign-in, a short test may use your plan");
+  await click("I have signed in");
+  await tick();
+  expect(dialogs()[0]?.textContent).toContain("Sign-in isn’t confirmed yet");
+  await click("I have signed in");
+  await tick();
+  expect(dialogs()[0]?.textContent).toContain("Check interrupted");
+  await click("Try again");
+  await tick();
+  expect(dialogs()).toHaveLength(0);
+  expect(session.call.mock.calls.map(([op]) => op)).toEqual([
+    "providers.sign_in",
+    "providers.detect",
+    "providers.detect",
+    "providers.detect",
+  ]);
+  expect(onReady).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});

@@ -209,6 +209,13 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
             </Field>
           )}
           {setup && server && <ManualModel value={model} onChange={setModel} disabled={pending} />}
+          {!p.custom && p.kind === "api" && (
+            <p className="text-sm text-fg2">
+              {t(
+                "This key can be used across workspaces. Connecting sends a short test that may cost money.",
+              )}
+            </p>
+          )}
           {p.custom && p.works_here != null && (
             <p className="text-sm text-mute">
               {t(
@@ -305,9 +312,11 @@ function SignInDialog({
   const mounted = useRef(false);
   const cancel = useAction("providers.sign_in_cancel");
   const check = useAction("providers.detect", {
+    quiet: true,
     onSuccess: (list) => {
+      if (!mounted.current) return;
       const now = list.find((x) => x.id === p.id);
-      if (now) onFound(now);
+      if (now && nextFor(now) !== "sign_in") onFound(now);
     },
   });
   const begin = async () => {
@@ -390,9 +399,22 @@ function SignInDialog({
         <Spinner label={t("Opening sign-in")} />
       )}
       {waits && (
-        <p className="mt-5 flex items-center gap-2 text-fg2" role="status">
-          <Spinner /> {t("Waiting for you to finish there")}
+        <p className="mt-3 text-sm text-fg2">
+          {t("After sign-in, a short test may use your plan or cost money.")}
         </p>
+      )}
+      {check.error ? (
+        <ErrorNote error={check.error} onRetry={() => check.mutate({ id: p.id })} />
+      ) : check.isSuccess ? (
+        <p className="mt-3 text-sm text-fg2" role="status">
+          {t("Sign-in isn’t confirmed yet. Finish in your browser or cancel and start again.")}
+        </p>
+      ) : (
+        waits && (
+          <p className="mt-5 flex items-center gap-2 text-fg2" role="status">
+            <Spinner /> {t("Waiting for you to finish there")}
+          </p>
+        )
       )}
     </Dialog>
   );

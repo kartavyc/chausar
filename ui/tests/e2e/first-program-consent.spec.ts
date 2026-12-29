@@ -131,6 +131,7 @@ const words = {
     yes: "Agree and connect",
     no: "Cancel",
     allow: "Let it work for this business",
+    grant: "Allow for this business",
     more: "More for Sample program",
     stop: "Stop using it",
   },
@@ -143,6 +144,7 @@ const words = {
     yes: "ठीक है, जोड़ें",
     no: "रद्द करें",
     allow: "इसे इस कारोबार का काम करने दें",
+    grant: "इस कारोबार के लिए अनुमति दें",
     more: "Sample program के लिए और",
     stop: "इस्तेमाल बंद करें",
   },
@@ -166,7 +168,10 @@ for (const language of ["en", "hi"] as const) {
     };
     const decisions = () => writes.map(({ op, input }) => ({ op, input }));
 
-    await expect(page.getByRole("region", { name: text.overview })).toContainText(text.defaults);
+    const overview = page.getByRole("region", { name: text.overview });
+    await expect(overview.getByText(text.defaults, { exact: false })).toBeHidden();
+    await overview.locator("summary").press("Enter");
+    await expect(overview.getByText(text.defaults, { exact: false })).toBeVisible();
     await expect(review).toHaveCount(0);
     await use.press("Enter");
     await expect(review).toContainText(text.risk);
@@ -192,6 +197,14 @@ for (const language of ["en", "hi"] as const) {
     await expect(allow).not.toBeChecked();
     expect(decisions()).toEqual([connect, connect]);
     await allow.click();
+    const access = page.getByRole("dialog").filter({ hasText: workspace.name });
+    await expect(access).toContainText(text.risk);
+    await expect(access.getByRole("button", { name: text.no })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(allow).not.toBeChecked();
+    expect(decisions()).toEqual([connect, connect]);
+    await allow.click();
+    await access.getByRole("button", { name: text.grant }).click();
     await expect(allow).toBeChecked();
     await allow.click();
     await expect(allow).not.toBeChecked();

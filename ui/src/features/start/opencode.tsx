@@ -100,14 +100,26 @@ export function AcpModels({
         if (!verified) {
           const result = await call("providers.test", { id: p.id, model }, signal);
           signal.throwIfAborted();
-          if (!result.ok || !result.provider.connected || result.provider.state !== "ready") {
+          if (
+            !result.ok ||
+            result.provider.id !== p.id ||
+            !result.provider.answered_at ||
+            !result.provider.connected ||
+            result.provider.state !== "ready"
+          ) {
             throw new EngineError({ code: "unavailable", message: result.message ?? t("It did not answer") });
           }
           verified = { model, provider: result.provider };
           rememberTest(verified);
         }
-        await call("providers.set_default", { id: p.id, model }, signal);
-        if (!signal.aborted) ready(verified.provider);
+        const saved = await call("providers.set_default", { id: p.id, model }, signal);
+        if (saved.default?.provider_id !== p.id || saved.default.model !== model) {
+          throw new EngineError({
+            code: "conflict",
+            message: t("The model answered. Review your usual AI in settings before starting work."),
+          });
+        }
+        if (!signal.aborted) ready({ ...verified.provider, default: true });
       } finally {
         void client.invalidateQueries({ queryKey: ["providers.list"] });
         void client.invalidateQueries({ queryKey: ["providers.choices"] });
@@ -162,10 +174,11 @@ export function AcpModels({
       }
     >
       <div className="flex flex-col gap-3">
-        {!openCode && (listed.length > 10 || query) && (
+        {(listed.length > 10 || query) && (
           <SearchField
             value={query}
             disabled={choose.isPending}
+            aria-label={t("Find a model by name or ID")}
             placeholder={t("Find a model by name or ID")}
             onChange={(value) => {
               search(value);
@@ -175,8 +188,8 @@ export function AcpModels({
             }}
           />
         )}
-        {!openCode && !models.length && <p role="status">{t("No models match your search.")}</p>}
-        {group(t("OpenCode Zen free models"), free)}
+        {!models.length && <p role="status">{t("No models match your search.")}</p>}
+        {group(t("OpenCode Zen without a key"), free)}
         {free.length > 0 && (
           <p className="text-sm text-mute">
             {t("These models can run without an API key. OpenCode Zen availability and prices can change.")}
@@ -193,7 +206,7 @@ export function AcpModels({
         {openCode && other.length > 0 && (
           <p className="text-sm text-mute">{t("Other models may need a sign-in or incur charges.")}</p>
         )}
-        {openCode && !models.length && <p>{t("Check OpenCode again for available models.")}</p>}
+
         <p className="text-sm text-mute">
           {antigravity
             ? t(
@@ -206,12 +219,10 @@ export function AcpModels({
               : t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
         </p>
         {p.works_here === false && (
-          <p className="text-sm text-mute">
-            {antigravity
-              ? t("To let Antigravity CLI work for this business, allow it in AI settings.")
-              : hermes
-                ? t("To let Hermes work for this business, allow it in AI settings.")
-                : t("To let OpenCode work for this business, allow it in AI settings.")}
+          <p className="text-sm text-fg2">
+            {t(
+              "After the test, you can allow this program to work for this business. Access stays off until you agree.",
+            )}
           </p>
         )}
         {!openCode ? (

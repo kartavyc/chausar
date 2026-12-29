@@ -1,4 +1,8 @@
-import { useEffect, useRef } from "react";
+import { ChevronDown, ArrowRight, SlidersHorizontal, ShieldCheck, UserRoundPlus, Plug } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AddAccount, useAccountSetup } from "@/features/ai/accounts";
+import { AddOwn } from "@/features/ai/add-own";
+import { AccountGuide } from "@/features/ai/account-guide";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
@@ -7,12 +11,12 @@ import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
-import { useChoosingAcpModel } from "./opencode";
-import { useCurrentServer, useWorkspace } from "@/engine";
+import { offersAcpModels, useChoosingAcpModel } from "./opencode";
+import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
 import { go } from "@/shell/router";
-import { hasAnswered, useAsking } from "@/features/ai/ask";
+import { works, useAsking } from "@/features/ai/ask";
 import { useProviders } from "@/features/ai/use-providers";
 import { useRole, useMay } from "@/shell/role";
 
@@ -35,7 +39,21 @@ export function useFirstStart(): boolean | undefined {
   const { attempt } = useLocalSetup();
   const choosingAcpModel = useChoosingAcpModel();
   const choosing = (localSetup && !!attempt) || choosingAcpModel;
-  const answered = list.some((p) => hasAnswered(p) && !asking[p.id]);
+  // A test can succeed while an earlier, broken connection is still the default,
+  // or while this business still has no permission to use the program.
+  const usual = list.find((p) => p.default && works(p) && !asking[p.id]);
+  // A single connection is implicitly the default. For a program with a catalogue
+  // that isn't proof the tested model was saved before the app closed.
+  const hasChoices = useHas("providers.choices");
+  const verify = !!usual && hasChoices && offersAcpModels(usual) && may && !started;
+  const choice = useOp("providers.choices", {}, { enabled: verify });
+  const saved = choice.data?.default;
+  const answered =
+    !!usual &&
+    (!verify ||
+      (!choice.error &&
+        saved?.provider_id === usual.id &&
+        (!saved.model || usual.models.some((model) => model.id === saved.model))));
   // A new device can join a server that already has a working program. Remember
   // that here too, so checking or disconnecting the last program keeps Settings open.
   useEffect(() => {
@@ -48,8 +66,8 @@ export function useFirstStart(): boolean | undefined {
   if (!has || started) return false;
   // The provider list can already show a reply while the usual model is being confirmed.
   if (choosing) return true;
-  if (query.error) return false;
-  if (!query.data) return undefined;
+  if (query.error) return true;
+  if (!query.data || (verify && choice.isPending)) return undefined;
   return !answered;
 }
 
@@ -63,10 +81,10 @@ export function First() {
     go(to);
   };
   return (
-    <main className="h-dvh overflow-y-auto">
+    <main className="h-dvh overflow-y-auto bg-bg">
       <title>Chausar</title>
-      <div className="mx-auto flex min-h-full max-w-[38rem] flex-col px-6 py-9 narrow:px-4 narrow:py-5">
-        <header className="flex items-center justify-between">
+      <div className="anim-rise mx-auto flex min-h-full max-w-[63rem] flex-col justify-center px-8 py-8 narrow:max-w-xl narrow:px-4 narrow:py-6">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="flex items-center gap-3 text-lg font-semibold tracking-tight">
             <Logo size={26} />
             {t("Chausar")}
@@ -81,65 +99,119 @@ export function First() {
             ]}
           />
         </header>
-        <h1 className="mt-9 mb-3 text-xl font-semibold tracking-tight narrow:mt-6">
-          {t("Where should Chausar run?")}
-        </h1>
-        <div className="flex flex-wrap gap-2">
-          <WelcomeInvites
-            key={url}
-            current={url}
-            onContinue={() => {
-              choices.current?.focus();
-              choices.current?.scrollIntoView({ block: "start" });
-            }}
-          />
-          <ComputerPicker setupOnly />
-        </div>
-        <h2
-          ref={choices}
-          tabIndex={-1}
-          className="mt-8 mb-2 scroll-mt-6 text-xl font-semibold tracking-tight"
-        >
-          {t("Which AI should do the work?")}
-        </h2>
-        <section
-          aria-labelledby="start-protections"
-          className="mt-3 mb-5 space-y-2 rounded-lg border border-line p-4 text-sm text-fg2"
-        >
-          <h2 id="start-protections" className="font-medium text-fg">
-            {t("What Chausar asks you to approve")}
-          </h2>
-          <p>
-            {t(
-              "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.",
-            )}
-          </p>
-          <p>
-            {t(
-              "Some AI programs use their own tools and may act without a prompt from Chausar. With full access, a program can read or change files, run commands and go online with the permissions of the account running it. You must agree to that access before connecting a program Chausar cannot restrict.",
-            )}
-          </p>
-        </section>
-        <LocalModelOffer onReady={() => start()} onReview={() => start("/settings/ai?show=default-ai")} />
-        <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => start()} />
-        <div className="mt-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-t border-line pt-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => start()}>{t("Look around first")}</Button>
-            <Example onChoose={() => start("/?setup=ai")} />
-            <SpecialistPicker onCreated={(id) => start(`/agents/${id}`)} />
+        <div className="grid min-w-0 grid-cols-[minmax(15rem,0.85fr)_minmax(0,1.65fr)] grid-rows-[1fr_auto] items-stretch narrow:grid-rows-none overflow-hidden rounded-xl border border-line bg-surface shadow-[0_2px_4px_-2px_var(--line),0_14px_36px_-24px_var(--line-strong)] narrow:grid-cols-1">
+          <div className="flex min-w-0 flex-col border-r border-line bg-inner p-7 narrow:border-r-0 narrow:border-b narrow:p-5">
+            <h1 className="mb-4 text-lg font-semibold tracking-tight">{t("Where should Chausar run?")}</h1>
+            <div className="flex flex-col items-stretch gap-2.5 [&>button]:h-auto [&>button]:min-h-9 [&>button]:justify-start [&>button]:py-2 [&>button]:text-left [&>button]:whitespace-normal [&>button]:wrap-anywhere narrow:flex-row narrow:flex-wrap">
+              <WelcomeInvites
+                key={url}
+                current={url}
+                onContinue={() => {
+                  choices.current?.focus();
+                  choices.current?.scrollIntoView({ block: "start" });
+                }}
+              />
+              <ComputerPicker setupOnly />
+            </div>
+            <div className="mt-7 flex flex-wrap items-center gap-2 border-t border-line pt-6 narrow:mt-4 narrow:pt-4">
+              <h2 className="mb-1 w-full text-sm font-medium text-fg2">{t("No account or AI charges")}</h2>
+              <Button className="gap-2" onClick={() => start()}>
+                {t("Look around first")}
+                <ArrowRight size={15} aria-hidden />
+              </Button>
+              <Example onChoose={() => start("/?setup=ai")} />
+            </div>
+            <div className="-mx-2 mt-7 flex flex-col items-start gap-1 narrow:mt-3 narrow:flex-row narrow:flex-wrap">
+              <Button
+                kind="ghost"
+                size="sm"
+                icon={SlidersHorizontal}
+                onClick={() => start("/settings/ai?show=ai-accounts")}
+              >
+                {t("AI settings")}
+              </Button>
+              <SpecialistPicker onCreated={(id) => start(`/agents/${id}`)} />
+              <Button kind="ghost" size="sm" onClick={() => start("/market?kind=playbook")}>
+                {t("Find a business to start")}
+              </Button>
+            </div>
+          </div>
+          <div className="row-span-2 min-w-0 p-8 narrow:row-span-1 narrow:p-5">
+            <h2
+              ref={choices}
+              tabIndex={-1}
+              className="mb-2 scroll-mt-8 rounded-xs text-2xl font-semibold tracking-tight narrow:text-xl focus-visible:outline-2! focus-visible:outline-offset-4 focus-visible:outline-focus"
+            >
+              {t("Which AI should do the work?")}
+            </h2>
+            <section aria-labelledby="start-protections" className="mb-5 text-sm text-fg2">
+              <p>
+                {t("Choose a connection for your first chat. A short test may use your plan or cost money.")}
+              </p>
+              <details className="group mt-2">
+                <summary className="-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-1 font-medium text-fg2 transition-colors hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
+                  <ShieldCheck size={15} strokeWidth={1.75} aria-hidden className="shrink-0" />
+                  <h2 className="inline font-medium" id="start-protections">
+                    {t("What Chausar asks you to approve")}
+                  </h2>
+                  <ChevronDown
+                    size={14}
+                    aria-hidden
+                    className="shrink-0 transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <p className="mt-2">
+                  {t(
+                    "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.",
+                  )}
+                </p>
+                <p className="mt-2">
+                  {t(
+                    "Some AI programs use their own tools and may act without a prompt from Chausar. With full access, a program can read or change files, run commands and go online with the permissions of the account running it. You must agree to that access before connecting a program Chausar cannot restrict.",
+                  )}
+                </p>
+              </details>
+            </section>
+            <LocalModelOffer onReady={() => start()} onReview={() => start("/settings/ai?show=default-ai")} />
+            <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => start()} />
+            <MoreConnections key={JSON.stringify(["more", url, ws])} />
+          </div>
+          <div className="col-start-1 row-start-2 min-w-0 border-r border-line bg-inner px-7 pb-7 narrow:row-auto narrow:border-r-0 narrow:bg-surface narrow:px-5 narrow:pb-5">
+            <UsageChoice setup />
           </div>
         </div>
-        <Button
-          kind="ghost"
-          size="sm"
-          className="mt-2 -ml-2.5 self-start"
-          onClick={() => start("/market?kind=playbook")}
-        >
-          {t("Find a business to start")}
-        </Button>
-        <UsageChoice setup />
       </div>
     </main>
+  );
+}
+function MoreConnections() {
+  const [adding, add] = useState<"account" | "own">();
+  const may = useMay("providers.add");
+  const supported = useHas("providers.add");
+  const named = useAccountSetup();
+  if (!may || !supported) return null;
+  return (
+    <div className="mt-4">
+      <details className="group">
+        <summary className="-mx-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-fg2 transition-colors hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
+          <ChevronDown size={15} aria-hidden className="transition-transform group-open:rotate-180" />
+          {t("More ways to connect")}
+        </summary>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {named && (
+            <Button icon={UserRoundPlus} onClick={() => add("account")}>
+              {t("Add account")}
+            </Button>
+          )}
+          <Button icon={Plug} onClick={() => add("own")}>
+            {t("Add your own AI")}
+          </Button>
+        </div>
+        <AccountGuide />
+      </details>
+      {adding === "account" && named && <AddAccount close={() => add(undefined)} />}
+      {adding === "own" && <AddOwn onClose={() => add(undefined)} />}
+    </div>
   );
 }
 export default First;

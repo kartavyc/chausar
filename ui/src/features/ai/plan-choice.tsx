@@ -3,7 +3,7 @@ import { useState } from "react";
 import { type Provider } from "@/engine";
 import { t } from "@/i18n";
 import { Button, cx, useNow } from "@/kit";
-import { Plan } from "./provider-row";
+import { Plan } from "./plan";
 
 /** Only connected accounts already cleared for this workspace are passed in. A provider
  * can have several independent limits. Never rank across unlike windows or assume 0%. */

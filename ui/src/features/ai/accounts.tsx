@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useRef, useState } from "react";
 import type { AccountService } from "@/contracts";
-import { useAction, useOperations, useWorkspace } from "@/engine";
+import { asError, type EngineError, useCall, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, Select, ErrorNote, toast } from "@/kit";
 import { works } from "./ask";
@@ -60,16 +61,37 @@ export function ManualModel({
 
 export function AddAccount({ close }: { close: () => void }) {
   const [service, setService] = useState<AccountService>("openai");
-  const [key, setKey] = useState("");
+  const key = useRef<HTMLInputElement>(null);
+  const [entered, setEntered] = useState(false);
+  const clear = () => {
+    if (key.current) key.current.value = "";
+    setEntered(false);
+  };
   const [name, setName] = useState("");
-  const add = useAction("providers.add", {
-    quiet: true,
-    onSuccess: (p) => {
+  const call = useCall();
+  const client = useQueryClient();
+  const [pending, setPending] = useState(false);
+  const [error, failed] = useState<EngineError>();
+  const short = !name.trim() || !entered;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const value = key.current?.value.trim();
+    if (!value || short || pending) return;
+    // Keep credentials out of mutation history and out of failed forms.
+    clear();
+    setPending(true);
+    failed(undefined);
+    try {
+      const p = await call("providers.add", { name: name.trim(), service, key: value });
+      void client.invalidateQueries({ queryKey: ["providers.list"] });
       toast(works(p) ? t("{name} answered", { name: p.name }) : t("Check the connection before using it."));
       close();
-    },
-  });
-  const short = !name.trim() || !key.trim();
+    } catch (e) {
+      failed(asError(e));
+    } finally {
+      setPending(false);
+    }
+  };
   return (
     <Dialog
       open
@@ -78,17 +100,17 @@ export function AddAccount({ close }: { close: () => void }) {
         "Use another API key without replacing an existing account. Choose it for an agent or a chat by its label.",
       )}
       width="sm"
-      onOpenChange={(o) => !o && !add.isPending && close()}
+      onOpenChange={(o) => !o && !pending && close()}
       actions={
         <>
-          <Button disabled={add.isPending} onClick={close}>
+          <Button disabled={pending} onClick={close}>
             {t("Cancel")}
           </Button>
           <Button
             kind="primary"
             form="named-account"
             type="submit"
-            busy={add.isPending}
+            busy={pending}
             why={short && t("Enter the label and key")}
           >
             {t("Add and test")}
@@ -96,25 +118,17 @@ export function AddAccount({ close }: { close: () => void }) {
         </>
       }
     >
-      <form
-        id="named-account"
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (short || add.isPending) return;
-          add.mutate({ name: name.trim(), service, key: key.trim() });
-        }}
-      >
+      <form id="named-account" className="flex flex-col gap-4" onSubmit={submit}>
         <Field label={t("AI service")}>
           <Select
             value={service}
             options={Object.entries(services).map(([value, label]) => ({ value, label }))}
-            disabled={add.isPending}
+            disabled={pending}
             onChange={(v) => {
               if (v !== service) {
                 setService(v as AccountService);
-                setKey("");
-                add.reset();
+                clear();
+                failed(undefined);
               }
             }}
           />
@@ -127,22 +141,22 @@ export function AddAccount({ close }: { close: () => void }) {
             value={name}
             autoFocus
             maxLength={60}
-            disabled={add.isPending}
+            disabled={pending}
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
         <Field label={t("Key")} hint={t("Kept encrypted where Chausar runs, and never shown again.")}>
           <Input
             type="password"
-            disabled={add.isPending}
+            disabled={pending}
             autoComplete="off"
             spellCheck={false}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
+            ref={key}
+            onChange={(e) => setEntered(!!e.target.value.trim())}
           />
         </Field>
         <ScopeNote />
-        {add.error && <ErrorNote error={add.error} />}
+        {error && <ErrorNote error={error} />}
       </form>
     </Dialog>
   );

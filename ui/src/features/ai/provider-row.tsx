@@ -1,9 +1,7 @@
-import { CreditNotice } from "./plan-credits";
 import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type Provider, asError, useAction, useHas } from "@/engine";
-import type { Limit } from "@/contracts";
-import { t, tn, locale } from "@/i18n";
+import { t } from "@/i18n";
 import {
   Avatar,
   Button,
@@ -19,12 +17,10 @@ import {
   Switch,
   confirm,
   cx,
-  percent,
   toast,
   toastError,
-  when,
-  useNow,
 } from "@/kit";
+import { Plan } from "./plan";
 import { useAsk, useAsking, works } from "./ask";
 import { CodexCopies } from "./codex-copies";
 import { LocalModels, isModelServer } from "./local-models";
@@ -45,6 +41,8 @@ import {
   offersZenFree,
   AcpModels,
 } from "@/features/start/opencode";
+
+export { Plan };
 
 const states: StateWords = {
   ready: ["done", "Ready"],
@@ -113,7 +111,19 @@ export function ProviderRow({
   const choose = useAction("providers.set_default");
   const off = useAction("providers.disconnect");
   const remove = useAction("providers.remove");
-  const allow = useAction("providers.allow_work");
+  const allow = useAction("providers.allow_work", { quiet: true });
+  const allowWork = async (allowed: boolean) => {
+    setConnectionError(undefined);
+    try {
+      // Turning off remains immediate. Giving native tools ongoing access
+      // to this business is separate from agreeing to one connection test.
+      if (allowed && p.kind === "program" && (p.note || p.before_connect)) {
+        await access.attempt(p, "allow", () => allow.mutateAsync({ id: p.id, allowed }));
+      } else await allow.mutateAsync({ id: p.id, allowed });
+    } catch (e) {
+      setConnectionError(asError(e));
+    }
+  };
   const access = useProviderAccess(p, may);
   const settled = (now: Provider) => {
     const next = nextFor(now);
@@ -165,7 +175,7 @@ export function ProviderRow({
     if (local && (wants === "test" || wants === "model") && now.models.length) return settled(now);
     if (asksFor(wants)) return setOpen(wants);
     // The engine asks it one question after a sign-in. Once it has answered, it is not asked again.
-    if (now.connected && works(now)) return settled(now);
+    if (now.connected && (now.state === "ready" || now.state === "unhealthy")) return settled(now);
     setOpen(null);
     if (!talk.asking(now.id)) void connect(now);
   };
@@ -179,7 +189,9 @@ export function ProviderRow({
       toastError(asError(e));
     }
   };
-  const next = renewal ? "sign_in" : nextFor(p);
+  // An installed program can be signed in before it has answered a single message.
+  const untested = p.connected && p.state === "ready" && !p.answered_at;
+  const next = renewal ? "sign_in" : untested && hasTest ? "test" : nextFor(p);
   const act = async (n: Next) => {
     setConnectionError(undefined);
     if (local && p.models.length && (n === "test" || n === "model")) return select(true);
@@ -192,12 +204,12 @@ export function ProviderRow({
   };
   const menu: MenuItem[] = [
     p.connected && p.models.length > 0 && { label: t("Organise models"), onSelect: () => showModels(true) },
-    p.state === "ready" &&
+    works(p) &&
       !restricted &&
-      (!antigravity || catalogModels) &&
+      (!catalog || catalogModels) &&
       !p.default && {
         label: t("Use it unless an agent says otherwise"),
-        onSelect: () => (antigravity ? selectAcp(true) : local ? select(true) : choose.mutate({ id: p.id })),
+        onSelect: () => (catalog ? selectAcp(true) : local ? select(true) : choose.mutate({ id: p.id })),
       },
     p.connected && !restricted && next !== "test" && { label: t("Test it"), onSelect: () => act("test") },
     p.kind !== "program" &&
@@ -261,7 +273,7 @@ export function ProviderRow({
         ? t("Checking Hermes")
         : t("Asking it one short question")
     : p.connected
-      ? (why ?? p.account ?? costWords(p, pc.here))
+      ? (why ?? (!p.account && costWords(p, pc.here)))
       : p.note
         ? said(p.name, p.note)
         : p.state === "needs_sign_in" && why && !needsKey
@@ -278,6 +290,7 @@ export function ProviderRow({
         tabIndex={highlighted ? -1 : undefined}
         aria-label={highlighted ? p.name : undefined}
         className={cx(
+          "[&>div:first-child>span:first-child]:narrow:hidden [&>div:first-child]:gap-2.5 [&>div:first-child]:narrow:gap-2",
           highlighted && "rounded-lg bg-accent-soft ring-2 ring-accent ring-offset-4 ring-offset-surface",
         )}
         stack
@@ -285,20 +298,30 @@ export function ProviderRow({
         title={p.name}
         sub={
           wrong ? (
-            <span className="flex gap-1.5 whitespace-normal text-fg">
+            <span className="flex gap-1.5 whitespace-normal text-fg wrap-anywhere">
               <StateIcon tone="trouble" className="mt-0.5 shrink-0" /> {wrong}
             </span>
           ) : (
-            sub && <span className="whitespace-normal">{sub}</span>
+            sub && <span className="whitespace-normal wrap-anywhere">{sub}</span>
           )
         }
         meta={
           asking ? (
             <Spinner />
+          ) : p.kind === "program" && p.state === "needs_sign_in" && !wrong && !why ? (
+            <span>{t("Sign-in needed")}</span>
+          ) : untested ? (
+            <span>{t("Not tested")}</span>
           ) : p.connected && !wrong && !unfinished ? (
             <>
-              {p.default && <span>{t("Usual choice")}</span>}
-              <StateLabel state={p.state} words={states} />
+              {p.state === "ready" && p.works_here === false ? (
+                <span>{t("Access off")}</span>
+              ) : (
+                <>
+                  {p.default && <span>{t("Usual choice")}</span>}
+                  <StateLabel state={p.state} words={states} />
+                </>
+              )}
             </>
           ) : undefined
         }
@@ -362,6 +385,18 @@ export function ProviderRow({
           </>
         }
       >
+        {!asking && p.account && p.state !== "needs_sign_in" && p.state !== "not_installed" && (
+          <p className="pb-2 pl-11 text-sm text-fg2 wrap-anywhere narrow:pl-0">
+            {t("Account · {account}", { account: p.account })}
+          </p>
+        )}
+        {renewal && (
+          <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">
+            {t(
+              "Renew this program’s sign-in to keep scheduled work running. Check the account before continuing.",
+            )}
+          </p>
+        )}
         {connectionError && <ErrorNote error={connectionError} />}
         {may && setupCodex && (
           <div className="pb-3 pl-11 narrow:pl-0">
@@ -393,7 +428,7 @@ export function ProviderRow({
         {openCode && p.state !== "not_installed" && !asking && (
           <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
             {offersZenFree(p)
-              ? t("OpenCode Zen free models are available without an API key.")
+              ? t("OpenCode Zen lists models without a key. Check current prices before testing.")
               : t(
                   "Checking opens an empty OpenCode session. Look for models you can use without an API key.",
                 )}
@@ -424,7 +459,7 @@ export function ProviderRow({
           </p>
         )}
         {p.connected && <Plan p={p} />}
-        {promptCache && <ProviderPromptCache p={p} />}
+        {promptCache && (p.connected || p.prompt_cache?.mode) && <ProviderPromptCache p={p} />}
         {p.connected && p.manual_model && (
           <p className="pb-2 pl-11 text-sm text-mute wrap-anywhere narrow:pl-0">
             {t("Model set by you · {model}", { model: p.manual_model })}
@@ -432,10 +467,15 @@ export function ProviderRow({
         )}
         {may && p.connected && p.works_here != null && (
           <div className="pb-3 pl-11 narrow:pl-0">
+            {!p.works_here && p.answered_at && p.state === "ready" && (
+              <p role="status" className="mb-2 text-sm text-fg2">
+                {t("The model answered. Allow access here to chat, or choose another AI.")}
+              </p>
+            )}
             <Switch
               checked={p.works_here}
-              disabled={allow.isPending}
-              onChange={(allowed) => allow.mutate({ id: p.id, allowed })}
+              disabled={allow.isPending || access.pending || asking}
+              onChange={(allowed) => void allowWork(allowed)}
               label={
                 p.custom && p.kind !== "program"
                   ? t("Allow {name} in this workspace", { name: p.name })
@@ -477,7 +517,7 @@ export function ProviderRow({
           }}
           ready={(now) => {
             selectAcp(false);
-            onReady?.(now);
+            if (works(now)) onReady?.(now);
           }}
         />
       )}
@@ -499,84 +539,4 @@ export function ProviderRow({
       {access.dialog}
     </>
   );
-}
-
-/** How much of its plan is used, as the provider tells it, and when that starts again. */
-export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean }) {
-  const now = useNow();
-  const detect = useAction("providers.detect");
-  const may = useMayConnectAI();
-  if (!p.limits.length) return null;
-  return (
-    <div className={readOnly ? "flex flex-col gap-1" : "flex flex-col gap-1 pb-3 pl-11 narrow:pl-0"}>
-      <ul className="nums flex flex-col gap-2 text-sm text-fg2" aria-label={t("Plan limits")}>
-        {p.limits.map((l, i) => {
-          const reset = l.resets_at != null && Math.abs(l.resets_at) <= 8.64e15 ? l.resets_at : null;
-          const elapsed = reset != null && reset <= now;
-          return (
-            <li key={i} className="flex items-center gap-2">
-              {!elapsed && (
-                <svg viewBox="0 0 36 36" className="size-7 shrink-0" aria-hidden>
-                  <circle cx="18" cy="18" r="14" fill="none" strokeWidth="4" className="stroke-line" />
-                  <circle
-                    cx="18"
-                    cy="18"
-                    r="14"
-                    fill="none"
-                    strokeWidth="4"
-                    strokeLinecap="round"
-                    transform="rotate(-90 18 18)"
-                    pathLength="100"
-                    strokeDasharray={Math.max(0, Math.min(l.used_percent, 100)) + " 100"}
-                    className={l.used_percent >= 100 ? "stroke-fail" : "stroke-accent"}
-                  />
-                </svg>
-              )}
-              {elapsed
-                ? t("{limit} reset time has passed. Check again for current usage.", { limit: span(l) })
-                : reset
-                  ? t("{limit}: {used} used, starts again {when}", {
-                      limit: span(l),
-                      used: percent(l.used_percent / 100),
-                      when: new Intl.DateTimeFormat(locale(), {
-                        day: "numeric",
-                        month: "short",
-                        hour: "numeric",
-                        minute: "2-digit",
-                        timeZoneName: "short",
-                      }).format(reset),
-                    })
-                  : t("{limit}: {used} used", { limit: span(l), used: percent(l.used_percent / 100) })}
-            </li>
-          );
-        })}
-      </ul>
-      <CreditNotice p={p} />
-      <div className="flex flex-wrap items-center gap-2 text-sm text-mute">
-        {p.checked_at && t("Checked {when}", { when: when(p.checked_at, now) })}
-        {!readOnly && may && p.id === "codex" && (
-          <Button size="sm" kind="ghost" busy={detect.isPending} onClick={() => detect.mutate({ id: p.id })}>
-            {t("Refresh limits")}
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-/**
- * The engine names a limit after its window, in English (`codex/health.rs` `limits`). Such a name is
- * said again in the person's language; one the provider named itself stays as it is.
- */
-function span(l: Limit): string {
-  const m = l.window_minutes;
-  if (m == null) return l.name === "Plan" ? t("Plan") : l.name;
-  const [english, ours] =
-    m === 10_080
-      ? ["Weekly", t("Weekly")]
-      : m % 1440 === 0
-        ? [`${m / 1440} days`, tn(m / 1440, "1 day", "{n} days")]
-        : m % 60 === 0
-          ? [`${m / 60} hours`, tn(m / 60, "1 hour", "{n} hours")]
-          : [`${m} minutes`, tn(m, "1 minute", "{n} minutes")];
-  return l.name === english ? ours : l.name;
 }

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { asError, EngineError, type Provider, useCall } from "@/engine";
+import { asError, EngineError, type Provider, useCall, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog } from "@/kit";
 import { said } from "./said";
@@ -9,7 +9,8 @@ type Disclosure = {
   name: string;
   warning: string;
   note?: string | null;
-  action: "connect" | "sign_in";
+  account?: string | null;
+  action: "connect" | "sign_in" | "allow";
   opener?: RefObject<HTMLElement | null>;
 };
 type Decision = Disclosure & { answer: (yes: boolean) => void };
@@ -19,8 +20,10 @@ type Attempt = {
   submit: <T>(send: () => Promise<T>) => Promise<T>;
 };
 
-function AccessReview({ name, warning, note, action, opener, answer }: Decision) {
+function AccessReview({ name, warning, note, account, action, opener, answer }: Decision) {
   const cancel = useRef<HTMLButtonElement>(null);
+  const workspace = useWorkspace();
+  const grant = action === "allow";
   const signingIn = action === "sign_in";
   return (
     <Dialog
@@ -32,7 +35,11 @@ function AccessReview({ name, warning, note, action, opener, answer }: Decision)
       }}
       returnTo={opener}
       title={
-        signingIn ? t("Before you sign in to {name}", { name }) : t("Before you connect {name}", { name })
+        grant
+          ? t("Allow {name} in {workspace}?", { name, workspace: workspace.name })
+          : signingIn
+            ? t("Before you sign in to {name}", { name })
+            : t("Before you connect {name}", { name })
       }
       about={said(name, warning)}
       width="sm"
@@ -41,12 +48,24 @@ function AccessReview({ name, warning, note, action, opener, answer }: Decision)
           <Button ref={cancel} onClick={() => answer(false)}>
             {t("Cancel")}
           </Button>
-          <Button kind="primary" onClick={() => answer(true)}>
-            {signingIn ? t("Agree and sign in") : t("Agree and connect")}
+          <Button kind={grant ? "danger" : "primary"} onClick={() => answer(true)}>
+            {grant
+              ? t("Allow for this business")
+              : signingIn
+                ? t("Agree and sign in")
+                : t("Agree and connect")}
           </Button>
         </>
       }
     >
+      {account && <p className="font-medium wrap-anywhere">{t("Account · {account}", { account })}</p>}
+      {grant && (
+        <p>
+          {t(
+            "Agents here can send work to this program and use its account. Waiting work may resume immediately. You can turn access off in AI settings.",
+          )}
+        </p>
+      )}
       {note && <p>{said(name, note)}</p>}
       {signingIn && <p>{t("Signing in may start the program. Review its access again when you connect.")}</p>}
     </Dialog>
@@ -117,6 +136,8 @@ function providerIdentity(p: Provider) {
     p.before_connect,
     p.note,
     p.connected,
+    p.works_here,
+    p.answered_at,
     p.state,
     p.account,
     p.base_url,
@@ -141,8 +162,20 @@ export function useProviderAccess(p: Provider, allowed: boolean) {
   ) =>
     run(async ({ signal, review, submit }) => {
       const { before_connect: warning, name, note, id } = provider;
-      if (warning) {
-        if (!(await review({ name, warning, note, action, opener }))) return;
+      const grant = action === "allow";
+      const disclosure = grant ? note || warning : warning;
+      if (disclosure) {
+        if (
+          !(await review({
+            name,
+            warning: disclosure,
+            note: grant ? undefined : note,
+            account: provider.state !== "needs_sign_in" ? provider.account : null,
+            action,
+            opener,
+          }))
+        )
+          return;
         // A different window may change the provider before this list is refreshed.
         const list = await call("providers.list", {}, signal);
         const current = list.find((entry) => entry.id === id);

@@ -261,12 +261,15 @@ for (const language of ["en", "hi"] as const)
           await expect(dialog).toBeHidden();
           expect(readFileSync(join(log, "hermes.prompts"), "utf8").trim()).toBe("second:shared");
           expect(starts("hermes")).toBe(true);
-          await page.goto(`${app.url}/settings/ai`);
+          await page.getByRole("button", { name: words ? "AI settings" : "AI सेटिंग", exact: true }).click();
           // It does no work for this business until the owner switches it on, here.
           const allow = row("Hermes").getByRole("switch");
           await expect(allow).not.toBeChecked();
           await shoot("3-connected");
           await allow.click();
+          await dialog
+            .getByRole("button", { name: words ? "Allow for this business" : "इस कारोबार के लिए अनुमति दें" })
+            .click();
           await expect.poll(async () => (await one("hermes")).works_here).toBe(true);
           await expect(allow).toBeChecked();
 
@@ -524,6 +527,7 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
     await expect(page).toHaveURL(/\/settings\/ai\?provider=hermes$/);
     const row = page.getByRole("listitem", { name: "Hermes" });
     await expect(row).toBeFocused();
+    await expect(row).toContainText("आगे बढ़ने से पहले खाता जाँच लें");
     await expect(row.getByRole("button", { name: /फिर साइन इन करें/ })).toBeVisible();
     await app.call("routines.pause", { id: routine.id }, ws);
     expect(await warnings()).toEqual([]);
@@ -575,7 +579,7 @@ for (const language of ["en", "hi"] as const)
         .getByRole("button", { name: english ? "Agree and connect" : "ठीक है, जोड़ें", exact: true })
         .click();
       const group = page.getByRole("group", {
-        name: english ? "OpenCode Zen free models" : "OpenCode Zen के मुफ़्त मॉडल",
+        name: english ? "OpenCode Zen without a key" : "बिना कुंजी के OpenCode Zen मॉडल",
       });
       await expect(group.getByRole("radio")).toHaveCount(2);
       await expect(group).not.toContainText("opencode-go/fixture");
@@ -588,11 +592,28 @@ for (const language of ["en", "hi"] as const)
       const choice = () => app.call("providers.choices", {}, ws);
       const expected = { default: { provider_id: "opencode", model } };
       await expect.poll(choice).toMatchObject(expected);
+      await app.kill();
+      await app.restart();
       await page.reload();
       await expect(page.locator("main").first()).toBeVisible();
       expect(await choice()).toMatchObject(expected);
       const providers = (await app.call("providers.list", {}, ws)) as P[];
       expect(providers.find((p) => p.id === "opencode")).toMatchObject({ state: "ready", works_here: false });
+      await expect(
+        page.getByText((english ? "Saved choice" : "सहेजा गया चुनाव") + " · OpenCode · " + model),
+      ).toBeVisible();
+      const access = page.getByRole("listitem").filter({ hasText: "OpenCode" }).getByRole("switch");
+      await expect(access).not.toBeChecked();
+      await access.click();
+      await expect(dialog).toContainText("Studio");
+      await dialog
+        .getByRole("button", { name: english ? "Allow for this business" : "इस कारोबार के लिए अनुमति दें" })
+        .click();
+      await expect(page.locator("textarea[data-message]").first()).toBeVisible();
+      await page.reload();
+      await expect(page.locator("textarea[data-message]").first()).toBeVisible();
+      expect(await choice()).toMatchObject(expected);
+      expect(await app.call("conversations.list", {}, ws)).toEqual([]);
       expect(readFileSync(prompts, "utf8").trim().split("\n")).toEqual([model]);
     } finally {
       app.stop();
@@ -615,7 +636,7 @@ for (const language of ["en", "hi"] as const)
       const checkLabel = english ? "Check OpenCode models" : "OpenCode के मॉडल जाँचें";
       const agreeLabel = english ? "Agree and connect" : "ठीक है, जोड़ें";
       const cancelLabel = english ? "Cancel" : "रद्द करें";
-      const zenLabel = english ? "OpenCode Zen free models" : "OpenCode Zen के मुफ़्त मॉडल";
+      const zenLabel = english ? "OpenCode Zen without a key" : "बिना कुंजी के OpenCode Zen मॉडल";
       const otherLabel = english ? "Other OpenCode models" : "OpenCode के दूसरे मॉडल";
       mkdirSync(bin);
       writeFileSync(join(bin, "opencode"), standIn(home), { mode: 0o755 });
@@ -717,7 +738,7 @@ for (const language of ["en", "hi"] as const)
 
         // Simulating `opencode auth logout opencode-go` drops the Go model after another review without a new test prompt.
         await expect(models).toBeHidden();
-        await page.goto(`${app.url}/settings/ai`);
+        await page.getByRole("button", { name: english ? "AI settings" : "AI सेटिंग", exact: true }).click();
         await expect(row.getByRole("switch")).not.toBeChecked();
         await expect(page.getByRole("combobox").filter({ hasText: addedModel })).toBeVisible();
         rmSync(goKey);

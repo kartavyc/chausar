@@ -5,7 +5,7 @@ import { useState } from "react";
 import { type Provider, useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Link, usePlace } from "@/shell/router";
-import { Button, List, Load, Section, Spinner } from "@/kit";
+import { Button, ErrorNote, List, Load, Section, Spinner } from "@/kit";
 import { CodexCopies } from "@/features/ai/codex-copies";
 import { Backups } from "@/features/ai/backups";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
@@ -35,7 +35,7 @@ export function Ai() {
   const renew = parameters.get("provider");
   const program = parameters.get("program");
   // A jump to a preference should not start discovery of local programs.
-  const { query, list, looking } = useProviders(!!may && !target && !renew && !program);
+  const { query, list, looking, look, error } = useProviders(!!may && !target && !renew && !program);
   const [account, requestAccount] = useState(false);
   const pc = useComputer();
   const [more, setMore] = useState(false);
@@ -101,6 +101,7 @@ export function Ai() {
               <AccountGuide />
             </SettingTarget>
           )}
+          {may && error && !query.error && <ErrorNote error={error} onRetry={look} />}
           {group(t("In use"), mine)}
           {may && (mine.length > 0 || target === "default-ai") && (
             <Usual key={workspace.id} list={mine} requested={target === "default-ai"} />
@@ -131,7 +132,7 @@ export function Ai() {
               </span>
             )}
           </div>
-          {may && account && setup && <AddAccount close={() => requestAccount(false)} />}
+          {may && account && setup && <AddAccount key={workspace.id} close={() => requestAccount(false)} />}
           {may && adding && (
             <AddOwn
               key={workspace.id}
@@ -158,12 +159,13 @@ export function Ai() {
 /** What agents use when nothing else was chosen for them, and what to try when it fails. */
 function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
   const choices = useOp("providers.choices", {}, { topics: ["providers"] });
-  const choose = useAction("providers.set_default");
+  const choose = useAction("providers.set_default", { quiet: true });
   // With only one in use there was nothing to choose, so the engine names it on the AI itself.
   const now = choices.data?.default ?? { provider_id: list.find((p) => p.default)?.id };
   const ready = list.filter((p) => works(p) || (p.connected && p.id === now.provider_id));
   const spare = choices.data?.fallback ?? [];
   const others = ready.filter((p) => p.id !== now.provider_id && p.works_here !== false);
+  if (choices.error) return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
   if (!choices.data || (!ready.length && !spare.length))
     return requested && !choices.isPending ? (
       <SettingTarget name="default-ai" className="mb-10">
@@ -177,6 +179,12 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
     <SettingTarget name="default-ai" className="mb-10">
       <Section title={t("What agents use")}>
         <div className="flex flex-col gap-4 pt-2">
+          {ready.find((p) => p.id === now.provider_id && !works(p)) && (
+            <p className="text-sm text-fg2" role="status">
+              {t("The usual AI can’t work here. Check its connection and access, or choose another account.")}
+            </p>
+          )}
+          {choose.error && <ErrorNote error={choose.error} />}
           {ready.length > 0 && (
             <ModelPick
               value={now}

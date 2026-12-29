@@ -109,23 +109,20 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
   };
 
   return (
-    <section aria-labelledby={`${id}-title`} className="mb-5 space-y-3 rounded-lg border border-line p-4">
-      <h2 id={`${id}-title`} className="font-medium">
-        {t("Use a model you already have")}
-      </h2>
+    <section aria-labelledby={`${id}-title`} className="mb-5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={`${id}-title`} className="font-semibold">
+          {t("Use a model you already have")}
+        </h2>
+        <Button busy={scan.isPending} disabled={locked} onClick={search}>
+          {scan.data || scan.error ? t("Check again") : t("Check local addresses")}
+        </Button>
+      </div>
       <p className="text-sm text-fg2">
         {t(
-          "If Ollama or LM Studio is running on this computer with a model that works without a key, you can connect without signing in.",
+          "Check Ollama and LM Studio without signing in. This only reads model lists. Online models may still cost money.",
         )}
       </p>
-      <p className="text-sm text-fg2">
-        {t(
-          "Checking only reads model lists at the default addresses. Chausar leaves starting the server and downloading models to you.",
-        )}
-      </p>
-      <Button kind="primary" busy={scan.isPending} disabled={locked} onClick={search}>
-        {scan.data || scan.error ? t("Check again") : t("Check local addresses")}
-      </Button>
       <div role="status" className="text-sm text-fg2 empty:m-0!">
         {scan.isPending && t("Checking local addresses…")}
         {add.isPending && t("Asking it one short question")}

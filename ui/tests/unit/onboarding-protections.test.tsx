@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Agent, Provider } from "@/contracts";
 import { EngineError } from "@/engine";
 import { Powers } from "@/features/agents/powers";
+import { AddAccount } from "@/features/ai/accounts";
 import { AddOwn } from "@/features/ai/add-own";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { First } from "@/features/start/first";
@@ -30,7 +31,7 @@ vi.mock("@/engine", async (original) => ({
   useHasAll: () => false,
   useOp: () => ({}),
   useOperations: () => ({}),
-  useWorkspace: () => ({ id: "workspace-fixture" }),
+  useWorkspace: () => ({ id: "workspace-fixture", name: "Sample business" }),
 }));
 vi.mock("@/features/ai/use-providers", () => ({ useProviders: () => ({ list: providers() }) }));
 vi.mock("@/features/privacy/controls", () => ({ UsageChoice: () => null }));
@@ -51,6 +52,11 @@ vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   confirm,
   Avatar: () => null,
+  Select: ({ onChange }: { onChange: (value: string) => void }) => (
+    <button type="button" onClick={() => onChange("anthropic")}>
+      Anthropic
+    </button>
+  ),
   Segmented: ({
     options,
     onChange,
@@ -424,7 +430,7 @@ it("drops an approved attempt when setup closes before the fresh provider list a
 
 it("connects a program that requires no access agreement without sending consent", async () => {
   providers.mockReturnValue([{ ...program, before_connect: null, note: null }]);
-  call.mockResolvedValue({ ...program, state: "ready", connected: true, answered_at: 1 });
+  call.mockResolvedValue({ ...program, state: "ready", connected: true, default: true, answered_at: 1 });
   await render(<First />);
   await click("Use itSample program");
   expect(confirm).not.toHaveBeenCalled();
@@ -452,4 +458,49 @@ it("explains the boundary on a teammate’s read-only Powers view", async () => 
   expect(host.find((el) => el.tagName === "BUTTON")).toHaveLength(0);
   expect(confirm).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
+});
+
+it("discards a named account key when switching services and after a failed test", async () => {
+  const client = new QueryClient();
+  const close = vi.fn();
+  call.mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Account unavailable" }));
+  await act(() =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <TipProvider>
+          <AddAccount close={close} />
+        </TipProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  expect(host.textContent).toContain("Only Sample business can use this connection at first.");
+  const edit = (index: number, value: string) => {
+    const field = host.find((el) => el.tagName === "INPUT")[index]!;
+    const props = Object.entries(field).find(([key]) =>
+      key.startsWith("__reactProps"),
+    )?.[1] as ComponentProps<"input">;
+    Object.assign(field, { value });
+    return act(() => props.onChange?.({ target: { value } } as never));
+  };
+  const key = () => host.find((el) => el.tagName === "INPUT")[1] as unknown as HTMLInputElement;
+  await edit(0, "Studio");
+  await edit(1, "fixture-one");
+  await click("Anthropic");
+  expect(key().value).toBe("");
+  expect(call).not.toHaveBeenCalled();
+  await edit(1, "fixture-two");
+  const submit = () =>
+    act(async () => void dispatch(host, host.find((el) => el.tagName === "FORM")[0]!, "submit"));
+  await submit();
+  expect(key().value).toBe("");
+  expect(host.textContent).toContain("Account unavailable");
+  expect(close).not.toHaveBeenCalled();
+  await submit();
+  expect(call).toHaveBeenCalledExactlyOnceWith("providers.add", {
+    name: "Studio",
+    service: "anthropic",
+    key: "fixture-two",
+  });
+  expect(client.getMutationCache().getAll()).toHaveLength(0);
+  client.clear();
 });

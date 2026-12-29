@@ -283,3 +283,36 @@ test("exploring a saved server leaves this computer's welcome in place", async (
     second.url,
   ]);
 });
+
+test("first chat survives a restart without another test or an automatic send", async ({ page, fresh }) => {
+  const ws = await fresh.workspace("Red Kite");
+  fresh.ai.asked = [];
+  await fresh.open(page, "/", ws);
+  await expect(page.getByText("No account or AI charges")).toBeVisible();
+  await page.getByText("More ways to connect", { exact: true }).press("Enter");
+  const account = page.getByRole("button", { name: "Add account", exact: true });
+  await account.press("Enter");
+  const named = page.getByRole("dialog", { name: "Add account" });
+  await expect(named).toContainText("Only Red Kite can use this connection at first.");
+  await page.keyboard.press("Escape");
+  await expect(account).toBeFocused();
+  await page.getByRole("button", { name: "Add key OpenAI" }).click();
+  const connection = page.getByRole("dialog", { name: "Connect OpenAI" });
+  await expect(connection).toContainText("This key can be used across workspaces.");
+  expect(fresh.ai.asked).toHaveLength(0);
+  await connection.getByLabel("Key", { exact: true }).fill(KEYS.good);
+  await connection.getByRole("button", { name: "Connect", exact: true }).click();
+  const editor = page.locator("textarea[data-message]").first();
+  await expect(editor).toBeVisible();
+  expect(fresh.ai.asked).toHaveLength(1);
+  await fresh.kill();
+  await fresh.restart();
+  await page.reload();
+  await expect(editor).toBeVisible();
+  expect(fresh.ai.asked).toHaveLength(1);
+  expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
+  await editor.fill("Suggest a name for the art fair");
+  await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Here is a short answer.", { exact: true }).first()).toBeVisible();
+  expect(await fresh.call("conversations.list", {}, ws)).toHaveLength(1);
+});
