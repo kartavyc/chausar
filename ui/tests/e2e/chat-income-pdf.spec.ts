@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { File, Message, Provider, ReadOut, RunCall } from "../../src/contracts";
+import { desktopComputers } from "./computers";
 import { startEngine } from "./engine";
 import { testPort } from "./loopback";
 
@@ -119,9 +120,11 @@ test("ordinary chat hands a PDF to Codex on the first read and preserves the own
     const pdf = Buffer.from(bytes.base64!, "base64");
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
     const host = new URL(app.url).host;
-    await page.route(/.*/, (route) =>
-      new URL(route.request().url()).origin === app.url ? route.continue() : route.abort(),
-    );
+    await page.route(/.*/, (route) => {
+      const origin = new URL(route.request().url()).origin;
+      if (origin === "http://tauri.localhost") return route.fallback();
+      return origin === app.url ? route.continue() : route.abort();
+    });
     await page.routeWebSocket(
       (url) => url.host !== host,
       (socket) => socket.close(),
@@ -185,6 +188,20 @@ test("ordinary chat hands a PDF to Codex on the first read and preserves the own
     await expect(agents.first()).toContainText(question);
     await expect(agents.last()).toContainText(plan);
     await expect(page.getByText(correction, { exact: true })).toBeVisible();
+    expect(await history()).toEqual(before);
+    expect(await calls()).toEqual(recorded);
+
+    // Reopening the same chat in the desktop shell must not read the CV a second time.
+    await desktopComputers(page, app, ws, []);
+    await page.goto("http://tauri.localhost" + path);
+    const nav = page.getByRole("navigation", { name: "Main", exact: true });
+    await expect(nav.getByRole("link", { name: "Today", exact: true })).toBeVisible();
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(page.getByText(correction, { exact: true })).toBeVisible();
+    await expect(agents.last()).toContainText(plan);
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: info.outputPath("owner-cv.png") });
     expect(await history()).toEqual(before);
     expect(await calls()).toEqual(recorded);
   } finally {

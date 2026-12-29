@@ -43,7 +43,7 @@ export async function linkComputer(remote: Stage, workspace: string, role: "memb
 
 export async function desktopComputers(
   page: Page,
-  local: Stage,
+  local: Pick<Stage, "url" | "token">,
   here: string,
   saved: { id: string; name: string; url: string; token: string }[],
 ) {

@@ -178,6 +178,9 @@ test("only choosing the work opens it beside desktop chat and the saved plan sta
     expect(new URL(page.url()).searchParams.get("panel")).toBe(saved);
     await expect(editor).toHaveValue("Keep Friday free");
     await expect(editor).toBeInViewport();
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: info.outputPath("owner-plan.png") });
   } finally {
     app.ai.turns = before;
     await pages.stop();
