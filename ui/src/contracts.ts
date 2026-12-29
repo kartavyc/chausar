@@ -371,6 +371,8 @@ export type Agent = {
   dir?: string;
   /** Ask the AI to show a short plan at the start of longer work. Does not grant permission. */
   brief_plan?: boolean;
+  /** Explicitly opted out of the server's opening plans. */
+  brief_plan_off?: boolean;
   /** Flag possible gaps after a tool reply. AI checks also need background review consent. No retries. */
   finish_check?: boolean;
   /** The owner's choice waiting for work already in progress to finish. */
@@ -476,7 +478,7 @@ export type AgentCreate = {
   steer?: boolean | null;
   origin?: string | null;
   /** Ask for a brief opening plan in longer work. The stricter plan_first still takes priority. */
-  brief_plan?: boolean;
+  brief_plan?: boolean | null;
   /** Flag possible gaps after a tool reply. AI checks also need background review consent. No retries. */
   finish_check?: boolean;
 };
@@ -6763,6 +6765,10 @@ export type GetCommitAttribution = {
   agent_id?: string | null;
 };
 
+export type GetOpeningPlans = {
+  agent_id?: string | null;
+};
+
 export type GetPortrait = {
   id: string;
   revision: string;
@@ -10685,6 +10691,12 @@ export type Move2 = {
   allow_conflict?: boolean;
 };
 
+export type MoveFolder = {
+  folder_ids?: string[] | null;
+  /** Used on disks without stable folder identities. */
+  modified: number;
+};
+
 export type MoveIn = {
   from: string;
   to: string;
@@ -10705,6 +10717,13 @@ export type MoveInput = {
   event: string;
   /** The version you saw. A different saved version is a conflict. */
   version?: number | null;
+};
+
+export type MoveReview = {
+  file_id?: string | null;
+  version?: number | null;
+  folder?: MoveFolder | null;
+  destination?: MoveFolder | null;
 };
 
 export type MoveTimezone = {
@@ -11115,6 +11134,15 @@ export type Openers = {
 export type OpenersSave = {
   /** All of them. One left out is no longer used, and what it earned stays in the report. */
   openers: Opener[];
+};
+
+export type OpeningPlans = {
+  agent_id?: string | null;
+  default_on: boolean;
+  pause: PlanPause;
+  override_on?: boolean | null;
+  plan_first: boolean;
+  revision: string;
 };
 
 /** An operation this engine has, so a screen can tell what is available before offering it. */
@@ -13030,6 +13058,8 @@ export type PlanParts = {
   tasks?: PlanTaskPart[];
   connections?: PlanConnectionPart[];
 };
+
+export type PlanPause = "none" | "five_seconds" | "ten_seconds";
 
 export type PlanPreview = {
   plan_id: string;
@@ -15286,6 +15316,13 @@ export type RemovedAgent = {
 export type Rename = {
   id: string;
   name: string;
+};
+
+export type RenameIn = {
+  from: string;
+  to: string;
+  /** The item and existing destination selected in a folder listing. */
+  review?: MoveReview | null;
 };
 
 export type RenameSharedWorkspace = {
@@ -17605,6 +17642,9 @@ export type SetCommitAttribution = {
 export type SetContextPolicy = {
   previous: Timing;
   timing: Timing;
+  expected_scope?: SummaryScope | null;
+  expected_server?: Timing | null;
+  inherit?: boolean;
 };
 
 export type SetDigest = {
@@ -17620,6 +17660,17 @@ export type SetDigest = {
 export type SetLearning = {
   level: LearningLevel;
   expected: LearningLevel;
+};
+
+export type SetOpeningPlans = {
+  scope: "server";
+  previous: OpeningPlans;
+  enabled: boolean;
+  pause: PlanPause;
+} | {
+  scope: "agent";
+  previous: OpeningPlans;
+  override_on?: boolean | null;
 };
 
 export type SetPageReviewer = {
@@ -19042,6 +19093,16 @@ export type Summary = {
   profit: Record<string, Figure>;
   /** Still to be paid on issued invoices today, tax included. */
   outstanding: Record<string, Figure>;
+};
+
+export type SummaryScope = "server" | "inherited" | "workspace";
+
+export type SummaryTiming = {
+  timing: Timing;
+  percent: number;
+  history_tokens: number;
+  scope: SummaryScope;
+  server_timing?: Timing | null;
 };
 
 export type SupervisedBrowserProfile = {
@@ -22716,6 +22777,8 @@ export interface Ops {
   "agents.message": { input: AgentMessage; output: TeammateReceipt };
   /** See your agent notification preference (read) */
   "agents.notification_preference": { input: ById; output: AgentNotificationPreference };
+  /** See opening plan preferences (read) */
+  "agents.opening_plans": { input: GetOpeningPlans; output: OpeningPlans };
   /** Pause an agent (write) */
   "agents.pause": { input: ById; output: Agent };
   /** See an agent’s picture (read) */
@@ -22756,6 +22819,8 @@ export interface Ops {
   "agents.set_guidance": { input: SetAgentGuidance; output: WorkspaceGuidance };
   /** Save your agent notification preference (write) */
   "agents.set_notification_preference": { input: AgentNotificationChange; output: AgentNotificationPreference };
+  /** Change opening plan preferences (admin) */
+  "agents.set_opening_plans": { input: SetOpeningPlans; output: OpeningPlans };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
   /** Change instructions and style for every agent on this server (admin) */
@@ -23779,7 +23844,7 @@ export interface Ops {
   /** How full a conversation is (read) */
   "conversations.context": { input: ById; output: ConversationContext };
   /** See when long chats are shortened (read) */
-  "conversations.context_policy": { input: Empty; output: ContextPolicy };
+  "conversations.context_policy": { input: Empty; output: SummaryTiming };
   /** Start a conversation (write) */
   "conversations.create": { input: ConversationCreate; output: Conversation };
   /** See automated senders in a room (read) */
@@ -23853,7 +23918,7 @@ export interface Ops {
   /** Change team chat folders (admin) */
   "conversations.set_channel_folders": { input: SetChannelFolders; output: ChannelFolders };
   /** Set when long chats are shortened (admin) */
-  "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
+  "conversations.set_context_policy": { input: SetContextPolicy; output: SummaryTiming };
   /** Change how a room groups automated updates (write) */
   "conversations.set_digest": { input: SetDigest; output: Done };
   /** Change automatic follow-up suggestions (admin) */
@@ -24151,7 +24216,7 @@ export interface Ops {
   /** Make a folder (write) */
   "files.mkdir": { input: PathIn; output: Entry };
   /** Move or rename (write) */
-  "files.move": { input: MoveIn; output: File[] };
+  "files.move": { input: RenameIn; output: File[] };
   /** See whether a command is running by a file (read) */
   "files.near": { input: Which; output: unknown };
   /** Preview a file (read) */
