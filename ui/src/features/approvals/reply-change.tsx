@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Approval, InboxLibrary, LibraryFor } from "@/contracts";
-import { useCall } from "@/engine";
+import type { Approval, InboxLibrary, ReplyChange } from "@/contracts";
+import { useCall, useEvents } from "@/engine";
 import { t } from "@/i18n";
 import { ShownList } from "./shown";
 
@@ -31,12 +31,27 @@ export function ReplyChangeReview({
   ready: (bound?: string) => void;
 }) {
   const call = useCall();
-  const { thread_id, route } = (a.input as { conversation?: LibraryFor } | null)?.conversation ?? {};
+  const input = a.input as Partial<ReplyChange> | null;
+  const { thread_id, route } = input?.conversation ?? {};
+  const [outdated, markOutdated] = useState(false);
+  useEvents((event) => {
+    if (
+      event.workspace_id === a.workspace_id &&
+      event.topic === "inbox" &&
+      event.kind === "reply_library_changed" &&
+      event.entity_id === input?.connection_id
+    ) {
+      // This decision covers only the wording the owner saw. A replacement
+      // needs a new proposal, even if the previous comparison is in flight.
+      markOutdated(true);
+      ready(undefined);
+    }
+  });
   const [result, set] = useState<ReturnType<typeof compare> | null>(null);
   const bound = a.facts.bound;
   useEffect(() => {
     const ctl = new AbortController();
-    if (thread_id && route && bound) {
+    if (!outdated && thread_id && route && bound) {
       call("inbox.reply_library", { thread_id, route }, ctl.signal).then(
         (library) => {
           if (ctl.signal.aborted) return;
@@ -53,17 +68,17 @@ export function ReplyChangeReview({
       ctl.abort();
       ready(undefined);
     };
-  }, [a, bound, call, ready, route, thread_id]);
+  }, [a, bound, call, outdated, ready, route, thread_id]);
 
   const shown = (a.facts.shown ?? []).map((s) =>
-    result?.label === s.label ? { ...s, before: result.before } : s,
+    !outdated && result?.label === s.label ? { ...s, before: result.before } : s,
   );
   return (
     <>
       <ShownList shown={shown} tool={a.tool} all />
-      {!result && (
+      {(outdated || !result) && (
         <p role="status" className="mt-2 text-sm text-fg2">
-          {result === null && thread_id && route && bound
+          {!outdated && result === null && thread_id && route && bound
             ? t("Checking saved replies")
             : t("Check the saved replies in Inbox and ask for a new proposal.")}
         </p>
