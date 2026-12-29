@@ -24,6 +24,7 @@ mod browser_input;
 mod calls;
 mod continuation;
 mod reconnect;
+mod reply;
 mod research;
 mod review;
 mod scope;
@@ -477,7 +478,7 @@ impl Toolbox {
             let id = new_id("call");
             // An opaque selection belongs only to this request and its approval.
             let saved = if private {
-                chausar_files::store::reply::admit(tx, &id, &self.run_id, self.turn, &redact::value(input))?
+                chausar_files::store::reply::admit(tx, &id, &self.run_id, self.turn, &redact::value(input), &digest)?
             } else if matches!(spec.name.as_str(),
                 CHANGE_FOLLOW_UP | crate::agent::profile_proposal::OP | run::routine_report::TOOL
             ) {
@@ -828,5 +829,6 @@ impl ToolHost for Toolbox {
 }
 
 pub(crate) fn register(s: &mut chausar_kernel::Setup) {
+    reply::register(s);
     s.machine::<CallMachine>();
 }

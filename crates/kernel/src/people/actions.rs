@@ -22,14 +22,22 @@ pub(crate) fn private(c: &Ctx, tool: &str) -> bool {
 }
 
 pub(crate) fn request(c: &Ctx, mut a: Approval) -> Approval {
-    if private(c, &a.tool) {
-        a.summary.clone_from(&a.title);
-        a.input = json!({});
-        a.facts = Default::default();
-        a.because.clear();
-        a.answer_note = None;
-        a.result = None;
+    if crate::approval::private_reply(&a) {
+        if a.state == crate::approval::ApprovalState::Pending
+            && c.actor == Actor::Owner
+            && let Ok(review) = crate::approval::reply::for_review(c, &a)
+        {
+            return review;
+        }
+    } else if !private(c, &a.tool) {
+        return a;
     }
+    a.summary.clone_from(&a.title);
+    a.input = json!({});
+    a.facts = Default::default();
+    a.because.clear();
+    a.answer_note = None;
+    a.result = None;
     a
 }
 

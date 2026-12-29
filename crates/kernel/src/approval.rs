@@ -19,6 +19,8 @@ use std::fs::{File, TryLockError};
 use tokio_util::sync::CancellationToken;
 
 mod expiry;
+pub(crate) mod reply;
+pub use reply::{ReplyReview, check_reply_approval, private_reply, private_write};
 pub mod native;
 pub(crate) use expiry::{ApprovalExpiry, WatchApproval, expired_call, watch};
 
@@ -164,6 +166,7 @@ pub(crate) struct Ask<'a> {
 }
 /// Ask once: the same actor repeating the same call gets the same pending request.
 pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
+    let private = matches!(a.actor, Actor::Agent { .. }) && private_write(a.tool, a.input);
     let actor = serde_json::to_string(a.actor)?;
     let digest = request_digest(a.ws, &actor, a.tool, a.input);
     let old: Option<String> = tx
@@ -171,6 +174,10 @@ pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
         .optional()?;
     if let Some(id) = old {
         let previous = get(tx, &id)?;
+        if private && original_call(tx, &previous)?.as_deref() != a.tool_call {
+            // A duplicate invocation cannot borrow another call's eventual result.
+            return Err(Error::conflict("This request is already waiting for the owner."));
+        }
         if (!a.fixed || previous.facts.bound == a.facts.bound) && same_source(k, tx, &previous, a.facts)? {
             return Ok(previous);
         }
@@ -182,11 +189,13 @@ pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
     let id = new_id("apr");
     let summary = a.facts.summary.clone().unwrap_or_else(|| a.title.to_string());
     let delivery = native::initial(a.tool, a.input);
+    let receipt = private.then(|| reply::receipt(a.facts));
+    let (input, facts) = receipt.as_ref().map_or((a.input, a.facts), |(i, f)| (i, f));
     let review_until = a.review_until.map(|limit| limit.min(tx.now + LIFETIME));
     let expires_at = review_until.map_or(tx.now + LIFETIME, |limit| limit.min(tx.now + expiry::UNATTENDED));
     tx.execute(
         "INSERT INTO approvals(id,workspace_id,tool,title,summary,effect,input,facts,because,actor,agents,digest,state,expires_at,created_at,updated_at,native_permission_delivery) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)",
-        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, expires_at, tx.now, tx.now, delivery],
+        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, input.to_string(), serde_json::to_string(facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, expires_at, tx.now, tx.now, delivery],
     )?;
     let mut created = json!({"tool": a.tool, "summary": summary});
     if let Some(source) = &a.facts.approval_source {
@@ -202,7 +211,12 @@ pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
             .at(expires_at)
             .dedupe(format!("expiry:{id}")),
     )?;
-    get(tx, &id)
+    let req = get(tx, &id)?;
+    if private {
+        let host = k.ext::<ReplyReview>().ok_or_else(revoked)?;
+        (host.bind)(tx, &req, a.tool_call.ok_or_else(revoked)?, a.input, a.facts)?;
+    }
+    Ok(req)
 }
 
 /// Fingerprint of the exact request as stored when an approval is created.
@@ -235,8 +249,11 @@ pub(crate) fn already_reviewed(
             let id: String = row.get("id")?;
             if row.get::<_, String>("state")? == "pending" {
                 return Ok(Some(
-                    Error::new(Code::ApprovalRequired, "This request is already waiting for the owner.")
-                        .data(json!({"approval_id": id})),
+                    Error::new(
+                        if private_write(tool, input) { Code::Denied } else { Code::ApprovalRequired },
+                        "This request is already waiting for the owner.",
+                    )
+                    .data(json!({"approval_id": id})),
                 ));
             }
             return Ok(Some(Error::new(
@@ -293,6 +310,9 @@ pub struct EditedRequest {
 
 /// What a request would do now, bound as it is now, worked out as the one who asked would see it.
 pub async fn now(ctx: &Ctx, req: &Approval, input: &Value) -> Result<Facts> {
+    if private_reply(req) && reply::for_review(ctx, req)?.input != *input {
+        return Err(Error::invalid("Approve this request just once, as written."));
+    }
     let as_them = ctx.k.ctx(req.actor.clone(), Some(&req.workspace_id));
     bound_facts(&as_them, req, input).await
 }
@@ -391,13 +411,29 @@ async fn answer_inner(ctx: &Ctx, a: Answer, delegated: Option<OneTimeReview<'_>>
         }
         Ok(req)
     })?;
-    let fixed = delegated.is_some() || ctx.k.ops().get(&asked.tool).is_some_and(|op| op.fixed_approval);
+    let private = private_reply(&asked);
+    // Editing either into or out of private staging breaks the host receipt.
+    if matches!(asked.actor, Actor::Agent { .. })
+        && a.approve
+        && a.input.as_ref().is_some_and(|i| private_write(&asked.tool, i))
+    {
+        return Err(Error::invalid("Approve this request just once, as written."));
+    }
+    let asked =
+        if private && a.approve && asked.state == ApprovalState::Pending && asked.expires_at > ctx.k.now() {
+            reply::for_review(ctx, &asked)?
+        } else {
+            asked
+        };
+    let fixed =
+        private || delegated.is_some() || ctx.k.ops().get(&asked.tool).is_some_and(|op| op.fixed_approval);
     if fixed && a.approve && (a.input.is_some() || a.remember.is_some_and(|r| r != Remember::No)) {
         return Err(Error::invalid("Approve this request just once, as written."));
     }
     let current = match (a.approve, asked.state) {
         (true, ApprovalState::Pending) => {
-            Some(now(ctx, &asked, a.input.as_ref().unwrap_or(&asked.input)).await?)
+            let requester = ctx.k.ctx(asked.actor.clone(), Some(&asked.workspace_id));
+            Some(bound_facts(&requester, &asked, a.input.as_ref().unwrap_or(&asked.input)).await?)
         }
         _ => None,
     };
@@ -418,9 +454,21 @@ async fn answer_inner(ctx: &Ctx, a: Answer, delegated: Option<OneTimeReview<'_>>
             return Ok(Err(Error::new(Code::NotAllowedNow, "This request is too old to answer.")
                 .recovery("Start a new request if you still want this action.")));
         }
+        if private {
+            reply::reviewer(ctx, tx)?;
+            if a.approve && req.state == ApprovalState::Pending {
+                req = reply::restore(&ctx.k, tx, req)?;
+                if req.actor != asked.actor || req.input != asked.input || req.facts.bound != asked.facts.bound {
+                    return Err(revoked());
+                }
+            }
+        }
         if let Some(now) = current.as_ref().filter(|_| req.state == ApprovalState::Pending)
             && (a.seen.is_none() || a.seen != now.bound || fixed && req.facts.bound != now.bound)
         {
+            if private {
+                return Ok(Err(Error::conflict("This request changed. Ask the agent to make a new request.")));
+            }
             let changes = crate::shown::diff(&req.facts, now, None);
             // Brought up to date, so the next look shows what would run; an edit is not kept, as
             // nobody has said yes to it.
@@ -465,7 +513,7 @@ async fn answer_inner(ctx: &Ctx, a: Answer, delegated: Option<OneTimeReview<'_>>
         if !a.approve {
             tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Decline, a.note.as_deref())?;
         } else {
-            if let Some(facts) = current.as_ref().filter(|_| edited.is_none()) {
+            if let Some(facts) = current.as_ref().filter(|_| !private && edited.is_none()) {
                 // The same call, bound as it was read: kept with the request for the run's check.
                 tx.execute(
                     "UPDATE approvals SET facts=? WHERE id=?",
@@ -786,6 +834,24 @@ async fn finish(k: &Kernel, req: Approval, recovery: Option<&RecoverCommittedApp
     }
     // A resumed job must stop at an open attempt before the handler can choose another action key.
     let out = match open {
+        None if private_reply(&req) => {
+            let restored = k.db().write(|tx| {
+                let current = get(tx, &req.id)?;
+                if current.state != ApprovalState::Approved
+                    || !private_reply(&current)
+                    || current.workspace_id != req.workspace_id
+                    || current.actor != req.actor
+                {
+                    return Err(revoked());
+                }
+                reply::restore(k, tx, current)
+            });
+            match restored {
+                // A difference can quote the original text. Never journal that comparison.
+                Ok(full) => run_approved(&ctx, &full).await.map_err(|e| Error::new(e.code, e.message)),
+                Err(_) => Err(revoked()),
+            }
+        }
         Some(receipt) => Err(external::uncertain(&receipt)),
         None => run_approved(&ctx, &req).await,
     };
@@ -869,6 +935,7 @@ impl JobHandler for ApprovedCall {
 pub(crate) fn recover(k: &Kernel) -> Result<()> {
     k.db().write(|tx| {
         native::recover(tx)?;
+        reply::recover(tx)?;
         let ids: Vec<(String, String)> = {
             let mut q = tx.prepare("SELECT id, workspace_id FROM approvals WHERE state='approved'")?;
             q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?

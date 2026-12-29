@@ -71,15 +71,18 @@ fn release_files(tx: &Tx, run: &Run) -> Result<()> {
     }
     // Never load a file body from a tool input. Keep the query bounded even
     // when the same file was revised many times in one turn.
+    let continued = chausar_files::store::reply::continued(tx, &run.id, run.turn)?;
     let mut stmt = tx.prepare_cached(
-        "SELECT output, created_at, id FROM run_calls WHERE run_id=?1 AND workspace_id=?2 AND turn=?3
+        "SELECT output, created_at, id FROM run_calls WHERE run_id=?1 AND workspace_id=?2
+          AND (turn=?3 OR id IN (SELECT value FROM json_each(?4)))
           AND name='files.write' AND state='done' AND NOT replay AND output IS NOT NULL
           AND json_valid(input) AND json_type(input,'$.attach_to_reply')='true'
           ORDER BY rowid DESC LIMIT 80",
     )?;
-    let rows = stmt.query_map(params![run.id, run.workspace_id, run.turn], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
-    })?;
+    let rows = stmt
+        .query_map(params![run.id, run.workspace_id, run.turn, json!(continued).to_string()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))
+        })?;
     let requested: Vec<(File, i64, String)> = rows
         .filter_map(|row| match row {
             Ok((text, at, call)) => serde_json::from_str(&text).ok().map(|f| Ok((f, at, call))),

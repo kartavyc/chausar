@@ -6,17 +6,16 @@ pub(crate) use install::{recover, retry};
 
 use super::{File, FileState, Store, WriteOpts, version_changed};
 use crate::paths::{LINKED, RelPath};
-use chausar_kernel::{Actor, Code, Ctx, Error, NewEvent, Result, Tx, new_id};
+use chausar_kernel::{
+    Actor, Autonomy, Code, Ctx, Effect, Error, Facts, NewEvent, Result, Tx,
+    approval::{self, Approval},
+    new_id, policy,
+};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub fn private_write(name: &str, input: &Value) -> bool {
-    name == "files.write"
-        && input["attach_to_reply"] == true
-        && input["expect_id"].is_null()
-        && input["expect_version"].as_u64().unwrap_or(0) == 0
-}
+pub use chausar_kernel::approval::private_write;
 
 pub fn summary(input: &Value) -> Value {
     json!({"path":input["path"],"attach_to_reply":true})
@@ -26,7 +25,7 @@ pub fn summary(input: &Value) -> Value {
 // can infer a pending file from the public usage totals or this limit.
 fn check_size(tx: &Tx, run: &str, extra: usize) -> Result<()> {
     let used: i64 = tx.query_row(
-        "SELECT coalesce(sum(coalesce(length(bytes),0)+length(cast(input AS BLOB))),0)
+        "SELECT coalesce(sum(coalesce(length(bytes),0)+length(cast(input AS BLOB))+coalesce(length(cast(request AS BLOB)),0)+coalesce(length(cast(facts AS BLOB)),0)),0)
          FROM reply_drafts WHERE run=?",
         [run],
         |row| row.get(0),
@@ -46,18 +45,18 @@ fn stopped() -> Error {
 
 /// Save the redacted receipt separately from the public call log. The call
 /// digest still covers the real input, including the file body.
-pub fn admit(tx: &Tx, call: &str, run: &str, turn: u32, input: &Value) -> Result<Value> {
+pub fn admit(tx: &Tx, call: &str, run: &str, turn: u32, input: &Value, digest: &str) -> Result<Value> {
     tx.execute_batch(include_str!("reply/drafts.sql"))?;
     let receipt = input.to_string();
     check_size(tx, run, receipt.len())?;
     let changed = tx.execute(
-        "INSERT INTO reply_drafts(call,run,turn,chat,input)
-         SELECT ?1,r.id,r.turn,r.conversation_id,?4 FROM runs r
+        "INSERT INTO reply_drafts(call,run,turn,chat,input,workspace,agent,requester,continuation,digest)
+         SELECT ?1,r.id,r.turn,r.conversation_id,?4,r.workspace_id,r.agent_id,r.actor,r.turn,?5 FROM runs r
          JOIN conversations c ON c.id=r.conversation_id AND c.workspace_id=r.workspace_id
          WHERE r.id=?2 AND r.turn=?3 AND r.turn_open AND r.state='working'
            AND r.kind='chat' AND r.parent_run_id IS NULL AND r.task_id IS NULL
            AND c.kind='direct' AND c.state='open'",
-        params![call, run, turn, receipt],
+        params![call, run, turn, receipt, digest],
     )?;
     if changed != 1 {
         return Err(Error::new(Code::Denied, "This piece of work may not use that tool."));
@@ -76,6 +75,63 @@ pub fn discard(tx: &Tx, run: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn bind_review(tx: &Tx, call: &str, id: &str, digest: &str, input: &Value, facts: &Facts) -> Result<()> {
+    if !active(tx)? {
+        return Err(stopped());
+    }
+    let rel = RelPath::parse(input["path"].as_str().ok_or_else(stopped)?)?;
+    let request = input.to_string();
+    let shown = serde_json::to_string(facts)?;
+    let run: String = tx
+        .query_row("SELECT run FROM reply_drafts WHERE call=?", [call], |r| r.get(0))
+        .optional()?
+        .ok_or_else(stopped)?;
+    check_size(tx, &run, request.len() + shown.len())?;
+    if tx.execute(
+        "UPDATE reply_drafts SET approval=?,request=?,facts=?,pending_key=?
+        WHERE call=? AND digest=? AND approval IS NULL AND file IS NULL",
+        params![id, request, shown, rel.key(), call, digest],
+    )? != 1
+    {
+        return Err(stopped());
+    }
+    Ok(())
+}
+
+pub fn load_review(tx: &Tx, call: &str, a: &Approval) -> Result<(Value, Facts, String)> {
+    if !active(tx)? {
+        return Err(stopped());
+    }
+    tx.query_row(
+        "SELECT d.request,d.facts,d.digest FROM reply_drafts d
+         JOIN runs r ON r.id=d.run AND r.turn=d.continuation AND r.actor=d.requester
+           AND r.conversation_id=d.chat AND r.workspace_id=d.workspace AND r.agent_id=d.agent
+         JOIN conversations c ON c.id=d.chat AND c.workspace_id=d.workspace
+         JOIN run_calls h ON h.id=d.call AND h.run_id=d.run AND h.turn=d.turn AND h.workspace_id=d.workspace
+           AND h.approval_id=d.approval AND h.digest=d.digest AND h.name='files.write'
+           AND NOT h.replay AND h.state='asked' AND h.effect='write'
+         JOIN run_waits w ON w.run_id=d.run AND w.workspace_id=d.workspace
+           AND w.kind='approval' AND w.key='approval:'||d.approval AND w.state='open'
+         WHERE d.call=? AND d.approval=? AND d.run=? AND d.agent=? AND d.workspace=?
+           AND r.state IN ('working','waiting') AND r.kind='chat' AND r.task_id IS NULL AND r.parent_run_id IS NULL
+           AND c.kind='direct' AND c.state='open' AND d.file IS NULL",
+        params![call,a.id,a.actor.run_id(),a.actor.agent_id(),a.workspace_id],
+        |r| Ok((chausar_kernel::json_col(r,"request")?,chausar_kernel::json_col(r,"facts")?,r.get(2)?))
+    ).optional()?.ok_or_else(stopped)
+}
+
+/// A continued draft is still owned by its original call. Do not copy,
+/// replay, or move that receipt into the resumed turn.
+pub fn continued(tx: &Tx, run: &str, turn: u32) -> Result<Vec<String>> {
+    if !active(tx)? {
+        return Ok(Vec::new());
+    }
+    let mut q = tx.prepare_cached(
+        "SELECT call FROM reply_drafts WHERE run=? AND continuation=? AND turn<>continuation AND file IS NOT NULL",
+    )?;
+    Ok(q.query_map(params![run, turn], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
 impl Store {
     pub(crate) fn stage_reply(&self, c: &Ctx, path: &str, bytes: &[u8], opts: WriteOpts) -> Result<File> {
         let Actor::Agent { agent_id, run_id } = &c.actor else { return Err(stopped()) };
@@ -89,18 +145,28 @@ impl Store {
         let sha = hex::encode(Sha256::digest(bytes));
         let size = bytes.len() as u64;
         let mime = crate::mime::sniff(loc.rel.name(), &bytes[..bytes.len().min(4096)]);
-        c.write(|tx| {
+        c.write_with_approval_result("files.write", |tx| {
+            if c.approval().is_some() {
+                approval::check_reply_approval(c, tx)?;
+                // Reclaim the review copies before counting the staged bytes.
+                // A failed write rolls this back with the rest of staging.
+                tx.execute("UPDATE reply_drafts SET request=NULL,facts=NULL WHERE call=?", [call])?;
+            }
             if !active(tx)?
                 || !tx
                     .prepare_cached(
                         "SELECT 1 FROM reply_drafts d
-                 JOIN runs r ON r.id=d.run AND r.turn=d.turn AND r.conversation_id=d.chat
+                 JOIN runs r ON r.id=d.run AND r.turn=d.continuation AND r.conversation_id=d.chat
+                   AND r.actor=d.requester AND r.agent_id=d.agent AND r.workspace_id=d.workspace
                  JOIN run_calls a ON a.id=d.call AND a.run_id=r.id
                    AND a.turn=d.turn AND a.workspace_id=r.workspace_id
-                 WHERE d.call=? AND d.run=? AND r.agent_id=? AND r.workspace_id=? AND r.turn_open
-                   AND r.state='working' AND a.state='started' AND a.name='files.write' AND d.file IS NULL",
+                 WHERE d.call=? AND d.run=? AND r.agent_id=? AND r.workspace_id=?
+                   AND a.name='files.write' AND d.file IS NULL AND a.digest=d.digest AND NOT a.replay
+                   AND d.approval IS ?5 AND a.approval_id IS d.approval
+                   AND ((?5 IS NULL AND r.turn_open AND r.state='working' AND a.state='started')
+                      OR (?5 IS NOT NULL AND a.state='asked' AND r.state IN ('working','waiting')))",
                     )?
-                    .exists(params![call, run_id, agent_id, ws])?
+                    .exists(params![call, run_id, agent_id, ws, c.approval()])?
             {
                 return Err(stopped());
             }
@@ -147,7 +213,7 @@ impl Store {
             // admission. Use the order of the actual writes for version history.
             tx.execute(
                 "UPDATE reply_drafts SET rowid=(SELECT max(rowid)+1 FROM reply_drafts),
-                 key=?,file=?,bytes=?,note=? WHERE call=?",
+                 key=?,file=?,bytes=?,note=?,pending_key=NULL WHERE call=?",
                 params![rel.key(), json!(f).to_string(), bytes, opts.note, call],
             )?;
             Ok(f)
@@ -164,6 +230,30 @@ fn occupied(tx: &Tx, ws: &str, rel: &RelPath) -> Result<bool> {
         .exists(params![ws, rel.key()])?)
 }
 
+// Approval finishes staging, but the owner can still withdraw authority
+// before the reply commits. Include the original and current contributors.
+fn still_allowed(tx: &Tx, run: &str, id: &str) -> Result<bool> {
+    let a = approval::get(tx, id)?;
+    let mut authors: Vec<String> =
+        tx.query_row("SELECT hands FROM runs WHERE id=?", [run], |r| chausar_kernel::json_col(r, "hands"))?;
+    authors.extend(a.agents);
+    authors.sort();
+    authors.dedup();
+    let q = policy::Question {
+        workspace_id: &a.workspace_id,
+        agent_id: a.actor.agent_id(),
+        workflow_id: None,
+        authors: &authors,
+        tool: &a.tool,
+        usual: Effect::Write,
+        effect: a.effect,
+        facts: &a.facts,
+        autonomy: Autonomy::Suggest,
+        timezone: "UTC",
+    };
+    Ok(policy::recheck(tx, tx.now, &q)?.rule != policy::Rule::Deny)
+}
+
 /// None means an ordinary workspace save. For a draft, verify every revision
 /// against its actual successful host call, without trusting provider events.
 pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) -> Result<Option<bool>> {
@@ -173,7 +263,7 @@ pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) 
     let rel = RelPath::parse(&f.path)?;
     let Some(last) = tx
         .query_row(
-            "SELECT call FROM reply_drafts WHERE run=? AND turn=? AND chat=? AND key=?
+            "SELECT call FROM reply_drafts WHERE run=? AND continuation=? AND chat=? AND key=?
          AND file IS NOT NULL ORDER BY rowid DESC LIMIT 1",
             params![run, turn, chat, rel.key()],
             |row| row.get::<_, String>(0),
@@ -188,13 +278,26 @@ pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) 
     }
     let mut query = tx.prepare_cached(
         "SELECT d.file,d.bytes,d.note,a.state='done' AND a.name='files.write' AND a.output=d.file AND NOT a.replay
+         AND a.digest=d.digest AND a.approval_id IS d.approval AND a.effect='write'
+         AND EXISTS (SELECT 1 FROM runs r WHERE r.id=d.run AND r.workspace_id=d.workspace
+           AND r.agent_id=d.agent AND r.actor=d.requester AND r.conversation_id=d.chat AND r.turn=d.continuation)
+         AND (d.approval IS NULL OR EXISTS(
+            SELECT 1 FROM approvals p JOIN run_inputs i ON i.run_id=d.run AND i.kind='news' AND i.ref='approval:'||p.id
+              AND i.turn>d.turn AND i.turn<=d.continuation
+            WHERE p.id=d.approval AND p.state='done' AND p.tool=a.name AND p.result=d.file
+              AND p.workspace_id=d.workspace AND p.actor->>'$.agent_id'=d.agent AND p.actor->>'$.run_id'=d.run)),d.approval
          FROM reply_drafts d LEFT JOIN run_calls a ON a.id=d.call AND a.run_id=d.run AND a.turn=d.turn AND a.workspace_id=?1
-         WHERE d.run=?2 AND d.turn=?3 AND d.chat=?4 AND d.key=?5 ORDER BY d.rowid"
+         WHERE d.run=?2 AND d.continuation=?3 AND d.chat=?4 AND d.key=?5 ORDER BY d.rowid"
     )?;
     let mut rows = query.query(params![ws, run, turn, chat, rel.key()])?;
     let mut history = Vec::new();
     while let Some(row) = rows.next()? {
         if !row.get::<_, Option<bool>>(3)?.unwrap_or(false) {
+            return Ok(Some(false));
+        }
+        if let Some(id) = row.get::<_, Option<String>>(4)?
+            && !still_allowed(tx, run, &id)?
+        {
             return Ok(Some(false));
         }
         let v: File = serde_json::from_str(&row.get::<_, String>(0)?)?;
@@ -266,7 +369,7 @@ pub fn publish(tx: &Tx, run: &str, turn: u32, chat: &str, call: &str, f: &File) 
     crate::index::put(tx, f, &body)?;
     tx.execute(
         "UPDATE run_calls SET input=(SELECT input FROM reply_drafts WHERE call=run_calls.id)
-        WHERE id IN (SELECT call FROM reply_drafts WHERE run=? AND turn=? AND chat=? AND key=?)",
+        WHERE id IN (SELECT call FROM reply_drafts WHERE run=? AND continuation=? AND chat=? AND key=?)",
         params![run, turn, chat, rel.key()],
     )?;
     tx.after_commit(move || prepared.publish());
