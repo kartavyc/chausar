@@ -86,10 +86,15 @@ tools:
       const check = action(hi ? "जाँचें" : "Check");
       await check.click();
       await expect.poll(() => seen.includes("Bearer local-first")).toBe(true);
-      await expect(check).toBeEnabled();
+      await expect(panel).toContainText(
+        hi ? "सर्वर इस खाते की पुष्टि नहीं कर सका।" : "The server could not verify this account.",
+      );
+      const retry = action(hi ? "फिर से जाँचें" : "Retry check");
+      await expect(retry).toBeEnabled();
       await expect(panel).not.toContainText("local-first");
       revoked.clear();
-      await check.click();
+      await retry.click();
+      await expect(check).toBeEnabled();
       await expect.poll(async () => (await lookup())?.withheld?.map((t) => t.name)).toEqual(["lookup"]);
       expect((await lookup())?.tools).toEqual([]);
       expect(calls).toEqual([]);
