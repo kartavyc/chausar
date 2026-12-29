@@ -17226,6 +17226,8 @@ export type SenderPairingStatus = {
   /** The agent a live code is for. */
   agent_id?: string | null;
   expires_at?: number | null;
+  /** The sender must use Reply on the message containing their code. */
+  awaiting_confirmation?: boolean | null;
 };
 
 export type SenderPairingThread = {

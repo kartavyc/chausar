@@ -677,9 +677,9 @@
       },
       {
         "id": "OB-providers-021",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/ai-accounts.spec.ts",
-        "note": "Settings gives account guidance for subscriptions and keys, with provider links. Each provider decides whether a particular plan permits the intended use."
+        "note": "The account guide and English and Hindi setup explain individual program sign-ins, team and scheduled access, separate billing for keys and provider rules. Tests open the guide at 360 pixels and check the official links. No particular subscription is certified for an owner’s use."
       },
       {
         "id": "OB-providers-022",
@@ -1073,9 +1073,9 @@
       },
       {
         "id": "OB-communications-013",
-        "status": "partial",
-        "file": "ui/tests/e2e/voice-field.spec.ts",
-        "note": "Read messages and selections aloud, pause, repeat or skip sentences. Review local dictation in text fields before applying it. Tests use sample audio. Live microphone input and system voices vary by device."
+        "status": "tested",
+        "file": "ui/tests/unit/chat-dictation.test.tsx",
+        "note": "Chat dictation warns before ten minutes, stops the microphone and appends the last words in order without sending. Voice and selection tests cover local transcription, choice of reader and speed, pause and stop. Timers, device inputs and system speech were simulated."
       },
       {
         "id": "OB-communications-014",
@@ -1189,7 +1189,7 @@
         "id": "OB-remote-009",
         "status": "partial",
         "file": "ui/tests/e2e/access-history.spec.ts",
-        "note": "The owner can search the newest 500 device joins, departures and access changes with historical names. Per-agent limits record an agent-access change, but history omits the agent identities and before-and-after levels. Engine checks cover ordering and revocation despite damaged history. Separate administrator access remains unverified."
+        "note": "Owners can search 500 newest changes. Historical names and before and after permissions survive renames. Role caps and workspace changes update the affected saved assignments. Stale owners cannot read history. A separate administrator role remains open."
       },
       {
         "id": "OB-remote-010",
@@ -1746,8 +1746,8 @@
       {
         "id": "OB-settings-016",
         "status": "partial",
-        "file": "ui/tests/e2e/content-spend.spec.ts",
-        "note": "Tests cover cost estimates, actual charges and limits. Owners cannot select a pooled credit balance or choose which generations require approval."
+        "file": "ui/tests/unit/content-paid-review.test.tsx",
+        "note": "Owners can require approval for automated paid media and cap pictures and videos per run or across open orders. The separate account spending ceiling links to those limits for eligible owners. Selecting a pooled credit balance or different approval rules by type remains open."
       },
       {
         "id": "OB-desktop_shell-001",
@@ -2550,9 +2550,9 @@
         "id": "RZ-044",
         "area": "Administration",
         "name": "Reviewer control of actions",
-        "status": "partial",
-        "file": "ui/tests/unit/approval-review.test.tsx",
-        "note": "Queue and chat show the sender, recipient, file and draft version together. A changed recipient requires renewed review. Desktop cases also cover edited orders, price changes and owner decisions disappearing from a dashboard after resolution elsewhere. Shared outputs exclude owner requests. Live review across adapters remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/approval-recovery.spec.ts",
+        "note": "English and Hindi checks lose the response to an owner’s approval, restart and reopen the same recipient and receipt. Confirmed and uncertain delivery remain distinct. The mail server receives one submission while a different recipient still waits for approval. Loopback mail only.",
         "upstream": [
           "packages/adapters/src/approvals/approval-effect.ts"
         ]
@@ -3396,9 +3396,9 @@
         "id": "RZ-116",
         "area": "Approvals",
         "name": "Apply a spending ceiling across bots and spaces",
-        "status": "partial",
-        "file": "ui/tests/e2e/spending-limit-change.spec.ts",
-        "note": "One account limit reserves browser and paid connector actions across workspaces. Local tests cover calendar periods, settlement, recovery, conflicting edits and paired-device refusal. Standalone wallets and real settlement remain unverified.",
+        "status": "tested",
+        "file": "crates/connect/tests/research.rs",
+        "note": "The account ceiling applies across workspaces to browser checkout and paid connector actions. Local connector checks cover shared reservations, direct, agent and workflow requests, simultaneous attempts, uncertain receipts and recovery. AI charges, subscriptions and paid media have separate rules. No real payments were made.",
         "upstream": [
           "apps/api/src/routes/spending-limit.ts",
           "packages/db/src/billing/spending.ts",
@@ -4224,8 +4224,8 @@
         "area": "Administration",
         "name": "Notify a callback when a task settles or needs input",
         "status": "partial",
-        "file": "ui/tests/e2e/client-keys.spec.ts",
-        "note": "Callback approval binds the HTTPS destination to the reviewed scope and owner. Tests cover signing, revocation, opt-in and preventing unapproved transmissions. External delivery remains unverified.",
+        "file": "crates/engine/tests/openai_compat/callback_retry.rs",
+        "note": "Owner and client must approve the callback destination. Tests cover signed payloads and a local retry that stops after restart when the account loses chat access. The positive HTTPS delivery path requires a public receiver, so a successful external callback remains unverified.",
         "upstream": [
           "packages/adapters/src/tasks/task-callbacks.ts",
           "docs/bot-api.md"
@@ -4247,9 +4247,9 @@
         "id": "RZ-187",
         "area": "Administration",
         "name": "Forward audit events to a monitoring service",
-        "status": "partial",
-        "file": "crates/server/src/audit_forwarding.rs",
-        "note": "Four local checks cover owner control, endpoint validation, redacted forwarding after a delay, cursor recovery and an uncertain delivery held for review. No live monitoring receiver was used.",
+        "status": "tested",
+        "file": "crates/server/src/audit_forwarding/tests.rs",
+        "note": "A local HTTP receiver verifies actual delivery, redaction and delivery identifiers. After a redirect, a workspace hold and restart, the worker skips the held event and delivers the next eligible one. External HTTPS monitoring ingestion remains unverified.",
         "upstream": [
           "packages/adapters/src/webhooks/audit-forwarding.ts",
           "docs/self-host-audit-log.md"
@@ -4355,9 +4355,9 @@
         "id": "RZ-196",
         "area": "Desktop",
         "name": "Navigate history with native gestures and browser keys",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/desktop-history.spec.ts",
-        "note": "Simulated mouse side buttons move back and forward independently in two windows, survive reload and stop at an outside site. Browser keys have a handler. Physical trackpad gestures and hardware keys still need verification.",
+        "note": "Desktop browser tests exercise mouse side buttons and browser keys in two windows. Drafts stay put when the editor has focus. Forward navigation stops at a replaced branch after reload, with and without the Navigation API. Physical trackpad gestures and native WebKit remain unverified.",
         "upstream": [
           "apps/desktop/src/main/windows/history-navigation.ts"
         ]
