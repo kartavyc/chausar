@@ -957,6 +957,9 @@ pub fn register(s: &mut Setup) {
             let f = s.find(&ws, i.file_id.as_deref(), i.path.as_deref())?;
             s.k.db().read(|db| crate::kept::allow_extraction(db, &f))?;
             let p = s.content_path(&ws, &f, Some(f.version))?;
+            if crate::store::hash_file(&p)? != (f.sha256.clone(), f.size) {
+                return Err(Error::conflict("An attachment changed. Check the file and attach it again."));
+            }
             documents::text::extract(&p, &f.mime, &f.name)
         })
         .await?;

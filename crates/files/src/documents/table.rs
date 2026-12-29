@@ -425,7 +425,7 @@ fn from_data(d: &calamine::Data) -> Cell {
 
 /// Every part of a workbook unpacked and counted before anything reads it, so a small file that
 /// unpacks to gigabytes is refused instead of filling the memory.
-fn unpacked_size(bytes: &[u8], lim: &Limits) -> Result<()> {
+pub(super) fn unpacked_size(bytes: &[u8], lim: &Limits) -> Result<()> {
     let bomb = || {
         Error::invalid(format!(
             "The workbook unpacks to more than {} MB.",

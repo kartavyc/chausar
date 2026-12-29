@@ -26,7 +26,7 @@ pub fn extractable(mime: &str) -> bool {
     kind_of(mime, "").is_some_and(|k| !matches!(k, "text" | "markdown" | "csv" | "image"))
 }
 
-fn kind_of(mime: &str, name: &str) -> Option<&'static str> {
+pub fn kind_of(mime: &str, name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     Some(match mime {
         "application/pdf" => "pdf",
@@ -50,52 +50,123 @@ pub fn extract(path: &Path, mime: &str, name: &str) -> Result<Text> {
         Error::new(Code::InvalidInput, format!("Chausar cannot read text from {name} ({mime})."))
             .recovery("Supported: PDF, Word, Excel, PowerPoint, web pages, Markdown, CSV and plain text.")
     })?;
+    if std::fs::metadata(path)?.len() > super::table::Limits::default().file_bytes as u64 {
+        return Err(Error::invalid("This document is too large to read in one go.")
+            .recovery("Split it into files under 25 MB or paste the relevant text."));
+    }
     let mut t = Text { text: String::new(), kind: kind.into(), pages: None, note: None, untrusted: true };
     match kind {
         "pdf" => {
             let bytes = std::fs::read(path)?;
-            // The PDF reader can panic on damaged files; a damaged file must not take the engine down.
-            let pages = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem_by_pages(&bytes))
-                .map_err(|_| Error::invalid(format!("{name} looks damaged; its text could not be read.")))?
-                .map_err(|e| Error::invalid(format!("{name} could not be read as a PDF.")).detail(e))?;
-            t.pages = Some(pages.len() as u32);
-            t.text = pages
-                .iter()
-                .enumerate()
-                .map(|(i, p)| format!("--- Page {} ---\n{}", i + 1, tidy(p)))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            if pages.iter().all(|p| p.trim().is_empty()) {
-                t.text.clear();
-                t.note = Some("This PDF has no text layer. It looks like a scan or a picture of pages, and Chausar cannot read text from pictures yet.".into());
+            // A parser panic must not bring down the engine or leak the file name.
+            t = std::panic::catch_unwind(|| pdf(&bytes)).map_err(|_| bad_pdf())??;
+        }
+        "docx" | "pptx" | "xlsx" => {
+            let bytes = std::fs::read(path)?;
+            if bytes.starts_with(b"PK") {
+                super::table::unpacked_size(&bytes, &super::table::Limits::default())
+                    .map_err(|_| bad_office())?;
             }
+            (t.text, t.pages) = std::panic::catch_unwind(|| match kind {
+                "docx" => docx(path).map(|text| (text, None)),
+                "pptx" => pptx(path).map(|(text, n)| (text, Some(n))),
+                _ => sheets(path).map(|(text, n)| (text, Some(n))),
+            })
+            .map_err(|_| bad_office())?
+            .map_err(|e| e.recovery("Export a fresh copy or paste the relevant text."))?;
         }
-        "docx" => t.text = docx(path)?,
-        "pptx" => {
-            let (text, n) = pptx(path)?;
-            t.text = text;
-            t.pages = Some(n);
-        }
-        "xlsx" => {
-            let (text, n) = sheets(path)?;
-            t.text = text;
-            t.pages = Some(n);
-        }
-        "html" => t.text = html_text(&String::from_utf8_lossy(&std::fs::read(path)?)),
+        "html" => t.text = html_text(&decoded(path)?),
         "image" => {
             t.note = Some(
                 "This is a picture. It has no text layer, and Chausar cannot read text from pictures yet."
                     .into(),
             );
         }
-        _ => t.text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned(),
+        _ => t.text = decoded(path)?,
     }
     if t.text.len() > MAX_TEXT {
         t.text.truncate(t.text.floor_char_boundary(MAX_TEXT));
         t.note = Some("The text was cut short because the document is very long.".into());
     }
     if t.text.trim().is_empty() && t.note.is_none() {
-        t.note = Some("This document has no text in it.".into());
+        return Ok(Text {
+            note: Some("No readable text. Attach a text copy or paste the passage.".into()),
+            ..t
+        });
+    }
+    Ok(t)
+}
+
+fn decoded(path: &Path) -> Result<String> {
+    super::table_text::decode(&std::fs::read(path)?).map(|(text, _)| text).map_err(|_| {
+        Error::invalid("This file could not be read as text.")
+            .recovery("Save it as UTF-8 text or paste the relevant passage.")
+    })
+}
+
+fn bad_office() -> Error {
+    Error::invalid("This Office file is damaged or too large to unpack.")
+        .recovery("Export a fresh copy or paste the relevant text.")
+}
+
+fn bad_pdf() -> Error {
+    Error::invalid("This PDF could not be read. It may be damaged.")
+        .recovery("Export a fresh PDF or paste the relevant text.")
+}
+
+fn pdf(bytes: &[u8]) -> Result<Text> {
+    use pdf_extract::{Document, PlainTextOutput, output_doc_page};
+    super::table_pdf::unpacked_size(bytes, &super::table::Limits::default())
+        .map_err(|e| e.recovery("Split the PDF into smaller files or paste the relevant text."))?;
+    let mut doc = Document::load_mem(bytes).map_err(|_| bad_pdf())?;
+    if doc.is_encrypted() && doc.decrypt("").is_err() {
+        return Err(Error::invalid("The PDF is locked with a password.")
+            .recovery("Attach an unlocked copy or paste the relevant text. Do not share the password."));
+    }
+    let pages = doc.get_pages().len();
+    if pages == 0 {
+        return Err(bad_pdf());
+    }
+    let mut t = Text {
+        text: String::new(),
+        kind: "pdf".into(),
+        pages: Some(pages as u32),
+        note: None,
+        untrusted: true,
+    };
+    // The convenience reader silently stops on the first failed page. Distinguish
+    // damage from a valid page containing only an image, including mixed PDFs.
+    let mut blank = 0;
+    for page in 1..=pages.min(500) {
+        let mut text = String::new();
+        output_doc_page(&doc, &mut PlainTextOutput::new(&mut text), page as u32).map_err(|_| bad_pdf())?;
+        let text = tidy(&text);
+        if text.is_empty() {
+            blank += 1;
+            continue;
+        }
+        if !t.text.is_empty() {
+            t.text.push_str("\n\n");
+        }
+        t.text.push_str(&format!("--- Page {page} ---\n{text}"));
+        if t.text.len() > MAX_TEXT {
+            break;
+        }
+    }
+    if pages > 500 {
+        return Ok(Text {
+            note: Some("Only the first 500 pages were checked. Split the PDF to read later pages.".into()),
+            ..t
+        });
+    }
+    if blank == pages {
+        return Ok(Text { note: Some("This PDF has no readable text. It may be a scan. Attach a searchable PDF or paste the relevant text.".into()), ..t });
+    }
+    if blank > 0 {
+        return Ok(Text {
+            note: Some("Some pages have no text. Attach a searchable PDF to read them.".into()),
+            ..t
+        });
     }
     Ok(t)
 }
@@ -132,7 +203,7 @@ fn zip_part(path: &Path, part: &str) -> Result<Option<String>> {
 }
 
 /// Paragraphs, tabs, line breaks and table cells of WordprocessingML or DrawingML.
-fn ooxml_text(xml: &str, para: &str, text: &str) -> String {
+fn ooxml_text(xml: &str, para: &str, text: &str) -> Result<String> {
     let mut r = quick_xml::Reader::from_str(xml);
     let mut out = String::new();
     let mut inside = false;
@@ -156,17 +227,18 @@ fn ooxml_text(xml: &str, para: &str, text: &str) -> String {
                     _ => "",
                 });
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) if !inside => break,
+            Ok(Event::Eof) | Err(_) => return Err(bad_office()),
             _ => {}
         }
     }
-    tidy(&out)
+    Ok(tidy(&out))
 }
 
 fn docx(path: &Path) -> Result<String> {
     let xml = zip_part(path, "word/document.xml")?
         .ok_or_else(|| Error::invalid("This Word file has no document inside."))?;
-    Ok(ooxml_text(&xml, "p", "t"))
+    ooxml_text(&xml, "p", "t")
 }
 
 fn pptx(path: &Path) -> Result<(String, u32)> {
@@ -186,7 +258,7 @@ fn pptx(path: &Path) -> Result<(String, u32)> {
     let mut out = Vec::new();
     for (i, part) in &slides {
         let xml = zip_part(path, part)?.unwrap_or_default();
-        out.push(format!("--- Slide {i} ---\n{}", ooxml_text(&xml, "p", "t")));
+        out.push(format!("--- Slide {i} ---\n{}", ooxml_text(&xml, "p", "t")?));
     }
     Ok((out.join("\n\n"), slides.len() as u32))
 }
@@ -198,7 +270,7 @@ fn sheets(path: &Path) -> Result<(String, u32)> {
     let names = wb.sheet_names().to_vec();
     let mut out = Vec::new();
     for name in &names {
-        let Ok(range) = wb.worksheet_range(name) else { continue };
+        let range = wb.worksheet_range(name).map_err(|_| bad_office())?;
         let mut s = format!("--- Sheet {name} ---\n");
         for row in range.rows() {
             let cells: Vec<String> = row.iter().map(|c| c.to_string().replace(['\t', '\n'], " ")).collect();

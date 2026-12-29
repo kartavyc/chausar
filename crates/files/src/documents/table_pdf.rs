@@ -72,7 +72,7 @@ impl OutputDev for Letters {
 
 /// Every compressed part of the file unpacked into nothing first, so a small PDF that unpacks to
 /// gigabytes is refused before the reader holds it in memory.
-fn unpacked_size(bytes: &[u8], lim: &Limits) -> Result<()> {
+pub(super) fn unpacked_size(bytes: &[u8], lim: &Limits) -> Result<()> {
     let mut total = 0u64;
     let mut at = 0;
     while let Some(i) = find(&bytes[at..], b"stream") {

@@ -396,6 +396,10 @@ impl Drop for Leave {
 
 #[async_trait]
 impl Runtime for Codex {
+    fn prompt_tool(&self, operation: &str) -> String {
+        operation.replace('.', "_")
+    }
+
     fn capabilities(&self) -> Capabilities {
         capabilities()
     }

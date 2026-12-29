@@ -325,10 +325,18 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         input.push(files);
         told.transient_memory = true;
     }
+    let mut documents = context::documents::Documents::new();
     let mut teammate_receipt = false;
     if !scoped && !isolated {
         input.extend(crate::task::handoff_files::deliver(&ctx, &run, handoff_files, &mut prompt_guard).await);
-        input.extend(context::attachments(&ctx, &told.files).await);
+        documents = context::documents::deliver(
+            &ctx,
+            &run,
+            &told,
+            (!answer_only && r.runtime.capabilities().tools).then_some(r.runtime.as_ref()),
+            &mut input,
+        )
+        .await?;
         let shared = crate::own::teammate::deliver(&ctx, &run, &told.teammate_files).await;
         teammate_receipt = run.parent_run_id.is_none()
             && shared.iter().any(|i| matches!(i, Input::Image { .. } | Input::File { .. }));
@@ -390,7 +398,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     } else if answer_only {
         Arc::new(crate::brain::NoTools)
     } else {
-        Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?)
+        Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?.with_documents(documents))
     };
     let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
     let guarded_tools = (native_runtime || r.runtime.tracks_native_prompt_dispatch()).then(|| {

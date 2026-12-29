@@ -411,6 +411,10 @@ async fn content(parts: &[Input], attached: &Private) -> Result<Vec<Value>> {
 
 #[async_trait]
 impl Runtime for Claude {
+    fn prompt_tool(&self, operation: &str) -> String {
+        stream::wire_name(operation)
+    }
+
     fn capabilities(&self) -> Capabilities {
         capabilities()
     }

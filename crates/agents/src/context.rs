@@ -22,6 +22,7 @@ use serde_json::json;
 
 mod channel;
 mod chat;
+pub(crate) mod documents;
 
 /// About how many tokens a text takes. Errs on the high side for Indian scripts.
 pub fn tokens(text: &str) -> usize {
@@ -318,6 +319,7 @@ pub struct Assembled {
     pub memories: Vec<String>,
     /// Keep a slot for older, unversioned attachments so they cannot be silently substituted.
     pub files: Vec<Option<AttachmentRevision>>,
+    pub(crate) earlier_documents: Vec<AttachmentRevision>,
     pub local_file: Option<String>,
     pub teammate_files: Vec<(String, String)>,
 }
@@ -405,6 +407,7 @@ fn for_model(c: &Connection, m: &Message, teammate_thread: bool, model_client: b
         .iter()
         .filter_map(|part| match part {
             Part::Text { text } => Some(crate::mark::owner_text(text)),
+            Part::File { name, excluded_at: None, .. } => Some(crate::mark::inline("file name", name)),
             Part::MessageQuote { quote } => message::quotes::for_model(c, m, quote),
             _ => part.plain(),
         })
@@ -418,6 +421,7 @@ fn own_history(c: &Connection, parts: &[Part]) -> String {
     parts
         .iter()
         .filter_map(|part| match part {
+            Part::File { name, excluded_at: None, .. } => Some(crate::mark::inline("file name", name)),
             Part::Question {
                 text,
                 answer: Some(answer),
@@ -695,6 +699,8 @@ pub(crate) fn assemble_turn(
     }
     let before_inputs = blocks.len();
     let mut files = vec![];
+    let mut sources = vec![];
+    let mut quoted = false;
     let mut teammate_files = vec![];
     for i in inputs {
         if i.kind == crate::queue::browser_excerpt::KIND {
@@ -710,7 +716,7 @@ pub(crate) fn assemble_turn(
             blocks.push(format!("[From Chausar] {}", i.text));
             continue;
         };
-        let m = if packet.is_some() {
+        let mut m = if packet.is_some() {
             // Already verified above. A retry may carry the same pointer twice.
             let Some(m) = asked.remove(id) else { continue };
             m
@@ -740,14 +746,24 @@ pub(crate) fn assemble_turn(
         // Files an agent handed back are for the reader. A follow-up or
         // forwarded reply is not consent to send the bytes to another model.
         if matches!(m.sender, Sender::Owner | Sender::Person { .. }) {
-            files.extend(m.parts.iter().filter_map(|p| {
-                let Part::File { file_id, version, sha256, .. } = p else { return None };
-                Some(version.zip(sha256.clone()).map(|(version, sha256)| AttachmentRevision {
-                    id: file_id.clone(),
-                    version,
-                    sha256,
-                }))
-            }));
+            if m.parts.iter().any(|p| matches!(p, Part::File { .. }))
+                && (m.workspace_id != run.workspace_id || m.conversation_id != conv.id || m.seq <= floor)
+            {
+                return Err(chausar_kernel::people::nothing_here());
+            }
+            files.extend(m.parts.iter().filter_map(documents::revision));
+            // The verified document reference carries the name. Do not invite a
+            // filename lookup, or expose stale names, before checking access.
+            m.parts.retain(|p| !matches!(p, Part::File { mime, .. } if !documents::image(mime)));
+            if let Some(id) = &m.reply_to {
+                sources.push(id.clone());
+            }
+            for quote in message::quotes::references(&m.parts) {
+                quoted = true;
+                if message::quotes::passage(c, &m.workspace_id, &m.conversation_id, quote)?.is_some() {
+                    sources.push(quote.message_id.clone());
+                }
+            }
         }
         if let Some(guidance) = teammate::reply_guidance(c, run, &m)? {
             blocks.push(format!("[From Chausar] {guidance}"));
@@ -769,6 +785,11 @@ pub(crate) fn assemble_turn(
     } else {
         replay(c, &conv, a, floor, cut, last, model_client)?
     };
+    let earlier_documents = if conv.kind == ConversationKind::Direct && !model_client {
+        documents::earlier(c, run, floor, first_new, &sources, !quoted && files.is_empty())?
+    } else {
+        vec![]
+    };
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
         history_mark: crate::forget::mark(c)?,
@@ -783,6 +804,7 @@ pub(crate) fn assemble_turn(
         upto: last,
         memories,
         files,
+        earlier_documents,
         local_file: inputs.iter().find(|i| i.kind == kind::LOCAL_FILE).and_then(|i| i.reference.clone()),
         teammate_files,
     })

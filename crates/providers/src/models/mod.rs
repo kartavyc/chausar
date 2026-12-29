@@ -419,6 +419,10 @@ impl Api {
 
 #[async_trait]
 impl Runtime for Api {
+    fn prompt_tool(&self, operation: &str) -> String {
+        operation.replace('.', "__")
+    }
+
     fn capabilities(&self) -> Capabilities {
         if self.manual.is_some() {
             return Capabilities { steer: true, ..Capabilities::default() };

@@ -2,6 +2,27 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Attach an unlocked copy or paste the relevant text. Do not share the password.":
+    "बिना पासवर्ड वाली कॉपी अटैच करें या ज़रूरी पाठ पेस्ट करें। पासवर्ड साझा न करें।",
+  "Export a fresh copy or paste the relevant text.": "नई कॉपी एक्सपोर्ट करें या ज़रूरी पाठ पेस्ट करें।",
+  "This Office file is damaged or too large to unpack.": "यह Office फ़ाइल खराब है या खोलने के लिए बहुत बड़ी है।",
+  "Export a fresh PDF or paste the relevant text.": "नई PDF एक्सपोर्ट करें या ज़रूरी पाठ पेस्ट करें।",
+  "Save it as UTF-8 text or paste the relevant passage.": "इसे UTF-8 टेक्स्ट में सहेजें या ज़रूरी अंश पेस्ट करें।",
+  "Split it into files under 25 MB or paste the relevant text.":
+    "इसे 25 MB से छोटी फ़ाइलों में बाँटें या ज़रूरी पाठ पेस्ट करें।",
+  "Split the PDF into smaller files or paste the relevant text.":
+    "PDF को छोटी फ़ाइलों में बाँटें या ज़रूरी पाठ पेस्ट करें।",
+  "This PDF could not be read. It may be damaged.": "यह PDF पढ़ी नहीं जा सकी। हो सकता है कि यह खराब हो।",
+  "This document is too large to read in one go.": "यह दस्तावेज़ एक बार में पढ़ने के लिए बहुत बड़ा है।",
+  "This file could not be read as text.": "इस फ़ाइल का पाठ पढ़ा नहीं जा सका।",
+  "No readable text. Attach a text copy or paste the passage.":
+    "इस दस्तावेज़ में पढ़ने लायक पाठ नहीं है। पाठ वाली कॉपी अटैच करें या ज़रूरी अंश पेस्ट करें।",
+  "Only the first 500 pages were checked. Split the PDF to read later pages.":
+    "सिर्फ़ पहले 500 पन्ने जाँचे गए। आगे के पन्ने पढ़ने के लिए PDF को हिस्सों में बाँटें।",
+  "This PDF has no readable text. It may be a scan. Attach a searchable PDF or paste the relevant text.":
+    "इस PDF में पढ़ने लायक पाठ नहीं है। शायद यह स्कैन है। ऐसी PDF अटैच करें जिसमें शब्द खोज सकें या ज़रूरी पाठ पेस्ट करें।",
+  "Some pages have no text. Attach a searchable PDF to read them.":
+    "कुछ पन्नों पर पाठ नहीं है। उन्हें पढ़ने के लिए ऐसी PDF अटैच करें जिसमें शब्द खोज सकें।",
   "Check an agent’s files for changes": "एजेंट की फ़ाइलों में बदलाव देखें",
   "File checks need a Mac or Linux host.": "फ़ाइलों की जाँच के लिए Mac या Linux पर चलने वाला होस्ट चाहिए।",
   "Choose a different check or run Chausar on a Mac or Linux computer.":
@@ -191,14 +212,12 @@ export const hi: Words = {
   "{f} holds your whole home folder; name the folder inside it that is needed.":
     "{f} में आपका पूरा होम फ़ोल्डर है; उसके अंदर वह फ़ोल्डर बताएँ जो चाहिए।",
   "{f} is not a folder on this computer.": "{f} इस कंप्यूटर पर कोई फ़ोल्डर नहीं है।",
-  "{name} could not be read as a PDF.": "{name} को PDF के रूप में पढ़ा नहीं जा सका।",
   "{name} has no version {want}.": "{name} का कोई संस्करण {want} नहीं है।",
   "{name} is not a zip archive Chausar can open.": "{name} ऐसा zip आर्काइव नहीं है जिसे Chausar खोल सके।",
   "{name} is not in the trash. Say which version to go back to.":
     "{name} ट्रैश में नहीं है। बताएँ कि किस संस्करण पर लौटना है।",
   "{name} is {value} and too large to read in one go.":
     "{name} {value} का है और एक बार में पढ़ने के लिए बहुत बड़ा है।",
-  "{name} looks damaged; its text could not be read.": "{name} खराब लगती है; उसका पाठ पढ़ा नहीं जा सका।",
   "{name} was deleted for good.": "{name} हमेशा के लिए हटा दी गई।",
   "{name} would unpack to {value}, which is more than there is room for.":
     "{name} खुलने पर {value} बनेगी, जो उपलब्ध जगह से ज़्यादा है।",

@@ -388,6 +388,11 @@ pub enum SessionRemoval {
 #[async_trait]
 pub trait Runtime: Send + Sync {
     fn capabilities(&self) -> Capabilities;
+    /// Spelling of a short, registered Chausar tool in this runtime's prompt.
+    /// Use this for concrete calls supplied alongside an attachment.
+    fn prompt_tool(&self, operation: &str) -> String {
+        operation.into()
+    }
     /// The adapter uses the host's dispatch guard for prompts that could start native work.
     fn tracks_native_prompt_dispatch(&self) -> bool {
         false

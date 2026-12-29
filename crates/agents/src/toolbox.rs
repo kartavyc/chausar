@@ -2,6 +2,7 @@
 //! already happened, and every call goes through `Ctx::call` as the agent, so policy decides.
 
 use crate::agent::Agent;
+use crate::context::documents::{self, Documents};
 use crate::conversation::folder_access;
 use crate::mark::untrusted;
 use crate::redact;
@@ -179,6 +180,7 @@ pub fn shown(tool: &str, v: &Value) -> String {
 }
 
 pub struct Toolbox {
+    documents: Documents,
     ctx: Ctx,
     scope: Arc<Scope>,
     run_id: String,
@@ -230,6 +232,7 @@ impl Toolbox {
                     .exists([&run.conversation_id, &run.workspace_id])?)
             })?;
         Ok(Toolbox {
+            documents: Documents::new(),
             ctx,
             scope: Arc::new(Scope::new(run, agent.profile.tools, writer.is_none())),
             run_id,
@@ -248,6 +251,10 @@ impl Toolbox {
             .then(research::Research::default),
             writer,
         })
+    }
+    pub(crate) fn with_documents(mut self, documents: Documents) -> Self {
+        self.documents = documents;
+        self
     }
     fn check_reviewer(&self) -> Result<()> {
         if self.ctx.cancel.is_cancelled() {
@@ -614,14 +621,19 @@ impl ToolHost for Toolbox {
         if self.scope.only.is_some() && all.len() <= LISTED {
             return Ok(all); // so few that there is nothing to search for
         }
+        let has_document = self.documents.values().any(documents::Document::offered);
+        let attached = |name: &str| has_document && name == documents::READ;
         all.retain(|t| {
             let n = t.name.as_str();
-            (CORE.contains(&n) && !QUIET.contains(&n))
+            attached(n)
+                || (CORE.contains(&n) && !QUIET.contains(&n))
                 || self.requested.as_deref() == Some(n)
                 || HANDY.contains(&n)
                 || self.scope.initially_named(n)
         });
-        all.sort_by_key(|t| CORE.iter().position(|c| *c == t.name).unwrap_or(usize::MAX));
+        all.sort_by_key(|t| {
+            (!attached(&t.name), CORE.iter().position(|c| *c == t.name).unwrap_or(usize::MAX))
+        });
         all.truncate(LISTED);
         let mut out = self.search_spec()?;
         out.extend(all);
@@ -695,6 +707,17 @@ impl ToolHost for Toolbox {
         }
         self.check_tool(&name)?;
         let research = self.research_check(&spec.name, effect, &input).await?;
+        let document = (name == documents::READ)
+            .then(|| input["file_id"].as_str().and_then(|id| self.documents.get(id)))
+            .flatten();
+        if let Some(document) = document {
+            document.check(&self.ctx, &self.run_id)?;
+            if !document.first_request()? {
+                return Ok(json!(
+                    "This attachment was already requested this turn. Use the first result or its continuation. If it failed, explain the problem and ask for a readable copy."
+                ));
+            }
+        }
         if let Some((w, what)) = self.writer.as_ref().zip(in_words(&spec.title, facts.summary.as_deref())) {
             w.called(&call_key(&name, &input), what)?;
         }
@@ -711,7 +734,12 @@ impl ToolHost for Toolbox {
         if self.check_tool("providers.recheck").is_err() {
             ctx = ctx.without_optional_fetches();
         }
-        let r = ctx.call(&name, input).await;
+        let r = ctx.call(&name, input).await.and_then(|v| {
+            if let Some(document) = document {
+                document.check(&self.ctx, &self.run_id)?;
+            }
+            Ok(v)
+        });
         self.finish(&id, &name, &r)?;
         if let Some(check) = research {
             check.record(&r);

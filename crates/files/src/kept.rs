@@ -42,7 +42,7 @@ pub(crate) fn is_paper(c: &Connection, f: &File) -> Result<bool> {
     .query_row(rusqlite::params![f.workspace_id, f.id], |r| r.get(0))?)
 }
 
-pub(crate) fn allow_extraction(c: &Connection, f: &File) -> Result<()> {
+pub fn allow_extraction(c: &Connection, f: &File) -> Result<()> {
     if is_paper(c, f)? {
         return Err(Error::new(
             Code::NotAllowedNow,

@@ -3,6 +3,12 @@
 
 /// Media type for `name` whose content starts with `head`.
 pub fn sniff(name: &str, head: &[u8]) -> String {
+    // A UTF-16LE byte order mark is also a possible MPEG frame prefix.
+    if (head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]))
+        && let Some(m) = by_ext(name).filter(|m| is_text(m))
+    {
+        return m.into();
+    }
     if let Some(m) = magic(head) {
         // Office files and EPUB are zips; the name tells which.
         if m == "application/zip"

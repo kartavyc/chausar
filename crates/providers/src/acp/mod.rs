@@ -394,6 +394,10 @@ impl Acp {
 
 #[async_trait]
 impl Runtime for Acp {
+    fn prompt_tool(&self, operation: &str) -> String {
+        operation.replace('.', "_")
+    }
+
     fn capabilities(&self) -> Capabilities {
         // Before it was ever started, promise little.
         self.able(&self.known().hello.unwrap_or_default())

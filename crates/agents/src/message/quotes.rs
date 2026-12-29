@@ -76,7 +76,7 @@ pub(crate) fn check_text<'a>(text: &str, quotes: impl IntoIterator<Item = &'a Me
     Ok(())
 }
 
-fn passage(db: &Connection, ws: &str, chat: &str, q: &MessageQuote) -> Result<Option<String>> {
+pub(crate) fn passage(db: &Connection, ws: &str, chat: &str, q: &MessageQuote) -> Result<Option<String>> {
     let source: Option<String> = db
         .prepare_cached(
             "SELECT p.body->>'$.text' FROM messages m JOIN message_parts p ON p.message_id=m.id

@@ -69,7 +69,7 @@ async fn exclusion_survives_history_quotes_tools_rerun_branch_and_side_question(
     let first = brain.last().unwrap();
     assert!(matches!(
         first.input.as_slice(),
-        [_, Input::Image { .. }, Input::Image { .. }, Input::File { .. }]
+        [_, Input::Image { .. }, Input::Image { .. }, Input::Text { .. }]
     ));
     assert!(first.text().contains("plumsecret.png"));
     c.write(|tx| {
@@ -123,11 +123,11 @@ async fn exclusion_survives_history_quotes_tools_rerun_branch_and_side_question(
     c.call("messages.edit", json!({"id":m["id"],"text":"Please compare again","rerun":true})).await.unwrap();
     idle(&c, &chat).await;
     let rerun = brain.last().unwrap();
-    let [_, Input::Image { path, .. }, Input::File { name, .. }] = rerun.input.as_slice() else {
+    let [_, Input::Image { path, .. }, Input::Text { text }] = rerun.input.as_slice() else {
         panic!("{rerun:?}")
     };
     assert_eq!(std::fs::read_to_string(path).unwrap(), "mint.png");
-    assert_eq!(name, "labels.txt");
+    assert!(text.contains("labels.txt") && text.contains(d.as_str().unwrap()));
     let branch = c.call("conversations.branch", json!({"id":chat["id"]})).await.unwrap();
     let copies = c.call("messages.list", json!({"conversation_id":branch["id"]})).await.unwrap();
     assert!(copies.as_array().unwrap().iter().any(|x| x["parts"][1]["excluded_at"] == START));
