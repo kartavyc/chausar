@@ -1,3 +1,4 @@
+import { formatStudyHi } from "./format-study/hi";
 import { photoHi } from "./photo-hi";
 import { studioContextHi } from "./studio-context-hi";
 import { captionHi } from "./caption-hi";
@@ -16,6 +17,7 @@ import { videoHi } from "./video-hi";
 import { walkthroughHi } from "./walkthrough-hi";
 
 export const hi = {
+  ...formatStudyHi,
   "Use as agent portrait": "एजेंट के पोर्ट्रेट के लिए इस्तेमाल करें",
   "A picture preview is needed to crop a portrait.": "पोर्ट्रेट काटने के लिए तस्वीर का पूर्वावलोकन चाहिए।",
   "Choose an agent in this workspace to crop the Content picture preview for their portrait.":

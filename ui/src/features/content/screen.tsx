@@ -2,6 +2,7 @@ import { WordCut } from "./word-cut";
 import { CompareCuts } from "./compare-cuts";
 import { AssetActions, Download, Player } from "./assets";
 import { AddFiles } from "./imports";
+import { FormatStudy } from "./format-study";
 import { Studio } from "./studio";
 import { ChevronDown } from "lucide-react";
 import { useRef, useState } from "react";
@@ -82,7 +83,10 @@ export default function ContentScreen() {
       }
       actions={
         shown === "studio" || shown === "library" ? (
-          <AddFiles quiet={shown === "studio"} />
+          <>
+            {shown === "studio" && <FormatStudy />}
+            <AddFiles quiet={shown === "studio"} />
+          </>
         ) : shown === "projects" ? (
           <MakeNew />
         ) : shown === "generations" ? (
