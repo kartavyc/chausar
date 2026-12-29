@@ -33,6 +33,7 @@ import {
   projectMetaPath,
   sanitizeSlug,
 } from "./model";
+import { ActiveLinks } from "./interactive-link";
 import { type HeldChat, createProject } from "./projects";
 import { STARTERS, starterById } from "./starters";
 
@@ -121,6 +122,7 @@ export default function AppStudioScreen() {
         </List>
       )}
 
+      <ActiveLinks />
       {creating && (
         <CreateProjectDialog
           existingSlugs={new Set(projects.map((p) => p.slug))}

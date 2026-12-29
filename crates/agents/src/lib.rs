@@ -55,6 +55,7 @@ pub mod view;
 pub mod waking;
 mod year;
 
+pub use app_studio::AppViewer;
 pub use mark::untrusted;
 pub use mcp::Mcp;
 
@@ -148,6 +149,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 37, sql: include_str!("task/scratchpad.sql") },
             Migration { module: "agents", version: 38, sql: include_str!("agent/instruction_history.sql") },
             Migration { module: "agents", version: 39, sql: include_str!("conversation/channel_memory.sql") },
+            Migration { module: "agents", version: 40, sql: include_str!("app_studio/links.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

@@ -236,3 +236,68 @@ describe("App Studio bounded interaction runner", () => {
     expect(hi["Undo restore"]).toBeTruthy();
   });
 });
+
+describe("Untrusted app revisions", () => {
+  it.each([
+    { steps: [null] },
+    { steps: [{ kind: "invoke", blockId: "x" }] },
+    { steps: [{ kind: "add_item", blockId: "item_input", label: {} }] },
+    { assertions: [null] },
+    { assertions: [{ kind: "list_length", stateKey: "items", expected: -1 }] },
+    { id: "constructor" },
+    { id: "__proto__" },
+  ])("refuses malformed checks before rendering or running them (%j)", (patch) => {
+    const bp = STARTERS[0]!.create("Orders");
+    Object.assign(bp.checks[0]!, patch);
+    expect(parseAppBlueprint(serializeBlueprint(bp)).ok).toBe(false);
+  });
+  it("rejects conflicting item IDs, reserved keys and buttons without an action target", () => {
+    const app = STARTERS[0]!.create("Orders");
+    for (const patch of [
+      { initialState: { constructor: "unsafe" } },
+      {
+        initialState: {
+          items: [
+            { label: "A", id: "x" },
+            { label: "B", id: "x" },
+          ],
+        },
+      },
+      { blocks: [{ type: "action_button", id: "b", action: "increment", label: "Bad" }] },
+      { blocks: [{ type: "counter", id: "b", stateKey: "__proto__", label: "Bad" }] },
+      { blocks: [{ type: "counter", id: "b", stateKey: "boxes", min: 20, max: 10, label: "Bad" }] },
+      { schemaVersion: 2 },
+    ])
+      expect(parseAppBlueprint(JSON.stringify({ ...app, ...patch })).ok).toBe(false);
+  });
+  it("keeps repeated items independent after clearing and adding, and clamps button increments", () => {
+    const bp = STARTERS[0]!.create("Orders");
+    const add = { type: "add_item", listKey: "items", label: "Tea" } as const;
+    let state = applyPreviewAction(bp, createInitialState(bp), add);
+    state = applyPreviewAction(bp, state, { type: "clear_done", listKey: "items" });
+    state = applyPreviewAction(bp, state, add);
+    expect(Array.isArray(state.items) && new Set(state.items.map((item) => item.id)).size).toBe(3);
+    expect(applyPreviewAction(bp, state, { type: "increment", key: "boxes", delta: 100 }).boxes).toBe(50);
+  });
+});
+
+it("tests only visible rows and reports an empty Enter as a failed step", () => {
+  const bp = STARTERS[0]!.create("Orders");
+  bp.initialState.filter = "done";
+  const check = runInteractionCheck(
+    bp,
+    {
+      id: "filter",
+      name: "Visible row",
+      steps: [
+        { kind: "toggle_item", blockId: "pack_list", index: 0 },
+        { kind: "press_key", blockId: "item_input", key: "Enter" },
+      ],
+      assertions: [{ kind: "list_done_count", stateKey: "items", expected: 0 }],
+    },
+    { slug: "orders", version: 1, sha256: "review" },
+  );
+  expect(check.assertions[0]?.passed).toBe(true);
+  expect(check.steps[1]?.ok).toBe(false);
+  expect(check.passed).toBe(false);
+});

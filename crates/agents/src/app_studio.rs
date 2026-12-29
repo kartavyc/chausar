@@ -2,8 +2,13 @@
 //! beside them. Model requests only return data.
 mod blueprint;
 mod history;
+mod links;
+mod projection;
 mod restore;
 mod tree;
+mod viewer;
+
+pub use viewer::AppViewer;
 
 pub(crate) use restore::recover_all;
 
@@ -30,7 +35,7 @@ impl Drop for Lease {
     }
 }
 
-#[derive(Clone, Deserialize, JsonSchema)]
+#[derive(Clone, Deserialize, serde::Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "AppStudioRevision")]
 struct Revision {
@@ -224,4 +229,5 @@ pub(super) fn register(setup: &mut Setup) {
         edit,
     );
     tree::register(setup);
+    links::register(setup);
 }

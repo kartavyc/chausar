@@ -12,6 +12,16 @@ export const hi: Words = {
     "कई बार बिना फ़िल्टर के नौकरियाँ देखने के बाद खोज रोक दी गई है। आप कोई पद या कंपनी बता सकते हैं।",
   "Summarize useful matches. Use a requested role or company, or ask which direction to pursue.":
     "अब तक मिले काम के विकल्प संक्षेप में बताएँ। बताए गए पद या कंपनी की जाँच करें या पूछें कि आगे किस दिशा में खोजें।",
+  "Share an interactive app": "इंटरैक्टिव ऐप साझा करें",
+  "Review an interactive app": "इंटरैक्टिव ऐप की जाँच करें",
+  "See interactive app links": "इंटरैक्टिव ऐप के लिंक देखें",
+  "Close an interactive app link": "इंटरैक्टिव ऐप का लिंक बंद करें",
+  "Only the owner on this computer can manage app links.": "इस कंप्यूटर पर केवल मालिक ऐप के लिंक सँभाल सकते हैं।",
+  "This app cannot be shared with controls.": "यह ऐप नियंत्रणों के साथ साझा नहीं किया जा सकता।",
+  "Check for private fields, links, markup or controls that use hidden values.":
+    "निजी फ़ील्ड, लिंक, मार्कअप या छिपे मान इस्तेमाल करने वाले नियंत्रण जाँचें।",
+  "The app or its link changed. Reload the project and review it again.":
+    "ऐप या उसका लिंक बदल गया। प्रोजेक्ट फिर लोड करके दोबारा जाँचें।",
   Note: "ध्यान दें",
   "Choose when new messages join a reply": "चुनें कि नए संदेश जवाब में कब जुड़ें",
   "See when new messages join a reply": "देखें कि नए संदेश जवाब में कब जुड़ते हैं",

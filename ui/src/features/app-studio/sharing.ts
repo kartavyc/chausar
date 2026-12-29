@@ -53,9 +53,29 @@ export function snapshot(app: File, bp: AppBlueprint, workspace: string): Input<
   const privateField =
     /password|passcode|api[_ -]?key|(?:access|refresh|auth)[_ -]?token|secret|private[_ -]?key/i;
   if (Object.keys(bp.initialState).some((key) => privateField.test(key))) return null;
+  // A metric or template must not turn a saved input or an orphaned string into public text.
+  const inputs = new Set(bp.blocks.filter((b) => b.type === "text_input").map((b) => b.stateKey));
+  const choices = new Set(bp.blocks.filter((b) => b.type === "choice").map((b) => b.stateKey));
+  const state: AppState = Object.fromEntries(
+    Object.entries(bp.initialState).filter(
+      ([key, value]) => !inputs.has(key) && (typeof value !== "string" || choices.has(key)),
+    ),
+  );
+  const notes = { ...state };
+  for (const b of bp.blocks) {
+    if (b.type === "choice" && Object.hasOwn(state, b.stateKey)) {
+      notes[b.stateKey] = b.options.find((o) => o.value === state[b.stateKey])?.label ?? "";
+    }
+  }
   const widgets: Widget[] = [];
   for (const block of bp.blocks) {
-    const text = visibleValue(block, bp.initialState);
+    if (
+      block.type === "note" &&
+      Array.from(block.text.matchAll(/\{\{(\w+)\}\}/g)).some((m) => !Object.hasOwn(state, m[1]!))
+    )
+      return null;
+    if (block.type === "metric" && !Object.hasOwn(state, block.stateKey)) return null;
+    const text = visibleValue(block, block.type === "note" ? notes : state);
     if (text === null) continue;
     if (block.label && privateField.test(block.label)) return null;
     widgets.push({

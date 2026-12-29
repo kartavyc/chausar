@@ -68,6 +68,7 @@ pub const FATES: &[(&str, Fate)] = &[
         },
     ),
     ("agents", Power("profile: how freely the agent acts, its tools and provider", Asleep)),
+    ("app_studio_links", THIS_COMPUTER),
     (
         "approvals",
         // Delivery evidence belongs to the original program connection too.

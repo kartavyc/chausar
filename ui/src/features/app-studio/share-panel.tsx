@@ -3,8 +3,10 @@ import { useState } from "react";
 import type { Published } from "@/contracts";
 import { useCall, useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, Dialog, ErrorNote, Input, Section, Waiting, confirm, full, toast } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Section, Waiting, confirm, full, toast } from "@/kit";
 import { go } from "@/shell/router";
+import { Credential } from "./credential";
+import { InteractiveLink } from "./interactive-link";
 import type { AppBlueprint } from "./model";
 import { appChangeError } from "./operations";
 import {
@@ -37,14 +39,19 @@ export function SharePanel(props: Props) {
     "activity.list",
   ]);
   const server = useCurrentServer();
-  if (!online || me.error || !me.data?.host_owner || !supported) {
+  if (!online || me.error || !me.data?.host_owner) {
     return (
       <p className="p-4 text-sm text-fg2">
         {t("Open this project as the owner on the host computer with dashboard sharing available.")}
       </p>
     );
   }
-  return <Sharing key={server.id + "/" + props.app.id + "/" + props.app.version} {...props} />;
+  return (
+    <div key={server.id + "/" + props.app.id + "/" + props.app.version}>
+      <InteractiveLink app={props.app} metadata={props.metadata} blocked={props.blocked} />
+      {supported && <Sharing {...props} />}
+    </div>
+  );
 }
 
 function Sharing({ app, metadata, blueprint, blocked, reload }: Props) {
@@ -285,32 +292,6 @@ function Sharing({ app, metadata, blueprint, blocked, reload }: Props) {
           </div>
         </Dialog>
       )}
-    </div>
-  );
-}
-
-function Credential({ label, action, value }: { label: string; action: string; value: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <Input
-        readOnly
-        aria-label={label}
-        value={value}
-        onFocus={(e) => e.currentTarget.select()}
-        className="min-w-0 flex-1 font-mono"
-      />
-      <Button
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value);
-            toast(t("{field} copied", { field: label }));
-          } catch {
-            toast(t("Select the text and copy it manually."));
-          }
-        }}
-      >
-        {action}
-      </Button>
     </div>
   );
 }

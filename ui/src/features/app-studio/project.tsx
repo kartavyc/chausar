@@ -4,11 +4,24 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, Save } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { File } from "@/contracts";
 import { useEngine, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Empty, ErrorNote, Input, Page, Segmented, Tag, Waiting, cx, toast, toastError } from "@/kit";
+import {
+  Button,
+  Empty,
+  ErrorNote,
+  Input,
+  Page,
+  Segmented,
+  Tag,
+  Waiting,
+  confirm,
+  cx,
+  toast,
+  toastError,
+} from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import { useMay, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
@@ -67,9 +80,10 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
   const mayCreateChat = useMay("conversations.create");
   const owner = useOwner();
 
-  const [draftOverride, setDraftOverride] = useState<{ baseVersion: number; blueprint: AppBlueprint } | null>(
+  const [draftOverride, setDraftOverride] = useState<{ base: LoadedProject; blueprint: AppBlueprint } | null>(
     null,
   );
+  const [raw, setRaw] = useState<string | null>(null);
   const [saveNote, setSaveNote] = useState("");
   const [linking, setLinking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -108,28 +122,38 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
     },
   });
 
-  const loaded = projectQuery.data ?? null;
-  const draft =
-    loaded && draftOverride && draftOverride.baseVersion === loaded.appFile.version
-      ? draftOverride.blueprint
-      : (loaded?.blueprint ?? null);
+  // Keep both file identities pinned to the first edit, including an incomplete JSON draft.
+  const loaded = draftOverride?.base ?? projectQuery.data ?? null;
+  const draft = draftOverride?.blueprint ?? loaded?.blueprint ?? null;
   const setDraft = (next: AppBlueprint) => {
-    if (!loaded) return;
-    setDraftOverride({ baseVersion: loaded.appFile.version, blueprint: next });
+    if (loaded) setDraftOverride({ base: loaded, blueprint: next });
   };
 
   const reloadProject = async () => {
+    const fresh = await projectQuery.refetch();
+    if (fresh.error) {
+      toastError(appChangeError(fresh.error));
+      return;
+    }
     setDraftOverride(null);
+    setRaw(null);
+    setSaveNote("");
     setConflict(null);
     setHistorical(null);
-    await projectQuery.refetch();
   };
 
   const draftText = useMemo(() => (draft ? serializeBlueprint(draft) : ""), [draft]);
-  const hasUnsavedChanges = Boolean(loaded && draft && draftText !== loaded.savedText);
+  const parsed = useMemo(() => parseAppBlueprint(raw ?? draftText), [raw, draftText]);
+  const hasUnsavedChanges = Boolean(loaded && draft && (!parsed.ok || draftText !== loaded.savedText));
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedChanges]);
 
   async function saveChanges(forceAfterReload = false) {
-    if (!loaded || !draft || !mayWrite || saving || generating) return;
+    if (!loaded || !draft || !parsed.ok || !mayWrite || saving || generating) return;
     setSaving(true);
     try {
       let app = loaded.appFile;
@@ -139,6 +163,10 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
           toastError({ message: t("This app file was replaced. Reload the project before saving.") });
           return;
         }
+        if (latest.file.version !== conflict?.latestVersion) {
+          setConflict({ latestVersion: latest.file.version });
+          return;
+        }
         app = latest.file;
       }
       const written = await changeApp(engine, ws, slug, app, loaded.metaFile, {
@@ -146,11 +174,7 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
         text: serializeBlueprint(draft),
         note: saveNote.trim() || t("Saved app edits"),
       });
-      setSaveNote("");
-      setConflict(null);
-      setHistorical(null);
-      setDraftOverride(null);
-      await projectQuery.refetch();
+      await reloadProject();
       toast(t("Saved version {n}", { n: written.version }));
     } catch (e) {
       const err = e as Error & { code?: string; get?: (k: string) => unknown; recovery?: string };
@@ -230,7 +254,7 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
     );
   }
 
-  if (projectQuery.error || !loaded || !draft) {
+  if ((projectQuery.error && !draftOverride) || !loaded || !draft) {
     return (
       <Page title={t("App Studio")} up={{ to: "/app-studio", label: t("App Studio") }}>
         <ErrorNote
@@ -269,7 +293,7 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
               size="sm"
               icon={Save}
               busy={saving}
-              disabled={!hasUnsavedChanges || generating}
+              disabled={!hasUnsavedChanges || !parsed.ok || generating || !!historical}
               onClick={() => void saveChanges(false)}
             >
               {t("Save version")}
@@ -309,8 +333,20 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
                     key={f.name}
                     size="sm"
                     kind={f.name === slug ? "plain" : "ghost"}
-                    onClick={() => {
-                      if (f.name !== slug) go(`/app-studio/${f.name}`);
+                    onClick={async () => {
+                      if (f.name === slug || saving || generating) return;
+                      if (
+                        hasUnsavedChanges &&
+                        !(await confirm({
+                          title: t("Discard unsaved edits?"),
+                          about: t(
+                            "Your last saved version stays in history. Unsaved edits in the editor will be cleared.",
+                          ),
+                          action: t("Discard edits"),
+                        }))
+                      )
+                        return;
+                      go(`/app-studio/${f.name}`);
                     }}
                   >
                     {f.name}
@@ -323,6 +359,13 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
       }
     >
       <div className="flex h-full min-h-0 flex-col">
+        {hasUnsavedChanges && !parsed.ok && (
+          <p role="alert" className="border-b border-line px-4 py-2 text-sm text-fail">
+            {raw === null
+              ? t("Fix the draft before saving.") + " " + t(parsed.error)
+              : t("Fix the draft before saving. The preview shows the last valid JSON.")}
+          </p>
+        )}
         {conflict && (
           <div
             role="alert"
@@ -342,7 +385,12 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
               <Button size="sm" icon={RefreshCw} onClick={() => void reloadProject()}>
                 {t("Reload latest")}
               </Button>
-              <Button size="sm" busy={saving} onClick={() => void saveChanges(true)}>
+              <Button
+                size="sm"
+                busy={saving}
+                disabled={!parsed.ok || generating}
+                onClick={() => void saveChanges(true)}
+              >
                 {t("Save as new version")}
               </Button>
             </div>
@@ -357,7 +405,12 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
             )}
           >
             <AppPreview
-              key={`${slug}:${historical ? `hist-${historical.version}` : `live-${loaded.appFile.version}`}`}
+              key={JSON.stringify([
+                loaded.appFile.id,
+                historical?.sha256,
+                loaded.appFile.version,
+                shownBlueprint.initialState,
+              ])}
               blueprint={shownBlueprint}
               meta={loaded.meta}
               historicalVersion={historical?.version ?? null}
@@ -374,7 +427,9 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
             {activeTab === "edit" && (
               <BlueprintEditor
                 blueprint={draft}
-                readOnly={!mayWrite || loaded.meta.runtime !== "declarative" || generating}
+                raw={raw}
+                onRaw={setRaw}
+                readOnly={!mayWrite || loaded.meta.runtime !== "declarative" || generating || saving}
                 onChange={(next) => {
                   setHistorical(null);
                   setDraft(next);
@@ -390,7 +445,7 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
                   slug={slug}
                   onStartNew={owner && mayWrite && mayCreateChat ? startNewChat : undefined}
                   projectName={loaded.meta.name}
-                  generating={generating}
+                  generating={generating || saving}
                   hasUnsavedChanges={hasUnsavedChanges}
                   onBeforeSend={
                     mayWrite && loaded.meta.runtime === "declarative" ? keepBeforeRequest : undefined
@@ -421,7 +476,7 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
                   metadata={loaded.metaFile}
                   slug={slug}
                   canRestore={loaded.meta.runtime === "declarative"}
-                  generating={generating}
+                  generating={generating || saving}
                   hasUnsavedChanges={hasUnsavedChanges}
                   previewingVersion={historical?.version ?? null}
                   onPreviewVersion={(v) => {
@@ -459,13 +514,17 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
               />
             )}
 
-            {activeTab === "tests" && (
-              <TestsPanel
-                blueprint={shownBlueprint}
-                meta={loaded.meta}
-                build={{ slug, version: shownVersion, sha256: shownSha }}
-              />
-            )}
+            {activeTab === "tests" &&
+              (!historical && hasUnsavedChanges ? (
+                <p className="p-4 text-sm text-fg2">{t("Save your edits to test this version.")}</p>
+              ) : (
+                <TestsPanel
+                  key={shownSha}
+                  blueprint={shownBlueprint}
+                  meta={loaded.meta}
+                  build={{ slug, version: shownVersion, sha256: shownSha }}
+                />
+              ))}
           </div>
         </div>
       </div>

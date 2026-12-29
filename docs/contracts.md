@@ -538,6 +538,8 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 ## App Studio
 
 - `app_studio.change` checks the app and metadata revisions. `app_studio.capture` records the managed project tree when it changes. Use `app_studio.versions` and `app_studio.compare` before `app_studio.restore {slug, version, current, undo?}`. Intervening edits invalidate a restore.
+- Only the host owner can manage interactive links. `app_studio.publish_preview {slug, app, metadata}` takes both file revisions and returns the projected page, a content digest and any existing expiry. `app_studio.publish {source, content}` rechecks that review and makes one seven-day link or updates its copy at the existing address and deadline. Only creation returns the path and passcode. After a lost response use `app_studio.links {}` to check the grant. Use `app_studio.unpublish {app_id, generation}` to close it even if the project no longer opens. Grants stay on the original computer.
+- `GET /app-view/{token}` prompts for the passcode. A form POST checks access and reconstructs the approved version from its immutable file bytes. Only the fixed viewer runs, with no network, storage or workspace authority. Reader edits last in the current tab. Revocation blocks new reads and cannot recall delivered copies.
 
 ## dashboards
 

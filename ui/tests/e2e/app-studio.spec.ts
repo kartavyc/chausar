@@ -224,6 +224,15 @@ test("reviews, restores and undoes a version of every project file", async ({ pa
   const row = page.getByRole("listitem").filter({ hasText: "Saved project version" });
   await row.getByRole("button", { name: "Review changes" }).click();
   await expect(page.getByText("drafts/idea.md", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Try this project version" }).click();
+  const earlier = page.getByRole("region", { name: "App preview" }).filter({ hasText: "Viewing version 1" });
+  await earlier.getByRole("button", { name: "Increase Order boxes" }).click();
+  await expect(earlier.getByRole("spinbutton", { name: "Order boxes" })).toHaveAttribute(
+    "aria-valuenow",
+    "3",
+  );
+  await page.getByRole("button", { name: "Close preview", exact: true }).click();
+  await expect(page.getByRole("spinbutton", { name: "Order boxes" })).toHaveAttribute("aria-valuenow", "2");
   const notes = page.getByRole("listitem").filter({ hasText: "notes.md" });
   await notes.getByRole("button", { name: "Show content" }).click();
   await expect(page.getByText("First notes", { exact: true })).toBeVisible();

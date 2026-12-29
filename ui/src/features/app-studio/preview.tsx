@@ -3,7 +3,7 @@
  * Renders only validated React controls over local in-memory state. Never runs code or HTML.
  */
 import { Minus, Plus, RotateCcw, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { t } from "@/i18n";
 import { Button, Checkbox, IconButton, Input, Segmented, Status, Switch, Tag, cx } from "@/kit";
 import {
@@ -14,6 +14,7 @@ import {
   type AppState,
   type ChecklistItem,
   type LocalPreviewAction,
+  MAX_ITEMS,
   type ProjectMeta,
   applyPreviewAction,
   computeMetricValue,
@@ -69,6 +70,12 @@ export function AppPreview({
 
   const metrics = blueprint.blocks.filter((b) => b.type === "metric");
   const controls = blueprint.blocks.filter((b) => b.type !== "metric");
+  const noteValues = { ...state };
+  for (const b of controls) {
+    if (b.type === "choice") {
+      noteValues[b.stateKey] = b.options.find((o) => o.value === state[b.stateKey])?.label ?? "";
+    }
+  }
 
   return (
     <section aria-label={t("App preview")} className="flex flex-col gap-4 p-4">
@@ -109,7 +116,7 @@ export function AppPreview({
       <div
         data-preview-surface
         className={cx(
-          "flex flex-col gap-4 rounded-lg border border-line bg-surface p-4",
+          "flex flex-col gap-4 wrap-anywhere rounded-lg border border-line bg-surface p-4",
           ACCENT_BORDER[blueprint.accent],
         )}
       >
@@ -133,7 +140,12 @@ export function AppPreview({
 
         <div className="flex flex-col gap-4">
           {controls.map((block) => (
-            <BlockView key={block.id} block={block} state={state} dispatch={dispatch} />
+            <BlockView
+              key={block.id}
+              block={block}
+              state={block.type === "note" ? noteValues : state}
+              dispatch={dispatch}
+            />
           ))}
         </div>
       </div>
@@ -157,6 +169,7 @@ function BlockView({
   state: AppState;
   dispatch: (a: LocalPreviewAction) => void;
 }) {
+  const inputId = useId();
   switch (block.type) {
     case "metric":
       return null;
@@ -184,7 +197,27 @@ function BlockView({
                 })
               }
             />
-            <span className="nums min-w-10 text-center font-semibold" data-counter-id={block.id}>
+            <span
+              className="nums min-w-10 text-center font-semibold"
+              data-counter-id={block.id}
+              role="spinbutton"
+              tabIndex={0}
+              aria-label={block.label}
+              aria-valuenow={value}
+              aria-valuemin={block.min}
+              aria-valuemax={block.max}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                e.preventDefault();
+                dispatch({
+                  type: "increment",
+                  key: block.stateKey,
+                  delta: e.key === "ArrowUp" ? step : -step,
+                  min: block.min,
+                  max: block.max,
+                });
+              }}
+            >
               {value}
             </span>
             <IconButton
@@ -208,8 +241,10 @@ function BlockView({
     }
     case "text_input": {
       const text = typeof state[block.stateKey] === "string" ? (state[block.stateKey] as string) : "";
+      const list = block.addToListKey && state[block.addToListKey];
+      const full = Array.isArray(list) && list.length >= MAX_ITEMS;
       const addItem = () => {
-        if (!block.addToListKey || !text.trim()) return;
+        if (full || !block.addToListKey || !text.trim()) return;
         dispatch({
           type: "add_item",
           listKey: block.addToListKey,
@@ -219,28 +254,35 @@ function BlockView({
       };
       return (
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={`preview-${block.id}`} className="font-medium">
+          <label htmlFor={inputId} className="font-medium">
             {block.label}
           </label>
           <div className="flex gap-2 narrow:flex-col">
             <Input
-              id={`preview-${block.id}`}
+              id={inputId}
+              maxLength={block.addToListKey ? 200 : 2048}
+              autoComplete="off"
               value={text}
               placeholder={block.placeholder}
               onChange={(e) => dispatch({ type: "set", key: block.stateKey, value: e.target.value })}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && block.addToListKey) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && block.addToListKey) {
                   e.preventDefault();
                   addItem();
                 }
               }}
             />
             {block.addToListKey && (
-              <Button className="shrink-0" disabled={!text.trim()} onClick={addItem}>
+              <Button className="shrink-0" disabled={full || !text.trim()} onClick={addItem}>
                 {block.addLabel || t("Add")}
               </Button>
             )}
           </div>
+          {full && (
+            <p className="text-sm text-fg2" role="status">
+              {t("This list has reached its limit of 100 items.")}
+            </p>
+          )}
         </div>
       );
     }

@@ -1,4 +1,64 @@
 export const hi = {
+  "Block {id}": "ब्लॉक {id}",
+  "Looks like a saved secret ({kind}). Remove keys and tokens from app files.":
+    "सहेजी हुई गोपनीय जानकारी ({kind}) जैसी लगती है। ऐप की फ़ाइलों से कुंजियाँ और टोकन हटाएँ।",
+  "Contains raw HTML or script syntax. Preview renders plain text only and never runs scripts.":
+    "इसमें HTML या स्क्रिप्ट है। झलक में केवल सादा पाठ दिखता है और स्क्रिप्ट नहीं चलती।",
+  "Contains a web address. Local previews stay offline and never fetch remote assets.":
+    "इसमें वेब पता है। स्थानीय झलक ऑफ़लाइन रहती है और बाहर से कुछ नहीं लाती।",
+  "This app has no matching control. Choose another step.": "इस ऐप में ऐसा कोई नियंत्रण नहीं है। दूसरा चरण चुनें।",
+  "Nothing was added. Check the item text and list limit.":
+    "कुछ नहीं जोड़ा गया। आइटम का पाठ और सूची की सीमा जाँचें।",
+  "Added {item}": "{item} जोड़ा गया",
+  "Pressed Enter in {field}": "{field} में एंटर दबाया",
+  "This list has reached its limit of 100 items.": "इस सूची में 100 आइटम की सीमा पूरी हो गई है।",
+  "Fix the draft before saving.": "सहेजने से पहले ड्राफ़्ट सुधारें।",
+  "Share an interactive app": "इंटरैक्टिव ऐप साझा करें",
+  "Review an interactive app": "इंटरैक्टिव ऐप की जाँच करें",
+  "See interactive app links": "इंटरैक्टिव ऐप के लिंक देखें",
+  "Close an interactive app link": "इंटरैक्टिव ऐप का लिंक बंद करें",
+  "Only the owner on this computer can manage app links.": "इस कंप्यूटर पर केवल मालिक ऐप के लिंक सँभाल सकते हैं।",
+  "This app cannot be shared with controls.": "यह ऐप नियंत्रणों के साथ साझा नहीं किया जा सकता।",
+  "Check for private fields, links, markup or controls that use hidden values.":
+    "निजी फ़ील्ड, लिंक, मार्कअप या छिपे मान इस्तेमाल करने वाले नियंत्रण जाँचें।",
+  "Close this interactive link?": "यह इंटरैक्टिव लिंक बंद करें?",
+  "New visits will be blocked. Copies already open or saved can still be used.":
+    "अब लिंक नहीं खुलेगा। पहले से खुली या सहेजी गई प्रतियाँ इस्तेमाल की जा सकेंगी।",
+  "Close link": "लिंक बंद करें",
+  "Interactive link closed": "इंटरैक्टिव लिंक बंद हो गया",
+  "Close interactive link": "इंटरैक्टिव लिंक बंद करें",
+  "Interactive links": "इंटरैक्टिव लिंक",
+  "Missing project": "प्रोजेक्ट नहीं मिला",
+  "Readers can try the controls. Changes stay in their tab. Saved text inputs, filtered-out items, files and chat stay private.":
+    "पाठक नियंत्रण आज़मा सकते हैं। बदलाव उनके टैब तक सीमित हैं। सहेजा हुआ इनपुट, फ़िल्टर से छिपे आइटम, फ़ाइलें और चैट निजी रहते हैं।",
+  "The interactive link matches the saved app.": "इंटरैक्टिव लिंक पर सहेजा हुआ ऐप है।",
+  "The interactive link shows version {n}.": "इंटरैक्टिव लिंक पर संस्करण {n} है।",
+  "Review interactive version {n}": "इंटरैक्टिव संस्करण {n} जाँचें",
+  "Update the interactive link?": "इंटरैक्टिव लिंक अपडेट करें?",
+  "Update interactive link": "इंटरैक्टिव लिंक अपडेट करें",
+  "Make interactive link": "इंटरैक्टिव लिंक बनाएँ",
+  "Anyone with the link and passcode can use these controls and see all options. The app always opens at the starting values.":
+    "लिंक और पासकोड वाला कोई भी व्यक्ति ये नियंत्रण इस्तेमाल कर सकता है और सभी विकल्प देख सकता है। ऐप हमेशा शुरुआती मानों के साथ खुलता है।",
+  "All data readers receive": "पाठकों को मिलने वाला पूरा डेटा",
+  "Interactive link ready": "इंटरैक्टिव लिंक तैयार है",
+  "Fix the draft before saving. The preview shows the last valid JSON.":
+    "सहेजने से पहले ड्राफ़्ट सुधारें। झलक में पिछला सही JSON दिख रहा है।",
+  "Return to last valid JSON": "पिछले सही JSON पर लौटें",
+  "An app can have up to 40 blocks.": "एक ऐप में अधिकतम 40 ब्लॉक हो सकते हैं।",
+  "Starting value": "शुरुआती मान",
+  "Discard unsaved edits?": "बिना सहेजे बदलाव हटाएँ?",
+  "Discard edits": "बदलाव हटाएँ",
+  "Save your edits to test this version.": "यह संस्करण जाँचने के लिए अपने बदलाव सहेजें।",
+  "Try this project version": "प्रोजेक्ट का यह संस्करण आज़माएँ",
+  "Keep the app file under 128 KB.": "ऐप की फ़ाइल 128 केबी से छोटी रखें।",
+  "Use version 1 of the app format.": "ऐप के फ़ॉर्मैट का संस्करण 1 इस्तेमाल करें।",
+  "Use a simple field name for each control.": "हर नियंत्रण के लिए सरल फ़ील्ड नाम रखें।",
+  "Use a positive step and check the counter limits.": "चरण शून्य से बड़ा रखें और काउंटर की सीमाएँ जाँचें।",
+  "Choose a field and a valid action for each button.": "हर बटन के लिए फ़ील्ड और मान्य कार्रवाई चुनें।",
+  "Check the test steps, assertions and unique check IDs.":
+    "जाँच के चरण, अपेक्षित नतीजे और हर जाँच का अलग आईडी जाँचें।",
+  "The app blueprint is not valid JSON.": "ऐप का ब्लूप्रिंट मान्य JSON नहीं है।",
+  "Give the app a title.": "ऐप का शीर्षक लिखें।",
   "App Studio": "ऐप स्टूडियो",
   "New app project": "नया ऐप प्रोजेक्ट",
   "Build and test local declarative mini apps in this workspace. Each project keeps its own files, versions and conversation.":

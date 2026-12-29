@@ -21,6 +21,8 @@ import {
   confirm,
   toast,
 } from "@/kit";
+import { AppPreview } from "./preview";
+import { appBlueprintPath, parseAppBlueprint } from "./model";
 import { useMay } from "@/shell/role";
 import { type FileChange, type FileRevision, appChangeError, projectCall } from "./operations";
 
@@ -300,6 +302,7 @@ export function Review({
           ? tn(data.changes.length, "1 file differs from now", "{n} files differ from now")
           : t("Nothing differs from now.")}
       </p>
+      {data.app && <RevisionPreview key={data.app.sha256} slug={slug} revision={data.app} />}
       <List>
         {data.changes.map((change) => (
           <Row
@@ -382,6 +385,55 @@ function Content({ title, revision }: { title: string; revision: FileRevision | 
           {read.data || t("(Empty)")}
         </pre>
       )}
+    </div>
+  );
+}
+
+function RevisionPreview({ slug, revision }: { slug: string; revision: FileRevision }) {
+  const ws = useWorkspace().id;
+  const engine = useEngine();
+  const [open, setOpen] = useState(false);
+  const read = useQuery({
+    queryKey: ["app-studio", "review", ws, slug, revision.id, revision.version, revision.sha256],
+    enabled: open,
+    retry: false,
+    queryFn: async () => {
+      const { file, text } = await engine.call(
+        "files.read",
+        { id: revision.id, version: revision.version },
+        { workspace: ws },
+      );
+      const parsed = parseAppBlueprint(text ?? "");
+      if (
+        !parsed.ok ||
+        file.workspace_id !== ws ||
+        file.id !== revision.id ||
+        file.version !== revision.version ||
+        file.sha256 !== revision.sha256 ||
+        file.path !== appBlueprintPath(slug)
+      ) {
+        throw new Error(t("Version {n} could not be parsed as an app blueprint.", { n: revision.version }));
+      }
+      return parsed.blueprint;
+    },
+  });
+  return (
+    <div className="mb-3">
+      <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? t("Close preview") : t("Try this project version")}
+      </Button>
+      {open &&
+        (read.error ? (
+          <ErrorNote error={appChangeError(read.error)} onRetry={() => void read.refetch()} />
+        ) : read.data ? (
+          <AppPreview
+            blueprint={read.data}
+            meta={{ runtime: "declarative" }}
+            historicalVersion={revision.version}
+          />
+        ) : (
+          <Waiting rows={2} />
+        ))}
     </div>
   );
 }

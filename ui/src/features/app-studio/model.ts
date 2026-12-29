@@ -3,6 +3,9 @@
  * scanner for App Studio mini apps. Never evaluates code, HTML, or remote scripts.
  */
 
+import { t } from "@/i18n";
+import { validAssertion, validStateKey, validStep } from "./validation";
+
 export const APP_STUDIO_ROOT = "App Studio";
 export const APP_SCHEMA_VERSION = 1;
 export const PROJECT_SCHEMA_VERSION = 1;
@@ -233,14 +236,14 @@ function parseChecklistItems(raw: unknown): ChecklistItem[] | null {
       done: Boolean(item.done),
     });
   }
-  return out;
+  return new Set(out.map((row) => row.id)).size === out.length ? out : null;
 }
 
 function parseState(raw: unknown): { ok: true; state: AppState } | { ok: false; error: string } {
   if (!isRecord(raw)) return { ok: false, error: "Initial state must be an object." };
   const state: AppState = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (!/^[a-zA-Z0-9_]{1,40}$/.test(key)) {
+    if (!validStateKey(key)) {
       return { ok: false, error: `Invalid state key "${key}". Use letters, numbers and underscores.` };
     }
     if (typeof value === "string" || typeof value === "boolean") {
@@ -433,11 +436,20 @@ function parseChecks(raw: unknown): { ok: true; checks: InteractionCheck[] } | {
     if (!Array.isArray(item.assertions)) {
       return { ok: false, error: `Check "${name}" needs an assertions list.` };
     }
+    if (
+      checks.some((c) => c.id === id) ||
+      !validStateKey(id.replaceAll("-", "_")) ||
+      !item.steps.every(validStep) ||
+      item.assertions.length > MAX_CHECK_STEPS ||
+      !item.assertions.every(validAssertion)
+    ) {
+      return { ok: false, error: "Check the test steps, assertions and unique check IDs." };
+    }
     checks.push({
       id,
       name,
-      steps: item.steps as TestStep[],
-      assertions: item.assertions as TestAssertion[],
+      steps: item.steps,
+      assertions: item.assertions,
     });
   }
   return { ok: true, checks };
@@ -447,6 +459,8 @@ export function validateBlueprint(
   raw: unknown,
 ): { ok: true; blueprint: AppBlueprint } | { ok: false; error: string } {
   if (!isRecord(raw)) return { ok: false, error: "App blueprint must be a JSON object." };
+  if (raw.schemaVersion !== APP_SCHEMA_VERSION)
+    return { ok: false, error: "Use version 1 of the app format." };
   const title = asString(raw.title).trim();
   if (!title) return { ok: false, error: "Give the app a title." };
   const subtitle = asString(raw.subtitle);
@@ -466,6 +480,29 @@ export function validateBlueprint(
     if (!parsed.ok) return parsed;
     if (seen.has(parsed.block.id)) {
       return { ok: false, error: `Duplicate block id "${parsed.block.id}".` };
+    }
+    const b = parsed.block;
+    for (const key of [
+      "stateKey",
+      "filterKey",
+      "addToListKey",
+      "factorKey",
+      "rushKey",
+      "discountKey",
+    ] as const) {
+      const field = (b as Record<string, unknown>)[key];
+      if (field !== undefined && !validStateKey(field))
+        return { ok: false, error: "Use a simple field name for each control." };
+    }
+    if (b.type === "counter" && ((b.step ?? 1) <= 0 || (b.min ?? -Infinity) > (b.max ?? Infinity))) {
+      return { ok: false, error: "Use a positive step and check the counter limits." };
+    }
+    if (
+      b.type === "action_button" &&
+      b.action !== "reset_state" &&
+      (!b.stateKey || (b.action === "set_state" && b.value === undefined))
+    ) {
+      return { ok: false, error: "Choose a field and a valid action for each button." };
     }
     seen.add(parsed.block.id);
     blocks.push(parsed.block);
@@ -489,6 +526,8 @@ export function validateBlueprint(
 export function parseAppBlueprint(
   text: string,
 ): { ok: true; blueprint: AppBlueprint } | { ok: false; error: string } {
+  if (text.length > 131072 || new TextEncoder().encode(text).length > 131072)
+    return { ok: false, error: "Keep the app file under 128 KB." };
   try {
     const parsed: unknown = JSON.parse(text);
     return validateBlueprint(parsed);
@@ -569,7 +608,16 @@ export function applyPreviewAction(bp: AppBlueprint, state: AppState, action: Lo
       return { ...state, [action.key]: action.value };
     case "increment": {
       const cur = typeof state[action.key] === "number" ? (state[action.key] as number) : 0;
-      return { ...state, [action.key]: clampNumber(cur + action.delta, action.min, action.max) };
+      const target = bp.blocks.find((b) => b.type === "counter" && b.stateKey === action.key);
+      const counter = target?.type === "counter" ? target : undefined;
+      return {
+        ...state,
+        [action.key]: clampNumber(
+          cur + action.delta,
+          action.min ?? counter?.min ?? -Number.MAX_VALUE,
+          action.max ?? counter?.max ?? Number.MAX_VALUE,
+        ),
+      };
     }
     case "toggle":
       return { ...state, [action.key]: !state[action.key] };
@@ -578,14 +626,9 @@ export function applyPreviewAction(bp: AppBlueprint, state: AppState, action: Lo
       if (!label) return state;
       const cur = Array.isArray(state[action.listKey]) ? (state[action.listKey] as ChecklistItem[]) : [];
       if (cur.length >= MAX_ITEMS) return state;
-      const next: ChecklistItem = {
-        id: `item_${cur.length + 1}_${label
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "_")
-          .slice(0, 16)}`,
-        label,
-        done: false,
-      };
+      let n = cur.length + 1;
+      while (cur.some((item) => item.id === `item_${n}`)) n++;
+      const next: ChecklistItem = { id: `item_${n}`, label, done: false };
       const updated: AppState = { ...state, [action.listKey]: [...cur, next] };
       if (action.clearTextKey) updated[action.clearTextKey] = "";
       return updated;
@@ -650,10 +693,11 @@ export function computeMetricValue(block: MetricBlock, state: AppState): string 
 /** Plain text interpolation (`{{key}}`). Returns plain text only; React escapes everything. */
 export function interpolateText(template: string, state: AppState): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => {
+    if (!Object.hasOwn(state, key)) return "";
     const v = state[key];
     if (v === undefined) return "";
     if (Array.isArray(v)) return String(v.length);
-    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "boolean") return v ? t("Yes") : t("No");
     return String(v);
   });
 }
@@ -679,7 +723,9 @@ export function scanBlueprintSafety(bp: AppBlueprint): SafetyFinding[] {
           severity: "error",
           code: "secret_pattern",
           where,
-          detail: `Looks like a saved secret (${pat.label}). Remove keys and tokens from app files.`,
+          detail: t("Looks like a saved secret ({kind}). Remove keys and tokens from app files.", {
+            kind: pat.label,
+          }),
         });
       }
     }
@@ -688,7 +734,9 @@ export function scanBlueprintSafety(bp: AppBlueprint): SafetyFinding[] {
         severity: "error",
         code: "html_markup",
         where,
-        detail: "Contains raw HTML or script syntax. Preview renders plain text only and never runs scripts.",
+        detail: t(
+          "Contains raw HTML or script syntax. Preview renders plain text only and never runs scripts.",
+        ),
       });
     }
     if (REMOTE_URL_RE.test(text)) {
@@ -696,13 +744,13 @@ export function scanBlueprintSafety(bp: AppBlueprint): SafetyFinding[] {
         severity: "warning",
         code: "remote_script",
         where,
-        detail: "Contains a web address. Local previews stay offline and never fetch remote assets.",
+        detail: t("Contains a web address. Local previews stay offline and never fetch remote assets."),
       });
     }
   };
 
-  checkText("Title", bp.title);
-  checkText("Subtitle", bp.subtitle);
+  checkText(t("App title"), bp.title);
+  checkText(t("Subtitle"), bp.subtitle);
   for (const [k, v] of Object.entries(bp.initialState)) {
     if (typeof v === "string") checkText(`State.${k}`, v);
     if (Array.isArray(v)) {
@@ -710,12 +758,16 @@ export function scanBlueprintSafety(bp: AppBlueprint): SafetyFinding[] {
     }
   }
   for (const b of bp.blocks) {
-    if ("label" in b && b.label) checkText(`Block ${b.id}`, b.label);
-    if (b.type === "note") checkText(`Block ${b.id}`, b.text);
-    if (b.type === "text_input" && b.placeholder) checkText(`Block ${b.id}`, b.placeholder);
-    if (b.type === "toggle" && b.hint) checkText(`Block ${b.id}`, b.hint);
+    const where = t("Block {id}", { id: b.id });
+    // Include every string a reader could see, even on an alternate choice or an empty list.
+    for (const [key, value] of Object.entries(b)) {
+      if (key !== "id" && typeof value === "string") checkText(where, value);
+    }
     if (b.type === "choice") {
-      for (const o of b.options) checkText(`Block ${b.id}`, o.label);
+      for (const o of b.options) {
+        checkText(where, o.label);
+        checkText(where, o.value);
+      }
     }
   }
   return findings;

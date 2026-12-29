@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; font: 16px/1.5 Geist, "Anek Devanagari", system-ui, sans-serif; color: light-dark(#16181b, #fbfbfa); background: light-dark(#fbfbfa, #16181b); accent-color: #0b7a45; }
+* { box-sizing: border-box; }
+main { max-width: 40rem; margin: auto; padding: clamp(1rem, 4vw, 2rem); overflow-wrap: anywhere; }
+h1 { font-size: 1.6rem; margin: .25rem 0; }
+h2 { font-size: 1rem; margin: 0 0 .5rem; font-weight: 550; }
+p { white-space: pre-wrap; font-size: .925rem; color: light-dark(#50545a, #c2c6ca); margin: .25rem 0 .75rem; }
+section { border-top: 1px solid light-dark(#d9dcdf, #45484d); margin-top: 1rem; padding-top: 1rem; }
+label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-height: 2.5rem; }
+input, select, button { font: inherit; padding: .55rem .8rem; border-radius: .5rem; border: 1px solid light-dark(#73777c, #97999b); max-width: 100%; }
+input:not([type=checkbox]), select { width: 100%; margin-bottom: .6rem; }
+input[type=checkbox] { width: 1.2rem; height: 1.2rem; }
+button { min-width: 2.75rem; cursor: pointer; background: transparent; color: inherit; }
+form button { background: #2fb67c; color: #0b0d0e; }
+button:disabled { cursor: default; opacity: .5; }
+output { display: inline-block; min-width: 5rem; text-align: center; font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+output:first-of-type:last-child { text-align: start; }
+:focus-visible { outline: 3px solid light-dark(#0b7a45,#2fb67c); outline-offset: 3px; }

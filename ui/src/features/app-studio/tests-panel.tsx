@@ -7,7 +7,13 @@ import { Play, Plus } from "lucide-react";
 import { useState } from "react";
 import { t, tn } from "@/i18n";
 import { Button, Empty, Field, Input, Section, Select, Status, Tag } from "@/kit";
-import type { AppBlueprint, InteractionCheck, ProjectMeta, TestStep } from "./model";
+import {
+  type AppBlueprint,
+  type InteractionCheck,
+  type ProjectMeta,
+  type TestStep,
+  MAX_CHECK_STEPS,
+} from "./model";
 import { type CheckRunResult, checkRuntimeSupport, runInteractionCheck } from "./runner";
 
 type QuickStepKind = "increment" | "decrement" | "toggle" | "press_action" | "add_item";
@@ -65,13 +71,26 @@ export function TestsPanel({
     setResults(next);
   };
 
-  const interactiveBlocks = blueprint.blocks.filter((b) => b.type !== "metric" && b.type !== "note");
+  const interactiveBlocks = blueprint.blocks.filter((b) => {
+    switch (stepKind) {
+      case "increment":
+      case "decrement":
+        return b.type === "counter";
+      case "toggle":
+        return b.type === "toggle";
+      case "press_action":
+        return b.type === "action_button";
+      case "add_item":
+        return b.type === "text_input" && !!b.addToListKey;
+    }
+  });
   const effectiveTarget = interactiveBlocks.some((b) => b.id === targetBlock)
     ? targetBlock
     : (interactiveBlocks[0]?.id ?? "");
 
   const addCustomStep = () => {
-    if (!effectiveTarget) return;
+    if (!effectiveTarget || customSteps.length >= MAX_CHECK_STEPS) return;
+    setCustomResult(null);
     let step: TestStep;
     if (stepKind === "add_item") {
       step = { kind: "add_item", blockId: effectiveTarget, label: stepText.trim() || t("Sample item") };
@@ -165,22 +184,29 @@ export function TestsPanel({
                 ]}
               />
             </Field>
-            <Field label={t("Target control")}>
-              <Select
-                value={effectiveTarget}
-                onChange={setTargetBlock}
-                options={interactiveBlocks.map((b) => ({
-                  value: b.id,
-                  label: "label" in b && b.label ? `${b.label} (${b.id})` : b.id,
-                }))}
-              />
-            </Field>
+            {effectiveTarget ? (
+              <Field label={t("Target control")}>
+                <Select
+                  value={effectiveTarget}
+                  onChange={setTargetBlock}
+                  options={interactiveBlocks.map((b) => ({
+                    value: b.id,
+                    label: "label" in b && b.label ? `${b.label} (${b.id})` : b.id,
+                  }))}
+                />
+              </Field>
+            ) : (
+              <p className="self-center text-sm text-fg2" role="status">
+                {t("This app has no matching control. Choose another step.")}
+              </p>
+            )}
           </div>
 
           {stepKind === "add_item" && (
             <Field label={t("Item text")}>
               <Input
                 value={stepText}
+                maxLength={200}
                 placeholder={t("Sample item")}
                 onChange={(e) => setStepText(e.target.value)}
               />
@@ -188,7 +214,13 @@ export function TestsPanel({
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" icon={Plus} disabled={!effectiveTarget} onClick={addCustomStep}>
+            <Button
+              size="sm"
+              icon={Plus}
+              disabled={!effectiveTarget}
+              why={customSteps.length >= MAX_CHECK_STEPS ? t("Reached step limit") : null}
+              onClick={addCustomStep}
+            >
               {t("Add step")}
             </Button>
             <Button size="sm" icon={Play} disabled={customSteps.length === 0} onClick={runCustom}>

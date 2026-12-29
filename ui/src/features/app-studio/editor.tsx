@@ -10,6 +10,7 @@ import {
   type AppAccent,
   type AppBlock,
   type AppBlueprint,
+  MAX_BLOCKS,
   parseAppBlueprint,
   scanBlueprintSafety,
   serializeBlueprint,
@@ -29,24 +30,24 @@ export function BlueprintEditor({
   blueprint,
   readOnly,
   onChange,
+  raw,
+  onRaw,
 }: {
+  raw: string | null;
+  onRaw: (raw: string | null) => void;
   blueprint: AppBlueprint;
   readOnly?: boolean;
   onChange: (next: AppBlueprint) => void;
 }) {
-  const [mode, setMode] = useState<EditorMode>("controls");
-  const [jsonText, setJsonText] = useState(() => serializeBlueprint(blueprint));
-  const [jsonError, setJsonError] = useState<string | null>(null);
+  const mode: EditorMode = raw === null ? "controls" : "json";
+  const parsed = raw === null ? null : parseAppBlueprint(raw);
   const [addKind, setAddKind] = useState<AddBlockKind>("counter");
 
   const findings = scanBlueprintSafety(blueprint);
 
   const switchMode = (next: EditorMode) => {
-    if (next === "json") {
-      setJsonText(serializeBlueprint(blueprint));
-      setJsonError(null);
-    }
-    setMode(next);
+    if (next === mode || (parsed && !parsed.ok)) return;
+    onRaw(next === "json" ? serializeBlueprint(blueprint) : null);
   };
 
   const updateBlock = (index: number, patch: Partial<AppBlock>) => {
@@ -69,7 +70,14 @@ export function BlueprintEditor({
   };
 
   const addBlock = () => {
-    const n = blueprint.blocks.length + 1;
+    if (blueprint.blocks.length >= MAX_BLOCKS) return;
+    let n = blueprint.blocks.length + 1;
+    // A deleted or moved field leaves holes. Never reuse a surviving control or its state.
+    while (
+      Object.hasOwn(blueprint.initialState, `field_${n}`) ||
+      blueprint.blocks.some((b) => b.id.endsWith(`_${n}`) || ("stateKey" in b && b.stateKey === `field_${n}`))
+    )
+      n++;
     const key = `field_${n}`;
     let block: AppBlock;
     const initialState = { ...blueprint.initialState };
@@ -112,15 +120,10 @@ export function BlueprintEditor({
     onChange({ ...blueprint, initialState, blocks: [...blueprint.blocks, block] });
   };
 
-  const applyJson = (raw: string) => {
-    setJsonText(raw);
-    const parsed = parseAppBlueprint(raw);
-    if (parsed.ok) {
-      setJsonError(null);
-      onChange(parsed.blueprint);
-    } else {
-      setJsonError(parsed.error);
-    }
+  const applyJson = (text: string) => {
+    onRaw(text);
+    const next = parseAppBlueprint(text);
+    onChange(next.ok ? next.blueprint : blueprint);
   };
 
   return (
@@ -139,19 +142,26 @@ export function BlueprintEditor({
       </div>
 
       {mode === "json" ? (
-        <Field
-          label={t("Declarative blueprint JSON")}
-          hint={t("Pure data only. Scripts, HTML tags and remote code are never run.")}
-          error={jsonError}
-        >
-          <Textarea
-            className="font-mono text-xs"
-            maxRows={22}
-            value={jsonText}
-            disabled={readOnly}
-            onChange={(e) => applyJson(e.target.value)}
-          />
-        </Field>
+        <div className="space-y-3">
+          <Field
+            label={t("Declarative blueprint JSON")}
+            hint={t("Pure data only. Scripts, HTML tags and remote code are never run.")}
+            error={parsed && !parsed.ok ? t(parsed.error) : undefined}
+          >
+            <Textarea
+              className="font-mono text-xs"
+              maxRows={22}
+              value={raw ?? ""}
+              disabled={readOnly}
+              onChange={(e) => applyJson(e.target.value)}
+            />
+          </Field>
+          {parsed && !parsed.ok && (
+            <Button disabled={readOnly} onClick={() => onRaw(serializeBlueprint(blueprint))}>
+              {t("Return to last valid JSON")}
+            </Button>
+          )}
+        </div>
       ) : (
         <>
           <Section title={t("App details")} className="mb-0">
@@ -200,7 +210,12 @@ export function BlueprintEditor({
                       { value: "note", label: t("Note") },
                     ]}
                   />
-                  <Button size="sm" icon={Plus} onClick={addBlock}>
+                  <Button
+                    size="sm"
+                    icon={Plus}
+                    why={blueprint.blocks.length >= MAX_BLOCKS ? t("An app can have up to 40 blocks.") : null}
+                    onClick={addBlock}
+                  >
                     {t("Add block")}
                   </Button>
                 </div>
@@ -267,6 +282,28 @@ export function BlueprintEditor({
                     </Field>
                   )}
 
+                  {block.type === "counter" && (
+                    <Field label={t("Starting value")}>
+                      <Input
+                        type="number"
+                        disabled={readOnly}
+                        value={
+                          typeof blueprint.initialState[block.stateKey] === "number"
+                            ? Number(blueprint.initialState[block.stateKey])
+                            : 0
+                        }
+                        onChange={(e) =>
+                          onChange({
+                            ...blueprint,
+                            initialState: {
+                              ...blueprint.initialState,
+                              [block.stateKey]: Number(e.target.value),
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+                  )}
                   {block.type === "counter" && (
                     <div className="grid grid-cols-3 gap-2 narrow:grid-cols-1">
                       <Field label={t("Step")}>

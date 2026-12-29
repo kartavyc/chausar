@@ -3,6 +3,7 @@
  * Ties every observation to a specific project slug, file version and content hash.
  * Reports unsupported external runtimes (such as Godot) cleanly without faking results.
  */
+import { t } from "@/i18n";
 import {
   type AppBlock,
   type AppBlueprint,
@@ -243,7 +244,16 @@ function runOneStep(
       });
       return {
         state: next,
-        log: { index, kind: step.kind, blockId: step.blockId, ok: true, summary: `Added "${step.label}"` },
+        log: {
+          index,
+          kind: step.kind,
+          blockId: step.blockId,
+          ok: next !== state,
+          summary:
+            next === state
+              ? t("Nothing was added. Check the item text and list limit.")
+              : t("Added {item}", { item: step.label }),
+        },
       };
     }
     case "toggle_item": {
@@ -260,7 +270,10 @@ function runOneStep(
         };
       }
       const list = Array.isArray(state[block.stateKey]) ? (state[block.stateKey] as ChecklistItem[]) : [];
-      const item = list[step.index];
+      const filter = block.filterKey && state[block.filterKey];
+      const item = list.filter((row) =>
+        filter === "open" ? !row.done : filter === "done" ? row.done : true,
+      )[step.index];
       if (!item) {
         return {
           state,
@@ -330,8 +343,11 @@ function runOneStep(
             index,
             kind: step.kind,
             blockId: step.blockId,
-            ok: true,
-            summary: `Pressed Enter in ${block.label}`,
+            ok: next !== state,
+            summary:
+              next === state
+                ? t("Nothing was added. Check the item text and list limit.")
+                : t("Pressed Enter in {field}", { field: block.label }),
           },
         };
       }

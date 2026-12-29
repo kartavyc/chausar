@@ -3,7 +3,7 @@
  * as a new version with busy-project and optimistic-version guards, and undo the restore safely.
  */
 import { Eye, History, RotateCcw, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { File } from "@/contracts";
 import { asError, useEngine, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
@@ -69,22 +69,38 @@ export function VersionsPanel({
   const [undoing, setUndoing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const request = useRef(0);
+  useEffect(
+    () => () => {
+      request.current++;
+    },
+    [app.id, app.version],
+  );
   async function inspectVersion(version: number, sha256: string) {
     setNotice(null);
+    const ticket = ++request.current;
     if (previewingVersion === version) {
       onPreviewVersion(null);
       return;
     }
     try {
       const read = await engine.call("files.read", { id: app.id, version }, { workspace: ws });
+      if (ticket !== request.current) return;
       const parsed = parseAppBlueprint(read.text ?? "");
-      if (!parsed.ok || read.file.path !== app.path || read.file.sha256 !== sha256) {
+      if (
+        !parsed.ok ||
+        read.file.id !== app.id ||
+        read.file.version !== version ||
+        read.file.workspace_id !== ws ||
+        read.file.path !== app.path ||
+        read.file.sha256 !== sha256
+      ) {
         setNotice(t("Version {n} could not be parsed as an app blueprint.", { n: version }));
         return;
       }
       onPreviewVersion({ version, sha256, blueprint: parsed.blueprint });
     } catch (e) {
-      toastError(e as Error & { recovery?: string });
+      if (ticket === request.current) toastError(appChangeError(e));
     }
   }
 
@@ -101,6 +117,7 @@ export function VersionsPanel({
       if (!ok) return;
     }
 
+    request.current++;
     if (isUndo) setUndoing(true);
     else setBusyVersion(targetVersion);
 

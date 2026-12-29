@@ -36,6 +36,7 @@ pub fn routes() -> Vec<Box<dyn Routes>> {
         Box::new(chausar_connect::wire::Hooks),
         Box::new(chausar_workflows::Hooks),
         Box::new(chausar_agents::Mcp),
+        Box::new(chausar_agents::AppViewer),
         Box::new(chausar_dashboards::Dashboards),
         Box::new(chausar_files::FileRoutes),
         Box::new(chausar_server::market_preview::MarketPreview(

@@ -262,3 +262,46 @@ it("shows a stale link and keeps revocation available with unsaved edits, only f
   expect(panel(null)).not.toContain("साझा करना रोकें");
   device.host = true;
 });
+
+it("does not export private input text or unused strings through a note or metric", () => {
+  for (const key of ["customer_note", "hidden"]) {
+    const bp = starter();
+    bp.initialState[key] = "Unsent text";
+    bp.blocks.push({ type: "note", id: "copy", text: "{{" + key + "}}" });
+    expect(snapshot(app, bp, "Studio")).toBeNull();
+    bp.blocks.pop();
+    bp.blocks.push({ type: "metric", label: "Text", id: "copy", stateKey: key });
+    expect(snapshot(app, bp, "Studio")).toBeNull();
+  }
+});
+
+it("shows the interactive link only to the host and keeps closing it available during edits", () => {
+  const client = new QueryClient();
+  client.setQueryData(
+    ["app-studio", "links", "local", app.workspace_id],
+    [{ app_id: app.id, version: 2, sha256: "older", generation: "revision", expires_at: Date.now() + 20000 }],
+  );
+  const panel = () =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <SharePanel
+          app={app}
+          metadata={metadata}
+          blueprint={starter()}
+          blocked="Save first"
+          reload={async () => {}}
+        />
+      </QueryClientProvider>,
+    );
+  expect(panel()).toContain("The interactive link shows version 2.");
+  expect(panel()).toContain("Close interactive link");
+  expect(panel()).not.toContain("Review interactive version");
+  prefs.set({ ...original, language: "hi" });
+  expect(panel()).toContain("इंटरैक्टिव लिंक बंद करें");
+  device.host = false;
+  try {
+    expect(panel()).not.toContain("इंटरैक्टिव लिंक बंद करें");
+  } finally {
+    device.host = true;
+  }
+});
