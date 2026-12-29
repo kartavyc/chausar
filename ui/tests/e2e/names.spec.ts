@@ -64,9 +64,17 @@ for (const [i, name] of NAMES.entries())
     await page.goto(`${app.url}/approvals`);
     await expect(page.getByText(/\(agent\)/).first()).toBeVisible();
 
-    // Activity never names an agent at all.
+    // Both the request and the run in Activity identify who is asking.
     await page.goto(`${app.url}/activity`);
-    await expect(page.getByText("An agent").first()).toBeVisible();
+    const activity = page.getByRole("region", { name: "Activity", exact: true });
+    for (const title of ["Allow without asking", "Please stop asking me about reminders"]) {
+      const row = activity
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("button", { name: new RegExp(title) }) })
+        .first();
+      await expect(row).toContainText("(agent)");
+      await expect(row).not.toContainText(/[\u202e\u200b\u200e]/);
+    }
     await expect(page.getByRole("main")).not.toContainText(/\u202e/);
     // A long name or title is cut on the screen, not the page widened.
     expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);

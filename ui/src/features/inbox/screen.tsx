@@ -477,7 +477,7 @@ function Conversation({
             />
           )}
           <SenderPairing
-            key={v.thread.id}
+            key={`sender-pairing:${v.thread.id}`}
             thread={v.thread}
             revision={v.reply_revision}
             name={v.person?.name}

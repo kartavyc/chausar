@@ -155,6 +155,7 @@ test("the owner reviews an exact WhatsApp file and respects a stop received afte
     await expect(page.getByText("Sent from the linked account", { exact: true })).toBeVisible();
     await expect(page.locator("blockquote")).toContainText("Which order?");
     const reply = page.getByRole("textbox", { name: "Reply", exact: true });
+    await expect(reply).toHaveCount(1);
     await reply.fill("They are ready.");
     await button("Review WhatsApp reply").click();
     const review = page.getByRole("region", { name: "Review WhatsApp reply" });
@@ -162,6 +163,7 @@ test("the owner reviews an exact WhatsApp file and respects a stop received afte
     await expect(review).toContainText("+12025550102");
     await expect(review).toContainText("They are ready.");
     await button("Edit reply").click();
+    await expect(reply).toHaveCount(1);
     await reply.fill("They are ready for collection.");
     await expect(button("Send this WhatsApp reply")).toHaveCount(0);
     await button("Review WhatsApp reply").click();
