@@ -23,6 +23,15 @@ const ANCHOR: &str = r#"function(){
 }"#;
 
 fn compensation(label: &str) -> bool {
+    // A comparison heading can link to the figures before showing any.
+    // Match the complete heading only. No extra instruction is part of it.
+    let heading = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    if matches!(
+        heading.to_ascii_lowercase().as_str(),
+        "compare pay ranges" | "compare pay range" | "view pay ranges" | "view pay range"
+    ) {
+        return true;
+    }
     let has = |words: &[&str]| chausar_intent::has(label, words).is_some();
     if !label.chars().any(|c| c.is_numeric())
         || !has(&[

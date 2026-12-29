@@ -7,17 +7,20 @@ fn pages(name: &str) -> Option<String> {
     Some(match name {
         "listings" => r#"
             <h1>Open roles</h1>
+            <a href="/p/roles">Compare pay ranges</a>
             <a href="/p/finance">Finance analyst · Salary ₹80,000 per month</a>
             <a href="/p/contract">Accountant · Hourly rate $45</a>
             <a href="/p/hindi">वित्त विशेषज्ञ · वेतन ₹50,000</a>
             <script>document.addEventListener('click', e => {
               e.preventDefault(); fetch('/got/delegated', {method:'POST'});
             });</script>"#,
-        "finance" | "contract" | "hindi" => r#"<h1>Position details</h1>
+        "finance" | "contract" | "hindi" | "roles" => r#"<h1>Position details</h1>
             <script>fetch('/got/page-script', {method:'POST'}); location.href='/got/pay'</script>
             <img src="/got/pixel">"#,
         "danger" => r#"
             <a href="/got/pay">More information</a>
+            <a href="/got/buy">Compare pay ranges</a>
+            <a href="/p/roles">View pay ranges and pay now</a>
             <a href="/got/checkout">Salary ₹80,000 · Pay now</a>
             <a href="/got/confirm">Analyst salary ₹80,000</a>
             <a href="/got/data?email=example">Accountant salary ₹60,000</a>
@@ -38,8 +41,12 @@ fn pages(name: &str) -> Option<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn compensation_links_open_the_exact_page_without_pressing_or_paying() {
     let w = W::new(pages, Autonomy::Prepare).await;
-    for (label, page) in [("Finance analyst", "finance"), ("Accountant", "contract"), ("वित्त", "hindi")]
-    {
+    for (label, page) in [
+        ("Compare pay ranges", "roles"),
+        ("Finance analyst", "finance"),
+        ("Accountant", "contract"),
+        ("वित्त", "hindi"),
+    ] {
         let tab = w.opens(w.at("shop", "/p/listings")).await;
         let r = w.click(&w.bot, &tab, label).await;
         assert!(r.is_ok(), "{}", w.means(&r));
@@ -70,6 +77,8 @@ async fn money_actions_and_ambiguous_links_are_never_treated_as_listing_reads() 
         let tab = w.opens(w.at("shop", "/p/danger")).await;
         for label in [
             "More information",
+            "Compare pay ranges",
+            "View pay ranges and pay now",
             "Pay now",
             "Analyst salary",
             "Accountant salary",
