@@ -6,6 +6,66 @@
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$PWD
+previous=
+local_fast=0
+if [ "${1:-}" = --from-commit ]; then
+  previous="$ROOT/../previous"
+  if [ "${2:-}" = --local-fast ]; then local_fast=1; fi
+elif [ "$#" != 0 ]; then
+  echo "Use scripts/app-from-commit.sh --local-fast for an isolated local build." >&2
+  exit 1
+fi
+
+# app-from-commit.sh provides the last build only for timestamp comparisons. Never
+# copy from it, follow links (including node_modules) or trust size and time alone.
+reuse_times() {
+  [ -d "$previous" ] && [ ! -L "$previous" ] || return 0
+  python3 - "$previous" "$@" <<'PYTHON'
+import os
+import stat
+import sys
+
+def identical(a, b):
+    with open(a, "rb") as left, open(b, "rb") as right:
+        while True:
+            block = left.read(256 * 1024)
+            if block != right.read(256 * 1024):
+                return False
+            if not block:
+                return True
+
+def restore(new, old):
+    now = os.lstat(new)
+    try:
+        prior = os.lstat(old)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    if now.st_mode != prior.st_mode:
+        return
+    if stat.S_ISDIR(now.st_mode):
+        names = os.listdir(new)
+        for name in names:
+            restore(os.path.join(new, name), os.path.join(old, name))
+        # Cargo watches entire directories, including deletions and renames.
+        if set(names) != set(os.listdir(old)):
+            return
+    elif stat.S_ISREG(now.st_mode):
+        if now.st_size != prior.st_size or not identical(new, old):
+            return
+    else:
+        return
+    os.utime(new, ns=(now.st_atime_ns, prior.st_mtime_ns))
+
+previous = os.path.realpath(sys.argv[1])
+for path in sys.argv[2:]:
+    # The generated trees start below the root. Skip links in parent directories too.
+    old = os.path.join(previous, path)
+    parent = os.path.dirname(old)
+    if os.path.realpath(parent) == parent:
+        restore(path, old)
+PYTHON
+}
+reuse_times .
 node --test scripts/desktop-permissions.test.mjs
 # Fail before building either binary when a signed release lacks its feed or credentials.
 RELEASE_CONFIG=$(node scripts/desktop-updates.mjs)
@@ -64,6 +124,8 @@ echo "== frontend"
 rm -rf apps/desktop/frontend; mkdir -p apps/desktop/frontend/icons
 cp -R ui/dist/. apps/desktop/frontend/
 cp crates/server/assets/icon.svg apps/desktop/frontend/icons/icon.svg
+# Tauri watches these generated inputs too. Always build and verify them first.
+reuse_times apps/desktop/frontend apps/desktop/src-tauri/binaries
 
 echo "== bundle"
 cd apps/desktop
@@ -76,24 +138,45 @@ elif [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   ID_CONFIG=$(node -p 'JSON.stringify({bundle:{macOS:{signingIdentity:process.env.APPLE_SIGNING_IDENTITY}}})')
   set -- "$@" --config "$ID_CONFIG"
 fi
-# An installer of an earlier build must not be taken for this one.
-rm -f "$ROOT"/target-desktop/release/bundle/dmg/*.dmg "$ROOT"/dist/desktop/*.dmg
-STARTED=$(node -p "Date.now()")
-CARGO_TARGET_DIR=$ROOT/target-desktop npx tauri build --bundles "${BUNDLES:-app,dmg}" "$@"
-
+# Only fresh Tauri outputs may pass the checks below. Leave the checked app in dist alone.
 OUT=$ROOT/target-desktop/release/bundle
+BUNDLES=${BUNDLES:-app,dmg}
+case "$HOST" in
+  *apple-darwin) rm -rf "$OUT/macos/Chausar.app" ;;
+esac
+rm -f "$OUT"/dmg/*.dmg "$ROOT"/dist/desktop/*.dmg
+STARTED=$(node -p "Date.now()")
+CARGO_TARGET_DIR=$ROOT/target-desktop npx tauri build --bundles "$BUNDLES" "$@"
+
 if [ -n "$RELEASE_CONFIG" ]; then
   node "$ROOT/scripts/desktop-updates.mjs" check "$OUT" "$STARTED"
 fi
 mkdir -p "$ROOT/dist/desktop"
 case "$HOST" in
   *apple-darwin)
+    [ -d "$OUT/macos/Chausar.app" ] || { echo "Tauri did not produce Chausar.app" >&2; exit 1; }
     codesign --verify --deep --strict "$OUT/macos/Chausar.app"
     echo "signature ok ($(codesign -dv "$OUT/macos/Chausar.app" 2>&1 | sed -n 's/^Signature=//p'))"
     # Without them the marketplace has no business in it, and nothing says so.
     ls "$OUT"/macos/Chausar.app/Contents/Resources/playbooks/*/playbook.yaml >/dev/null || { echo "the app has no playbooks in it" >&2; exit 1; }
+    if [ "$local_fast" = 1 ]; then
+      echo "Local iteration only ($COMMIT). Build complete. The app was not launched."
+      echo "Do not open this build against the owner's home. Launch tests require disposable CHAUSAR_HOME and CODEX_HOME directories and a separate bundle identifier."
+      exit 0
+    fi
+    case ",$BUNDLES," in
+      *,dmg,*|*,all,*)
+        for dmg in "$OUT"/dmg/*.dmg; do
+          [ -f "$dmg" ] && [ -s "$dmg" ] || { echo "Missing or empty installer: $dmg" >&2; exit 1; }
+        done
+        cp "$OUT"/dmg/*.dmg "$ROOT/dist/desktop/" || {
+          status=$?
+          rm -f "$ROOT"/dist/desktop/*.dmg
+          exit "$status"
+        }
+        ;;
+    esac
     "$ROOT/scripts/app-place.sh" "$OUT/macos/Chausar.app" "$COMMIT"
-    cp "$OUT"/dmg/*.dmg "$ROOT/dist/desktop/" 2>/dev/null || true
     ;;
 esac
 ls -la "$ROOT/dist/desktop"
