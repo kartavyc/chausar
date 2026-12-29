@@ -24,6 +24,11 @@ async function menu(page: Page, item: string) {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
+async function more(page: Page, name: string) {
+  await page.getByRole("button", { name: "More views", exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 async function importStatement(page: Page, lines: string[]) {
   await page.getByRole("button", { name: "Bring in a statement" }).click();
   const dialog = page.getByRole("dialog", { name: "Bring in a bank statement" });
@@ -57,7 +62,8 @@ test("an invoice is written from the money screen and waits as a draft", async (
 test("an offer is sent, agreed, becomes an order, and the order is invoiced", async ({ page, app }) => {
   const ws = await app.workspace("Bakul Bakery");
   await customer(app.call, ws);
-  await app.open(page, "/money?tab=offers", ws);
+  await app.open(page, "/money", ws);
+  await more(page, "Offers");
   await expect(page.getByText("No offers yet")).toBeVisible();
   await menu(page, "Write an offer");
   const w = page.getByRole("dialog", { name: "Write an offer" });
@@ -106,7 +112,8 @@ test("an offer can be said no to, and an order delivered and closed", async ({ p
 test("a repeating bill is set up and raises a draft invoice when it is due", async ({ page, app }) => {
   const ws = await app.workspace("Bakul Bakery");
   await customer(app.call, ws);
-  await app.open(page, "/money?tab=repeating", ws);
+  await app.open(page, "/money", ws);
+  await more(page, "Repeating");
   await expect(page.getByText("No repeating bills yet")).toBeVisible();
   await menu(page, "Set up a repeating bill");
   const w = page.getByRole("dialog", { name: "Set up a repeating bill" });
@@ -115,13 +122,13 @@ test("a repeating bill is set up and raises a draft invoice when it is due", asy
   await oneLine(w, "Bread, forty loaves a week", "8000");
   await w.getByRole("button", { name: "Start plan" }).click();
   await expect(w).toBeHidden();
-  await page.goto(`${app.url}/money?tab=repeating`);
+  await page.getByRole("button", { name: "Close panel", exact: true }).click();
   await page.getByRole("button", { name: "Raise what is due now" }).click();
   await expect(page.getByRole("status")).toContainText("1 draft invoices raised");
   const inv = (await app.call("objects.query", { type: "invoice" }, ws)) as Rows;
   expect(inv).toMatchObject({ total: 1, rows: [{ state: "draft" }] });
   // What it brings in each month is on the page that says what is expected.
-  await page.goto(`${app.url}/money?tab=expected`);
+  await more(page, "Expected");
   await expect(page.getByText(/Together they bring in/)).toBeVisible();
 });
 
@@ -139,7 +146,8 @@ test("an expense is recorded and counts toward what winning customers cost", asy
   await expect(w).toBeHidden();
   const e = (await app.call("objects.query", { type: "expense" }, ws)) as Rows;
   expect(e.rows[0]?.fields).toMatchObject({ category: "marketing", amount: { minor: 250_000 } });
-  await page.goto(`${app.url}/money?view=expense`);
+  await page.getByRole("button", { name: "Close panel", exact: true }).click();
+  await page.getByRole("radio", { name: "Expenses", exact: true }).click();
   await expect(page.getByRole("row", { name: /Handbills/ })).toBeVisible();
 });
 
@@ -155,7 +163,8 @@ test("a bank file is brought in, read, matched to an invoice, and the payment is
     ws,
   )) as Obj;
   const issued = (await app.call("money.invoice_issue", { id: inv.id, issue_date: "2026-11-01" }, ws)) as Obj;
-  await app.open(page, "/money?tab=bank", ws);
+  await app.open(page, "/money", ws);
+  await more(page, "Bank");
   await expect(page.getByText("No statement lines here")).toBeVisible();
   await importStatement(page, [
     "2026-11-03,UPI Asha Traders cake,3000.00,,UPI1",
@@ -341,7 +350,8 @@ test("what is expected is a projection that says what it rests on", async ({ pag
     ws,
   )) as Obj;
   await app.call("money.invoice_issue", { id: inv.id }, ws);
-  await app.open(page, "/money?tab=expected", ws);
+  await app.open(page, "/money", ws);
+  await more(page, "Expected");
   await expect(page.getByText(/A projection, not a promise/)).toBeVisible();
   await page.getByText("What this rests on").click();
   await expect(page.getByRole("listitem").filter({ hasText: /./ }).first()).toBeVisible();
@@ -376,7 +386,8 @@ test("what winning a customer costs is labelled an estimate and opens the custom
     ws,
   )) as Obj;
   await app.call("money.invoice_issue", { id: inv.id }, ws);
-  await app.open(page, "/money?tab=customers", ws);
+  await app.open(page, "/money", ws);
+  await more(page, "Customers");
   await expect(page.getByText("An estimate")).toBeVisible();
   await expect(
     page.getByText("Cost of winning one customer").locator("xpath=following-sibling::dd[1]"),
@@ -401,4 +412,63 @@ test("a recorded payment is never called a draft", async ({ page, app }) => {
   await app.open(page, "/money?view=payment", ws);
   await expect(page.getByRole("row", { name: /Payment of/ })).toBeVisible();
   await expect(page.getByText("Draft payment")).toHaveCount(0);
+});
+
+test("Money keeps unmatched credits outside collections and opens only the selected buyer's receipt", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Fixture pottery");
+  const call = (op: string, input: unknown = {}) => app.call(op, input, ws);
+  const issue = async (name: string, unit_minor: number) => {
+    const who = await customer(app.call, ws, name);
+    const draft = (await call("money.invoice_create", {
+      customer: who,
+      lines: [{ description: "Pottery", qty: 1, unit_minor }],
+    })) as Obj;
+    return (await call("money.invoice_issue", { id: draft.id })) as Obj;
+  };
+  const meera = await issue("Meera", 1_200_000);
+  const asha = await issue("Asha", 350_000);
+  const receipt = (await call("money.payment_record", {
+    invoice: meera.id,
+    amount_minor: 750_000,
+    method: "upi",
+    reference: "Fixture UPI",
+  })) as Obj;
+  const before = (await call("money.summary")) as { to: string };
+  await app.open(page, "/money", ws);
+  const group = page.getByRole("radiogroup", { name: "What to look at" });
+  await expect(group.getByRole("radio")).toHaveText(["Overview", "Invoices", "Expenses", "Payments"]);
+  await group.getByRole("radio", { name: "Overview" }).press("ArrowRight");
+  await expect(group.getByRole("radio", { name: "Invoices" })).toBeChecked();
+  await expect(page.getByRole("row").filter({ hasText: "Meera" })).toContainText("₹12,000");
+  await group.getByRole("radio", { name: "Payments" }).click();
+  await page.getByRole("button", { name: "Bank statement", exact: true }).click();
+  await importStatement(page, [before.to + ",Incoming credit,3500.00,,Fixture-Unmatched"]);
+  await group.getByRole("radio", { name: "Overview" }).click();
+  await expect(
+    page.getByText("Unmatched bank credit of ₹3,500. Invoice balances are unchanged."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /Cash received: ₹7,500\./ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Net billed before tax: ₹15,500\./ })).toBeVisible();
+  await page.getByRole("button", { name: /Still owed: ₹8,000\./ }).click();
+  const sources = page.getByRole("dialog");
+  await expect(sources.getByRole("row").filter({ hasText: "Meera" })).toContainText("₹4,500");
+  await expect(sources.getByRole("row").filter({ hasText: "Asha" })).toContainText("₹3,500");
+  await page.keyboard.press("Escape");
+  const open = page.getByRole("region", { name: "Open invoices" });
+  await open.getByRole("searchbox").fill("meera");
+  await expect(open.getByText("Asha")).toHaveCount(0);
+  await open.getByRole("button", { name: /Meera.*4,500/ }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  await expect(panel).toContainText("₹12,000");
+  await expect(panel).toContainText("₹4,500");
+  await panel.getByRole("button", { name: /UPI.*Fixture UPI.*7,500/ }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("panel") === "doc:" + receipt.id);
+  expect(await call("money.summary")).toEqual(before);
+  expect(await call("objects.get", { id: asha.id })).toMatchObject({
+    state: "issued",
+    fields: { balance: { minor: 350_000 } },
+  });
 });

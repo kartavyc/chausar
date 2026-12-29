@@ -1,8 +1,9 @@
 /** Every kind of money record as a list: what it is, for whom, when, where it stands, how much. */
+import { useState } from "react";
 import type { Object as Obj } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Empty, Load, StateLabel, Table, date, money } from "@/kit";
+import { Button, Empty, ErrorNote, Load, StateLabel, Table, date, money } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { amountOf, useCustomers } from "./parts";
 import { WORDS } from "./words";
@@ -25,17 +26,6 @@ const NONE: Record<ListKind, () => string> = {
   payment: () => t("No payments recorded yet"),
   expense: () => t("No expenses recorded yet"),
 };
-const HINT: Record<ListKind, () => string> = {
-  invoice: () => t("Use New, then Write an invoice. It stays a draft until you issue it."),
-  offer: () => t("Write an offer when a customer asks for a price. When they say yes it becomes an order."),
-  order: () =>
-    t("An order is work a customer has agreed to. It comes from an offer, or use New to record one."),
-  recurring_plan: () =>
-    t("For a customer you bill every month, quarter or year. Use New, then Set up a repeating bill."),
-  payment: () =>
-    t("Payments appear when you record one on an invoice, or match a line of your bank statement."),
-  expense: () => t("Use New, then Record an expense. Marketing costs feed what winning a customer costs."),
-};
 const day = (v: unknown) => (typeof v === "string" ? date(Date.parse(`${v}T00:00:00`)) : "–");
 
 /** What to call a record. A recorded payment is never "Draft payment", whatever it was once called. */
@@ -53,60 +43,110 @@ export function nameOf(o: Obj, kind: ListKind): string {
 
 export function DocList({ kind }: { kind: ListKind }) {
   const shape = SHAPE[kind];
+  const [offset, setOffset] = useState(0);
+  const limit = 500;
   const { byId } = useCustomers();
   const rows = useOp(
     "objects.query",
-    { type: kind, sort: [{ field: "updated_at", dir: "desc" }], limit: 500 },
-    { keep: true, topics: ["money", "objects"] },
+    { type: kind, sort: [{ field: "updated_at", dir: "desc" }], limit, offset },
+    { topics: ["money", "objects", "privacy"] },
   );
+  if (rows.error) return <ErrorNote error={rows.error} onRetry={() => void rows.refetch()} />;
   return (
     <Load
       query={rows}
-      isEmpty={(q) => !q.rows?.length}
-      empty={<Empty title={NONE[kind]()}>{HINT[kind]()}</Empty>}
+      isEmpty={(q) => !offset && !q.rows?.length}
+      empty={
+        <Empty title={NONE[kind]()}>
+          {kind === "payment" &&
+            t("Payments appear when you record one on an invoice, or match a line of your bank statement.")}
+        </Empty>
+      }
     >
-      {(q) => (
-        <Table
-          label={t("Records")}
-          rows={q.rows ?? []}
-          id={(r) => r.id}
-          className="max-h-[32rem]"
-          onOpen={(r) => openPanel(shape.panel, r.id)}
-          columns={[
-            { id: "title", title: t("What"), cell: (r) => nameOf(r, kind), sort: (r) => nameOf(r, kind) },
-            {
-              id: "for",
-              title: t("For"),
-              cell: (r) => byId.get(String(r.fields.customer ?? "")) ?? "–",
-              hide: "narrow",
-            },
-            {
-              id: "date",
-              title: shape.when(),
-              cell: (r) => day(r.fields[shape.date]),
-              sort: (r) => String(r.fields[shape.date] ?? ""),
-              hide: "narrow",
-            },
-            {
-              id: "state",
-              title: t("State"),
-              cell: (r) => (r.state ? <StateLabel state={r.state} words={WORDS} /> : null),
-              hide: "narrow",
-            },
-            {
-              id: "amount",
-              title: t("Amount"),
-              align: "right",
-              cell: (r) => {
-                const m = amountOf(r, shape.amount);
-                return m ? money(m) : "–";
-              },
-              sort: (r) => amountOf(r, shape.amount)?.minor ?? 0,
-            },
-          ]}
-          footer={{ amount: total(q.rows ?? [], shape.amount) }}
-        />
-      )}
+      {(q) => {
+        const complete = !offset && q.total === q.rows?.length;
+        const sum = complete && q.rows ? total(q.rows, shape.amount) : null;
+        return (
+          <>
+            <Table
+              label={t("Records")}
+              rows={q.rows ?? []}
+              id={(r) => r.id}
+              className="max-h-[32rem] [&_td:last-child]:whitespace-normal [&_td:last-child]:wrap-anywhere"
+              onOpen={(r) => openPanel(shape.panel, r.id)}
+              columns={[
+                {
+                  id: "title",
+                  title: t("What"),
+                  cell: (r) => <span title={nameOf(r, kind)}>{nameOf(r, kind)}</span>,
+                  sort: (r) => nameOf(r, kind),
+                },
+                {
+                  id: "for",
+                  title: t("For"),
+                  cell: (r) => byId.get(String(r.fields.customer ?? "")) ?? String(r.fields.vendor || "–"),
+                  filled: (r) => r.fields.customer || r.fields.vendor,
+                  hide: "narrow",
+                },
+                {
+                  id: "date",
+                  title: shape.when(),
+                  cell: (r) => day(r.fields[shape.date]),
+                  sort: (r) => String(r.fields[shape.date] ?? ""),
+                  hide: "narrow",
+                },
+                {
+                  id: "state",
+                  filled: (r) => r.state,
+                  title: t("State"),
+                  cell: (r) => (r.state ? <StateLabel state={r.state} words={WORDS} /> : null),
+                  hide: "narrow",
+                },
+                {
+                  id: "amount",
+                  title: t("Amount"),
+                  align: "right",
+                  cell: (r) => {
+                    const m = amountOf(r, shape.amount);
+                    return m ? money(m) : "–";
+                  },
+                  sort: (r) => amountOf(r, shape.amount)?.minor ?? 0,
+                },
+              ]}
+              footer={
+                sum
+                  ? {
+                      title:
+                        kind === "payment"
+                          ? t("Cleared payments")
+                          : kind === "invoice"
+                            ? t("Issued")
+                            : t("Total"),
+                      amount: sum,
+                    }
+                  : undefined
+              }
+            />
+            {!complete && (
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+                <span className="nums text-sm text-fg2">
+                  {offset + 1}–{offset + (q.rows?.length ?? 0)} / {q.total}
+                </span>
+                <Button size="sm" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - limit))}>
+                  {t("Previous")}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={offset + limit >= q.total}
+                  onClick={() => setOffset(offset + limit)}
+                >
+                  {t("Next")}
+                </Button>
+              </div>
+            )}
+          </>
+        );
+      }}
     </Load>
   );
 }
@@ -118,6 +158,7 @@ function total(rows: Obj[], key: string) {
     const m = amountOf(r, key);
     if (
       m &&
+      (r.type !== "payment" || r.state === "cleared") &&
       ![
         "void",
         "discarded",
@@ -133,5 +174,9 @@ function total(rows: Obj[], key: string) {
     )
       sums.set(m.currency, (sums.get(m.currency) ?? 0) + m.minor);
   }
-  return [...sums].map(([currency, minor]) => money({ minor, currency })).join(", ");
+  return [...sums]
+    .map(([currency, minor]) =>
+      Number.isSafeInteger(minor) ? money({ minor, currency }) : t("Amount unavailable"),
+    )
+    .join(", ");
 }

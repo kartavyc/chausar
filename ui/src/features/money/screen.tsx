@@ -1,57 +1,74 @@
-import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
-import type { Figure, Money, Summary } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { ChevronDown, Plus } from "lucide-react";
+import { useState } from "react";
+import { useAction, useStatus } from "@/engine";
 import { t } from "@/i18n";
-import {
-  Button,
-  Chart,
-  Dialog,
-  Facts,
-  Field,
-  Load,
-  Menu,
-  MoneyInput,
-  Page,
-  Section,
-  Segmented,
-  money,
-} from "@/kit";
-import { useMay } from "@/shell/role";
-import { useQueryValue } from "@/shell/router";
-import { GoalLine } from "../dashboards/goal";
+import { Button, Empty, Menu, Page, Section, Segmented, Waiting } from "@/kit";
+import { useCan, useMay, useRole } from "@/shell/role";
+import { go, usePlace } from "@/shell/router";
 import { Bank } from "./bank";
 import { Customers } from "./customers";
 import { ExpenseDialog } from "./expense-dialog";
 import { Expected } from "./expected";
-import { DocList, type ListKind } from "./lists";
+import { DocList } from "./lists";
 import { type Kind, NewDocument } from "./new-document";
-import { localDay } from "./parts";
+import { Overview } from "./overview";
 
-/** This month, from the 1st to today, in the workspace's own dates. */
-function thisMonth() {
-  const d = new Date();
-  const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  return { from: `${ym}-01`, to: localDay(d) };
-}
-
-type Tab = "overview" | "offers" | "orders" | "repeating" | "bank" | "expected" | "customers";
-const TABS: [Tab, () => string][] = [
-  ["overview", () => t("Overview")],
-  ["offers", () => t("Offers")],
-  ["orders", () => t("Orders")],
-  ["repeating", () => t("Repeating")],
-  ["bank", () => t("Bank")],
-  ["expected", () => t("Expected")],
-  ["customers", () => t("Customers")],
-];
+const primary = ["overview", "invoice", "expense", "payment"] as const;
+const more = ["offers", "orders", "repeating", "bank", "expected", "customers"] as const;
+type Destination = (typeof primary)[number] | (typeof more)[number];
+const names: Record<Destination, () => string> = {
+  overview: () => t("Overview"),
+  invoice: () => t("Invoices"),
+  expense: () => t("Expenses"),
+  payment: () => t("Payments"),
+  offers: () => t("Offers"),
+  orders: () => t("Orders"),
+  repeating: () => t("Repeating"),
+  bank: () => t("Bank"),
+  expected: () => t("Expected"),
+  customers: () => t("Customers"),
+};
 
 export default function MoneyScreen() {
-  const [tab, setTab] = useQueryValue("tab");
-  const [view, setView] = useQueryValue("view");
+  const { path, query } = usePlace();
+  // Older links can have both keys. A specialist tab always took precedence.
+  const extra = more.find((k) => k === query.get("tab"));
+  const here = extra ?? primary.find((k) => k === query.get("view")) ?? "overview";
+  const select = (next: Destination) => {
+    const q = new URLSearchParams(query);
+    q.delete("tab");
+    q.delete("view");
+    if (next !== "overview") q.set(more.some((k) => k === next) ? "tab" : "view", next);
+    go(path + (q.size ? "?" + q : ""), { replace: true });
+  };
   const [making, setMaking] = useState<Kind | "expense" | null>(null);
-  const manage = useMay("money.invoice_create");
-  const here = (TABS.find(([k]) => k === tab)?.[0] ?? "overview") as Tab;
+  const can = useCan();
+  const role = useRole();
+  const online = useStatus().state === "online";
+  const available = (view: Destination) => {
+    switch (view) {
+      case "overview":
+        return can("money.summary") && can("money.receivables") && can("objects.query");
+      case "bank":
+        return can("money.bank_lines");
+      case "expected":
+        return can("money.forecast") && can("money.recurring_revenue");
+      case "customers":
+        return (
+          can("money.customer_economics") && can("money.profit_by_customer") && can("money.unit_economics")
+        );
+      default:
+        return can("objects.query");
+    }
+  };
+  const options = [
+    can("money.invoice_create") && { label: t("Write an invoice"), onSelect: () => setMaking("invoice") },
+    can("money.offer_save") && { label: t("Write an offer"), onSelect: () => setMaking("offer") },
+    can("money.order_create") && { label: t("Record an order"), onSelect: () => setMaking("order") },
+    can("money.recurring_save") && { label: t("Set up a repeating bill"), onSelect: () => setMaking("plan") },
+    can("money.expense_record") && { label: t("Record an expense"), onSelect: () => setMaking("expense") },
+  ];
+  const panel = query.has("panel");
   return (
     <Page
       title={t("Money")}
@@ -60,73 +77,82 @@ export default function MoneyScreen() {
         <Menu
           label={t("Write something new")}
           trigger={
-            <Button kind="primary" icon={Plus} why={!manage && t("Only people who manage money can do this")}>
+            <Button
+              kind={panel || making || here === "bank" ? "plain" : "primary"}
+              icon={Plus}
+              why={!options.some(Boolean) && t("Only people who manage money can do this")}
+            >
               {t("New")}
             </Button>
           }
-          items={
-            manage
-              ? [
-                  { label: t("Write an invoice"), onSelect: () => setMaking("invoice") },
-                  { label: t("Write an offer"), onSelect: () => setMaking("offer") },
-                  { label: t("Record an order"), onSelect: () => setMaking("order") },
-                  { label: t("Set up a repeating bill"), onSelect: () => setMaking("plan") },
-                  "separator",
-                  { label: t("Record an expense"), onSelect: () => setMaking("expense") },
-                ]
-              : []
-          }
+          items={options}
         />
       }
       tools={
-        <div className="overflow-x-auto">
+        <>
           <Segmented
             label={t("What to look at")}
             value={here}
-            onChange={(v) => setTab(v === "overview" ? null : v)}
-            options={TABS.map(([value, label]) => ({ value, label: label() }))}
+            onChange={select}
+            options={primary.map((value) => ({ value, label: names[value](), disabled: !available(value) }))}
           />
-        </div>
+          <Menu
+            label={t("More views")}
+            trigger={
+              <Button kind={extra ? "plain" : "ghost"} size="sm">
+                {t("More views")} <ChevronDown size={14} aria-hidden />
+              </Button>
+            }
+            items={more.map((k) => ({
+              label: names[k](),
+              disabled: !available(k),
+              onSelect: () => select(k),
+            }))}
+          />
+        </>
       }
     >
-      {here === "overview" && (
+      {!online ? (
+        <p role="status">{t("Current balances could not be verified.")}</p>
+      ) : !role ? (
+        <Waiting rows={2} />
+      ) : !available(here) ? (
+        <Empty title={t("You do not have access to this view.")} />
+      ) : (
         <>
-          <Goal />
-          <Month />
-          <Owed />
-          <Section
-            title={t("Records")}
-            aside={
-              <Segmented
-                label={t("Show")}
-                value={view ?? "invoice"}
-                onChange={(v) => setView(v === "invoice" ? null : v)}
-                options={[
-                  { value: "invoice", label: t("Invoices") },
-                  { value: "payment", label: t("Payments") },
-                  { value: "expense", label: t("Expenses") },
-                ]}
-              />
-            }
-          >
-            <DocList kind={(view ?? "invoice") as ListKind} />
-          </Section>
+          {here === "overview" && (
+            <Overview
+              invoices={() => select("invoice")}
+              bank={() => select("bank")}
+              write={() => setMaking("invoice")}
+            />
+          )}
+          {(here === "invoice" || here === "expense" || here === "payment") && (
+            <Section
+              title={names[here]()}
+              aside={
+                here === "payment" &&
+                available("bank") && (
+                  <Button size="sm" onClick={() => select("bank")}>
+                    {t("Bank statement")}
+                  </Button>
+                )
+              }
+            >
+              <DocList key={here} kind={here} />
+            </Section>
+          )}
+          {(here === "offers" || here === "orders") && (
+            <Section title={names[here]()}>
+              <DocList key={here} kind={here === "offers" ? "offer" : "order"} />
+            </Section>
+          )}
+          {here === "repeating" && <Repeating />}
+          {here === "bank" && <Bank panel={panel} />}
+          {here === "expected" && <Expected />}
+          {here === "customers" && <Customers />}
         </>
       )}
-      {here === "offers" && (
-        <Section title={t("Offers")}>
-          <DocList kind="offer" />
-        </Section>
-      )}
-      {here === "orders" && (
-        <Section title={t("Orders")}>
-          <DocList kind="order" />
-        </Section>
-      )}
-      {here === "repeating" && <Repeating />}
-      {here === "bank" && <Bank />}
-      {here === "expected" && <Expected />}
-      {here === "customers" && <Customers />}
       {making === "expense" && <ExpenseDialog close={() => setMaking(null)} />}
       {making && making !== "expense" && <NewDocument kind={making} close={() => setMaking(null)} />}
     </Page>
@@ -160,143 +186,5 @@ function Repeating() {
       )}
       <DocList kind="recurring_plan" />
     </Section>
-  );
-}
-
-function Goal() {
-  const period = useMemo(() => thisMonth(), []);
-  const goal = useOp("money.goal", period);
-  const [editing, setEditing] = useState(false);
-  return (
-    <Section
-      title={t("This month")}
-      aside={
-        <Button size="sm" kind="ghost" onClick={() => setEditing(true)}>
-          {goal.data?.goal_minor ? t("Change goal") : t("Set a goal")}
-        </Button>
-      }
-    >
-      <Load query={goal}>{(g) => <GoalLine g={g} />}</Load>
-      {editing && goal.data && (
-        <GoalDialog
-          current={
-            goal.data.goal_minor ? { minor: goal.data.goal_minor, currency: goal.data.currency } : null
-          }
-          currency={goal.data.currency}
-          close={() => setEditing(false)}
-        />
-      )}
-    </Section>
-  );
-}
-
-function GoalDialog({
-  current,
-  currency,
-  close,
-}: {
-  current: Money | null;
-  currency: string;
-  close: () => void;
-}) {
-  const [value, setValue] = useState<Money | null>(current);
-  const save = useAction("money.goal_save", { quiet: true, onSuccess: close });
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && close()}
-      title={t("Monthly goal")}
-      width="sm"
-      actions={
-        <Button
-          kind="primary"
-          busy={save.isPending}
-          why={!value && t("Type an amount first")}
-          onClick={() => value && save.mutate({ monthly_minor: value.minor, currency: value.currency })}
-        >
-          {t("Save goal")}
-        </Button>
-      }
-    >
-      <Field label={t("Money to bring in each month")} error={save.error?.message}>
-        <MoneyInput value={value} onChange={setValue} currency={currency} autoFocus />
-      </Field>
-    </Dialog>
-  );
-}
-
-/** Every currency the period used, each figure in words. */
-const all = (f: Record<string, Figure>) =>
-  Object.values(f)
-    .filter((x) => x.minor !== 0)
-    .map((x) => money(x))
-    .join(", ") || "–";
-
-/** As `all`, and no row when there is nothing. */
-const some = (f: Record<string, Figure>) => (Object.values(f).some((x) => x.minor !== 0) ? all(f) : null);
-/**
- * Whether earned is just what was billed less the credit notes. It is not when work of one month is
- * billed in another, and then it needs its own row, or the profit would not add up.
- */
-const same = (earned: Record<string, Figure>, billed: Record<string, Figure>, back: Record<string, Figure>) =>
-  [...new Set([...Object.keys(earned), ...Object.keys(billed), ...Object.keys(back)])].every(
-    (k) => (earned[k]?.minor ?? 0) === (billed[k]?.minor ?? 0) - (back[k]?.minor ?? 0),
-  );
-
-function Month() {
-  const period = useMemo(() => thisMonth(), []);
-  const s = useOp("money.summary", period);
-  return (
-    <Load query={s}>
-      {(x: Summary) => (
-        <Facts
-          className="mb-8"
-          rows={[
-            [t("Billed, before tax"), all(x.billed)],
-            [t("Taken back by credit notes"), some(x.credited)],
-            [t("Earned this month"), same(x.earned, x.billed, x.credited) ? null : all(x.earned)],
-            [t("Received"), all(x.received)],
-            [t("Paid back"), some(x.refunded)],
-            [t("Spent"), all(x.expenses)],
-            [t("Profit"), all(x.profit)],
-            [t("Tax deducted by customers"), Object.keys(x.tds).length ? all(x.tds) : null],
-          ]}
-        />
-      )}
-    </Load>
-  );
-}
-
-const BUCKETS: [string, string][] = [
-  ["not_due", "Not yet due"],
-  ["1_30", "1 to 30 days late"],
-  ["31_60", "31 to 60 days late"],
-  ["61_90", "61 to 90 days late"],
-  ["over_90", "Over 90 days late"],
-];
-
-function Owed() {
-  const owed = useOp("money.receivables", {});
-  return (
-    <Load query={owed}>
-      {(r) => {
-        const [cur, buckets] = Object.entries(r.buckets)[0] ?? [];
-        if (!cur || !buckets) return null;
-        const by = new Map(buckets.map((b) => [b.name, b.minor]));
-        return (
-          <Section title={t("Owed to you: {total}", { total: all(r.total) })}>
-            <Chart
-              kind="bar"
-              label={t("Owed to you by how late it is")}
-              labels={BUCKETS.map(([, l]) => t(l))}
-              series={[{ name: t("Owed"), values: BUCKETS.map(([k]) => by.get(k) ?? 0) }]}
-              format={(n) => money({ minor: n, currency: cur })}
-              tick={(n) => money({ minor: n, currency: cur }, { compact: true })}
-              height={180}
-            />
-          </Section>
-        );
-      }}
-    </Load>
   );
 }

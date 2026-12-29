@@ -51,13 +51,12 @@ export function Customers() {
 }
 
 function Winning({ from, to }: { from: string; to: string }) {
-  const e = useOp("money.customer_economics", { from, to }, { keep: true, topics: ["money", "objects"] });
+  const e = useOp("money.customer_economics", { from, to }, { topics: ["money", "objects"] });
   return (
     <Load query={e}>
       {(x) => {
-        const cur = Object.keys(x.winning_spend)[0];
-        const spend = cur ? x.winning_spend[cur] : undefined;
-        const each = cur ? x.cost_per_customer[cur] : undefined;
+        const spend = Object.values(x.winning_spend);
+        const each = Object.entries(x.cost_per_customer);
         return (
           <>
             <p className="mb-3 inline-block rounded-sm border border-line px-2 py-0.5 text-sm text-fg2">
@@ -72,16 +71,20 @@ function Winning({ from, to }: { from: string; to: string }) {
                 ],
                 [
                   t("Spent on marketing"),
-                  spend ? (
-                    <FigureLink key="s" f={spend} label={t("Spent on marketing")} />
+                  spend.length ? (
+                    <span key="s" className="flex flex-wrap gap-x-3">
+                      {spend.map((f) => (
+                        <FigureLink key={f.currency} f={f} label={t("Spent on marketing")} />
+                      ))}
+                    </span>
                   ) : (
-                    money({ minor: 0, currency: "INR" })
+                    t("Nothing recorded yet")
                   ),
                 ],
                 [
                   t("Cost of winning one customer"),
-                  each !== undefined && cur
-                    ? money({ minor: each, currency: cur })
+                  each.length
+                    ? each.map(([currency, minor]) => money({ minor, currency })).join(", ")
                     : x.won.n === 0
                       ? t("No customers were won in this period")
                       : "–",
@@ -132,7 +135,7 @@ function lines(rows: Line[], open: (r: Line) => void, name: string) {
     <Table
       label={name}
       rows={rows}
-      id={(r) => r.id || r.title}
+      id={(r) => (r.id || r.title) + ":" + r.currency}
       className="max-h-[28rem]"
       onOpen={open}
       columns={[
@@ -173,7 +176,7 @@ function lines(rows: Line[], open: (r: Line) => void, name: string) {
 }
 
 function ByCustomer({ from, to }: { from: string; to: string }) {
-  const q = useOp("money.profit_by_customer", { from, to }, { keep: true, topics: ["money", "objects"] });
+  const q = useOp("money.profit_by_customer", { from, to }, { topics: ["money", "objects"] });
   return (
     <Load
       query={q}
@@ -186,7 +189,7 @@ function ByCustomer({ from, to }: { from: string; to: string }) {
 }
 
 function ByService({ from, to }: { from: string; to: string }) {
-  const q = useOp("money.unit_economics", { from, to }, { keep: true, topics: ["money", "objects"] });
+  const q = useOp("money.unit_economics", { from, to }, { topics: ["money", "objects"] });
   return (
     <Load
       query={q}

@@ -36,13 +36,13 @@ const FIELDS: [keyof Mapping, () => string][] = [
   ["reference", () => t("Reference")],
 ];
 
-export function Bank() {
+export function Bank({ panel = false }: { panel?: boolean }) {
   const { id: server } = useCurrentServer();
   const { id: workspace } = useWorkspace();
-  return <BankStatement key={JSON.stringify([server, workspace])} />;
+  return <BankStatement panel={panel} key={JSON.stringify([server, workspace])} />;
 }
 
-function BankStatement() {
+function BankStatement({ panel }: { panel: boolean }) {
   const [state, setState] = useState<"unmatched" | "matched" | "ignored" | "all">("unmatched");
   const [importing, setImporting] = useState(false);
   const [matching, setMatching] = useState<StatementLine | null>(null);
@@ -50,11 +50,11 @@ function BankStatement() {
   const owner = useOwner();
   const hasHistory = useHas("activity.states");
   const lines = useOp("money.bank_lines", state === "all" ? {} : { state }, {
-    keep: true,
     topics: ["money", "objects", "privacy"],
   });
   const historyLine = owner && hasHistory && !lines.error && lines.data?.find((line) => line.id === history);
   const ignore = useAction("money.bank_ignore");
+  if (lines.error) return <ErrorNote error={lines.error} onRetry={() => void lines.refetch()} />;
   return (
     <Section title={t("Bank statement")}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -70,7 +70,7 @@ function BankStatement() {
           ]}
         />
         <Button
-          kind="primary"
+          kind={panel || matching || importing ? "plain" : "primary"}
           size="sm"
           why={!owner && t("Only the owner can import a statement.")}
           onClick={() => setImporting(true)}
@@ -92,13 +92,23 @@ function BankStatement() {
             label={t("Bank statement lines")}
             rows={rows}
             id={(r) => r.id}
-            className="max-h-[32rem]"
+            className="max-h-[32rem] [&_td]:whitespace-normal [&_td]:wrap-anywhere [&_td_button]:whitespace-normal [&_td_button]:text-left [&_td_button]:h-auto [&_td_button]:py-1"
             onOpen={(r) =>
               r.payment_id ? openPanel("doc", r.payment_id) : r.state === "unmatched" && setMatching(r)
             }
             columns={[
-              { id: "date", title: t("Date"), cell: (r) => day(r.on_date), sort: (r) => r.on_date },
-              { id: "what", title: t("What it says"), cell: (r) => r.description },
+              {
+                id: "date",
+                title: t("Date"),
+                cell: (r) => (
+                  <>
+                    {day(r.on_date)}
+                    <span className="hidden narrow:block">{r.description}</span>
+                  </>
+                ),
+                sort: (r) => r.on_date,
+              },
+              { id: "what", title: t("What it says"), cell: (r) => r.description, hide: "narrow" },
               { id: "source", title: t("Statement source"), cell: statementSource, hide: "narrow" },
               {
                 id: "state",
@@ -143,8 +153,7 @@ function BankStatement() {
                       {r.state === "ignored" ? t("Bring back") : t("Set aside")}
                     </Button>
                   ),
-                width: "7rem",
-                hide: "narrow",
+                filled: (r) => r.state !== "matched",
               },
             ]}
           />

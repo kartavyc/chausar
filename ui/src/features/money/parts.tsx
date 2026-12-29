@@ -1,22 +1,26 @@
 import { Plus, X } from "lucide-react";
 import { useMemo } from "react";
 import type { LineInput, Money, Object as Obj } from "@/contracts";
-import { useOp } from "@/engine";
+import { useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, IconButton, Input, MoneyInput, Select, Waiting, money } from "@/kit";
 
-/** The workspace's money, as the goal answers it, so no screen has to guess a currency. */
+/** A goal can target a different currency from the workspace's invoices and expenses. */
 export function useCurrency(): string {
-  return useOp("money.goal", {}).data?.currency ?? "INR";
+  return useWorkspace().currency;
 }
 
 /** Customers by id, for naming whoever a document is for. */
 export function useCustomers() {
-  const q = useOp("objects.query", { type: "customer", sort: [{ field: "title", dir: "asc" }], limit: 500 });
-  const data = q.data;
+  const q = useOp(
+    "objects.query",
+    { type: "customer", sort: [{ field: "title", dir: "asc" }], limit: 500 },
+    { topics: ["privacy", "devices"] },
+  );
+  const data = q.error ? undefined : q.data;
   const byId = useMemo(() => new Map((data?.rows ?? []).map((r) => [r.id, r.title])), [data]);
   const rows = data?.rows ?? [];
-  return { rows, byId, loading: q.isLoading };
+  return { rows, byId, loading: q.isLoading, error: q.error };
 }
 
 export const amountOf = (o: Obj, key: string): Money | null => {
@@ -134,6 +138,8 @@ export const KINDS: Record<string, () => string> = {
   recurring_plan: () => t("Repeating bill"),
   expense: () => t("Expense"),
   payment: () => t("Payment"),
+  refund: () => t("Refund"),
+  credit_note: () => t("Credit note"),
   invoice: () => t("Invoice"),
   customer: () => t("Customer"),
 };

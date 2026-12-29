@@ -3,12 +3,13 @@ import { PaymentReviews } from "../careers/payment-review";
 import type { Object as Obj } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Facts, Load, StateLabel, confirm, date } from "@/kit";
+import { Button, ErrorNote, Facts, Load, StateLabel, confirm, date } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { KINDS, amountOf, showAmount, useCustomers } from "./parts";
 import { ClearedPaymentActions } from "./payment-refund";
+import { nameOf } from "./lists";
 import { WORDS } from "./words";
 
 type Line = { description: string; qty: number; unit_minor: number; total: number };
@@ -18,8 +19,20 @@ const day = (v: unknown) =>
 export default function DocPanel({ id }: PanelProps) {
   const doc = useOp("objects.get", { id }, { topics: ["money", "objects", "privacy"] });
   return (
-    <Panel title={doc.data ? doc.data.title || (KINDS[doc.data.type]?.() ?? t("Record")) : t("Record")}>
-      <Load query={doc}>{(o) => <Doc o={o} />}</Load>
+    <Panel
+      title={
+        !doc.error && doc.data
+          ? doc.data.type === "payment"
+            ? nameOf(doc.data, "payment")
+            : doc.data.title || (KINDS[doc.data.type]?.() ?? t("Record"))
+          : t("Record")
+      }
+    >
+      {doc.error ? (
+        <ErrorNote error={doc.error} onRetry={() => void doc.refetch()} />
+      ) : (
+        <Load query={doc}>{(o) => <Doc key={o.id} o={o} />}</Load>
+      )}
     </Panel>
   );
 }
@@ -34,7 +47,10 @@ function Doc({ o }: { o: Obj }) {
         <span className="text-mute">{KINDS[o.type]?.()}</span>
         {o.state && <StateLabel state={o.state} words={WORDS} />}
         <span className="nums text-xl font-semibold">
-          {showAmount(o, o.type === "expense" || o.type === "payment" ? "amount" : "total")}
+          {showAmount(
+            o,
+            o.type === "expense" || o.type === "payment" || o.type === "refund" ? "amount" : "total",
+          )}
         </span>
       </div>
       {o.type === "payment" && o.fields.method === "payment_link" && (
@@ -53,11 +69,17 @@ function Doc({ o }: { o: Obj }) {
           [t("Every"), o.fields.every ? everyWords(String(o.fields.every)) : null],
           [t("Paid to"), o.fields.vendor as string | undefined],
           [t("Received"), day(o.fields.received_on)],
+          [t("Paid back"), day(o.fields.refunded_on)],
+          [t("Issued"), day(o.fields.issue_date)],
+          [t("Amount before tax"), amountOf(o, "taxable") && showAmount(o, "taxable")],
           [
             t("Tax deducted by customers"),
             o.type === "payment" && amountOf(o, "tds")?.minor ? showAmount(o, "tds") : null,
           ],
-          [t("Reference"), o.type === "payment" ? (o.fields.reference as string | undefined) : null],
+          [
+            t("Reference"),
+            o.type === "payment" || o.type === "refund" ? (o.fields.reference as string | undefined) : null,
+          ],
           [t("Category"), o.fields.category ? String(o.fields.category) : null],
           [t("Invoiced so far"), o.type === "order" ? showAmount(o, "invoiced") : null],
         ]}
