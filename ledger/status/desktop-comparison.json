@@ -323,9 +323,9 @@
       },
       {
         "id": "OB-messaging-019",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-saved-media.spec.ts",
-        "note": "Chat plays a completed video and opens a saved image after its link expires, including after restart. Saving checks the exact message version. The local fixture recorded no duplicate order. Paid providers and the three-day recovery guarantee need verification."
+        "status": "tested",
+        "file": "crates/content/tests/stopped_chat/recovery.rs",
+        "note": "Approved image and video orders used a local provider. After delivery, link expiry and restart, the same bytes reopened through 72 hours without another request or charge. Access was checked again after the issuing device lost permission. Actual vendor billing and cloud storage remain unverified."
       },
       {
         "id": "OB-messaging-020",
@@ -2712,9 +2712,9 @@
         "id": "RZ-058",
         "area": "Desktop",
         "name": "Route application menu shortcuts to the focused window",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/mac-menu.spec.ts",
-        "note": "Two independently signed-in desks switch focus and handle menu actions under their own shortcuts and permissions. The native selector refuses ambiguous and hidden desks. Physical AppKit focus changes and menu clicks remain unverified.",
+        "note": "Two local desks switch focus under separate owner and viewer permissions. Delayed commands after losing focus are ignored. Native menu selection tests rule out hidden, ambiguous, closed or ineligible windows. Events used a test bridge. Physical menu clicks remain unverified.",
         "upstream": [
           "apps/desktop/src/main/windows/app-menu.ts",
           "apps/web/src/pages/shell/shell-shortcuts.ts"
@@ -3884,9 +3884,9 @@
         "id": "RZ-157",
         "area": "Messaging",
         "name": "Group automated sender updates into a room digest",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/room-digest.spec.ts",
-        "note": "Change each automated sender between immediate delivery, grouping, ignoring or flagging. Verify unread state and original messages after reopening. Flagged items need human review and do not start an agent.",
+        "note": "The owner can group, deliver, ignore or flag updates per sender. Restart and paired-reader tests keep original messages available without making them unread when the digest is deleted. Changing a rule leaves old updates alone. Flagged messages wait for human review and trigger no AI call.",
         "upstream": [
           "packages/core/src/bots/room-settings.ts",
           "apps/web/src/pages/settings/ExternalConversationSettings.tsx"
@@ -4091,7 +4091,7 @@
         "name": "Refresh subscription allowances and show reset times",
         "status": "partial",
         "file": "ui/tests/e2e/codex-limits-refresh.spec.ts",
-        "note": "The owner can refresh plan windows and distinguish elapsed resets. A local Codex program changed reported percentages and reset times without an extra model request. Live account and Claude plan reporting remain unverified.",
+        "note": "Desktop shows remaining usage and reset times from a local Codex program. Late data for a replaced login is discarded and elapsed resets are distinguished. No extra prompt is sent. Live subscriptions and other programs without quota data remain unverified.",
         "upstream": [
           "apps/web/src/pages/settings/UsageSettingsPanel.tsx",
           "docs/models.md"
@@ -4101,9 +4101,9 @@
         "id": "RZ-175",
         "area": "Models",
         "name": "Warn active users before a model sign-in expires",
-        "status": "partial",
-        "file": "crates/engine/tests/model_sign_in_notices.rs",
-        "note": "An active routine using a program with a precise sign-in deadline gets one warning across workspaces and restarts. Settings show the deadline and affected work. Separate provider tests reject old reviews after renewal or a change in waiting work. Programs without a reported deadline cannot warn this way. Live account renewal remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/ai-programs.spec.ts",
+        "note": "A scripted program supplied an explicit sign-in deadline. Warnings show affected work and expire with the account. A replacement login with the same deadline cannot reuse the old notice or review. Checks include restart, English and narrow Hindi. Real notification delivery and programs without a deadline remain unverified.",
         "upstream": [
           "packages/adapters/src/models/model-sign-in-expiry-notice.ts"
         ]
@@ -4272,8 +4272,8 @@
         "area": "Administration",
         "name": "Verify and move a team space between installations",
         "status": "partial",
-        "file": "crates/server/src/moving.rs",
-        "note": "Owner engines can resume a transfer, compare the imported data and review wake-up. Preserving remote computers, member accounts and live provider credentials across deployments is unverified.",
+        "file": "crates/cli/tests/diagnostics.rs",
+        "note": "Two local engines verified and resumed a workspace move after interruption, rejected old approval and showed the cause of a hold. Member continuity, stored remote computers and live credentials across deployments remain unverified.",
         "upstream": [
           "apps/api/src/cli/space-transfer/transfer-verify.ts",
           "apps/api/src/cli/space-transfer/transfer-import.ts",
@@ -4296,9 +4296,9 @@
         "id": "RZ-191",
         "area": "Administration",
         "name": "Collect a redacted support report for a failed deployment",
-        "status": "partial",
-        "file": "crates/cli/src/admin.rs",
-        "note": "Local diagnostics count failed runs, queue state, due timers and MCP health and label capped samples as partial. Checks use synthetic data. Collecting from a live deployment remains unverified.",
+        "status": "tested",
+        "file": "crates/cli/tests/diagnostics.rs",
+        "note": "A local support archive distinguishes a failed start, a busy engine and a working process. Tests check version, freshness, failures and move stages without account, path or message details. Collection is local and never sends the archive.",
         "upstream": [
           "apps/api/src/cli/diagnostics.ts",
           "apps/api/src/telemetry/diagnostics.ts"
