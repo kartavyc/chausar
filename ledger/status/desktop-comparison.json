@@ -47,9 +47,9 @@
       },
       {
         "id": "OB-agents-008",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/agent_removal_commands.rs",
-        "note": "Chat and sidebar deletion recheck the exact review and stop active work. Cleanup preserves shared conversations and modified folders, then retries eligible empty folders after restart. Processes outside the tracked command lifecycle remain unverified."
+        "note": "Deletion ends the selected assistant’s tracked commands and preserves unrelated work. Desktop cases cancel and recheck a changed review in English and Hindi. History, compaction and the retry queue for eligible empty folders have separate local checks. Files changed by the owner stay in place. Terminating unrelated external processes is outside this scope."
       },
       {
         "id": "OB-agents-009",
@@ -911,9 +911,9 @@
       },
       {
         "id": "OB-computer_use-012",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/computer_status.rs",
-        "note": "Read-only tool checks distinguish host, server, missing permission and blocked controls using local platform fixtures. Native permission and lock transitions on all three systems remain open."
+        "note": "In a local conversation the assistant discovers and explains why a computer cannot be controlled. It distinguishes running on a server, blocked controls and a missing host permission without turning anything on. Tests simulate the platforms. Physical permission and lock changes remain unverified."
       },
       {
         "id": "OB-computer_use-013",
@@ -929,15 +929,15 @@
       },
       {
         "id": "OB-marketplace-001",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/market-workspace.spec.ts",
-        "note": "Owners find, install, try and remove skills, agents and app connections. A second window or new dependency can invalidate removal at the last instant. Closing a review keeps its setup filter. Desktop and narrow browser checks cover English, Hindi and limited roles. Independent phone access remains unverified."
+        "note": "Local owners can find, install, try and remove agents, skills and app connections. Tests cover Hindi, narrow and desktop web layouts, private folder restrictions and changed dependencies. A second window can invalidate a pending removal. Physical phone operation and live connections remain unverified."
       },
       {
         "id": "OB-marketplace-002",
         "status": "partial",
-        "file": "ui/tests/e2e/market-app-directory.spec.ts",
-        "note": "The 267 pinned listings include 250 web routes, seven direct routes and eight program setups. Excalidraw and HeyReach offer a blank manual setup without verified built-in routes. Local tests cover task search and changed accounts. Hosted ETag refresh, bundled skills and live sign-in remain unverified."
+        "file": "ui/tests/unit/market-app-directory.test.ts",
+        "note": "The local catalog contains 267 listings from 56f00971. OpenBot 686e46b has 269 and the service names differ. Hosted refresh, cache validation and installation of companion skills with review and rollback remain open."
       },
       {
         "id": "OB-marketplace-003",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/mail-cc.spec.ts",
-        "note": "Local mail tests cover setup, folder sync, threads, signed drafts, file previews, new-letter Cc, reviewed attachments, lost replies and recipient limits. Reply all, formatted mail, custom domain discovery and filing by sender need separate evidence."
+        "file": "ui/tests/e2e/mail-filing.spec.ts",
+        "note": "New mail can be filed by exact sender or domain. Older messages stay put, stopping is effective and uncertain moves never repeat. Local tests cover domain HTTPS and Mozilla lookup, basic formatting with embedded pictures, signed drafts, reviewed files, folders and Reply all for the latest incoming host-owner IMAP message. Older copies need manual entry. MX and SRV discovery, richer formats and live delivery remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1177,7 +1177,7 @@
         "id": "OB-remote-007",
         "status": "partial",
         "file": "ui/tests/e2e/invitation.spec.ts",
-        "note": "Join from the desktop or browser, see access before accepting, keep prior logins, reject reused or expired links and leave. Tests use local simulated hosts. Physical QR scans and remote networks remain untested."
+        "note": "Desktop and browser can preview access, accept an invitation and preserve prior sign-ins. Expired or reused invitations fail. Signing out removes access on one device. Ending membership on every device, physical QR scans and remote networks still need verification."
       },
       {
         "id": "OB-remote-008",
@@ -1727,9 +1727,9 @@
       },
       {
         "id": "OB-settings-013",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-settings-policy.spec.ts",
-        "note": "English and Hindi desktop checks issue and revoke an individual script key, protect shared keys, require review and allow one email address. Local chat tested countdown, cancellation and delivery. Other checks exercise models, folders, alerts, voice, memory and deletion. Live voices remain unverified."
+        "note": "English and Hindi checks issue and revoke an individual script key, protect a shared key and limit automatic mail to one reviewed address. Related checks exercise account selection, folders, browser, voice, memory, alerts and deletion. An allowed send can be stopped during the countdown. Physical voices and real mail remain unverified."
       },
       {
         "id": "OB-settings-014",
