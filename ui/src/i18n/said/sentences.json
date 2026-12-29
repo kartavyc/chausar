@@ -7541,6 +7541,10 @@
       "crate": "market"
     },
     {
+      "text": "Find the original team message",
+      "crate": "agents"
+    },
+    {
       "text": "Find this workspace’s team chat",
       "crate": "agents"
     },
@@ -9915,6 +9919,10 @@
     {
       "text": "List model client keys",
       "crate": "server"
+    },
+    {
+      "text": "List my private chats with an agent",
+      "crate": "agents"
     },
     {
       "text": "List open questions",
@@ -17931,6 +17939,10 @@
     {
       "text": "Start a new team setup.",
       "crate": "server"
+    },
+    {
+      "text": "Start a private chat",
+      "crate": "agents"
     },
     {
       "text": "Start a private side chat from a message",

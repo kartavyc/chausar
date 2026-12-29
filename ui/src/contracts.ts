@@ -9274,7 +9274,9 @@ export type McpAddAccount = {
 
 export type McpAnswerForm = {
   id: string;
+  server_id?: string | null;
   accept: boolean;
+  cancel?: boolean;
   reviewed_write?: Effect | null;
   values?: unknown;
 };
@@ -9862,6 +9864,27 @@ export type MemberRooms = {
   personal_id: string;
   /** A prior unrelated grant could also see this room. Its existence is enough to warn. */
   needs_review: boolean;
+};
+
+export type MemberThread = {
+  id: string;
+  title: string;
+  state: ConversationState;
+  is_default: boolean;
+  follow_up: boolean;
+};
+
+export type MemberThreadAnchor = {
+  room_id: string;
+  message_id: string;
+  expected_updated_at: number;
+};
+
+export type MemberThreadLink = {
+  is_default: boolean;
+  follow_up: boolean;
+  room_id?: string | null;
+  message_id?: string | null;
 };
 
 export type Memory = {
@@ -18389,6 +18412,12 @@ export type StartDiscussion = {
   title: string;
 };
 
+export type StartMemberThread = {
+  agent_id: string;
+  title: string;
+  source?: MemberThreadAnchor | null;
+};
+
 export type StartReplyWatch = {
   thread_id: string;
   waiting_on: string;
@@ -23475,6 +23504,10 @@ export interface Ops {
   "conversations.list_project_folder": { input: ListProjectFolder; output: ProjectListing };
   /** See my private chat memories (read) */
   "conversations.member_memories": { input: ById; output: ChannelMemories };
+  /** Find the original team message (read) */
+  "conversations.member_thread_source": { input: ById; output: MemberThreadLink };
+  /** List my private chats with an agent (read) */
+  "conversations.member_threads": { input: ById; output: MemberThread[] };
   /** Find private side chats for a conversation (read) */
   "conversations.message_sides": { input: ById; output: MessageSide[] };
   /** Open a private chat with an agent (write) */
@@ -23527,6 +23560,8 @@ export interface Ops {
   "conversations.set_suggestions": { input: SetSuggestions; output: Done };
   /** Ask a temporary question without tools (write) */
   "conversations.side_question": { input: SideQuestion; output: SideAnswer };
+  /** Start a private chat (write) */
+  "conversations.start_member_thread": { input: StartMemberThread; output: ById };
   /** Suggest a follow-up question (spend) */
   "conversations.suggest": { input: SuggestNext; output: string | null };
   /** See a suggested follow-up question (read) */
