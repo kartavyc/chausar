@@ -27,6 +27,26 @@ pub(super) async fn limit(c: &Ctx, units: u32) {
     .await;
 }
 
+fn catalog_workflow(c: &Ctx) -> Ctx {
+    c.clone().with_actor(Actor::Workflow {
+        workflow_id: "catalog".into(),
+        run_id: "run_catalog".into(),
+        step: None,
+        reach: None,
+    })
+}
+
+async fn allow_media(c: &Ctx) {
+    call(
+        c,
+        "permissions.save",
+        json!({"policy":{"title":"Fixture media","rule":"allow",
+        "scope":{"tools":["content.generate"],"effects":["spend"]},
+        "limits":{"max_each":{"minor":100,"currency":"USD"}}}}),
+    )
+    .await;
+}
+
 async fn race(
     c: &Ctx,
     left: Value,
@@ -210,12 +230,8 @@ async fn equal_quotes_from_direct_agent_and_workflow_orders_share_only_the_revie
     let f = serve().await;
     connect(&k, "gemini", &f.base(), "gemini_images");
     let c = owner(&k);
-    let ws = c.workspace().unwrap();
     let artist = agent(&k, "agt_artist");
-    let workflow = k.ctx(
-        Actor::Workflow { workflow_id: "wf_art".into(), run_id: "run_art".into(), step: None, reach: None },
-        Some(ws),
-    );
+    let workflow = catalog_workflow(&c);
     let input = order("gemini_images", 1);
     let old = spend(&c).await;
     let mut invalid = input.clone();
@@ -242,14 +258,7 @@ async fn equal_quotes_from_direct_agent_and_workflow_orders_share_only_the_revie
         asked(caller, input.clone(), "content.generate").await;
     }
     assert_eq!(spend(&c).await["open_units"], 0);
-    call(
-        &c,
-        "permissions.save",
-        json!({"policy":{"title":"Fixture media","rule":"allow",
-        "scope":{"tools":["content.generate"],"effects":["spend"]},
-        "limits":{"max_each":{"minor":100,"currency":"USD"}}}}),
-    )
-    .await;
+    allow_media(&c).await;
     let direct = call(&c, "content.generate", input.clone()).await;
     let automated = call(&artist, "content.generate", input.clone()).await;
     assert_ne!(direct["generation"]["id"], automated["generation"]["id"]);
@@ -299,4 +308,112 @@ async fn zero_blocks_only_metered_orders_and_an_explicit_owner_edit_can_remove_i
     let view = spend(&c).await;
     assert!(view["open_limit"].is_null());
     assert_eq!(view["open_units"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciling_an_uncertain_image_releases_workspace_capacity_but_never_refills_a_run() {
+    let k = open(testkit::temp_home());
+    let c = owner(&k);
+    let f = serve().await;
+    f.hit("missing-id");
+    connect(&k, "fal", &f.base(), "fal");
+    connect(&k, "gemini", &f.base(), "gemini_images");
+    let shop = call(&c, "workspaces.create", json!({"name":"Shop","kind":"business","timezone":"UTC"})).await;
+    let other = k.ctx(Actor::Owner, shop["id"].as_str());
+    let view = call(&other, "permissions.spending_limit", json!({})).await;
+    let account = call(
+        &other,
+        "permissions.set_spending_limit",
+        json!({
+            "workspace_id":view["workspace_id"], "revision":view["revision"],
+            "limit":{"amount":{"minor":1,"currency":"USD"},"period":"day","timezone":"UTC"}
+        }),
+    )
+    .await;
+    assert_eq!(account["remaining"], json!({"minor":1,"currency":"USD"}));
+    assert_eq!(call(&c, "permissions.spending_limit", json!({})).await["limit"], account["limit"]);
+    limit(&c, 1).await;
+    call(&c, "content.paid_limit", json!({"units":1})).await;
+    allow_media(&c).await;
+    let artist = c.clone().with_actor(Actor::Agent { agent_id: "artist".into(), run_id: "run_art".into() });
+    let editor = c.clone().with_actor(Actor::Agent { agent_id: "editor".into(), run_id: "run_edit".into() });
+    let workflow = catalog_workflow(&c);
+    let input = order("fal", 1);
+    let placed = call(&artist, "content.generate", input.clone()).await;
+    let id = placed["generation"]["id"].as_str().unwrap();
+    assert_eq!(spend(&c).await["open_units"], 1);
+    assert_eq!(spend(&other).await["open_units"], 0);
+    assert!(spend(&other).await["open_limit"].is_null());
+    assert_eq!(call(&other, "permissions.spending_limit", json!({})).await, account);
+    k.start().await.unwrap();
+    let uncertain = wait_state(&c, id, "uncertain").await;
+    assert!(uncertain["receipt_id"].is_string());
+    assert_eq!(call(&artist, "content.generate", input).await["generation"], uncertain);
+    for caller in [&c, &editor, &workflow] {
+        let denied = caller.call("content.generate", order("gemini_images", 1)).await.unwrap_err();
+        assert_eq!(denied.code, Code::BudgetExceeded);
+    }
+    assert_eq!(call(&c, "content.generations", json!({})).await.as_array().unwrap().len(), 1);
+    assert_eq!(f.hits("gemini"), 0);
+    assert_eq!(spend(&c).await["pending_estimates"], json!([placed["quote"]["amount"]]));
+    let bill = json!({"id":id,"amount":"0.09","currency":"USD"});
+    assert_eq!(other.call("content.record_charge", bill.clone()).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(spend(&c).await["open_units"], 1);
+    call(&c, "content.record_charge", bill).await;
+    let reconciled = spend(&c).await;
+    assert_eq!(reconciled["open_units"], 0);
+    assert_eq!(reconciled["actual"], json!([{"minor":9,"currency":"USD"}]));
+    assert_eq!(reconciled["pending_estimates"], json!([]));
+
+    // The account ceiling applies to checkout and connector payments. Model estimates
+    // and recorded bills stay in Content, even above the account's one cent.
+    for caller in [&workflow, &editor, &c] {
+        let next = call(caller, "content.generate", order("gemini_images", 1)).await;
+        assert!(next["quote"]["amount"]["minor"].as_i64().unwrap() > 1);
+        let done = settle(&k, &c, next["generation"]["id"].as_str().unwrap()).await;
+        assert_eq!(done["state"], "done");
+    }
+    assert_eq!(spend(&c).await["open_units"], 0);
+    for caller in [&artist, &workflow, &editor] {
+        let denied = caller.call("content.generate", order("gemini_images", 1)).await.unwrap_err();
+        assert_eq!(denied.code, Code::BudgetExceeded);
+    }
+    assert_eq!(f.hits("fal"), 1);
+    assert_eq!(f.hits("gemini"), 3);
+    assert_eq!(call(&other, "permissions.spending_limit", json!({})).await, account);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lowering_the_run_limit_before_dispatch_stops_automated_orders_but_keeps_the_direct_one() {
+    let k = open(testkit::temp_home());
+    let c = owner(&k);
+    let f = serve().await;
+    connect(&k, "gemini", &f.base(), "gemini_images");
+    allow_media(&c).await;
+    limit(&c, 3).await;
+    let input = order("gemini_images", 1);
+    let artist = call(&agent(&k, "artist"), "content.generate", input.clone()).await;
+    let flow = call(&catalog_workflow(&c), "content.generate", input.clone()).await;
+    let direct = call(&c, "content.generate", input).await;
+    assert_eq!(spend(&c).await["open_units"], 3);
+    call(&c, "content.paid_limit", json!({"units":0})).await;
+    assert_eq!(spend(&c).await["open_limit"], 3);
+    k.start().await.unwrap();
+    for automated in [artist, flow] {
+        let id = automated["generation"]["id"].as_str().unwrap();
+        let failed = settle(&k, &c, id).await;
+        assert_eq!(failed["state"], "failed", "{failed}");
+        let receipt = call(&c, "receipts.get", json!({"id":failed["receipt_id"]})).await;
+        assert_eq!(receipt["state"], "failed");
+    }
+    let done = settle(&k, &c, direct["generation"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done");
+    assert_eq!(f.hits("gemini"), 1);
+    let report = spend(&c).await;
+    assert_eq!(report["open_units"], 0);
+    assert_eq!(report["outstanding"], 0);
+    assert_eq!(report["estimates"], json!([direct["quote"]["amount"]]));
+    assert_eq!(report["actual"], json!([]));
+    k.shutdown().await;
 }

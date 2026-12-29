@@ -6,7 +6,7 @@ mod common;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
-use chausar_kernel::{Code, Effect, testkit};
+use chausar_kernel::{Actor, Code, Ctx, Effect, testkit};
 use common::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 #[derive(Default)]
 struct Hits {
     exa: AtomicU32,
+    reply: tokio::sync::Notify,
     limited: AtomicU32,
     revoked: std::sync::atomic::AtomicBool,
 }
@@ -34,6 +35,10 @@ async fn exa_search(State(h): S, hd: HeaderMap, body: axum::Json<Value>) -> R {
     }
     h.exa.fetch_add(1, SeqCst);
     assert_eq!(body["numResults"], 3);
+    if q == "lost reply" {
+        h.reply.notified().await;
+        return (StatusCode::BAD_GATEWAY, axum::Json(json!({})));
+    }
     (
         StatusCode::OK,
         axum::Json(json!({
@@ -243,6 +248,20 @@ async fn checking_keys_rejects_redirects_and_ignores_echoed_values() {
     k.shutdown().await;
 }
 
+async fn one_search_limit(owner: &Ctx) {
+    let view = owner.call("permissions.spending_limit", json!({})).await.unwrap();
+    owner
+        .call(
+            "permissions.set_spending_limit",
+            json!({
+                "workspace_id":view["workspace_id"],"revision":view["revision"],
+                "limit":{"period":"day","timezone":"UTC","amount":{"minor":2,"currency":"USD"}}
+            }),
+        )
+        .await
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connector_allowance_cannot_exceed_the_account_limit_or_price_an_unknown_call() {
     let hits = Arc::new(Hits::default());
@@ -260,17 +279,7 @@ async fn a_connector_allowance_cannot_exceed_the_account_limit_or_price_an_unkno
             .await
             .unwrap();
     }
-    let view = owner.call("permissions.spending_limit", json!({})).await.unwrap();
-    owner
-        .call(
-            "permissions.set_spending_limit",
-            json!({
-                "workspace_id":view["workspace_id"],"revision":view["revision"],
-                "limit":{"period":"day","timezone":"UTC","amount":{"minor":2,"currency":"USD"}}
-            }),
-        )
-        .await
-        .unwrap();
+    one_search_limit(&owner).await;
     let unknown =
         json!({"provider":"acme","endpoint":"company","input":{"price":{"minor":1,"currency":"USD"}}});
     assert_eq!(bot.call("monid.run", unknown).await.unwrap_err().code, Code::BudgetExceeded);
@@ -285,5 +294,93 @@ async fn a_connector_allowance_cannot_exceed_the_account_limit_or_price_an_unkno
     let view = owner.call("permissions.spending_limit", json!({})).await.unwrap();
     assert_eq!(view["spent"]["minor"], 2);
     assert_eq!(view["reserved"]["minor"], 0);
+    k.shutdown().await;
+}
+
+async fn balance(owner: &Ctx, spent: i64, reserved: i64, remaining: i64) {
+    let view = owner.call("permissions.spending_limit", json!({})).await.unwrap();
+    for (field, minor) in [("spent", spent), ("reserved", reserved), ("remaining", remaining)] {
+        assert_eq!(view[field], json!({"minor":minor,"currency":"USD"}), "{view}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_workspaces_compete_for_one_search_even_with_separate_allowances() {
+    let hits = Arc::new(Hits::default());
+    let url = serve(axum::Router::new().route("/search", post(exa_search)).with_state(hits.clone())).await;
+    let k = kernel(None).await;
+    let a = testkit::owner(&k);
+    let shop =
+        a.call("workspaces.create", json!({"name":"Shop","kind":"business","timezone":"UTC"})).await.unwrap();
+    let b = k.ctx(Actor::Owner, shop["id"].as_str());
+    for owner in [&a, &b] {
+        let id = connect(owner, "exa", json!({"key":"exa-key"}), json!({"base_url":url})).await;
+        owner
+            .call("connections.allowance_set", json!({"id":id,"monthly":{"minor":100,"currency":"USD"}}))
+            .await
+            .unwrap();
+    }
+    one_search_limit(&a).await;
+    let first = a.clone().with_actor(Actor::Agent { agent_id: "buyer".into(), run_id: "run_a".into() });
+    let second = b.clone().with_actor(Actor::Agent { agent_id: "seller".into(), run_id: "run_b".into() });
+    let workflow = b.clone().with_actor(Actor::Workflow {
+        workflow_id: "prices".into(),
+        run_id: "run_prices".into(),
+        step: None,
+        reach: None,
+    });
+    let query = |q: &str| json!({"query":q,"limit":3});
+    // An explicit refusal returns the whole reservation.
+    assert_eq!(a.call("exa.search", query("busy")).await.unwrap_err().code, Code::RateLimited);
+    assert_eq!(hits.limited.load(SeqCst), 1);
+    balance(&b, 0, 0, 2).await;
+
+    let pending = first.call("exa.search", query("lost reply"));
+    let check = async {
+        testkit::eventually("first search reached the service", || hits.exa.load(SeqCst) == 1).await;
+        balance(&b, 0, 2, 0).await;
+        for caller in [&b, &second, &workflow] {
+            let err = caller.call("exa.search", query("cloth")).await.unwrap_err();
+            assert_eq!(err.code, Code::BudgetExceeded);
+        }
+        hits.reply.notify_one();
+    };
+    let (result, ()) = tokio::join!(pending, check);
+    let lost = result.unwrap_err();
+    assert_eq!(lost.code, Code::Uncertain);
+    let id = lost.data.unwrap()["receipt_id"].clone();
+    let replay = first.call("exa.search", query("lost reply")).await.unwrap_err();
+    assert_eq!(replay.code, Code::Uncertain);
+    assert_eq!(replay.data.unwrap()["receipt_id"], id);
+    balance(&b, 0, 2, 0).await;
+    assert_eq!(workflow.call("exa.search", query("cloth")).await.unwrap_err().code, Code::BudgetExceeded);
+    assert_eq!(hits.exa.load(SeqCst), 1);
+    assert_eq!(b.call("receipts.list", json!({})).await.unwrap(), json!([]));
+
+    // Only after the owner rules out a charge can another request fit.
+    a.call("receipts.settle", json!({"id":id,"attempt":1,"happened":false})).await.unwrap();
+    balance(&b, 0, 0, 2).await;
+    // Identical queries on different connections must still compete for the last two cents.
+    let start = Arc::new(tokio::sync::Barrier::new(2));
+    let search = |caller: &Ctx| {
+        let caller = caller.clone();
+        let start = start.clone();
+        tokio::spawn(async move {
+            start.wait().await;
+            caller.call("exa.search", query("cloth")).await
+        })
+    };
+    let (left, right) = tokio::join!(search(&first), search(&workflow));
+    let (left, right) = (left.unwrap(), right.unwrap());
+    let (caller, won, lost) = if left.is_ok() { (&first, left, right) } else { (&workflow, right, left) };
+    assert_eq!(lost.unwrap_err().code, Code::BudgetExceeded);
+    let receipt = won.unwrap();
+    assert!(receipt["receipt_id"].is_string());
+    assert_eq!(caller.call("exa.search", query("cloth")).await.unwrap(), receipt);
+    assert_eq!(second.call("exa.search", query("dye")).await.unwrap_err().code, Code::BudgetExceeded);
+    assert_eq!(hits.exa.load(SeqCst), 2);
+    for owner in [&a, &b] {
+        balance(owner, 2, 0, 0).await;
+    }
     k.shutdown().await;
 }
