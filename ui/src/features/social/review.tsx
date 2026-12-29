@@ -1,13 +1,20 @@
 import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
-import type { Month, PostView } from "@/contracts";
-import { opQuery, useCurrentServer, useEngine, useOp, useWorkspace } from "@/engine";
+import type { Month, PostResult } from "@/contracts";
+import { opQuery, useCall, useHasAll, useCurrentServer, useEngine, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, Field, Select, count, date, full, percent, useNow } from "@/kit";
+import { Button, ErrorNote, Field, Select, count, date, full, percent, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
-import { readDraft, writeDraft } from "../content/draft";
 import { PostDialog } from "./post";
-import { ReadingDialog, deliveryNames, metricNames, postName, windowName } from "./reading";
+import {
+  ReadingDialog,
+  ReadingSummary,
+  reported,
+  sourceNames,
+  metricNames,
+  postName,
+  windowName,
+} from "./reading";
 import {
   ambiguousTags,
   baseline,
@@ -17,7 +24,6 @@ import {
   metrics,
   posted,
   rate,
-  readingKey,
   validReading,
   type Reading,
   type Result,
@@ -28,17 +34,18 @@ export function PostReview({ month, previous }: { month: Month; previous: string
   const [open, setOpen] = useState(false);
   const server = useCurrentServer();
   const ws = useWorkspace();
-  const may = useMay("social.month");
+  const may = useMay("social.results");
+  const has = useHasAll(["social.results", "social.save_result", "social.remove_result"]);
   const me = useOp("people.me", {});
-  if (!may || me.error || !me.data || (!me.data.device_id && me.data.role !== "owner")) return null;
+  if (!has || !may || me.error || !me.data?.host_owner) return null;
   const scope = JSON.stringify(["post-results", server.id, ws.id, me.data.role, me.data.device_id]);
-  const posts = month.posts.filter((p) => posted(p) && p.workspace_id === ws.id).reverse();
+  const hasPosts = month.posts.some((p) => posted(p) && p.workspace_id === ws.id);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)} className="border-b border-line py-2">
       <summary className="cursor-pointer font-medium">{t("Review post results")}</summary>
       {open &&
-        (posts.length ? (
-          <Review key={scope} posts={posts} previous={previous} scope={scope} />
+        (hasPosts ? (
+          <Review key={scope} name={month.month} previous={previous} />
         ) : (
           <p className="py-3 text-fg2">{t("Choose a month with published posts to review their results.")}</p>
         ))}
@@ -46,41 +53,76 @@ export function PostReview({ month, previous }: { month: Month; previous: string
   );
 }
 
-function Review({ posts, previous, scope }: { posts: PostView[]; previous: string[]; scope: string }) {
-  const now = useNow();
+function Review({ name, previous }: { name: string; previous: string[] }) {
   const engine = useEngine();
+  const call = useCall();
   const ws = useWorkspace().id;
   const [chosen, choose] = useState("");
-  const [editing, edit] = useState("");
-
-  function read(items: PostView[]) {
-    return items.flatMap((post) => {
-      if (!posted(post) || post.workspace_id !== ws) return [];
-      const reading = readDraft<Reading>(readingKey(scope, post));
-      return validReading(reading, post, now) ? [{ post, reading }] : [];
-    });
+  const [days, setDays] = useState<1 | 7>(7);
+  // Keep the exact version opened, even if another window changes the live query.
+  const [editing, edit] = useState<{ row: PostResult; existing?: Reading }>();
+  const query = useOp("social.results", { month: name, days }, { topics: ["connections"] });
+  const rows = (query.data ?? []).filter(({ post }) => posted(post) && post.workspace_id === ws);
+  function read(items: PostResult[]): Result[] {
+    return items.flatMap(({ post, reading, blocked, owner_entered, ambiguous_tag, saved_at }) =>
+      owner_entered &&
+      !blocked &&
+      post.workspace_id === ws &&
+      reading?.days === days &&
+      validReading(reading, post, saved_at ?? 0)
+        ? [{ post, reading, ambiguous: ambiguous_tag }]
+        : [],
+    );
   }
-  const month = read(posts);
+  const month = read(rows);
   const recorded = new Map(month.map(({ post, reading }) => [post.id, reading]));
-  const post = posts.find((p) => p.id === chosen) ?? month[0]?.post ?? posts[0]!;
-  const current = month.find((item) => item.post.id === post.id);
-  const key = readingKey(scope, post);
+  function label(p: PostResult["post"]) {
+    const saved = recorded.get(p.id);
+    const at = saved?.published ?? p.said_posted_at ?? p.done_at;
+    return [
+      postName(p),
+      p.platform,
+      p.client,
+      p.account ?? saved?.account,
+      at && Number.isFinite(new Date(at).getTime()) ? full(at) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  const row = rows.find((r) => r.post.id === chosen) ?? rows.find((r) => r.owner_entered) ?? rows[0];
+  const current = month.find((item) => item.post.id === row?.post.id);
   const latest =
     current &&
     month
       .filter((item) => matchingPosts(item, [current]).length)
       .sort((a, b) => b.reading.published - a.reading.published)[0];
   const past = useQueries({
-    queries: current ? previous.map((month) => opQuery(engine, ws, "social.month", { month })) : [],
+    queries: current
+      ? previous.map((month) => opQuery(engine, ws, "social.results", { month, days }, ["connections"]))
+      : [],
   });
   const unavailable = past.some((q) => q.isError);
   const loaded = past.every((q) => q.isSuccess);
-  const results = month.concat(...past.map((q) => (q.isSuccess ? read(q.data.posts) : [])));
+  const results = month.concat(...past.map((q) => (q.isSuccess ? read(q.data) : [])));
   const canOpen = useMay("social.get");
   const [show, setShow] = useState(false);
+  if (query.error) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} />;
+  if (!query.data) return <Waiting />;
+  if (!row) return <p>{t("Choose a month with published posts to review their results.")}</p>;
+  const { post } = row;
   return (
     <div className="@container space-y-4 py-4">
       <div className="flex flex-wrap items-end gap-2">
+        <Field label={t("Measurement window")}>
+          <Select
+            value={String(days)}
+            options={[1, 7].map((d) => ({ value: String(d), label: windowName(d) }))}
+            onChange={(v) => {
+              choose(post.id);
+              setDays(v === "1" ? 1 : 7);
+            }}
+          />
+        </Field>
         <Field className="min-w-0 flex-auto @min-[30rem]:flex-1" label={t("Published post")}>
           <Select
             value={post.id}
@@ -88,29 +130,23 @@ function Review({ posts, previous, scope }: { posts: PostView[]; previous: strin
               choose(id);
               setShow(false);
             }}
-            options={posts.map((p) => ({
+            options={rows.map(({ post: p }) => ({
               value: p.id,
-              label: [
-                date(recorded.get(p.id)?.published ?? p.said_posted_at ?? p.done_at ?? p.due_at),
-                p.platform,
-                p.client,
-                recorded.get(p.id)?.account ?? p.account,
-                postName(p),
-              ]
-                .filter(Boolean)
-                .join(" · "),
+              label: label(p),
               hint: recorded.has(p.id) ? t("Results added") : undefined,
             }))}
           />
         </Field>
-        <Button size="sm" onClick={() => edit(key)}>
-          {current ? t("Edit results") : t("Add results")}
-        </Button>
+        {(!row.blocked || row.owner_entered) && (
+          <Button size="sm" onClick={() => edit({ row, existing: current?.reading })}>
+            {row.blocked ? t("Remove results") : current ? t("Edit results") : t("Add results")}
+          </Button>
+        )}
       </div>
       <p className="text-sm text-mute">
         {t(
-          "Results for {n} of {total} published posts this month. Your entries stay in this tab until you close it.",
-          { n: count(month.length), total: count(posts.length) },
+          "Results for {n} of {total} published posts this month. Only the owner on this computer can review them.",
+          { n: count(month.length), total: count(rows.length) },
         )}
       </p>
       {latest && (
@@ -118,8 +154,20 @@ function Review({ posts, previous, scope }: { posts: PostView[]; previous: strin
           {t("Compare with the latest match")}
         </Button>
       )}
-      {current ? (
-        <Comparison key={key} current={current} results={results} loaded={loaded} unavailable={unavailable} />
+      {row.blocked ? (
+        <p role="alert">
+          {t(
+            "These results are unavailable. Check the original account and reopen the review. You can still remove saved results.",
+          )}
+        </p>
+      ) : current ? (
+        <Comparison
+          key={row.revision}
+          current={current}
+          results={results}
+          loaded={loaded}
+          unavailable={unavailable}
+        />
       ) : (
         <p className="text-fg2">
           {t(
@@ -127,22 +175,32 @@ function Review({ posts, previous, scope }: { posts: PostView[]; previous: strin
           )}
         </p>
       )}
+      {current && row.saved_at && (
+        <p className="text-sm text-mute">{t("Saved {date}", { date: full(row.saved_at) })}</p>
+      )}
       {canOpen && (
         <Button kind="ghost" size="sm" onClick={() => setShow(true)}>
           {t("Read the post")}
         </Button>
       )}
       {show && canOpen && <PostDialog id={post.id} onClose={() => setShow(false)} />}
-      {editing === key && (
+      {editing && (
         <ReadingDialog
-          post={post}
-          existing={current?.reading}
-          onClose={() => edit("")}
-          onSave={(reading) => {
-            if (!writeDraft(key, reading)) return false;
-            choose(post.id);
-            edit("");
-            return true;
+          post={editing.row.post}
+          days={days}
+          removeOnly={editing.row.blocked}
+          existing={editing.existing}
+          onClose={() => {
+            edit(undefined);
+            void query.refetch();
+          }}
+          onSave={async (reading) => {
+            const key = { id: editing.row.post.id, days, revision: editing.row.revision };
+            if (reading) await call("social.save_result", { key, reading });
+            else await call("social.remove_result", key);
+            choose(key.id);
+            edit(undefined);
+            await query.refetch();
           }}
         />
       )}
@@ -192,11 +250,6 @@ function Comparison({
   const visits = typical("visits"),
     saves = typical("saves");
   const checkTag = ambiguous.has(r.tag);
-  function reported(reading: Reading, metric: keyof Reading["counts"]) {
-    return ambiguous.has(reading.tag) && (metric === "enquiries" || metric === "visits")
-      ? t("Source unclear")
-      : number(reading.counts[metric]);
-  }
   const advice =
     r.delivery === "mixed"
       ? t(
@@ -219,37 +272,7 @@ function Comparison({
               );
   return (
     <div className="space-y-3">
-      <p className="font-medium wrap-anywhere">
-        {[r.offer, r.account, r.format, deliveryNames()[r.delivery], windowName(r.days)].join(" · ")}
-      </p>
-      {checkTag && (
-        <p role="alert" className="text-fg2">
-          {t("Several posts use this tag. Visits and enquiries cannot be assigned to one post.")}
-        </p>
-      )}
-      <dl className="nums grid grid-cols-2 gap-3 @min-[32rem]:grid-cols-4">
-        {metrics.map((k) => (
-          <div key={k}>
-            <dt className="text-sm text-fg2">{names[k]}</dt>
-            <dd className="font-medium">{reported(r, k)}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="text-sm text-fg2 wrap-anywhere">
-        <p>
-          {t("Entered from {source}", { source: r.source })}
-          {r.tag && " · " + t("Tag {tag}", { tag: r.tag })}
-        </p>
-        <p>
-          {full(r.published)} → {full(r.published + r.days * day)} ·{" "}
-          {Intl.DateTimeFormat().resolvedOptions().timeZone}
-        </p>
-        <p>
-          {t(
-            "Views and impressions can include repeats. Enquiries are entered by hand. Sales are not measured here.",
-          )}
-        </p>
-      </div>
+      <ReadingSummary post={current.post} reading={r} checkTag={checkTag} />
       {highlights.length > 0 && (
         <div className="space-y-1">
           <h3 className="font-medium">
@@ -312,11 +335,11 @@ function Comparison({
                               {date(reading.published)} · {postName(post)}
                             </summary>
                             <div className="font-normal text-fg2">
-                              {reading.source} · {reading.tag} · {full(reading.published)} →{" "}
+                              {sourceNames()[reading.source]} · {reading.tag} · {full(reading.published)} →{" "}
                               {full(reading.published + reading.days * day)}
                               {metrics.map((k) => (
                                 <p key={k}>
-                                  {names[k]} · {reported(reading, k)}
+                                  {names[k]} · {reported(reading, k, ambiguous.has(reading.tag))}
                                 </p>
                               ))}
                             </div>
@@ -324,7 +347,7 @@ function Comparison({
                         </th>
                         {columns.map((k) => (
                           <td className="p-2" key={k}>
-                            {reported(reading, k)}
+                            {reported(reading, k, ambiguous.has(reading.tag))}
                           </td>
                         ))}
                       </tr>

@@ -1,4 +1,6 @@
 export const hi = {
+  "Saved post results": "पोस्ट के सहेजे हुए नतीजे",
+  "No saved results": "कोई नतीजे सहेजे नहीं गए",
   "Counts and sources for {n} posts": "{n} पोस्ट के आँकड़े और स्रोत",
   "1 post": "1 पोस्ट",
   "{n} posts": "{n} पोस्ट",
@@ -18,27 +20,37 @@ export const hi = {
     "इन विज़िट या पूछताछ को दर्ज करने वाला पोस्ट का टैग दें।",
   "Check the publication time, account, format, offer and source. Add at least one count for a complete window.":
     "प्रकाशन का समय, खाता, प्रारूप, ऑफ़र और स्रोत जाँचें। पूरी अवधि का कम से कम एक आँकड़ा दें।",
-  "This tab could not store your changes. Check browser storage and try again.":
-    "इस टैब में बदलाव सहेजे नहीं जा सके। ब्राउज़र का स्टोरेज जाँचकर फिर कोशिश करें।",
+  "Use short codes starting with a letter. Use Hindi or lowercase English, dashes, underscores and up to four digits.":
+    "छोटा कोड किसी अक्षर से शुरू करें। हिंदी या अंग्रेज़ी के छोटे अक्षर, डैश, अंडरस्कोर और ज़्यादा से ज़्यादा चार अंक रखें।",
+  "Use business codes for accounts, offers and tags. Leave out names and contact details.":
+    "खातों, ऑफ़र और टैग के लिए कारोबार के कोड लिखें। नाम और संपर्क की जानकारी न दें।",
+  "These results are unavailable. Check the original account and reopen the review. You can still remove saved results.":
+    "ये नतीजे उपलब्ध नहीं हैं। मूल खाता जाँचें और नतीजे फिर खोलें। आप अब भी सहेजे हुए नतीजे हटा सकते हैं।",
+  "Post analytics": "पोस्ट की रिपोर्ट",
+  "Business records": "कारोबार के रिकॉर्ड",
+  "Post analytics and business records": "पोस्ट की रिपोर्ट और कारोबार के रिकॉर्ड",
+  "Feed photo": "फ़ीड में तस्वीर",
+  "Feed video": "फ़ीड में वीडियो",
+  Reel: "रील",
+  Carousel: "कैरसेल",
+  "Text post": "लिखी हुई पोस्ट",
+  Short: "शॉर्ट",
   "Remove these results?": "ये नतीजे हटाएँ?",
   "Edit results": "नतीजे बदलें",
   "Add results": "नतीजे जोड़ें",
   "Remove results": "नतीजे हटाएँ",
-  "Keep in this tab": "इसी टैब में रखें",
-  "Only the counts and notes for this post in this tab will be cleared.":
-    "इस टैब से सिर्फ़ इस पोस्ट के आँकड़े और नोट हटेंगे।",
+  "Save results": "नतीजे सहेजें",
+  "Only your saved results for this post and period will be removed. The post will stay as it is.":
+    "सिर्फ़ इस पोस्ट की चुनी हुई अवधि के सहेजे हुए नतीजे हटेंगे। पोस्ट वैसी ही रहेगी।",
   "Copy counts from your reports for the same period. Leave unknowns blank. Use 0 only if the report shows zero.":
     "अपनी रिपोर्ट से एक ही अवधि के आँकड़े लिखें। जो मालूम न हो उसे खाली छोड़ें। रिपोर्ट में शून्य हो तभी 0 लिखें।",
   "Published at": "प्रकाशन का समय",
   "Measurement window": "मापने की अवधि",
   Distribution: "पोस्ट कैसे दिखाई गई",
   "Placement and format": "जगह और प्रारूप",
-  "For example, a feed photo": "जैसे फ़ीड में तस्वीर",
-  "For example, a uniform fitting": "जैसे यूनिफ़ॉर्म की फ़िटिंग",
+  "For example, fitting": "जैसे सिलाई",
   "Still measuring. Check the report on {date}.": "अवधि अभी पूरी नहीं हुई। {date} को रिपोर्ट जाँचें।",
   "Source of the counts": "आँकड़ों का स्रोत",
-  "Name the reports or records. Leave out customer details.":
-    "रिपोर्ट या रिकॉर्ड के नाम दें। ग्राहकों की निजी जानकारी न लिखें।",
   "Unique post tag": "इस पोस्ट का अलग टैग",
   "For visits and enquiries, use a link or form tag unique to this post. Count each customer request once. Leave uncertain sources out.":
     "विज़िट और पूछताछ के लिए सिर्फ़ इसी पोस्ट के लिंक या फ़ॉर्म का टैग दें। हर ग्राहक की एक माँग एक ही बार गिनें। अनिश्चित स्रोत छोड़ दें।",
@@ -47,8 +59,8 @@ export const hi = {
     "नतीजे देखने के लिए ऐसा महीना चुनें जिसमें पोस्ट प्रकाशित हुई हों।",
   "Published post": "प्रकाशित पोस्ट",
   "Results added": "नतीजे जोड़े गए",
-  "Results for {n} of {total} published posts this month. Your entries stay in this tab until you close it.":
-    "इस महीने की {total} प्रकाशित पोस्ट में से {n} के नतीजे हैं। आपके आँकड़े टैब बंद होने तक यहीं रहेंगे।",
+  "Results for {n} of {total} published posts this month. Only the owner on this computer can review them.":
+    "इस महीने की {total} प्रकाशित पोस्ट में से {n} के नतीजे हैं। इन्हें सिर्फ़ इस कंप्यूटर पर मालिक देख सकते हैं।",
   "Add the counts you have from post analytics or tagged enquiries. No account connection is needed.":
     "पोस्ट की रिपोर्ट या टैग से मिली पूछताछ के आँकड़े जोड़ें। खाता जोड़ने की ज़रूरत नहीं है।",
   "Read the post": "पोस्ट पढ़ें",
@@ -66,8 +78,8 @@ export const hi = {
   "Source unclear": "स्रोत स्पष्ट नहीं",
   "Entered from {source}": "स्रोत · {source}",
   "Tag {tag}": "टैग {tag}",
-  "Views and impressions can include repeats. Enquiries are entered by hand. Sales are not measured here.":
-    "व्यू और इम्प्रेशन में एक ही व्यक्ति बार-बार गिना जा सकता है। पूछताछ की गिनती हाथ से दर्ज की गई है। यहाँ बिक्री नहीं मापी जाती।",
+  "You entered these figures. Chausar did not verify them or measure sales. Views and impressions can include repeats.":
+    "ये आँकड़े आपने दर्ज किए हैं। चौसर ने इनकी पुष्टि नहीं की है और बिक्री नहीं मापी है। व्यू और इम्प्रेशन में एक ही व्यक्ति बार-बार गिना जा सकता है।",
   "Record two unpaid posts separately. Use the same offer and a different form tag for each. Compare enquiries over the same period.":
     "बिना भुगतान वाली दो पोस्ट अलग-अलग दर्ज करें। ऑफ़र एक ही रखें और दोनों फ़ॉर्म में अलग टैग लगाएँ। बराबर समय में आई पूछताछ की तुलना करें।",
   "What to try next": "आगे क्या आज़माएँ",

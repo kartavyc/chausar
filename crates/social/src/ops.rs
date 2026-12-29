@@ -186,7 +186,7 @@ fn ws(ctx: &Ctx) -> Result<String> {
     Ok(ctx.workspace()?.to_string())
 }
 
-fn tz(c: &rusqlite::Connection, ws: &str) -> chrono_tz::Tz {
+pub(crate) fn tz(c: &rusqlite::Connection, ws: &str) -> chrono_tz::Tz {
     c.query_row("SELECT timezone FROM workspaces WHERE id=?", [ws], |r| r.get::<_, String>(0))
         .ok()
         .and_then(|t| t.parse().ok())
@@ -202,7 +202,7 @@ pub fn when(tz: chrono_tz::Tz, at: Ms) -> String {
     }
 }
 
-fn view(c: &rusqlite::Connection, ws: &str, p: Post) -> Result<PostView> {
+pub(crate) fn view(c: &rusqlite::Connection, ws: &str, p: Post) -> Result<PostView> {
     let (account, client) = match &p.connection_id {
         Some(id) => match connection::get(c, ws, id) {
             Ok(k) => (
@@ -750,7 +750,7 @@ pub struct Month {
     pub counts: BTreeMap<String, u32>,
 }
 
-fn month_range(tz: chrono_tz::Tz, m: Option<&str>, now: Ms) -> Result<(String, Ms, Ms)> {
+pub(crate) fn month_range(tz: chrono_tz::Tz, m: Option<&str>, now: Ms) -> Result<(String, Ms, Ms)> {
     use chrono::{Datelike, TimeZone};
     let (y, mo) = match m {
         Some(s) => {
@@ -888,6 +888,7 @@ async fn done(ctx: &Ctx, i: DoneIn) -> Result<PostView> {
             "UPDATE social_posts SET link=coalesce(?,link), done_by=?, done_how='said by a person', done_at=?, said_posted_at=?, note=NULL, note_code=NULL, note_data=NULL, bound=NULL, approval_id=NULL, updated_at=? WHERE id=?",
             params![i.link, by, tx.now, i.posted_at.unwrap_or(tx.now), tx.now, i.id],
         )?;
+        crate::results::remember_account(tx, &w, &i.id, None)?;
         tx.emit(NewEvent::new(&w, "social", "posted_by_hand", &i.id, json!({ "post_id": i.id })))?;
         Ok(())
     })?;

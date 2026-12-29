@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Private post results stay on this engine.": "पोस्ट के निजी नतीजे इसी इंजन पर रहते हैं।",
   "Check the server address or tunnel before entering another code.":
     "दूसरा कोड डालने से पहले सर्वर का पता या टनल जाँचें।",
   "Check your access on the server and update Chausar there.": "सर्वर पर अपनी पहुँच जाँचें और वहाँ चौसर अपडेट करें।",

@@ -1,4 +1,4 @@
-import type { PostView } from "@/contracts";
+import type { PostReading, PostView } from "@/contracts";
 
 export const metrics = [
   "enquiries",
@@ -13,33 +13,38 @@ export const metrics = [
 export type Metric = (typeof metrics)[number];
 export const day = 86_400_000;
 
-// One owner reading per post. Never add successive snapshots of the same counters.
-export type Reading = {
-  published: number;
+// One entry per post and period. Never add successive snapshots of the same counters.
+export type Reading = PostReading & {
   days: 1 | 7;
-  account: string;
-  offer: string;
-  format: string;
-  delivery: "organic" | "paid" | "mixed";
-  source: string;
-  tag: string;
   counts: Record<Metric, number | null>;
 };
-export type Result = { post: PostView; reading: Reading };
+export type Result = { post: PostView; reading: Reading; ambiguous?: boolean };
 export const posted = (p: PostView) => p.state === "done" || p.state === "posted";
 
-export function readingKey(scope: string, p: PostView) {
-  return JSON.stringify([
-    scope,
-    p.workspace_id,
-    p.id,
-    p.channel,
-    p.connection_id,
-    p.about_id,
-    p.account,
-    p.seen,
-    p.updated_at,
-  ]);
+export const formats = [
+  "feed_photo",
+  "feed_video",
+  "reel",
+  "story",
+  "carousel",
+  "text",
+  "short",
+  "video",
+] as const;
+export const sources = ["analytics", "records", "both"] as const;
+
+export function businessCode(value: string) {
+  return (
+    typeof value === "string" &&
+    value.length <= 32 &&
+    /^[a-zऄ-हऽॐक़-ॡॱ-ॿ]/u.test(value) &&
+    [...value].every((c) => /^[a-z0-9_-]$/.test(c) || (c >= "ऀ" && c <= "ॣ") || (c >= "ॱ" && c <= "ॿ")) &&
+    (value.match(/[0-9]/g)?.length ?? 0) <= 4
+  );
+}
+
+export function publication(p: PostView) {
+  return p.said_posted_at ?? (p.done_how === "the platform accepted it" ? p.done_at : null);
 }
 
 export function parseCount(raw: string) {
@@ -50,7 +55,7 @@ export function parseCount(raw: string) {
   return Number.isSafeInteger(value) ? value : NaN;
 }
 
-export function validReading(r: Reading | null, p: PostView, now: number): r is Reading {
+export function validReading(r: PostReading | null | undefined, p: PostView, now: number): r is Reading {
   return (
     !!r &&
     posted(p) &&
@@ -58,13 +63,15 @@ export function validReading(r: Reading | null, p: PostView, now: number): r is 
     r.published > 0 &&
     (r.days === 1 || r.days === 7) &&
     r.published + r.days * day <= now &&
-    [r.account, r.format, r.offer, r.source].every(
-      (v) => typeof v === "string" && v.trim() && v.length <= 100,
-    ) &&
-    (!p.connection_id || r.account === (p.account || p.connection_id)) &&
+    (publication(p) == null
+      ? p.done_how === "found on the account" && r.published <= (p.done_at ?? 0)
+      : r.published === publication(p)) &&
+    businessCode(r.offer) &&
+    formats.includes(r.format) &&
+    sources.includes(r.source) &&
+    (p.connection_id ? r.account === p.connection_id : businessCode(r.account)) &&
     ["organic", "paid", "mixed"].includes(r.delivery) &&
-    typeof r.tag === "string" &&
-    r.tag.length <= 100 &&
+    (r.tag === "" || businessCode(r.tag)) &&
     !!r.counts &&
     metrics.every((k) => r.counts[k] === null || (Number.isSafeInteger(r.counts[k]) && r.counts[k]! >= 0)) &&
     metrics.some((k) => r.counts[k] !== null) &&
@@ -100,9 +107,9 @@ export function matchingPosts(current: Result, results: Result[]) {
 export function ambiguousTags(results: Result[]) {
   const tags = new Set<string>();
   const repeated = new Set<string>();
-  for (const { reading } of results) {
+  for (const { reading, ambiguous } of results) {
     if (!reading.tag) continue;
-    if (tags.has(reading.tag)) repeated.add(reading.tag);
+    if (ambiguous || tags.has(reading.tag)) repeated.add(reading.tag);
     tags.add(reading.tag);
   }
   return repeated;

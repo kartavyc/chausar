@@ -4,6 +4,8 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Facts, Field, Input, StateLabel, Textarea, Waiting, useNow } from "@/kit";
 import { useMay } from "@/shell/role";
+import { SavedResults } from "./reading";
+import { posted } from "./results";
 import { Steps } from "./hand";
 import { Everything } from "./yes";
 import { POST_STATES, stateOf, local, noteWords, problemWords, when } from "./words";
@@ -77,6 +79,7 @@ function Body({ p, onClose }: { p: PostView; onClose: () => void }) {
           ]}
         />
       )}
+      {posted(p) && <SavedResults key={p.id} post={p} />}
       {p.state === "unknown" && <Unknown p={p} onClose={onClose} />}
       {byHand && open && !editing && <Hand p={p} onClose={onClose} />}
       {!editing && open && (

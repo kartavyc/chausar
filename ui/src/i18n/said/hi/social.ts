@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the posting crate and the Facebook and Instagram connectors say to the owner, in Hindi. */
 export const hi: Words = {
+  "Review private post results": "पोस्ट के निजी नतीजे देखें",
+  "Save private post results": "पोस्ट के निजी नतीजे सहेजें",
+  "Remove private post results": "पोस्ट के निजी नतीजे हटाएँ",
+  "These post results are incomplete or invalid.": "पोस्ट के ये नतीजे अधूरे या गलत हैं।",
+  "Check the account, publication time, report and counts for the full period.":
+    "खाता, पोस्ट डालने का समय, रिपोर्ट और पूरी अवधि के आँकड़े जाँचें।",
+  "The post, account or saved results changed.": "पोस्ट, खाता या सहेजे हुए नतीजे बदल गए हैं।",
+  "Reopen the results and check the account and figures before trying again.":
+    "फिर कोशिश करने से पहले नतीजे दोबारा खोलें और खाता और आँकड़े जाँचें।",
+  "Both periods must use the same account and publication time.":
+    "दोनों अवधियों के लिए खाता और पोस्ट डालने का समय एक ही होना चाहिए।",
+  "Check the other period and remove incorrect results first.": "पहले दूसरी अवधि के नतीजे जाँचें और गलत नतीजे हटाएँ।",
   "Choose the campaign and its approved image again.": "अभियान और उसकी मंज़ूर तस्वीर फिर से चुनें।",
   "Open Posts to review the existing post or cancel it before creating a replacement.":
     "मौजूदा पोस्ट देखने के लिए पोस्ट खोलें। उसकी जगह नई पोस्ट बनाने से पहले पुरानी वाली रद्द कर दें।",

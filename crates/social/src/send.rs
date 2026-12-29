@@ -141,7 +141,7 @@ pub async fn post_now(ctx: &Ctx, p: Post) -> Result<()> {
         post::changed(tx, &id)?;
         Ok(())
     })?;
-    let out = chausar_connect::tools::run(ctx, &hub, row, "post", input).await;
+    let out = chausar_connect::tools::run(ctx, &hub, row.clone(), "post", input).await;
     ctx.write(|tx| {
         match &out {
             Ok(v) => {
@@ -150,6 +150,7 @@ pub async fn post_now(ctx: &Ctx, p: Post) -> Result<()> {
                     "UPDATE social_posts SET platform_id=?, link=?, receipt_id=?, done_by='the platform', done_how='the platform accepted it', done_at=?, note=NULL, note_code=NULL, note_data=NULL, updated_at=? WHERE id=?",
                     params![v.get("id").and_then(Value::as_str), v.get("link").and_then(Value::as_str), v.get("receipt_id").and_then(Value::as_str), tx.now, tx.now, id],
                 )?;
+                crate::results::remember_account(tx, &ws, &id, Some(&row))?;
                 tx.emit(NewEvent::new(&ws, "social", "posted", &id, json!({ "post_id": id, "channel": p.channel })))?;
             }
             Err(e) if e.code == Code::Uncertain => {
@@ -203,7 +204,8 @@ pub async fn look_up(ctx: &Ctx, id: &str) -> Result<Value> {
     let Some(row) = crate::ops::account_for(ctx, &p).await? else {
         return Err(Error::new(Code::NotAllowedNow, "It has no account to look at."));
     };
-    let found = chausar_connect::tools::run(ctx, &hub, row, "find", json!({ "text": p.text })).await?;
+    let found =
+        chausar_connect::tools::run(ctx, &hub, row.clone(), "find", json!({ "text": p.text })).await?;
     let read_at = ctx.k.now();
     if found.get("found").and_then(Value::as_bool) == Some(true) {
         ctx.write(|tx| {
@@ -212,6 +214,7 @@ pub async fn look_up(ctx: &Ctx, id: &str) -> Result<Value> {
                 "UPDATE social_posts SET platform_id=?, link=?, done_by='the platform', done_how='found on the account', done_at=?, note=NULL, note_code=NULL, note_data=NULL, updated_at=? WHERE id=?",
                 params![found.get("id").and_then(Value::as_str), found.get("link").and_then(Value::as_str), tx.now, tx.now, id],
             )?;
+            crate::results::remember_account(tx, &ws, id, Some(&row))?;
             post::changed(tx, id)?;
             Ok(())
         })?;

@@ -8,7 +8,7 @@ import {
   parseCount,
   posted,
   rate,
-  readingKey,
+  businessCode,
   validReading,
   type Reading,
   type Result,
@@ -34,17 +34,19 @@ function result(age = 0, changes: Partial<Reading["counts"]> = {}): Result {
       lines: [],
       text: "A fitting",
       state: "posted",
+      done_how: "the platform accepted it",
+      done_at: now - (age + 8) * day,
       author: "owner",
       problems: [],
     },
     reading: {
       published: now - (age + 8) * day,
       days: 7,
-      account: "Shop",
-      offer: "Fitting",
-      format: "Reel",
+      account: "a",
+      offer: "fitting",
+      format: "reel",
       delivery: "organic",
-      source: "Post report and booking form",
+      source: "both",
       tag: "form-" + age,
       counts: {
         enquiries: 2,
@@ -101,19 +103,15 @@ describe("Owner post readings", () => {
     ).toBe(true);
   });
 
-  it("never restores another viewer's, workspace's, account's or stale post's results", () => {
-    const { post } = result();
-    const key = readingKey("server owner", post);
-    expect(readingKey("server viewer", post)).not.toBe(key);
-    for (const change of [
-      { workspace_id: "other" },
-      { id: "different" },
-      { connection_id: "b" },
-      { seen: "changed" },
-      { updated_at: 3 },
-      { account: "new label" },
-    ])
-      expect(readingKey("server owner", { ...post, ...change })).not.toBe(key);
+  it("rejects contact details and free text, and preserves ambiguity across periods", () => {
+    for (const bad of ["@name", "name@example.test", "shop9876543210", "https://example.test", "a b", ""])
+      expect(businessCode(bad)).toBe(false);
+    for (const code of ["pune", "shop-2", "सिलाई"]) expect(businessCode(code)).toBe(true);
+    const row = result();
+    expect(ambiguousTags([{ ...row, ambiguous: true }]).has(row.reading.tag)).toBe(true);
+    expect(validReading({ ...row.reading, published: row.reading.published - day }, row.post, now)).toBe(
+      false,
+    );
   });
 
   it("keeps only the last five comparable earlier posts, never mixed distribution or another account", () => {
@@ -134,7 +132,7 @@ describe("Owner post readings", () => {
       { account: "Shop B" },
       { days: 1 },
       { offer: "Quote" },
-      { format: "Story" },
+      { format: "story" },
       { delivery: "paid" },
       { delivery: "mixed" },
     ] as const)

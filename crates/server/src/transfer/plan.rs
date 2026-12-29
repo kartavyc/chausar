@@ -504,6 +504,7 @@ pub const FATES: &[(&str, Fate)] = &[
             Asleep,
         ),
     ),
+    ("social_results", Stays { why: "Private post results stay on this engine.", shown: true }),
     ("suppressions", Data),
     ("task_links", Data),
     ("task_people", THIS_COMPUTER),

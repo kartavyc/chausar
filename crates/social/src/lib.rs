@@ -8,6 +8,7 @@
 
 pub mod ops;
 pub mod post;
+mod results;
 pub mod send;
 
 use chausar_kernel::hold::{Keep, Otherwise, Waking, WakingKind};
@@ -40,8 +41,10 @@ chausar_kernel::machine! {
     Unknown: Found => Posted, NotThere => NeedsYes, Mark => Done;
 }
 
-pub const MIGRATIONS: &[Migration] =
-    &[Migration { module: "social", version: 1, sql: include_str!("sql/001_posts.sql") }];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { module: "social", version: 1, sql: include_str!("sql/001_posts.sql") },
+    Migration { module: "social", version: 2, sql: include_str!("sql/002_results.sql") },
+];
 
 pub struct Social;
 
@@ -57,6 +60,7 @@ impl Module for Social {
         s.machine::<PostMachine>();
         s.job(send::SEND_JOB, send::Sender);
         ops::register(s);
+        results::register(s);
     }
     /// Posts are about a business, not about a person; their words are the owner's. Nothing is
     /// searched by a person's name here, and what is public stays public.
