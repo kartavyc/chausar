@@ -1,3 +1,4 @@
+import { contextUsageHi } from "./context-usage-hi";
 import { chatAlertHi } from "./chat-alert-hi";
 import { discussionsHi } from "./discussions-hi";
 import { roomDigestHi } from "./room-digest-hi";
@@ -290,6 +291,7 @@ export const hi = {
   ...initialHi,
   ...suggestHi,
   ...directHi,
+  ...contextUsageHi,
   ...sendItemHi,
   "Chat history and AI usage": "बातचीत का इतिहास और एआई का इस्तेमाल",
   "Your chat stays intact. Agents can use a summary of older messages to make room for replies.":

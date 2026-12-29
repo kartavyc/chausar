@@ -9,7 +9,7 @@ use crate::mark;
 use crate::message;
 use crate::run::{self, Run, RunKind, RunState};
 use crate::types::*;
-use chausar_kernel::{ById, Ctx, DONE, Error, NewEvent, Op, Result, Setup, Tx, new_id};
+use chausar_kernel::{ById, Ctx, DONE, Error, NewEvent, Op, Result, Setup, Tx};
 use chausar_providers::{Choice, ProviderHub, Resolved};
 use rusqlite::params;
 use schemars::JsonSchema;
@@ -21,6 +21,7 @@ pub(crate) mod background;
 pub(crate) mod deferred;
 mod experiments;
 mod history;
+mod idle;
 mod policy;
 mod reading;
 #[cfg(test)]
@@ -88,11 +89,11 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         && measured
         && s.used > 0
         && s.window > 0
-        && s.id.is_some()
+        && (s.id.is_some() || s.seen_upto > 0)
         && run.kind == RunKind::Chat
     {
-        // A resumed session receives both the new request and any missed posts.
-        // Its last reading alone can leave too little room for either.
+        // Stateless replies also record the last message covered by the reading.
+        // Count only new posts, never add the whole replay to measured usage.
         let unseen = c.read(|db| {
             let chat = conversation::in_workspace(db, &run.workspace_id, chat)?;
             if conversation::direct_context(db, &chat)? {
@@ -116,9 +117,12 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         {
             return Ok(false);
         }
-        if s.id.is_some() {
+        if s.id.is_some() || measured {
+            // A separate summary can invalidate a stateless reading too.
             let current = context::session(tx, chat, &a.id, &r.provider_id)?;
-            if current.id != s.id || current.seen_upto != s.seen_upto || current.reading_route != s.reading_route {
+            if current.id != s.id || current.seen_upto != s.seen_upto || current.reading_route != s.reading_route
+                || current.used != s.used || current.window != s.window
+            {
                 return Ok(false);
             }
         }
@@ -282,15 +286,24 @@ fn prepare_from(
         return Ok(None);
     }
     // Even an oversized request must remain intact. Keep every input still
-    // being worked on, including an earlier one in a multi-message request.
+    // being worked on. A correction can be the last message of a finished
+    // request too. Preserve the instructions it corrected as one exchange.
     let floor = message::context_floor(db, conversation)?;
     let protected: Option<i64> = db.query_row(
-        &format!("SELECT min(seq) FROM (
-             SELECT max(seq) AS seq FROM messages WHERE conversation_id=?1 AND seq>?2 AND sender IN ('owner','person') AND {}
+        &format!(
+            "WITH latest AS (
+             SELECT id,seq FROM messages WHERE conversation_id=?1 AND seq>?2
+             AND sender IN ('owner','person') AND {} ORDER BY seq DESC LIMIT 1)
+             SELECT min(seq) FROM (
+             SELECT seq FROM latest
              UNION ALL
              SELECT m.seq FROM runs r JOIN run_inputs i ON r.id=i.run_id JOIN messages m ON m.id=i.ref
-             WHERE r.conversation_id=?1 AND m.conversation_id=?1 AND i.kind='message'
-             AND r.state NOT IN ('done','stopped','failed'))", message::AGENT_HISTORY),
+             WHERE r.conversation_id=?1 AND m.conversation_id=?1 AND i.kind='message' AND m.seq>?2
+             AND (r.state NOT IN ('done','stopped','failed') OR EXISTS (
+                SELECT 1 FROM run_inputs last JOIN latest ON last.ref=latest.id
+                WHERE last.run_id=r.id AND last.kind='message')))",
+            message::AGENT_HISTORY
+        ),
         params![conversation, floor],
         |r| r.get(0),
     )?;
@@ -419,63 +432,6 @@ fn summary_text(text: &str) -> Result<String> {
     Ok(summary)
 }
 
-fn idle_direct_chat(c: &Ctx, tx: &Tx, id: &str) -> Result<conversation::Conversation> {
-    let ws = c.workspace()?;
-    let chat = conversation::in_workspace(tx, ws, id)?;
-    crate::access::check_chat(tx, ws, &crate::access::caller(tx), id)?;
-    if chat.state != conversation::ConversationState::Open || !conversation::direct_context(tx, &chat)? {
-        return Err(Error::invalid("Choose a one-to-one conversation to shorten."));
-    }
-    if conversation::context_busy(tx, &chat)? || deferred::pending(tx, id)?.is_some() {
-        return Err(Error::conflict("Wait for replies and queued messages before shortening this chat."));
-    }
-    Ok(chat)
-}
-
-async fn compact_now(c: &Ctx, id: &str) -> Result<()> {
-    let ws = c.workspace()?;
-    let hub =
-        c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
-    let (a, choice, plan, last, client) = c.write(|tx| {
-        let chat = idle_direct_chat(c, tx, id)?;
-        let [a] = chat.agent_ids.as_slice() else {
-            return Err(Error::invalid("Choose a one-to-one conversation to shorten."));
-        };
-        let a = agent::in_workspace(tx, ws, a)?;
-        let choice = a.ai(chat.choice.as_ref());
-        let client = hub.resolve_in(tx, ws, &choice)?;
-        let window = current_window(tx, id, &a.id, &client)?;
-        let plan = prepare(tx, id, None, 0, summary_budget(window))?
-            .ok_or_else(|| Error::conflict("There is no more history to shorten."))?;
-        tx.emit(NewEvent::new(ws, "conversations", "context_compaction_requested", id, json!({})))?;
-        Ok((a.id, choice, plan, conversation::last_seq(tx, id)?, client))
-    })?;
-    // Use an isolated request. A message arriving meanwhile can keep working with its original session.
-    let route = reading_route(&client);
-    let thought = brain::text_on(c, plan.request(&choice, Some(&a), &new_id("summary")), client).await?;
-    let summary = summary_text(&thought.text)?;
-    c.write(|tx| {
-        let chat = idle_direct_chat(c, tx, id)?;
-        let agent = agent::in_workspace(tx, ws, &a)?;
-        let current = agent.ai(chat.choice.as_ref());
-        if c.cancel.is_cancelled() || chat.agent_ids != [a.as_str()]
-            || current != choice
-            || !hub.resolve_in(tx, ws, &current).is_ok_and(|r| reading_route(&r) == route)
-            || conversation::last_seq(tx, id)? != last
-            || !plan.save(tx, ws, id, &summary)?
-        {
-            return Err(Error::conflict("The chat changed while it was being shortened. Try again."));
-        }
-        // The next turn uses the saved summary. Keep the earlier provider copy eligible for deletion.
-        tx.execute(
-            "UPDATE agent_sessions SET session=NULL,seen_upto=0,compact_next=0,usage=json_remove(usage,'$.context_tokens') WHERE conversation_id=?",
-            [id],
-        )?;
-        tx.emit(NewEvent::new(ws, "conversations", "context_compacted", id, json!({})))?;
-        Ok(())
-    })
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Compacted {
     /// What happens, in words.
@@ -489,6 +445,8 @@ struct Compact {
     /// Run a standalone command as soon as the current reply finishes.
     #[serde(default)]
     when_idle: bool,
+    /// Connection shown when requesting a separate summary after this reply.
+    idle_revision: Option<String>,
 }
 
 pub(crate) fn register(s: &mut Setup) {
@@ -507,8 +465,8 @@ pub(crate) fn register(s: &mut Setup) {
             .ui_only()
             .for_team()
             .describe(COMPACT_DESCRIPTION),
-        |c: Ctx, i: ById| async move {
-            compact_now(&c, &i.id).await?;
+        |c: Ctx, i: idle::CompactNow| async move {
+            idle::compact_now(&c, i).await?;
             Ok(DONE)
         },
     );
@@ -518,10 +476,13 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 if i.when_idle {
-                    return deferred::request(&c, tx, &ws, &i.id);
+                    return deferred::request(&c, tx, &ws, &i.id, i.idle_revision.as_deref());
                 }
                 let chat = conversation::in_workspace(tx, &ws, &i.id)?;
                 crate::access::check_chat(tx, &ws, &crate::access::caller(tx), &i.id)?;
+                if idle::paused(tx, &i.id)? {
+                    return Err(Error::conflict(idle::BUSY));
+                }
                 // Done by whoever works next, so it never races a turn in progress.
                 let long = prepare(tx, &i.id, None, 0, SUMMARY_INPUT)?.is_some();
                 let mut queued = false;

@@ -669,11 +669,15 @@ export function Composer({
         if (!conversationId || computer || route || withResult) return;
         const input = { id: conversationId };
         const context = await call("conversations.context", input);
+        if (context.summary_paused) {
+          toast(t("A reply reached its limit. Review the work before shortening this chat."));
+          return;
+        }
         if (context.can_compact_now && mayCompactNow) {
-          await call("conversations.compact_now", input);
+          await call("conversations.compact_now", { ...input, idle_revision: context.idle_revision });
           toast(t("History shortened. Your messages stay here."));
         } else if (mayQueue) {
-          const command = { ...input, when_idle: true };
+          const command = { ...input, when_idle: true, idle_revision: context.idle_revision };
           const result = await call("conversations.compact", command);
           toast(
             result.queued

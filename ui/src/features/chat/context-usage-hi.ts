@@ -1,0 +1,11 @@
+export const contextUsageHi = {
+  "A long message could take this chat past {percent}%. Send large requests in smaller parts.":
+    "लंबा संदेश भेजने पर चैट {percent}% से आगे जा सकती है। लंबे अनुरोध को छोटे हिस्सों में भेजें।",
+  "A reply reached its limit. Review the work before shortening this chat.":
+    "एक जवाब तय सीमा पर रुक गया है। चैट छोटी करने से पहले उस काम की जाँच करें।",
+  "The current reply and any approvals come first. A separate summary can use AI credits.":
+    "पहले मौजूदा जवाब और उसकी मंज़ूरियाँ पूरी होंगी। अलग से सार बनाने में एआई क्रेडिट लग सकते हैं।",
+  "Shorten after this reply": "इस जवाब के बाद इतिहास छोटा करें",
+  "Shortening waits for this reply and any approvals.":
+    "इतिहास छोटा करने से पहले यह जवाब और ज़रूरी मंज़ूरियाँ पूरी होंगी।",
+};

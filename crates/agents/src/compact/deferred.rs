@@ -2,7 +2,7 @@
 //! still belongs to the next fresh reply on its connection.
 
 use super::{
-    COMPACT_DESCRIPTION, Compacted, SummaryPlan, brain, choice_for, context, needs_continuity, prepare,
+    COMPACT_DESCRIPTION, Compacted, SummaryPlan, brain, choice_for, context, idle, needs_continuity, prepare,
     reading_route, summary_budget, summary_text,
 };
 use crate::{access, agent, conversation, forget, queue::owner_origin, run::flow};
@@ -29,6 +29,10 @@ struct Request {
     device: Option<String>,
     route: String,
     mark: i64,
+    // The meter offered a separate text summary. Never silently switch that
+    // request to an in-place operation on a live provider session.
+    #[serde(default)]
+    idle_revision: Option<String>,
 }
 
 enum Work {
@@ -42,6 +46,9 @@ fn prepare_work(db: &Connection, request: &Request, client: &Resolved) -> Result
     let window = if measured { saved.window } else { 0 };
     if let Some(plan) = prepare(db, &request.chat, None, 0, summary_budget(window))? {
         return Ok(Some(Work::Handoff(plan)));
+    }
+    if request.idle_revision.is_some() {
+        return Ok(None);
     }
     let caps = client.runtime.capabilities();
     Ok(saved
@@ -139,6 +146,9 @@ impl Request {
         if a.state != agent::AgentState::Active || reading_route(&client) != self.route {
             return Err(Error::conflict(CHANGED));
         }
+        if let Some(seen) = self.idle_revision.as_deref() {
+            idle::check(Some(seen), &idle::revision(tx, &chat, &client)?)?;
+        }
         Ok(client)
     }
 
@@ -157,7 +167,7 @@ impl Request {
     }
 }
 
-pub(super) fn request(c: &Ctx, tx: &Tx, ws: &str, id: &str) -> Result<Compacted> {
+pub(super) fn request(c: &Ctx, tx: &Tx, ws: &str, id: &str, revision: Option<&str>) -> Result<Compacted> {
     let chat = conversation::in_workspace(tx, ws, id)?;
     access::check_chat(tx, ws, &access::caller(tx), id)?;
     if chat.state != conversation::ConversationState::Open || !conversation::direct_context(tx, &chat)? {
@@ -174,7 +184,11 @@ pub(super) fn request(c: &Ctx, tx: &Tx, ws: &str, id: &str) -> Result<Compacted>
     let hub = hub(c)?;
     let a = agent::in_workspace(tx, ws, a)?;
     let client = hub.resolve_in(tx, ws, &choice_for(tx, &hub, &chat, &a)?)?;
+    if idle::paused(tx, id)? {
+        return Err(Error::conflict(idle::BUSY));
+    }
     let request = Request {
+        idle_revision: revision.map(str::to_owned),
         chat: id.into(),
         agent: a.id,
         actor: c.actor.clone(),

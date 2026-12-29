@@ -9,9 +9,15 @@ import { Plan } from "@/features/ai/provider-row";
 import { said } from "@/i18n/said";
 import { locale, t } from "@/i18n";
 import { Button, Dialog, Load } from "@/kit";
+import { openPanel } from "@/shell/panel";
 import { useConversationAccess, useMay, useOwner } from "@/shell/role";
 
-export function ContextReading({ row }: { row: ContextUse }) {
+// Show the last measured percentage slightly before the selected timing.
+export function nearSummary(full?: number | null, threshold?: number) {
+  return full != null && threshold != null && full >= threshold - 5;
+}
+
+export function ContextReading({ row, threshold }: { row: ContextUse; threshold?: number }) {
   const format = (tokens: number) => tokens.toLocaleString(locale());
   const used = format(row.used_tokens);
   const limit = row.window_tokens ? format(row.window_tokens) : undefined;
@@ -24,6 +30,18 @@ export function ContextReading({ row }: { row: ContextUse }) {
         : limit
           ? t("{n} of {limit} tokens in context", { n: used, limit })
           : t("{n} tokens in context. Limit unknown.", { n: used })}
+      {row.reported &&
+        row.percent != null &&
+        threshold != null &&
+        row.percent < threshold &&
+        nearSummary(row.percent, threshold) &&
+        !row.compact_next && (
+          <p className="mt-1 text-sm text-warn">
+            {t("A long message could take this chat past {percent}%. Send large requests in smaller parts.", {
+              percent: threshold,
+            })}
+          </p>
+        )}
       {row.summary_limit && <p className="mt-1 text-xs text-mute">{said(row.summary_limit)}</p>}
       {(row.input_tokens || row.output_tokens) && (
         <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-mute">
@@ -34,6 +52,44 @@ export function ContextReading({ row }: { row: ContextUse }) {
           )}
           {row.output_tokens && <span>{t("{n} written", { n: format(row.output_tokens) })}</span>}
         </div>
+      )}
+    </div>
+  );
+}
+
+function PausedSummary({ chat, close }: { chat: Conversation; close: () => void }) {
+  const mayList = useMay("runs.list");
+  const inspect = useMay("runs.get");
+  const allowed = mayList && inspect;
+  const runs = useOp(
+    "runs.list",
+    { conversation_id: chat.id, state: "over_budget" },
+    { enabled: allowed, topics: ["runs"] },
+  );
+  const paused =
+    allowed &&
+    !runs.error &&
+    runs.data?.find(
+      (run) =>
+        run.workspace_id === chat.workspace_id &&
+        run.conversation_id === chat.id &&
+        run.state === "over_budget" &&
+        run.turn > 0,
+    );
+  return (
+    <div className="grid gap-2">
+      <p className="text-sm text-warn">
+        {t("A reply reached its limit. Review the work before shortening this chat.")}
+      </p>
+      {paused && (
+        <Button
+          onClick={() => {
+            close();
+            openPanel("run", paused.id);
+          }}
+        >
+          {t("Review limits")}
+        </Button>
       )}
     </div>
   );
@@ -78,6 +134,7 @@ export function ChatUsage({
     >
       <Load query={q}>
         {(data) => {
+          const afterReply = !data.can_compact_now && !!data.idle_revision;
           const plans = allowed
             ? providers.data?.filter(
                 (p) =>
@@ -120,20 +177,29 @@ export function ChatUsage({
                         )}
                       </div>
                     )}
-                    <ContextReading row={row} />
+                    <ContextReading
+                      row={row}
+                      threshold={data.summary_paused ? undefined : data.policy?.percent}
+                    />
                     {row.compact_next && (
                       <p className="text-fg2">{t("Waiting for chat history to be shortened.")}</p>
                     )}
-                    {!row.summary_limit &&
+                    {!data.summary_paused &&
+                      !row.summary_limit &&
                       !row.compact_next &&
                       row.percent != null &&
                       data.policy &&
                       row.percent >= data.policy.percent && (
-                        <p className="text-fg2">{t("At the automatic summary threshold.")}</p>
+                        <p className="text-fg2">
+                          {chat.active.length
+                            ? t("Shortening waits for this reply and any approvals.")
+                            : t("At the automatic summary threshold.")}
+                        </p>
                       )}
                   </div>
                 );
               })}
+              {data.summary_paused && <PausedSummary chat={chat} close={close} />}
               {plans?.map((p) => (
                 <details key={p.id} className="rounded-xl border border-line p-3">
                   <summary className="cursor-pointer font-medium">
@@ -165,7 +231,7 @@ export function ChatUsage({
                       icon={FoldVertical}
                       busy={shorten.isPending}
                       disabled={ask.isPending}
-                      onClick={() => shorten.mutate({ id })}
+                      onClick={() => shorten.mutate({ id, idle_revision: data.idle_revision })}
                     >
                       {t("Compact now")}
                     </Button>
@@ -176,12 +242,16 @@ export function ChatUsage({
                   {t("History shortened. Your messages stay here.")}
                 </p>
               )}
-              {mayRequest && access("chat") && data.can_compact && (
+              {mayRequest && access("chat") && (afterReply || data.can_compact) && (
                 <div className="grid gap-2">
                   <p className="text-xs text-mute">
-                    {t(
-                      "Request a shorter history before each connection replies again. This can use AI credits. Work in progress continues.",
-                    )}
+                    {afterReply
+                      ? t(
+                          "The current reply and any approvals come first. A separate summary can use AI credits.",
+                        )
+                      : t(
+                          "Request a shorter history before each connection replies again. This can use AI credits. Work in progress continues.",
+                        )}
                   </p>
                   <Button
                     icon={FoldVertical}
@@ -189,7 +259,7 @@ export function ChatUsage({
                     disabled={shorten.isPending}
                     onClick={() =>
                       ask.mutate(
-                        { id },
+                        afterReply ? { id, when_idle: true, idle_revision: data.idle_revision } : { id },
                         {
                           onSuccess: () => {
                             void q.refetch();
@@ -198,7 +268,7 @@ export function ChatUsage({
                       )
                     }
                   >
-                    {t("Shorten history before the next reply")}
+                    {afterReply ? t("Shorten after this reply") : t("Shorten history before the next reply")}
                   </Button>
                 </div>
               )}

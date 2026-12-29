@@ -38,7 +38,7 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
       agent,
       "openai",
       JSON.stringify({
-        context_tokens: 51000,
+        context_tokens: 61000,
         context_window: 100000,
         input_tokens: 700,
         cached_tokens: 480,
@@ -54,13 +54,15 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   const context = async () =>
     (await app.call("conversations.context", { id: chat.id }, ws)) as ConversationContext;
   await app.open(page, "/chat/" + chat.id, ws);
-  await page.getByRole("button", { name: "51% full" }).click();
+  await page.getByRole("button", { name: "61% full" }).click();
   const popup = page.getByRole("dialog", { name: "Chat history and AI usage" });
   await expect(popup.getByText("480 of those reused from cache")).toBeVisible();
   await expect(popup.getByText("700 read")).toBeVisible();
   await expect(popup.getByText("50 written")).toBeVisible();
   const shorten = popup.getByRole("button", { name: "Shorten history before the next reply" });
   await expect(shorten).toBeEnabled();
+  const earlyWarning = popup.getByText(/A long message could take this chat past 65%/);
+  await expect(earlyWarning).toHaveCount(0);
   await popup.locator("summary").filter({ hasText: "Automatic summaries" }).click();
   await expect(popup.getByText("Applies to all chats in this workspace.")).toBeVisible();
   const select = popup.getByRole("combobox", { name: "Summary timing for this workspace" });
@@ -72,12 +74,14 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   const saved = async () =>
     ((await app.call("conversations.context_policy", {}, ws)) as ContextPolicy).timing;
   await expect.poll(saved).toBe("earlier");
+  await expect(earlyWarning).toBeVisible();
   const before = await context();
   expect(before.can_compact).toBe(true);
-  expect(before.agents[0]).toMatchObject({ compact_next: false, session: false, percent: 51 });
+  expect(before.agents[0]).toMatchObject({ compact_next: false, session: false, percent: 61 });
   await expect(shorten).toBeEnabled();
   await page.screenshot({ path: info.outputPath("usage.png"), animations: "disabled" });
   await shorten.click();
+  await expect(earlyWarning).toHaveCount(0);
   await expect(popup.getByText("Waiting for chat history to be shortened.")).toBeVisible();
   await expect(popup.getByText("Request queued. Your messages stay here.")).toBeVisible();
   await expect(popup.getByText("AI summary of earlier messages")).toHaveCount(0);

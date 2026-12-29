@@ -32,7 +32,7 @@ import { PinnedHere } from "./find";
 import { type ChatFind, FindHereButton, useFindHere } from "./find-here";
 import { DirectScreen } from "./direct";
 import { useRoutineVisit } from "./reading";
-import { ChatUsage } from "./usage";
+import { ChatUsage, nearSummary } from "./usage";
 import { ConversationMenu } from "./menu";
 import { NewChat } from "./new-chat";
 import { TeamButton } from "./team";
@@ -156,7 +156,7 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
       ? (context.data?.agents.flatMap(({ percent }) => (percent == null ? [] : [percent])) ?? [])
       : [];
   const full = readings.length ? Math.max(...readings) : undefined;
-  const pressure = full != null && context.data?.policy && full >= context.data.policy.percent;
+  const pressure = full != null && nearSummary(full, context.data?.policy?.percent);
   return (
     <>
       <LastReply chat={c} />

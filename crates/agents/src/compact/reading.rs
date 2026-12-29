@@ -1,5 +1,5 @@
 //! The last measured reading for each agent's current selection.
-use super::{choice_for, pending, policy, prepare_from, reading_route, summary_budget};
+use super::{choice_for, idle, pending, policy, prepare_from, reading_route, summary_budget};
 use crate::{agent, conversation, message};
 use chausar_kernel::{Ctx, Result};
 use chausar_providers::ProviderHub;
@@ -32,6 +32,12 @@ pub struct ConversationContext {
     pub policy: policy::ContextPolicy,
     pub can_compact: bool,
     pub can_compact_now: bool,
+    /// A resumable reply at its limit must keep its full working context.
+    #[serde(default)]
+    pub summary_paused: bool,
+    /// Binds a separate summary now or after the active reply to this connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_revision: Option<String>,
     /// Earlier messages, folded into a summary.
     pub summary: Option<String>,
     pub messages_summarised: u32,
@@ -50,6 +56,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
         )?;
         let mut agents = Vec::with_capacity(conv.agent_ids.len());
         let mut bound = Vec::with_capacity(conv.agent_ids.len());
+        let mut idle_client = None;
         for a in &conv.agent_ids {
             let agent = agent::in_workspace(db, ws, a)?;
             let choice = match &hub {
@@ -86,7 +93,10 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
                 }
                 break;
             }
-            bound.push((found, agent.profile.budget.tool_calls.is_none() && client.is_none_or(|r| r.runtime.capabilities().compact)));
+            bound.push((found, agent.profile.budget.tool_calls.is_none() && client.as_ref().is_none_or(|r| r.runtime.capabilities().compact)));
+            if conv.agent_ids.len() == 1 && agent.state == agent::AgentState::Active {
+                idle_client = client;
+            }
             agents.push(row);
         }
         let direct = conv.state == conversation::ConversationState::Open
@@ -94,17 +104,22 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
             && conversation::direct_context(db, &conv)?;
         let window = agents.iter().find_map(|row| row.window_tokens).unwrap_or(0);
         let foldable = prepare_from(db, id, &history, None, 0, summary_budget(window))?.is_some();
-        let can_compact = agents.iter().zip(bound).any(|(a, (found, native))| {
+        let summary_paused = idle::paused(db, id)?;
+        let can_compact = !summary_paused && agents.iter().zip(bound).any(|(a, (found, native))| {
             found && a.summary_limit.is_none() && !a.compact_next && ((a.session && native) || foldable)
         });
-        let can_compact_now = direct && foldable && !deferred && !conversation::context_busy(db, &conv)?;
+        let eligible = direct && foldable && !deferred && !summary_paused && idle_client.is_some();
+        let can_compact_now = eligible && !conversation::context_busy(db, &conv)?;
+        let after_reply = eligible && !conv.active.is_empty() && !agents[0].compact_next;
+        let idle_revision = idle_client.filter(|_| can_compact_now || after_reply)
+            .map(|client| idle::revision(db, &conv, &client)).transpose()?;
         let floor = message::context_floor(db, id)?;
         let (summary, n) = db.query_row(
             "SELECT CASE WHEN summary_upto>=?2 THEN summary END, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>?2 AND m.seq<=c.summary_upto) FROM conversations c WHERE id=?1",
             params![id, floor],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        Ok(ConversationContext { agents, policy: policy::read(db, ws)?, can_compact, can_compact_now, summary, messages_summarised: n })
+        Ok(ConversationContext { agents, policy: policy::read(db, ws)?, can_compact, can_compact_now, summary_paused, idle_revision, summary, messages_summarised: n })
     })
 }
 

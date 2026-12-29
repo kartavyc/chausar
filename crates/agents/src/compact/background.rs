@@ -42,7 +42,7 @@ fn eligible(run: &Run) -> bool {
 }
 
 pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result<()> {
-    if !eligible(run) {
+    if !eligible(run) || super::deferred::pending(tx, &run.conversation_id)?.is_some() {
         return Ok(());
     }
     let ws = &run.workspace_id;
@@ -129,7 +129,7 @@ impl Request {
                 .prepare_cached(
                     "SELECT 1 FROM events WHERE seq>?1 AND
                      ((workspace_id=?2 AND topic='messages' AND json_extract(data,'$.conversation_id')=?3)
-                      OR (workspace_id=?2 AND topic='conversations' AND entity_id=?3 AND kind='context_compaction_requested')
+                      OR (workspace_id=?2 AND topic='conversations' AND entity_id=?3 AND kind IN ('context_compaction_requested','context_compacted'))
                       OR (workspace_id=?2 AND topic='workspaces' AND entity_id=?2 AND kind='updated')
                       OR (topic='providers' AND entity_id=(
                           SELECT provider FROM messages WHERE run_id=?4 ORDER BY seq DESC LIMIT 1)))",
