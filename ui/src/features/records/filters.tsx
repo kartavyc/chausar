@@ -5,7 +5,8 @@ import type { FieldDef, Filter, FilterOp, Money, TypeDef } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, IconButton, Input, MoneyInput, Segmented, Select } from "@/kit";
 import { useCurrency } from "../money/parts";
-import { OP_WORDS, needsValue, opsFor, sayFilter } from "./kinds";
+import { OP_WORDS, fieldName, needsValue, opsFor, sayFilter, stateTitle } from "./kinds";
+import { leadSource } from "../customers/words";
 import { label } from "./value";
 
 const FILTERABLE = new Set([
@@ -30,7 +31,7 @@ export function filterable(k: TypeDef): { key: string; title: string; kind: stri
   if (k.states?.states.length) out.push({ key: "state", title: t("State"), kind: "state" });
   for (const f of k.fields)
     if (!f.removed && FILTERABLE.has(f.kind))
-      out.push({ key: f.key, title: f.title, kind: f.kind, field: f });
+      out.push({ key: f.key, title: fieldName(k, f), kind: f.kind, field: f });
   return out;
 }
 
@@ -96,7 +97,11 @@ export function FilterDialog({
   const options: string[] =
     f?.kind === "state" ? (kind.states?.states.map((s) => s.name) ?? []) : (f?.field?.options ?? []);
   const nameOf = (o: string) =>
-    f?.kind === "state" ? (kind.states?.states.find((s) => s.name === o)?.title ?? o) : label(o);
+    f?.kind === "state"
+      ? stateTitle(kind, o)
+      : kind.name === "lead" && f?.key === "source"
+        ? leadSource(o)
+        : label(o);
   const control = () => {
     if (!f || !use || !needsValue(use)) return null;
     if (use === "within_days")

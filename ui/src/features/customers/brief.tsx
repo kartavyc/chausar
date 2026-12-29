@@ -16,9 +16,10 @@ const refresh = { topics, every: 60_000 };
 /** A short list for today, before the alphabetical directory. No scan, model or message. */
 export function FollowUps() {
   const may = useMay("briefings.follow_ups");
+  const has = useHas("briefings.follow_ups");
   const { timezone } = useWorkspace();
-  const q = useOp("briefings.follow_ups", {}, { ...refresh, enabled: may });
-  if (!may) return null;
+  const q = useOp("briefings.follow_ups", {}, { ...refresh, enabled: may && has });
+  if (!may || !has) return null;
   if (q.error) return <ErrorNote error={q.error} onRetry={() => void q.refetch()} />;
   if (!q.data?.length) return null;
   return (
@@ -28,7 +29,8 @@ export function FollowUps() {
         {q.data.map(({ customer_id, name, reason }) => (
           <Row
             key={customer_id}
-            title={name}
+            title={<bdi className="whitespace-normal wrap-anywhere">{name}</bdi>}
+            stack
             sub={[...context(reason, timezone), reason.title].filter(Boolean).join(" · ")}
             lead={reason.topic === "appointment" ? <CalendarClock size={17} aria-hidden /> : undefined}
             meta={<ChevronRight size={16} aria-hidden />}
@@ -142,7 +144,7 @@ export function Brief({ customer }: { customer: Obj }) {
   }
   return (
     <section aria-label={t("Customer brief")}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="mr-auto font-semibold">{t("Customer brief")}</h3>
         <AddUpdate customer={customer} />
         <IconButton

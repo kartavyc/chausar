@@ -22,10 +22,10 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { RecordActions } from "../customers/record-actions";
-import { LEAD_STATES, leadSource } from "../customers/words";
+import { LEAD_STATES, WORDS, leadSource } from "../customers/words";
 import { ConvertLead } from "../lead-conversion/convert-lead";
 import { RecordDialog } from "./form";
-import { stateName, stateWords, typed } from "./kinds";
+import { fieldName, stateName, stateWords, typed } from "./kinds";
 import { Related, Value, label } from "./value";
 
 /** Who did it, in words. */
@@ -111,13 +111,10 @@ function Entry({ o, kind }: { o: Obj; kind: TypeDef }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-mute">{o.type === "lead" ? t(kind.title) : kind.title}</span>
-        {o.state && (
-          <StateLabel
-            state={o.state}
-            words={o.type === "lead" ? { ...stateWords(kind), ...LEAD_STATES } : stateWords(kind)}
-          />
-        )}
+        <span className="text-mute">
+          {o.type === "lead" || o.type === "customer" ? t(kind.title) : kind.title}
+        </span>
+        {o.state && <StateLabel state={o.state} words={stateWords(kind)} />}
         {o.archived && <span className="text-mute">{t("Put away")}</span>}
         <span className="ml-auto" />
         {!owned && (
@@ -151,7 +148,7 @@ function Entry({ o, kind }: { o: Obj; kind: TypeDef }) {
           rows={fields.map((f) =>
             o.type === "lead" && f.key === "source"
               ? [t("Source"), leadSource(o.fields.source)]
-              : [o.type === "lead" ? t(f.title) : f.title, <Value key={f.key} f={f} v={o.fields[f.key]} />],
+              : [fieldName(kind, f), <Value key={f.key} f={f} v={o.fields[f.key]} />],
           )}
         />
         {!owned && (
@@ -182,7 +179,7 @@ function Next({ o, kind }: { o: Obj; kind: TypeDef }) {
   const terminal = new Set((kind.states?.states ?? []).filter((s) => s.terminal).map((s) => s.name));
   const words = Object.fromEntries((kind.states?.states ?? []).map((s) => [s.name, stateName(s)]));
   const lead = o.type === "lead";
-  const states: Record<string, readonly [string, string]> = LEAD_STATES;
+  const states: Record<string, readonly [string, string]> = lead ? LEAD_STATES : WORDS;
   const steps = (kind.states?.transitions ?? []).filter((x) => x.from === o.state);
   if (!steps.length || kind.managed || kind.managed_by || o.archived) return null;
   return (
@@ -202,10 +199,17 @@ function Next({ o, kind }: { o: Obj; kind: TypeDef }) {
           const action =
             lead && x.event === "convert" && x.to === "converted"
               ? t("Mark as converted")
-              : lead
-                ? t(x.title ?? label(x.event))
-                : (x.title ?? label(x.event));
-          const to = lead ? t(states[x.to]?.[1] ?? words[x.to] ?? x.to) : (words[x.to] ?? x.to);
+              : o.type === "customer" && x.event === "churn"
+                ? t("Mark as former customer")
+                : o.type === "customer" && x.event === "win_back"
+                  ? t("Reactivate customer")
+                  : lead || o.type === "customer"
+                    ? t(x.title ?? label(x.event))
+                    : (x.title ?? label(x.event));
+          const to =
+            lead || o.type === "customer"
+              ? t(states[x.to]?.[1] ?? words[x.to] ?? x.to)
+              : (words[x.to] ?? x.to);
           return (
             <Button
               key={x.event}
@@ -294,7 +298,7 @@ function Where({ o, kind }: { o: Obj; kind: TypeDef }) {
       ) : (
         <Facts
           rows={rows.map(({ f, l }) => [
-            f.title,
+            fieldName(kind, f),
             `${whoIs(l.actor, l.source)}${l.at ? `, ${full(l.at)}` : ""}`,
           ])}
         />
@@ -306,7 +310,10 @@ function Where({ o, kind }: { o: Obj; kind: TypeDef }) {
 
 function sayChange(c: Change, kind: TypeDef): string {
   const d = (c.changes ?? {}) as Record<string, unknown>;
-  const title = (k: string) => kind.fields.find((f) => f.key === k)?.title ?? label(k);
+  const title = (k: string) => {
+    const f = kind.fields.find((f) => f.key === k);
+    return f ? fieldName(kind, f) : label(k);
+  };
   switch (c.kind) {
     case "created":
       return t("Added");
@@ -320,7 +327,8 @@ function sayChange(c: Change, kind: TypeDef): string {
     case "state": {
       const name = (s: unknown) => {
         const x = kind.states?.states.find((y) => y.name === s);
-        if (kind.name === "lead" && x) return t(stateName(x));
+        if ((kind.name === "lead" || kind.name === "customer") && x)
+          return t(stateWords(kind)[x.name]?.[1] ?? stateName(x));
         return x ? stateName(x) : String(s ?? "");
       };
       return t("Moved from {from} to {to}", { from: name(d.from), to: name(d.to) });

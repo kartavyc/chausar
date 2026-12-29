@@ -2,12 +2,14 @@ import type { Object as Obj } from "@/contracts";
 import { useState } from "react";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Facts, IconButton, List, Load, Menu, Row, StateLabel, date, money } from "@/kit";
+import { Button, ErrorNote, Facts, IconButton, List, Load, Menu, Row, StateLabel, date, money } from "@/kit";
 import { MoreHorizontal } from "lucide-react";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { amountOf } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
+import { CustomerBalance } from "./balances";
+import { LastFollowUp } from "./last-follow-up";
 import { CustomerRecords } from "./customer-records";
 import { CustomerEdit } from "./customer-edit";
 import { Brief } from "./brief";
@@ -23,6 +25,8 @@ const text = (o: Obj, k: string) => (typeof o.fields[k] === "string" ? (o.fields
 export default function CustomerPanel({ id }: PanelProps) {
   const owner = useOwner();
   const canRead = useMay("objects.get");
+  const canQuery = useMay("objects.query");
+  const canAct = useMay("objects.act");
   const c = useOp(
     "objects.get",
     { id, links: owner },
@@ -46,7 +50,8 @@ export default function CustomerPanel({ id }: PanelProps) {
   const subject = (c.data && text(c.data, "email")) || (c.data && text(c.data, "phone")) || id;
   return (
     <Panel
-      title={name}
+      title={t("Customer")}
+      tabTitle={customer?.title}
       actions={
         customer &&
         (mayExport || mayForget) && (
@@ -72,14 +77,37 @@ export default function CustomerPanel({ id }: PanelProps) {
       {customer && mayForget && forgetting && (
         <ForgetDialog subject={subject} name={name} onClose={() => setForgetting(false)} />
       )}
-      <Load query={c}>
-        {(o) =>
-          !customer ? (
-            <p className="text-mute">{t("Customer unavailable")}</p>
-          ) : (
-            <div className="flex flex-col gap-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {o.state && <StateLabel state={o.state} words={WORDS} />}
+      {!canRead ? (
+        <p>{t("Customer unavailable")}</p>
+      ) : c.error ? (
+        <ErrorNote error={c.error} onRetry={() => void c.refetch()} />
+      ) : (
+        <Load query={c}>
+          {(o) =>
+            !customer ? (
+              <p className="text-mute">{t("Customer unavailable")}</p>
+            ) : (
+              <div className="flex flex-col gap-5">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-lg font-semibold wrap-anywhere">
+                      <bdi>{name}</bdi>
+                    </h3>
+                    {o.state && <StateLabel state={o.state} words={WORDS} />}
+                  </div>
+                  <Facts
+                    rows={[
+                      [t("Phone"), phone(text(o, "phone") ?? "")],
+                      [t("Email"), text(o, "email")],
+                      [t("City"), [text(o, "city"), text(o, "region")].filter(Boolean).join(", ")],
+                    ]}
+                  />
+                </div>
+                <div className="space-y-2 border-y border-line py-3 empty:hidden">
+                  <CustomerBalance id={o.id} />
+                  <LastFollowUp id={o.id} />
+                </div>
+                <Brief key={o.workspace_id + o.id} customer={o} />
                 {owner && (
                   <div className="flex flex-wrap gap-2">
                     <CustomerEdit key={o.id} customer={o} />
@@ -88,30 +116,26 @@ export default function CustomerPanel({ id }: PanelProps) {
                     </Button>
                   </div>
                 )}
+                {canAct && <RecordActions o={o} />}
+                <Facts
+                  rows={[
+                    [t("Address"), text(o, "address")],
+                    [t("GSTIN"), text(o, "tax_id")],
+                    [
+                      t("Since"),
+                      text(o, "since") && date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true }),
+                    ],
+                    [t("Tags"), owner && tagNames(o.fields.tags).join(", ")],
+                    [t("Notes"), text(o, "notes")],
+                  ]}
+                />
+                {canQuery && <Invoices key={o.id} customer={o.id} />}
+                {owner && <CustomerRecords key={o.id} customer={o} />}
               </div>
-              <Brief key={o.workspace_id + o.id} customer={o} />
-              <RecordActions o={o} />
-              <Facts
-                rows={[
-                  [t("Email"), text(o, "email")],
-                  [t("Phone"), phone(text(o, "phone") ?? "")],
-                  [t("Address"), text(o, "address")],
-                  [t("City"), [text(o, "city"), text(o, "region")].filter(Boolean).join(", ")],
-                  [t("GSTIN"), text(o, "tax_id")],
-                  [
-                    t("Since"),
-                    text(o, "since") && date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true }),
-                  ],
-                  [t("Tags"), owner && tagNames(o.fields.tags).join(", ")],
-                  [t("Notes"), text(o, "notes")],
-                ]}
-              />
-              {owner && <CustomerRecords key={o.id} customer={o} />}
-              <Invoices customer={o.id} />
-            </div>
-          )
-        }
-      </Load>
+            )
+          }
+        </Load>
+      )}
     </Panel>
   );
 }
@@ -125,8 +149,9 @@ function Invoices({ customer }: { customer: string }) {
       sort: [{ field: "updated_at", dir: "desc" }],
       limit: 50,
     },
-    { topics: ["money"] },
+    { topics: ["money", "devices", "privacy"] },
   );
+  if (q.error) return <ErrorNote error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <section>
       <h3 className="mb-1 font-semibold">{t("Invoices")}</h3>
@@ -143,7 +168,9 @@ function Invoices({ customer }: { customer: string }) {
                   meta={
                     <>
                       {i.state && <StateLabel state={i.state} words={MONEY} />}
-                      <span className="nums">{total ? money(total) : ""}</span>
+                      <span className="nums">
+                        {total ? t("Total {amount}", { amount: money(total) }) : ""}
+                      </span>
                     </>
                   }
                   onOpen={() => openPanel("invoice", i.id)}

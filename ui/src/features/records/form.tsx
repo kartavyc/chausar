@@ -1,5 +1,5 @@
 /** Adding or changing a record: the form is made from the kind's own fields, so every kind has one. */
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import type { FieldDef, Money, Object as Obj, TypeDef } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -7,8 +7,8 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, Input, MoneyInput, Select, 
 import { openPanel } from "@/shell/panel";
 import { ReviewEdit, carryEdits, versionConflict } from "../customers/review-edit";
 import { LeadSourceSelect } from "../customers/lead-source";
-import { useCurrency } from "../money/parts";
-import { addWords, placeOf, typed } from "./kinds";
+import { useMay } from "@/shell/role";
+import { addWords, fieldName, placeOf, typed } from "./kinds";
 import { label } from "./value";
 
 type Draft = Record<string, unknown>;
@@ -99,7 +99,7 @@ function Control({
     default:
       return (
         <Input
-          type={f.kind === "email" ? "email" : f.kind === "url" ? "url" : "text"}
+          type={f.kind === "email" ? "email" : f.kind === "url" ? "url" : f.kind === "phone" ? "tel" : "text"}
           inputMode={f.kind === "phone" ? "tel" : undefined}
           value={text}
           onChange={(e) => set(e.target.value)}
@@ -117,7 +117,13 @@ function read(fields: FieldDef[], draft: Draft): Draft {
       if (v !== undefined) out[f.key] = v === true;
       continue;
     }
-    if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    if (
+      v === undefined ||
+      v === null ||
+      (typeof v === "string" && !v.trim()) ||
+      (Array.isArray(v) && !v.length)
+    )
+      continue;
     if (f.kind === "integer" || f.kind === "number") {
       const n = Number(String(v).replaceAll(",", ""));
       if (Number.isFinite(n)) out[f.key] = n;
@@ -132,8 +138,26 @@ const missing = (fields: FieldDef[], values: Draft) =>
   fields.find((f) => f.required && f.kind !== "boolean" && values[f.key] === undefined);
 
 export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: Obj; close: () => void }) {
-  const currency = useCurrency();
-  const fields = kind.fields.filter(typed);
+  const form = useRef<HTMLFormElement>(null);
+  const formId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const fields = kind.fields
+    .filter(typed)
+    .filter(
+      (f) => kind.name !== "customer" || f.key !== "tags" || f.options?.length || f.required || !!record,
+    );
+  const mayReadGoal = useMay("money.goal");
+  const currency =
+    useOp("money.goal", {}, { enabled: mayReadGoal && fields.some((f) => f.kind === "money") }).data
+      ?.currency ?? "INR";
+  const contact = kind.name === "customer" || kind.name === "lead";
+  const primary = (f: FieldDef) =>
+    record ||
+    !contact ||
+    f.required ||
+    !["person", "organisation", "region", "country", "tax_id", "since", "tags", "notes"].includes(f.key);
+  const other = fields.filter((f) => !primary(f));
+
   const [opened, setOpened] = useState(() => record);
   const directory = ["customer", "lead", "person", "organisation", "commitment", "note"].includes(kind.name);
   const [draft, setDraft] = useState<Draft>(() => ({ ...opened?.fields }));
@@ -141,7 +165,7 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
     close();
     if (!record) openPanel(placeOf(o), o.id);
   };
-  const add = useAction("objects.create", { quiet: true, onSuccess: done });
+  const add = useAction("objects.create", { quiet: true });
   const change = useAction("objects.update", { quiet: true, onSuccess: done });
   const run = record ? change : add;
   const stale =
@@ -161,17 +185,50 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
           .map((f) => [f.key, values[f.key] ?? null]),
       );
       change.mutate({ id: opened.id, fields: changed, version: opened.version });
-    } else add.mutate({ type: kind.name, fields: values });
+    } else add.mutate({ type: kind.name, fields: values }, { onSuccess: done });
   };
+  const render = (f: FieldDef) =>
+    f.kind === "boolean" ? (
+      <Control
+        key={f.key}
+        f={f}
+        draft={draft}
+        currency={currency}
+        set={(v) => setDraft({ ...draft, [f.key]: v })}
+      />
+    ) : (
+      <Field key={f.key} label={fieldName(kind, f)} optional={!f.required} hint={f.help}>
+        <Control
+          f={f}
+          draft={draft}
+          currency={currency}
+          leadSourceField={kind.name === "lead" && f.key === "source"}
+          set={(v) => setDraft({ ...draft, [f.key]: v })}
+        />
+      </Field>
+    );
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && close()}
+      onOpenAutoFocus={
+        contact
+          ? (e) => {
+              const first = form.current?.querySelector("input");
+              if (first) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          : undefined
+      }
       title={
         record
           ? kind.name === "lead"
             ? t("Edit lead")
-            : t("Change this {kind}", { kind: kind.title.toLowerCase() })
+            : kind.name === "customer"
+              ? t("Edit customer")
+              : t("Change this {kind}", { kind: kind.title.toLowerCase() })
           : addWords(kind)
       }
       width="lg"
@@ -181,42 +238,23 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
           <Button
             kind="primary"
             type="submit"
-            form="record-form"
+            form={formId}
             busy={run.isPending}
             disabled={stale}
-            why={lacking && t("{field} is needed first", { field: lacking.title })}
+            why={lacking && t("{field} is needed first", { field: fieldName(kind, lacking) })}
           >
             {record ? t("Save") : t("Add")}
           </Button>
         </>
       }
     >
-      <form id="record-form" onSubmit={submit} className="flex flex-col gap-3">
-        {fields.map((f) =>
-          f.kind === "boolean" ? (
-            <Control
-              key={f.key}
-              f={f}
-              draft={draft}
-              currency={currency}
-              set={(v) => setDraft({ ...draft, [f.key]: v })}
-            />
-          ) : (
-            <Field
-              key={f.key}
-              label={kind.name === "lead" ? t(f.title) : f.title}
-              optional={!f.required}
-              hint={f.help}
-            >
-              <Control
-                f={f}
-                draft={draft}
-                currency={currency}
-                leadSourceField={kind.name === "lead" && f.key === "source"}
-                set={(v) => setDraft({ ...draft, [f.key]: v })}
-              />
-            </Field>
-          ),
+      <form ref={form} id={formId} onSubmit={submit} className="flex flex-col gap-3">
+        {fields.filter(primary).map(render)}
+        {other.length > 0 && (
+          <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
+            <summary className="cursor-pointer rounded-sm py-1 text-fg2">{t("More details")}</summary>
+            {expanded && <div className="mt-3 flex flex-col gap-3">{other.map(render)}</div>}
+          </details>
         )}
         {stale && opened ? (
           <ReviewEdit

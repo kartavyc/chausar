@@ -2,6 +2,7 @@
 import type { FieldDef, Filter, FilterOp, Money, Object as Obj, TypeDef } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
+import { LEAD_STATES, WORDS, leadSource } from "../customers/words";
 import { type StateWords, money } from "@/kit";
 
 /** Kept for the screen itself: saved views are records, but nobody browses them as records. */
@@ -112,8 +113,8 @@ export const needsValue = (op: FilterOp) => op !== "empty" && op !== "not_empty"
 
 /** What an applied filter says, in words, for its chip. */
 export function sayFilter(k: TypeDef, f: Filter): string {
-  const field =
-    f.field === "state" ? t("State") : (k.fields.find((x) => x.key === f.field)?.title ?? f.field);
+  const entry = k.fields.find((x) => x.key === f.field);
+  const field = f.field === "state" ? t("State") : entry ? fieldName(k, entry) : f.field;
   const op = OP_WORDS[f.op]();
   if (!needsValue(f.op)) return `${field} ${op}`;
   const v = f.value;
@@ -125,7 +126,8 @@ export function sayFilter(k: TypeDef, f: Filter): string {
         ? t("the next {n} days", { n: o.next })
         : t("the last {n} days", { n: o.past ?? 0 });
   } else if (v && typeof v === "object" && "minor" in v) shown = money(v as Money);
-  else if (f.field === "state") shown = k.states?.states.find((s) => s.name === v)?.title ?? String(v);
+  else if (f.field === "state") shown = stateTitle(k, String(v));
+  else if (k.name === "lead" && f.field === "source") shown = leadSource(v);
   else if (typeof v === "boolean") shown = v ? t("Yes") : t("No");
   else if (k.fields.find((x) => x.key === f.field)?.kind === "select")
     shown = String(v).charAt(0).toUpperCase() + String(v).slice(1).replaceAll("_", " ");
@@ -141,8 +143,25 @@ export const placeOf = (o: Pick<Obj, "type" | "id">) =>
       : "entry";
 
 /** The words for a kind's states, from its own list. */
-export const stateWords = (k: TypeDef): StateWords =>
-  Object.fromEntries((k.states?.states ?? []).map((s) => [s.name, ["quiet", stateName(s)]]));
+export function stateWords(k: TypeDef): StateWords {
+  const words: StateWords = {};
+  for (const state of k.states?.states ?? []) words[state.name] = ["quiet", stateName(state)];
+  if (k.name === "lead") return { ...words, ...LEAD_STATES };
+  if (k.name === "customer") return { ...words, ...WORDS };
+  return words;
+}
+
+export function fieldName(k: TypeDef, f: FieldDef) {
+  return (k.name === "lead" || k.name === "customer") && (!f.origin || f.origin === "builtin")
+    ? t(f.title)
+    : f.title;
+}
+
+export function stateTitle(k: TypeDef, value: string) {
+  const words: StateWords = k.name === "lead" ? LEAD_STATES : k.name === "customer" ? WORDS : {};
+  const known = Object.hasOwn(words, value) ? words[value] : undefined;
+  return known ? t(known[1]) : (k.states?.states.find((s) => s.name === value)?.title ?? value);
+}
 
 /** A built-in state's title is a sentence about it ("Just arrived."), so its name reads better as a label. */
 export const stateName = (s: { name: string; title: string }) =>
@@ -151,6 +170,10 @@ export const stateName = (s: { name: string; title: string }) =>
 const vowel = /^[aeiou]/i;
 /** "Add a lead" and "Add an invoice": the kind's own name decides the article. */
 export const addWords = (k: TypeDef) =>
-  vowel.test(k.title)
-    ? t("Add an {kind}", { kind: k.title.toLowerCase() })
-    : t("Add a {kind}", { kind: k.title.toLowerCase() });
+  k.name === "customer"
+    ? t("Add a customer")
+    : k.name === "lead"
+      ? t("Add a lead")
+      : vowel.test(k.title)
+        ? t("Add an {kind}", { kind: k.title.toLowerCase() })
+        : t("Add a {kind}", { kind: k.title.toLowerCase() });

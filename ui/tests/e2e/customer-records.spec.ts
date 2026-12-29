@@ -334,3 +334,100 @@ test("a narrow Hindi customer panel keeps the draft after a save conflict", asyn
   await dialog.getByRole("button", { name: "रद्द करें" }).click();
   await expect(page.getByRole("button", { name: "Paper plan की शर्तें बदलें" })).toHaveCount(0);
 });
+
+test("Customers opens the exact buyer and shows only the remaining invoice balance at narrow widths", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Two print shops");
+  const make = (op: string, input: unknown) => app.call(op, input, ws) as Promise<Obj>;
+  const name = "Meera Neighbourhood Printing and Stationery Studio";
+  const buyer = await make("objects.create", {
+    type: "customer",
+    fields: { name, city: "Pune", phone: "+919800000942" },
+  });
+  const other = await make("objects.create", {
+    type: "customer",
+    fields: { name, city: "Nashik", phone: "+919800000261" },
+  });
+  const invoice = async (customer: string, amount: number) => {
+    const draft = await make("money.invoice_create", {
+      customer,
+      lines: [{ description: "Print proofs", qty: 1, unit_minor: amount }],
+    });
+    return make("money.invoice_issue", { id: draft.id, issue_date: "2026-11-01" });
+  };
+  const first = await invoice(buyer.id, 1200000);
+  await invoice(other.id, 350000);
+  await make("money.payment_record", {
+    invoice: first.id,
+    amount_minor: 750000,
+    method: "bank_transfer",
+    received_on: "2026-11-03",
+  });
+  await make("money.payment_record", {
+    customer: buyer.id,
+    amount_minor: 450000,
+    method: "cheque",
+    reference: "Awaiting clearance",
+  });
+  await page.setViewportSize({ width: 320, height: 780 });
+  await app.open(page, "/customers", ws);
+  const table = page.getByRole("table", { name: "Customers" });
+  const pune = table.getByRole("row", { name: /Pune/ });
+  const nashik = table.getByRole("row", { name: /Nashik/ });
+  await expect(pune).toContainText("₹4,500");
+  await expect(pune).not.toContainText("₹3,500");
+  await expect(nashik).toContainText("₹3,500");
+  expect(
+    await table.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= window.innerWidth,
+    ),
+  ).toBe(true);
+  const buttons = table.locator("tbody").getByRole("button");
+  await buttons.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(buttons.nth(1)).toBeFocused();
+  await pune.getByRole("button").press("Enter");
+  const panel = page.getByRole("dialog", { name: "Details" });
+  await expect(panel).toContainText("+91 98000 00942");
+  await expect(panel).not.toContainText("₹3,500");
+  const balance = panel.getByRole("region", { name: "Still owed" });
+  await expect(balance).toContainText("₹4,500");
+  await expect(panel).toContainText("Last follow-up attempt");
+  await balance.getByText("1 open invoice").click();
+  const bill = balance.getByRole("button", { name: String(first.fields.number) });
+  await expect(bill).toContainText("8 Nov 2026");
+  await bill.click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("panel") === "invoice:" + first.id);
+  await expect(panel).toContainText("₹12,000");
+  await expect(panel).toContainText("₹4,500");
+});
+
+test("More tables leads back to the same customer form and keeps custom fields", async ({ page, app }) => {
+  const ws = await app.workspace("Pine Press");
+  await app.open(page, "/customers", ws);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Add a customer" })).toHaveCount(1);
+  await main.getByRole("link", { name: "More tables" }).click();
+  await expect(main.getByRole("link", { name: "Client files" })).toBeVisible();
+  await main.getByRole("searchbox", { name: "Find a table" }).fill("customer");
+  await main.getByRole("link", { name: "Customer fields and views" }).click();
+  await main.getByRole("button", { name: "Add a field", exact: true }).click();
+  const field = page.getByRole("dialog", { name: "Add a field to customer" });
+  await field.getByLabel("What it is called").fill("Branch name");
+  await field.getByRole("button", { name: "Add field" }).click();
+  await expect(field).toBeHidden();
+  await main.getByRole("link", { name: "Add a customer" }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/customers");
+  const form = page.getByRole("dialog", { name: "Add a customer" });
+  await form.getByLabel("Name", { exact: true }).fill("Kite Paper");
+  await form.getByLabel("Branch name").fill("East");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Details" })).toContainText("Kite Paper");
+  await expect(main.getByText("1 customer", { exact: true })).toBeVisible();
+  expect(await app.call("objects.query", { type: "customer" }, ws)).toMatchObject({
+    total: 1,
+    rows: [{ fields: { name: "Kite Paper", branch_name: "East" } }],
+  });
+});
