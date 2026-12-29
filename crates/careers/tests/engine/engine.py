@@ -147,17 +147,17 @@ class Walk:
         return p["id"]
 
     def start(self):
-        log = open(f"{self.work}/engine.log", "a")
         env = {**os.environ, "CHAUSAR_HOME": self.home, "CODEX_HOME": self.codex, "RUST_LOG": "warn", "CHAUSAR_CLOCK_SHIFT_MS": str(self.shift), **self.extra}
-        self.procs["engine"] = subprocess.Popen([self.bin, "serve", "--addr", f"127.0.0.1:{self.port}"], env=env, stdout=log, stderr=log)
+        with open(f"{self.work}/engine.log", "a") as log:
+            self.procs["engine"] = subprocess.Popen([self.bin, "serve", "--addr", f"127.0.0.1:{self.port}"], env=env, stdout=log, stderr=log)
         for _ in range(1200):
             # Somebody else's engine on this port must never be mistaken for ours.
             if self.procs["engine"].poll() is not None:
                 raise SystemExit("our engine ended while starting; see " + f"{self.work}/engine.log")
             try:
-                urllib.request.urlopen(f"{self.url}/health", timeout=1)
-                if os.path.exists(f"{self.home}/owner.token"):
-                    return
+                with urllib.request.urlopen(f"{self.url}/health", timeout=1):
+                    if os.path.exists(f"{self.home}/owner.token"):
+                        return
             except Exception:
                 time.sleep(0.1)
         raise SystemExit("the engine did not start")
@@ -193,13 +193,15 @@ class Walk:
                 p.wait(10)
             except Exception:
                 p.kill()
+                p.wait()
         if "--keep" not in sys.argv:
             for d in (self.home, self.work, self.codex):
                 shutil.rmtree(d, ignore_errors=True)
 
     # ---- calls ----
     def call(self, op, **i):
-        h = {"authorization": "Bearer " + open(f"{self.home}/owner.token").read().strip()}
+        with open(f"{self.home}/owner.token") as token:
+            h = {"authorization": "Bearer " + token.read().strip()}
         if self.ws:
             h["x-chausar-workspace"] = self.ws
         return http(f"{self.url}/api/op/{op}", i, h)

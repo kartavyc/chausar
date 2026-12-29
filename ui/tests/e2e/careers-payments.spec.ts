@@ -38,7 +38,11 @@ async function desk(app: Stage, page: Page, provider: Provider, recorded = amoun
     await expect(row).toContainText("Unverified by provider");
   };
   const unresolved = async () => {
+    // Two different failed lookups can show the same status. Wait for this
+    // check to finish before reading the provider's requests or changing accounts.
+    const checked = page.waitForResponse(app.url + "/api/op/careers.payment_check");
     await check.click();
+    await checked;
     const message =
       provider.answer === "unpaid"
         ? "Payment pending"
