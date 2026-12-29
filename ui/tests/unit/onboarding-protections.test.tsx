@@ -488,6 +488,9 @@ it("describes native tools when an owner raises autonomy and keeps the save behi
   expect(call).toHaveBeenCalledExactlyOnceWith("agents.update", {
     id: agent.id,
     autonomy: "prepare",
+    expected_name: agent.name,
+    expected_extra_dirs: [],
+    expected_network: false,
     expected_autonomy: "suggest",
     expected_tools: [],
   });
