@@ -147,3 +147,132 @@ async fn only_the_recorded_host_review_can_continue_and_only_for_wording() {
         d.owner.k.shutdown().await;
     }
 }
+
+impl Desk {
+    async fn saved_copy(&self) -> (Value, Value) {
+        let view = self.read().await;
+        let query = json!({"thread_id":view["thread"]["id"],"route":view["route"]});
+        let empty = self.owner.call("inbox.reply_library", query.clone()).await.unwrap();
+        let saved = self.owner.call("inbox.save_reply_library", json!({
+            "conversation":query, "expected":empty["revision"],
+            "replies":[{"title":"Collection","body":"Collect by 5 pm."},{"title":"Late","body":"Ask for a later slot."}],
+            "signature":"Original studio signature"
+        })).await.unwrap();
+        (
+            json!({"conversation":query,"connection_id":self.account,"reply_revision":view["reply_revision"]}),
+            saved,
+        )
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_renames_removes_and_changes_the_signature_one_decision_at_a_time() {
+    let d = Desk::open().await;
+    let (base, mut saved) = d.saved_copy().await;
+    let query = &base["conversation"];
+    let mut prior = Value::Null;
+    for (key, value, prompt, label, text) in [
+        (
+            "rename",
+            json!({"from":"Collection","to":"Pickup"}),
+            "Rename the Collection reply to Pickup, keeping the wording.",
+            "New reply title",
+            "Pickup",
+        ),
+        (
+            "signature",
+            json!("धन्यवाद\r\nस्टूडियो टीम"),
+            "इस खाते के हस्ताक्षर बदलकर धन्यवाद और अगली पंक्ति में स्टूडियो टीम लिखें।",
+            "Proposed signature",
+            "धन्यवाद\nस्टूडियो टीम",
+        ),
+        (
+            "remove",
+            json!("Pickup"),
+            "Remove the saved reply called Pickup from the orders mailbox.",
+            "Reply to remove",
+            "Pickup",
+        ),
+        (
+            "clear_signature",
+            json!(true),
+            "ऑर्डर वाले ईमेल खाते से हस्ताक्षर हटा दें।",
+            "After your yes",
+            "The shared signature will be removed from this account. Nothing is sent.",
+        ),
+    ] {
+        let mut input = base.clone();
+        input[key] = value;
+        let card = d.tool(prompt, PROPOSE_REPLY, input).await.unwrap();
+        assert_eq!(card["facts"]["content"], saved["revision"]);
+        assert_eq!(
+            card["effect"],
+            if matches!(key, "remove" | "clear_signature") { "delete" } else { "write" }
+        );
+        assert_eq!(shown(&card, "Account"), DESK);
+        assert_eq!(shown(&card, label), text);
+        assert!(shown(&card, "After your yes").ends_with("Nothing is sent."));
+        for private in ["Collect by 5 pm.", "Ask for a later slot.", "Original studio signature"] {
+            assert!(!card.to_string().contains(private));
+        }
+        if !prior.is_null() {
+            let mut wrong = decision(&card, true);
+            wrong["seen"] = prior;
+            assert_eq!(d.owner.call("approvals.answer", wrong).await.unwrap_err().code, Code::Conflict);
+        }
+        prior = card["facts"]["bound"].clone();
+        assert_eq!(d.owner.call("inbox.reply_library", query.clone()).await.unwrap(), saved);
+        d.decide(&card, true).await;
+        match key {
+            "rename" => saved["replies"][0]["title"] = json!("Pickup"),
+            "signature" => saved["signature"] = json!("धन्यवाद\nस्टूडियो टीम"),
+            "remove" => {
+                saved["replies"].as_array_mut().unwrap().remove(0);
+            }
+            "clear_signature" => saved["signature"] = json!(""),
+            _ => unreachable!(),
+        }
+        let current = d.owner.call("inbox.reply_library", query.clone()).await.unwrap();
+        assert_ne!(current["revision"], saved["revision"]);
+        saved["revision"] = current["revision"].clone();
+        assert_eq!(current, saved);
+        d.no_dispatch();
+    }
+    assert!(!format!("{:?}", d.model.seen()).contains("Collect by 5 pm."));
+    d.owner.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_different_connected_mailbox_new_message_or_revoked_delete_permission_blocks_changes() {
+    let d = Desk::open().await;
+    let other = connect(&d.owner, Server::default(), "billing@studio.test").await;
+    let (mut input, saved) = d.saved_copy().await;
+    input["remove"] = json!("Collection");
+    let mut wrong = input.clone();
+    wrong["connection_id"] = other;
+    assert_eq!(
+        d.tool("Remove Collection in billing.", PROPOSE_REPLY, wrong).await.unwrap_err().code,
+        Code::Conflict
+    );
+    let card = d.tool("Remove Collection from orders.", PROPOSE_REPLY, input.clone()).await.unwrap();
+    d.arrive("Please hold the order for tomorrow.").await;
+    assert!(d.owner.call("approvals.answer", decision(&card, true)).await.is_err());
+    d.decide(&card, false).await;
+    let view = d.owner.call("inbox.thread", json!({"id":input["conversation"]["thread_id"]})).await.unwrap();
+    input["reply_revision"] = view["reply_revision"].clone();
+    let fresh = d
+        .tool("Remove Collection after checking the latest request.", PROPOSE_REPLY, input.clone())
+        .await
+        .unwrap();
+    d.owner
+        .call(
+            "permissions.save",
+            json!({"policy":{"title":"Keep saved replies","rule":"deny","scope":{"effects":["delete"]}}}),
+        )
+        .await
+        .unwrap();
+    assert!(d.owner.call("approvals.answer", decision(&fresh, true)).await.is_err());
+    assert_eq!(d.owner.call("inbox.reply_library", input["conversation"].clone()).await.unwrap(), saved);
+    d.no_dispatch();
+    d.owner.k.shutdown().await;
+}

@@ -163,3 +163,110 @@ it("keeps a stale or mismatched signature closed and never loads a member's copy
   expect(host.textContent).toContain("Private signature");
   expect(host.textContent).not.toContain("Previous dates");
 });
+
+const rename = (to: string): Approval => ({
+  ...request,
+  input: { conversation: { thread_id: "mail", route: "route" }, rename: { from: "Dates", to } },
+  facts: {
+    ...request.facts,
+    shown: [
+      { label: "Reply title", text: "Dates" },
+      { label: "New reply title", text: to },
+      {
+        label: "After your yes",
+        text: "Only the title changes for your team. The reply stays the same. Nothing is sent.",
+      },
+    ],
+  },
+});
+
+const remove: Approval = {
+  ...request,
+  effect: "delete",
+  input: { conversation: { thread_id: "mail", route: "route" }, remove: "Dates" },
+  facts: {
+    ...request.facts,
+    shown: [
+      { label: "Reply to remove", text: "Dates" },
+      { label: "After your yes", text: "This saved reply will be removed for your team. Nothing is sent." },
+    ],
+  },
+};
+
+const clear: Approval = {
+  ...request,
+  effect: "delete",
+  input: { conversation: { thread_id: "mail", route: "route" }, clear_signature: true },
+  facts: {
+    ...request.facts,
+    shown: [
+      {
+        label: "After your yes",
+        text: "The shared signature will be removed from this account. Nothing is sent.",
+      },
+    ],
+  },
+};
+
+it.each(["en", "hi"] as const)(
+  "reviews only the named reply and leaves its literal body unchanged in %s",
+  async (language) => {
+    prefs.set({ ...initial, language });
+    call.mockResolvedValue({
+      ...library,
+      replies: [{ title: "Dates", body: "<script>Team\u200b only</script>" }, library.replies[1]],
+    });
+    const proposal = rename("<b>Pickup</b>");
+    await render(proposal);
+    expect(host.textContent).toContain("<script>Team[U+200B] only</script>");
+    expect(host.textContent).toContain("Dates");
+    expect(host.textContent).toContain("<b>Pickup</b>");
+    expect(host.find((el) => el.tagName === "SCRIPT" || el.tagName === "B")).toHaveLength(0);
+    expect(host.textContent).toContain(language === "en" ? "Only the title changes" : "सिर्फ़ शीर्षक बदलेगा");
+    expect(host.textContent).not.toMatch(/Unrelated reply|Private signature/);
+    await click(language === "en" ? "Save changes" : "बदलाव सहेजें");
+    expect(answer).toHaveBeenCalledExactlyOnceWith(
+      "approvals.answer",
+      expect.objectContaining({ approve: true, seen: "version", input: undefined }),
+    );
+    expect(JSON.stringify(proposal)).not.toContain("Team");
+  },
+);
+
+it.each([
+  [remove, "Remove saved reply", "Previous dates", "Private signature", "This saved reply will be removed"],
+  [clear, "Clear signature", "Private signature", "Previous dates", "The shared signature will be removed"],
+  [remove, "सहेजा गया जवाब हटाएँ", "Previous dates", "Private signature", "यह जवाब हट जाएगा"],
+  [clear, "हस्ताक्षर हटाएँ", "Private signature", "Previous dates", "साझा हस्ताक्षर हट जाएँगे"],
+] as const)(
+  "shows the old text and names the removal on %s / %s",
+  async (a, button, before, privateWords, after) => {
+    prefs.set({ ...initial, language: /[अ-ह]/.test(button) ? "hi" : "en" });
+    call.mockResolvedValue(library);
+    await render(a);
+    expect(host.textContent).toContain(before);
+    expect(host.textContent).toContain(after);
+    expect(host.textContent).not.toContain(privateWords);
+    expect(host.textContent).not.toContain("Unrelated reply");
+    await click(button);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(
+      "approvals.answer",
+      expect.objectContaining({ approve: true, seen: "version", input: undefined }),
+    );
+  },
+);
+
+it.each([
+  [rename("oTHER"), library, "Save changes"],
+  [remove, { ...library, replies: [{ title: "DATES", body: "Previous dates" }] }, "Remove saved reply"],
+  [clear, { ...library, signature: "" }, "Clear signature"],
+  [clear, { ...library, account: "other@example.test" }, "Clear signature"],
+  [remove, { ...library, revision: "another revision" }, "Remove saved reply"],
+] as const)("blocks a collision, absent target or stale mailbox on %s", async (a, snapshot, button) => {
+  call.mockResolvedValue(snapshot);
+  await render(a);
+  expect(host.textContent).not.toMatch(/Private signature|Previous dates|Unrelated reply/);
+  if (button === "Save changes") expect(host.textContent).toContain("already has that title");
+  await click(button);
+  expect(answer).not.toHaveBeenCalled();
+});
