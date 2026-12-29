@@ -1,3 +1,5 @@
+#[path = "callback_retry.rs"]
+mod callback_retry;
 #[path = "http_tasks.rs"]
 mod http_tasks;
 #[path = "key_limits.rs"]

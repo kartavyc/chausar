@@ -189,6 +189,68 @@ async fn delivery_ages_commits_retries_and_resumes_without_forwarding_private_re
 }
 
 #[tokio::test]
+async fn worker_skips_a_newly_held_workspace_on_restart_and_delivers_the_next_event() {
+    let (url, receiver, server) = fixture().await;
+    let clock = Clock::manual(testkit::START);
+    let home = testkit::temp_home();
+    let k = open(home.clone(), &clock);
+    let owner = testkit::owner(&k);
+    let business =
+        owner.call("workspaces.create", json!({"name":"Sample shop","kind":"business"})).await.unwrap();
+    let ws = business["id"].as_str().unwrap();
+    owner.call(ENABLE, json!({"destination":url})).await.unwrap();
+    let initial = current(&k).cursor;
+    event(&k, Some(ws), "policies", "updated");
+    let last = event(&k, None, "devices", "revoked");
+
+    // Let the registered job do the work, including scheduling its own retry.
+    k.start().await.unwrap();
+    testkit::eventually("worker observed both commits", || current(&k).settled_through >= last).await;
+    assert!(receiver.lock().unwrap().attempts.is_empty());
+    clock.advance(SETTLE);
+    testkit::eventually("receiver refused the workspace event", || current(&k).failures == 1).await;
+    let failed = current(&k);
+    assert_eq!(failed.cursor, initial);
+    let retry = failed.retry_at.unwrap();
+    assert!(retry > k.now());
+    k.db().write(|tx| chausar_kernel::hold::put(tx, ws, chausar_kernel::hold::Why::Leaving)).unwrap();
+    k.shutdown().await;
+    drop(owner);
+    drop(k);
+
+    clock.advance(retry - clock.now());
+    let k = open(home, &clock);
+    k.start().await.unwrap();
+    testkit::eventually("worker passed the held event", || current(&k).cursor >= last).await;
+    let status = testkit::owner(&k).call(STATUS, json!({})).await.unwrap();
+    assert_eq!(status["failures"], 0);
+    assert!(status["retry_at"].is_null());
+    let attempts = receiver.lock().unwrap().attempts.clone();
+    assert_eq!(attempts.len(), 2);
+    let expected =
+        [("permission.updated", ReceiptState::Failed), ("device.revoked", ReceiptState::Confirmed)];
+    for ((id, payload), (action, state)) in attempts.iter().zip(expected) {
+        assert_eq!(payload, &json!({"id":id,"action":action,"at":testkit::START}));
+        let receipt = k
+            .db()
+            .read(|db| {
+                let row: String = db.query_row(
+                    "SELECT id FROM receipts WHERE tool=? AND key=?",
+                    params![TOOL, format!("audit:{id}")],
+                    |r| r.get(0),
+                )?;
+                external::get(db, &row)
+            })
+            .unwrap();
+        assert_eq!(receipt.request, json!({"id":id}));
+        assert_eq!(receipt.attempts, 1);
+        assert_eq!(receipt.state, state);
+    }
+    k.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn uncertain_receipt_stops_delivery_until_it_is_settled() {
     let (url, receiver, server) = fixture().await;
     let clock = Clock::manual(testkit::START);

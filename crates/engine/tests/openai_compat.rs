@@ -26,11 +26,15 @@ impl Desk {
         Self::start_clients(brain, enabled, false).await
     }
 
-    async fn start_clients(brain: Arc<Scripted>, openai_compat: bool, mcp_client: bool) -> Self {
+    fn modules(brain: Arc<Scripted>) -> Vec<Box<dyn chausar_kernel::Module>> {
         let mut modules = chausar_engine::modules();
         modules.retain(|m| m.name() != "providers");
         modules.push(Box::new(chausar_providers::testkit::module(brain)));
-        let k = testkit::kernel(modules).await;
+        modules
+    }
+
+    async fn start_clients(brain: Arc<Scripted>, openai_compat: bool, mcp_client: bool) -> Self {
+        let k = testkit::kernel(Self::modules(brain)).await;
         let owner = owner_token(&k).unwrap();
         let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: owner.clone() }) };
         let (tx, rx) = tokio::sync::oneshot::channel();
