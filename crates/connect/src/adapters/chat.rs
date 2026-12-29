@@ -253,13 +253,24 @@ fn bot(c: &Conn, r: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder> 
     Ok(r.header("authorization", format!("Bot {}", c.secret("token")?.expose())))
 }
 
+// A delayed 401 must reach the poller or sign-in check before it can expire a bot.
+// Conn::send marks it immediately, before the caller checks the credential revision.
+async fn discord_get(c: &Conn, request: reqwest::RequestBuilder) -> Result<Value> {
+    let response = c
+        .timed(bot(c, request)?)
+        .send()
+        .await
+        .map_err(|e| crate::http::transport(c.service(), e.without_url()))?;
+    crate::http::read(c.service(), &c.row.connector, response).await
+}
+
 #[async_trait::async_trait]
 impl Connector for Discord {
     fn manifest(&self) -> &Manifest {
         &self.0
     }
     async fn identify(&self, c: &Conn) -> Result<Identity> {
-        let v = c.send(bot(c, c.http().get(format!("{}/users/@me", c.base())))?).await?;
+        let v = discord_get(c, c.http().get(format!("{}/users/@me", c.base()))).await?;
         Ok(Identity {
             id: v["id"].as_str().unwrap_or_default().into(),
             name: v["username"].as_str().unwrap_or("Bot").into(),
@@ -310,9 +321,8 @@ impl Connector for Discord {
             if let Some(a) = &after {
                 q.push(("after", a.clone()));
             }
-            let v = c
-                .send(bot(c, c.http().get(format!("{}/channels/{ch}/messages", c.base())))?.query(&q))
-                .await?;
+            let request = c.http().get(format!("{}/channels/{ch}/messages", c.base())).query(&q);
+            let v = discord_get(c, request).await?;
             let mut msgs = v.as_array().cloned().unwrap_or_default();
             msgs.sort_by_key(|m| m["id"].as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
             if let Some(last) = msgs.last() {

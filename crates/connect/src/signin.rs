@@ -403,7 +403,13 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     };
     let lark_ctx = (row.connector == lark::ID).then(|| lark::sign_in_context(ctx, ws)).transpose()?;
     let ctx = lark_ctx.as_ref().unwrap_or(ctx);
-    let row = ctx.read(|db| connection::get(db, ws, id))?;
+    let check_token = matches!(row.connector.as_str(), "telegram" | "discord");
+    let (row, revision) = ctx.read(|db| {
+        let row = connection::get(db, ws, id)?;
+        let revision =
+            if check_token { ctx.k.vault().revision_in(db, &secret_name(id, "token"))? } else { None };
+        Ok((row, revision))
+    })?;
     if !matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         return Err(Error::new(
             chausar_kernel::Code::NotAllowedNow,
@@ -415,6 +421,25 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     let conn = hub.conn(ctx, row.clone())?;
     match adapter.identify(&conn).await {
         Ok(who) => connection::checked(ctx, &row, &who),
+        // A failed check can arrive after a repair, even with the same account and timestamp.
+        // Only the credentials we checked may be marked as needing attention.
+        Err(e) if check_token => ctx.write(|tx| {
+            let current = connection::get(tx, ws, id)?;
+            if current.state != row.state
+                || current.updated_at != row.updated_at
+                || current.config != row.config
+                || ctx.k.vault().revision_in(tx, &secret_name(id, "token"))? != revision
+            {
+                return Ok(current);
+            }
+            connection::record_problem(
+                tx,
+                &current,
+                &e.message,
+                e.code == chausar_kernel::Code::AuthRequired,
+            )?;
+            connection::get(tx, ws, id)
+        }),
         Err(e) => {
             connection::mark_problem(ctx, id, &e.message, e.code == chausar_kernel::Code::AuthRequired);
             ctx.read(|db| connection::get(db, ws, id))
