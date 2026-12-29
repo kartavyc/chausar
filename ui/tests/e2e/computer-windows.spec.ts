@@ -40,6 +40,10 @@ async function shell(page: Page, beforeLoad?: () => Promise<void>) {
             invoke: async (name: string, args: { action: string; key?: string }) => {
               if (name === "agent_dock" && args.action === "open" && args.key)
                 sessionStorage.setItem("fixture.open", args.key);
+              if (name === "computer_window" && args.action === "close") {
+                sessionStorage.setItem("fixture.closed", label);
+                return "closed";
+              }
               if (name === "show_computer" || name === "computer_window") return native(name, args);
             },
           },
@@ -140,6 +144,29 @@ test("computer switches reuse the matching desk, leave both drafts alone and rep
   expect(windows.bound.has(dedicated)).toBe(false);
   await dedicated.close();
   await expect(editor(other)).toHaveValue("Quote from the other desk");
+  // The OS close button must also preserve a newer edit when the second
+  // desk owns the draft. The primary window keeps its normal hide action.
+  const requestClose = (view: Page) =>
+    view.evaluate(() => !dispatchEvent(new Event("fixture.close-request", { cancelable: true })));
+  expect(await requestClose(page)).toBe(false);
+  await other.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("chausar.chat-draft.v1.") && sessionStorage.getItem("fixture.full"))
+        throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+    sessionStorage.setItem("fixture.full", "1");
+  });
+  await editor(other).fill("Keep this last correction");
+  expect(await requestClose(other)).toBe(true);
+  await expect(other.getByText(/resolve unsaved drafts/)).toBeVisible();
+  expect(await other.evaluate(() => sessionStorage.getItem("fixture.closed"))).toBeNull();
+  await expect(editor(other)).toHaveValue("Keep this last correction");
+  await other.evaluate(() => sessionStorage.removeItem("fixture.full"));
+  await editor(other).fill("Saved correction");
+  expect(await requestClose(other)).toBe(true);
+  await expect.poll(() => other.evaluate(() => sessionStorage.getItem("fixture.closed"))).toBe("main-1");
   await other.close();
   await remote.click();
   await expect.poll(() => windows.opened.length).toBe(2);

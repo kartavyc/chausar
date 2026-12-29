@@ -80,6 +80,12 @@ pub fn computer_window(window: WebviewWindow, action: String, computer: Option<C
     }
     let desks = window.state::<Desks>();
     match action.as_str() {
+        // Only this secondary desk can finish its own approved close.
+        // Main has a different lifecycle and stays available in the menu bar.
+        "close" if window.label() != "main" => {
+            window.destroy().ok()?;
+            return Some("closed".into());
+        }
         "take" => return desks.take(window.label()),
         "bind" => desks.set(window.label(), computer.filter(Computer::valid)?, false),
         "clear" => desks.clear(window.label(), false),

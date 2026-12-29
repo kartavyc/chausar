@@ -52,6 +52,16 @@ impl State {
         {
             return Err("changed");
         }
+        // A clear carries no remote counts. The publisher serializes events
+        // in microseconds, so a burst or a clock correction can put its next
+        // clear ahead of our wall clock. Do not retain a revoked sample or
+        // let a future stamp prevent the next real reading.
+        if totals.is_none() {
+            let current = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            self.started = self.started.max(started.min(current.as_micros() as u64));
+            self.sample = None;
+            return Ok(());
+        }
         let wall = UNIX_EPOCH.checked_add(Duration::from_micros(started)).ok_or("changed")?;
         let age = SystemTime::now().duration_since(wall).map_err(|_| "changed")?;
         if age >= FRESH {
@@ -210,6 +220,23 @@ mod tests {
         state.report(1, s + 1, None, now).unwrap();
         assert!(state.report(1, s, Some(OTHER), now).is_err());
         assert!(labels(state.display(local, now), false).1.contains("unavailable"));
+    }
+
+    #[test]
+    fn a_clock_step_can_never_keep_a_removed_computers_counts_visible() {
+        let mut state =
+            State::new(Preference { enabled: true, filter: Filter::All, ..Preference::default() });
+        let now = Instant::now();
+        let s = start();
+        state.report(0, s, Some(OTHER), now).unwrap();
+        assert!(state.report(1, u64::MAX, None, now).is_err());
+        assert!(state.report(0, s - 1, None, now).is_err());
+        assert!(state.report(0, u64::MAX, Some(OTHER), now).is_err());
+        assert!(state.sample.is_some());
+        state.report(0, u64::MAX, None, now).unwrap();
+        assert!(state.sample.is_none());
+        assert!(state.started < u64::MAX);
+        assert!(state.report(0, s, Some(OTHER), now).is_err());
     }
 
     #[test]

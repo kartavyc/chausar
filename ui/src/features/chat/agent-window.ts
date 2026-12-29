@@ -29,17 +29,21 @@ export function closeAgentWindow(sending: boolean) {
 
 // Install once before an editor can take the draft lock. Keep the listener
 // during reconnects and workspace changes, even while the dock is unmounted.
-export async function guardNativeClose() {
+export async function guardNativeClose(closeDesk?: () => Promise<void>) {
   type Frame = {
     onCloseRequested: (handle: (event: { preventDefault(): void }) => void) => Promise<() => void>;
   };
   const native = window.__TAURI__ as { window?: { getCurrentWindow?: () => Frame } } | undefined;
   const frame = native?.window?.getCurrentWindow?.();
-  if (!frame?.onCloseRequested) throw new Error(t("Could not change the agent dock. Try opening it again."));
+  if (!frame?.onCloseRequested) throw new Error(t("Could not close this window. Try again."));
   await frame.onCloseRequested((event) => {
     event.preventDefault();
     // The current composer marks a pending send with data-draft-busy.
-    closeAgentWindow(false);
+    if (!closeDesk) return closeAgentWindow(false);
+    // Setup and settings can have their own modal on a secondary desk.
+    // They should not make an otherwise idle window impossible to close.
+    const busy = document.querySelector("[data-chat-recording],[data-draft-busy]");
+    if ((!busy && !hasVolatileDraft()) || canCloseAgentWindow(false)) void closeDesk();
   });
 }
 

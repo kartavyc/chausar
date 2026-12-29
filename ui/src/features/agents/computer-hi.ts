@@ -1,4 +1,5 @@
 export const computerHi = {
+  "Could not close this window. Try again.": "यह विंडो बंद नहीं हो सकी। फिर से कोशिश करें।",
   "Could not bring that window forward.": "वह विंडो सामने नहीं आ सकी।",
   "Open here": "यहीं खोलें",
   "Could not open that computer. Check your connection and access, then try again.":

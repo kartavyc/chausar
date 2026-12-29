@@ -33,6 +33,21 @@ function bridge() {
   if (label && /^main(-\d+)?$/.test(label)) return api?.core?.invoke;
 }
 
+export function secondaryComputerWindow() {
+  const api = window.__TAURI__ as Desktop | undefined;
+  return !!bridge() && /^main-\d+$/.test(api?.webview?.getCurrentWebview().label ?? "");
+}
+
+export async function closeComputerWindow() {
+  try {
+    if (secondaryComputerWindow() && (await bridge()?.("computer_window", { action: "close" })) === "closed")
+      return;
+  } catch {
+    // A failed close must not be retried on another window.
+  }
+  toast(t("Could not close this window. Try again."));
+}
+
 async function digest(parts: unknown[]) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts)));
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");

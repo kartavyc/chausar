@@ -1,7 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { boot, refreshDesktop } from "./engine/servers";
-import { takeComputerWindow } from "./features/agents/computer-window";
+import {
+  closeComputerWindow,
+  secondaryComputerWindow,
+  takeComputerWindow,
+} from "./features/agents/computer-window";
 import { rememberBeforeChatLink } from "./features/agents/open-computer";
 import { takeAgentComputer } from "./features/chat/dock-target";
 import { agentWindowId } from "./features/chat/dock-window";
@@ -21,9 +25,10 @@ try {
   boot({ windowOnly: window.__CHAUSAR_TRAY_WINDOW__ });
   await takeComputerWindow();
   await takeAgentComputer();
-  if (agentWindowId()) {
+  const secondary = secondaryComputerWindow();
+  if (agentWindowId() || secondary) {
     const { guardNativeClose } = await import("./features/chat/agent-window");
-    await guardNativeClose();
+    await guardNativeClose(secondary ? closeComputerWindow : undefined);
   }
   watchPrefs();
   openDesktopTray();

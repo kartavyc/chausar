@@ -52,7 +52,7 @@ export function moveComputer(id: string, beside: string) {
 }
 
 export function switchComputer(here: Server, to: Server) {
-  if (here.url === to.url) return;
+  if (here.url === to.url && here.token === to.token) return;
   showComputer(to, () => {
     if (!openComputerAgents({ server: here, workspace: workspaceHere(here.id) }, to))
       toast(t("Could not save this choice. Check storage on this device and try again."));

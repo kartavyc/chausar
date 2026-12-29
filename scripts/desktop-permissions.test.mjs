@@ -118,6 +118,7 @@ test("computer switches use only the calling desk and a focused local window", (
     desks,
     /fn show_computer\([^)]*\)[^{]*\{\s*if !computer\.valid\(\) \|\| !desk\(&window\) \|\| !window\.is_focused\(\)\.unwrap_or\(false\)/,
   );
+  assert.match(desks, /"close" if window.label\(\) != "main" => \{\s*window.destroy\(\)/);
   assert.ok(desks.includes("desks.take(window.label())"));
   assert.ok(desks.includes("return desk(&target)"));
   assert.ok(shell.includes("computer_windows::clear(window.app_handle(), window.label(), true)"));
