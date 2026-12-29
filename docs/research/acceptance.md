@@ -45,7 +45,7 @@ The engine test also covers these cases.
 - A different link or candidate, two payments on one link and test mode all leave the entry unverified.
 - Repeated events, fresh signatures on the same event and concurrent checks produce one confirmation. A second entry for the same link stays unverified.
 
-The signed event goes through an ordinary workflow with a signed web address. It only prompts the check, and the provider's own answer decides. Confirming adds no money to the totals. The Razorpay cases use its status answers only, because workflow addresses do not read Razorpay's signature header. A refund after confirmation is not detected. No live provider was contacted.
+The signed event goes through an ordinary workflow with a signed web address. It only prompts the check, and the provider's own answer decides. Confirming adds no money to the totals. The Razorpay cases use its status answers only, because workflow addresses do not read Razorpay's signature header. On an explicit refresh, Chausar checks the original account and payment again. A reported refund or dispute changes the current status and keeps the dated confirmation. An unavailable check leaves the owner a follow-up. The [customer journey](../../ui/tests/e2e/careers-engagement.spec.ts) exercises reversal and erasure with fictional data. Automatic monitoring and live provider settlement remain unverified.
 
 ### Checking the desktop journeys
 
