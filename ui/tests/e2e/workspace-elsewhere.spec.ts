@@ -1,3 +1,4 @@
+import { openSidebarTools } from "./sidebar-tools";
 import type { Pairing, Workspace } from "../../src/contracts";
 import { KEYS, type Stage, expect, test } from "./fixtures";
 import { desktopComputers, linkComputer } from "./computers";
@@ -102,6 +103,7 @@ test("a paired owner creates on the selected computer and reopens the same works
   await reopened.getByRole("button", { name: /^Workspace: / }).click();
   await reopened.getByRole("menuitemcheckbox", { name: "Banyan Books", exact: true }).click();
   await expect(reopened.getByRole("button", { name: "Workspace: Banyan Books" })).toBeVisible();
+  await openSidebarTools(reopened);
   await reopened.getByRole("link", { name: "Agents", exact: true }).click();
   await expect(reopened.getByRole("link", { name: /Banyan editor.*Checks proofs/ })).toBeVisible();
   await expect(target).toHaveAttribute("aria-pressed", "true");

@@ -1,3 +1,4 @@
+import { openSidebarTools } from "./sidebar-tools";
 import type { Agent, Conversation, Profile, RoutineRow } from "../../src/contracts";
 import { desktopComputers } from "./computers";
 import { expect, test, type Stage } from "./fixtures";
@@ -122,6 +123,7 @@ for (const language of ["en", "hi"] as const) {
       language,
     );
     await page.goto("http://tauri.localhost/chat/new");
+    await openSidebarTools(page, language);
     const nav = page.getByRole("navigation", { name: hi ? "मुख्य" : "Main", exact: true });
     await nav.getByRole("button", { name: agent.name, exact: true }).press("Shift+F10");
     const title = hi ? "प्रति बनाएँ" : "Make a copy";

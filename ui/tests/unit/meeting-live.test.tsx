@@ -19,6 +19,7 @@ const visits: MeetingVisit[] = ["visit-one", "visit-two"].map((id) => ({
   requested_at: 0,
   connection_id: "recall",
   live_captions: false,
+  chat_mentions: false,
 }));
 const account: Connection = {
   id: "recall",

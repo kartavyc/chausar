@@ -1,3 +1,4 @@
+import { openSidebarTools } from "./sidebar-tools";
 import { readFile } from "node:fs/promises";
 import type { Agent, InstanceExported, InstancePreview, Pairing, Skill } from "../../src/contracts";
 import { desktopComputers } from "./computers";
@@ -169,6 +170,7 @@ test("a joined desktop owner reviews a server ZIP in the selected workspace and 
   const workspace = page.getByRole("button", { name: /^Workspace: / });
   const section = page.getByRole("region", { name: title });
   const openTransfer = async () => {
+    await openSidebarTools(page);
     await page
       .getByRole("navigation", { name: "Main" })
       .getByRole("link", { name: "Agents", exact: true })

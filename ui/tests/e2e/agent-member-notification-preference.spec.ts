@@ -1,3 +1,4 @@
+import { openSidebarTools } from "./sidebar-tools";
 import type { Agent, Conversation, Pairing } from "../../src/contracts";
 import { desktopComputers } from "./computers";
 import { expect, test, type Stage } from "./fixtures";
@@ -92,6 +93,7 @@ for (const language of ["en", "hi"] as const) {
       localStorage.setItem("chausar.prefs", JSON.stringify({ language }));
     }, language);
     await page.goto(`http://tauri.localhost/chat/${chat.id}`);
+    await openSidebarTools(page, language);
     await page.getByRole("main").getByRole("button", { name: w.more, exact: true }).press("Enter");
     await page.getByRole("menuitem", { name: w.settings, exact: true }).press("Enter");
 

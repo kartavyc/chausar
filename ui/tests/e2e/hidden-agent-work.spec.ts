@@ -1,3 +1,4 @@
+import { openSidebarTools } from "./sidebar-tools";
 import type { Page } from "@playwright/test";
 import type {
   Agent,
@@ -47,6 +48,7 @@ async function desk(app: Stage, page: Page) {
   await page.goto(path);
   const box = page.locator("[data-chat-main] textarea[data-message]");
   await box.fill(draft);
+  await openSidebarTools(page);
   const nav = page.getByRole("navigation", { name: "Main", exact: true });
   const row = nav.locator(`button[data-sidebar-row="a:${ira.id}"]`);
   const item = (name: string) => page.getByRole("menuitem", { name, exact: true });

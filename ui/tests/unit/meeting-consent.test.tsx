@@ -133,7 +133,9 @@ it("sends one draft for two clicks and needs a new review after it, also when it
 
 const reviewed: MeetingTranscript = {
   incomplete: false,
-  lines: [{ recording: 1, participant_id: 7, name: "Ira", text: "We agreed on Tuesday.", seconds: 3 }],
+  lines: [
+    { chat: false, recording: 1, participant_id: 7, name: "Ira", text: "We agreed on Tuesday.", seconds: 3 },
+  ],
 };
 const excerpts = "Transcript excerpts only. No AI summary.\n\n0:03 · Ira\n> We agreed on Tuesday.";
 const keepQuotes = "Add excerpts to private notes";

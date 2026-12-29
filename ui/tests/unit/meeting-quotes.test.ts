@@ -7,6 +7,7 @@ vi.mock("@/kit/prefs", () => ({ prefs: { get: () => locale } }));
 
 function words(...texts: string[]): MeetingTranscript {
   const lines: MeetingLine[] = texts.map((text, i) => ({
+    chat: false,
     participant_id: 7,
     recording: 1,
     seconds: i + 59,
