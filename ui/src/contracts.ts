@@ -8928,6 +8928,8 @@ export type MarketInstalled = {
   version: string;
   title: string;
   items: MarketMade[];
+  /** Available once installation finishes. Review this copy before removing it. */
+  removal?: MarketRemoval | null;
   /** Dependencies installed along with it. */
   with: string[];
   steps: MarketStep[];
@@ -9055,12 +9057,26 @@ export type MarketPublisher = {
   name: string;
 };
 
+export type MarketRemoval = {
+  revision: string;
+  /** Consequences for the installed copy, even if its listing now offers a different version. */
+  stays: string;
+  /** Includes dependencies reused from earlier installs. */
+  kept: string[];
+};
+
+export type MarketRemoveInput = {
+  installation: string;
+  /** Echo removal.revision from the installation the owner reviewed. */
+  expected_revision?: string | null;
+};
+
 export type MarketRemoved = {
   installation: string;
   title: string;
   /** What stays, in plain words. */
   stays: string;
-  /** Dependencies installed with it that stay installed. */
+  /** Dependencies that stay installed, including those reused from earlier installs. */
   kept: string[];
 };
 
@@ -24075,7 +24091,7 @@ export interface Ops {
   /** Find the exact package for local review (read) */
   "market.preview_target": { input: ById; output: MarketPreviewTarget };
   /** Remove an installed package (delete) */
-  "market.remove": { input: MarketInstallation; output: MarketRemoved };
+  "market.remove": { input: MarketRemoveInput; output: MarketRemoved };
   /** Preview a pinned repository plugin (fetch) */
   "market.repository_preview": { input: RepositorySource; output: RepositoryPreview };
   /** Decide whether to share this version (write) */

@@ -1721,6 +1721,10 @@
       "crate": "connect"
     },
     {
+      "text": "Another package change is in progress in this workspace.",
+      "crate": "market"
+    },
+    {
       "text": "Another run is drafting this bill now.",
       "crate": "market"
     },
@@ -8627,6 +8631,10 @@
     {
       "text": "If you lost it, replace it and update the sending app.",
       "crate": "workflows"
+    },
+    {
+      "text": "If you remove it",
+      "crate": "market"
     },
     {
       "text": "Ignore a bank line",
@@ -18161,6 +18169,10 @@
       "crate": "market"
     },
     {
+      "text": "Stays installed",
+      "crate": "market"
+    },
+    {
       "text": "Stays off",
       "crate": "market"
     },
@@ -24265,6 +24277,10 @@
       "crate": "business"
     },
     {
+      "text": "This installation changed. Close and review it again.",
+      "crate": "market"
+    },
+    {
       "text": "This invoice changed since you looked at it.",
       "crate": "business"
     },
@@ -24530,6 +24546,10 @@
     },
     {
       "text": "This package failed its safety or compatibility checks. Review the original before sharing.",
+      "crate": "market"
+    },
+    {
+      "text": "This package is still needed by {users}.",
       "crate": "market"
     },
     {
@@ -26507,6 +26527,10 @@
     {
       "text": "Wait for it to finish, or take the work back first.",
       "crate": "cli"
+    },
+    {
+      "text": "Wait for it to finish, then review the package again.",
+      "crate": "market"
     },
     {
       "text": "Wait for it to finish, then review the playbook again.",
@@ -29844,11 +29868,6 @@
     {
       "text": "{to} on {channel}",
       "crate": "connect",
-      "why": "too little fixed text"
-    },
-    {
-      "text": "{users} needs it.",
-      "crate": "market",
       "why": "too little fixed text"
     },
     {
