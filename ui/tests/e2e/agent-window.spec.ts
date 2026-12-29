@@ -413,9 +413,11 @@ test("a reply draft keeps only its target ID through chat changes, set aside and
   await expect(banner(page)).toHaveCount(0);
   await page.goto(app.url + "/chat/" + c);
   await expect(banner(page)).toContainText(words);
-  await button(page, "Set aside").click();
+  await button(page, "More actions").click();
+  await page.getByRole("menuitem", { name: "Set aside" }).click();
   await page.reload();
-  await button(page, "Saved drafts (1)").click();
+  await button(page, "More actions").click();
+  await page.getByRole("menuitem", { name: "Saved drafts (1)" }).click();
   await button(page, "Open draft").click();
   await expect(banner(page)).toContainText(words);
   await openChat(page);
@@ -503,7 +505,8 @@ test("a browser panel follows the draft writer and never uploads a selection on 
     page.context().on("request", (r) => {
       if (r.method() === "POST" && new URL(r.url()).pathname === "/files") uploads.push(r.url());
     });
-    await button(page, "Browse beside chat").click();
+    await button(page, "More actions").click();
+    await page.getByRole("menuitem", { name: "Browse beside chat" }).click();
     await page.getByRole("button", { name: /127\.0\.0\.1/ }).click();
     const select = button(page, "Ask about an area");
     const view = page.getByRole("img", { name: /Live view of/ });

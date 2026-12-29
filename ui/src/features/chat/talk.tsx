@@ -100,13 +100,22 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
   } as const;
 }
 
-export function VoiceButtons({ v, disabled }: { v: ReturnType<typeof useVoice>; disabled?: boolean }) {
+export function VoiceButtons({
+  v,
+  disabled,
+  className,
+}: {
+  v: ReturnType<typeof useVoice>;
+  disabled?: boolean;
+  className?: string;
+}) {
   if (!canRecord) return null;
   const checking = v.status.isPending;
   const ready = !!v.mode || (!v.status.error && canHear(v.status.data, v.preference));
   const label = v.mode ? t("Stop listening") : t("Dictate");
   const button = (
     <IconButton
+      className={className}
       icon={v.mode ? StopIcon : Mic}
       label={label}
       disabled={!v.mode && (disabled || checking || v.stage === "writing")}

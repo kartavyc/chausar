@@ -85,9 +85,11 @@ test("desktop mentions resolve workspace groups, workflows, routines and connect
   }
   await expect(box).toHaveValue(lines + " ");
   expect(sends).toEqual([]);
-  await button("Set aside").click();
+  await button("More actions").click();
+  await page.getByRole("menuitem", { name: "Set aside" }).click();
   await page.reload();
-  await button("Saved drafts (1)").click();
+  await button("More actions").click();
+  await page.getByRole("menuitem", { name: "Saved drafts (1)" }).click();
   await button("Open draft").click();
   await expect(page.getByRole("list", { name: "Mentioned references" })).toContainText("Google Gemini");
   await button("Send").click();

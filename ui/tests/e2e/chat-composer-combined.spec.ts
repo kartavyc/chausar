@@ -106,6 +106,26 @@ test("desktop restores four reviewed choices and sends them together to the same
     const { agent, chat, file, queue, request, skill, ws } = await studio(app, url);
     const checked = seen.length;
     const { append, box, button, choose, sent } = await desktop(app, page, ws, chat.id);
+    const controls = page.locator("[data-composer-controls]");
+    await expect(controls.getByRole("button")).toHaveCount(4);
+    for (const label of ["Attach files", "More actions", "Dictate", "Send"])
+      await expect(button(label)).toBeVisible();
+    await expect(box).toBeFocused();
+    await expect(page.locator("[data-screen-composer]")).toContainText("OpenAI");
+    await button("More actions").press("Enter");
+    const actions = page.getByRole("menu", { name: "More actions" });
+    for (const label of [
+      "Browse beside chat",
+      "Use computer",
+      "Voice mode",
+      "AI for this chat",
+      "Use a skill",
+    ])
+      await expect(actions.getByRole("menuitem", { name: label })).toBeVisible();
+    await actions.getByRole("menuitem", { name: "AI for this chat" }).press("Enter");
+    await expect(page.getByRole("dialog", { name: "AI for this chat" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button("More actions")).toBeFocused();
     const words = "Compare the proof with the studio notes";
     await box.fill(words);
     await append("@studio");
@@ -116,7 +136,7 @@ test("desktop restores four reviewed choices and sends them together to the same
     await expect(page.getByRole("option", { name: /^proof\.txt/ })).toContainText("Version 1");
     await choose(/^proof\.txt/);
 
-    await button("Tools").click();
+    await button("More actions").click();
     await page.getByRole("menuitem", { name: "Choose a connected tool", exact: true }).click();
     const picker = page.getByRole("dialog", { name: "Choose a connected tool" });
     await expect(picker.getByRole("button", { name: /Studio notes · Spare · lookup/ })).toBeVisible();
@@ -125,9 +145,11 @@ test("desktop restores four reviewed choices and sends them together to the same
     await picker.getByRole("button", { name: /Studio notes · Team · lookup/ }).click();
     await expect(box).toBeFocused();
     await expect(button("Send")).toBeEnabled();
-    await button("Set aside").click();
+    await button("More actions").click();
+    await page.getByRole("menuitem", { name: "Set aside" }).click();
     await page.reload();
-    await button("Saved drafts (1)").click();
+    await button("More actions").click();
+    await page.getByRole("menuitem", { name: "Saved drafts (1)" }).click();
     const draft = page.getByRole("dialog", { name: "Saved drafts" });
     for (const label of [`@${agentName}`, skillName, fileName, "Studio notes · Team · lookup"])
       await expect(draft).toContainText(label);
@@ -199,6 +221,11 @@ test("Hindi desktop requires a fresh review when the mention, skill, file and ac
     const { append, box, button, choose, sent } = await desktop(app, page, ws, chat.id, app.token, true);
     const words = "प्रूफ़ और नोट्स की जाँच करें";
     const send = button("भेजें");
+    await button("और विकल्प").press("Enter");
+    const menu = page.getByRole("menu", { name: "और विकल्प" });
+    await expect(menu.getByRole("menuitem", { name: "वॉइस मोड" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button("और विकल्प")).toBeFocused();
     await box.fill(words);
     await append("@tool:team");
     await expect(page.getByRole("listbox", { name: "जुड़ा हुआ टूल चुनें" })).toBeVisible();
@@ -315,6 +342,16 @@ test("an agent-scoped desktop caller can mention their recipient but cannot send
       member.token,
     );
     await expect(button("Attach files")).toBeDisabled();
+    await button("More actions").press("Enter");
+    const actions = page.getByRole("menu", { name: "More actions" });
+    await expect(actions).toBeVisible();
+    await expect(
+      actions.getByRole("menuitem", {
+        name: /Browse beside chat|Use computer|Use a skill|Choose a connected tool/,
+      }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(button("More actions")).toBeFocused();
     await box.fill("Check the proof @studio");
     await choose(/^Studio reviewer/);
     await expect(button(`Remove mention of ${agentName}`)).toBeVisible();

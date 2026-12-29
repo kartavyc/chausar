@@ -106,7 +106,9 @@ async function setup(
   });
   await app.open(page, "/", workspace);
   const hindi = !!hindiTheme;
-  const start = button(page, hindi ? "वॉइस मोड" : "Voice mode");
+  const label = hindi ? "वॉइस मोड" : "Voice mode";
+  if (shell) await button(page, hindi ? "और विकल्प" : "More actions").press("Enter");
+  const start = shell ? page.getByRole("menuitem", { name: label }) : button(page, label);
   await expect(start).toBeEnabled();
   await start.focus();
   await expect(start).toBeFocused();

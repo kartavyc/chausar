@@ -1,3 +1,4 @@
+import { MoreAction, type ComposerMore } from "./composer-more";
 import { Scan, Undo2 } from "lucide-react";
 import {
   type PointerEvent,
@@ -29,6 +30,7 @@ type Mask = { start: Point; end: Point };
 type Shell = { core?: { invoke: (name: string) => Promise<ArrayBuffer | number[]> } };
 type Destination = { agent: string; server: string };
 type AskScreenProps = {
+  more?: ComposerMore;
   shortcut: boolean;
   prompt?: boolean;
   disabled: boolean;
@@ -77,6 +79,7 @@ export function AskScreen(props: AskScreenProps) {
 }
 
 function ScreenSelection({
+  more,
   shortcut,
   prompt,
   disabled,
@@ -230,6 +233,28 @@ function ScreenSelection({
         <Button data-screen-selection="" icon={Scan} disabled={disabled || busy} onClick={() => void pick()}>
           {t("Select an area")}
         </Button>
+      ) : more ? (
+        <>
+          <MoreAction
+            more={more}
+            slot="screen"
+            icon={Scan}
+            label={t("Ask about screen")}
+            disabled={disabled || busy}
+            shortcut={command?.shortcut}
+            onSelect={() => void pick()}
+          />
+          {/* The rebindable screen shortcut targets only the focused editor, even with More closed. */}
+          <button
+            type="button"
+            hidden
+            data-screen-selection=""
+            disabled={disabled || busy}
+            onClick={() => void pick()}
+          >
+            {t("Ask about screen")}
+          </button>
+        </>
       ) : (
         <IconButton
           data-screen-selection=""

@@ -1,4 +1,5 @@
 import { contextUsageHi } from "./context-usage-hi";
+import { composerHi } from "./composer-hi";
 import { chatAlertHi } from "./chat-alert-hi";
 import { discussionsHi } from "./discussions-hi";
 import { roomDigestHi } from "./room-digest-hi";
@@ -38,6 +39,7 @@ import { messageQuotesHi } from "./message-quotes-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...composerHi,
   "Private chat": "निजी चैट",
   "Open private chat": "निजी चैट खोलें",
   "Private chat with {name}": "{name} के साथ निजी चैट",

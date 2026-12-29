@@ -1,6 +1,7 @@
+import { MoreAction, type ComposerMore } from "./composer-more";
 import { AudioLines, Mic, MicOff, PhoneOff, Play, ShieldCheck, Square, Volume2, VolumeX } from "lucide-react";
 import { Dialog as D } from "radix-ui";
-import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useState } from "react";
 import { useOwner } from "@/shell/role";
 import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { VoiceSample, VoiceWork, TypedTurn } from "./voice-controls";
@@ -43,10 +44,11 @@ export function useVoiceStudioSlot() {
 }
 
 export function VoiceMode({
+  more,
   disabled,
   onVisible,
   ...target
-}: VoiceTarget & { disabled: boolean; onVisible?: (value: boolean) => void }) {
+}: VoiceTarget & { more?: ComposerMore; disabled: boolean; onVisible?: (value: boolean) => void }) {
   const slot = useVoiceStudioSlot();
   const setOpen = (value: boolean) => {
     if (value && !slot.take()) return;
@@ -54,24 +56,35 @@ export function VoiceMode({
     onVisible?.(value);
   };
   return (
-    <VoiceDialog open={slot.held} onOpenChange={setOpen} target={target}>
-      <D.Trigger asChild>
-        <Button
-          kind="ghost"
-          aria-label={t("Voice mode")}
-          title={t("Voice mode")}
-          disabled={disabled || slot.busy}
-          className="w-8 rounded-full! bg-inner px-0! text-sm touch:h-10 touch:w-10 @max-[38rem]/controls:bg-accent-soft! @max-[38rem]/controls:text-accent-text! @min-[38rem]/controls:w-auto! @min-[38rem]/controls:px-3!"
-        >
-          <AudioLines size={17} strokeWidth={1.75} aria-hidden />
-          <span className="hidden @min-[38rem]/controls:inline">{t("Voice mode")}</span>
-        </Button>
-      </D.Trigger>
+    <VoiceDialog open={slot.held} onOpenChange={setOpen} target={target} returnTo={more?.trigger}>
+      <MoreAction
+        more={more}
+        slot="voice"
+        icon={AudioLines}
+        label={t("Voice mode")}
+        hint={t("Talk and hear replies aloud")}
+        disabled={disabled || slot.busy}
+        onSelect={() => setOpen(true)}
+      >
+        <D.Trigger asChild>
+          <Button
+            kind="ghost"
+            aria-label={t("Voice mode")}
+            title={t("Voice mode")}
+            disabled={disabled || slot.busy}
+            className="w-8 rounded-full! bg-inner px-0! text-sm touch:h-10 touch:w-10 @max-[38rem]/controls:bg-accent-soft! @max-[38rem]/controls:text-accent-text! @min-[38rem]/controls:w-auto! @min-[38rem]/controls:px-3!"
+          >
+            <AudioLines size={17} strokeWidth={1.75} aria-hidden />
+            <span className="hidden @min-[38rem]/controls:inline">{t("Voice mode")}</span>
+          </Button>
+        </D.Trigger>
+      </MoreAction>
     </VoiceDialog>
   );
 }
 
 export function VoiceDialog({
+  returnTo,
   open,
   onOpenChange,
   target,
@@ -80,6 +93,7 @@ export function VoiceDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   target: VoiceTarget;
+  returnTo?: RefObject<HTMLButtonElement | null>;
   children?: ReactNode;
 }) {
   const ws = useWorkspace();
@@ -103,6 +117,11 @@ export function VoiceDialog({
               }
             }}
             onCloseAutoFocus={(event) => {
+              if (returnTo?.current?.isConnected) {
+                event.preventDefault();
+                returnTo.current.focus();
+                return;
+              }
               if (!target.incoming) return;
               event.preventDefault();
               document.getElementById("main")?.focus();

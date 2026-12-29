@@ -48,6 +48,7 @@ test("desktop mentions keep their identity and ordinary text through IME, saved 
   const option = page.getByRole("option", { name: "Asha Rao", exact: true });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const words = "Check before printing, then share the @Asha Rao note or email studio@example.com.";
+  await expect(box).toHaveAccessibleDescription(/Agents in this chat.*Asha.*Asha Rao/);
   await box.fill(words);
   await box.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(6, 6));
   await box.pressSequentially("@rao");
@@ -73,12 +74,13 @@ test("desktop mentions keep their identity and ordinary text through IME, saved 
     mimeType: "text/plain",
     buffer: Buffer.from("Poster proof"),
   });
-  await expect(button("Set aside")).toBeEnabled();
   await expect(button("Remove proof.txt")).toBeVisible();
-
-  await button("Set aside").click();
+  await button("More actions").click();
+  await expect(page.getByRole("menuitem", { name: /^Set aside/ })).toBeEnabled();
+  await page.getByRole("menuitem", { name: /^Set aside/ }).click();
   await page.reload();
-  await button("Saved drafts (1)").click();
+  await button("More actions").click();
+  await page.getByRole("menuitem", { name: "Saved drafts (1)" }).click();
   await expect(page.getByRole("dialog")).toContainText("@Asha Rao");
   await expect(page.getByRole("dialog")).toContainText("proof.txt");
   await button("Open draft").click();

@@ -1,3 +1,4 @@
+import { MoreAction, type ComposerMore } from "../chat/composer-more";
 import { ChevronRight, Globe, Hand, Plus } from "lucide-react";
 import { useState } from "react";
 import type { Profile, Tab } from "@/contracts";
@@ -26,7 +27,17 @@ const needs = [
 
 // Only mounted for an owner. A chat in another panel or the dock does not own
 // the current route. Replacing its panel could put a page crop in another chat.
-export function BrowserBeside({ chat, mention, text }: { chat: string; mention?: Mention; text?: boolean }) {
+export function BrowserBeside({
+  chat,
+  mention,
+  text,
+  more,
+}: {
+  more?: ComposerMore;
+  chat: string;
+  mention?: Mention;
+  text?: boolean;
+}) {
   const { path, query } = usePlace();
   const ready = useHasAll(needs);
   const status = useStatus();
@@ -40,20 +51,30 @@ export function BrowserBeside({ chat, mention, text }: { chat: string; mention?:
   const current = query.get("panel");
   return (
     <>
-      {text ? (
-        <Button icon={Globe} disabled={status.state !== "online"} onClick={() => show(true)}>
-          {t("Browse beside chat")}
-        </Button>
-      ) : (
-        <IconButton
-          label={t("Browse beside chat")}
-          icon={Globe}
-          aria-haspopup="dialog"
-          disabled={status.state !== "online"}
-          pressed={current?.startsWith("browser-tab:") ?? false}
-          onClick={() => show(true)}
-        />
-      )}
+      <MoreAction
+        more={more}
+        slot="browser"
+        label={t("Browse beside chat")}
+        icon={Globe}
+        hint={current?.startsWith("browser-tab:") ? t("Watching") : t("Open a tab alongside this chat")}
+        disabled={status.state !== "online"}
+        onSelect={() => show(true)}
+      >
+        {text ? (
+          <Button icon={Globe} disabled={status.state !== "online"} onClick={() => show(true)}>
+            {t("Browse beside chat")}
+          </Button>
+        ) : (
+          <IconButton
+            label={t("Browse beside chat")}
+            icon={Globe}
+            aria-haspopup="dialog"
+            disabled={status.state !== "online"}
+            pressed={current?.startsWith("browser-tab:") ?? false}
+            onClick={() => show(true)}
+          />
+        )}
+      </MoreAction>
       {choosing && status.state === "online" && (
         <Picker
           chat={chat === "new" ? undefined : chat}

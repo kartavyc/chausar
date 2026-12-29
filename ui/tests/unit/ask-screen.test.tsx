@@ -1,6 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { createComposerMore, type ComposerMore } from "@/features/chat/composer-more";
 import { AskScreen, DockScreenDestination } from "@/features/chat/ask-screen";
 import { toast } from "@/kit";
 import { Document, dispatch } from "./fake-dom";
@@ -14,7 +15,8 @@ vi.mock("@/i18n", () => ({
   t: (key: string, values?: Record<string, string>) =>
     key.replace(/\{(\w+)\}/g, (match, field: string) => values?.[field] ?? match),
 }));
-vi.mock("@/kit", () => ({
+vi.mock("@/kit", async () => ({
+  ...(await import("@/kit/store")),
   get isMac() {
     return platform.mac;
   },
@@ -41,7 +43,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(available: boolean, shortcut = false, prompt = false, decodeError = false) {
+async function mount(
+  available: boolean,
+  shortcut = false,
+  prompt = false,
+  decodeError = false,
+  more?: ComposerMore,
+) {
   vi.useFakeTimers();
   const page = Object.assign(new Document(), { hasFocus: vi.fn(() => true) });
   const decode = vi.fn(async () => {});
@@ -90,7 +98,7 @@ async function mount(available: boolean, shortcut = false, prompt = false, decod
     act(async () =>
       root.render(
         <DockScreenDestination value={destination}>
-          <AskScreen shortcut={shortcut} prompt={prompt} disabled={disabled} attach={attach} />
+          <AskScreen more={more} shortcut={shortcut} prompt={prompt} disabled={disabled} attach={attach} />
         </DockScreenDestination>,
       ),
     );
@@ -351,5 +359,27 @@ it("rounds a reverse drag outwards over every touched pixel in a scaled preview"
   expect(screen.cover).toHaveBeenLastCalledWith(7, 5, 18, 6);
   await screen.click("Add to message");
   expect(screen.attach).toHaveBeenCalledOnce();
+  await screen.close();
+});
+
+it("keeps the focused shortcut and More bound to the same screen review and drops both on access loss", async () => {
+  const more = createComposerMore();
+  const screen = await mount(true, false, false, false, more);
+  const shortcuts = () => screen.host.find((el) => el.getAttribute("data-screen-selection") !== null);
+  expect(shortcuts()).toHaveLength(1);
+  expect(shortcuts()[0]!.getAttribute("hidden")).not.toBeNull();
+  expect(screen.invoke).not.toHaveBeenCalled();
+  const item = more.items.get().screen!;
+  await act(async () => item.onSelect!());
+  expect(screen.invoke).toHaveBeenCalledOnce();
+  await screen.click("Discard");
+  await screen.click("Ask about screen");
+  expect(screen.invoke).toHaveBeenCalledTimes(2);
+  await screen.render(null);
+  expect(shortcuts()).toHaveLength(0);
+  expect(more.items.get().screen).toBeUndefined();
+  item.onSelect!();
+  expect(screen.invoke).toHaveBeenCalledTimes(2);
+  expect(screen.attach).not.toHaveBeenCalled();
   await screen.close();
 });

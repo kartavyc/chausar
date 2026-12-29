@@ -1,3 +1,4 @@
+import { MoreAction, type ComposerMore } from "./composer-more";
 import { ChevronDown, Clock3, Cpu } from "lucide-react";
 import { useState } from "react";
 import type { Choice, NextChatAi } from "@/contracts";
@@ -64,6 +65,7 @@ function describe(want: Choice, usual: Choice | undefined, providers: Provider[]
 }
 
 type Props = {
+  more?: ComposerMore;
   conversation?: Conversation;
   team: Agent[];
   readOnly?: boolean;
@@ -72,7 +74,7 @@ type Props = {
   onChoose?: (choice: Choice | null) => void;
 };
 
-export function ChatModel({ conversation: c, team, readOnly, disabled, choice, onChoose }: Props) {
+export function ChatModel({ more, conversation: c, team, readOnly, disabled, choice, onChoose }: Props) {
   const owner = useOwner();
   const canList = useMay("providers.list");
   const canDefaults = useMay("providers.choices");
@@ -234,40 +236,79 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const creditAccount =
     owner && !providers.error && primary === "codex" && ready.find((p) => p.id === primary);
   const planned = next && !rule ? t("After the queue clears · {model}", { model: nextLabel }) : null;
+  const review = () => {
+    remember(selected);
+    rememberNext(next);
+    rememberBackups(savedBackups);
+    setBackups(savedBackups);
+    setOpenedBusy(busy);
+    editNext(false);
+    pick((next ? next.choice : selected) ?? {});
+    clearError();
+    show(true);
+    if (!read && canList && list.some(mightFindProgram)) {
+      void providers.refetch({ cancelRefetch: false });
+    }
+  };
+  // Keep exceptions and potentially billable accounts in sight. A menu
+  // selection opens the same revision-checked editor as the inline control.
+  const account = list.find((p) => p.id === (primary ?? defaults?.provider_id));
+  const prominent =
+    selected ||
+    next ||
+    rule ||
+    savedBackups ||
+    names.length > 1 ||
+    team.some((a) => a.provider_id || a.model || a.effort || a.next_ai || a.fallback_ai) ||
+    providers.error ||
+    choices.error ||
+    (account ? !available(account) : !!(primary ?? defaults?.provider_id));
+  const metered =
+    account &&
+    (account.kind === "api" ||
+      account.service ||
+      account.account ||
+      account.models.some(
+        (m) => (defaults?.model ? m.id === defaults.model : m.is_default) && m.hosted?.priced,
+      ));
   return (
     <>
-      <button
-        type="button"
-        aria-label={[current, planned, title].filter(Boolean).join(" · ")}
-        title={[current, planned].filter(Boolean).join(" · ")}
-        aria-haspopup="dialog"
-        disabled={disabled}
-        className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg touch:min-h-10"
-        onClick={() => {
-          remember(selected);
-          rememberNext(next);
-          rememberBackups(savedBackups);
-          setBackups(savedBackups);
-          setOpenedBusy(busy);
-          editNext(false);
-          pick((next ? next.choice : selected) ?? {});
-          clearError();
-          show(true);
-          if (!read && canList && list.some(mightFindProgram)) {
-            void providers.refetch({ cancelRefetch: false });
-          }
-        }}
-      >
-        <Cpu size={14} className="shrink-0" aria-hidden />
-        <span className="truncate">{short}</span>
-        {planned && <Clock3 size={14} className="shrink-0 text-fg" aria-hidden />}
-        <ChevronDown size={13} className="shrink-0" aria-hidden />
-      </button>
+      {more && (
+        <MoreAction
+          more={more}
+          slot="model"
+          icon={Cpu}
+          label={title}
+          hint={[current, planned].filter(Boolean).join(" · ")}
+          disabled={disabled}
+          onSelect={review}
+        />
+      )}
+      {more && !prominent && metered && (
+        <span className="min-w-0 px-1 py-1 text-xs wrap-anywhere text-fg2">{short}</span>
+      )}
+      {(!more || prominent) && (
+        <button
+          type="button"
+          aria-label={[current, planned, title].filter(Boolean).join(" · ")}
+          title={[current, planned].filter(Boolean).join(" · ")}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg touch:min-h-10"
+          onClick={review}
+        >
+          <Cpu size={14} className="shrink-0" aria-hidden />
+          <span className="truncate">{short}</span>
+          {planned && <Clock3 size={14} className="shrink-0 text-fg" aria-hidden />}
+          <ChevronDown size={13} className="shrink-0" aria-hidden />
+        </button>
+      )}
       {creditAccount && <CreditNotice p={creditAccount} compact />}
       {open && (
         <Dialog
           open
           title={title}
+          returnTo={!prominent ? more?.trigger : undefined}
           onOpenChange={(v) => {
             if (!saving) show(v);
           }}

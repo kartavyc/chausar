@@ -27,9 +27,11 @@ import {
   useWorkspace,
 } from "@/engine";
 import { t } from "@/i18n";
+import { agentName } from "@/features/agents/names";
 import { usePeople } from "@/features/agents/use-agents";
 import {
   Button,
+  cx,
   IconButton,
   Keys,
   Menu,
@@ -50,6 +52,7 @@ import { VoiceButtons, VoiceLine, useVoice } from "./talk";
 import { NextQuestion } from "./next-question";
 import { useLatest } from "./voice";
 import { VoiceMode } from "./voice-mode";
+import { createComposerMore } from "./composer-more";
 import { ComposerTools } from "./composer-tools";
 import { useCan, useConversationAccess, useOwner } from "@/shell/role";
 import type { Choice, Conversation, MessageSend } from "@/contracts";
@@ -297,7 +300,13 @@ export function Composer({
   const mode = chosen ?? (join ? "steer" : "queue");
   const area = useRef<HTMLTextAreaElement>(null);
   const pick = useRef<HTMLInputElement>(null);
-  const narrow = useNarrow() && window.__CHAUSAR__?.platform !== "desktop";
+  const desktop = window.__CHAUSAR__?.platform === "desktop";
+  const narrow = useNarrow() && !desktop;
+  const iconClass = desktop ? "size-9! rounded-full! touch:size-10! [&>svg]:size-4.5" : undefined;
+  const [actions] = useState(createComposerMore);
+  const more = desktop && !side && !privateSide ? actions : undefined;
+  const groupId = useId();
+  const group = desktop && conversation?.kind === "group" && team.length > 0;
   // Chat can arrive after the header. Preserve any focus the person has
   // already moved, including a keyboard shortcut, menu or search field.
   const focusOnMount = useRef({
@@ -361,6 +370,7 @@ export function Composer({
         ? t("This agent is paused.")
         : t("This agent is unavailable.")
       : undefined;
+  const description = compact ? compactHint : sideStatus ? sideStatusId : group ? groupId : undefined;
   const to = privateSide
     ? []
     : mentioned.length
@@ -928,9 +938,18 @@ export function Composer({
           (isMemberChat(conversation) ? (
             <MemberMemory key={conversation.id} chat={conversation} />
           ) : (
-            <Audience />
+            <Audience more={more} />
           ))}
+        {group && (
+          <p
+            id={groupId}
+            className="max-h-20 min-w-0 overflow-y-auto px-1 py-1 text-xs wrap-anywhere text-fg2"
+          >
+            {t("Agents in this chat")} · {team.map((agent) => agentName(agent)).join(", ")}
+          </p>
+        )}
         <ChatModel
+          more={more}
           key={"model" + draftKey}
           conversation={conversation}
           readOnly={isMemberChat(conversation) || !!conversation?.channel_id}
@@ -952,6 +971,7 @@ export function Composer({
           !talking &&
           !dictating && (
             <NextQuestion
+              more={more}
               chat={conversation}
               messages={messages}
               identity={draftKey}
@@ -1047,7 +1067,7 @@ export function Composer({
           value={text}
           placeholder={placeholder}
           aria-label={placeholder}
-          aria-describedby={compact ? compactHint : sideStatus ? sideStatusId : undefined}
+          aria-describedby={description}
           onChange={(e) => {
             suggest.onSelect(e);
             setText(e.currentTarget.value);
@@ -1060,7 +1080,10 @@ export function Composer({
             suggest.setComposing(false);
           }}
           onPaste={onPaste}
-          className="block max-h-[min(260px,32dvh)] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-read outline-none touch:text-[16px]"
+          className={cx(
+            "block max-h-[min(260px,32dvh)] w-full resize-none bg-transparent pb-1 text-read outline-none touch:text-[16px]",
+            desktop ? "px-4.5 pt-3.5" : "px-4 pt-3",
+          )}
           {...suggest.aria}
         />
         {owner && !scratch && !side && !sending && !talking && !dictating && (
@@ -1121,7 +1144,13 @@ export function Composer({
             {t("Send and post result in main chat")}
           </Button>
         )}
-        <div className="@container/controls flex min-w-0 flex-wrap items-center gap-y-1 px-2 pb-2 pt-1">
+        <div
+          data-composer-controls=""
+          className={cx(
+            "@container/controls flex min-w-0 flex-wrap items-center gap-y-1",
+            desktop ? "gap-x-1 px-2.5 pb-2.5 pt-1.5" : "px-2 pb-2 pt-1",
+          )}
+        >
           <input
             ref={pick}
             type="file"
@@ -1143,6 +1172,7 @@ export function Composer({
               <IconButton
                 disabled={side || !allowed}
                 icon={Paperclip}
+                className={iconClass}
                 label={t("Attach files")}
                 plainTip
                 onClick={() => pick.current?.click()}
@@ -1152,6 +1182,7 @@ export function Composer({
           {!side && !privateSide && (
             <>
               <ComposerTools
+                more={more}
                 key={"tools" + draftKey}
                 suggest={suggest}
                 group={team.length > 1}
@@ -1185,11 +1216,13 @@ export function Composer({
               {owner && !scratch && (conversationId || areaKey === "new") && (
                 <>
                   <BrowserBeside
+                    more={more}
                     key={"browser" + draftKey}
                     chat={conversationId ?? "new"}
                     mention={suggest.tabs.beside}
                   />
                   <ChatComputer
+                    more={more}
                     key={"computer" + draftKey + ":" + target?.id}
                     draft={draftSource}
                     conversation={conversation}
@@ -1202,6 +1235,7 @@ export function Composer({
                 </>
               )}
               <AskScreen
+                more={more}
                 shortcut={!!scratch && !trayScreen}
                 prompt={trayScreen}
                 key={draftKey}
@@ -1210,6 +1244,7 @@ export function Composer({
               />
               {!scratch && (
                 <DraftTools
+                  more={more}
                   key={"drafts" + draftKey}
                   inline
                   source={draftSource}
@@ -1228,13 +1263,14 @@ export function Composer({
           )}
           <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-0.5 gap-y-1">
             {!privateSide && (!side || voice.mode) && (
-              <VoiceButtons v={voice} disabled={sending || talking} />
+              <VoiceButtons v={voice} disabled={sending || talking} className={iconClass} />
             )}
             {!privateSide &&
               !side &&
               !scratch &&
               (conversationId || areaKey === "home" || areaKey === "new") && (
                 <VoiceMode
+                  more={more}
                   key={"talk-" + draftKey}
                   home={areaKey === "home" && owner && target ? { agent: target.id } : undefined}
                   onVisible={setTalking}
@@ -1295,8 +1331,11 @@ export function Composer({
                 icon={StopIcon}
                 label={t("Stop")}
                 shortcut="mod+."
-                kind="plain"
-                className="rounded-full! [&>svg]:size-3.5 [&>svg]:fill-current"
+                kind={desktop && empty && !privateSide ? "primary" : "plain"}
+                className={cx(
+                  "rounded-full! [&>svg]:size-3.5 [&>svg]:fill-current",
+                  desktop && "size-9! touch:size-10!",
+                )}
                 onClick={onStop}
                 aria-busy={stopping || undefined}
                 disabled={stopping}
@@ -1338,7 +1377,7 @@ export function Composer({
                   aria-label={t("Send")}
                   aria-busy={sending || undefined}
                   aria-keyshortcuts={enterSends ? "Enter" : isMac ? "Meta+Enter" : "Control+Enter"}
-                  aria-describedby={compact ? compactHint : sideStatus ? sideStatusId : undefined}
+                  aria-describedby={description}
                   aria-disabled={
                     waiting ||
                     empty ||
@@ -1352,7 +1391,10 @@ export function Composer({
                     undefined
                   }
                   onClick={() => void send()}
-                  className="ml-1 grid size-8 shrink-0 place-items-center rounded-full bg-accent text-accent-ink transition-[background-color,scale] duration-150 hover:not-aria-disabled:bg-accent-strong active:not-aria-disabled:scale-95 aria-disabled:bg-wash aria-disabled:text-mute motion-reduce:transition-none motion-reduce:active:scale-100 touch:size-10"
+                  className={cx(
+                    "ml-1 grid shrink-0 place-items-center rounded-full bg-accent text-accent-ink transition-[background-color,scale] duration-150 hover:not-aria-disabled:bg-accent-strong active:not-aria-disabled:scale-95 aria-disabled:bg-wash aria-disabled:text-mute motion-reduce:transition-none motion-reduce:active:scale-100 touch:size-10",
+                    desktop ? "size-9" : "size-8",
+                  )}
                 >
                   {sending ? <Spinner /> : <ArrowUp size={18} strokeWidth={2.25} aria-hidden />}
                 </button>

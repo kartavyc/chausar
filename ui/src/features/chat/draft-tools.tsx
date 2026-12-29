@@ -1,3 +1,4 @@
+import { MoreAction, type ComposerMore } from "./composer-more";
 import { SavedTool } from "./use-tool-choice";
 import { Archive, Files, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -7,12 +8,14 @@ import { type DraftStore, hasContents, removeSaved, restore } from "./drafts";
 import { contextLabel } from "./context-mentions";
 
 export function DraftTools({
+  more,
   source,
   save,
   busy,
   focus,
   inline,
 }: {
+  more?: ComposerMore;
   inline?: boolean;
   source: DraftStore;
   save?: () => void;
@@ -48,7 +51,16 @@ export function DraftTools({
       )}
       {save &&
         !unsaved &&
-        (inline ? (
+        (more ? (
+          <MoreAction
+            more={more}
+            slot="save"
+            icon={Archive}
+            label={t("Set aside")}
+            shortcut="mod+s"
+            onSelect={save}
+          />
+        ) : inline ? (
           <IconButton icon={Archive} label={t("Set aside")} shortcut="mod+s" onClick={save} />
         ) : (
           <Button kind="ghost" size="sm" icon={Archive} onClick={save} title={t("Set aside this draft")}>
@@ -56,24 +68,32 @@ export function DraftTools({
           </Button>
         ))}
       {saved.length > 0 && (
-        <Button
-          size="sm"
-          kind={inline ? "ghost" : "plain"}
-          onClick={() => show(true)}
-          aria-label={t("Saved drafts ({n})", { n: saved.length })}
-          title={t("Saved drafts ({n})", { n: saved.length })}
-          className={inline ? "gap-1 px-1.5! touch:h-10" : undefined}
+        <MoreAction
+          more={doubtful ? undefined : more}
+          slot="drafts"
+          icon={Files}
+          label={t("Saved drafts ({n})", { n: saved.length })}
+          onSelect={() => show(true)}
         >
-          {inline && <Files size={16} aria-hidden />}
-          <span className={inline ? "hidden @min-[38rem]/controls:inline" : undefined}>
-            {t("Saved drafts ({n})", { n: saved.length })}
-          </span>
-          {inline && (
-            <span aria-hidden className="text-xs tabular-nums @min-[38rem]/controls:hidden">
-              {saved.length}
+          <Button
+            size="sm"
+            kind={inline ? "ghost" : "plain"}
+            onClick={() => show(true)}
+            aria-label={t("Saved drafts ({n})", { n: saved.length })}
+            title={t("Saved drafts ({n})", { n: saved.length })}
+            className={inline ? "gap-1 px-1.5! touch:h-10" : undefined}
+          >
+            {inline && <Files size={16} aria-hidden />}
+            <span className={inline ? "hidden @min-[38rem]/controls:inline" : undefined}>
+              {t("Saved drafts ({n})", { n: saved.length })}
             </span>
-          )}
-        </Button>
+            {inline && (
+              <span aria-hidden className="text-xs tabular-nums @min-[38rem]/controls:hidden">
+                {saved.length}
+              </span>
+            )}
+          </Button>
+        </MoreAction>
       )}
       {open && (
         <Dialog

@@ -1,6 +1,7 @@
+import { MoreAction, type ComposerMore } from "./composer-more";
 import { useQuery } from "@tanstack/react-query";
 import { Lightbulb, X } from "lucide-react";
-import { type RefObject, useEffect, useId, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import type { ChatSuggestion, Conversation, Message, ReviewStatus } from "@/contracts";
 import {
   asError,
@@ -17,7 +18,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { backgroundReviewOps } from "@/features/settings/experiments";
 import { goToSetting } from "@/features/settings/target";
 import { t } from "@/i18n";
-import { Button, IconButton, Popover, Spinner, store, useStore } from "@/kit";
+import { Button, Dialog, IconButton, Popover, Spinner, store, useStore } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { hasContents, type DraftStore } from "./drafts";
 import { isReviewSuggestion } from "./parts";
@@ -28,6 +29,7 @@ type Preference = { last?: string };
 const preferences = store<Record<string, Preference>>("chausar.next-question", {});
 
 type Props = {
+  more?: ComposerMore;
   chat: Conversation;
   messages: Message[];
   source: DraftStore;
@@ -83,6 +85,7 @@ export function NextQuestion(props: Props) {
 }
 
 function Offer({
+  more,
   chat,
   identity,
   source,
@@ -140,7 +143,6 @@ function Offer({
   const cost = useId();
   const automaticCost = useId();
   const localHint = useId();
-  const stateId = useId();
   // Older engines cannot distinguish a local preference from a paid one.
   const settings = (offer.error ? undefined : offer.data) as
     (ChatSuggestion & { local_only?: boolean }) | undefined;
@@ -232,54 +234,7 @@ function Offer({
   return (
     <>
       {(automatic || mayAsk) && (
-        <Popover
-          side="top"
-          align="end"
-          label={t("Follow-up suggestion")}
-          open={open}
-          onOpenChange={show}
-          className="w-80 max-w-[calc(100vw-1rem)] space-y-3 rounded-xl! p-4! text-sm wrap-anywhere"
-          trigger={
-            <Button
-              kind="ghost"
-              size="sm"
-              aria-label={t("Suggest a follow-up")}
-              aria-describedby={enabled ? stateId : undefined}
-              title={state}
-              className="ml-auto w-8 px-0! text-xs! aria-expanded:bg-hover touch:w-10 @min-[36rem]:w-auto! @min-[36rem]:px-2!"
-            >
-              <Lightbulb size={15} strokeWidth={1.75} aria-hidden fill={enabled ? "currentColor" : "none"} />
-              <span className="hidden @min-[36rem]:inline">{t("Suggest a follow-up")}</span>
-              {enabled && (
-                <span id={stateId} className="sr-only">
-                  {state}
-                </span>
-              )}
-            </Button>
-          }
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-semibold">{enabled ? state : t("Follow-up suggestion")}</h3>
-            <IconButton
-              icon={X}
-              label={t("Close")}
-              size="sm"
-              plainTip
-              onClick={() => show(false)}
-              onKeyDown={(event) => {
-                // Focus reaches this button before the popover's document listener on some Macs.
-                if (
-                  event.key !== "Escape" ||
-                  event.defaultPrevented ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229
-                )
-                  return;
-                event.preventDefault();
-                show(false);
-              }}
-            />
-          </div>
+        <FollowUp more={more} open={open} show={show} state={state} enabled={enabled} local={local}>
           {automatic && offer.error ? (
             <div className="space-y-2">
               <p role="alert">{asError(offer.error).message}</p>
@@ -371,7 +326,7 @@ function Offer({
               )}
             </>
           )}
-        </Popover>
+        </FollowUp>
       )}
       {(busy || suggestion || problem) && (
         <div className="flex min-w-0 basis-full items-center gap-2 py-1 text-sm text-fg2">
@@ -414,5 +369,101 @@ function Offer({
         </div>
       )}
     </>
+  );
+}
+
+function FollowUp({
+  more,
+  open,
+  show,
+  state,
+  enabled,
+  local,
+  children,
+}: {
+  more?: ComposerMore;
+  open: boolean;
+  show: (value: boolean) => void;
+  state: string;
+  enabled: boolean;
+  local: boolean;
+  children: ReactNode;
+}) {
+  const stateId = useId();
+  if (more)
+    return (
+      <>
+        {enabled && !local && <span className="px-1 py-1 text-xs text-fg2">{state}</span>}
+        <MoreAction
+          more={more}
+          slot="suggest"
+          icon={Lightbulb}
+          label={t("Suggest a follow-up")}
+          hint={enabled ? state : undefined}
+          onSelect={() => show(true)}
+        />
+        {open && (
+          <Dialog
+            open
+            onOpenChange={show}
+            title={enabled ? state : t("Follow-up suggestion")}
+            returnTo={more.trigger}
+          >
+            <div className="space-y-3 text-sm wrap-anywhere">{children}</div>
+          </Dialog>
+        )}
+      </>
+    );
+  return (
+    <Popover
+      side="top"
+      align="end"
+      label={t("Follow-up suggestion")}
+      open={open}
+      onOpenChange={show}
+      className="w-80 max-w-[calc(100vw-1rem)] space-y-3 rounded-xl! p-4! text-sm wrap-anywhere"
+      trigger={
+        <Button
+          kind="ghost"
+          size="sm"
+          aria-label={t("Suggest a follow-up")}
+          aria-describedby={enabled ? stateId : undefined}
+          title={state}
+          className="ml-auto w-8 px-0! text-xs! aria-expanded:bg-hover touch:w-10 @min-[36rem]:w-auto! @min-[36rem]:px-2!"
+        >
+          <Lightbulb size={15} strokeWidth={1.75} aria-hidden fill={enabled ? "currentColor" : "none"} />
+          <span className="hidden @min-[36rem]:inline">{t("Suggest a follow-up")}</span>
+          {enabled && (
+            <span id={stateId} className="sr-only">
+              {state}
+            </span>
+          )}
+        </Button>
+      }
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-semibold">{enabled ? state : t("Follow-up suggestion")}</h3>
+        <IconButton
+          icon={X}
+          label={t("Close")}
+          size="sm"
+          plainTip
+          onClick={() => show(false)}
+          onKeyDown={(event) => {
+            // Focus reaches this button before the popover's document listener on some Macs.
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229
+            )
+              return;
+            event.preventDefault();
+            show(false);
+          }}
+        />
+      </div>
+      {children}
+    </Popover>
   );
 }

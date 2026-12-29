@@ -197,7 +197,9 @@ test("the reviewed screen question and its reply stay with the selected dock age
   await page.goto("http://tauri.localhost/");
   await page.goto("http://tauri.localhost/?compact=1");
   await page.getByRole("button", { name: /^Meera/ }).click();
-  const ask = page.getByRole("button", { name: "Ask about screen" });
+  const more = page.locator("[data-composer-controls]").getByRole("button", { name: "More actions" });
+  const ask = page.getByRole("menuitem", { name: "Ask about screen" });
+  await more.click();
   await ask.click();
   const dialog = page.getByRole("dialog", { name: "Ask about screen" });
   await expect(dialog).toContainText("Agent: Meera");
@@ -210,6 +212,7 @@ test("the reviewed screen question and its reply stay with the selected dock age
   await expect(page.getByRole("button", { name: "Remove Screen selection.png" })).toHaveCount(0);
   expect(uploads).toEqual([]);
 
+  await more.click();
   await ask.click();
   const canvas = dialog.locator('canvas[aria-label="Screen selection"]');
   await canvas.scrollIntoViewIfNeeded();

@@ -1,3 +1,4 @@
+import { MoreAction, type ComposerMore } from "../chat/composer-more";
 import { Monitor } from "lucide-react";
 import { useState } from "react";
 import type { Agent, Choice, Conversation } from "@/contracts";
@@ -32,6 +33,7 @@ const solo = (c: Conversation, a: Agent) =>
   !c.active.length;
 
 type Props = {
+  more?: ComposerMore;
   draft: DraftStore;
   agent?: Agent;
   conversation?: Conversation;
@@ -41,7 +43,7 @@ type Props = {
 
 /** A computer request belongs to this draft and this recipient. Never
  * substitute the default agent or keep a process id for another day. */
-export function ChatComputer({ draft, agent, conversation, disabled, send }: Props) {
+export function ChatComputer({ more, draft, agent, conversation, disabled, send }: Props) {
   const { path, query } = usePlace();
   const call = useCall();
   const ws = useWorkspace();
@@ -115,13 +117,23 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
   const close = () => show(false);
   return (
     <>
-      <IconButton
+      <MoreAction
+        more={more}
+        slot="computer"
         label={t("Use computer")}
         icon={Monitor}
-        aria-haspopup="dialog"
+        hint={t("Choose which apps the agent can use")}
         disabled={disabled}
-        onClick={() => show(true)}
-      />
+        onSelect={() => show(true)}
+      >
+        <IconButton
+          label={t("Use computer")}
+          icon={Monitor}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          onClick={() => show(true)}
+        />
+      </MoreAction>
       {open &&
         (blocker || !agent ? (
           <Dialog open onOpenChange={show} title={t("Use computer")}>

@@ -1,3 +1,4 @@
+import { MoreAction, type ComposerMore } from "./composer-more";
 import { workspaceName } from "@/engine/workspace-name";
 import { ChevronDown, UserRound, Users } from "lucide-react";
 import { createContext, use, useState } from "react";
@@ -23,7 +24,7 @@ function access(a: ChatAudience | undefined, owner: boolean) {
 }
 
 /** A direct or side conversation still belongs to its workspace. Do not mistake its kind for privacy. */
-export function Audience() {
+export function Audience({ more }: { more?: ComposerMore }) {
   const single = use(SingleRecipient);
   const ws = useWorkspace();
   const [, choose] = useChosenWorkspace();
@@ -58,30 +59,46 @@ export function Audience() {
           : readers) + (a.pending_invite ? " · " + t("Open invitation") : "")
     );
   };
-  const compact = single && self && here && !here.pending_invite && !here.other_devices;
+  const compact =
+    single &&
+    self &&
+    here &&
+    !here.pending_invite &&
+    !here.other_devices &&
+    (!more || (all.data && !all.error && !others.length));
   const Icon = here && !here.pending_invite && !here.other_devices ? UserRound : Users;
   const change = (id: string) => {
     set(false);
     choose(id);
     go("/chat/new");
   };
+  function review() {
+    set(true);
+    void all.refetch();
+    if (available) void audience.refetch();
+  }
   return (
     <>
-      <button
-        type="button"
-        className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-1 text-xs text-fg2 hover:bg-hover touch:min-h-10"
-        onClick={() => {
-          set(true);
-          void all.refetch();
-          if (available) void audience.refetch();
-        }}
-        aria-label={title + " · " + t("Who can read this chat?")}
-        title={title + " · " + t("Who can read this chat?")}
+      <MoreAction
+        more={compact ? more : undefined}
+        slot="audience"
+        icon={Icon}
+        label={t("Who can read this chat?")}
+        hint={title}
+        onSelect={review}
       >
-        <Icon size={14} className="shrink-0" aria-hidden />
-        <span className={compact ? "sr-only" : "wrap-anywhere text-left"}>{title}</span>
-        {!compact && <ChevronDown size={13} className="shrink-0" aria-hidden />}
-      </button>
+        <button
+          type="button"
+          className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-1 text-xs text-fg2 hover:bg-hover touch:min-h-10"
+          onClick={review}
+          aria-label={title + " · " + t("Who can read this chat?")}
+          title={title + " · " + t("Who can read this chat?")}
+        >
+          <Icon size={14} className="shrink-0" aria-hidden />
+          <span className={compact ? "sr-only" : "wrap-anywhere text-left"}>{title}</span>
+          {!compact && <ChevronDown size={13} className="shrink-0" aria-hidden />}
+        </button>
+      </MoreAction>
       {open && (
         <Dialog
           open
