@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { desktopComputers } from "./computers";
 import { expect, test } from "./fixtures";
 
@@ -15,7 +15,7 @@ test.beforeEach(async ({ app, page, context }) => {
   await context.route(outside, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<h1>Outside Chausar</h1><a href="${desktop}/files">Open Chausar Files</a>`,
+      body: `<h1>Outside Chausar</h1><a href="${desktop}/files">Open Chausar Files</a><a href="${desktop}/chat/new">Open chat</a>`,
     }),
   );
   await context.addInitScript(
@@ -29,8 +29,9 @@ test.beforeEach(async ({ app, page, context }) => {
   );
 });
 
+const mainNav = (page: Page) => page.getByRole("navigation", { name: "Main", exact: true });
 const historyButton = (page: Page, name: "Back" | "Forward") =>
-  page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name, exact: true });
+  mainNav(page).getByRole("button", { name, exact: true });
 const folderRow = (page: Page, name: string) =>
   page.locator("[data-rows]").getByRole("button", { name, exact: true });
 const folderCrumb = (page: Page, name: string) =>
@@ -38,17 +39,66 @@ const folderCrumb = (page: Page, name: string) =>
 const settingsLink = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Settings", exact: true }).getByRole("link", { name, exact: true });
 
-async function sideButton(page: Page, button: 3 | 4) {
+// Playwright's keyboard and mouse helpers don't expose these keys or buttons.
+// Use Chromium's input pipeline so an unhandled side button really can navigate.
+async function gesture(
+  page: Page,
+  input: "BrowserBack" | "BrowserForward" | "back" | "forward",
+  target?: Locator,
+) {
   await page.bringToFront();
-  const main = page.getByRole("main");
-  await main.focus();
-  return main.evaluate((target, button) => {
-    const init = { button, bubbles: true, cancelable: true, composed: true };
-    const claimed = !target.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 1 << button }));
-    target.dispatchEvent(new MouseEvent("mouseup", init));
-    target.dispatchEvent(new MouseEvent("auxclick", init));
-    return claimed;
-  }, button);
+  await (target ?? page.getByRole("main")).focus();
+  const mouse = input === "back" || input === "forward";
+  const phases = mouse ? ["mousedown", "mouseup", "auxclick"] : ["keydown", "keyup"];
+  const seen = await page.evaluateHandle(
+    ({ phases, input }) => {
+      const events: string[] = [];
+      for (const type of phases) {
+        window.addEventListener(
+          type,
+          (event) => {
+            const matches =
+              event instanceof KeyboardEvent
+                ? event.key === input
+                : event instanceof MouseEvent && event.button === (input === "back" ? 3 : 4);
+            if (matches && event.isTrusted) events.push(event.defaultPrevented ? type : "unhandled " + type);
+          },
+          { once: true },
+        );
+      }
+      return events;
+    },
+    { phases, input },
+  );
+  const session = await page.context().newCDPSession(page);
+  try {
+    if (mouse) {
+      // Keep the pointer on a stable element when the destination replaces the screen.
+      const bounds = await (target ?? mainNav(page)).boundingBox();
+      if (!bounds) throw new Error("The side button needs a visible target");
+      for (const type of ["mousePressed", "mouseReleased"] as const)
+        await session.send("Input.dispatchMouseEvent", {
+          type,
+          x: bounds.x + 8,
+          y: bounds.y + 8,
+          button: input,
+          buttons: type === "mouseReleased" ? 0 : input === "back" ? 8 : 16,
+          clickCount: 1,
+        });
+    } else {
+      for (const type of ["rawKeyDown", "keyUp"] as const)
+        await session.send("Input.dispatchKeyEvent", {
+          type,
+          key: input,
+          code: input,
+          windowsVirtualKeyCode: input === "BrowserBack" ? 166 : 167,
+        });
+    }
+    expect(await seen.jsonValue()).toEqual(phases);
+  } finally {
+    await seen.dispose();
+    await session.detach();
+  }
 }
 
 test("two desktop windows keep independent back and forward history across a reload", async ({
@@ -67,26 +117,26 @@ test("two desktop windows keep independent back and forward history across a rel
   await settingsLink(other, "Shortcuts").click();
   await expect(settingsLink(other, "Shortcuts")).toHaveAttribute("aria-current", "page");
 
-  expect(await sideButton(page, 3)).toBe(true);
+  await gesture(page, "back");
   await expect(page).toHaveURL(`${desktop}/files?path=Projects`);
   await expect(folderCrumb(page, "Projects")).toHaveAttribute("aria-current", "page");
   await expect(settingsLink(other, "Shortcuts")).toHaveAttribute("aria-current", "page");
-  await historyButton(other, "Back").click();
+  await gesture(other, "BrowserBack");
   await expect(settingsLink(other, "This device")).toHaveAttribute("aria-current", "page");
 
   await page.reload();
   await expect(folderRow(page, "Invoices")).toBeVisible();
-  expect(await sideButton(page, 3)).toBe(true);
+  await gesture(page, "BrowserBack");
   await expect(page).toHaveURL(`${desktop}/files`);
   await expect(folderRow(page, "Projects")).toBeVisible();
-  expect(await sideButton(page, 4)).toBe(true);
+  await gesture(page, "BrowserForward");
   await expect(folderCrumb(page, "Projects")).toHaveAttribute("aria-current", "page");
 
-  await historyButton(other, "Forward").click();
+  await gesture(other, "BrowserForward");
   await expect(other).toHaveURL(`${desktop}/settings/shortcuts`);
   await expect(settingsLink(other, "Shortcuts")).toHaveAttribute("aria-current", "page");
   await expect(historyButton(page, "Forward")).toBeEnabled();
-  expect(await sideButton(page, 4)).toBe(true);
+  await gesture(page, "forward");
   await expect(page).toHaveURL(`${desktop}/files?path=Projects%2FInvoices`);
   await expect(folderCrumb(page, "Invoices")).toHaveAttribute("aria-current", "page");
 });
@@ -109,12 +159,13 @@ test("a desktop back gesture stops before the preceding external origin", async 
     };
     return observed;
   });
-  expect(await sideButton(page, 3)).toBe(true);
+  await gesture(page, "back");
   await expect(page).toHaveURL(`${desktop}/files`);
   await expect(historyButton(page, "Back")).toBeDisabled();
   expect(await traversals.jsonValue()).toEqual({ back: 1 });
 
-  expect(await sideButton(page, 3)).toBe(true);
+  await gesture(page, "BrowserBack");
+  await gesture(page, "back");
   expect(await traversals.jsonValue()).toEqual({ back: 1 });
   await expect(page).toHaveURL(`${desktop}/files`);
   await expect(folderRow(page, "Projects")).toBeVisible();
@@ -124,3 +175,78 @@ test("a desktop back gesture stops before the preceding external origin", async 
   await expect(page).toHaveURL(outside);
   await expect(page.getByRole("heading", { name: "Outside Chausar" })).toBeVisible();
 });
+
+test("desktop navigation leaves an active draft and its editing shortcuts alone", async ({ page, app }) => {
+  await page.goto(outside);
+  await page.getByRole("link", { name: "Open chat" }).click();
+  const draft = page.getByRole("textbox", { name: /Message Chausar/ });
+  const text = "मीरा की कीमत ₹4500";
+  await draft.fill(text);
+  await expect(historyButton(page, "Back")).toBeDisabled();
+  await gesture(page, "back", draft);
+  await expect(page).toHaveURL(`${desktop}/chat/new`);
+  await mainNav(page).getByRole("link", { name: "Money", exact: true }).click();
+  await expect(page).toHaveURL(/\/money/);
+  await gesture(page, "BrowserBack");
+  await expect(draft).toHaveValue(text);
+  await expect(historyButton(page, "Forward")).toBeEnabled();
+  for (const input of ["BrowserBack", "BrowserForward", "forward", "back"] as const) {
+    await gesture(page, input, draft);
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue(text);
+  }
+  await draft.press("ControlOrMeta+a");
+  await draft.press("ArrowRight");
+  await draft.pressSequentially(" today");
+  await expect(draft).toHaveValue(text + " today");
+  await gesture(page, "forward");
+  await expect(page).toHaveURL(/\/money/);
+  await page.reload();
+  await expect(historyButton(page, "Back")).toBeEnabled();
+  await gesture(page, "back");
+  await expect(draft).toHaveValue(text + " today");
+  expect(app.ai.seen).toHaveLength(0);
+});
+
+for (const navigation of [true, false]) {
+  test(`desktop forward stops at a replaced branch after reload (Navigation API ${navigation ? "on" : "off"})`, async ({
+    page,
+  }) => {
+    if (!navigation)
+      await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+    await page.goto(`${desktop}/files`);
+    await folderRow(page, "Projects").click();
+    await folderRow(page, "Invoices").click();
+    await expect(folderCrumb(page, "Invoices")).toHaveAttribute("aria-current", "page");
+    await historyButton(page, "Back").click();
+    await expect(folderRow(page, "Invoices")).toBeVisible();
+    await page.reload();
+    await expect(historyButton(page, "Forward")).toBeEnabled();
+    await gesture(page, "BrowserForward");
+    await expect(folderCrumb(page, "Invoices")).toHaveAttribute("aria-current", "page");
+    await gesture(page, "back");
+    await expect(folderRow(page, "Invoices")).toBeVisible();
+
+    // A new document discards Invoices, but session storage still remembers its depth.
+    await page.goto(outside);
+    await page.goBack();
+    await expect(folderRow(page, "Invoices")).toBeVisible();
+    await expect(historyButton(page, "Forward")).toBeDisabled();
+    await page.reload();
+    await expect(folderRow(page, "Invoices")).toBeVisible();
+    expect(await page.evaluate(() => Boolean(window.navigation))).toBe(navigation);
+    await expect(historyButton(page, "Forward")).toBeDisabled();
+    await gesture(page, "BrowserForward");
+    await gesture(page, "forward");
+    await expect(page).toHaveURL(`${desktop}/files?path=Projects`);
+    await historyButton(page, "Back").click();
+    await expect(folderRow(page, "Projects")).toBeVisible();
+    await page.reload();
+    await expect(historyButton(page, "Forward")).toBeEnabled();
+    await historyButton(page, "Forward").click();
+    await expect(folderRow(page, "Invoices")).toBeVisible();
+    await expect(historyButton(page, "Forward")).toBeDisabled();
+    await page.goForward();
+    await expect(page).toHaveURL(outside);
+  });
+}

@@ -14,9 +14,18 @@ async function open(desktop = true) {
   ];
   let current = 1;
   const moves: number[] = [];
+  const storage = new Map<string, string>();
   const view = Object.assign(new EventTarget(), {
     __TAURI__: desktop ? {} : undefined,
+    sessionStorage: {
+      getItem: (key: string) => storage.get(key),
+      setItem: (key: string, value: string) => storage.set(key, value),
+    },
+    performance: { getEntriesByType: () => [{ type: "reload" }] },
     history: {
+      get length() {
+        return entries.length;
+      },
       get state() {
         return entries[current]!.state;
       },
@@ -115,7 +124,24 @@ test("each side-button gesture steps once and consumes its remaining phases at b
   click(4);
 });
 
-test("desktop history leaves editing, modal input and other input handlers alone", async () => {
+test("restoring a cached window without Navigation API drops the unverified forward branch", async () => {
+  const app = await open();
+  app.go("/chat");
+  app.go("/settings");
+  app.back();
+  app.settle();
+  app.dispatch("pageshow", { persisted: true });
+  app.forward();
+  expect(app.moves).toEqual([]);
+  app.back();
+  app.settle();
+  expect(app.path()).toBe("/agents");
+  app.forward();
+  app.settle();
+  expect(app.path()).toBe("/chat");
+});
+
+test("desktop reserves navigation during editing and dialogs without taking editing shortcuts", async () => {
   const app = await open();
   app.go("/chat");
   expect(app.dispatch("keydown", { key: "ArrowLeft", altKey: true })).toBe(true);
@@ -124,15 +150,25 @@ test("desktop history leaves editing, modal input and other input handlers alone
   expect(app.dispatch("auxclick", { button: 1 })).toBe(true);
   expect(app.dispatch("keydown", { key: "BrowserBack" }, true)).toBe(false);
   app.doc.activeElement = { closest: () => ({}) };
-  expect(app.dispatch("keydown", { key: "BrowserBack" })).toBe(true);
-  expect(app.dispatch("mousedown", { button: 3 })).toBe(true);
+  expect(app.dispatch("keydown", { key: "a", metaKey: true })).toBe(true);
+  expect(app.dispatch("keydown", { key: "ArrowLeft", metaKey: true })).toBe(true);
+  expect(app.dispatch("keydown", { key: "Backspace" })).toBe(true);
+  for (const [key, button] of [
+    ["BrowserBack", 3],
+    ["BrowserForward", 4],
+  ] as const) {
+    expect(app.dispatch("keydown", { key })).toBe(false);
+    expect(app.dispatch("keydown", { key, repeat: true })).toBe(false);
+    expect(app.dispatch("keyup", { key })).toBe(false);
+    expect(app.dispatch("mousedown", { button })).toBe(false);
+    app.dispatch("blur", {});
+    expect(app.dispatch("mouseup", { button })).toBe(false);
+    expect(app.dispatch("auxclick", { button })).toBe(false);
+  }
   app.doc.activeElement = null;
-  expect(app.dispatch("keydown", { key: "BrowserBack", repeat: true })).toBe(true);
-  expect(app.dispatch("keyup", { key: "BrowserBack" })).toBe(true);
-  expect(app.dispatch("mouseup", { button: 3 })).toBe(true);
-  expect(app.dispatch("auxclick", { button: 3 })).toBe(true);
   app.doc.querySelector.mockReturnValue({});
-  expect(app.dispatch("keydown", { key: "BrowserBack" })).toBe(true);
+  expect(app.dispatch("keydown", { key: "BrowserBack" })).toBe(false);
+  expect(app.dispatch("mousedown", { button: 3 })).toBe(false);
   expect(app.moves).toEqual([]);
   app.doc.querySelector.mockReturnValue(null);
   app.stop?.();

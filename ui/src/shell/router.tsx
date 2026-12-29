@@ -10,22 +10,39 @@ const listeners = new Set<() => void>();
 // Keep just the extent of this window's app history across a reload. The
 // browser's history.length includes any sites opened before or after the app.
 const depthKey = "chausar.desktop-history";
-function restoredDepth() {
+const indexNow = () => (window.history.state as { i?: number } | null)?.i ?? 0;
+function restoredDepth(persisted = false) {
   if (typeof window === "undefined" || !window.__TAURI__) return 0;
   const stack = window.history.state?.stack;
   if (!stack) return 0;
   try {
     const saved = JSON.parse(window.sessionStorage.getItem(depthKey) ?? "null");
-    return saved?.stack === stack && Number.isSafeInteger(saved.depth) && saved.depth < window.history.length
-      ? saved.depth
-      : 0;
+    if (saved?.stack !== stack || !Number.isSafeInteger(saved.depth) || saved.depth >= window.history.length)
+      return 0;
+
+    // Another document can replace the forward branch without changing the
+    // length of browser history. Only count entries that still belong here.
+    const nav = window.navigation;
+    if (nav?.currentEntry) {
+      const entries = nav.entries();
+      let depth = indexNow();
+      for (let i = nav.currentEntry.index + 1; entries[i]?.sameDocument; i++) depth++;
+      return Math.min(saved.depth, depth);
+    }
+
+    // Older webviews can verify a reload but not the forward branch on return.
+    // Keep the known prefix so subsequent reloads still allow steps within it.
+    const timing = window.performance.getEntriesByType("navigation")[0] as
+      PerformanceNavigationTiming | undefined;
+    if (!persisted && timing?.type === "reload") return saved.depth;
+    window.sessionStorage.setItem(depthKey, JSON.stringify({ stack, depth: indexNow() }));
+    return indexNow();
   } catch {
     return 0;
   }
 }
 let length = restoredDepth();
 let stepping = false;
-const indexNow = () => (window.history.state as { i?: number } | null)?.i ?? 0;
 let place: Place = read();
 
 function read(): Place {
@@ -46,6 +63,14 @@ function changed() {
 if (typeof window !== "undefined")
   window.addEventListener("popstate", () => {
     stepping = false;
+    changed();
+  });
+
+if (typeof window !== "undefined" && window.__TAURI__)
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    stepping = false;
+    length = restoredDepth(true);
     changed();
   });
 
