@@ -116,3 +116,55 @@ for (const narrow of [false, true]) {
     await expect(page.getByRole("main").first()).not.toContainText(input.note);
   });
 }
+
+test("approving a private draft does not also approve a versioned rewrite", async ({ app, page }) => {
+  const ws = await app.workspace("Two revisions");
+  const agent = ((await app.call("agents.list", {}, ws)) as Agent[]).find((a) => a.name === "Chausar")!;
+  await app.call("agents.update", { id: agent.id, autonomy: "suggest" }, ws);
+  const chat = (await app.call("conversations.create", { title: "Two captions" }, ws)) as Conversation;
+  const when = "Prepare captions and correct them";
+  const path = "Captions/scene.z93q";
+  const original = { path, text: "Private first version", attach_to_reply: true };
+  const revised = { ...original, text: "Final private version", note: "Private context", expect_version: 1 };
+  let resumed = false;
+  app.ai.turns.push(
+    {
+      when,
+      steps: [() => ({ tool: { name: "files.write", input: original } }), () => ({ text: "Please review." })],
+    },
+    {
+      when: "The owner said yes",
+      steps: [
+        () => {
+          if (resumed) return { text: "Ready." };
+          resumed = true;
+          return { tool: { name: "files.write", input: revised } };
+        },
+        () => ({ text: "Please check the change." }),
+      ],
+    },
+  );
+  const pending = () => app.call("approvals.list", { state: "pending" }, ws) as Promise<Approval[]>;
+  await app.call("messages.send", { conversation_id: chat.id, text: when }, ws);
+  await expect.poll(pending).toMatchObject([{ private_reply: true, input: original }]);
+  const [first] = await pending();
+  await app.call("approvals.answer", { id: first!.id, approve: true, seen: first!.facts.bound }, ws);
+  await expect.poll(pending).toMatchObject([{ private_reply: true, input: revised }]);
+  const [second] = await pending();
+  expect(second!.facts.bound).not.toBe(first!.facts.bound);
+  await expect(app.call("files.read", { path }, ws)).rejects.toThrow();
+  await app.open(page, "/approvals", ws);
+  const card = page.getByRole("article", { name: "Prepare a file for one chat reply" });
+  await expect(card).toContainText(path);
+  await expect(card).not.toContainText(revised.text);
+  await expect(card).not.toContainText(revised.note);
+  await expect(card.getByRole("button", { name: /More|Always|Edit first|hour/ })).toHaveCount(0);
+  await card.getByRole("button", { name: "Allow once", exact: true }).click();
+  await expect
+    .poll(async () => app.call("files.read", { path }, ws).catch(() => null))
+    .toMatchObject({ text: revised.text });
+  const messages = (await app.call("messages.list", { conversation_id: chat.id }, ws)) as Message[];
+  const parts = messages.flatMap((m) => m.parts.filter((part) => part.type === "file"));
+  expect(parts).toMatchObject([{ version: 2 }]);
+  expect(await app.call("permissions.list", {}, ws)).toEqual([]);
+});
