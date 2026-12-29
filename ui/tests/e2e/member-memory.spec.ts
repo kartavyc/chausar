@@ -349,6 +349,7 @@ test("a member follows up a team message privately and returns to it", async ({ 
   await expect(panel.getByText("Saffron confirmed.", { exact: true })).toBeVisible();
   await grant("view");
   await expect(panel.getByText("Saffron confirmed.", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("You can look here. Only people who may work here can write.")).toBeVisible();
   await menu();
   await expect(page.getByRole("menuitem", { name: "Copy message" })).toBeVisible();
   await expect(action).toHaveCount(0);

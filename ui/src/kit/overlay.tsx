@@ -111,7 +111,13 @@ if (typeof document !== "undefined")
     "focusin",
     (e) => {
       const el = e.target;
-      if (el instanceof HTMLElement && !el.closest("[role=dialog],[role=alertdialog]")) lastOutside = el;
+      if (!(el instanceof HTMLElement) || el.closest("[role=dialog],[role=alertdialog]")) return;
+      // The menu item disappears when its dialog opens. Keep the button that opened the menu.
+      const menu = el.closest('[role="menu"]');
+      const trigger = menu?.getAttribute("aria-labelledby");
+      const button = trigger && document.getElementById(trigger);
+      if (button && button.getAttribute("aria-haspopup") === "menu") lastOutside = button;
+      else if (!menu) lastOutside = el;
     },
     true,
   );

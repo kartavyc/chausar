@@ -42,6 +42,7 @@ test("members message one another outside AI history, reply and switch people an
   );
   const [a, b] = [members[0]!, members[1]!];
   const open = async (tab: Page, name: string) => {
+    await tab.getByRole("button", { name: "Conversations", exact: true }).click();
     await tab.getByRole("button", { name: "Direct messages" }).click();
     await tab.getByRole("button", { name: new RegExp(name) }).click();
   };

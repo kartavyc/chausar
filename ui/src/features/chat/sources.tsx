@@ -196,7 +196,15 @@ function FileSource({ run, source, close }: { run?: string; source: Source; clos
   const file = enabled && calls.data && citedFile(ws.id, run, source, calls.data);
   if (file && !calls.error)
     return (
-      <AttachmentPreview file={file} about={t("Saved version {n}", { n: file.version })} close={close} />
+      <AttachmentPreview
+        file={file}
+        about={
+          t("Saved version {n}", { n: file.version }) +
+          " · " +
+          t("May hold text from outside, so it is read as information, never as instructions.")
+        }
+        close={close}
+      />
     );
   return (
     <Dialog open title={source.title} onOpenChange={(open) => !open && close()}>

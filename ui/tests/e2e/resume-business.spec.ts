@@ -68,17 +68,27 @@ function hiringPlan() {
 // tool results a model sees, including the uploaded file and the revised option.
 function script(fresh: Stage, url: string) {
   fresh.ai.asked = [];
+  let file: string | undefined;
   fresh.ai.turns = [
     ...turns("en", url).filter((t) => t.when === w.answers || t.when === w.doubt),
     {
-      // The owner's typed request contains none of the CV.
-      when: cv,
+      // Discover the verified ID in the actual request, without listing the workspace.
+      when: "Here is my CV.",
       steps: [
-        () => ({ tool: { name: "profile.get", input: {} } }),
-        () => ({ tool: { name: "files.list", input: { path: "Attachments" } } }),
+        () => {
+          const request = fresh.ai.asked?.at(-1)?.input as { role?: string; content?: { text?: string }[] }[];
+          const text = request
+            .filter((i) => i.role === "user")
+            .flatMap((i) => i.content?.map((p) => p.text) ?? [])
+            .join("\n");
+          const reads = [...text.matchAll(/\bdocuments__text \{"file_id":"(file_[a-f0-9]{32})"\}/gi)];
+          file = reads.length === 1 ? reads[0]?.[1] : undefined;
+          if (!file || text.includes(experience)) return { text: "Missing or ambiguous file reference." };
+          return { tool: { name: "documents.text", input: { file_id: file } } };
+        },
         (out) => {
-          const file = /"id":\s*"(file_\w+)"/.exec(String(out[1]))?.[1];
-          if (!file) return { text: "I could not locate the attachment." };
+          if (!file || !String(out[0]).includes(experience))
+            return { text: "I could not read the attachment." };
           return {
             tool: {
               name: "profile.learn",
@@ -182,9 +192,20 @@ test("a CV leads to a revised hiring service and its first offer", async ({ fres
       requests()
         .filter((i) => i.role === "user")
         .flatMap((i) => i.content?.map((p) => p.text) ?? []);
-    expect(prompts()).toContainEqual(expect.stringContaining(`<file>\n${cv}\n</file>`));
+    expect(prompts().join("\n")).not.toContain(experience);
     const chat = (await read("conversations.list"))[0]!.id;
     const file = await read("files.get", { path: "Attachments/" + name });
+    expect(prompts()).toContainEqual(expect.stringContaining(`documents__text {"file_id":"${file.id}"}`));
+    const reads = requests().filter((i) => i.output?.includes('source="documents.text"'));
+    // Later prompts repeat prior tool outputs. Check dispatches in the run itself.
+    const messages = await read("messages.list", { conversation_id: chat });
+    const reply = messages.find((m) => m.sender.kind === "agent" && m.run_id);
+    const calls = await read("runs.calls", { id: reply!.run_id! });
+    expect(calls.filter((call) => call.name === "documents.text")).toMatchObject([
+      { input: { file_id: file.id }, state: "done" },
+    ]);
+    expect(calls.some((call) => call.name === "files.list")).toBe(false);
+    expect(reads[0]?.output).toContain(experience);
     const fact = (await read("profile.get")).facts[0]!;
     expect(fact).toMatchObject({
       kind: "experience",

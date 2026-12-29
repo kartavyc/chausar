@@ -196,6 +196,7 @@ test("a joined desktop owner reviews a server ZIP in the selected workspace and 
   };
 
   await page.goto(desktop + "/");
+  await button("Look around first").click();
   await openTransfer();
   await section.getByRole("button", { name: "Prepare ZIP" }).click();
   const archive = await save();
@@ -212,6 +213,7 @@ test("a joined desktop owner reviews a server ZIP in the selected workspace and 
   ]);
   expect(joined.ok()).toBe(true);
   const { ok: device } = (await joined.json()) as { ok: Joined };
+  await button("Look around first").click();
   await chooseWorkspace("Proofing room");
   await openTransfer();
   const host = new URL(second.url).host;

@@ -30,7 +30,7 @@ test.beforeEach(async ({ app, page, context }) => {
 });
 
 const historyButton = (page: Page, name: "Back" | "Forward") =>
-  page.getByRole("main").getByRole("button", { name, exact: true });
+  page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name, exact: true });
 const folderRow = (page: Page, name: string) =>
   page.locator("[data-rows]").getByRole("button", { name, exact: true });
 const folderCrumb = (page: Page, name: string) =>

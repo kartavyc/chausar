@@ -112,7 +112,7 @@ test("a widget is changed, watched and commented on, and an earlier version come
   await talk.getByLabel("Add a comment").fill("Check the referral numbers on Friday");
   await talk.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(talk.getByText("Check the referral numbers on Friday")).toBeVisible();
-  await expect(talk.getByText(/^You/)).toBeVisible();
+  await expect(talk.getByText(/^You · Whole dashboard ·/)).toBeVisible();
   await talk.getByRole("button", { name: "Close", exact: true }).last().click();
   // Earlier versions: go back to the first, and the change is undone as a new version.
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();

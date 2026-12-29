@@ -132,7 +132,9 @@ test("a person waits for a routine in a chat and follows it through a restart", 
   expect(await fresh.call("routines.list", {}, ws)).toHaveLength(1);
 
   await choose(page);
-  await expect(page.getByText("This chat is already waiting for that routine.")).toBeVisible();
+  await expect(
+    page.getByText("This chat is already waiting for that routine.", { exact: true }),
+  ).toBeVisible();
   await expect(card(page)).toHaveCount(1);
 
   await fresh.call("routines.run_now", { id: routine.id }, ws);

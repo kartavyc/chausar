@@ -65,12 +65,12 @@ test("work search and task status controls fit on a Hindi phone", async ({ app, 
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
   await page.setViewportSize({ width: 390, height: 844 });
   await app.open(page, "/work", ws);
-  const search = page.getByRole("searchbox", { name: "काम, नतीजे या एजेंट खोजें" });
+  const search = page.getByRole("searchbox", { name: "काम, अलग चैट या एजेंट खोजें" });
   await search.fill("किताब");
   await expect(page.getByText("पहला काम", { exact: true })).toBeVisible();
   await expect(page.getByText("दूसरा काम", { exact: true })).toHaveCount(0);
   await search.clear();
-  await page.getByRole("combobox", { name: "काम की स्थिति" }).click();
+  await page.getByRole("combobox", { name: "काम और चैट छाँटें" }).click();
   await page.getByRole("option", { name: "समय निकल गया" }).click();
   await expect(page.getByText("दूसरा काम", { exact: true })).toHaveCount(0);
   await expect(page.getByText("पहला काम", { exact: true })).toBeVisible();

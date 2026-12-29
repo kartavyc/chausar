@@ -29,6 +29,7 @@ test("preview choices follow a second window, keep chat navigation and open only
   await expect(pictures).toBeChecked();
   const second = await context.newPage();
   await app.open(second, "/chat/" + chat.id, ws);
+  await second.getByRole("button", { name: "Conversations", exact: true }).click();
   const listItem = second.locator("li", {
     has: second.getByRole("link", { name: "Listing review", exact: true }),
   });
@@ -72,6 +73,8 @@ test("preview choices follow a second window, keep chat navigation and open only
   await page.screenshot({ path: info.outputPath("privacy.png") });
   await page.getByRole("button", { name: "Reset previews" }).click();
   await expect(photo).toBeVisible();
+  const conversations = second.getByRole("button", { name: "Conversations", exact: true });
+  if ((await conversations.getAttribute("aria-expanded")) === "false") await conversations.click();
   await expect(listItem).toContainText(snippet!);
   await expect(recent).toContainText(snippet!);
   await page.getByRole("link", { name: "Notice previews", exact: true }).press("Enter");

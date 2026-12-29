@@ -63,6 +63,7 @@ test("desktop find highlights the open chat and steps back through virtual histo
   await expect(composer).toHaveValue("Unsent note");
   await expect(page.getByRole("button", { name: "Find in this conversation" })).toBeFocused();
 
+  await page.getByRole("button", { name: "Chat tools", exact: true }).click();
   const pinned = page.getByRole("button", { name: "Pinned messages" });
   await pinned.click();
   const pins = page.getByRole("dialog", { name: "Pinned messages" });
@@ -141,6 +142,7 @@ test("Hindi find discards late answers and resets when another chat opens", asyn
     .poll(() => page.evaluate(() => Array.from(CSS.highlights.get("chat-find-active") ?? [], String)))
     .toEqual(["गुलाब"]);
   await expect(find.getByRole("button", { name: "अगला नतीजा" })).toBeDisabled();
+  await page.getByRole("button", { name: "बातचीत", exact: true }).click();
   await page.getByRole("link", { name: "दूसरी बातचीत", exact: true }).click();
   await expect(find).toBeHidden();
   await opener.press("Control+f");

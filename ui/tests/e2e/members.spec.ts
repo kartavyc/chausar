@@ -178,8 +178,12 @@ test("a viewer walks the workspace and is offered nothing to change", async ({ b
   const resultsButton = page.getByRole("button", { name: "Files and results", exact: true });
   await resultsButton.click();
   const usage = page.getByRole("dialog", { name: "Chat history and AI usage" });
-  const checkUsage = async () => {
-    await page.getByRole("button", { name: "Chat history and AI usage", exact: true }).click();
+  const more = page.getByRole("button", { name: "More for this conversation", exact: true });
+  const checkUsage = async (compact = false) => {
+    if (compact) await more.click();
+    await page
+      .getByRole(compact ? "menuitem" : "button", { name: "Chat history and AI usage", exact: true })
+      .click();
     await expect(usage.getByText(/Your chat stays intact/)).toBeVisible();
     await expect(usage.getByRole("button", { name: /Shorten|Save|Update|Edit/ })).toHaveCount(0);
     await expect(usage.getByText(/Account limits for/)).toHaveCount(0);
@@ -197,26 +201,25 @@ test("a viewer walks the workspace and is offered nothing to change", async ({ b
   await checkUsage();
   const prior = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
-  await resultsButton.click();
+  await more.click();
+  await expect(page.getByRole("menuitem", { name: /Rename|Delete|Edit|Archive|Pin|Clear/ })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Files and results", exact: true }).click();
   await expect(picker).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await expect(resultsButton).toBeFocused();
-  await expect(page.getByRole("button", { name: "More for this conversation" })).toHaveCount(0);
+  await expect(more).toBeFocused();
 
-  // With animations on, a just-dismissed tooltip can still be in the keyboard layer stack.
+  // The compact menu must return keyboard focus after its dialog closes.
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  const usageButton = page.getByRole("button", { name: "Chat history and AI usage", exact: true });
-  await usageButton.focus();
-  await expect(page.getByRole("tooltip", { name: "Chat history and AI usage" })).toBeVisible();
-  await page.keyboard.press("Enter");
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "Chat history and AI usage", exact: true }).press("Enter");
   await expect(usage.getByRole("button", { name: "Close" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(usage).toHaveCount(0);
-  await expect(usageButton).toBeFocused();
+  await expect(more).toBeFocused();
   await page.emulateMedia({ reducedMotion: "reduce" });
 
-  await checkUsage();
+  await checkUsage(true);
   await page.setViewportSize(prior);
   const said = page.getByRole("article").first();
   await said.hover();

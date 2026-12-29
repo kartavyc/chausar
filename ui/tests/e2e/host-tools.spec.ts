@@ -36,8 +36,12 @@ test("a second business can get only reviewed list fields and loses access after
   expect(JSON.stringify(peer)).not.toContain(code);
   const find = peer.tools.find((t) => t.name === "list_agents")!;
   const get = (name: string, input = {}) => app.call("tools.call", { name, input }, guest);
+  // The pairing code is single-use. Complete review before the first read.
+  // Changing classifications on a used connection deliberately retires it.
   for (const tool of peer.tools) {
     await app.call("mcp.classify", { id, tool: tool.tool, effect: "fetch" }, guest);
+  }
+  for (const tool of peer.tools) {
     const text = JSON.stringify(await get(tool.tool));
     expect(text, tool.name).toContain("rows");
     expect(text).not.toContain("instructions");

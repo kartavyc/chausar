@@ -61,7 +61,7 @@ export function VoiceMode({
           aria-label={t("Voice mode")}
           title={t("Voice mode")}
           disabled={disabled || slot.busy}
-          className="w-8 rounded-full! bg-inner px-0! text-sm touch:h-10 touch:w-10 @min-[38rem]/controls:w-auto! @min-[38rem]/controls:px-3!"
+          className="w-8 rounded-full! bg-inner px-0! text-sm touch:h-10 touch:w-10 @max-[38rem]/controls:bg-accent-soft! @max-[38rem]/controls:text-accent-text! @min-[38rem]/controls:w-auto! @min-[38rem]/controls:px-3!"
         >
           <AudioLines size={17} strokeWidth={1.75} aria-hidden />
           <span className="hidden @min-[38rem]/controls:inline">{t("Voice mode")}</span>
@@ -243,7 +243,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
       <div
         key={ready ? (settings ? "settings" : "start") : "call"}
         className={cx(
-          "flex min-h-0 flex-1 flex-col overflow-auto px-6 py-4 narrow:px-3",
+          "flex min-h-0 flex-1 flex-col overflow-auto px-6 py-4 narrow:px-3 narrow:py-2",
           welcome && "items-center",
         )}
       >
@@ -283,7 +283,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
         {ready ? (
           <div
             className={cx(
-              "mx-auto flex w-full max-w-md shrink-0 flex-col items-center gap-4 py-4",
+              "mx-auto flex w-full max-w-md shrink-0 flex-col items-center gap-4 py-4 narrow:gap-2 narrow:py-2",
               welcome && "mb-auto",
             )}
           >
@@ -397,7 +397,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
           </p>
         )}
       </div>
-      <footer className="space-y-3 border-t border-line px-6 py-4 narrow:px-3">
+      <footer className="space-y-3 border-t border-line px-6 py-4 narrow:space-y-2 narrow:px-3 narrow:py-2">
         {typing && <TypedTurn target={target} send={v.typeTurn} online={v.online} />}
         {playback && (
           <div className="flex flex-wrap items-center justify-center gap-2">

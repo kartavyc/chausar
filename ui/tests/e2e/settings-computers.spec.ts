@@ -46,6 +46,7 @@ test("desktop settings follow the selected computer through switches and a recon
   await expect(workspaceName).toHaveValue("Paper studio");
   await section("This device");
   await dark.click();
+  await expect(dark).toBeChecked();
   await section("Browser profiles");
   await expect(browserLanguage).toHaveText("हिन्दी");
 
@@ -53,7 +54,7 @@ test("desktop settings follow the selected computer through switches and a recon
   await settings.click();
   await expect(remote).toHaveAttribute("aria-pressed", "true");
   await section("This device");
-  await expect(dark).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Same as computer", exact: true })).toBeChecked();
   await expect(page.getByText("Connected to Print studio server", { exact: true })).toBeVisible();
   await section("Workspace");
   await expect(workspaceName).toHaveValue("Print studio");
@@ -82,6 +83,8 @@ test("desktop settings follow the selected computer through switches and a recon
   await expect(local).toHaveAttribute("aria-pressed", "true");
   await section("Workspace");
   await expect(workspaceName).toHaveValue("Paper studio");
+  await section("This device");
+  await expect(dark).toBeChecked();
   await section("Browser profiles");
   await expect(browserLanguage).toHaveText("हिन्दी");
   await page.reload();

@@ -5,6 +5,7 @@ test.use({ launchOptions: { args: ["--mute-audio", "--autoplay-policy=no-user-ge
 
 async function studio(page: Page, app: Stage, englishOnly = false, hindi = false) {
   const ws = await app.workspace("Voice controls");
+  const lead = (await app.call("agents.lead", {}, ws)) as { id: string };
   await page.addInitScript((hi) => {
     if (hi) {
       const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
@@ -88,7 +89,15 @@ async function studio(page: Page, app: Stage, englishOnly = false, hindi = false
           listen: englishOnly && req.op === "voice.status" ? "openai" : "this_computer",
         });
       if (req.op === "voice.live_status") return reply({ connected: true, voices: ["marin"] });
-      // Empty background polls carry no audio. All other voice requests stay observable.
+      // Only the exact recipient lookup and empty polls are metadata. Count any extra data.
+      if (
+        req.op === "voice.chat_target" &&
+        req.input?.agent_id === lead.id &&
+        Object.keys(req.input).every(
+          (key) => key === "agent_id" || (key === "choice" && req.input.choice === null),
+        )
+      )
+        return server.send(raw);
       if (req.op === "voice.incoming_calls" && JSON.stringify(req.input) === "{}") return server.send(raw);
       if (req.op?.startsWith("voice.") || req.op === "messages.send") requests.push(req.op);
       if (req.op?.startsWith("voice.hear")) languages.push(req.input.language);

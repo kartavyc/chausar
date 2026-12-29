@@ -169,7 +169,7 @@ test("another workspace cannot reuse this skill draft and revoked access never f
   );
 });
 
-test("finish a front desk installation by opening the required mail service, with the install window dismissed", async ({
+test("finish a front desk installation by reviewing the required mailbox and returning to the installed agent", async ({
   app,
   page,
 }) => {
@@ -181,7 +181,10 @@ test("finish a front desk installation by opening the required mail service, wit
   const done = page.getByRole("dialog", { name: /is installed/ });
   await expect(done.getByRole("button", { name: "Try in chat" })).toHaveCount(0);
   await done.getByRole("button", { name: /Connect .+/ }).click();
-  await expect(page).toHaveURL(/panel=connector.*mail/);
+  const review = page.getByRole("dialog", { name: "Email (IMAP and SMTP)" });
+  await expect(review.getByRole("button", { name: "Set up a direct account" })).toBeVisible();
+  await review.getByRole("button", { name: "Back to agent" }).click();
+  await done.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page).not.toHaveURL(/install=1/);
   await expect(done).toHaveCount(0);
 });
