@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 enum Grant {
     Bearer(Actor),
-    Link(Arc<Links>, Issued),
+    Link(Arc<Links>, Box<Issued>),
 }
 
 pub(super) struct DownloadAccess {
@@ -39,7 +39,7 @@ impl DownloadAccess {
         Ok(Self {
             k: k.clone(),
             ws: issued.workspace_id.clone(),
-            grant: Grant::Link(links, issued),
+            grant: Grant::Link(links, Box::new(issued)),
             connection,
         })
     }

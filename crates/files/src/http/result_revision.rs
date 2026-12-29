@@ -37,7 +37,7 @@ impl fmt::Debug for ResultRevision {
 }
 
 pub(super) fn device(c: &Ctx) -> Option<&str> {
-    c.authenticated_device().or_else(|| match &c.actor {
+    c.authenticated_device().or(match &c.actor {
         Actor::Person { device_id, .. } => Some(device_id.as_str()),
         _ => None,
     })

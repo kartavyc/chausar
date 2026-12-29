@@ -79,7 +79,7 @@ pub struct Peer<'a> {
     pub native_openrouter: bool,
 }
 impl Peer<'_> {
-    pub fn detail<'a>(self, text: &'a str) -> &'a str {
+    pub fn detail(self, text: &str) -> &str {
         if self.private { "custom server response omitted" } else { text }
     }
 }

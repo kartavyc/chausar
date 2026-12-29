@@ -98,6 +98,7 @@ impl Kind {
 
 /// Reads the key when it is needed, so it is never kept around.
 pub type KeySource = Arc<dyn Fn() -> Result<Option<Secret>> + Send + Sync>;
+type ModelCache = Arc<Mutex<Option<(Instant, Vec<ModelInfo>)>>>;
 const FRESH: Duration = Duration::from_secs(600);
 
 #[derive(Clone)]
@@ -110,7 +111,7 @@ pub struct Api {
     official: bool,
     key: KeySource,
     wire: Arc<dyn Wire>,
-    models: Arc<Mutex<Option<(Instant, Vec<ModelInfo>)>>>,
+    models: ModelCache,
     openrouter: Arc<openrouter::Catalog>,
     manual: Option<String>,
     verify_model: bool,
