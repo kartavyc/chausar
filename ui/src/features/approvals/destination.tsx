@@ -3,7 +3,7 @@ import type { Approval } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { StateIcon, nice } from "@/kit";
-import { addresses, everyone, pageOf } from "./who";
+import { everyone, pageOf } from "./who";
 
 /** The service this would go through, when it needs an account and none is connected yet: then a yes
  * could only fail, so the card offers to connect it instead. */
@@ -31,19 +31,37 @@ export function Destination({
   const listed = useOp("connectors.list", {}, { enabled: Boolean(connector) });
   const card = listed.data?.connectors.find((c) => c.id === connector);
   const all = everyone(a.facts);
-  // With no name to show, the sentence above is already the address.
-  const said = all.length === 1 && a.summary.includes(all[0] ?? "\0");
+  // A substring of the headline can be a different address. Show the full, isolated destinations.
+  const said = all.length === 1 && a.summary === all[0];
   const page = pageOf(a);
   const parts = [
-    page,
-    all.length > 0 && !said && addresses(a.facts),
     !page && connector && (card?.name ?? nice(connector)),
     account && t("from {account}", { account }),
     card?.needs_account && !card.connections.length && t("not connected yet"),
   ].filter(Boolean);
   return (
     <>
-      {parts.length > 0 && <p className="text-fg2 wrap-anywhere">{parts.join(" · ")}</p>}
+      {page && (
+        <p dir="ltr" className="text-sm text-fg2 wrap-anywhere">
+          {page}
+        </p>
+      )}
+      {all.length > 0 && !said && (
+        <p className="text-sm text-fg2 wrap-anywhere">
+          {t("Goes to")}{" "}
+          {all.map((address, index) => (
+            <span key={index}>
+              {index > 0 && ", "}
+              <bdi>{address}</bdi>
+            </span>
+          ))}
+        </p>
+      )}
+      {parts.length > 0 && (
+        <p className="text-sm text-fg2 wrap-anywhere">
+          <bdi>{parts.join(" · ")}</bdi>
+        </p>
+      )}
       {changed && (
         <p className="mt-1 flex items-center gap-1.5 font-medium wrap-anywhere">
           <StateIcon tone="needs" />{" "}

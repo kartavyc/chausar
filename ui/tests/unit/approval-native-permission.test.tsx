@@ -353,3 +353,97 @@ it.each([
   expect(html).not.toContain("The outcome of an action");
   expect(html).not.toContain("Permission delivery cancelled");
 });
+
+it.each([
+  [
+    "en",
+    "Allow possible payment",
+    "Browser action completed. Check the outcome on the site.",
+    "Request details",
+  ],
+  ["hi", "संभावित भुगतान की अनुमति दें", "ब्राउज़र में कार्रवाई पूरी हुई। साइट पर नतीजा जाँचें।", "अनुरोध की जानकारी"],
+] as const)(
+  "keeps a browser request's risk and destination visible without claiming a payment in %s",
+  (language, allow, result, details) => {
+    prefs.set((p) => ({ ...p, language }));
+    const browser = {
+      tool: "browser.pay",
+      effect: "spend" as const,
+      title: "Checkout",
+      summary: "Review this control",
+      facts: { quoted: true },
+      input: { url: "https://store.example/checkout", label: "Continue" },
+    };
+    const pending = card({ ...browser, state: "pending" });
+    expect(pending).toContain(allow);
+    expect(pending).toContain("store.example/checkout");
+    expect(pending).toContain("Continue");
+    expect(pending).not.toContain(details);
+    const settled = card({ ...browser, state: "done" });
+    expect(settled).toContain(result);
+    expect(settled).toContain(details);
+    expect(settled).toContain('aria-expanded="false"');
+    expect(settled).not.toMatch(/>Paid<|>Pay<|spinner/);
+  },
+);
+
+it("does not abbreviate recipients or hide legacy outgoing data behind the extra details control", () => {
+  const recipients = ["one@example.test", "two@example.test", "three@example.test", "four@example.test"];
+  const html = card({
+    state: "pending",
+    tool: "notifications.send",
+    effect: "send",
+    facts: { recipient: recipients[0], recipients: recipients.slice(1), account: "Sample mailbox" },
+    input: {
+      body: "नमस्ते ".repeat(100) + "last line",
+      subject: "A note",
+      receipt: "data to send",
+      attachment: "bill.pdf",
+      format: "plain",
+      copies: 4,
+      account: "Sample mailbox",
+    },
+  });
+  for (const address of recipients) expect(html).toContain("<bdi>" + address + "</bdi>");
+  expect(html).toContain("last line");
+  expect(html).toContain("bill.pdf");
+  expect(html).toContain("data to send");
+  expect(html).not.toMatch(/and 2 more|line-clamp|more details/);
+});
+
+it("keeps the full checked message and the engine's warning in view before sending", () => {
+  const text = "नमस्ते ".repeat(100) + "अंतिम पंक्ति";
+  const html = card({
+    state: "pending",
+    tool: "notifications.send",
+    effect: "send",
+    facts: { shown: [{ label: "Message", text, display: text + " [ZWSP]", warning: "Check this space" }] },
+    input: { body: text },
+  });
+  expect(html).toContain("अंतिम पंक्ति [ZWSP]");
+  expect(html).toContain("Check this space");
+  expect(html).not.toMatch(/line-clamp|Show all of it/);
+});
+
+it("separates approval, receipt evidence and completion, even across a stale receipt refresh", () => {
+  const mail = {
+    tool: "notify.send",
+    effect: "send" as const,
+    input: { text: "Saved note" },
+    summary: "Send a note",
+  };
+  expect(card({ ...mail, state: "approved" })).toContain("Approved, awaiting result");
+  const failure = {
+    ...mail,
+    state: "failed" as const,
+    result: { code: "uncertain", data: { receipt_id: "rct_sample" } },
+  };
+  const receipt = { id: "rct_sample", state: "confirmed", workspace_id: request.workspace_id };
+  read.mockImplementation((op) =>
+    op === "receipts.get" ? { data: { ...receipt, workspace_id: "different" } } : undefined,
+  );
+  expect(card(failure)).toContain("Please check");
+  read.mockImplementation((op) => (op === "receipts.get" ? { data: receipt } : undefined));
+  expect(card(failure)).toContain("Receipt confirmed. Check the full result.");
+  expect(card(failure)).not.toContain(">Sent<");
+});

@@ -157,3 +157,112 @@ it("keeps older waiting decisions discoverable and withholds timing without perm
   expect(activity().textContent).not.toContain("7 s");
   expect(readRun).toHaveBeenLastCalledWith("runs.get", { id: reply.run_id }, { enabled: false });
 });
+
+const button = (words: string) =>
+  dom.body.find((el) => el.tagName === "BUTTON" && el.textContent === words)[0]!;
+
+it.each(["complete", "failed", "stopped"] as const)(
+  "keeps a legacy running call in a %s message without claiming an outcome or spinning",
+  async (state) => {
+    const stale = { ...calls[0]!, state: "running" as const };
+    await render([stale, decision, { ...calls[1]!, state: "waiting" }], state);
+    expect(activity().textContent).toContain("1 cut short");
+    expect(activity().textContent).toContain("Decision requested for review shelf 2");
+    expect(activity().textContent).not.toContain("Working");
+    await click(activity());
+    expect(list()?.textContent).toContain("Review shelf 1");
+    expect(list()?.textContent).toContain("Cut short");
+    expect(list()?.textContent).not.toMatch(/Working|Done|Waiting for you|PRIVATE_ARGUMENT/);
+    expect(dom.body.find((el) => !!el.getAttribute("class")?.includes("spinner"))).toHaveLength(0);
+    expect(dom.body.textContent).toContain("Review the sample order");
+    expect(stale.state).toBe("running");
+  },
+);
+
+it("stops presenting a superseded writer as live even before the final message refresh", async () => {
+  const active = { ...calls[0]!, state: "running" as const };
+  await render([active], "writing");
+  expect(list()?.textContent).toContain("Working");
+  await act(async () => root.render(<Parts parts={[active]} liveRun={false} activityMessage={reply} />));
+  expect(activity().textContent).toContain("1 cut short");
+  expect(dom.body.textContent).not.toContain("Working");
+  expect(activity().getAttribute("aria-expanded")).toBe("false");
+});
+
+it.each([
+  [
+    "en",
+    "88 earlier steps",
+    "Show failed and interrupted steps",
+    "Show all steps",
+    "24 did not work",
+    "2 sites requested",
+  ],
+  ["hi", "88 पिछले कदम", "असफल और अधूरे कदम दिखाएँ", "सभी चरण दिखाएँ", "24 नहीं हुए", "2 साइटों के लिए अनुरोध"],
+] as const)(
+  "reveals earlier attempts and filters failures in a long live chain in %s",
+  async (language, earlier, problems, all, failed, sites) => {
+    prefs.set({ ...initialPrefs, language });
+    const chain = Array.from({ length: 94 }, (_, i): ToolPart => ({
+      ...calls[0]!,
+      call: "lookup-" + i,
+      name: "web.fetch",
+      input: {
+        url: "https://" + (i % 2 ? "shop" : "notes") + ".example/PRIVATE_ARGUMENT?name=PRIVATE_ARGUMENT",
+      },
+      summary: "Read https://shop.example/PRIVATE_ARGUMENT",
+      state: i < 24 ? "failed" : i === 93 ? "running" : "done",
+    }));
+    await render([chain[0]!, decision, ...chain.slice(1)], "writing");
+    expect(activity().textContent).toContain(failed);
+    expect(activity().textContent).toContain(sites);
+    expect(list()?.textContent).toContain("https://shop.example");
+    await click(button(earlier));
+    expect(list()?.find((el) => el.tagName === "LI")).toHaveLength(94);
+    expect(button(problems).getAttribute("aria-controls")).toBe(list()?.getAttribute("id"));
+    await click(button(problems));
+    expect(list()?.find((el) => el.tagName === "LI")).toHaveLength(24);
+    expect(dom.body.textContent).not.toContain("PRIVATE_ARGUMENT");
+    expect(dom.body.textContent).toContain("Review the sample order");
+    await click(button(all));
+    expect(list()?.find((el) => el.tagName === "LI")).toHaveLength(94);
+  },
+);
+
+it("keeps snapshots of the same run independent even when its current plan differs", async () => {
+  readRun.mockReturnValue({ data: { ...timing, plan: [{ text: "A later plan", state: "active" }] } });
+  const parts: Part[] = [
+    calls[0]!,
+    { type: "plan", steps: [{ state: "active", text: "Compare **रंग** 🎨" }] },
+  ];
+  await render(parts, "complete");
+  expect(dom.body.textContent).toContain("Plan at this point");
+  expect(dom.body.textContent).toContain("Compare रंग 🎨");
+  expect(dom.body.textContent).toContain("Last active step");
+  expect(dom.body.textContent).not.toMatch(/A later plan|in progress|All 1 steps done/);
+});
+
+it("offers the matching recovery only and keeps uncertain actions away from retry", async () => {
+  const error = { code: "missing" as const, message: "A missing record.", data: { need: "record" } };
+  await render([{ type: "error", error }], "failed");
+  expect(dom.body.textContent).not.toContain("AI settings");
+  await render([{ type: "error", error: { ...error, data: { need: "provider" } } }], "failed");
+  expect(dom.body.textContent).toContain("AI settings");
+  mayRead.mockReturnValue(false);
+  await render(
+    [
+      {
+        type: "error",
+        error: {
+          ...error,
+          code: "uncertain",
+          recovery: "Try again",
+          data: { provider: "demo", receipt_id: "rct_sample" },
+        },
+      },
+    ],
+    "failed",
+  );
+  expect(dom.body.textContent).toContain("Check whether this happened");
+  expect(dom.body.textContent).not.toMatch(/AI settings|Try again|Check the receipt/);
+});

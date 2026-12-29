@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Message, ToolPart } from "@/engine";
-import { activityTools, activityWindow, settledRunDuration } from "@/features/chat/tool-progress";
+import { laterReply, activityTools, activityWindow, settledRunDuration } from "@/features/chat/tool-progress";
 
 const tool = (call: string): ToolPart => ({
   type: "tool",
@@ -62,4 +62,26 @@ test("uses only the matching settled run's start and end for the duration", () =
   expect(settledRunDuration(message, { ...run, state: "waiting" })).toBeUndefined();
   expect(settledRunDuration({ ...message, state: "failed" }, run)).toBeUndefined();
   expect(settledRunDuration({ ...message, state: "failed" }, { ...run, state: "failed" })).toBe(6500);
+});
+
+test("a stale running event never replaces a final result, including after reloading history", () => {
+  const final = { ...tool("work"), state: "failed" as const };
+  const late = { ...final, state: "running" as const };
+  const calls = [final, late, tool(""), tool("")];
+  expect(activityTools(calls, false)).toEqual([final, tool(""), tool("")]);
+  expect(activityTools(calls, true)).toEqual([final, tool(""), tool("")]);
+});
+
+test("only a later reply from the same writer and run supersedes this message", () => {
+  const next = { ...message, id: "second-reply", seq: message.seq + 1 };
+  expect(laterReply(message, [message, next])).toEqual(next);
+  for (const changed of [
+    { sender: { kind: "owner" as const } },
+    { sender: { kind: "agent" as const, agent_id: "another-agent" } },
+    { conversation_id: "other" },
+    { workspace_id: "other" },
+    { run_id: "other" },
+    { seq: 0 },
+  ])
+    expect(laterReply(message, [message, { ...next, ...changed }])).toBeUndefined();
 });

@@ -1,29 +1,17 @@
 /** What an agent did, as one line a person can read, with every step on demand. */
-import { ChevronRight, Circle, CircleDot } from "lucide-react";
+import { ChevronRight, CircleDot } from "lucide-react";
 import { useId, useState } from "react";
-import { type Message, type Part, type PlanStep, type ToolPart, useOp, useOperations } from "@/engine";
+import { type Message, type Part, type ToolPart, useOp, useOperations } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { go } from "@/shell/router";
 import { useMay } from "@/shell/role";
-import {
-  Button,
-  Code,
-  prefs,
-  useStore,
-  Markdown,
-  Progress,
-  Spinner,
-  StateIcon,
-  type Tone,
-  cx,
-  duration,
-} from "@/kit";
+import { Button, Code, prefs, useStore, Markdown, StateIcon, type Tone, cx, duration } from "@/kit";
 import { ProviderHelp } from "./provider-help";
 import { type ProviderReply, isProviderHelper } from "./provider-help-source";
 import { commandStep, helperStep, privateStep, recentTools, toolName } from "./tool-names";
 import { readOutput } from "./outside";
-import { activityWindow, settledRunDuration } from "./tool-progress";
+import { activityWindow, requestedSite, settledRunDuration, siteRequest } from "./tool-progress";
 import { AgentMail } from "./agent-mail";
 import { grokToolLabel, isGrokMedia } from "./grok-tool";
 
@@ -38,10 +26,19 @@ const toneOf: Record<ToolPart["state"], Tone> = {
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** What this one call did, in its own words. The name of the operation is only a stand-in. */
-export function told(s: Pick<ToolPart, "title" | "summary"> & { name?: string }): string {
+export function told(s: Pick<ToolPart, "title" | "summary" | "input"> & { name?: string }): string {
   if (commandStep(s.name)) return t("Run a command");
   if (helperStep(s.name)) return t("Ask another agent");
   if (s.name && !toolName(s.name)) return t("Use a tool");
+  if (siteRequest(s.name)) {
+    // An operation summary can echo a full URL. The approval itself reviews the exact address.
+    const site = requestedSite(s);
+    const action =
+      s.name === "browser.open" || s.name === "browser.navigate"
+        ? t("Open a web page")
+        : t("Read a web page");
+    return site ? t("{action} on {site}", { action, site }) : action;
+  }
   const label = s.summary?.trim();
   if (label && label !== s.name && label !== "Use " + s.name) return label;
   if (s.name === s.title || s.title === "Use " + s.name) {
@@ -134,22 +131,26 @@ export function Steps({
 export function ToolActivity({
   message,
   tools,
+  live = message.state === "writing",
+  earlierReply,
   expanded,
 }: {
   message: Message;
   tools: ToolPart[];
+  live?: boolean;
+  earlierReply?: boolean;
   expanded: boolean;
 }) {
-  const live = message.state === "writing";
   const mayReadRun = useMay("runs.get");
   const run = useOp(
     "runs.get",
     { id: message.run_id ?? "" },
     {
-      enabled: !!message.run_id && !live && mayReadRun,
+      enabled: !!message.run_id && !earlierReply && message.state !== "writing" && mayReadRun,
     },
   );
-  const elapsed = !run.error && mayReadRun ? settledRunDuration(message, run.data) : undefined;
+  const elapsed =
+    !earlierReply && !run.error && mayReadRun ? settledRunDuration(message, run.data) : undefined;
   return (
     <>
       <StepList steps={tools} expanded={expanded} activity={{ live, elapsed }} />
@@ -177,12 +178,25 @@ function StepList({
   const open = (override?.live === live ? override.open : undefined) ?? (live || expanded);
   const details = useId();
   const tools = steps.filter((s) => s.type === "tool");
+  const [all, setAll] = useState(false);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const problems = tools.filter((s) => s.state === "failed" || s.state === "interrupted");
+  const failed = problems.filter((s) => s.state === "failed").length;
+  const interrupted = problems.length - failed;
+  const filterable = !!activity && problems.length > 0 && problems.length < tools.length && tools.length > 6;
+  const filtered = filterable && issuesOnly;
   const { earlier, shown } = activityWindow(tools, live);
+  const rows = filtered ? problems : live && !all ? shown : steps;
+  const waiting = tools.findLast((s) => s.state === "waiting");
+  const sites = new Set(tools.map(requestedSite).filter(Boolean));
+  const title =
+    waiting && !live
+      ? t("Decision requested for {what}", { what: within(waiting) })
+      : live && tools.some((s) => s.state === "running" || s.state === "waiting")
+        ? summary(tools)
+        : summary(live ? shown : steps);
   const named = useStore(prefs, (p) => p.showToolNames === true);
-  const hint = named ? recentTools(shown) : null;
-  const busy = tools.some((s) => s.state === "running");
-  const waiting = tools.some((s) => s.state === "waiting");
-  const failed = tools.filter((s) => s.state === "failed").length;
+  const hint = named ? recentTools(tools) : null;
   const elapsed = activity?.elapsed;
   return (
     <div className="my-1.5">
@@ -191,24 +205,31 @@ function StepList({
         aria-controls={details}
         aria-expanded={open}
         onClick={() => setOverride({ live, open: !open })}
-        className="-ml-1.5 flex max-w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-fg2 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+        className="-ml-1.5 flex max-w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-fg2 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent motion-safe:transition-colors"
       >
         <ChevronRight
           size={15}
           aria-hidden
           className={cx("shrink-0 text-mute motion-safe:transition-transform", open && "rotate-90")}
         />
-        {waiting ? <StateIcon tone="needs" /> : busy && <Spinner className="text-accent-text" />}
+        {waiting && live ? <StateIcon tone="needs" /> : failed > 0 ? <StateIcon tone="trouble" /> : null}
         <span className="min-w-0">
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="min-w-0 truncate">{summary(live && !waiting ? shown : steps)}</span>
+            <bdi className={cx("min-w-0", waiting ? "wrap-anywhere" : "truncate")}>{title}</bdi>
             {activity && (
               <span className="text-xs text-mute">
                 {live && !waiting && `${t("Working")} · `}
                 {tn(tools.length, "1 tool call", "{n} tool calls")}
+                {sites.size > 1 && ` · ${t("{n} sites requested", { n: sites.size })}`}
                 {elapsed !== undefined &&
                   ` · ${elapsed < 1000 ? t("{n} ms", { n: elapsed }) : duration(elapsed)}`}
               </span>
+            )}
+            {failed > 0 && (
+              <span className="text-xs text-fail">{tn(failed, "1 did not work", "{n} did not work")}</span>
+            )}
+            {interrupted > 0 && (
+              <span className="text-xs text-fg2">{tn(interrupted, "1 cut short", "{n} cut short")}</span>
             )}
           </span>
           {hint && !open && (
@@ -218,30 +239,52 @@ function StepList({
             </code>
           )}
         </span>
-        {failed > 0 && !busy && (
-          <span className="shrink-0 text-sm text-mute">
-            {tn(failed, "1 did not work", "{n} did not work")}
-          </span>
-        )}
       </button>
       <div id={details} hidden={!open}>
         {open && (
-          <div className="anim-rise mb-2 ml-2 mt-1 border-l border-line pl-4">
-            {earlier > 0 && (
-              <p className="text-xs text-mute">{tn(earlier, "1 earlier step", "{n} earlier steps")}</p>
+          <div className="anim-rise mt-1 mb-2 ml-1.5 border-l border-line pl-3.5 text-sm">
+            {(earlier > 0 || filterable) && (
+              <div className="mb-1 flex flex-wrap gap-x-3 text-xs text-fg2">
+                {earlier > 0 && !filtered && (
+                  <button
+                    type="button"
+                    className="rounded-sm py-1 underline decoration-line-strong underline-offset-2 hover:text-fg hover:decoration-current focus-visible:outline-2 focus-visible:outline-accent"
+                    aria-expanded={all}
+                    aria-controls={details + "-list"}
+                    onClick={() => setAll(!all)}
+                  >
+                    {all ? t("Show recent steps") : tn(earlier, "1 earlier step", "{n} earlier steps")}
+                  </button>
+                )}
+                {filterable && (
+                  <button
+                    type="button"
+                    className="rounded-sm py-1 underline decoration-line-strong underline-offset-2 hover:text-fg hover:decoration-current focus-visible:outline-2 focus-visible:outline-accent"
+                    aria-pressed={filtered}
+                    aria-controls={details + "-list"}
+                    onClick={() => {
+                      setIssuesOnly(!filtered);
+                      if (filtered) setAll(true);
+                    }}
+                  >
+                    {filtered ? t("Show all steps") : t("Show failed and interrupted steps")}
+                  </button>
+                )}
+              </div>
             )}
             <ol
-              start={earlier + 1}
+              id={details + "-list"}
+              start={!all && !filtered ? earlier + 1 : 1}
               role={activity ? "list" : undefined}
               aria-label={activity ? t("Tool activity") : undefined}
             >
-              {(live ? shown : steps).map((s, i) =>
+              {rows.map((s, i) =>
                 s.type === "thinking" ? (
                   <li key={i} className="py-1 text-sm text-fg2">
                     <Markdown text={s.text} />
                   </li>
                 ) : activity ? (
-                  <ActivityStep key={s.call} step={s} named={named} />
+                  <ActivityStep key={s.call || i} step={s} named={named} live={live} />
                 ) : (
                   <ToolStep key={s.call} step={s} named={named} />
                 ),
@@ -255,13 +298,25 @@ function StepList({
 }
 
 /** The activity list uses labels and states so inspecting it cannot expose input or an echoed result. */
-function ActivityStep({ step, named }: { step: ToolPart; named: boolean }) {
+function ActivityStep({ step, named, live }: { step: ToolPart; named: boolean; live: boolean }) {
+  const priorWait = step.state === "waiting" && !live;
   return (
     <li className="flex items-start gap-2 py-0.5">
-      <StateIcon tone={toneOf[step.state]} size={14} className="mt-1" />
+      <StateIcon
+        tone={priorWait ? "quiet" : toneOf[step.state]}
+        icon={step.state === "running" ? CircleDot : undefined}
+        size={14}
+        className="mt-1"
+      />
       <StepWords step={step} name={named ? toolName(step.name) : undefined} />
-      <span className={cx("text-xs text-mute", step.state === "done" && "sr-only")}>
-        {t(activityState[step.state])}
+      <span
+        className={cx(
+          "max-w-[40%] text-right text-xs wrap-anywhere",
+          step.state === "failed" ? "text-fail" : "text-fg2",
+          step.state === "done" && "sr-only",
+        )}
+      >
+        {priorWait ? t("Decision requested") : t(activityState[step.state])}
       </span>
     </li>
   );
@@ -278,7 +333,9 @@ const activityState: Record<ToolPart["state"], string> = {
 function StepWords({ step, name }: { step: ToolPart; name?: string }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="block wrap-anywhere">{told(step)}</span>
+      <span className="block wrap-anywhere" dir="auto">
+        {told(step)}
+      </span>
       {name && (
         <code dir="ltr" className="block text-xs text-fg2 wrap-anywhere">
           {name}
@@ -339,62 +396,5 @@ function Result({ output }: { output: unknown }) {
       )}
       {shown && <p className="text-sm text-mute">{t("The first {n} of {all} characters", shown)}</p>}
     </>
-  );
-}
-
-/** The agent's own list of what it will do: how far it is in one line, the steps below. */
-export function Plan({ steps }: { steps: PlanStep[] }) {
-  const done = steps.filter((s) => s.state === "done").length;
-  const active = steps.findIndex((s) => s.state === "active");
-  const now = steps[active];
-  const [open, setOpen] = useState(steps.length <= 8);
-  const words =
-    done === steps.length
-      ? t("All {n} steps done", { n: done })
-      : now
-        ? t("Step {n} of {all}", { n: active + 1, all: steps.length })
-        : t("{done} of {all} steps done", { done, all: steps.length });
-  return (
-    <div className="my-3 max-w-xl">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="-ml-1.5 flex w-full items-center gap-3 rounded-md px-1.5 py-1.5 text-left hover:bg-hover"
-      >
-        <span className="font-medium">{t("Plan")}</span>
-        <Progress value={done} of={steps.length} label={t("Plan")} className="w-36 shrink-0" />
-        <span className="nums truncate text-sm text-mute">
-          {words}
-          {now && !open && `: ${now.text}`}
-        </span>
-      </button>
-      {open && (
-        <ol className="mt-1 flex flex-col gap-1.5">
-          {steps.map((s, i) => (
-            <li key={i} className="flex items-start gap-2.5">
-              <StateIcon
-                tone={s.state === "done" ? "done" : s.state === "active" ? "working" : "quiet"}
-                icon={s.state === "active" ? CircleDot : s.state === "pending" ? Circle : undefined}
-                size={15}
-                className="mt-0.75"
-              />
-              <span
-                className={cx(
-                  s.state === "done" && "text-mute",
-                  s.state === "active" && "font-medium",
-                  s.state === "pending" && "text-fg2",
-                )}
-              >
-                {s.text}
-                <span className="sr-only">
-                  {s.state === "done" ? t("(done)") : s.state === "active" ? t("(in progress)") : null}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
   );
 }

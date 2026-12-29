@@ -65,3 +65,26 @@ it("shows count-only ACP progress and the last count when an interrupted reply i
   prefs.set({ ...original, language: "hi" });
   expect(render(reloaded)).toContain("अपडेट रुक गए");
 });
+
+it("does not resume a provider helper from a stale part in the saved reply panel", () => {
+  const source = { chat: "chat", message: "reply", index: 0 };
+  const tool: ToolPart = {
+    type: "tool",
+    call: "one",
+    name: "provider_helper",
+    state: "running",
+    title: "Private",
+    input: { provider: "acp", status: "running" },
+  };
+  const message = {
+    id: "reply",
+    conversation_id: "chat",
+    workspace_id: "local",
+    sender: { kind: "agent", agent_id: "actor" },
+    state: "complete",
+    parts: [tool],
+  } as Message;
+  const part = providerHelpPart(message, source, "local");
+  expect(part?.state).toBe("interrupted");
+  expect(tool.state).toBe("running");
+});

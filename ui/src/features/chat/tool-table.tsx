@@ -1,5 +1,5 @@
 import { ChevronRight, Table2 } from "lucide-react";
-import { use, useMemo, useState } from "react";
+import { use, useId, useMemo, useState } from "react";
 import type { ToolPart } from "@/engine";
 import { t, tn } from "@/i18n";
 import { ChatApp, AddQuote } from "./apps";
@@ -9,13 +9,14 @@ import { toolTable } from "./tool-rows";
 export function ToolTable({ step }: { step: ToolPart }) {
   const result = useMemo(() => toolTable(step), [step]);
   const [open, show] = useState(false);
+  const region = useId();
   if (!result) return null;
   const { total, table, omitted } = result;
   const title = t("External data from {tool}", { tool: result.source });
   const notice = [
     t("Saved results from this tool call. Check them before using them."),
     total > table.rows.length && t("Showing the first {n} of {total} rows.", { n: table.rows.length, total }),
-    omitted && t("Some fields are omitted. See the original result in Steps."),
+    omitted && t("Some fields are omitted."),
   ]
     .filter(Boolean)
     .join(" ");
@@ -24,6 +25,7 @@ export function ToolTable({ step }: { step: ToolPart }) {
       <button
         type="button"
         aria-expanded={open}
+        aria-controls={region}
         onClick={() => show(!open)}
         className="flex max-w-full items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-hover"
       >
@@ -36,11 +38,13 @@ export function ToolTable({ step }: { step: ToolPart }) {
         </span>
         <ChevronRight size={15} className={open ? "shrink-0 rotate-90" : "shrink-0"} aria-hidden />
       </button>
-      {open && (
-        <ChatApp title={title}>
-          <TableBody key={JSON.stringify([title, table])} title={title} notice={notice} table={table} />
-        </ChatApp>
-      )}
+      <div id={region} hidden={!open}>
+        {open && (
+          <ChatApp title={title}>
+            <TableBody key={JSON.stringify([title, table])} title={title} notice={notice} table={table} />
+          </ChatApp>
+        )}
+      </div>
     </div>
   );
 }
@@ -60,10 +64,10 @@ function TableBody({
   const [review, setReview] = useState(false);
   const rows = table.rows.map((cells, index) => ({ id: String(index), cells }));
   const text = (value: unknown) => (value == null ? "" : String(value));
+  const normalized = (value: string) => value.normalize("NFC").toLocaleLowerCase();
+  const query = normalized(search.trim());
   const visible = rows.filter((row) =>
-    table.columns.some(({ key }) =>
-      text(row.cells[key]).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-    ),
+    table.columns.some(({ key }) => normalized(text(row.cells[key])).includes(query)),
   );
   const chosen = rows.filter((row) => selected.has(row.id));
   const words = [
@@ -144,7 +148,7 @@ function TableBody({
                 title: label,
                 width: "9.5rem",
                 sort: (row) => text(row.cells[key]),
-                cell: (row) => <span>{text(row.cells[key])}</span>,
+                cell: (row) => <span dir="auto">{text(row.cells[key])}</span>,
               }))}
             />
           ) : (

@@ -14,7 +14,7 @@ import { OWN, OwnRequest } from "./own-request";
 import { Readable } from "./readable";
 import { EmailReview } from "./email";
 import { mcpBatch } from "./mcp-batch";
-import { aboutPermission, aboutPermissionChange, aboutProfile, everyone } from "./who";
+import { aboutPermission, aboutPermissionChange, aboutProfile } from "./who";
 import { ProfileReview } from "./profile-review";
 import { PermissionReview } from "./permission-review";
 
@@ -64,6 +64,7 @@ export function Payload({
   const rest = shown.length ? Object.entries(asRecord(a.input)) : parts.rest;
   const price = a.facts.amount && money(a.facts.amount, { exact: true });
   const who = useWho();
+  const external = a.state === "pending" && ["send", "publish", "spend"].includes(a.effect);
   const grants = aboutPermission(a.tool);
   const permissionChange = aboutPermissionChange(a);
   const own = a.tool === OWN ? (record(a.input).act as OwnAct | undefined) : undefined;
@@ -71,7 +72,7 @@ export function Payload({
     return <OwnRequest act={own} runId={String(record(a.input).run_id ?? "") || undefined} all={all} />;
   if (aboutProfile(a.tool)) return <ProfileReview approval={a} />;
   // A second raw view would expose the redacted provider session.
-  if (mcpBatch(a)) return <EmailReview approval={a} all={all} />;
+  if (mcpBatch(a)) return <EmailReview approval={a} all={all || external} />;
   return (
     <div className="flex flex-col gap-2">
       {!isPaidGeneration(a) && price && !a.summary.includes(price) && (
@@ -91,10 +92,15 @@ export function Payload({
         ) : a.tool === "agents.remove" ? (
           <AgentRemovalReview shown={shown} all={all} />
         ) : (
-          <EmailReview approval={a} all={all} />
+          <EmailReview approval={a} all={all || external} />
         ))}
       {words.map(([k, text], i) => (
-        <Words key={k} label={i > 0 ? t(nice(k)) : undefined} subject={i ? undefined : subject} all={all}>
+        <Words
+          key={k}
+          label={i > 0 ? t(nice(k)) : undefined}
+          subject={i ? undefined : subject}
+          all={all || external}
+        >
           {text}
         </Words>
       ))}
@@ -102,7 +108,7 @@ export function Payload({
         approval={a}
         rest={rest}
         all={all}
-        few={!shown.length && !words.length && !grants && rest.length <= 4}
+        few={!shown.length && (external || (!words.length && !grants && rest.length <= 4))}
       />
     </div>
   );
@@ -128,7 +134,13 @@ function Words({
       {subject && <p className="mb-1 font-medium wrap-anywhere">{subject}</p>}
       <p className={cx("whitespace-pre-wrap wrap-anywhere", big && !open && "line-clamp-6")}>{text}</p>
       {big && !all && (
-        <Button kind="ghost" size="sm" className="-ml-2.5 mt-1" onClick={() => setOpen(!open)}>
+        <Button
+          kind="ghost"
+          size="sm"
+          className="-ml-2.5 mt-1"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
           {open ? t("Show less") : t("Show all of it")}
         </Button>
       )}
@@ -150,7 +162,6 @@ export function Rest({
   few?: boolean;
 }) {
   const [open, setOpen] = useState(Boolean(all));
-  const people = everyone(a.facts);
   if (!rest.length) return null;
   const shown = open || few;
   return (
@@ -166,19 +177,16 @@ export function Rest({
         </button>
       )}
       {shown && (
-        <dl className="mt-1 grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1 text-sm">
-          {people.length > 1 && (
-            <div className="contents">
-              <dt className="text-mute">{t("Goes to")}</dt>
-              <dd className="min-w-0 wrap-anywhere">{people.join(", ")}</dd>
-            </div>
-          )}
+        <dl className="mt-1 grid grid-cols-[minmax(0,30%)_minmax(0,1fr)] wrap-anywhere gap-x-3 gap-y-1 text-sm">
           {rest.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="text-mute">{t(nice(k))}</dt>
               <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">
                 {v !== null && typeof v === "object" && !isMoney(v) && !flat(v) ? (
-                  <Readable value={v} className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5" />
+                  <Readable
+                    value={v}
+                    className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-x-3 gap-y-0.5"
+                  />
                 ) : (
                   deep(v)
                 )}

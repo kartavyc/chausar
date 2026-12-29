@@ -34,7 +34,10 @@ export function providerHelpPart(message: Message, source: ProviderReply, worksp
   )
     return undefined;
   const step = message.parts[source.index];
-  return step?.type === "tool" && isProviderHelper(step) ? step : undefined;
+  if (step?.type !== "tool" || !isProviderHelper(step)) return;
+  return message.state !== "writing" && step.state === "running"
+    ? { ...step, state: "interrupted" as const }
+    : step;
 }
 
 export function isProviderReplyThread(room: Conversation, thread: Conversation) {

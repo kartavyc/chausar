@@ -62,9 +62,13 @@ const isPress = (tool: string) => /^(browser|computer)\./.test(tool);
 
 /** The page a press would happen on, without what follows the address. A page that is not secure says so. */
 export function pageOf(a: Pick<Approval, "tool" | "input">): string | undefined {
-  const url = isPress(a.tool) ? (a.input as { url?: unknown } | null)?.url : undefined;
+  const url =
+    isPress(a.tool) || a.tool === "web.fetch" || a.tool === "firecrawl.scrape"
+      ? (a.input as { url?: unknown } | null)?.url
+      : undefined;
   if (typeof url !== "string" || !URL.canParse(url)) return undefined;
   const { protocol, host, pathname } = new URL(url);
+  if (protocol !== "http:" && protocol !== "https:") return;
   return `${protocol === "https:" ? "" : `${protocol}//`}${host}${pathname === "/" ? "" : pathname}`;
 }
 

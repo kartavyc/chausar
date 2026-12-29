@@ -11,6 +11,12 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "Approved, awaiting result": "मंज़ूरी मिली, नतीजे का इंतज़ार है",
+  "Receipt confirmed. Check the full result.": "रसीद की पुष्टि हुई। पूरा नतीजा जाँचें।",
+  "Browser action completed. Check the outcome on the site.": "ब्राउज़र में कार्रवाई पूरी हुई। साइट पर नतीजा जाँचें।",
+  "Allow possible payment": "संभावित भुगतान की अनुमति दें",
+  "Request details": "अनुरोध की जानकारी",
+  "Check the outcome before repeating this action.": "यह काम दोहराने से पहले इसका नतीजा जाँचें।",
   ...batchHi,
   "Send this email": "यह ईमेल भेजें",
   "Email confirmed": "ईमेल भेजने की मंज़ूरी मिली",

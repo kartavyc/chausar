@@ -2,7 +2,7 @@ import type { LessonHint, McpServer } from "@/contracts";
 import { SuggestedSkill, Teach } from "./correction";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
-import { McpReconnectCard, mcpReconnectFailure } from "./mcp-reconnect";
+import { McpReconnectCard } from "./mcp-reconnect";
 import { useEditTool } from "./edit-tool";
 import {
   BookOpenCheck,
@@ -13,7 +13,7 @@ import {
   MoreHorizontal,
   ImagePlus,
 } from "lucide-react";
-import { type ReactNode, lazy, memo, Suspense, useMemo, useRef, useState } from "react";
+import { type ReactNode, lazy, memo, Suspense, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type Agent, type Message, type Part, useAction, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -36,6 +36,7 @@ import { agentName, cleanName } from "@/features/agents/names";
 import { Face, identityColour, useAgents, usePeople } from "@/features/agents/use-agents";
 import { type Transcript, useParts } from "./live";
 import { Parts, textOf } from "./parts";
+import { laterReply } from "./tool-progress";
 import { isSideResult } from "./side-result";
 import { PosterOrigin } from "./visual-reply";
 import type { PosterLink } from "./business-data";
@@ -74,6 +75,8 @@ export type MessageProps = {
   first: boolean;
   /** It was cut off, and a later message has the whole answer. */
   again?: boolean;
+  /** False when this writer no longer has a working turn in the conversation. */
+  liveRun?: boolean;
   quoted?: Message;
   onShare?: (preview: string) => void;
   onForward?: ReturnType<typeof useForwardMessage>["open"];
@@ -141,10 +144,17 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       ? [{ label: t("Teach a correction"), icon: BookOpenCheck, onSelect: () => setTeaching(true) }, ...items]
       : items;
   const writing = m.state === "writing";
+  const next = useSyncExternalStore(store.subscribe, () => laterReply(m, store.getList()));
   const source = replySource(m);
   // What it did before it was cut off stays in sight. Only the words that were said again are folded.
   const last = parts.at(-1);
-  const firstTry = again && last?.type === "text" ? last : undefined;
+  const firstTry =
+    again &&
+    last?.type === "text" &&
+    next?.state === "complete" &&
+    textOf(next.parts).includes(last.text.trim())
+      ? last
+      : undefined;
   if (parts.some(({ type }) => String(type) === "context_reset")) {
     return (
       <p
@@ -192,10 +202,13 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             p.canAnswerFirstTask && agent?.state === "active" && !agent.hidden ? agent.id : undefined
           }
           showSteps={showSteps && m.sender.kind === "agent" && !imported}
-          activityMessage={m.sender.kind === "agent" && !imported && m.run_id ? m : undefined}
+          activityMessage={m.sender.kind === "agent" && !imported ? m : undefined}
+          liveRun={!next && p.liveRun !== false}
+          earlierReply={!!next}
+          reconnect={p.reconnect}
           authored={mine && human && m.state === "complete" ? m : undefined}
           visual={m.sender.kind === "agent" && m.state === "complete" && !imported}
-          parts={(firstTry ? parts.slice(0, -1) : parts).filter((part) => !mcpReconnectFailure(part))}
+          parts={firstTry ? parts.slice(0, -1) : parts}
         />
         {p.reconnect?.map((server) => (
           <McpReconnectCard key={server.id} server={server} />
@@ -210,7 +223,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         data-find-match={p.findMatch}
         aria-label={mine ? t("You said") : t("{name} said", { name })}
         className={cx(
-          "relative mx-auto w-full max-w-[47rem] px-6 narrow:px-4",
+          "group/message relative mx-auto w-full max-w-[47rem] px-6 narrow:px-4",
           // The touch menu offers Select text so a hold can open it from the message body.
           !writing && !editing && "touch:select-none",
           first ? "pt-5" : "pt-1.5",
@@ -223,8 +236,8 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             {quoted && <Quoted m={quoted} onGoTo={p.onGoTo} />}
             <ReplyTint
               color={!editing ? tint : undefined}
-              className={editing ? "w-full" : "max-w-[85%] text-read"}
-              fallback="rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5"
+              className={editing ? "w-full" : "min-w-0 max-w-[85%] text-read narrow:max-w-[94%]"}
+              fallback="rounded-xl rounded-br-sm bg-accent-soft px-4 py-2.5 narrow:px-3"
             >
               {teamPost && <p className="mb-0.5 text-xs font-medium text-fg2">{t("Team post")}</p>}
               {body}
@@ -256,25 +269,17 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                 ))}
             </span>
             <div className="min-w-0 flex-1">
-              {(first || source) && (
-                <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {first && <span className="font-semibold">{name}</span>}
-                  {first && <Time at={m.created_at} className="text-xs text-mute" />}
-                  {first && human && p.group ? (
+              {first && (
+                <p className="mb-1.5 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
+                  <bdi className="font-semibold wrap-anywhere">{name}</bdi>
+                  <Time at={m.created_at} className="text-xs text-mute" />
+                  {human && p.group ? (
                     <span className="text-xs text-fg2">
                       {teamPost ? t("Team post") : t("Asked an agent")}
                     </span>
-                  ) : first && m.sender.kind === "person" ? (
+                  ) : m.sender.kind === "person" ? (
                     <span className="text-xs text-mute">{t("Teammate")}</span>
                   ) : null}
-                  {source && (
-                    <span
-                      className="max-w-full truncate rounded-md border border-line bg-surface px-1.5 py-px text-xs text-mute"
-                      title={source}
-                    >
-                      {source}
-                    </span>
-                  )}
                 </p>
               )}
               {quoted && <Quoted m={quoted} onGoTo={p.onGoTo} />}
@@ -292,7 +297,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         {!!p.sideChats?.length && <MessageSideLinks sides={p.sideChats} mine={mine} />}
         {m.reactions.length > 0 && <Reactions message={m} mine={mine} self={p.self} canChat={p.canChat} />}
         {!writing && !editing && (
-          <Bar mine={mine} edited={m.edited_at} id={m.id}>
+          <Bar mine={mine} edited={m.edited_at} id={m.id} source={source}>
             {!compact && (
               <>
                 <CopyMessage text={textOf(parts)} />
@@ -370,22 +375,31 @@ function Bar({
   mine,
   edited,
   id,
+  source,
   children,
 }: {
   mine: boolean;
   edited?: number | null;
   id: string;
+  source: string;
   children: ReactNode;
 }) {
   return (
     <div
       className={cx(
-        "flex h-7 items-center gap-0.5 text-xs text-mute",
+        "mt-1 flex min-h-7 flex-wrap items-center gap-0.5 text-xs text-mute",
         mine ? "justify-end" : "-ml-1.5 pl-10",
       )}
     >
       {edited && <Edits id={id} />}
-      <div className="flex items-center">{children}</div>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-0.5 opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 motion-safe:transition-opacity touch:opacity-100">
+        {children}
+        {source && (
+          <bdi title={source} className="max-w-full truncate px-1.5 text-xs text-fg2">
+            {source}
+          </bdi>
+        )}
+      </div>
     </div>
   );
 }

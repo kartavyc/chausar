@@ -74,3 +74,30 @@ it("reports the active step's position when steps are worked out of order", () =
   );
   expect(html).toContain("Step 2 of 2");
 });
+
+it("shows every word of a differently formatted saved plan, including conditions between steps", () => {
+  owner.mockReturnValue(true);
+  const text = "Plan\n1. Check the price\nOnly after अलग अनुमति 🎨\n2. Place the order";
+  const html = renderToStaticMarkup(<Parts parts={[{ ...plan, text }]} />);
+  expect(html).toContain(text);
+  expect(html).toContain("Yes, start");
+});
+
+it("folds only a second copy of the exact proposal in this message", () => {
+  owner.mockReturnValue(true);
+  const snapshot = { type: "plan", steps: [{ text: "First draft", state: "pending" }] } as const;
+  const proposal = {
+    ...plan,
+    text: "Start with this plan?\n1. First draft\nAfter your yes it may do anything it is allowed to do, not only these steps.",
+  };
+  const html = renderToStaticMarkup(
+    <Parts parts={[{ ...snapshot, steps: [...snapshot.steps] }, proposal]} />,
+  );
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("Yes, start");
+  const distinct = renderToStaticMarkup(
+    <Parts parts={[{ type: "plan", steps: [{ text: "Revised draft", state: "active" }] }, proposal]} />,
+  );
+  expect(distinct).toContain("Revised draft");
+  expect(distinct).toContain("First draft");
+});

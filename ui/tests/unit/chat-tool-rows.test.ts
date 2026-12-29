@@ -50,3 +50,24 @@ test("retain only bounded literal cells with internal column IDs, never instruct
   expect(many?.table.rows).toHaveLength(50);
   expect(many?.total).toBe(53);
 });
+test("keeps Unicode labels, joiners and literal public links while dropping unsafe cells", () => {
+  const result = toolTable(
+    step([
+      {
+        कार्य: "क्‍षेत्र 👩🏽‍🎨",
+        लिंक: "https://catalogue.example/नमूना",
+        निजी: "https://catalogue.example/read?access_token=fixture",
+        Direction: "abc\u200f",
+        Control: "abc\u0000",
+        Emoji: "🎨".repeat(300),
+      },
+    ]),
+  );
+  expect(result?.omitted).toBe(true);
+  expect(result?.table.columns.map((c) => c.label)).toEqual(["कार्य", "लिंक", "Emoji"]);
+  expect(result?.table.rows[0]).toEqual({
+    field0: "क्‍षेत्र 👩🏽‍🎨",
+    field1: "https://catalogue.example/नमूना",
+    field2: "🎨".repeat(300),
+  });
+});

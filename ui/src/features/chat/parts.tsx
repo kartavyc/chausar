@@ -1,17 +1,17 @@
+import type { McpServer } from "@/contracts";
+import { mcpReconnectFailure } from "./mcp-reconnect";
 import { historyLabel } from "./history-label";
 /** One message's content, part by part. Everything unusual is a component of ours, never markup. */
 import { ArrowUpRight, File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
-import { Fragment, type FormEvent, useId, useRef, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   type CardKind,
   type FilePart,
   type Message,
   type Part,
-  type QuestionPart,
   asError,
   useAction,
   useFiles,
-  useHas,
   useHasAll,
 } from "@/engine";
 import { t } from "@/i18n";
@@ -19,19 +19,7 @@ import { MarkdownWebLinks } from "@/kit/markdown";
 import { Suggestion } from "@/features/market/suggestion";
 import { RequiredConnection, requested } from "@/features/connections/required";
 import { said } from "@/i18n/said";
-import {
-  Button,
-  Checkbox,
-  ErrorNote,
-  FileMarkdown,
-  Input,
-  Markdown,
-  bytes,
-  confirm,
-  cx,
-  toastError,
-  useStore,
-} from "@/kit";
+import { Button, StateIcon, advice, Markdown, bytes, confirm, cx, toastError, useStore } from "@/kit";
 import { previews } from "@/kit/privacy";
 import { Picture } from "@/kit/view";
 import { ChatApp, Explore, AttachmentPreview } from "./apps";
@@ -43,18 +31,18 @@ import { Attached, drawn } from "./attached";
 import { cardWords } from "./card-words";
 import { RoutineCard } from "./routine-card";
 import { SideResult, isSideResult } from "./side-result";
-import { Plan, type Step, Steps, ToolActivity } from "./steps";
-import { activityTools, isActivityTool } from "./tool-progress";
+import { Plan, repeatsPlan } from "./message-plan";
+import { type Step, Steps, ToolActivity } from "./steps";
+import { activityTools, displayParts, isActivityTool } from "./tool-progress";
 import { ChatTasks } from "../t3-code/card";
 import { ToolTable } from "./tool-table";
 import { PaidOrder } from "./paid-media";
-import { useWho } from "@/features/agents/use-agents";
-import { useMay, useOwner } from "@/shell/role";
+import { useMay } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
 import { RoomDigest } from "./room-digest";
 import { FirstTaskQuestion } from "./first-task-question";
-import { QuestionReaction } from "./question-reaction";
+import { Question } from "./message-question";
 import { grokProgress, GrokMediaResult, isGrokMedia } from "./grok-tool";
 
 type Block =
@@ -67,8 +55,6 @@ export function blocksOf(parts: Part[]): Block[] {
   // first card in this reply, never combine decisions across replies or
   // infer a shared account from a service name alone.
   const shown = new Set<string>();
-  // The card asks; a step that says it is waiting for the card's answer adds nothing.
-  const asks = parts.some((p) => p.type === "card" && (p.kind === "approval" || p.kind === "connection"));
   for (const p of parts) {
     if (
       p.type === "card" &&
@@ -80,7 +66,6 @@ export function blocksOf(parts: Part[]): Block[] {
       if (shown.has(key)) continue;
       shown.add(key);
     }
-    if (asks && p.type === "tool" && p.state === "waiting") continue;
     const last = out.at(-1);
     if (p.type === "tool" || p.type === "thinking") {
       if (last?.kind === "steps") last.steps.push(p);
@@ -125,6 +110,9 @@ export function Parts({
   reactionScope,
   showSteps = false,
   activityMessage,
+  liveRun = true,
+  earlierReply,
+  reconnect,
 }: {
   parts: Part[];
   visual?: boolean;
@@ -135,16 +123,33 @@ export function Parts({
   reactionScope?: string;
   showSteps?: boolean;
   activityMessage?: Message;
+  liveRun?: boolean;
+  earlierReply?: boolean;
+  reconnect?: McpServer[];
 }) {
-  const blocks = blocksOf(parts);
-  const activity = activityMessage
-    ? activityTools(blocks.flatMap((block) => (block.kind === "steps" ? block.steps : [])))
-    : [];
+  const live = activityMessage?.state === "writing" && liveRun;
+  // Preserve durable part positions for helper panels, attachments and pinned charts.
+  const displayed = displayParts(parts, live);
+  const blocks = blocksOf(displayed);
+  const activity = activityMessage ? activityTools(parts, live) : [];
   const firstActivity = activity.length
     ? blocks.findIndex((block) => block.kind === "steps" && block.steps.some(isActivityTool))
     : -1;
   const rendered = blocks.map((b, i) => {
     const part = b.kind === "one" ? b.part : null;
+    if (part?.type === "error") {
+      const target = mcpReconnectFailure(part);
+      if (
+        target &&
+        reconnect?.some((server) => server.id === target.id && server.reconnect_epoch === target.epoch)
+      )
+        return null;
+    }
+    if (part?.type === "plan") {
+      // The engine may also ask for this exact snapshot. Leave the decision open and fold only the duplicate.
+      const same = repeatsPlan(part.steps, parts);
+      return <Plan key={i} steps={part.steps} live={activityMessage ? live : undefined} repeated={same} />;
+    }
     if (part?.type === "room_digest") {
       return messageId ? <RoomDigest key={i} id={messageId} part={part} /> : null;
     }
@@ -172,7 +177,13 @@ export function Parts({
     return b.kind === "steps" ? (
       <Fragment key={i}>
         {i === firstActivity && activityMessage && (
-          <ToolActivity message={activityMessage} tools={activity} expanded={showSteps} />
+          <ToolActivity
+            message={activityMessage}
+            tools={activity}
+            live={live}
+            earlierReply={earlierReply}
+            expanded={showSteps}
+          />
         )}
         <Steps
           steps={b.steps}
@@ -180,7 +191,7 @@ export function Parts({
           separateTools={firstActivity >= 0}
           source={
             messageId && requestingChat
-              ? (step) => ({ chat: requestingChat, message: messageId, index: parts.indexOf(step) })
+              ? (step) => ({ chat: requestingChat, message: messageId, index: displayed.indexOf(step) })
               : undefined
           }
         />
@@ -294,8 +305,6 @@ function One({
           </div>
         </ChartOrigin>
       );
-    case "plan":
-      return <Plan steps={p.steps} />;
     case "view":
       return <ChatApp spec={p.spec} source={source} />;
     case "card":
@@ -322,7 +331,7 @@ function Card({ kind, id }: { kind: CardKind; id: string }) {
   if (kind === "approval")
     return (
       <div className="my-3">
-        <ApprovalById id={id} said />
+        <ApprovalById key={id} id={id} said />
       </div>
     );
   if (drawn.includes(kind)) return <Attached kind={kind} id={id} />;
@@ -339,178 +348,64 @@ function Card({ kind, id }: { kind: CardKind; id: string }) {
   );
 }
 
+/** Offer only the recovery the engine identified. An uncertain outside action is never a retry. */
 function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }) {
-  const data = (error.data ?? {}) as {
-    connector?: string;
-    connection_id?: string;
-    provider?: string;
-    review_run?: unknown;
-  };
-  const run = typeof data.review_run === "string" ? data.review_run : undefined;
+  const data = (error.data ?? {}) as Record<string, unknown>;
   const mayOpen = useMay("runs.get");
-  return (
-    <ErrorNote
-      className="my-3"
-      error={error}
-      action={
-        run && mayOpen ? (
-          <Button size="sm" onClick={() => openPanel("run", run)}>
-            {t("Open run")}
-          </Button>
-        ) : typeof data.connector === "string" ? (
-          <RequiredConnection
-            target={data.connection_id ? [data.connector, data.connection_id].join(":") : data.connector}
-          />
-        ) : data.provider !== undefined || error.code === "missing" ? (
-          <Button size="sm" onClick={() => go("/settings/ai")}>
-            {t("AI settings")}
-          </Button>
-        ) : undefined
-      }
-    />
-  );
-}
-
-/** A question can also be answered by the agent that requested delegated work. */
-function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScope?: string }) {
-  const { actor } = useWho();
-  const options = q.options ?? [];
-  const answer = useAction("messages.answer");
-  // A plan is put by the engine itself, and only the owner's yes starts the work.
-  const plan = q.id.startsWith("pln");
-  const ordinary = q.id.startsWith("qst_");
-  const heading = useId();
-  // Review this question's snapshot, even if the live plan has since changed.
-  const planLines = plan
-    ? q.text
-        .split("\n")
-        .slice(1)
-        .filter((line) => /^\d+\. /.test(line))
-    : [];
-  const owner = useOwner();
-  const may = useMay("messages.answer") && (!plan || owner === true);
-  const hasAnswer = useHas("messages.answer");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [own, setOwn] = useState("");
-  const sending = useRef(false);
-  const done = q.answer ?? (answer.isSuccess ? answer.variables.answer : null);
-  const send = async (text: string) => {
-    if (!may || done !== null || q.gone || sending.current) return;
-    sending.current = true;
-    try {
-      await answer.mutateAsync({ id: q.id, answer: text });
-    } catch {
-      // The usual answer action reports the engine's error.
-    } finally {
-      sending.current = false;
-    }
-  };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const all = [...picked, own.trim()].filter(Boolean);
-    if (all.length) void send(all.join(", "));
-  };
+  const mayCheck = useMay("receipts.get");
+  const mayConnect = useMay("providers.connect");
+  const uncertain = error.code === "uncertain";
+  const receipt = typeof data.receipt_id === "string" ? data.receipt_id : undefined;
+  const run = typeof data.review_run === "string" ? data.review_run : undefined;
+  const provider = typeof data.provider === "string" || data.need === "provider" || data.need === "model";
+  const action =
+    uncertain && receipt && mayCheck && canOpen("receipt") ? (
+      <Button size="sm" onClick={() => openPanel("receipt", receipt)}>
+        {t("Check the receipt")}
+      </Button>
+    ) : run && mayOpen ? (
+      <Button size="sm" onClick={() => openPanel("run", run)}>
+        {t("Open run")}
+      </Button>
+    ) : uncertain ? null : typeof data.connector === "string" && data.connector ? (
+      <RequiredConnection
+        target={
+          typeof data.connection_id === "string" && data.connection_id
+            ? [data.connector, data.connection_id].join(":")
+            : data.connector
+        }
+      />
+    ) : provider && mayConnect ? (
+      <Button size="sm" onClick={() => go("/settings/ai")}>
+        {t("AI settings")}
+      </Button>
+    ) : null;
+  const recovery = uncertain
+    ? t("Check whether this happened before trying anything else.")
+    : said(advice(error.recovery));
+  const explanation = said(error.message);
+  const more = recovery && recovery !== explanation;
   return (
     <div
-      role={plan || ordinary ? "region" : undefined}
-      aria-labelledby={plan || ordinary ? heading : undefined}
-      data-chat-question={ordinary ? q.id : undefined}
-      tabIndex={ordinary ? -1 : undefined}
-      className={cx(
-        "my-3 rounded-lg border bg-surface p-4",
-        done === null && !q.gone ? "border-line-strong" : "border-line",
-      )}
+      role="alert"
+      className="my-3 flex flex-wrap items-start gap-x-2.5 gap-y-2 border-l-2 border-line-strong py-1 pl-3 text-sm"
     >
-      {plan ? (
-        <>
-          <p id={heading} className="font-semibold">
-            {t("Start with this plan?")}
-          </p>
-          <ol className="my-2 list-decimal space-y-1.5 ps-5 text-fg2 marker:text-mute">
-            {planLines.map((line) => (
-              <li key={line}>
-                <FileMarkdown text={line.replace(/^\d+\. /, "")} />
-              </li>
-            ))}
-          </ol>
-          <details className="text-sm text-fg2">
-            <summary className="w-fit cursor-pointer">{t("Show source")}</summary>
-            <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{planLines.join("\n")}</p>
-          </details>
-          <p className="mt-1 text-sm text-mute">
-            {t("After your yes it may do anything it is allowed to do, not only these steps.")}
-          </p>
-        </>
-      ) : (
-        <p id={ordinary ? heading : undefined} dir="auto" className="font-semibold">
-          {q.text}
-        </p>
-      )}
-      {done !== null ? (
-        <p className="mt-1 text-fg2">
-          {q.answered_by?.kind === "agent" && (
-            <span className="font-medium">{actor(q.answered_by, { asking: true })} · </span>
-          )}
-          {plan ? t(done) : done}
-        </p>
-      ) : q.gone ? (
-        // Taken back by the engine: another plan came, or none is needed. It answers no yes now.
-        <p className="mt-1 text-fg2">{said(q.gone)}</p>
-      ) : !may ? (
-        <p className="mt-1 text-sm text-mute">
-          {plan
-            ? t("Waiting for the owner's yes to this plan.")
-            : t("Waiting for an answer from someone who works here.")}
-        </p>
-      ) : (
-        <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
-          {options.length > 0 && (
-            <div className={cx("flex gap-2", q.multiple ? "flex-col" : "flex-wrap")}>
-              {options.map((o) =>
-                q.multiple ? (
-                  <Checkbox
-                    key={o}
-                    label={o}
-                    checked={picked.includes(o)}
-                    disabled={answer.isPending}
-                    onChange={(on) => setPicked((l) => (on ? [...l, o] : l.filter((x) => x !== o)))}
-                  />
-                ) : (
-                  <Button key={o} disabled={answer.isPending} onClick={() => void send(o)}>
-                    {plan ? t(o) : o}
-                  </Button>
-                ),
-              )}
-            </div>
-          )}
-          <div className="flex gap-2">
-            <Input
-              value={own}
-              disabled={answer.isPending}
-              onChange={(e) => setOwn(e.target.value)}
-              aria-label={t("Your answer")}
-              placeholder={
-                plan
-                  ? t("Or say what to change")
-                  : options.length
-                    ? t("Or say it your way")
-                    : t("Your answer")
-              }
-            />
-            <Button type="submit" kind="primary" busy={answer.isPending} disabled={answer.isPending}>
-              {t("Answer")}
-            </Button>
-          </div>
-          {hasAnswer && reactionScope && ordinary && (
-            <QuestionReaction
-              key={JSON.stringify([reactionScope, q.id, q.text, q.options, q.multiple])}
-              question={q.text}
-              busy={answer.isPending}
-              onAnswer={send}
-            />
-          )}
-        </form>
-      )}
+      <StateIcon tone={uncertain ? "needs" : "trouble"} className="mt-0.5" />
+      <div className="min-w-0 flex-1 basis-56 wrap-anywhere">
+        <p className="font-medium">{recovery || explanation}</p>
+        {more &&
+          (explanation.length > 180 && !uncertain ? (
+            <details className="mt-1 text-sm text-fg2">
+              <summary className="w-fit cursor-pointer">{t("Error details")}</summary>
+              <p dir="auto">{explanation}</p>
+            </details>
+          ) : (
+            <p className="text-sm text-fg2" dir="auto">
+              {explanation}
+            </p>
+          ))}
+      </div>
+      {action}
     </div>
   );
 }
@@ -556,7 +451,7 @@ function Files({ files, parts, authored }: { files: FilePart[]; parts: Part[]; a
         ? openPanel("file", f.file_id)
         : void save(f.file_id, f.name, f.version).catch((e) => toastError(asError(e)));
   return (
-    <div className="my-2 flex flex-wrap gap-2">
+    <div className="mt-2.5 mb-1 flex flex-wrap gap-2">
       {files.map((f) => {
         const image = f.mime.startsWith("image/");
         const part = parts.indexOf(f);
@@ -633,11 +528,13 @@ export function FileChip({
     <button
       type="button"
       onClick={onOpen}
-      className="flex max-w-72 items-center gap-2.5 rounded-md border border-line-strong bg-surface px-3 py-2 text-left hover:bg-hover"
+      className="flex max-w-[min(18rem,100%)] items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04)] hover:border-line-strong hover:bg-hover motion-safe:transition-colors"
     >
       <FileGlyph mime={mime} />
       <span className="min-w-0">
-        <span className="block truncate font-medium">{name}</span>
+        <span className="block truncate text-sm font-medium" title={name}>
+          {name}
+        </span>
         <span className="nums block text-xs text-mute">
           {bytes(size)}
           {version != null && " · " + t("Version {n}", { n: version })}

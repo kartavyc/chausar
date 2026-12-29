@@ -22,8 +22,13 @@ function cell(v: unknown) {
     typeof v === "boolean" ||
     (typeof v === "number" && Number.isFinite(v)) ||
     (typeof v === "string" &&
-      v.length <= 512 &&
-      !/[\u202a-\u202e\u2066-\u2069]|\bBearer\s+|-----BEGIN .*PRIVATE KEY-----/i.test(v))
+      [...v].length <= 512 &&
+      !/[\p{Cc}\p{Cs}\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(
+        v.replace(/[\n\t\r]/g, ""),
+      ) &&
+      !/\bBearer\s+|-----BEGIN .*PRIVATE KEY-----|https?:\/\/[^\s/]+@|[?&#](?:token|api[_-]?key|access[_-]?token|sig(?:nature)?|password)=/i.test(
+        v,
+      ))
   );
 }
 
