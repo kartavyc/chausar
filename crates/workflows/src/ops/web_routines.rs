@@ -203,8 +203,28 @@ async fn draft(ctx: Ctx, i: WebRoutineDraft) -> Result<WebRoutine> {
     })
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WebhookExample {
+    #[serde(default)]
+    check: HookCheck,
+    only: Vec<HookFilter>,
+    /// A fictional JSON body. No URL, credentials or delivery ID are needed.
+    example: String,
+}
+
 pub fn register(s: &mut Setup) {
     access::register(s);
+    s.ops.add(
+        Op::read("routines.webhook_preview", "Check webhook filters").ui_only().owner_only(),
+        |ctx: Ctx, i: WebhookExample| async move {
+            if !hands::is_owner(&ctx.actor) || ctx.approval().is_some() {
+                return Err(Error::new(chausar_kernel::Code::Denied, "Only the owner can do this directly."));
+            }
+            ctx.workspace()?;
+            hooks::preview(i.check, &i.only, &i.example)
+        },
+    );
     s.ops.add(
         Op::read("routines.webhooks", "List routines started by other apps").describe(
             "Drafts and live routines, including their version, filters and local path. No secrets.",
@@ -220,5 +240,5 @@ pub fn register(s: &mut Setup) {
         },
     );
     s.ops.add(Op::write("routines.webhook_draft","Prepare a routine started by another app")
-        .describe("On the owner's direct request, create or edit a draft only. Use agents.list for agent_id. Include id and revision from routines.webhooks when editing. Use plain prompt text. Event data is supplied separately. For an event type, use only: [{\"path\":\"type\",\"equals\":\"order.created\"}]. Never request a secret or publish it. The owner reviews the draft under Routines."), draft);
+        .describe("On the owner's direct request, create or edit a draft only. Use agents.list for agent_id. Include id and revision from routines.webhooks when editing. Use plain prompt text. Event data is supplied separately. For an event type, use only: [{\"path\":\"type\",\"equals\":\"order.created\"}]. Use dotted object fields or JSON Pointer paths like /items/0/sku. Match text, numbers, booleans or explicit null exactly. Never request a secret or publish it. The owner reviews the draft under Routines."), draft);
 }

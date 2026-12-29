@@ -1,7 +1,9 @@
 import { Minus, Plus } from "lucide-react";
+import { useState } from "react";
 import type { HookFilter } from "@/contracts";
 import { t } from "@/i18n";
-import { Button, Field, Input } from "@/kit";
+import { Button, Field, Input, Select } from "@/kit";
+import { filterNumber } from "./hook-example";
 
 export function HookFilters({
   rules,
@@ -36,6 +38,21 @@ export function HookFilters({
           ? t("Every field must match exactly, including capital letters. Use dots for nested fields.")
           : t("All verified events can start this routine.")}
       </p>
+      {rules.length > 0 && (
+        <details className="text-sm text-mute">
+          <summary className="cursor-pointer">{t("How to match a field")}</summary>
+          <p className="mt-2">
+            {t(
+              "For two items, choose Number and enter 2. Text matches only the quoted value “2”. Null needs a field that is present but has no value.",
+            )}
+          </p>
+          <p className="mt-2">
+            {t(
+              "Use data.city for a nested field or /items/0/name for the first item. In a JSON Pointer, write ~1 for / and ~0 for ~. For example, /price~1unit reads the field price/unit.",
+            )}
+          </p>
+        </details>
+      )}
       <details className="text-sm text-mute">
         <summary className="cursor-pointer">{t("Standard Webhooks and GitHub setup")}</summary>
         <p className="mt-2">
@@ -60,30 +77,115 @@ export function HookFilters({
         </p>
       </details>
       {rules.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-          <Field label={t("Event field")}>
-            <Input
-              className="scroll-my-5"
-              placeholder="data.city"
-              value={r.path}
-              onChange={(e) => edit(i, { ...r, path: e.target.value })}
-            />
-          </Field>
-          <Field label={t("Matches text")}>
-            <Input
-              className="scroll-my-5"
-              placeholder={r.path === "type" ? "order.created" : t("Bengaluru")}
-              value={r.equals}
-              onChange={(e) => edit(i, { ...r, equals: e.target.value })}
-            />
-          </Field>
-          <Button
-            icon={Minus}
-            aria-label={t("Remove filter")}
-            onClick={() => change(rules.filter((_, n) => n !== i))}
-          />
-        </div>
+        <FilterRow
+          key={i}
+          rule={r}
+          change={(row) => edit(i, row)}
+          remove={() => change(rules.filter((_, n) => n !== i))}
+        />
       ))}
+    </div>
+  );
+}
+
+type Kind = "text" | "number" | "true" | "false" | "null";
+
+function FilterRow({
+  rule,
+  change,
+  remove,
+}: {
+  rule: HookFilter;
+  change: (r: HookFilter) => void;
+  remove: () => void;
+}) {
+  // Preserve partial input like "-" and "2." while typing. An incomplete number must
+  // invalidate the draft, never silently keep a previously valid number or become null.
+  const [typing, setTyping] = useState<{ rule: HookFilter; raw: string }>();
+  const raw = typing?.rule === rule ? typing.raw : undefined;
+  const { path, equals } = rule;
+  const kind: Kind =
+    raw !== undefined || typeof equals === "number"
+      ? "number"
+      : typeof equals === "string"
+        ? "text"
+        : equals === null
+          ? "null"
+          : equals
+            ? "true"
+            : "false";
+  function update(next: HookFilter, number?: string) {
+    setTyping(number === undefined ? undefined : { rule: next, raw: number });
+    change(next);
+  }
+  function numeric(value: string) {
+    update({ path, equals: filterNumber(value) ?? "" }, value);
+  }
+  function choose(next: Kind) {
+    if (next === "number")
+      numeric(typeof equals === "string" && filterNumber(equals) !== undefined ? equals : "");
+    else
+      update({
+        path,
+        equals: next === "text" ? (raw ?? String(equals)) : next === "null" ? null : next === "true",
+      });
+  }
+  return (
+    <div className="@container">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 @min-[25rem]:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)_auto]">
+        <Field label={t("Event field")} className="col-span-2 min-w-0 @min-[25rem]:col-span-1">
+          <Input
+            className="scroll-my-5"
+            placeholder="data.city"
+            value={path}
+            onChange={(e) => update({ ...rule, path: e.target.value }, raw)}
+          />
+        </Field>
+        <Field label={t("Match as")} className="min-w-0">
+          <Select<Kind>
+            value={kind}
+            onChange={choose}
+            options={[
+              { value: "text", label: t("Text") },
+              { value: "number", label: t("Number") },
+              { value: "true", label: t("Yes (true)") },
+              { value: "false", label: t("No (false)") },
+              { value: "null", label: t("Empty (null)") },
+            ]}
+          />
+        </Field>
+        {kind === "text" ? (
+          <Field label={t("Matches text")} className="min-w-0">
+            <Input
+              className="scroll-my-5"
+              placeholder={path === "type" ? "order.created" : t("Bengaluru")}
+              value={String(equals)}
+              onChange={(e) => update({ path, equals: e.target.value })}
+            />
+          </Field>
+        ) : kind === "number" ? (
+          <Field label={t("Matches number")} className="min-w-0">
+            <Input
+              className="scroll-my-5"
+              inputMode="decimal"
+              placeholder="2"
+              value={raw ?? String(equals)}
+              onChange={(e) => numeric(e.target.value)}
+            />
+          </Field>
+        ) : (
+          <code className="self-end leading-8">{JSON.stringify(equals)}</code>
+        )}
+        <Button
+          className="col-start-3 row-start-1 @min-[25rem]:col-start-4"
+          icon={Minus}
+          aria-label={t("Remove filter")}
+          onClick={remove}
+        />
+      </div>
+      {kind === "number" && raw && equals === "" && (
+        <p className="mt-1 text-sm text-fail">{t("Enter a number such as 2 or 2.5.")}</p>
+      )}
     </div>
   );
 }

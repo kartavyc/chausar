@@ -230,11 +230,8 @@ pub fn starts(def: &Definition, cat: Option<&Catalog>) -> Vec<String> {
             TriggerConfig::Manual {} => "When you run it".into(),
             TriggerConfig::Schedule { schedule, .. } => schedule.review(),
             TriggerConfig::Webhook { ref only, .. } if !only.is_empty() => {
-                let all = only
-                    .iter()
-                    .map(|r| format!("{} = {:?}", r.path, r.equals))
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let all =
+                    only.iter().map(|r| format!("{} = {}", r.path, r.equals)).collect::<Vec<_>>().join(", ");
                 format!("When its web address is called and all these match exactly: {all}")
             }
             TriggerConfig::Webhook { .. } => "When its web address is called".into(),

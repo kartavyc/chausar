@@ -269,8 +269,20 @@ export const hi = {
     "पुराना गुप्त कोड तुरंत बंद हो जाएगा। भेजने वाले ऐप में भी इसे बदलें।",
   "This routine is no longer here. Check Workflows for a changed version.":
     "यह नियमित काम अब यहाँ नहीं है। बदला हुआ संस्करण वर्कफ़्लो में देखें।",
-  "Use a different field path and a text value for each filter.":
-    "हर फ़िल्टर में अलग फ़ील्ड और मिलान करने के लिए टेक्स्ट लिखें।",
+  "Use separate fields and enter a value for each filter.": "हर फ़िल्टर में अलग फ़ील्ड चुनें और उसका मान भरें।",
+  "Try the filters": "फ़िल्टर आज़माएँ",
+  "Use made-up details only. Chausar checks the filters without checking a signature or starting the routine.":
+    "सिर्फ़ काल्पनिक जानकारी लिखें। Chausar केवल फ़िल्टर जाँचेगा। हस्ताक्षर की जाँच नहीं होगी और नियमित काम शुरू नहीं होगा।",
+  "Example event (JSON)": "घटना का उदाहरण (JSON)",
+  "Check example": "उदाहरण जाँचें",
+  "Restore example": "मूल उदाहरण वापस लाएँ",
+  "This example matches. No routine ran.": "उदाहरण मेल खाता है। नियमित काम नहीं चला।",
+  "No match. The field {field} is missing.": "मेल नहीं खाता। {field} फ़ील्ड नहीं मिला।",
+  "No match. Check the value and type of {field}.": "मेल नहीं खाता। {field} का मान और उसका प्रकार जाँचें।",
+  "Check the JSON or restore the example.": "JSON जाँचें या मूल उदाहरण वापस लाएँ।",
+  "Edit the routine and check each filter.": "नियमित काम में बदलाव करके हर फ़िल्टर जाँचें।",
+  "Could not check this example. Try a smaller, fictional event.":
+    "उदाहरण की जाँच नहीं हो सकी। किसी छोटी, काल्पनिक घटना से आज़माएँ।",
   "What should the agent do?": "एजेंट क्या करे?",
   "Who handles it": "कौन संभालेगा",
   "You can review the address and instructions before switching it on.": "चालू करने से पहले पता और निर्देश देख लें।",

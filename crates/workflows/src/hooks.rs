@@ -3,9 +3,12 @@
 //! A call is checked, its keys and its run are saved in one transaction, and only then is it
 //! acknowledged. The work itself happens afterwards.
 
+mod filters;
 mod github;
 mod own;
 mod standard;
+
+pub(crate) use filters::{preview, valid};
 
 use crate::def::{HookCheck, HookFilter, Kind, TriggerConfig};
 use crate::engine::store::Source;
@@ -360,36 +363,6 @@ enum Answer {
 }
 type Admitted = Result<Answer, Refusal>;
 
-pub(crate) fn valid(rules: &[HookFilter]) -> bool {
-    rules.len() <= 16
-        && rules.iter().enumerate().all(|(i, r)| {
-            !r.equals.trim().is_empty()
-                && r.equals.len() <= 512
-                && r.path.len() <= 256
-                && r.path.split('.').all(|part| {
-                    !part.is_empty()
-                        && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                })
-                && !rules[..i].iter().any(|earlier| {
-                    let overlap = |a: &str, b: &str| {
-                        a.strip_prefix(b).is_some_and(|s| s.is_empty() || s.starts_with('.'))
-                    };
-                    overlap(&earlier.path, &r.path) || overlap(&r.path, &earlier.path)
-                })
-        })
-}
-
-fn matches(rules: &[HookFilter], body: &Value, github: Option<&github::Event<'_>>) -> bool {
-    valid(rules)
-        && rules.iter().all(|r| {
-            if let Some(found) = github.and_then(|event| event.matches(r)) {
-                return found;
-            }
-            r.path.split('.').try_fold(body, |at, key| at.get(key)).and_then(Value::as_str)
-                == Some(r.equals.as_str())
-        })
-}
-
 fn event_input(body: Value, headers: Map<String, Value>, query: Value, now: Ms, tz: Tz) -> Result<Value> {
     chausar_kernel::saved_signins::check_embedded(&body)?;
     chausar_kernel::saved_signins::check_embedded(&query)?;
@@ -408,7 +381,7 @@ pub(crate) fn local(tx: &Tx, t: &Trigger, key: &str, body: Value, starters: Hand
     }
     let tz = crate::schedule::zone(&chausar_kernel::base::workspace(tx, &t.workspace_id)?.timezone)?;
     let input = event_input(body, Map::new(), json!({}), tx.now, tz)?;
-    if !matches(only, &input["body"], None) {
+    if !filters::matches(only, &input["body"], None) {
         return Ok(Delivery::Filtered);
     }
     // Only a signed delivery says which issue or pull request it is about.
@@ -465,7 +438,7 @@ fn accept(
         return Ok(Err(Refusal::SavedSignin));
     };
     let event = (check == HookCheck::BodySignature).then(|| github::Event::read(&input["body"])).flatten();
-    let accepted = matches(only, &input["body"], event.as_ref());
+    let accepted = filters::matches(only, &input["body"], event.as_ref());
     let name = match (&proof, &t.config) {
         (Some(Proof::SignedId(id)), TriggerConfig::Webhook { dedupe: None, .. }) => Some(id.clone()),
         _ => delivery(&t.config, headers, &input),

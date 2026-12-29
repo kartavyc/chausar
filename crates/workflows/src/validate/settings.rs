@@ -87,7 +87,7 @@ pub(super) fn settings(c: &mut Check, i: usize) {
                     i,
                     "only",
                     "An event filter is incomplete or repeated.",
-                    "Use up to 16 different fields such as type or data.city, each with text to match.",
+                    "Use up to 16 separate fields with text, a number, true, false or null.",
                 );
             }
             TriggerConfig::Object { object_type, change, filter: only } => {

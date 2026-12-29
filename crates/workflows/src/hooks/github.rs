@@ -92,9 +92,10 @@ impl<'a> Event<'a> {
     /// Other paths retain the usual exact comparison against the original body.
     pub(super) fn matches(&self, rule: &HookFilter) -> Option<bool> {
         let b = self.body;
-        let want = rule.equals.as_str();
+        // Aliases are text views. Use a pointer to compare an original signed field directly.
+        let want = rule.equals.as_str().unwrap_or_default();
         let number = |v: &Value| v.as_u64().is_some_and(|n| n.to_string() == want);
-        Some(match rule.path.as_str() {
+        let found = match rule.path.as_str() {
             "event" => self.kind == want,
             "repository" => b["repository"]["full_name"] == want,
             "from" => b["sender"]["login"] == want,
@@ -126,7 +127,8 @@ impl<'a> Event<'a> {
                 _ => false,
             },
             _ => return None,
-        })
+        };
+        Some(rule.equals.is_string() && found)
     }
 
     /// The one issue or pull request this is about. They share their numbers in a repository, so a

@@ -1,7 +1,8 @@
 import { ArrowRight, ChevronRight, Webhook } from "lucide-react";
 import { useState } from "react";
-import type { HookFilter, HookCheck, WebRoutine, WebRoutineDraft } from "@/contracts";
+import type { HookCheck, WebRoutine, WebRoutineDraft } from "@/contracts";
 import { useCurrentServer, useOp, useAction } from "@/engine";
+import { hookExample } from "@/features/workflows/hook-example";
 import { HookFilters } from "@/features/workflows/hook-filters";
 import { HookSecret, HookValue } from "@/features/workflows/hook-secret";
 import { useNames } from "@/features/workflows/names";
@@ -24,27 +25,9 @@ import {
 import { go, useQueryValue } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { WebhookAccess } from "./webhook-access";
+import { WebhookPreview } from "./webhook-preview";
 
 const listening = () => (language() === "hi" ? t("Listening for events") : t("Listening"));
-
-function sample(rules: HookFilter[]) {
-  const root: Record<string, unknown> = Object.create(null);
-  for (const rule of rules) {
-    let obj = root;
-    const parts = rule.path.split(".");
-    const last = parts.pop()!;
-    for (const part of parts) {
-      const prev = obj[part];
-      if (typeof prev === "string") return "";
-      obj = (obj[part] ??= Object.create(null)) as Record<string, unknown>;
-    }
-    if (obj[last] !== undefined) return "";
-    obj[last] = rule.equals;
-  }
-  if (!("type" in root)) root.type = "order.created";
-  if (!("data" in root)) root.data = { id: "example-1" };
-  return JSON.stringify(root, null, 2);
-}
 
 function Edit({
   row,
@@ -62,16 +45,14 @@ function Edit({
   );
   const id = d.agent_id || names.team[0]?.id || "";
   const rules = d.only ?? [];
-  const invalid =
-    rules.some((r) => !/^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*$/.test(r.path) || !r.equals.trim()) ||
-    !sample(rules);
+  const invalid = !hookExample(rules);
   const why =
     !d.title.trim() || !d.prompt.trim()
       ? t("Add a name and instructions.")
       : !names.team.some((a) => a.id === id)
         ? t("Choose an agent.")
         : invalid
-          ? t("Use a different field path and a text value for each filter.")
+          ? t("Use separate fields and enter a value for each filter.")
           : undefined;
   return (
     <Dialog
@@ -170,7 +151,7 @@ function Setup({
       : d.check === "body_signature"
         ? "X-Hub-Signature-256: sha256=…"
         : "Authorization: Bearer …";
-  const example = sample(d.only ?? []);
+  const example = hookExample(d.only ?? []);
   const live = row.enabled && !row.unpublished;
   return (
     <Dialog
@@ -253,6 +234,7 @@ function Setup({
             {t("The AI receives the full event for each match. Your AI plan and approval rules apply.")}
           </p>
         </div>
+        {owner && <WebhookPreview draft={d} example={example} />}
         <div className="flex flex-col gap-2">
           <HookValue label={t("Send events here")} value={url.href} />
           {local && (
@@ -345,7 +327,8 @@ export function WebRoutines() {
                 key={w.id}
                 title={w.draft.title}
                 sub={[
-                  w.draft.only?.find((r) => r.path === "type")?.equals ?? t("Matching event"),
+                  w.draft.only?.find((r) => r.path === "type" || r.path === "/type")?.equals ??
+                    t("Matching event"),
                   names.agent(w.draft.agent_id),
                 ].join(" · ")}
                 onOpen={() => setSelected(w.id)}

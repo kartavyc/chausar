@@ -238,6 +238,17 @@ export const hi = {
     "हर फ़ील्ड का मिलान हूबहू होना चाहिए। छोटे और बड़े अक्षर अलग माने जाएँगे। अंदर के फ़ील्ड के लिए बिंदु लगाएँ।",
   "All verified events can start this routine.": "हर सत्यापित घटना यह काम शुरू कर सकती है।",
   "Event field": "घटना का फ़ील्ड",
+  "How to match a field": "फ़ील्ड का मिलान कैसे करें",
+  "For two items, choose Number and enter 2. Text matches only the quoted value “2”. Null needs a field that is present but has no value.":
+    "दो चीज़ों के लिए संख्या चुनकर 2 लिखें। टेक्स्ट चुनने पर सिर्फ़ उद्धरण चिह्नों में लिखा “2” मेल खाएगा। null के लिए फ़ील्ड मौजूद होना चाहिए और उसका मान null होना चाहिए।",
+  "Use data.city for a nested field or /items/0/name for the first item. In a JSON Pointer, write ~1 for / and ~0 for ~. For example, /price~1unit reads the field price/unit.":
+    "अंदर के फ़ील्ड के लिए data.city और पहली चीज़ के लिए /items/0/name लिखें। JSON Pointer में / की जगह ~1 और ~ की जगह ~0 लिखें। जैसे /price~1unit से price/unit फ़ील्ड पढ़ा जाएगा।",
+  "Match as": "मिलान का प्रकार",
+  "Matches number": "मिलान की संख्या",
+  "Yes (true)": "हाँ (true)",
+  "No (false)": "नहीं (false)",
+  "Empty (null)": "खाली (null)",
+  "Enter a number such as 2 or 2.5.": "2 या 2.5 जैसी संख्या लिखें।",
   "Matches text": "मिलान का टेक्स्ट",
   Bengaluru: "बेंगलुरु",
   "Remove filter": "फ़िल्टर हटाएँ",

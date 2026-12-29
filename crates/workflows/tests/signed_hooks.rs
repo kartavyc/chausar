@@ -421,3 +421,51 @@ async fn a_webhook_keeps_its_origin_after_republication_without_exposing_the_del
     }
     assert!(!row.to_string().contains(delivery));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn typed_filters_check_signed_json_before_spending_a_delivery_id() {
+    let b = Bench::new().await;
+    let only = json!([
+        {"path":"type","equals":"enquiry.new"},
+        {"path":"lead.city","equals":"Pune"},
+        {"path":"/lead/units~1box/0/~0count","equals":3},
+        {"path":"/lead/paid.in.full","equals":false},
+        {"path":"/lead/previous","equals":null}
+    ]);
+    let hook = Hook::live(&b, json!({"on":"webhook","check":"signature","only":only})).await;
+    let body = json!({"type":"enquiry.new","lead":{"city":"Pune","units/box":[{"~count":3.0}],
+        "paid.in.full":false,"previous":null}});
+    let at = b.k.now() / 1000;
+    let preview = |sample: &Value| json!({"check":"signature","only":only,"example":sample.to_string()});
+    let op = "routines.webhook_preview";
+    assert_eq!(b.op(op, preview(&body)).await, json!({"status":"match"}));
+    for (path, value, index) in [
+        ("/lead/city", json!("pune"), 1),
+        ("/lead/units~1box/0/~0count", json!("3"), 2),
+        ("/lead/units~1box/0/~0count", json!(4), 2),
+        ("/lead/paid.in.full", json!("false"), 3),
+        ("/lead/paid.in.full", json!(0), 3),
+        ("/lead/previous", json!("null"), 4),
+    ] {
+        let mut wrong = body.clone();
+        *wrong.pointer_mut(path).unwrap() = value;
+        assert_eq!(b.op(op, preview(&wrong)).await, json!({"status":"different","index":index}));
+        let raw = wrong.to_string();
+        let proof = hook.standard("evt_1", at, raw.as_bytes(), false);
+        assert_eq!(hook.post(&proof, raw.as_bytes()).await.1["filtered"], true);
+    }
+    let mut absent = body.clone();
+    absent["lead"].as_object_mut().unwrap().remove("previous");
+    assert_eq!(b.op(op, preview(&absent)).await, json!({"status":"missing","index":4}));
+    let absent = absent.to_string();
+    let wrong = hook.standard("evt_1", at, absent.as_bytes(), false);
+    assert_eq!(hook.post(&wrong, absent.as_bytes()).await.1["filtered"], true);
+    let raw = body.to_string();
+    let raw = raw.as_bytes();
+    assert_eq!(hook.post(&wrong, raw).await.0, 401);
+    assert!(b.sql("SELECT key FROM workflow_fires").is_empty());
+    assert!(b.sql("SELECT input FROM workflow_runs").is_empty());
+    assert_eq!(hook.post(&hook.standard("evt_1", at, raw, false), raw).await.0, 202);
+    assert_eq!(hook.post(&hook.standard("evt_1", at + 1, raw, false), raw).await.1["duplicate"], true);
+    assert_eq!(b.sql("SELECT input FROM workflow_runs").len(), 1);
+}

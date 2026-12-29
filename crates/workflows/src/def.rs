@@ -414,13 +414,18 @@ pub enum CatchUp {
     Each,
 }
 
-/// Match a named string in the request body. A missing or differently typed value never matches.
+/// Match a JSON scalar. A missing field never matches, even when the expected value is null.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HookFilter {
-    /// Dot-separated object keys, e.g. type or data.environment.
+    /// Dot-separated object keys or a JSON Pointer starting with /, e.g. /items/0/sku.
     pub path: String,
-    pub equals: String,
+    #[schemars(schema_with = "hook_scalar")]
+    pub equals: Value,
+}
+
+fn hook_scalar(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type": ["string", "number", "boolean", "null"]})
 }
 
 /// How a web call proves it may start the workflow.
