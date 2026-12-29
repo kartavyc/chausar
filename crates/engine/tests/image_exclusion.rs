@@ -37,6 +37,13 @@ async fn sent(c: &Ctx, chat: &Value, files: Value) -> Value {
     c.call("messages.get", json!({"id":s["message_id"]})).await.unwrap()
 }
 
+// A current owner attachment has a profile reference immediately before its pixels.
+// Exclusion must remove both, including when the turn is rebuilt from history.
+fn assert_reference(text: &str, id: &Value) {
+    let reference = json!({"file_id":id,"version":1});
+    assert!(text.contains(&reference.to_string()), "{text}");
+}
+
 fn request(m: &Value, part: usize) -> Value {
     json!({"message_id":m["id"],"conversation_id":m["conversation_id"],"part":part,
         "file_id":m["parts"][part]["file_id"],"expected_updated_at":m["updated_at"]})
@@ -67,10 +74,19 @@ async fn exclusion_survives_history_quotes_tools_rerun_branch_and_side_question(
     let m = sent(&c, &chat, json!([a, b, d])).await;
     idle(&c, &chat).await;
     let first = brain.last().unwrap();
-    assert!(matches!(
-        first.input.as_slice(),
-        [_, Input::Image { .. }, Input::Image { .. }, Input::Text { .. }]
-    ));
+    let [
+        _,
+        Input::Text { text: plum },
+        Input::Image { .. },
+        Input::Text { text: mint },
+        Input::Image { .. },
+        Input::Text { .. },
+    ] = first.input.as_slice()
+    else {
+        panic!("unexpected attachment order: {:?}", first.input);
+    };
+    assert_reference(plum, &a);
+    assert_reference(mint, &b);
     assert!(first.text().contains("plumsecret.png"));
     c.write(|tx| {
         tx.execute(
@@ -123,9 +139,12 @@ async fn exclusion_survives_history_quotes_tools_rerun_branch_and_side_question(
     c.call("messages.edit", json!({"id":m["id"],"text":"Please compare again","rerun":true})).await.unwrap();
     idle(&c, &chat).await;
     let rerun = brain.last().unwrap();
-    let [_, Input::Image { path, .. }, Input::Text { text }] = rerun.input.as_slice() else {
+    let [_, Input::Text { text: mint }, Input::Image { path, .. }, Input::Text { text }] =
+        rerun.input.as_slice()
+    else {
         panic!("{rerun:?}")
     };
+    assert_reference(mint, &b);
     assert_eq!(std::fs::read_to_string(path).unwrap(), "mint.png");
     assert!(text.contains("labels.txt") && text.contains(d.as_str().unwrap()));
     let branch = c.call("conversations.branch", json!({"id":chat["id"]})).await.unwrap();
@@ -144,6 +163,7 @@ async fn exclusion_survives_history_quotes_tools_rerun_branch_and_side_question(
     assert!(matches!(side.input.as_slice(), [Input::Text { .. }]));
     for turn in &brain.seen()[1..] {
         assert!(!format!("{turn:?}").contains("plumsecret"), "{turn:?}");
+        assert!(!format!("{turn:?}").contains(a.as_str().unwrap()), "{turn:?}");
     }
     c.k.shutdown().await;
 }
@@ -239,10 +259,15 @@ async fn a_turn_in_progress_cannot_restore_its_session_and_a_new_attachment_is_i
     let next = brain.last().unwrap();
     assert!(next.session.is_none());
     assert!(!format!("{next:?}").contains("ochre.png"));
+    assert!(!format!("{next:?}").contains(a.as_str().unwrap()));
     let again = sent(&c, &chat, json!([a])).await;
     idle(&c, &chat).await;
     assert!(again["parts"][1]["excluded_at"].is_null());
-    assert!(matches!(brain.last().unwrap().input.as_slice(), [_, Input::Image { .. }]));
+    let attached = brain.last().unwrap();
+    let [_, Input::Text { text }, Input::Image { .. }] = attached.input.as_slice() else {
+        panic!("unexpected reattachment: {:?}", attached.input);
+    };
+    assert_reference(text, &a);
     c.k.shutdown().await;
 }
 
