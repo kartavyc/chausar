@@ -208,34 +208,44 @@ function agentOptions(active: Agent[]) {
   }));
 }
 
-export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) {
+type RecipientProps = { home: Primary; busy: boolean; today?: boolean; addressed?: Agent[] };
+
+export function PrimaryButton({ home, busy, today, addressed }: RecipientProps) {
   const [show, set] = useState(false);
   const { choice, chosen, target, active, filled } = home;
   const description = useId();
   if (!choice) return null;
-  const different = filled && target && target !== chosen;
-  const compact = filled && target && target === chosen;
+  const different = filled && (addressed || (target && target !== chosen));
+  const compact = filled && chosen && (today || target === chosen);
+  const primary = chosen ? t("Primary agent · {name}", { name: agentName(chosen) }) : t("Choose an agent");
+  const settings = t("Primary agent and daily updates");
+  const recipient = addressed ? addressed.map((a) => agentName(a)).join(", ") : target && agentName(target);
+  const label = recipient
+    ? t("Draft for {name}", { name: recipient })
+    : addressed
+      ? t("Mentioned agents")
+      : t("Choose a draft recipient");
   return (
     <span className="inline-flex max-w-full flex-wrap items-center align-middle">
-      {filled && <DraftRecipient home={home} busy={busy} />}
+      {filled && <DraftRecipient home={home} busy={busy} addressed={addressed} label={label} />}
       <button
         type="button"
         className={trigger}
         data-home-primary=""
-        title={compact ? t("Primary agent and daily updates") : undefined}
+        title={today ? primary + " · " + settings : compact ? settings : undefined}
+        aria-label={primary + " " + settings}
         disabled={home.asleep}
         aria-haspopup="dialog"
         aria-describedby={different ? description : undefined}
         onClick={() => set(true)}
       >
         {compact ? <SlidersHorizontal size={15} aria-hidden /> : chosen && <Face agent={chosen} size={19} />}
-        <span className={compact ? "sr-only" : "truncate"}>
-          {chosen ? t("Primary agent · {name}", { name: agentName(chosen) }) : t("Choose an agent")}
+        <span className={compact ? "sr-only" : "min-w-0 text-start wrap-anywhere"}>
+          {today && !filled && chosen ? agentName(chosen) : primary}
         </span>
-        <span className="sr-only">{t("Primary agent and daily updates")}</span>
         {different && (
           <span id={description} hidden>
-            {t("Draft for {name}", { name: agentName(target) })}
+            {label}
           </span>
         )}
         {choice.daily > 0 && (choice.snooze_until || choice.quiet) && <Moon size={13} aria-hidden />}
@@ -248,8 +258,9 @@ export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) 
   );
 }
 
-function DraftRecipient({ home, busy }: { home: Primary; busy: boolean }) {
-  const { target, source, asleep } = home;
+function DraftRecipient({ home, busy, addressed, label }: RecipientProps & { label: string }) {
+  const { source, asleep } = home;
+  const target = addressed ? (addressed.length === 1 ? addressed[0] : undefined) : home.target;
   const [opened, open] = useState<Primary["source"]>();
   return (
     <>
@@ -262,9 +273,7 @@ function DraftRecipient({ home, busy }: { home: Primary; busy: boolean }) {
         onClick={() => open(source)}
       >
         {target && <Face agent={target} size={19} />}
-        <span className="truncate">
-          {target ? t("Draft for {name}", { name: agentName(target) }) : t("Choose a draft recipient")}
-        </span>
+        <span className="min-w-0 text-start wrap-anywhere">{label}</span>
         <span className="sr-only">{t("Change draft recipient")}</span>
         <ChevronDown size={13} aria-hidden />
       </button>

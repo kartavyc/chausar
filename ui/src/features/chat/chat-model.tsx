@@ -1,6 +1,7 @@
 import { MoreAction, type ComposerMore } from "./composer-more";
 import { ChevronDown, Clock3, Cpu } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
+import { DraftModel } from "./draft-model";
 import type { Choice, NextChatAi } from "@/contracts";
 import {
   type Agent,
@@ -40,7 +41,12 @@ const sameBackups = (a: Choice[] | null, b: Choice[] | null) =>
   a === b || (a != null && b != null && a.length === b.length && a.every((pick, i) => same(pick, b[i]!)));
 
 /** The preference for the next reply. Never use this as evidence of which model replied. */
-function describe(want: Choice, usual: Choice | undefined, providers: Provider[], compact = false) {
+function describe(
+  want: Choice,
+  usual: Choice | undefined,
+  providers: Provider[],
+  format: "full" | "compact" | "draft" = "full",
+) {
   const id = want.provider_id ?? usual?.provider_id;
   if (!id) return t("Agent settings");
   const p = providers.find((p) => p.id === id);
@@ -50,14 +56,22 @@ function describe(want: Choice, usual: Choice | undefined, providers: Provider[]
     want.effort ?? (want.model == null || want.model === inherits?.model ? inherits?.effort : undefined);
   const selected = p?.models.find((m) => (model ? m.id === model : m.is_default));
   const name = selected?.name || selected?.id || model;
-  return [
-    p?.name || id,
-    model || (compact && name)
+  // Only fold an inherited catalogue default. Keep every explicit choice,
+  // actual account, reported price and availability warning in the draft.
+  const draft = format === "draft";
+  const inherited = !want.provider_id && !model && !effort && p && available(p);
+  const modelName =
+    model || (format !== "full" && name)
       ? name
       : name
         ? t("{model} (provider default)", { model: name })
-        : t("Provider default"),
+        : t("Provider default");
+  return [
+    p?.name || id,
+    draft && p?.account,
+    !(draft && inherited) && modelName,
     effort && t("Thinking · {level}", { level: t(effortWords[effort]) }),
+    draft && (p?.kind === "api" ? t("Pay per use") : selected?.hosted?.priced && t("Server lists a price")),
     p && !available(p) && t("Unavailable"),
   ]
     .filter(Boolean)
@@ -74,7 +88,17 @@ type Props = {
   onChoose?: (choice: Choice | null) => void;
 };
 
-export function ChatModel({ more, conversation: c, team, readOnly, disabled, choice, onChoose }: Props) {
+export function ChatModel({
+  more,
+  conversation: c,
+  team: recipients,
+  readOnly,
+  disabled,
+  choice,
+  onChoose,
+}: Props) {
+  const row = use(DraftModel);
+  const team = row?.mentions ?? recipients;
   const owner = useOwner();
   const canList = useMay("providers.list");
   const canDefaults = useMay("providers.choices");
@@ -94,6 +118,7 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
   const choices = useOp("providers.choices", {}, { enabled: canDefaults, topics: ["providers"] });
   const canSchedule = useHas("conversations.schedule_ai") && !work;
   const [open, show] = useState(false);
+  const [fromMenu, setFromMenu] = useState(false);
   const [editingNext, editNext] = useState(false);
   const [openedBusy, setOpenedBusy] = useState(false);
   const [previousNext, rememberNext] = useState<NextChatAi | null>(null);
@@ -109,16 +134,18 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
     schedule.reset();
   };
   const patch = usePatch();
-  const list = providers.data ?? [];
+  const list = row && !canList ? [] : (providers.data ?? []);
   if (work && (!workEditor || !owner || c.state === "archived"))
     return <ModelHistory key={c.id} chat={c.id} list={list} work />;
   const savedBackups = c?.ai_backups ?? null;
-  const usual = choices.data?.default ?? list.find((p) => p.default && p.connected);
+  const usual =
+    (row && !canDefaults ? undefined : choices.data?.default) ?? list.find((p) => p.default && p.connected);
   const defaults: Choice | undefined = usual && "id" in usual ? { provider_id: usual.id } : usual;
   const selected = (c ? c.choice : choice) ?? null;
   // The owner's one AI for every agent stands in front of this chat's choice, which is kept.
   const rule = team.find((a) => a.required_ai)?.required_ai ?? null;
   const label = (agent: Agent) => describe(rule ?? selected ?? agent, defaults, list);
+  const draftLabel = (agent: Agent) => describe(rule ?? selected ?? agent, defaults, list, "draft");
   const names = Array.from(new Set(team.map(label)));
   const current =
     names.length === 1 ? names[0]! : selected ? describe(selected, defaults, list) : t("Agent settings");
@@ -221,7 +248,7 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
   // Keep the default qualifier in the full description and the dialog, while
   // leaving the resolved provider and model in view alongside workspace access.
   const short =
-    c && team.length === 1 ? describe(rule ?? selected ?? team[0]!, defaults, list, true) : current;
+    c && team.length === 1 ? describe(rule ?? selected ?? team[0]!, defaults, list, "compact") : current;
   const title = work
     ? t("AI for this work chat")
     : c?.kind === "side"
@@ -236,7 +263,8 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
   const creditAccount =
     owner && !providers.error && primary === "codex" && ready.find((p) => p.id === primary);
   const planned = next && !rule ? t("After the queue clears · {model}", { model: nextLabel }) : null;
-  const review = () => {
+  const review = (menu = false) => {
+    setFromMenu(menu);
     remember(selected);
     rememberNext(next);
     rememberBackups(savedBackups);
@@ -281,13 +309,24 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
           label={title}
           hint={[current, planned].filter(Boolean).join(" · ")}
           disabled={disabled}
-          onSelect={review}
+          onSelect={() => review(true)}
         />
       )}
-      {more && !prominent && metered && (
+      {row?.render({
+        summary:
+          canList && !providers.error && !choices.error && team.length
+            ? [...new Set(team.map(draftLabel))].join(", ")
+            : current,
+        current,
+        title,
+        disabled,
+        review,
+        credit: creditAccount && <CreditNotice p={creditAccount} compact />,
+      })}
+      {!row && more && !prominent && metered && (
         <span className="min-w-0 px-1 py-1 text-xs wrap-anywhere text-fg2">{short}</span>
       )}
-      {(!more || prominent) && (
+      {!row && (!more || prominent) && (
         <button
           type="button"
           aria-label={[current, planned, title].filter(Boolean).join(" · ")}
@@ -295,7 +334,7 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
           aria-haspopup="dialog"
           disabled={disabled}
           className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg touch:min-h-10"
-          onClick={review}
+          onClick={() => review()}
         >
           <Cpu size={14} className="shrink-0" aria-hidden />
           <span className="truncate">{short}</span>
@@ -303,12 +342,12 @@ export function ChatModel({ more, conversation: c, team, readOnly, disabled, cho
           <ChevronDown size={13} className="shrink-0" aria-hidden />
         </button>
       )}
-      {creditAccount && <CreditNotice p={creditAccount} compact />}
+      {!row && creditAccount && <CreditNotice p={creditAccount} compact />}
       {open && (
         <Dialog
           open
           title={title}
-          returnTo={!prominent ? more?.trigger : undefined}
+          returnTo={(row ? fromMenu : !prominent) ? more?.trigger : undefined}
           onOpenChange={(v) => {
             if (!saving) show(v);
           }}

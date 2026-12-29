@@ -292,3 +292,58 @@ for (const stay of [true, false]) {
     expect(sent).toBe(0);
   });
 }
+
+test("desktop Today keeps AI details one key away and restores the chosen recipient and model", async ({
+  fresh,
+  page,
+}) => {
+  const ws = await fresh.workspace("Lotus press");
+  const model = "gpt-5-fixture";
+  fresh.ai.models = ["small-test-1", model];
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+  await fresh.call("agents.create", { name: "Meera" }, ws);
+  await page.addInitScript(
+    ({ url, token }) => {
+      Object.assign(window, { __CHAUSAR__: { url, token, platform: "desktop" } });
+    },
+    { url: fresh.url, token: fresh.token },
+  );
+  await fresh.open(page, "/", ws);
+  const primary = page.locator("[data-home-primary]");
+  const ai = page.getByRole("button", { name: /AI for this chat$/ });
+  await expect(primary.getByText("Chausar", { exact: true })).toBeVisible();
+  await expect(primary).toHaveAccessibleName("Primary agent · Chausar Primary agent and daily updates");
+  await expect(ai).toHaveText("OpenAI · Pay per use");
+  await expect(ai).toHaveAccessibleName(/small-test-1/);
+  await primary.focus();
+  await page.keyboard.press("Tab");
+  await expect(ai).toBeFocused();
+  await page.keyboard.press("Enter");
+  const picker = page.getByRole("dialog", { name: "AI for this chat" });
+  await expect(picker).toContainText("small-test-1 (provider default)");
+  await page.keyboard.press("Escape");
+  await expect(ai).toBeFocused();
+  await box(page).fill("Check these prices");
+  await recipient(page).press("Enter");
+  await choose(page, "Meera");
+  await confirm(page).click();
+  await expect(recipient(page)).toContainText("Draft for Meera");
+  await ai.press("Space");
+  await picker.getByRole("combobox", { name: "AI", exact: true }).click();
+  await page.getByRole("option", { name: "OpenAI", exact: true }).click();
+  await picker.getByRole("combobox", { name: "Model", exact: true }).click();
+  await page.getByRole("option", { name: model, exact: true }).click();
+  await picker.getByRole("button", { name: "Use for this chat" }).click();
+  await expect(ai).toContainText(model);
+  await page.reload();
+  await expect(box(page)).toHaveValue("Check these prices");
+  await expect(recipient(page)).toContainText("Draft for Meera");
+  await expect(primary).toHaveAccessibleDescription("Draft for Meera");
+  await expect(ai).toContainText(model);
+  await page.setViewportSize({ width: 360, height: 680 });
+  await expect(ai).toBeVisible();
+  await expect(recipient(page)).toBeVisible();
+  const composer = page.locator("[data-screen-composer]");
+  expect(await composer.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
+});

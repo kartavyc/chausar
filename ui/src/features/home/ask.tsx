@@ -19,6 +19,7 @@ import { useQueryValue } from "@/shell/router";
 import { Begin } from "./begin";
 import { Ideas } from "./ideas";
 import { PrimaryButton, type Primary } from "./primary";
+import { QuestionRecipient } from "./question-recipient";
 import { AttachedUpdate } from "./updates";
 
 export type HomeBox = Pick<ComposerHandle, "focus" | "pick">;
@@ -46,6 +47,26 @@ export function Ask({ home, fresh, box }: { home: Primary; fresh: boolean; box: 
   // composer between focus and input loses the first edit after a reload.
   if (providers.isEnabled && providers.isPending) return <Waiting rows={2} />;
 
+  const desktop = window.__CHAUSAR__?.platform === "desktop";
+  const composer = (
+    <Composer
+      ref={(handle) => {
+        box.current = handle;
+      }}
+      draftKey="home"
+      autoFocus={desktop}
+      checkingRecipient={home.checkingRecipient}
+      placeholder={
+        target ? t("Ask {name} to do something", { name: agentName(target) }) : t("Ask for something")
+      }
+      team={active}
+      recipients={target ? [target] : []}
+      onModeBusy={setBusy}
+      recent={!desktop && <PrimaryButton home={home} busy={busy} />}
+      homeSource={<AttachedUpdate home={home} />}
+      onSend={async (d) => start(...(await home.prepare(d)))}
+    />
+  );
   return (
     <div
       className={cx(
@@ -70,24 +91,12 @@ export function Ask({ home, fresh, box }: { home: Primary; fresh: boolean; box: 
             </Dialog>
           )}
         </>
+      ) : desktop ? (
+        <QuestionRecipient home={home} busy={busy}>
+          {composer}
+        </QuestionRecipient>
       ) : (
-        <Composer
-          ref={(handle) => {
-            box.current = handle;
-          }}
-          draftKey="home"
-          autoFocus={window.__CHAUSAR__?.platform === "desktop"}
-          checkingRecipient={home.checkingRecipient}
-          placeholder={
-            target ? t("Ask {name} to do something", { name: agentName(target) }) : t("Ask for something")
-          }
-          team={active}
-          recipients={target ? [target] : []}
-          onModeBusy={setBusy}
-          recent={<PrimaryButton home={home} busy={busy} />}
-          homeSource={<AttachedUpdate home={home} />}
-          onSend={async (d) => start(...(await home.prepare(d)))}
-        />
+        composer
       )}
       {home.checkingRecipient && home.filled && !draftOnly && (
         <p role="status" className="mt-1 text-sm text-fg2">
@@ -193,7 +202,11 @@ function DraftOnly({ home, choose, ref }: { home: Primary; choose?: () => void; 
               <IconButton icon={Paperclip} label={t("Attach files")} plainTip onClick={pick} />
             </Tip>
           )}
-          <PrimaryButton home={home} busy={tray.uploading} />
+          <PrimaryButton
+            home={home}
+            busy={tray.uploading}
+            today={window.__CHAUSAR__?.platform === "desktop"}
+          />
         </div>
       </div>
     </>

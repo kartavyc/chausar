@@ -69,6 +69,7 @@ export const hi = {
   "Draft a request": "अनुरोध का मसौदा लिखें",
   "You’ll return to Home to review your draft. Connecting won’t send it.":
     "AI जोड़ने के बाद आप होम पर अपना मसौदा देख पाएँगे। यह अपने आप नहीं भेजा जाएगा।",
+  "Pay per use": "इस्तेमाल के हिसाब से शुल्क",
   "Primary agent and daily updates": "मुख्य एजेंट और रोज़ के सुझाव",
   "Primary agent": "मुख्य एजेंट",
   "Primary agent · {name}": "मुख्य एजेंट · {name}",
