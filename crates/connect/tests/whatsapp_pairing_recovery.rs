@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
 };
 use chausar_connect::{Connect, connection};
-use chausar_kernel::{Actor, Clock, Code, Ctx, Kernel, MINUTE, external, testkit};
+use chausar_kernel::{Actor, Clock, Code, Ctx, MINUTE, external, testkit};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,

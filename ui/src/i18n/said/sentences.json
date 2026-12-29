@@ -9145,6 +9145,10 @@
       "crate": "careers"
     },
     {
+      "text": "Job searches paused after several unfiltered checks. You can narrow the search to a role or company.",
+      "crate": "agents"
+    },
+    {
       "text": "Join a meeting with Recall.ai",
       "crate": "connect"
     },
@@ -14781,6 +14785,10 @@
       "crate": "connect"
     },
     {
+      "text": "Research paused because repeated checks found no new information.",
+      "crate": "agents"
+    },
+    {
       "text": "Resend refused the email. Check the sender and key on this computer.",
       "crate": "server"
     },
@@ -17813,6 +17821,10 @@
       "crate": "careers"
     },
     {
+      "text": "Stop searching. Share what you verified and what is missing. Ask one focused question if it would help.",
+      "crate": "agents"
+    },
+    {
       "text": "Stop sharing a linked folder",
       "crate": "files"
     },
@@ -17959,6 +17971,10 @@
     {
       "text": "Summarize after Chausar has left the meeting.",
       "crate": "connect"
+    },
+    {
+      "text": "Summarize useful matches. Use a requested role or company, or ask which direction to pursue.",
+      "crate": "agents"
     },
     {
       "text": "Summary",
