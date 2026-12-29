@@ -188,3 +188,66 @@ async fn a_lost_reply_blocks_agent_and_owner_until_the_receipt_is_settled() {
     assert_eq!(deletes(&state), ["DELETE \"Reports\""]);
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn folder_check_approval_is_local_and_bound_to_the_mailbox_and_credential() {
+    // Even a connection without a command would leave a socket waiting here.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let k = common::kernel(None).await;
+    let account = add_account(&k, "desk@example.test", port);
+    let other = add_account(&k, "other@example.test", port);
+    let agent = testkit::agent(&k, "desk");
+    let owner = testkit::owner(&k);
+    owner
+        .call(
+            "permissions.save",
+            json!({"policy":{
+                "title":"Review folder checks", "rule":"ask", "scope":{"tools":[CHECK]}
+            }}),
+        )
+        .await
+        .unwrap();
+
+    let input = folder(&account, "Orders/Old");
+    let err = agent.call(CHECK, input.clone()).await.unwrap_err();
+    assert_eq!(err.code, Code::ApprovalRequired, "{err:?}");
+    let id = err.data.unwrap()["approval_id"].as_str().unwrap().to_owned();
+    let a = owner.read(|db| approval::get(db, &id)).unwrap();
+    assert_eq!(a.effect, Effect::Fetch);
+    let rows = &a.facts.shown;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].text, "desk@example.test");
+    assert_eq!(rows[1].text, "Orders/Old");
+    assert!(rows[2].text.contains("separate approval"));
+    assert!(rows.iter().all(|row| !row.written));
+    assert!(!json!(rows).to_string().contains("fixture"));
+    assert_eq!(approval::now(&owner, &a, &input).await.unwrap().bound, a.facts.bound);
+    for edit in [folder(&other, "Orders/Old"), folder(&account, "Reports")] {
+        let preview = approval::now(&owner, &a, &edit).await.unwrap();
+        assert_ne!(preview.content, a.facts.content);
+        assert_ne!(preview.bound, a.facts.bound);
+    }
+    let key = connection::secret_name(account["connection_id"].as_str().unwrap(), "password");
+    k.db().write(|tx| k.vault().put(tx, &key, &Secret::new("replacement"))).unwrap();
+    let err = owner
+        .call("approvals.answer", json!({"id":id,"approve":true,"seen":a.facts.bound}))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Code::Conflict);
+    owner
+        .call(
+            "permissions.save",
+            json!({"policy":{
+                "title":"Restricted mail folder", "rule":"deny",
+                "scope":{"tools":[CHECK],"connectors":["mail"],"object_ids":["Orders/Old"]}
+            }}),
+        )
+        .await
+        .unwrap();
+    let missing = json!({"connection_id":"missing", "folder":"Orders/Old"});
+    assert_eq!(agent.call(CHECK, missing).await.unwrap_err().code, Code::Denied);
+    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    k.shutdown().await;
+}

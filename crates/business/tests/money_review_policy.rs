@@ -316,3 +316,71 @@ async fn reverse_respects_a_write_denial_on_the_exact_statement_line_it_releases
     split.assert_unchanged().await;
     split.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn bank_review_shows_the_line_and_binds_matches_without_copying_their_details() {
+    let split = Split::new().await;
+    let id = line(&split.owner, "Branch deposit", "200.00").await;
+    let input = json!({"line":id});
+    let review = ok(&split.owner, REVIEW, input.clone()).await;
+    assert_eq!(review["receipts"][0]["payment"], split.payment);
+    ok(
+        &split.owner,
+        "permissions.save",
+        json!({"policy":{
+            "title":"Review statement access", "rule":"ask", "scope":{"tools":[REVIEW],"effects":["read"]}
+        }}),
+    )
+    .await;
+    let a = split.request(REVIEW, input.clone()).await;
+    assert_eq!(a.effect, Effect::Read);
+    assert_eq!(json!(a.facts.content), review["proof"]);
+    assert_eq!(approval::now(&split.owner, &a, &input).await.unwrap().bound, a.facts.bound);
+    let rows = &a.facts.shown;
+    let text = |label: &str| rows.iter().find(|row| row.label == label).unwrap().text.as_str();
+    assert_eq!(text("Bank statement line"), format!("{} · Branch deposit", id.as_str().unwrap()));
+    assert_eq!(text("Statement source"), "Owner-supplied CSV");
+    assert_eq!(text("Bank reference"), "TEST-TRANSFER");
+    assert_eq!(text("Statement date"), "2026-01-06");
+    assert_eq!(text("Statement amount"), "₹200");
+    assert!(text("After your yes").contains("No records will change"));
+    let shown = json!(rows).to_string();
+    assert!(!shown.contains("Synthetic receipt buyer"));
+    for hidden in
+        [&split.payment, &split.buyer, &split.invoices[0], &review["proof"], &review["receipts"][0]["choice"]]
+    {
+        assert!(!shown.contains(hidden.as_str().unwrap()));
+    }
+    split.assert_unchanged().await;
+
+    // The displayed statement is unchanged, but the receipt has changed.
+    ok(&split.owner, STEP, json!({"id":split.payment,"event":"reverse"})).await;
+    let updated = approval::now(&split.owner, &a, &input).await.unwrap();
+    assert_eq!(updated.shown, a.facts.shown);
+    assert_ne!(updated.content, a.facts.content);
+    assert_ne!(updated.bound, a.facts.bound);
+    refuse(&split.owner, "approvals.answer", answer(&a, None), Code::Conflict).await;
+    assert_eq!(split.saved(&a.id).state, ApprovalState::Pending);
+    split.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn bank_review_preserves_the_debit_sign_and_refuses_closed_lines() {
+    let split = Split::new().await;
+    let import = ok(
+        &split.owner,
+        "money.bank_import",
+        json!({
+            "csv":"Date,Description,Amount\n2026-02-10,Service fee,-18.25\n","currency":"USD"
+        }),
+    )
+    .await;
+    let input = json!({"line":import["lines"][0]["id"]});
+    let (_, facts) = split.agent.facts(REVIEW, &input).await.unwrap();
+    assert!(facts.shown.iter().any(|row| row.label == "Statement amount" && row.text == "-$18.25"));
+    ok(&split.owner, "money.bank_ignore", input.clone()).await;
+    let (_, facts) = split.agent.facts(REVIEW, &input).await.unwrap();
+    assert!(facts.shown.is_empty());
+    assert_eq!(facts.unread.unwrap().code, Code::NotAllowedNow);
+    split.k.shutdown().await;
+}

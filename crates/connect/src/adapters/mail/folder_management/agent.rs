@@ -95,9 +95,14 @@ pub(super) fn register(s: &mut Setup) {
         Op::new(Effect::Fetch, "mail.review_folder_deletion", "Check an empty mail folder for deletion")
             .owner_only()
             .facts_in(|ctx, input| async move {
-                parse::<CheckMailFolder>(input)
-                    .and_then(|i| i.facts(&ctx))
-                    .unwrap_or_else(|e| Facts { unread: Some(e), ..Facts::default() })
+                // A scoped denial still applies if the account or folder cannot be read.
+                let folder = input["folder"].as_str().map(str::to_owned);
+                parse::<CheckMailFolder>(input).and_then(|i| i.facts(&ctx)).unwrap_or_else(|e| Facts {
+                    connector: Some("mail".into()),
+                    object_id: folder,
+                    unread: Some(e),
+                    ..Facts::default()
+                })
             })
             .shows_or(|ctx, input| async move {
                 let i: CheckMailFolder = parse(input)?;
