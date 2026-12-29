@@ -17,24 +17,26 @@ Mac, chausar-public `65f0b4cc0`, supplied bin124 and ui119test. Ran the real CLI
 
 ## Reproduce
 
-From chausar-public with the existing UI dependencies available at ui/node_modules. The 19 existing tests passed. The Gmail screen suite intercepts RPC and only establishes UI behavior. Rust cases in crates/careers/tests/{writing,incoming,people}.rs were inspected only. The new spec had 7 passing and 4 failing tests in focused groups (AC-031, 036, 039 and 040). Run all groups together with the second command below. Failing assertions are intentional regression evidence.
+After the [shared build](switchkar-01.md#build-for-all-six-switchkar-groups), run from the repository root. The 19 existing tests passed. The Gmail screen suite intercepts RPC and only establishes UI behavior. Rust cases in `crates/careers/tests/{writing,incoming,people}.rs` were inspected only. The new spec had 7 passing and 4 failing tests in focused groups (AC-031, 036, 039 and 040). The second command runs those groups together.
 
 ```sh
-cd ui
 (
-set -eu
-d=$(mktemp -d /tmp/sk31.XXXXXXXX)
-trap 'rm -rf "$d"' EXIT
-mkdir "$d"/{home,app,codex,tmp}
-base=/Users/kartavy/Main/chausar-public/target-parity-local/dec29/next
-verify_switchkar() {
-  env -i PATH="$PATH" HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex" \
-    CHAUSAR_KEY=file CHAUSAR_BIN="$base/bin124/chausar" CHAUSAR_UI="$base/ui119test" \
-    PLAYWRIGHT_BROWSERS_PATH=/Users/kartavy/Library/Caches/ms-playwright \
-    node node_modules/@playwright/test/cli.js test --workers=1 --trace=off --output="$d/results" "$@"
-}
-verify_switchkar careers-application-bridge.spec.ts careers-employer-emails.spec.ts careers-words.spec.ts gmail-sent.spec.ts approval-recovery.spec.ts
-verify_switchkar switchkar-31.spec.ts
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
+  trap 'rm -rf "$d"' EXIT
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
+  rc=0
+  cd ui
+  node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/careers" \
+    careers-application-bridge.spec.ts careers-employer-emails.spec.ts careers-words.spec.ts \
+    gmail-sent.spec.ts approval-recovery.spec.ts || rc=1
+  node_modules/.bin/playwright test switchkar-31.spec.ts --workers=1 --trace=off --output="$d/results" || rc=1
+  exit "$rc"
 )
 ```
 

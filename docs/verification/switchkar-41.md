@@ -23,28 +23,26 @@
 2. In Careers `interviews.rs`, require fresh evidence on a move, validate source URLs and check claim content against confirmed facts. Make the actual prep available before announcing it. Give the member a narrow way to supply optional proof after closure without reopening the case.
 3. Verify the expiry trigger with a paid-period fixture and expose report evidence from the owner panel. Leave all terms to the owner.
 
-## Reproduce from the repository root
+## Reproduce
 
-The script uses Python 3.9 stdlib and the repository's `crates/careers/tests/engine` fixtures. It starts the debug CLI on loopback, calls registered operations over HTTP, advances only its test clock and removes its homes. It does not build or seed the database. Existing Rust cases in `crates/careers/tests/applying.rs` (041–048), `writing.rs` (049) and `incoming.rs` (050) were inspected only. The existing UI fixtures use their own temporary data.
+After the [shared build](switchkar-01.md#build-for-all-six-switchkar-groups), run from the repository root. The Python 3.9 standard library script uses `crates/careers/tests/engine` fixtures. It starts the debug CLI on loopback, calls registered operations over HTTP, advances only its test clock and removes its homes. It does not build or seed the database. Existing Rust cases in `crates/careers/tests/applying.rs` (041–048), `writing.rs` (049) and `incoming.rs` (050) were inspected only.
 
 ```sh
-root=$(mktemp -d /tmp/sk41.XXXXXX)
-base=/Users/kartavy/Main/chausar-public/target-parity-local/dec29/next
-export CHAUSAR_BIN="$base/bin124/chausar" CHAUSAR_UI="$base/ui119test"
-export CHAUSAR_HOME="$root/c" CODEX_HOME="$root/x" TMPDIR="$root/tmp"
-mkdir -p "$CHAUSAR_HOME" "$CODEX_HOME" "$TMPDIR"
 (
-  cd ui || exit 1
-  if [ ! -e node_modules ]; then
-    ln -s /Users/kartavy/Main/chausar-public/ui/node_modules node_modules || exit 1
-    trap 'unlink node_modules' EXIT
-  fi
-  env -i PATH="$PATH" HOME="$HOME" CHAUSAR_HOME="$CHAUSAR_HOME" CODEX_HOME="$CODEX_HOME" \
-    TMPDIR="$TMPDIR" CHAUSAR_BIN="$CHAUSAR_BIN" CHAUSAR_UI="$CHAUSAR_UI" CHAUSAR_KEY=file \
-    node_modules/.bin/playwright test --workers=1 --output="$root/results" \
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
+  trap 'rm -rf "$d"' EXIT
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
+  rc=0
+  (cd ui && node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/results" \
     careers-interview-calendar.spec.ts careers-payments.spec.ts careers-words.spec.ts \
-    careers-engagement.spec.ts careers-numbers.spec.ts 'careers\.spec\.ts'
+    careers-engagement.spec.ts careers-numbers.spec.ts careers.spec.ts) || rc=1
+  python3 -IBu scripts/verification/switchkar_41.py || rc=1
+  exit "$rc"
 )
-env -i PATH=/usr/bin:/bin CHAUSAR_BIN="$CHAUSAR_BIN" CHAUSAR_UI="$CHAUSAR_UI" TMPDIR="$TMPDIR" \
-  python3 -B -u scripts/verification/switchkar_41.py
 ```

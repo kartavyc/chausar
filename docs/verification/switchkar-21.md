@@ -4,7 +4,7 @@ Checked the public checkout at `65f0b4cc0` with the supplied bin124 CLI and ui11
 
 The follow-up patch adds the cover note and an additional AC-029 case for a changed file. It awaits verification with a rebuilt CLI and UI. The results below describe the original build.
 
-Seven distinct existing cases passed. The second command also reruns the ranking case. At the time of this check the new suite had eleven cases, including two for AC-024. Ten passed and AC-029 fails on the missing cover note. “Observed” covers the tested behavior only. “Partial” identifies a missing outcome or one that the local checks could not establish. Operation names below use the `careers.` prefix unless given in full.
+Seven distinct existing cases passed. The second command also reruns the ranking case. At the time of this check the new suite had eleven cases, including two for AC-024. Ten passed and AC-029 failed on the missing cover note. “Observed” covers the tested behavior only. “Partial” identifies a missing outcome or one that the local checks could not establish. Operation names below use the `careers.` prefix unless given in full.
 
 | ID | Result | Evidence from the running build |
 | --- | --- | --- |
@@ -21,28 +21,31 @@ Seven distinct existing cases passed. The second command also reruns the ranking
 
 ## Reproduce
 
-Run from the public repository root with the preinstalled Playwright browser and Node 24. Output goes into the temporary directory. The last command returns nonzero on this build.
+After the [shared build](switchkar-01.md#build-for-all-six-switchkar-groups), run from the repository root. The last command returned nonzero on the original build.
 
 ```sh
-d=$(mktemp -d /tmp/sw21.XXXXXX)
-b=/Users/kartavy/Main/chausar-public/target-parity-local/dec29/next
-mkdir -p "$d/home" "$d/codex" "$d/tmp"
-export CHAUSAR_HOME="$d/home" CODEX_HOME="$d/codex" TMPDIR="$d/tmp"
-export CHAUSAR_BIN="$b/bin124/chausar" CHAUSAR_UI="$b/ui119test" CHAUSAR_KEY=file
-unset CHAUSAR_LIVE_CODEX_HOME
-cd ui
-if [ ! -e node_modules ]; then
-  ln -s /Users/kartavy/Main/chausar-public/ui/node_modules node_modules
-  trap 'unlink node_modules' EXIT
-fi
-node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/results" \
-  careers.spec.ts careers-application-bridge.spec.ts careers-engagement.spec.ts \
-  -g 'exactly the application|vacancy source|shortlist|as their word|send the reviewed application|one job search'
-node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/results" \
-  tests/e2e/switchkar-21.spec.ts careers-employer-emails.spec.ts \
-  -g 'AC-023|each person sees their own employer emails' --timeout=70000
-node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/results" \
-  tests/e2e/switchkar-21.spec.ts --timeout=60000
+(
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
+  trap 'rm -rf "$d"' EXIT
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
+  rc=0
+  cd ui
+  node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/careers" \
+    careers.spec.ts careers-application-bridge.spec.ts careers-engagement.spec.ts \
+    -g 'exactly the application|vacancy source|shortlist|as their word|send the reviewed application|one job search' || rc=1
+  node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/ranking" \
+    switchkar-21.spec.ts careers-employer-emails.spec.ts \
+    -g 'AC-023|each person sees their own employer emails' --timeout=70000 || rc=1
+  node_modules/.bin/playwright test --workers=1 --trace=off --output="$d/results" \
+    switchkar-21.spec.ts --timeout=60000 || rc=1
+  exit "$rc"
+)
 ```
 
 ## Fix first

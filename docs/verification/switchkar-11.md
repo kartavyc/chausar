@@ -37,24 +37,24 @@ Existing named Rust cases under `crates/careers/tests/` were inspected only. `pe
 
 ## Reproduce
 
-From the repository root on the supplied Mac, run the following in zsh with no existing `ui/node_modules`. The Python suite uses the standard library and invokes system Swift with Core Graphics for two in-memory CV inputs. The model and board fixtures listen only on loopback. The script checks that the debug board override works before registering Greenhouse. The Python command exits 1 while the three assertions above fail.
+After the [shared build](switchkar-01.md#build-for-all-six-switchkar-groups), run from the repository root. The unreadable CV test uses system Swift and Core Graphics on macOS. The model and board fixtures listen only on loopback. The script checks the debug board override before registering Greenhouse. The original Python run exited 1.
 
-```zsh
+```sh
 (
-base=/Users/kartavy/Main/chausar-public/target-parity-local/dec29/next
-export CHAUSAR_BIN="$base/bin124/chausar" CHAUSAR_UI="$base/ui119test"
-d=$(mktemp -d /tmp/sw11.XXXXXX) || exit 1
-trap 'rm -rf "$d"' EXIT
-mkdir "$d"/{home,codex,tmp}
-export CHAUSAR_HOME="$d/home" CODEX_HOME="$d/codex" TMPDIR="$d/tmp"
-suite=0
-python3 -IB scripts/verification/switchkar_11.py -v || suite=$?
-
-cd ui || exit 1
-[[ ! -e node_modules && ! -L node_modules ]] || exit 1
-ln -s /Users/kartavy/Main/chausar-public/ui/node_modules node_modules || exit 1
-trap 'unlink node_modules; rm -rf "$d"' EXIT
-env -i PATH="$PATH" HOME="$d" PLAYWRIGHT_BROWSERS_PATH=/Users/kartavy/Library/Caches/ms-playwright CHAUSAR_BIN="$CHAUSAR_BIN" CHAUSAR_UI="$CHAUSAR_UI" CHAUSAR_HOME="$CHAUSAR_HOME" CODEX_HOME="$CODEX_HOME" TMPDIR="$TMPDIR" node_modules/.bin/playwright test tests/e2e/careers.spec.ts -g 'their profile card|a shortlist is put|a vacancy source' --workers=1 --output="$d/results" --trace=off || exit 1
-exit "$suite"
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
+  trap 'rm -rf "$d"' EXIT
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
+  rc=0
+  python3 -IB scripts/verification/switchkar_11.py -v || rc=1
+  cd ui
+  node_modules/.bin/playwright test tests/e2e/careers.spec.ts --workers=1 --trace=off \
+    --output="$d/results" -g 'their profile card|a shortlist is put|a vacancy source' || rc=1
+  exit "$rc"
 )
 ```

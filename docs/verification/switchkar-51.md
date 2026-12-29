@@ -17,31 +17,34 @@ Source inspected at `65f0b4cc0`. Runtime evidence comes from the supplied bin124
 | AC-059 | Observed sequence approval of three emails using one coded answer. After the threaded reply the steps remained sent, cancelled, cancelled 15 days later. The fixture mailbox had one outgoing email to that recruiter. | `careers.approach_question`, `careers.approach_approve`, `outreach.get`, employer emails | writing.rs:386 |
 | AC-060 | Partial. The same run read version 1 and was refused a write when version 2 took effect. Reading version 2 in that run then let the identical message reach the loopback phone without a rebuild. | `careers.policy_save`, `careers.policy`, `careers.write`, Messages → Rules for agents | limits.rs:297 |
 
-## Reproduce from chausar-public
+## Reproduce
 
-Use the existing dependency directory through a temporary symlink in a worktree without `ui/node_modules`. The verification script reports all failed checks and exits nonzero on a regression. The two independent existing suites can be run separately.
+After the [shared build](switchkar-01.md#build-for-all-six-switchkar-groups), run from the repository root. Both walks, the older Outreach script and the browser tests run even if an earlier check fails.
 
 ```sh
-d=$(mktemp -d /tmp/sw51.XXXXXX)
-b=/Users/kartavy/Main/chausar-public/target-parity-local/dec29/next
-mkdir -p "$d"/{home,chausar,codex,tmp}
-export CHAUSAR_BIN=$b/bin124/chausar CHAUSAR_UI=$b/ui119test
-export CHAUSAR_HOME=$d/chausar CODEX_HOME=$d/codex TMPDIR=$d/tmp HOME=$d/home
-export CHAUSAR_KEY=file NO_PROXY='*' PYTHONDONTWRITEBYTECODE=1
-unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL
-python3 -Bu scripts/verification/switchkar_51.py
-python3 -Bu scripts/verification/switchkar_51.py --immediate
-python3 -B crates/outreach/tests/engine/drive.py "$CHAUSAR_BIN"
-(cd ui && ln -s /Users/kartavy/Main/chausar-public/ui/node_modules node_modules && (
-  trap 'unlink node_modules' EXIT
-  PLAYWRIGHT_BROWSERS_PATH=/Users/kartavy/Library/Caches/ms-playwright \
-    node_modules/.bin/playwright test careers-words.spec.ts careers-employer-emails.spec.ts careers.spec.ts \
+(
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
+  trap 'rm -rf "$d"' EXIT
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
+  rc=0
+  python3 -IBu scripts/verification/switchkar_51.py || rc=1
+  python3 -IBu scripts/verification/switchkar_51.py --immediate || rc=1
+  python3 -IB crates/outreach/tests/engine/drive.py "$CHAUSAR_BIN" || rc=1
+  cd ui
+  node_modules/.bin/playwright test careers-words.spec.ts careers-employer-emails.spec.ts careers.spec.ts \
     --grep 'the owner writes|a changed employer email|Needs you recovers|a person is added' \
-    --workers=1 --output="$d/pw"
-))
+    --workers=1 --trace=off --output="$d/results" || rc=1
+  exit "$rc"
+)
 ```
 
-The full walk recorded 30 checks passed and three failed (business isolation, delayed tap, policy rebuild). The focused `--immediate` walk skips the search and email batch and taps before accepting the role. It recorded 19 passed and two failed (isolation and policy). Both commands exit 1. The delayed check is an additional probe, separate from the specified morning delivery.
+The full walk recorded 30 checks passed and three failed (business isolation, delayed tap, policy rebuild). The focused `--immediate` walk skips the search and email batch and taps before accepting the role. It recorded 19 passed and two failed (isolation and policy). Both commands exited 1 on the original build. The delayed check is an additional probe, separate from the specified morning delivery.
 
 Five Playwright tests passed in Chromium. They covered keyboard editing of templates, openers and policy, a changed draft requiring a new yes, two consent recovery paths and the erasure preview. No native shell or Hindi run. The older Outreach walk stopped after one check. Its second `outreach.start` used different wording for an open sequence and got `conflict` instead of its expected original ID. It never reached the reply checks.
 

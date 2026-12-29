@@ -4,21 +4,37 @@ OB-browser-022 covers a shop asking where to show pickup points. The owner shoul
 
 ## Run locally
 
-Use the prepared CLI and static UI from the same build lane. The 29 December check used `bin108/chausar` and `ui114` under `target-parity-local/dec29/next`. Run from `ui/` with the existing Node dependencies and Playwright Chromium cache. Set `build` to the absolute path of that directory if it is outside the checkout.
+The 29 December check used separately prepared CLI and UI builds. For a fresh run, use the [development prerequisites](../../README.md#run-a-separate-development-window) and Node 24. Run both blocks from the repository root. Chromium uses a local cache unless you supply an absolute `PLAYWRIGHT_BROWSERS_PATH`.
 
 ```sh
 (
   set -eu
-  build=${build:-"$PWD/../target-parity-local/dec29/next"}
-  d=$(mktemp -d /tmp/location.XXXXXX)
+  cargo build --locked -p chausar-cli --target-dir target
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  cd ui
+  npm ci
+  npm run build
+  node_modules/.bin/playwright install chromium
+)
+```
+
+Run the unit and paired desktop checks with temporary homes.
+
+```sh
+(
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
   trap 'rm -rf "$d"' EXIT
-  mkdir "$d"/tmp "$d"/home "$d"/codex
-  export TMPDIR="$d/tmp" CHAUSAR_HOME="$d/home" CODEX_HOME="$d/codex"
-  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_E2E_PORT
-  export CHAUSAR_BIN="$build/bin108/chausar" CHAUSAR_UI="$build/ui114" CHAUSAR_KEY=file
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
+  cd ui
   node_modules/.bin/vitest run tests/unit/browser-location.test.ts --no-cache
   CHAUSAR_LOCATION_EXPIRY=1 node_modules/.bin/playwright test browser-location.spec.ts \
-    --workers=2 --output "$d/results"
+    --workers=2 --output="$d/results"
 )
 ```
 

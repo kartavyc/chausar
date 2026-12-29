@@ -23,30 +23,46 @@ Mac, source base `65f0b4cc0`, supplied CLI bin124 and UI ui119test. The CLI serv
 2. **Resubmission safety** — Screen updated forms in every lead state before exposing answers to agents. Preserve the existing candidate and hold suspicious revisions for review. Invalidate scoring when the answers change. An empty replacement followed by scoring retained A/10 and all five old reasons instead of C/0.
 3. **Owner selection** — In `ui/src/features/careers/people.tsx`, Meera's row showed Analyst, Score A and Take on but omitted “Answers filled in: 5” and the other reasons. Show the breakdown alongside role details. On a fresh unscored row, Take on produced zero candidates. Direct pick returned `not_allowed_now` (“Just signed up”). Provide scoring before offering selection even without a playbook.
 
-## Reproduce
+## Build for all six Switchkar groups
 
-Run from a clean assigned checkout of chausar-public with the supplied builds, cached Chromium and no existing ui/node_modules. Each failing suite exits nonzero. The shell below runs both. The Python checks reuse the repository's `crates/careers/tests/engine/engine.py` fixture without its build function. Existing Rust references are `crates/careers/tests/people.rs` and `incoming.rs` (004 and 008). No Rust builds or tests ran.
+From a clean checkout, use the [development prerequisites](../../README.md#run-a-separate-development-window), Node 24 and Python 3 on macOS. Run once at the repository root. Chromium uses a local cache unless you supply an absolute `PLAYWRIGHT_BROWSERS_PATH`.
 
 ```sh
 (
-  p="$HOME/Main/chausar-public"
-  b="$p/target-parity-local/dec29/next"
-  d=$(mktemp -d /tmp/swk01.XXXXXX) || exit 1
+  set -eu
+  cargo build --locked -p chausar-cli --target-dir target
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  cd ui
+  npm ci
+  npm run build
+  node_modules/.bin/playwright install chromium
+)
+```
+
+To run the four Python scripts and three Switchkar specs together, replace the lines from `rc=0` through `exit "$rc"` below with [`scripts/verification/switchkar.sh`](../../scripts/verification/switchkar.sh). The focused commands in each note include extra checks from that run. Test counts and results can change on a fresh build.
+
+## Reproduce
+
+Run from the repository root. The Python checks reuse `crates/careers/tests/engine/engine.py` without its build function. The original review inspected `crates/careers/tests/people.rs` and `incoming.rs` (004 and 008). No Rust builds or tests ran during that review.
+
+```sh
+(
+  set -eu
+  export CHAUSAR_BIN="$PWD/target/debug/chausar" CHAUSAR_UI="$PWD/ui/dist"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$PWD/ui/node_modules/.cache/ms-playwright}"
+  d=$(mktemp -d /tmp/chausar-check.XXXXXX)
   trap 'rm -rf "$d"' EXIT
-  mkdir "$d/home" "$d/tmp" "$d/app" "$d/codex"
-  isolated() {
-    env -i PATH="$PATH" HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" \
-      CODEX_HOME="$d/codex" CHAUSAR_KEY=file CHAUSAR_BIN="$b/bin124/chausar" \
-      CHAUSAR_UI="$b/ui119test" PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright" "$@"
-  }
+  export HOME="$d/home" TMPDIR="$d/tmp" CHAUSAR_HOME="$d/app" CODEX_HOME="$d/codex"
+  mkdir -p "$HOME" "$TMPDIR" "$CHAUSAR_HOME" "$CODEX_HOME"
+  export CHAUSAR_KEY=file NO_PROXY=127.0.0.1,localhost
+  unset CHAUSAR_LIVE_CODEX_HOME CHAUSAR_URL CHAUSAR_TEST_RELEASE CHAUSAR_TEST_ENGINE CHAUSAR_E2E_PORT
   rc=0
-  isolated /usr/bin/python3 -IB -W default::DeprecationWarning scripts/verification/switchkar_01.py -v || rc=1
-  cd ui || exit 1
-  test ! -e node_modules && ln -s "$p/ui/node_modules" node_modules || exit 1
-  trap 'unlink node_modules; rm -rf "$d"' EXIT
-  isolated node_modules/.bin/playwright test careers.spec.ts careers-words.spec.ts \
-    --workers=1 --trace=off --output="$d/out" -g 'unknown number|profile card|owner writes what people|terms start undecided' || rc=1
-  isolated node_modules/.bin/playwright test switchkar-01.spec.ts --workers=1 --trace=off --output="$d/out" || rc=1
+  python3 -IB -W default::DeprecationWarning scripts/verification/switchkar_01.py -v || rc=1
+  cd ui
+  node_modules/.bin/playwright test careers.spec.ts careers-words.spec.ts \
+    --workers=1 --trace=off --output="$d/careers" \
+    -g 'unknown number|profile card|owner writes what people|terms start undecided' || rc=1
+  node_modules/.bin/playwright test switchkar-01.spec.ts --workers=1 --trace=off --output="$d/results" || rc=1
   exit "$rc"
 )
 ```
