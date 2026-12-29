@@ -8,7 +8,7 @@ use chausar_kernel::{
 use chausar_providers::acp::{Acp, catalog};
 use chausar_providers::backend::Backend;
 use chausar_providers::manage::{ProviderKind, Providers};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

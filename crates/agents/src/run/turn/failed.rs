@@ -112,7 +112,7 @@ pub(super) fn failed(
                 &tried,
             )?
         {
-            crate::run::model_route::switched(tx, hub, &now, &current, client, &o, e.code == Code::RateLimited, reset_at)?;
+            crate::run::model_route::switched(tx, hub, &now, &current, client.filter(|_| e.code == Code::RateLimited), &o, reset_at)?;
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
             let saved = Saved {

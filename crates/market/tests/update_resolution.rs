@@ -1,6 +1,6 @@
 //! Synthetic owner recovery at the delegated transaction and installation lease boundaries.
 
-use chausar_kernel::{Actor, Clock, Code, Ctx, Error, Kernel, Module, Op, Setup, Vault, testkit};
+use chausar_kernel::{Actor, Clock, Code, Ctx, Error, Module, Op, Setup, Vault, testkit};
 use chausar_market::{Market, load};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

@@ -138,6 +138,12 @@ async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz
     Ok(Look { result, mark, go, approval: None })
 }
 
+#[derive(Default)]
+struct Starter<'a> {
+    hands: Hands,
+    script_agent: Option<&'a str>,
+}
+
 fn begin(
     tx: &Tx,
     r: &Routine,
@@ -145,11 +151,10 @@ fn begin(
     start: &Provenance,
     key: Option<String>,
     seen: Option<Look>,
-    starter: Hands,
-    script_agent: Option<&str>,
+    starter: Starter<'_>,
 ) -> Result<Run> {
     deadline::check_start(r, tx.now)?;
-    let hash = store::keep(tx, &definition_for(&r.body, start.source(), script_agent))?;
+    let hash = store::keep(tx, &definition_for(&r.body, start.source(), starter.script_agent))?;
     let mut input = Map::new();
     if start.source() == Source::Schedule
         && r.body.ends_at.is_some()
@@ -173,7 +178,7 @@ fn begin(
         }
     }
     let mut hands = r.hands.clone();
-    hands::join(&mut hands, starter);
+    hands::join(&mut hands, starter.hands);
     start::start(
         tx,
         NewRun {
@@ -415,8 +420,7 @@ impl JobHandler for TickJob {
                             &start,
                             Some(format!("at:{at}")),
                             other.transpose()?,
-                            vec![],
-                            None,
+                            Starter::default(),
                         )?;
                         start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
                         // This attempt has already waited out the last failure. Its own
@@ -598,7 +602,15 @@ pub(crate) async fn request_run(
             chausar_server::admit_client_request(tx, agent)?;
         }
         // The queued work uses the same agent whose allowance was charged, even if its name changes.
-        let run = begin(tx, &now, at, &start, key.clone(), seen, starter, script_agent.as_deref())?;
+        let run = begin(
+            tx,
+            &now,
+            at,
+            &start,
+            key.clone(),
+            seen,
+            Starter { hands: starter, script_agent: script_agent.as_deref() },
+        )?;
         start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
         Ok(run)
     })

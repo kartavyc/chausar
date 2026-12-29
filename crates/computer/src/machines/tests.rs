@@ -26,6 +26,8 @@ const WRITE: &str = "computer.machine_write_file";
 const A: &str = "agt_remote_a";
 const B: &str = "agt_remote_b";
 
+type Files = BTreeMap<(String, String), String>;
+
 #[derive(Default)]
 struct Disk {
     generation: u64,
@@ -33,9 +35,9 @@ struct Disk {
     running: bool,
     active: bool,
     watching: bool,
-    files: BTreeMap<(String, String), String>,
+    files: Files,
     disk_incarnation: u64,
-    snapshot: Option<(Snapshot, BTreeMap<(String, String), String>)>,
+    snapshot: Option<(Snapshot, Files)>,
     applied_recovery_id: Option<String>,
 }
 

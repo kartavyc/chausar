@@ -375,7 +375,7 @@ fn compare(c: &Ctx, i: CompareIn) -> Result<Compared> {
             })
         };
         let target = saved(db, &tree.ws, &i.slug, &i.version)?;
-        let app = target.iter().find(|e| is_file(e, &i.slug, APP)).map(&then).transpose()?;
+        let app = target.iter().find(|e| is_file(e, &i.slug, APP)).map(then).transpose()?;
         let versions: BTreeMap<&str, u32> =
             tree.files.iter().map(|f| (f.entry.file_id.as_str(), f.version)).collect();
         let from = entries(&tree.files);
@@ -391,7 +391,7 @@ fn compare(c: &Ctx, i: CompareIn) -> Result<Compared> {
             changes.push(Change {
                 path,
                 change,
-                then: was.as_ref().map(&then).transpose()?,
+                then: was.as_ref().map(then).transpose()?,
                 now: now.map(|e| Revision {
                     version: versions.get(e.file_id.as_str()).copied().unwrap_or_default(),
                     id: e.file_id,

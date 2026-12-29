@@ -449,7 +449,8 @@ fn seen_flag(attrs: &str, expected: u32) -> Option<bool> {
             }
             uid = true;
             rest = tail.trim_start();
-        } else if let Some(value) = rest.strip_prefix("FLAGS (") {
+        } else {
+            let value = rest.strip_prefix("FLAGS (")?;
             let (list, tail) = value.split_once(')')?;
             if seen.is_some()
                 || (!tail.is_empty() && !tail.starts_with(' '))
@@ -459,8 +460,6 @@ fn seen_flag(attrs: &str, expected: u32) -> Option<bool> {
             }
             seen = Some(list.split_ascii_whitespace().any(|flag| flag == "\\SEEN"));
             rest = tail.trim_start();
-        } else {
-            return None;
         }
     }
     seen.filter(|_| uid)
@@ -481,19 +480,11 @@ fn exact_seen(rows: &Lines, uid: u32, rfc: &str) -> Option<bool> {
         let Some((end, None)) = rows.get(index + 1) else {
             return None;
         };
-        let Some((prefix, _)) = start.rsplit_once('{') else {
-            return None;
-        };
+        let (prefix, _) = start.rsplit_once('{')?;
         let prefix = prefix.to_ascii_uppercase();
-        let Some((num, before)) = prefix.strip_prefix("* ").and_then(|s| s.split_once(" FETCH (")) else {
-            return None;
-        };
-        let Some(before) = before.trim_end().strip_suffix("BODY[HEADER.FIELDS (MESSAGE-ID)]") else {
-            return None;
-        };
-        let Some(after) = end.strip_suffix(')') else {
-            return None;
-        };
+        let (num, before) = prefix.strip_prefix("* ").and_then(|s| s.split_once(" FETCH ("))?;
+        let before = before.trim_end().strip_suffix("BODY[HEADER.FIELDS (MESSAGE-ID)]")?;
+        let after = end.strip_suffix(')')?;
         if matched.is_some() || num.parse::<u32>().ok().is_none_or(|n| n == 0) {
             return None;
         }

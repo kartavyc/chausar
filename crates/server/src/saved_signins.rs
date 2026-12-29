@@ -290,7 +290,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let error = response.err().expect("the reply belongs to the old profile");
+        let error = response.expect_err("the reply belongs to the old profile");
         assert_eq!(error.0.code, Code::NotAllowedNow);
         let body = to_bytes(error.into_response().into_body(), MAX_BODY).await.unwrap();
         assert!(!String::from_utf8_lossy(&body).contains(MARKER));

@@ -210,7 +210,7 @@ pub(super) fn visuals(
         }
         View::Chart { kind, x, series, data } => (
             ResultVisual::Chart {
-                kind: kind.clone(),
+                kind: *kind,
                 x: x.clone(),
                 series: series.clone(),
                 data: cells(data, std::iter::once(x).chain(series.iter().map(|s| &s.key))),

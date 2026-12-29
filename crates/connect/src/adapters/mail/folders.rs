@@ -13,12 +13,11 @@ pub(super) fn display_name(wire: &str) -> Option<String> {
             display.push('&');
         } else {
             let bytes = STANDARD_NO_PAD.decode(encoded.replace(',', "/")).ok()?;
-            let mut units = bytes.chunks_exact(2);
-            let decoded = String::from_utf16(
-                &units.by_ref().map(|p| u16::from_be_bytes([p[0], p[1]])).collect::<Vec<_>>(),
-            )
-            .ok()?;
-            if !units.remainder().is_empty() || decoded.chars().any(char::is_control) {
+            let (units, rest) = bytes.as_chunks::<2>();
+            let decoded =
+                String::from_utf16(&units.iter().copied().map(u16::from_be_bytes).collect::<Vec<_>>())
+                    .ok()?;
+            if !rest.is_empty() || decoded.chars().any(char::is_control) {
                 return None;
             }
             display.push_str(&decoded);

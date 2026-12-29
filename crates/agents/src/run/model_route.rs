@@ -150,9 +150,8 @@ pub(super) fn switched(
     hub: &ProviderHub,
     run: &Run,
     agent: &Agent,
-    from: Option<&Resolved>,
+    limited: Option<&Resolved>,
     to: &Resolved,
-    quota: bool,
     retry_at: Option<Ms>,
 ) -> Result<()> {
     let Some(want) = &run.agent_choice else { return Ok(()) };
@@ -160,8 +159,7 @@ pub(super) fn switched(
         return Ok(());
     }
     let previous = saved(tx, &agent.id)?.filter(|held| held.preference == *want);
-    if quota
-        && let Some(from) = from
+    if let Some(from) = limited
         && hub
             .resolve_in(tx, &run.workspace_id, want)
             .is_ok_and(|r| r.client_id == from.client_id && pick(&r) == pick(from))

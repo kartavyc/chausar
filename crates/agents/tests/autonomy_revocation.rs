@@ -15,12 +15,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
 
+type ObservedTurn = (bool, bool, Option<String>, String);
+
 #[derive(Default)]
 struct Native {
     actions: AtomicUsize,
     cancelled: Notify,
     exit: Notify,
-    turns: Mutex<Vec<(bool, bool, Option<String>, String)>>,
+    turns: Mutex<Vec<ObservedTurn>>,
     stall_reviewer: bool,
     reviewing: Notify,
 }

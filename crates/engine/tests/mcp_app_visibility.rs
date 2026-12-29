@@ -218,7 +218,7 @@ async fn app_only_and_invalid_tools_stay_out_of_discovery_and_dispatch() {
     assert!(hits.iter().any(|tool| tool["name"] == LOOKUP));
     assert_eq!(seen.results[1].as_ref().unwrap_err().code, Code::InvalidInput);
     assert!(seen.results[2].as_ref().unwrap().to_string().contains("Sample note"));
-    for (name, results) in hidden.into_iter().zip(seen.results[3..].chunks_exact(2)) {
+    for (name, results) in hidden.into_iter().zip(seen.results[3..].as_chunks::<2>().0) {
         assert!(!seen.tools.iter().any(|listed| listed == name));
         assert!(!hits.iter().any(|tool| tool["name"] == name));
         for result in results {

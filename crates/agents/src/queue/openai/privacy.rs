@@ -6,9 +6,11 @@ use crate::{
 use chausar_kernel::{Actor, Kernel, Result, Role};
 use rusqlite::{Connection, OptionalExtension, params};
 
+type ChatRoot = (String, String, Option<String>, bool);
+
 /// Resolve a chat and its ancestors together. Older branches can still contain copies of a
 /// model-client transcript. A deleted root's marker keeps those copies and its old events closed.
-fn roots(db: &Connection, id: &str) -> Result<Vec<(String, String, Option<String>, bool)>> {
+fn roots(db: &Connection, id: &str) -> Result<Vec<ChatRoot>> {
     let mut q = db.prepare_cached(
         "WITH RECURSIVE line(id) AS (
              VALUES(?1)

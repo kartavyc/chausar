@@ -82,7 +82,7 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     assert!(!turn.system.contains(text));
     assert!(!turn.system.contains(external_text));
     assert_eq!(turn.cwd, directory);
-    assert_eq!(turn.extra_dirs, [project.clone()]);
+    assert_eq!(turn.extra_dirs, std::slice::from_ref(&project));
     assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], initial);
 
     let applied = d.ok(APPLY, approve(&agent, &saved, initial)).await;
@@ -96,7 +96,7 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     assert!(!turn.system.contains(external_text));
     assert!(turn.session.is_none());
     assert_eq!(turn.cwd, directory);
-    assert_eq!(turn.extra_dirs, [project.clone()]);
+    assert_eq!(turn.extra_dirs, std::slice::from_ref(&project));
 
     write(&path, "Use the unchecked schedule.");
     let third = d.say(&chat, "What should we use?").await;

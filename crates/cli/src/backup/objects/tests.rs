@@ -58,7 +58,7 @@ fn missing_objects_are_previewed_then_brought_back_without_touching_anything_els
         std::fs::remove_file(h.dir.join(rel)).unwrap();
     }
     assert_eq!(check(&h.dir, Scope::All).unwrap().missing.len(), 3);
-    assert_eq!(check(&h.dir, Scope::Files).unwrap().missing, [h.version.clone()]);
+    assert_eq!(check(&h.dir, Scope::Files).unwrap().missing, std::slice::from_ref(&h.version));
 
     let plan = recover_missing(&h.dir, &b.dir, Scope::All, false).unwrap();
     assert_eq!(plan.recoverable.len(), 3);
@@ -88,7 +88,7 @@ fn a_damaged_object_stops_the_whole_recovery_and_is_never_replaced() {
     let b = create(&h.dir, None).unwrap();
     std::fs::write(h.dir.join(&h.version), "something else").unwrap();
     std::fs::remove_file(h.dir.join(&h.asset)).unwrap();
-    assert_eq!(check(&h.dir, Scope::All).unwrap().damaged, [h.version.clone()]);
+    assert_eq!(check(&h.dir, Scope::All).unwrap().damaged, std::slice::from_ref(&h.version));
     let err = recover_missing(&h.dir, &b.dir, Scope::All, true).unwrap_err().to_string();
     assert!(err.contains(&h.version), "{err}");
     assert_eq!(std::fs::read_to_string(h.dir.join(&h.version)).unwrap(), "something else");
@@ -126,9 +126,9 @@ fn a_backup_that_cannot_be_trusted_or_lacks_the_object_brings_nothing() {
     std::fs::remove_file(h.dir.join(&h.asset)).unwrap();
     // Made after the loss: whole by its manifest, but it never had the object.
     let late = create(&h.dir, None).unwrap();
-    assert_eq!(check_backup(&late.dir, Scope::All).unwrap().missing, [h.asset.clone()]);
+    assert_eq!(check_backup(&late.dir, Scope::All).unwrap().missing, std::slice::from_ref(&h.asset));
     let done = recover_missing(&h.dir, &late.dir, Scope::All, true).unwrap();
-    assert_eq!(done.unavailable, [h.asset.clone()]);
+    assert_eq!(done.unavailable, std::slice::from_ref(&h.asset));
 
     std::fs::remove_file(h.dir.join(&h.version)).unwrap();
     std::fs::write(late.dir.join(files::DATA).join(&h.thumb), "changed").unwrap();
@@ -162,7 +162,7 @@ fn a_link_in_the_way_is_never_written_through() {
     let bucket = h.dir.join(&h.version).parent().unwrap().to_path_buf();
     std::fs::remove_dir_all(&bucket).unwrap();
     std::os::unix::fs::symlink(&outside, &bucket).unwrap();
-    assert_eq!(check(&h.dir, Scope::Files).unwrap().blocked, [h.version.clone()]);
+    assert_eq!(check(&h.dir, Scope::Files).unwrap().blocked, std::slice::from_ref(&h.version));
     assert!(recover_missing(&h.dir, &b.dir, Scope::Files, true).is_err());
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
