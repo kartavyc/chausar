@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useAction, useOp } from "@/engine";
+import { useRef, useState } from "react";
+import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Load, toast } from "@/kit";
@@ -17,13 +17,17 @@ export function PlaybookUpdate({
   installation: string;
   version: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<string>();
+  const workspace = useWorkspace();
+  const identity = JSON.stringify([workspace.id, installation, detail.content]);
   const may = useMay("playbooks.update");
   if (!may) return null;
   return (
     <>
-      <Button onClick={() => setOpen(true)}>{t("Review update to {version}", { version })}</Button>
-      {open && <UpdateReview detail={detail} installation={installation} close={() => setOpen(false)} />}
+      <Button onClick={() => setOpen(identity)}>{t("Review update to {version}", { version })}</Button>
+      {open === identity && (
+        <UpdateReview detail={detail} installation={installation} close={() => setOpen(undefined)} />
+      )}
     </>
   );
 }
@@ -38,7 +42,10 @@ function UpdateReview({
   close: () => void;
 }) {
   const input = { ...playbookSource(detail), installation };
+  const busy = useRef(false);
+  const [seen, setSeen] = useState<string>();
   const apply = useAction("playbooks.update", {
+    quiet: true,
     onSuccess: (result) => {
       if (result.outcome === "updated") {
         toast(t("Updated to {version}", { version: result.to_version }));
@@ -46,23 +53,63 @@ function UpdateReview({
       }
     },
   });
+  const current = useOp("playbooks.installation", { installation }, { topics: ["playbooks"] });
+  const needsRecovery =
+    !apply.isPending && (apply.data?.outcome === "recovery_required" || current.data?.state === "changing");
   // Applying the update emits workflow changes while holding the installation
   // lock. A fresh preview would compete with our own update and show an error.
   const preview = useOp(
     "playbooks.update",
     { ...input, dry_run: true },
-    { topics: ["playbooks", "workflows"], enabled: !apply.isPending },
+    {
+      topics: ["workflows", "object_types", "agents", "skills", "routines", "policies", "dashboards"],
+      enabled: apply.isIdle && !needsRecovery,
+    },
   );
-  const current = useOp("playbooks.installation", { installation }, { topics: ["playbooks"] });
   const review = preview.data;
-  const needsRecovery =
-    !apply.isPending && (apply.data?.outcome === "recovery_required" || current.data?.state === "changing");
+  // A background refresh must never silently replace the decision under the button.
+  if (seen === undefined && preview.isSuccess && !preview.isFetching) setSeen(preview.data.fingerprint);
+  const changed = seen !== undefined && seen !== review?.fingerprint;
+  const recheck = changed || apply.isError || apply.data?.outcome === "failed";
   const ready =
     !needsRecovery &&
+    apply.isIdle &&
+    current.isSuccess &&
+    !current.isFetching &&
     preview.isSuccess &&
     !preview.isFetching &&
-    review?.outcome === "would_update" &&
+    !!seen &&
+    seen === review?.fingerprint &&
+    review.outcome === "would_update" &&
+    !review.conflicts.length &&
     !review.refusals.length;
+
+  async function check() {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const fresh = await preview.refetch();
+      if (!fresh.isSuccess) return;
+      setSeen(fresh.data.fingerprint);
+      apply.reset();
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  function submit() {
+    if (busy.current || !ready) return;
+    busy.current = true;
+    apply.mutate(
+      { ...input, fingerprint: seen },
+      {
+        onSettled: () => {
+          busy.current = false;
+        },
+      },
+    );
+  }
+
   return (
     <Dialog
       open
@@ -75,12 +122,7 @@ function UpdateReview({
             {t("Not now")}
           </Button>
           {!needsRecovery && (
-            <Button
-              kind="primary"
-              disabled={!ready}
-              busy={apply.isPending}
-              onClick={() => review && apply.mutate({ ...input, fingerprint: review.fingerprint })}
-            >
+            <Button kind="primary" disabled={!ready} busy={apply.isPending} onClick={submit}>
               {t("Update to {version}", { version: review?.to_version ?? detail.version })}
             </Button>
           )}
@@ -89,8 +131,23 @@ function UpdateReview({
     >
       {needsRecovery ? (
         <PlaybookRecovery installation={installation} onResolved={close} />
+      ) : current.error && !apply.isPending ? (
+        <ErrorNote error={current.error} onRetry={() => void current.refetch()} />
       ) : preview.error ? (
-        <ErrorNote error={preview.error} onRetry={() => void preview.refetch()} />
+        <ErrorNote error={preview.error} onRetry={() => void check()} />
+      ) : recheck ? (
+        <div className="space-y-3">
+          {apply.error && apply.error.code !== "conflict" && <ErrorNote error={apply.error} />}
+          {apply.data?.error && <p role="alert">{said(apply.data.error)}</p>}
+          <p role="alert">
+            {changed || apply.error?.code === "conflict"
+              ? t("This review is out of date. Check the current changes before you continue.")
+              : t("Check the current changes before you try again.")}
+          </p>
+          <Button busy={preview.isFetching} onClick={() => void check()}>
+            {t("Check current changes")}
+          </Button>
+        </div>
       ) : (
         <Load query={preview} rows={4}>
           {(result) => (
@@ -123,8 +180,7 @@ function UpdateReview({
                   {said(refusal)}
                 </p>
               ))}
-              {apply.data?.error && <p role="alert">{said(apply.data.error)}</p>}
-              {apply.error && <ErrorNote error={apply.error} onRetry={() => void preview.refetch()} />}
+              {apply.isPending && <p role="status">{t("Working")}</p>}
             </div>
           )}
         </Load>

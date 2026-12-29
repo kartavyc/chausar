@@ -279,3 +279,19 @@ it.each([
   expect(continueChange.mock.calls).toEqual([[{ installation, fingerprint: "first-read", discard }]]);
   expect(resolved).toHaveBeenCalledOnce();
 });
+
+it("blocks continue and discard when an ordinary recovery review changes in the background", async () => {
+  const ready = { ...proof, status: "can_continue", resolution: null, can_discard: true } as const;
+  read.mockResolvedValue(ready);
+  await show();
+  read.mockResolvedValue({ ...ready, fingerprint: "later" });
+  await act(async () => void (await client.invalidateQueries({ queryKey: ["playbooks.change_review"] })));
+  await settle();
+  expect(host.textContent).toContain("This review is out of date.");
+  for (const label of [ordinary, discard]) expect(button(label)?.getAttribute("disabled")).toBe("");
+  await press(check);
+  expect(continueChange).not.toHaveBeenCalled();
+  await press(ordinary, 2);
+  expect(continueChange.mock.calls).toEqual([[{ installation, fingerprint: "later", discard: false }]]);
+  expect(resolved).toHaveBeenCalledOnce();
+});

@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useAction, useCurrentServer, useHas, useOp, useWorkspace, type Input, type Output } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, ErrorNote, Load, Status } from "@/kit";
+import { Button, ErrorNote, Load, Status, toast } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
@@ -66,8 +66,13 @@ export function PlaybookRecovery(props: RecoveryProps) {
 }
 
 function RecoveryReview({ installation, onResolved, canAct }: RecoveryProps & { canAct: boolean }) {
-  const review = useOp("playbooks.change_review", { installation }, { topics: ["playbooks"] });
   const action = useAction("playbooks.change_continue", { quiet: true });
+  const review = useOp("playbooks.change_review", { installation }, { enabled: !action.isPending });
+  const [seen, setSeen] = useState<string>();
+  if (seen === undefined && review.isSuccess && !review.isFetching && review.data) {
+    setSeen(review.data.fingerprint);
+  }
+  const changed = seen !== undefined && seen !== review.data?.fingerprint;
   const [checked, setChecked] = useState<ReviewStamp | null>(null);
   const [checking, setChecking] = useState(false);
   const [refreshRequired, setRefreshRequired] = useState(false);
@@ -83,7 +88,10 @@ function RecoveryReview({ installation, onResolved, canAct }: RecoveryProps & { 
       const fresh = await review.refetch();
       if (!fresh.isSuccess) return;
       setRefreshRequired(false);
-      if (purpose !== "interrupted") action.reset();
+      if (purpose !== "interrupted") {
+        setSeen(fresh.data?.fingerprint);
+        action.reset();
+      }
       if (purpose === "resolve" && fresh.data && resolutionFor(fresh.data)) {
         setChecked({ fingerprint: fresh.data.fingerprint, updatedAt: fresh.dataUpdatedAt });
       }
@@ -94,18 +102,24 @@ function RecoveryReview({ installation, onResolved, canAct }: RecoveryProps & { 
   }
 
   const finished = action.isSuccess && action.data.outcome !== "recovery_required";
-  const blocked = checking || review.isFetching || !review.isSuccess || action.isPending || finished;
+  const blocked =
+    changed || checking || review.isFetching || !review.isSuccess || action.isPending || finished;
 
   function submit(input: Input<"playbooks.change_continue">) {
     if (!canAct || busy.current || blocked || refreshRequired) return;
     busy.current = true;
+    const target = review.data?.to_version;
     action.mutate(input, {
       onSuccess: (out) => {
         busy.current = false;
         if (out.outcome === "recovery_required") {
           setRefreshRequired(true);
           void refresh("interrupted");
-        } else onResolved();
+        } else {
+          if (out.outcome === "updated" && target) toast(t("Updated to {version}", { version: target }));
+          if (out.error) toast({ title: said(out.error), tone: "trouble", stay: true });
+          onResolved();
+        }
       },
       onError: () => {
         busy.current = false;
@@ -204,10 +218,10 @@ function RecoveryReview({ installation, onResolved, canAct }: RecoveryProps & { 
             {action.data?.error && <p role="alert">{said(action.data.error)}</p>}
             {action.error && <ErrorNote error={action.error} />}
             {review.error && <ErrorNote error={review.error} />}
-            {!checking && (refreshRequired || review.error || (checked && !confirmed)) && (
+            {!checking && (changed || refreshRequired || review.error || (checked && !confirmed)) && (
               <div className="space-y-2">
                 <p role="status">
-                  {action.error?.code === "conflict" || (checked && !confirmed)
+                  {changed || action.error?.code === "conflict" || (checked && !confirmed)
                     ? t("This review is out of date. Check the current changes before you continue.")
                     : t("Check the current changes before you try again.")}
                 </p>

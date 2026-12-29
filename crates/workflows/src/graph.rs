@@ -343,39 +343,73 @@ impl Plan {
         (p.len() > 1).then_some(p)
     }
     fn simplify(&self, mut sets: Vec<Guard>) -> Vec<Guard> {
-        loop {
-            sets.sort();
-            sets.dedup();
-            let kept: Vec<Guard> =
-                sets.iter().filter(|s| !sets.iter().any(|o| o != *s && o.is_subset(s))).cloned().collect();
-            sets = kept;
-            if sets.len() > 256 {
-                return sets;
-            }
-            // Every answer of one question is covered: the question no longer matters.
-            let merged = sets.iter().find_map(|s| {
-                s.iter().find_map(|(at, _)| {
-                    let mut rest = s.clone();
-                    rest.retain(|(n, _)| n != at);
-                    let all = if self.node(*at).kind == Kind::Trigger {
-                        self.triggers().map(|t| (t, OUT.to_string())).collect::<Vec<_>>()
-                    } else {
-                        self.choices(*at)?.into_iter().map(|p| (*at, p)).collect()
-                    };
-                    all.iter()
-                        .all(|lit| {
-                            let mut want = rest.clone();
-                            want.insert(lit.clone());
-                            sets.iter().any(|o| o.is_subset(&want))
-                        })
-                        .then_some(rest)
-                })
-            });
-            match merged {
-                Some(m) if !sets.contains(&m) => sets.push(m),
-                _ => return sets,
+        sets.sort();
+        sets.dedup();
+        let sets: Vec<Guard> = sets
+            .iter()
+            .filter(|s| !sets.iter().any(|o| o.len() < s.len() && o.is_subset(s)))
+            .cloned()
+            .collect();
+        if sets.len() > 256 {
+            return sets;
+        }
+        // No guard is a subset of another. To cover a different exit from a
+        // step, another path must have just that one extra choice. A path can
+        // take only one exit per step and can start at only one trigger.
+        fn collect_alternative(s: &Guard, other: &Guard, alternatives: &mut Guard) {
+            if other.len() <= s.len() {
+                let mut extra = other.difference(s);
+                if let Some(choice) = extra.next()
+                    && extra.next().is_none()
+                {
+                    alternatives.insert(choice.clone());
+                }
             }
         }
+        let mut paths: Vec<_> = sets
+            .iter()
+            .map(|s| {
+                let mut alternatives = s.clone();
+                for other in &sets {
+                    collect_alternative(s, other, &mut alternatives);
+                }
+                (s.clone(), alternatives)
+            })
+            .collect();
+        let mut choices = HashMap::new();
+        while let Some(merged) = paths.iter().find_map(|(s, alternatives)| {
+            s.iter().find_map(|(at, _)| {
+                // A trigger's error route can carry both the start and the exit.
+                // Dropping both would lose a condition even on the original path.
+                if self.node(*at).kind == Kind::Trigger && s.iter().filter(|(n, _)| n == at).count() > 1 {
+                    return None;
+                }
+                let all = choices.entry(*at).or_insert_with(|| {
+                    if self.node(*at).kind == Kind::Trigger {
+                        self.triggers().map(|t| (t, OUT.to_string())).collect::<Guard>()
+                    } else {
+                        self.choices(*at).into_iter().flatten().map(|p| (*at, p)).collect()
+                    }
+                });
+                (!all.is_empty() && all.is_subset(alternatives)).then(|| {
+                    let mut rest = s.clone();
+                    rest.retain(|(n, _)| n != at);
+                    rest
+                })
+            })
+        }) {
+            // A shorter path covers every answer its supersets covered. Only
+            // compare it with the survivors, keeping the same sorted merge order.
+            paths.retain(|(s, _)| !merged.is_subset(s));
+            let mut alternatives = merged.clone();
+            for (s, available) in &mut paths {
+                collect_alternative(s, &merged, available);
+                collect_alternative(&merged, s, &mut alternatives);
+            }
+            let index = paths.partition_point(|(s, _)| s < &merged);
+            paths.insert(index, (merged, alternatives));
+        }
+        paths.into_iter().map(|(s, _)| s).collect()
     }
     /// Whether `earlier` has certainly run whenever `later` runs.
     pub fn certain(guards: &[Option<Vec<Guard>>], earlier: usize, later: usize) -> Option<bool> {
@@ -573,6 +607,41 @@ pub(crate) mod tests {
         assert!(!sure("a", "m") && !sure("b", "z"));
         assert!(sure("m", "z") && sure("m", "side"), "yes or no, the merge runs");
     }
+    #[test]
+    fn partial_paths_cover_an_exit_only_when_the_other_choices_match() {
+        let p = plan("start>if1 if1.yes>if2 if1.no>if2 if2.yes>a if2.no>b");
+        let first = p.find("if1").unwrap();
+        let second = p.find("if2").unwrap();
+        let yes = (first, "yes".to_string());
+        let no = (first, "no".to_string());
+        let next = (second, "yes".to_string());
+        let other = (second, "no".to_string());
+        let both = Guard::from([yes.clone(), next.clone()]);
+        let separate = Guard::from([no.clone(), other.clone()]);
+        let paths = vec![separate.clone(), both.clone()];
+        assert_eq!(p.simplify(paths.clone()), paths);
+        // The shorter path covers the first question's "no" with either answer
+        // to the second. Removing the first choice then permits another merge.
+        let mut paths = vec![both, Guard::from([no]), Guard::from([yes, other])];
+        paths.push(paths[0].clone());
+        assert_eq!(p.simplify(paths), vec![Guard::new()]);
+    }
+
+    #[test]
+    fn all_starts_are_needed_and_a_trigger_error_is_not_an_ordinary_start() {
+        let mut d = sketch("start1>a start2>a start3>b a>c b>c start1.error>c");
+        d.nodes.iter_mut().find(|n| n.id == "start1").unwrap().on_error = Some(crate::def::OnError::Branch);
+        let p = Plan::new(d);
+        let guards = p.guards();
+        let at = |id| guards[p.find(id).unwrap()].as_ref().unwrap();
+        assert_eq!(at("a").len(), 2);
+        assert_eq!(at("c"), &[Guard::new()]);
+        let error = Guard::from([(0, OUT.into()), (0, "error".into())]);
+        let other = [(p.find("start2").unwrap(), OUT.into())].into();
+        let last = [(p.find("start3").unwrap(), OUT.into())].into();
+        assert_eq!(p.simplify(vec![error, other, last]).len(), 3);
+    }
+
     #[test]
     fn layout_never_overlaps() {
         let mut d = sketch(

@@ -128,6 +128,7 @@ function restoreLegacyDraftHistory(
 async function monitorUpdate(page: Page, engineUrl: string) {
   const update = {
     interrupt: false,
+    beforeApply: undefined as (() => Promise<void>) | undefined,
     fingerprints: [] as string[],
     applies: [] as UpdateInput[],
     previewsDuringApply: 0,
@@ -136,7 +137,7 @@ async function monitorUpdate(page: Page, engineUrl: string) {
     const server = socket.connectToServer();
     const previews = new Set<number>();
     const applying = new Set<number>();
-    socket.onMessage((raw) => {
+    socket.onMessage(async (raw) => {
       const frame = JSON.parse(String(raw)) as { id: number; op?: string; input?: UpdateInput };
       if (frame.op === "playbooks.update" && frame.input) {
         if (frame.input.dry_run) {
@@ -154,6 +155,9 @@ async function monitorUpdate(page: Page, engineUrl: string) {
         } else {
           applying.add(frame.id);
           update.applies.push(frame.input);
+          const before = update.beforeApply;
+          update.beforeApply = undefined;
+          await before?.();
         }
       }
       server.send(raw);
@@ -323,15 +327,52 @@ test("review and update an installed Job search desk without releasing supersede
     await expect(review.getByRole("alert")).toHaveCount(0);
     await expect(review.getByText(/you changed it, so yours stays/)).toBeVisible();
     await expect(apply).toBeEnabled();
+    const recovered = traffic.fingerprints.at(-1);
+    expect(recovered).toBeTruthy();
+    expect(recovered).not.toBe(firstReview);
+
+    // A newer successful preview also needs a fresh decision, even when the
+    // summary still says that the owner's edited workflow will be kept.
+    const check = review.getByRole("button", { name: "Check current changes" });
+    await call("workflows.save", { id: feeLetter, title: "Our second draft" });
+    await expect(review.getByRole("alert")).toContainText("This review is out of date");
+    await expect(apply).toBeDisabled();
+    expect(traffic.applies).toEqual([]);
+    await check.click();
+    await expect(apply).toBeEnabled();
+    const superseded = traffic.fingerprints.at(-1);
+    expect(superseded).not.toBe(recovered);
+
+    // Race one more actual edit between pressing Update and the engine
+    // receiving the request. The engine must reject the reviewed fingerprint.
+    traffic.beforeApply = async () => {
+      await call("workflows.save", { id: feeLetter, title: editedTitle });
+    };
+    await apply.press("Enter");
+    await expect(review.getByRole("alert")).toContainText("This review is out of date");
+    await expect(apply).toBeDisabled();
+    await expect(installedBook()).resolves.toMatchObject({ state: "active", version: "1.0.0" });
+    await expect(readQuestion()).resolves.toMatchObject({ state: "pending" });
+    expect((await readDraft()).steps.map((letter) => letter.state)).toEqual(["draft"]);
+    await check.click();
+    await expect(retirement).toBeVisible();
+    await expect(apply).toBeEnabled();
+    expect(traffic.applies).toHaveLength(1);
     const reviewedFingerprint = traffic.fingerprints.at(-1);
     expect(reviewedFingerprint).toBeTruthy();
-    expect(reviewedFingerprint).not.toBe(firstReview);
+    expect(reviewedFingerprint).not.toBe(superseded);
     await apply.click();
+    await expect(review.getByRole("status")).toHaveText("Working");
+    await expect(apply).toBeDisabled();
     // The engine pauses the installed workflows and retires pending work before returning.
     await expect(review).toBeHidden({ timeout: 60_000 });
+    await expect(page.getByText("Updated to 1.0.1", { exact: true }).first()).toBeVisible();
+    const details = page.getByRole("complementary", { name: "Details" });
+    await expect(details.getByRole("button", { name: "Open your business" })).toBeVisible();
     await expect(reviewButton).toHaveCount(0);
     expect(traffic.previewsDuringApply).toBe(0);
     expect(traffic.applies).toEqual([
+      expect.objectContaining({ installation, fingerprint: superseded }),
       expect.objectContaining({ installation, fingerprint: reviewedFingerprint }),
     ]);
 
@@ -380,7 +421,6 @@ test("review and update an installed Job search desk without releasing supersede
     await fresh.restart();
     await fresh.open(page, "/playbooks", ws);
     await page.getByRole("button", { name: new RegExp(title) }).click();
-    const details = page.getByRole("complementary", { name: "Details" });
     await expect(details.getByText(/Version 1\.0\.1/)).toBeVisible();
     await expect(details.getByRole("button", { name: "Open your business" })).toBeVisible();
     await expect(reviewButton).toHaveCount(0);
@@ -388,7 +428,7 @@ test("review and update an installed Job search desk without releasing supersede
     await expect(page.getByRole("main").getByText("Stopped", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "See what it needs" })).toHaveCount(0);
     await checkUpgraded();
-    expect(traffic.applies).toHaveLength(1);
+    expect(traffic.applies).toHaveLength(2);
   } finally {
     await mail.stop();
   }
