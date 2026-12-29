@@ -96,6 +96,13 @@ test("a bill asks for the business's details, the owner gives them, and the bill
     await gstin.fill("27AAPFU0939F1ZX");
     await expect(section.getByText("This is not a valid GSTIN. Check each character.")).toBeVisible();
     await look(page, "gstin-wrong");
+    // Window layout changes must preserve the unsaved value even without screenshots.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("heading", { name: "Workspace", exact: true, level: 1 })).toBeVisible();
+    await expect(gstin).toHaveValue("27AAPFU0939F1ZX");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole("heading", { name: "Settings", exact: true, level: 1 })).toBeVisible();
+    await expect(gstin).toHaveValue("27AAPFU0939F1ZX");
     await gstin.blur();
     expect(
       ((await call("workspaces.list")) as unknown as Any[]).find((w) => w.id === ws)!.settings.gstin,

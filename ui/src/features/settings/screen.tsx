@@ -292,12 +292,8 @@ function CurrentSettings({ params }: ScreenProps) {
       {t("This setting is unavailable here. Search for another setting.")}
     </p>
   );
-  if (narrow)
-    return part ? (
-      <Page title={t(part.title)} up={{ to: "/settings", label: t("Settings") }}>
-        <part.Body />
-      </Page>
-    ) : (
+  if (narrow && !part)
+    return (
       <Page title={t("Settings")}>
         {unavailable}
         <FindSetting parts={here} rows={rows} places={places}>
@@ -309,34 +305,42 @@ function CurrentSettings({ params }: ScreenProps) {
         </FindSetting>
       </Page>
     );
+  // Keep the form at the same position in the tree when a window narrows.
+  // Replacing the page here discards unfinished edits and validation errors.
   return (
-    <Page title={t("Settings")} width="wide">
-      <div className="grid grid-cols-[12rem_minmax(0,1fr)] gap-9">
-        <nav aria-label={t("Settings")} className="-ml-2.5">
-          <div className="sticky top-0 max-h-[calc(100dvh-9rem)] overflow-y-auto px-1 py-1">
-            <FindSetting parts={here} rows={rows} places={places}>
-              <ul className="flex flex-col gap-px">
-                {here.map((p) => (
-                  <li key={p.id}>
-                    <Link
-                      to={`/settings/${p.id}`}
-                      aria-current={p === part ? "page" : undefined}
-                      className={cx(
-                        "flex min-h-9 items-center rounded-lg px-3 py-1.5",
-                        p === part
-                          ? "bg-accent-soft text-accent-text font-semibold"
-                          : "text-fg2 hover:bg-hover hover:text-fg",
-                      )}
-                    >
-                      {t(p.title)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </FindSetting>
-          </div>
-        </nav>
-        <div className="min-w-0 max-w-[41rem]">
+    <Page
+      title={narrow && part ? t(part.title) : t("Settings")}
+      width={narrow ? "reading" : "wide"}
+      up={narrow ? { to: "/settings", label: t("Settings") } : undefined}
+    >
+      <div className={narrow ? undefined : "grid grid-cols-[12rem_minmax(0,1fr)] gap-9"}>
+        {!narrow && (
+          <nav aria-label={t("Settings")} className="-ml-2.5">
+            <div className="sticky top-0 max-h-[calc(100dvh-9rem)] overflow-y-auto px-1 py-1">
+              <FindSetting parts={here} rows={rows} places={places}>
+                <ul className="flex flex-col gap-px">
+                  {here.map((p) => (
+                    <li key={p.id}>
+                      <Link
+                        to={`/settings/${p.id}`}
+                        aria-current={p === part ? "page" : undefined}
+                        className={cx(
+                          "flex min-h-9 items-center rounded-lg px-3 py-1.5",
+                          p === part
+                            ? "bg-accent-soft text-accent-text font-semibold"
+                            : "text-fg2 hover:bg-hover hover:text-fg",
+                        )}
+                      >
+                        {t(p.title)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </FindSetting>
+            </div>
+          </nav>
+        )}
+        <div className={narrow ? undefined : "min-w-0 max-w-[41rem]"}>
           {unavailable}
           {part && <part.Body />}
         </div>
