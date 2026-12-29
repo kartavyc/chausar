@@ -43,7 +43,7 @@
         "id": "OB-agents-007",
         "status": "tested",
         "file": "ui/tests/e2e/hidden-agent-work.spec.ts",
-        "note": "Hiding an active agent preserves queued work, chat history, drafts, channel handoffs, text requests and scoped MCP follow-ups. Six local cases include restoring, running a saved routine manually, rejecting file access and removing permissions."
+        "note": "Hiding an active agent preserves queued work, chat history, drafts, channel handoffs, text requests and scoped MCP follow-ups. Seven local checks include restoring from a refreshed list, refusing a stale menu, running a routine manually, rejecting file access and removing permissions."
       },
       {
         "id": "OB-agents-008",
@@ -1764,8 +1764,8 @@
       {
         "id": "OB-desktop_shell-003",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/tests/quit_guard.c",
-        "note": "Two Cmd-Q presses within two seconds open the quit choice. Holding the keys does not confirm. Closing the main window hides it. The recorded suite checks the prompt, leaving keyboard timing and continued background work unverified."
+        "file": "apps/desktop/src-tauri/tests/quit_monitor.rs",
+        "note": "Two Cmd-Q presses within two seconds open the quit choice. A held key cannot confirm. Synthetic events exercise the Mac monitor, timing, focus changes and dialogs. Window closure and background work still need checking together in an installed app."
       },
       {
         "id": "OB-desktop_shell-004",
