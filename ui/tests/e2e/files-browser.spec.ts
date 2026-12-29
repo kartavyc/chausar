@@ -172,6 +172,7 @@ test("a file dropped on the desktop window is copied in and a folder is offered 
   app,
 }) => {
   const ws = await app.workspace("Mehta Tea Traders 5");
+  await app.call("files.mkdir", { path: "Inbox" }, ws);
   const dir = mkdtempSync(join(tmpdir(), "dropped-"));
   writeFileSync(join(dir, "invoice.txt"), "Invoice 114");
   mkdirSync(join(dir, "Rates"));
@@ -191,13 +192,12 @@ test("a file dropped on the desktop window is copied in and a folder is offered 
   await app.open(page, "/", ws);
   await go(page, "/files?path=Inbox");
   await expect(page.getByRole("heading", { name: "Files", level: 1 })).toBeVisible();
-  await page.waitForTimeout(300);
+  await expect(page.getByRole("main").locator("[data-drop-zone]")).toBeVisible();
   await page.evaluate(
     (p) => (window as unknown as { __drop: (p: string[]) => void }).__drop(p),
     [join(dir, "invoice.txt"), join(dir, "Rates")],
   );
-  // The drop callback returns before the copy completes. An early files.read
-  // throws if Inbox does not exist yet, which would end expect.poll immediately.
+  // The drop callback returns before the copy completes. An early read throws.
   await expect(async () => {
     expect(await read(app, ws, "Inbox/invoice.txt")).toBe("Invoice 114");
   }).toPass({ timeout: 7000 });

@@ -77,7 +77,7 @@ test("window drops choose one chat even if completion order changes or a pane is
   const second = (await app.call("conversations.create", { title: "Design" }, ws)) as Conversation;
   await bridge(page);
   await app.open(page, "/chat/" + first.id + "?panel=conversation:" + second.id, ws);
-  const main = page.locator("[data-drop-zone]").first();
+  const main = page.getByRole("main").locator("[data-drop-zone]");
   const side = page.getByRole("complementary", { name: "Details" }).locator("[data-drop-zone]");
   const text = (pane: Locator) => pane.getByRole("textbox", { name: /Message Chausar/ });
   await text(main).fill("Review the story");
@@ -128,6 +128,7 @@ test("Files accepts a drop only on the open folder, never Trash or a side chat",
   app,
 }, info) => {
   const ws = await app.workspace("Studio files");
+  await app.call("files.mkdir", { path: "Inbox" }, ws);
   const chat = (await app.call("conversations.create", { title: "Editorial" }, ws)) as Conversation;
   const make = (name: string) => {
     const path = info.outputPath(name);
@@ -138,7 +139,8 @@ test("Files accepts a drop only on the open folder, never Trash or a side chat",
   await app.open(page, "/files?path=Inbox&panel=conversation:" + chat.id, ws);
   const pane = page.getByRole("complementary", { name: "Details" });
   await expect(pane.getByRole("textbox", { name: /Message Chausar/ })).toBeVisible();
-  const folder = page.locator("[data-drop-zone]").first();
+  const folder = page.getByRole("main").locator("[data-drop-zone]");
+  await expect(folder).toBeVisible();
   const at = await point(folder);
   await drop(page, [make("invoice.txt")], at);
   await expect(folder.getByText("invoice.txt")).toBeVisible();

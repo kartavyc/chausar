@@ -23229,6 +23229,10 @@
       "crate": "connect"
     },
     {
+      "text": "These files are too large for one reply. Attach fewer or smaller files.",
+      "crate": "files"
+    },
+    {
       "text": "These files are {value} together. A message carries at most 20.0 MB.",
       "crate": "connect"
     },

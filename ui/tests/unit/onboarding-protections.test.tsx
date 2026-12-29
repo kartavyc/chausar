@@ -222,7 +222,8 @@ it.each([
     button(skip)?.focus();
     expect(host.ownerDocument.activeElement).toBe(button(skip));
     await click(skip);
-    expect(go).toHaveBeenCalledExactlyOnceWith("/");
+    expect(prefs.get().lookedAround).toEqual([connection.url]);
+    expect(go).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalled();
   },
