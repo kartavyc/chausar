@@ -66,6 +66,16 @@ pub(super) async fn generate(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     }
     if q.paid {
         out.push(Shown::new("How it is priced", q.basis.clone()));
+        if matches!(i.kind, GenKind::Image | GenKind::Video) {
+            let (run, open) = c.read(|db| super::spend::limits(db, &ws))?;
+            if c.actor.run_id().is_some() {
+                out.push(Shown::new("Paid pictures and videos per run", run.to_string()));
+            }
+            out.push(Shown::new(
+                "Open paid pictures and videos across this workspace",
+                open.map_or_else(|| "No limit set".to_string(), |n| n.to_string()),
+            ));
+        }
     }
     match &i.name {
         Some(n) => out.push(Shown::new("The result goes to", format!("The library, named \"{n}\""))),

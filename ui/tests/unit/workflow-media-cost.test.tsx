@@ -56,7 +56,12 @@ beforeEach(() => {
   quote = priced;
   env.read.mockReset();
   env.read.mockImplementation((op: string) => ({
-    data: op === "content.providers" ? providers : quote,
+    data:
+      op === "content.providers"
+        ? providers
+        : op === "content.spend"
+          ? { limit: 3, open_units: 2, open_limit: 6 }
+          : quote,
   }));
 });
 afterEach(() => prefs.set(prefsBefore));
@@ -69,6 +74,8 @@ it("shows the engine's estimate, its basis and what happens before spending", ()
   const words = html({ kind: "image", provider: "fal", prompt: "A tea packet", confirm_cost: true });
   for (const part of [
     "Cost",
+    "Paid pictures and videos per run · 3",
+    "Open paid pictures and videos in this workspace · 2 of 6",
     "About $0.07, from the published price list",
     "fal-ai/flux/schnell",
     "Made-up basis for this test.",
@@ -78,7 +85,11 @@ it("shows the engine's estimate, its basis and what happens before spending", ()
     expect(words).toContain(part);
   expect(asked()).toHaveLength(1);
   // Only reads: nothing that makes or sends media is called.
-  expect(env.read.mock.calls.map(([op]) => op)).toEqual(["content.providers", "content.generate_quote"]);
+  expect(env.read.mock.calls.map(([op]) => op)).toEqual([
+    "content.providers",
+    "content.generate_quote",
+    "content.spend",
+  ]);
   expect(html({ kind: "image", provider: "fal" })).toContain("Confirm cost is off");
 });
 

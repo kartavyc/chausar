@@ -9,22 +9,40 @@ export const spendHi = {
   "Per automated run": "हर स्वचालित रन में",
   "Images and videos · {limit}": "तस्वीरें और वीडियो · {limit}",
   "Edit limit": "सीमा बदलें",
-  "Estimates cover finished work without a recorded charge. Pending jobs may still cost money.":
-    "सिर्फ़ पूरे हुए काम का अनुमान दिखता है जिसका शुल्क दर्ज नहीं हुआ है। लंबित काम पर भी शुल्क लग सकता है।",
+  "Estimates exclude recorded charges. Pending jobs may still cost money.":
+    "अनुमान में दर्ज शुल्क शामिल नहीं हैं। लंबित काम पर भी शुल्क लग सकता है।",
   "No price yet · {count}": "दाम अज्ञात · {count}",
   "Pending or interrupted · {count}": "जारी या रुके हुए · {count}",
   "Limit paid generations": "पैसे वाले काम की सीमा",
   "Save limit": "सीमा सहेजें",
-  "This applies to each agent or workflow run. A request for four pictures counts as four. Interrupted requests still count. Work you start yourself is unaffected.":
-    "यह सीमा हर एजेंट या कार्यप्रवाह के एक बार चलने पर लागू होती है। चार तस्वीरों की एक माँग भी चार गिनी जाएगी। बीच में रुके अनुरोध भी गिने जाएँगे। खुद शुरू किए काम पर यह सीमा लागू नहीं होती।",
+  "Each agent or workflow run has its own limit. Four pictures count as four. Interrupted orders still count. Direct orders do not use this allowance.":
+    "हर एजेंट या कार्यप्रवाह के हर रन की अलग सीमा है। चार तस्वीरें चार गिनी जाएँगी। बीच में रुके ऑर्डर भी गिने जाएँगे। आपके सीधे ऑर्डर इसमें नहीं गिने जाते।",
+  "Limit open paid pictures and videos across this workspace":
+    "इस कार्यक्षेत्र में शुल्क वाली लंबित तस्वीरों और वीडियो की सीमा तय करें",
+  "This includes your direct orders and all runs. Paused jobs still count. For uncertain orders, check the bill and record the charge.":
+    "इसमें आपके सीधे ऑर्डर और सभी रन शामिल हैं। रुके काम भी गिने जाते हैं। अनिश्चित ऑर्डर का बिल जाँचकर शुल्क दर्ज करें।",
+  "Maximum open pictures and videos": "लंबित तस्वीरों और वीडियो की अधिकतम संख्या",
+  "Zero blocks new orders and stops queued ones. Orders already sent may still finish and cost money.":
+    "शून्य रखने पर नए और कतार में लगे ऑर्डर रुक जाएँगे। पहले भेजे गए ऑर्डर पूरे हो सकते हैं और उनका शुल्क लग सकता है।",
+  "Paid pictures and videos per run · {count}": "हर रन में शुल्क वाली तस्वीरें और वीडियो · {count}",
+  "Open paid pictures and videos in this workspace · {count}, no limit set":
+    "इस कार्यक्षेत्र में शुल्क वाली लंबित तस्वीरें और वीडियो · {count}, कोई सीमा तय नहीं है",
+  "Open paid pictures and videos in this workspace · {count} of {limit}":
+    "इस कार्यक्षेत्र में शुल्क वाली लंबित तस्वीरें और वीडियो · {limit} में से {count}",
+  "Pending estimate · {amount}": "लंबित काम का अनुमानित ख़र्च · {amount}",
+  "Pending without an estimate · {count}": "बिना अनुमान के लंबित काम · {count}",
+  "The automated run limit does not apply to this direct order.":
+    "इस सीधे ऑर्डर पर स्वचालित रन की सीमा लागू नहीं होती।",
+  "This order is already in Generations. Check its status there.":
+    "यह ऑर्डर पहले से ही बनाए गए कामों में है। वहाँ इसकी स्थिति देखें।",
   "Paid pictures and videos per run": "हर रन में शुल्क वाली तस्वीरें और वीडियो",
   "Each provider charges its connected account directly.": "हर सेवा का शुल्क सीधे उससे जुड़े खाते से कटता है।",
   "The owner must approve each paid media request from an agent or workflow.":
     "एजेंट या कार्यप्रवाह को शुल्क वाला मीडिया बनवाने के लिए हर बार मालिक की मंज़ूरी चाहिए।",
   "The workspace’s usual approval rules apply to paid media.":
     "शुल्क वाले मीडिया पर इस कार्यक्षेत्र के सामान्य मंज़ूरी नियम लागू हैं।",
-  "Choose 0 to block paid pictures and videos, or a number up to 100. Approval cannot raise this limit.":
-    "शुल्क वाली तस्वीरें और वीडियो रोकने के लिए 0 चुनें या 100 तक कोई संख्या दें। मंज़ूरी देने पर भी यह सीमा लागू रहेगी।",
+  "Choose 0 to block automated orders or a number up to 100. Approval cannot raise this limit.":
+    "स्वचालित ऑर्डर रोकने के लिए 0 चुनें या 100 तक कोई संख्या दें। मंज़ूरी देने पर भी यह सीमा लागू रहेगी।",
   "Always ask before agents or workflows order paid media":
     "एजेंट या कार्यप्रवाह के शुल्क वाला मीडिया बनवाने से पहले हर बार पूछें",
   "This includes pictures, video, speech and 3D models in this workspace. Queued orders without approval will stop. Orders already sent may still cost money.":

@@ -33,19 +33,27 @@ fn rules(db: &Connection, ws: &str) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-pub(super) fn current(db: &Connection, ws: &str, units: u32) -> Result<(bool, String)> {
+pub(super) fn current(db: &Connection, ws: &str, limits: (u32, Option<u32>)) -> Result<(bool, String)> {
     let ids = rules(db, ws)?;
-    let revision = pin::digest(&[ws.into(), units.to_string(), ids.join(",")]);
+    let revision =
+        pin::digest(&[ws.into(), limits.0.to_string(), serde_json::to_string(&limits.1)?, ids.join(",")]);
     Ok((!ids.is_empty(), revision))
 }
 
-pub(super) fn change(tx: &Tx, ws: &str, units: u32, ask: bool, revision: Option<&str>) -> Result<()> {
-    let (active, expected) = current(tx, ws, units)?;
+pub(super) fn change(
+    tx: &Tx,
+    ws: &str,
+    limits: (u32, Option<u32>),
+    ask: Option<bool>,
+    revision: Option<&str>,
+) -> Result<()> {
+    let (active, expected) = current(tx, ws, limits)?;
     if revision != Some(&expected) {
         return Err(Error::conflict(
             "Paid media settings changed. Check the current settings and try again.",
         ));
     }
+    let Some(ask) = ask else { return Ok(()) };
     if active == ask {
         return Ok(());
     }

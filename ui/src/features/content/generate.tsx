@@ -13,6 +13,7 @@ import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, money, toas
 import { openPanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
 import { Pick, Thumb, TOPICS } from "./common";
+import { openOrders, OrderLimits } from "./order-limits";
 
 const KIND: Record<GenKind, string> = {
   image: "Picture",
@@ -127,7 +128,12 @@ export function Form({
   );
   const [voice, setVoice] = useState(original?.voice ?? "");
   const [refs, setRefs] = useState<string[]>(original?.refs ?? (initialPicture ? [initialPicture] : []));
-  const [priced, setPriced] = useState<{ request: string; quote: Quote; changed?: boolean } | null>(null);
+  const [priced, setPriced] = useState<{
+    request: string;
+    quote: Quote;
+    key?: string;
+    changed?: boolean;
+  } | null>(null);
   const usable = (providers.data ?? []).filter((p) => p.kinds.includes(kind) && p.connected);
   const other = (providers.data ?? []).filter((p) => p.kinds.includes(kind) && !p.connected);
   const chosen = provider ? usable.find((p) => p.id === provider) : usable[0];
@@ -171,6 +177,15 @@ export function Form({
   };
   // A delayed response for another prompt or a disconnected provider cannot authorise the new one.
   const quote = priced?.request === JSON.stringify(input) ? priced.quote : null;
+  const hasSpend = useHas("content.spend");
+  const spending = useOp(
+    "content.spend",
+    {},
+    {
+      enabled: hasSpend && !!quote?.paid,
+      topics: ["content", "content_generations", "policies"],
+    },
+  );
   // The confirm button stays visible even when the form scrolls. Bring its exact
   // estimate into view too, especially on a phone or after selecting photos.
   const cost = useRef<HTMLDivElement>(null);
@@ -179,7 +194,12 @@ export function Form({
   }, [quote]);
   const ask = useAction("content.generate_quote", {
     quiet: true,
-    onSuccess: (quote, request) => setPriced({ request: JSON.stringify(request), quote }),
+    onSuccess: (quote, request) =>
+      setPriced({
+        request: JSON.stringify(request),
+        quote,
+        key: quote.paid ? crypto.randomUUID() : undefined,
+      }),
   });
   const make = useAction("content.generate", {
     quiet: true,
@@ -187,7 +207,13 @@ export function Form({
       if (r.needs_confirmation) {
         // The price changed since it was shown; show the new one and ask again.
         setPriced({
-          request: JSON.stringify({ ...submitted, confirm_cost: undefined, expected_quote: undefined }),
+          request: JSON.stringify({
+            ...submitted,
+            confirm_cost: undefined,
+            expected_quote: undefined,
+            order_key: undefined,
+          }),
+          key: priced?.key ?? crypto.randomUUID(),
           quote: r.quote,
           changed: true,
         });
@@ -195,7 +221,13 @@ export function Form({
       }
       if (!r.generation?.id || r.generation.kind !== submitted.kind)
         throw new EngineError({ code: "unavailable", message: t("The generation could not be found.") });
-      toast({ title: t("It is being made. It goes to the library when done."), tone: "done" });
+      toast({
+        title:
+          r.generation.state === "queued"
+            ? t("It is being made. It goes to the library when done.")
+            : t("This order is already in Generations. Check its status there."),
+        tone: "done",
+      });
       onClose();
       onMade?.(r.generation);
     },
@@ -223,7 +255,16 @@ export function Form({
               kind="primary"
               busy={make.isPending}
               why={missing}
-              onClick={() => make.mutate({ ...input, confirm_cost: true, expected_quote: quote })}
+              disabled={quote.paid && hasSpend && (spending.isPending || !!spending.error)}
+              onClick={() => {
+                const order = {
+                  ...input,
+                  confirm_cost: true,
+                  expected_quote: quote,
+                  ...(quote.paid && openOrders(spending.data) && { order_key: priced?.key }),
+                };
+                make.mutate(order);
+              }}
             >
               {quote.paid && quote.amount
                 ? t("Make it for about {amount}", { amount: money(quote.amount, { exact: true }) })
@@ -428,6 +469,17 @@ export function Form({
               <p className="text-fg2 break-words">
                 {quote.model} · {said(quote.basis)}
               </p>
+            )}
+            {quote.paid && (kind === "image" || kind === "video") && spending.data && (
+              <>
+                <OrderLimits report={spending.data} />
+                <p className="text-fg2">
+                  {t("The automated run limit does not apply to this direct order.")}
+                </p>
+              </>
+            )}
+            {quote.paid && hasSpend && spending.error && (
+              <ErrorNote error={spending.error} onRetry={() => void spending.refetch()} />
             )}
             {quote.paid && <p className="text-fg2">{t("Nothing is sent until you agree.")}</p>}
           </div>

@@ -62,6 +62,7 @@ fn copy(c: &Ctx, i: CopyGeneration) -> Result<GenerateInput> {
         input.model = Some(g.model);
         input.confirm_cost = false;
         input.expected_quote = None;
+        input.order_key = None;
         Ok(input)
     })
 }

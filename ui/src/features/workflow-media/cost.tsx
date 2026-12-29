@@ -8,6 +8,7 @@ import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { ErrorNote, money } from "@/kit";
+import { OrderLimits } from "../content/order-limits";
 import { Part } from "../workflows/rows";
 import { type MediaRequest, later, mediaRequest } from "./request";
 
@@ -76,6 +77,7 @@ function Priced({
   return (
     <>
       <Figure q={q} />
+      {q.paid && (ask.kind === "image" || ask.kind === "video") && <RunLimits />}
       <p className="text-sm text-mute wrap-anywhere">
         {said(provider.title)} · {q.model}
       </p>
@@ -153,4 +155,15 @@ function reason(r: Extract<MediaRequest, { ask?: undefined }>): string {
     case "filled_later":
       return t("An earlier step fills in {setting}, so there is no price yet.", { setting: t(r.setting) });
   }
+}
+
+function RunLimits() {
+  const supported = useHas("content.spend");
+  const report = useOp(
+    "content.spend",
+    {},
+    { enabled: supported, topics: ["content", "content_generations", "policies"] },
+  );
+  if (!supported || !report.data) return null;
+  return <OrderLimits report={report.data} automated />;
 }

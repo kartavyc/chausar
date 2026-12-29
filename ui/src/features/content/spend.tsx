@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Load, minorDigits, money, parseMoney } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
+import { openOrders, OrderLimits } from "./order-limits";
 
 function exact(value: Money) {
   return money(value, { exact: true }) + " " + value.currency;
@@ -94,7 +95,10 @@ export function Spend() {
               )}
             </div>
           </div>
-          <p className="mt-3 border-t border-line pt-2 text-sm text-fg2">
+          <div className="mt-3 border-t border-line pt-2">
+            <OrderLimits report={report} />
+          </div>
+          <p className="mt-1 text-sm text-fg2">
             {t("Each provider charges its connected account directly.")}{" "}
             {current &&
               (current.always_ask
@@ -102,10 +106,11 @@ export function Spend() {
                 : t("The workspace’s usual approval rules apply to paid media."))}
           </p>
           <p className="mt-1 text-sm text-mute">
-            {t("Estimates cover finished work without a recorded charge. Pending jobs may still cost money.")}{" "}
+            {t("Estimates exclude recorded charges. Pending jobs may still cost money.")}{" "}
             {report.unpriced > 0 && t("No price yet · {count}", { count: report.unpriced })}{" "}
             {report.outstanding > 0 && t("Pending or interrupted · {count}", { count: report.outstanding })}
           </p>
+          {report.outstanding > 0 && <Pending report={report} />}
           {owner && edit && (
             <Limit
               original={edit}
@@ -124,14 +129,39 @@ export function Spend() {
   );
 }
 
+function Pending({ report }: { report: GenerationSpend }) {
+  const orders = openOrders(report);
+  if (!orders) return null;
+  return (
+    <div className="nums mt-1 text-sm text-fg2 wrap-anywhere">
+      {orders.pending_estimates.map((m) => (
+        <p key={m.currency}>{t("Pending estimate · {amount}", { amount: exact(m) })}</p>
+      ))}
+      {orders.pending_unpriced > 0 && (
+        <p>{t("Pending without an estimate · {count}", { count: orders.pending_unpriced })}</p>
+      )}
+    </div>
+  );
+}
+
 function Limit({ original, stale, close }: { original: GenerationSpend; stale: boolean; close: () => void }) {
   const previous = review(original);
+  const orders = previous && openOrders(original);
+  const [enabled, enable] = useState(orders?.open_limit != null);
+  const [open, setOpen] = useState(String(orders?.open_limit ?? ""));
   const [units, set] = useState(String(original.limit));
   const [ask, setAsk] = useState(previous?.always_ask ?? false);
   const save = useAction("content.paid_limit", { onSuccess: close });
   const changed = stale || save.error?.code === "conflict";
-  const valid = /^\d{1,3}$/.test(units) && Number(units) <= 100;
-  const update = { units: Number(units), ...(previous && { always_ask: ask, revision: previous.revision }) };
+  const valid =
+    /^\d{1,3}$/.test(units) &&
+    Number(units) <= 100 &&
+    (!enabled || (/^\d+$/.test(open) && Number(open) <= 0xffff_ffff));
+  const update = {
+    units: Number(units),
+    ...(previous && { always_ask: ask, revision: previous.revision }),
+    ...(orders && { open_limit: enabled ? { units: Number(open) } : ("off" as const) }),
+  };
   return (
     <Dialog
       open
@@ -150,13 +180,13 @@ function Limit({ original, stale, close }: { original: GenerationSpend; stale: b
     >
       <p className="mb-4 text-sm text-fg2">
         {t(
-          "This applies to each agent or workflow run. A request for four pictures counts as four. Interrupted requests still count. Work you start yourself is unaffected.",
+          "Each agent or workflow run has its own limit. Four pictures count as four. Interrupted orders still count. Direct orders do not use this allowance.",
         )}
       </p>
       <Field
         label={t("Paid pictures and videos per run")}
         hint={t(
-          "Choose 0 to block paid pictures and videos, or a number up to 100. Approval cannot raise this limit.",
+          "Choose 0 to block automated orders or a number up to 100. Approval cannot raise this limit.",
         )}
       >
         <Input
@@ -167,6 +197,36 @@ function Limit({ original, stale, close }: { original: GenerationSpend; stale: b
           onChange={(e) => set(e.target.value)}
         />
       </Field>
+      {orders && (
+        <div className="mt-4 space-y-2 border-t border-line pt-4">
+          <Checkbox
+            checked={enabled}
+            onChange={enable}
+            disabled={changed || save.isPending}
+            label={t("Limit open paid pictures and videos across this workspace")}
+          />
+          <p className="text-sm text-fg2">
+            {t(
+              "This includes your direct orders and all runs. Paused jobs still count. For uncertain orders, check the bill and record the charge.",
+            )}
+          </p>
+          {enabled && (
+            <Field
+              label={t("Maximum open pictures and videos")}
+              hint={t(
+                "Zero blocks new orders and stops queued ones. Orders already sent may still finish and cost money.",
+              )}
+            >
+              <Input
+                disabled={changed || save.isPending}
+                inputMode="numeric"
+                value={open}
+                onChange={(e) => setOpen(e.target.value)}
+              />
+            </Field>
+          )}
+        </div>
+      )}
       {previous && (
         <div className="mt-4 space-y-1 border-t border-line pt-4">
           <Checkbox

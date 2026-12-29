@@ -59,6 +59,7 @@ impl Module for ContentModule {
             Migration { module: "content", version: 1, sql: include_str!("schema.sql") },
             Migration { module: "content", version: 2, sql: include_str!("generation/spend.sql") },
             Migration { module: "content", version: 3, sql: include_str!("generation/chat.sql") },
+            Migration { module: "content", version: 4, sql: include_str!("generation/orders.sql") },
         ]
     }
     fn forget(

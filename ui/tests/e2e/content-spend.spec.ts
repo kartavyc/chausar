@@ -67,7 +67,15 @@ test("real generation totals, receipts and limits stay distinct from estimates",
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Edit limit").click();
   await page.getByLabel("Paid pictures and videos per run").fill("3");
+  await page
+    .getByRole("checkbox", { name: "Limit open paid pictures and videos across this workspace" })
+    .click();
+  await expect(button("Save limit")).toBeDisabled();
+  await page.getByLabel("Maximum open pictures and videos").fill("0");
   await button("Save limit").click();
+  await expect(report).toContainText("Open paid pictures and videos in this workspace · 0 of 0");
+  await page.reload();
+  await expect(report).toContainText("Open paid pictures and videos in this workspace · 0 of 0");
   await expect(report).toContainText("Images and videos · 3");
   await button("Record charge").click();
   await page.getByLabel("Currency", { exact: true }).fill("INR");

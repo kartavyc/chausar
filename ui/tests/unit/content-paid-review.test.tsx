@@ -1,6 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Form } from "@/features/content/generate";
 import { Spend } from "@/features/content/spend";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
@@ -9,6 +10,10 @@ const costs = { actual: [], estimates: [], limit: 0, outstanding: 0, unpriced: 0
 const fixture = {
   owner: true,
   data: { ...costs, always_ask: false, revision: "one" } as typeof costs & {
+    open_limit?: number | null;
+    open_units?: number;
+    pending_estimates?: { currency: string; minor: number }[];
+    pending_unpriced?: number;
     always_ask?: boolean;
     revision?: string;
   },
@@ -16,17 +21,43 @@ const fixture = {
 };
 vi.mock("@/shell/role", () => ({ useOwner: () => fixture.owner }));
 vi.mock("@/shell/panel", () => ({ openPanel: vi.fn() }));
+vi.mock("@/features/content/common", () => ({ TOPICS: ["content"], Pick: () => null }));
+vi.mock("@/features/chat/spoken-text", () => ({ SpokenText: () => null }));
 vi.mock("@/engine", () => ({
-  useOp: () => ({ data: fixture.data, refetch: vi.fn() }),
-  useAction: (op: string, opts: { onSuccess: () => void }) => ({
+  useHas: () => true,
+  useOp: (op: string) => ({
+    data:
+      op === "content.providers"
+        ? [
+            {
+              id: "fal",
+              title: "fal",
+              kinds: ["image"],
+              connected: true,
+              paid: true,
+              cost_note: "Fixture",
+              options: [{ kind: "image", max_count: 1, aspects: [], seconds: [] }],
+            },
+          ]
+        : fixture.data,
+    refetch: vi.fn(),
+  }),
+  useAction: (op: string, opts: { onSuccess: (output?: unknown, input?: unknown) => void }) => ({
     mutate: (input: unknown) => {
       fixture.write(op, input);
-      opts.onSuccess();
+      if (op === "content.generate_quote") {
+        opts.onSuccess(
+          { provider: "fal", model: "fixture", paid: true, basis: "Fixture", amount: null },
+          input,
+        );
+      } else if (op !== "content.generate") opts.onSuccess();
+      // Lose the generation reply. Another click must use the original key.
     },
   }),
 }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
+  Select: () => null,
   Dialog: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => (
     <div>
       {children}
@@ -43,7 +74,7 @@ beforeEach(() => {
   const doc = new Document();
   const create = doc.createElement.bind(doc);
   // Radix checks whether the checkbox is inside a form.
-  doc.createElement = (name) => Object.assign(create(name), { closest: () => null });
+  doc.createElement = (name) => Object.assign(create(name), { closest: () => null, scrollIntoView: vi.fn() });
   doc.defaultView = Object.assign(new EventTarget(), { document: doc, HTMLIFrameElement: class {} });
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
@@ -133,4 +164,91 @@ it("keeps the cap usable without offering approval controls on a legacy engine",
   expect(checkbox()).toBeUndefined();
   await click(button("Save limit"));
   expect(fixture.write).toHaveBeenCalledWith("content.paid_limit", { units: 0 });
+});
+
+it("separates pending quotes and unknown prices, and requires explicit workspace opt-in", async () => {
+  fixture.data = {
+    ...fixture.data,
+    open_units: 3,
+    open_limit: null,
+    pending_estimates: [
+      { currency: "USD", minor: 13 },
+      { currency: "INR", minor: 82 },
+    ],
+    pending_unpriced: 1,
+    outstanding: 3,
+  };
+  await render();
+  expect(container.textContent).toContain("3, no limit set");
+  expect(container.textContent).toContain("Pending without an estimate · 1");
+  expect(container.textContent).toContain("0.13 USD");
+  expect(container.textContent).toContain("0.82 INR");
+  expect(container.textContent).toContain("None recorded");
+  await click(button("Edit limit"));
+  await click(checkbox());
+  expect(button("Save limit")?.attributes.has("disabled")).toBe(true);
+  await click(checkbox());
+  await click(button("Save limit"));
+  expect(fixture.write).toHaveBeenCalledWith("content.paid_limit", {
+    units: 0,
+    open_limit: "off",
+    always_ask: false,
+    revision: "one",
+  });
+});
+
+it("preserves a workspace zero and blocks a stale disable across screens", async () => {
+  fixture.data = { ...fixture.data, limit: 8, open_units: 0, open_limit: 0 };
+  await render();
+  expect(container.textContent).toContain("0 of 0");
+  await click(button("Edit limit"));
+  expect(checkbox()?.getAttribute("aria-checked")).toBe("true");
+  await click(button("Save limit"));
+  expect(fixture.write).toHaveBeenCalledWith("content.paid_limit", {
+    units: 8,
+    open_limit: { units: 0 },
+    always_ask: false,
+    revision: "one",
+  });
+  await click(button("Edit limit"));
+  await click(checkbox());
+  fixture.data = { ...fixture.data, revision: "two", open_limit: 2 };
+  await render();
+  expect(button("Save limit")?.attributes.has("disabled")).toBe(true);
+  expect(fixture.write).toHaveBeenCalledTimes(1);
+});
+
+it("retains a direct confirmation key when the reply is lost and starts fresh for a new order", async () => {
+  fixture.data = { ...fixture.data, open_units: 1, open_limit: 3 };
+  const show = (key: number) =>
+    act(async () =>
+      root.render(<Form key={key} fixedKind="image" initialPrompt="Woven cloth" onClose={vi.fn()} />),
+    );
+  await show(1);
+  await click(button("See the price"));
+  expect(container.textContent).toContain("1 of 3");
+  expect(container.textContent).toContain("automated run limit does not apply");
+  expect(container.textContent).toContain("The price is not known");
+  expect(fixture.write).toHaveBeenCalledTimes(1);
+  await click(button("Agree and make it"));
+  await click(button("Agree and make it"));
+  const first = fixture.write.mock.calls[1]!;
+  expect(first).toMatchObject([
+    "content.generate",
+    { order_key: expect.any(String), confirm_cost: true, expected_quote: { amount: null } },
+  ]);
+  expect(fixture.write.mock.calls[2]).toEqual(first);
+  await show(2);
+  await click(button("See the price"));
+  await click(button("Agree and make it"));
+  expect(fixture.write.mock.calls[4]![1].order_key).not.toEqual(first[1].order_key);
+});
+
+it("omits new order fields when connected to a per-run-only engine", async () => {
+  await act(async () =>
+    root.render(<Form fixedKind="image" initialPrompt="Woven cloth" onClose={vi.fn()} />),
+  );
+  await click(button("See the price"));
+  await click(button("Agree and make it"));
+  expect(fixture.write.mock.calls[1]![1]).not.toHaveProperty("order_key");
 });

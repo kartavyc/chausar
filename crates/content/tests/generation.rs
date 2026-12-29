@@ -1,6 +1,8 @@
 //! Generation adapters against a local fixture server shaped like each provider's documented API.
 //! Nothing here reaches a real provider.
 
+#[path = "generation/orders.rs"]
+mod orders;
 mod support;
 
 use axum::Router;
@@ -841,11 +843,17 @@ async fn stop_during_dispatch_recovers_the_same_paid_job_after_restart() {
     k.start().await.unwrap();
     connect(&k, "fal", &f.base(), "fal");
     let c = owner(&k);
-    let id = fal_order(&c).await;
+    orders::limit(&c, 1).await;
+    let request = json!({"provider":"fal","kind":"image","prompt":"Daybreak coffee","confirm_cost":true,
+        "order_key":uuid::Uuid::new_v4().to_string()});
+    let id =
+        call(&c, "content.generate", request.clone()).await["generation"]["id"].as_str().unwrap().to_owned();
     testkit::eventually("provider accepted", || f.hits("fal") == 1).await;
     let stopping = call(&c, "content.generation_cancel", json!({"id":id})).await;
     assert_eq!(stopping["state"], "stopping");
     assert!(stopping["notice"].as_str().unwrap().contains("charge"));
+    assert_eq!(call(&c, "content.spend", json!({})).await["open_units"], 1);
+    assert_eq!(call(&c, "content.generate", request.clone()).await["generation"]["state"], "stopping");
     f.allow_fal.notify_one();
     let paused = wait_state(&c, &id, "paused").await;
     assert_eq!(paused["provider_job_id"], "req_1");
@@ -863,6 +871,12 @@ async fn stop_during_dispatch_recovers_the_same_paid_job_after_restart() {
     k.clock().advance(10 * SECOND);
     let prior = wait_state(&c, &id, "paused").await;
     assert_eq!(prior["receipt_id"], paused["receipt_id"]);
+    assert_eq!(call(&c, "content.generate", request.clone()).await["generation"], prior);
+    let mut fresh = request.clone();
+    fresh["order_key"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(c.call("content.generate", fresh).await.unwrap_err().code, Code::BudgetExceeded);
+    // A stricter limit must never prevent checking an order that already went through.
+    orders::limit(&c, 0).await;
     let input = json!({"id":id});
     let (left, right) = tokio::join!(
         c.call("content.generation_resume", input.clone()),
@@ -875,6 +889,8 @@ async fn stop_during_dispatch_recovers_the_same_paid_job_after_restart() {
     assert_eq!(done["charge"]["amount"]["minor"], 2);
     assert_eq!(call(&c, "content.spend", json!({})).await["actual"], json!([{"currency":"USD","minor":2}]));
     assert_eq!(f.hits("fal"), 1);
+    assert_eq!(call(&c, "content.spend", json!({})).await["open_units"], 0);
+    assert_eq!(call(&c, "content.generate", request).await["generation"], done);
     assert_eq!(f.hits("result"), 1);
     k.shutdown().await;
 }

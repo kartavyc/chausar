@@ -6,6 +6,7 @@ pub mod adapters;
 mod chat;
 mod draft;
 mod options;
+mod orders;
 mod recovery;
 mod review;
 mod spend;
@@ -18,8 +19,8 @@ use crate::{pin, store, tools};
 use adapters::Queue;
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
 use chausar_kernel::{
-    ById, Code, Ctx, Dispatch, Effect, Error, Facts, JobCtx, JobHandler, Kernel, Money, Ms, NewEvent, NewJob,
-    Op, Outcome, Result, Secret, Setup, json_col, new_id,
+    ById, Code, Ctx, Dispatch, Effect, Error, Facts, JobCtx, JobHandler, Kernel, Money, Ms, NewEvent, Op,
+    Outcome, Result, Secret, Setup, json_col,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -283,7 +284,7 @@ fn pick_provider_id(i: &GenerateInput) -> String {
     })
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
 pub struct GenerateInput {
     pub kind: GenKind,
     /// What to make. For voice, the words to say.
@@ -310,6 +311,9 @@ pub struct GenerateInput {
     /// The quote viewed before confirming. A change requires a fresh decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_quote: Option<Quote>,
+    /// One UUID per paid order. Reuse it only to retry that order, including after a lost reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -552,27 +556,7 @@ pub async fn generate(c: &Ctx, mut i: GenerateInput) -> Result<GenerateOutcome> 
     if (q.paid && !i.confirm_cost) || i.expected_quote.take().is_some_and(|prior| prior != q) {
         return Ok(GenerateOutcome { needs_confirmation: true, quote: q, generation: None });
     }
-    let mut input = serde_json::to_value(&i)?;
-    let g = c.write(|tx| {
-        let id = new_id("gen");
-        let run = c.actor.run_id();
-        chat::may_order(c, tx)?;
-        if p.paid {
-            let a = recovery::account(tx, &c.k,&ws,&p)?.ok_or_else(||not_connected(i.kind,Some(&p)))?;
-            input["_account"] = json!(a.binding);
-            review::bind(c, tx, &ws, &q, &mut input)?;
-        }
-        let units = spend::reserve(tx, &ws, run, &i, &q)?;
-        tx.execute(
-            "INSERT INTO content_generations(id,workspace_id,kind,provider,model,prompt,input,quote,state,asset_ids,by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'queued','[]',?,?,?)",
-            params![id, ws, chausar_kernel::enum_str(&i.kind)?, q.provider, q.model, i.prompt, input.to_string(), serde_json::to_string(&q)?, tx.actor(), tx.now, tx.now],
-        )?;
-        let job = tx.enqueue(NewJob::new(&ws, JOB, json!({"generation_id": id})).attempts(4).dedupe(format!("content-gen:{id}")))?;
-        tx.execute("UPDATE content_generations SET job_id=?,paid_run=?,paid_units=? WHERE id=?", params![job, run, units, id])?;
-        tx.emit(NewEvent::new(&ws, "content", "generation_created", &id, json!({"provider": q.provider})))?;
-        get(tx, &ws, &id)
-    })?;
-    Ok(GenerateOutcome { needs_confirmation: false, quote: q, generation: Some(g) })
+    orders::place(c, &ws, i, &p, &q)
 }
 
 pub const JOB: &str = "content.generation";
@@ -655,6 +639,7 @@ impl JobHandler for Generate {
                     let a = recovery::bound(tx, &k, current.workspace()?, generation, &p)?;
                     if p.paid {
                         review::before_dispatch(tx, current.workspace()?, &gid)?;
+                        spend::before_dispatch(tx, current.workspace()?, generation)?;
                     }
                     tx.advance::<GenerationMachine>(&gid, GenerationEvent::Dispatch, None)?;
                     Ok((a.base, a.key))

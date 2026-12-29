@@ -147,40 +147,98 @@ fn manual(c: &Ctx, i: RecordGenerationCharge) -> Result<Generation> {
 pub struct PaidGenerationLimit {
     /// Paid pictures and videos combined per agent or workflow run. Zero blocks them.
     pub units: u32,
-    /// Omit to change only the picture and video limit.
+    /// Omit to preserve the workspace limit, including on older clients.
+    pub open_limit: Option<OpenMediaLimit>,
+    /// Omit to preserve the workspace approval rule.
     pub always_ask: Option<bool>,
-    /// Required with always_ask. Use the revision shown by content.spend.
+    /// Required with always_ask or open_limit. Use the revision shown by content.spend.
     pub revision: Option<String>,
 }
 
-fn limit(db: &Connection, ws: &str) -> Result<u32> {
-    Ok(db
-        .query_row("SELECT units FROM content_paid_limits WHERE workspace_id=?", [ws], |r| r.get(0))
-        .optional()?
-        .unwrap_or(8))
+/// A change must distinguish "turn off" from an omitted field.
+#[derive(Debug, Copy, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenMediaLimit {
+    Off,
+    Units(u32),
 }
 
-/// Count the requested outputs, including concurrent jobs still waiting to be dispatched.
-/// An uncertain provider request may already cost money. Retries use the same generation row.
+pub(super) fn limits(db: &Connection, ws: &str) -> Result<(u32, Option<u32>)> {
+    Ok(db
+        .query_row("SELECT units,open_limit FROM content_paid_limits WHERE workspace_id=?", [ws], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?
+        .unwrap_or((8, None)))
+}
+
+// A paused provider may still deliver. Uncertain orders hold their places until the owner
+// records the bill. Imported paused jobs cannot resume here and need the same reconciliation.
+// On first dispatch count only work already leaving or sent, plus this order. If the owner
+// lowered the limit, queued jobs compete for the remaining places inside the dispatch write.
+fn open_units(db: &Connection, ws: &str, dispatch: Option<&str>) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN paid_units>0 THEN paid_units
+             ELSE max(1, coalesce(json_extract(input,'$.count'),1)) END),0)
+         FROM content_generations WHERE workspace_id=?1 AND kind IN ('image','video')
+           AND state IN ('queued','dispatching','stopping','submitted','paused','uncertain')
+           AND (state!='queued' OR ?2 IS NULL OR id=?2)
+           AND (state!='uncertain' OR charge IS NULL)
+           AND (state!='paused' OR receipt_id IS NOT NULL OR charge IS NULL)
+           AND json_extract(quote,'$.paid')",
+        params![ws, dispatch],
+        |r| r.get(0),
+    )?)
+}
+
+fn check(tx: &Tx, ws: &str, run: Option<&str>, additional: u32, dispatch: Option<&str>) -> Result<()> {
+    let (limit, open) = limits(tx, ws)?;
+    if let Some(run) = run {
+        let used: i64 = tx.query_row(
+            "SELECT COALESCE(SUM(paid_units),0) FROM content_generations WHERE workspace_id=?1 AND paid_run=?2
+               AND (state!='queued' OR ?3 IS NULL OR id=?3)",
+            params![ws, run, dispatch],
+            |r| r.get(0),
+        )?;
+        if used > i64::from(limit) - i64::from(additional) {
+            return Err(Error::new(
+                Code::BudgetExceeded,
+                "This request would exceed the paid picture and video limit for this run.",
+            )
+            .recovery("Check the limit in Content under Generations."));
+        }
+    }
+    if let Some(max) = open
+        && open_units(tx, ws, dispatch)? > i64::from(max) - i64::from(additional)
+    {
+        return Err(Error::new(
+            Code::BudgetExceeded,
+            "This request would exceed the workspace limit for open paid pictures and videos.",
+        )
+        .recovery("Check open orders and the limit in Content under Generations."));
+    }
+    Ok(())
+}
+
 pub(super) fn reserve(tx: &Tx, ws: &str, run: Option<&str>, i: &GenerateInput, q: &Quote) -> Result<u32> {
-    let Some(run) = run else { return Ok(0) };
     if !q.paid || !matches!(i.kind, GenKind::Image | GenKind::Video) {
         return Ok(0);
     }
     let units = i.count.unwrap_or(1);
-    let used: i64 = tx.query_row(
-        "SELECT COALESCE(SUM(paid_units),0) FROM content_generations WHERE workspace_id=? AND paid_run=?",
-        params![ws, run],
+    check(tx, ws, run, units, None)?;
+    Ok(units)
+}
+
+pub(super) fn before_dispatch(tx: &Tx, ws: &str, g: &Generation) -> Result<()> {
+    if !matches!(g.kind, GenKind::Image | GenKind::Video) {
+        return Ok(());
+    }
+    let run: Option<String> = tx.query_row(
+        "SELECT paid_run FROM content_generations WHERE workspace_id=? AND id=?",
+        [ws, &g.id],
         |r| r.get(0),
     )?;
-    if used + i64::from(units) > i64::from(limit(tx, ws)?) {
-        return Err(Error::new(
-            Code::BudgetExceeded,
-            "This request would exceed the paid picture and video limit for this run.",
-        )
-        .recovery("Check the limit in Content under Generations."));
-    }
-    Ok(units)
+    check(tx, ws, run.as_deref(), 0, Some(&g.id))
 }
 
 fn change_limit(c: &Ctx, i: PaidGenerationLimit) -> Result<PaidGenerationLimit> {
@@ -189,17 +247,28 @@ fn change_limit(c: &Ctx, i: PaidGenerationLimit) -> Result<PaidGenerationLimit> 
         return Err(Error::invalid("Choose a limit from 0 to 100."));
     }
     c.write(|tx| {
-        if let Some(ask) = i.always_ask {
-            review::change(tx, ws, limit(tx, ws)?, ask, i.revision.as_deref())?;
+        let current = limits(tx, ws)?;
+        if i.always_ask.is_some() || i.open_limit.is_some() || i.revision.is_some() {
+            review::change(tx, ws, current, i.always_ask, i.revision.as_deref())?;
         }
+        let open = match i.open_limit {
+            None => current.1,
+            Some(OpenMediaLimit::Off) => None,
+            Some(OpenMediaLimit::Units(n)) => Some(n),
+        };
         tx.execute(
-            "INSERT INTO content_paid_limits(workspace_id,units) VALUES(?,?)
-             ON CONFLICT(workspace_id) DO UPDATE SET units=excluded.units",
-            params![ws, i.units],
+            "INSERT INTO content_paid_limits(workspace_id,units,open_limit) VALUES(?,?,?)
+             ON CONFLICT(workspace_id) DO UPDATE SET units=excluded.units,open_limit=excluded.open_limit",
+            params![ws, i.units, open],
         )?;
-        tx.emit(NewEvent::new(ws, "content", "paid_limit", ws, json!({"units":i.units})))?;
-        let (always_ask, revision) = review::current(tx, ws, i.units)?;
-        Ok(PaidGenerationLimit { units: i.units, always_ask: Some(always_ask), revision: Some(revision) })
+        tx.emit(NewEvent::new(ws, "content", "paid_limit", ws, json!({"units":i.units,"open_limit":open})))?;
+        let (always_ask, revision) = review::current(tx, ws, (i.units, open))?;
+        Ok(PaidGenerationLimit {
+            units: i.units,
+            open_limit: Some(open.map_or(OpenMediaLimit::Off, OpenMediaLimit::Units)),
+            always_ask: Some(always_ask),
+            revision: Some(revision),
+        })
     })
 }
 
@@ -211,6 +280,13 @@ pub struct GenerationSpend {
     pub unpriced: usize,
     /// In progress or interrupted, without a confirmed charge.
     pub outstanding: usize,
+    /// Pending estimates by currency, excluded from both actual and finished estimates.
+    pub pending_estimates: Vec<Money>,
+    pub pending_unpriced: usize,
+    /// All open paid pictures and videos, including direct orders and other runs.
+    pub open_units: i64,
+    /// No workspace-wide limit until explicitly set by the owner.
+    pub open_limit: Option<u32>,
     pub limit: u32,
     /// Extra owner review of all paid generation by agents and workflows.
     pub always_ask: bool,
@@ -239,11 +315,23 @@ pub(super) fn load(
 fn report(c: &Ctx) -> Result<GenerationSpend> {
     let ws = c.workspace()?;
     c.read(|db| {
-        let mut stmt =
-            db.prepare("SELECT quote,charge,state FROM content_generations WHERE workspace_id=?")?;
+        let db = &db.unchecked_transaction()?;
+        // Exclude queued withdrawals and orders whose own receipt proves rejection.
+        // A failed provider job can still be billed. Never discard a recorded charge.
+        let mut stmt = db.prepare(
+            "SELECT quote,charge,state FROM content_generations AS g
+                 WHERE workspace_id=? AND (charge IS NOT NULL OR NOT (
+                   (state='cancelled' AND receipt_id IS NULL AND provider_job_id IS NULL)
+                   OR (state='failed' AND provider_job_id IS NULL AND EXISTS(
+                     SELECT 1 FROM receipts r WHERE r.id=g.receipt_id AND r.workspace_id=g.workspace_id
+                       AND r.tool='content.generate' AND r.key='content-gen:'||g.id AND r.state='failed'
+                   ))
+                 ))",
+        )?;
         let mut rows = stmt.query([ws])?;
         let (mut actual, mut estimates) = (BTreeMap::new(), BTreeMap::new());
         let (mut unpriced, mut outstanding) = (0, 0);
+        let (mut pending, mut pending_unpriced) = (BTreeMap::new(), 0);
         while let Some(r) = rows.next()? {
             let q: Quote = json_col(r, "quote")?;
             if !q.paid {
@@ -253,19 +341,28 @@ fn report(c: &Ctx) -> Result<GenerationSpend> {
                 add(&mut actual, charge.amount)?;
             } else if r.get::<_, String>("state")? != "done" {
                 outstanding += 1;
+                if let Some(amount) = q.amount {
+                    add(&mut pending, amount)?;
+                } else {
+                    pending_unpriced += 1;
+                }
             } else if let Some(amount) = q.amount {
                 add(&mut estimates, amount)?;
             } else {
                 unpriced += 1;
             }
         }
-        let limit = limit(db, ws)?;
-        let (always_ask, revision) = review::current(db, ws, limit)?;
+        let (limit, open_limit) = limits(db, ws)?;
+        let (always_ask, revision) = review::current(db, ws, (limit, open_limit))?;
         Ok(GenerationSpend {
             actual: actual.into_values().collect(),
             estimates: estimates.into_values().collect(),
             unpriced,
             outstanding,
+            pending_estimates: pending.into_values().collect(),
+            pending_unpriced,
+            open_limit,
+            open_units: open_units(db, ws, None)?,
             limit,
             always_ask,
             revision,

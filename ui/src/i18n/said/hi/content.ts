@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Use a UUID for the order key.": "ऑर्डर की पहचान के लिए UUID दें।",
+  "This order key was already used for a different request, price or account.":
+    "इस ऑर्डर की पहचान का इस्तेमाल पहले किसी अलग अनुरोध, कीमत या खाते के लिए हुआ था।",
+  "Check the original order in Content under Generations.": "कॉन्टेंट में बनाए गए कामों में मूल ऑर्डर देखें।",
+  "This request would exceed the workspace limit for open paid pictures and videos.":
+    "इस अनुरोध से कार्यक्षेत्र में शुल्क वाली लंबित तस्वीरों और वीडियो की सीमा पार हो जाएगी।",
+  "Check open orders and the limit in Content under Generations.":
+    "कॉन्टेंट में बनाए गए कामों में लंबित ऑर्डर और सीमा देखें।",
+  "Paid pictures and videos per run": "हर रन में शुल्क वाली तस्वीरें और वीडियो",
+  "Open paid pictures and videos across this workspace": "इस कार्यक्षेत्र में शुल्क वाली लंबित तस्वीरें और वीडियो",
+  "No limit set": "कोई सीमा तय नहीं है",
   "Check each caption’s start, end and text. Leave a blank line between captions.":
     "हर कैप्शन की शुरुआत, अंत और शब्द जाँचें। कैप्शन के बीच एक खाली लाइन छोड़ें।",
   "The exported file does not match the video size, sound or timing.":
