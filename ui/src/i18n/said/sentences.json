@@ -3013,6 +3013,10 @@
       "crate": "social"
     },
     {
+      "text": "Change opening plan preferences",
+      "crate": "agents"
+    },
+    {
       "text": "Change or end the open one, or write about another record.",
       "crate": "outreach"
     },
@@ -16939,6 +16943,10 @@
     {
       "text": "See one import",
       "crate": "careers"
+    },
+    {
+      "text": "See opening plan preferences",
+      "crate": "agents"
     },
     {
       "text": "See people and unread direct messages",

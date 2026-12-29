@@ -347,6 +347,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Recall an old arrangement | Check the source of a disputed memory, settle it and search past notes in English and Hindi. | memory | 2 | |
 | Manage model choices | Pin and hide models, reload and check that the changes stay in one workspace without switching its AI. | model-list | 1 | |
 | Settings → Change model | Choose a specific model, keep the account selection and open its own usage in English and Hindi. | owner-model-change | 2 | |
+| Settings → Chat defaults | Set the opening plan and summary timing, try an override and return to the server defaults in English and Hindi. | server-chat-defaults | 2 | |
 | Manage routines across workspaces | Open another workspace’s routine without leaving the current window. Preserve a rename made on another device. | routine-server | 3 | |
 | Follow a T3 task | Review a follow-up and verify that a change invalidates the old request. | t3-task-follow | 1 | |
 | Connect a tool from chat | Keep credentials separate and grant access to one reviewed tool for the agent that requested it. | tool-access | 5 | |
