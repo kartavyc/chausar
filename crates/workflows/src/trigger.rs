@@ -128,7 +128,8 @@ pub fn put(tx: &Tx, w: &Workflow, node_id: &str, config: &TriggerConfig) -> Resu
     let body = serde_json::to_value(config)?;
     tx.execute(
         "INSERT INTO workflow_triggers(id,workspace_id,workflow_id,node_id,on_kind,topic,config,enabled,anchor,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,0,?8,?8,?8)
-         ON CONFLICT(workflow_id,node_id) DO UPDATE SET on_kind=?5, topic=?6, config=?7, updated_at=?8",
+         ON CONFLICT(workflow_id,node_id) DO UPDATE SET on_kind=?5, topic=?6, config=?7, updated_at=?8,
+         last_at=CASE WHEN workflow_triggers.on_kind=excluded.on_kind THEN workflow_triggers.last_at END",
         params![new_id("hook"), w.workspace_id, w.id, node_id, body["on"].as_str(), topic, body.to_string(), tx.now],
     )?;
     Ok(tx.query_row(

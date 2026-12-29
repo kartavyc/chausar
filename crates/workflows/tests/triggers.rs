@@ -219,6 +219,8 @@ async fn a_webhook_draft_can_be_set_up_without_replacing_the_live_schedule() {
         })
     };
     let id = b.live(definition(json!({"on":"schedule","schedule":{"every":"1h"}}))).await;
+    b.k.clock().advance(HOUR + 1000);
+    testkit::eventually("a scheduled run", || !runs(&b).is_empty()).await;
     let before = b.op("workflows.get", json!({"id":id})).await;
     assert!(before["next_at"].is_number());
     b.op("workflows.save", json!({"id":id,"definition":definition(json!({"on":"webhook"}))})).await;
@@ -233,7 +235,12 @@ async fn a_webhook_draft_can_be_set_up_without_replacing_the_live_schedule() {
     let headers = [("x-chausar-secret", reply["secret"].as_str().unwrap().into())];
     assert_eq!(post(&app, path, &headers, "{}").await.0, 404);
     b.op("workflows.publish", json!({"id":id})).await;
+    let active = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(active["hooks"][0]["enabled"], true);
+    assert!(active["hooks"][0]["last_at"].is_null());
     assert_eq!(post(&app, path, &headers, "{}").await.0, 202);
+    let delivered = b.op("workflows.get", json!({"id":id})).await;
+    assert!(delivered["hooks"][0]["last_at"].is_number());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -410,4 +417,35 @@ async fn a_workspace_pause_refuses_authenticated_webhooks_without_reserving_the_
     assert!(runs(&b).is_empty());
     assert_eq!(post(&app, path, &headers, "{}").await.0, 202);
     assert_eq!(runs(&b).len(), 1);
+}
+
+#[tokio::test]
+async fn a_draft_in_the_routines_list_does_not_borrow_a_schedules_status() {
+    let b = Bench::new().await;
+    let start = "incoming_event";
+    let id = b
+        .live(json!({
+            "nodes": [node(start, "trigger", json!({"on":"schedule","schedule":{"every":"1h"}})),
+                      node("done", "end", json!({}))],
+            "edges": lines("incoming_event>done")
+        }))
+        .await;
+    let before = b.op("workflows.get", json!({"id": id})).await;
+    assert!(before["next_at"].is_number());
+    let definition = json!({
+        "nodes": [node(start, "trigger", json!({"on":"webhook","check":"signature"})),
+                  node("respond", "agent", json!({"agent_id":"agt_demo","prompt":"Read the enquiry.",
+                        "context":"{{ trigger.body }}"}))],
+        "edges": lines("incoming_event>respond")
+    });
+    b.op("workflows.save", json!({"id":id,"definition":definition})).await;
+    let setup = b.op("workflows.hook_secret", json!({"workflow_id":id,"node_id":start})).await;
+    let rows = b.op("routines.webhooks", json!({})).await;
+    assert_eq!(rows[0]["id"], id);
+    assert_eq!(rows[0]["path"], setup["path"]);
+    assert_eq!(rows[0]["configured"], true);
+    assert_eq!(rows[0]["enabled"], false);
+    assert!(rows[0]["last_at"].is_null());
+    let after = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(after["next_at"], before["next_at"]);
 }

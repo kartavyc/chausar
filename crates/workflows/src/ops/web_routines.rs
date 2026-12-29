@@ -100,6 +100,12 @@ fn one(c: &Connection, w: &Workflow) -> Result<Option<WebRoutine>> {
         return Ok(None);
     };
     let Some(draft) = WebRoutineDraft::read(c, w)? else { return Ok(None) };
+    // A draft can share a node ID with a live schedule. Its ticks are not deliveries
+    // and the routine screen must not offer to pause the schedule.
+    let (enabled, last_at) = match t.config {
+        TriggerConfig::Webhook { .. } => (t.enabled, t.last_at),
+        _ => (false, None),
+    };
     Ok(Some(WebRoutine {
         draft,
         id: w.id.clone(),
@@ -108,8 +114,8 @@ fn one(c: &Connection, w: &Workflow) -> Result<Option<WebRoutine>> {
         state: w.state,
         unpublished: w.live_version.is_some_and(|v| v != w.version),
         path: format!("/hooks/{}", t.id),
-        last_at: t.last_at,
-        enabled: t.enabled,
+        last_at,
+        enabled,
         configured: hooks::configured(c, &t.id)?,
     }))
 }

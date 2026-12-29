@@ -151,7 +151,7 @@ function Setup({
       : d.check === "body_signature"
         ? "X-Hub-Signature-256: sha256=…"
         : "Authorization: Bearer …";
-  const example = hookExample(d.only ?? []);
+  const example = hookExample(d.only ?? [], d.check);
   const live = row.enabled && !row.unpublished;
   return (
     <Dialog
@@ -189,9 +189,7 @@ function Setup({
                     ? t("Get the secret for the sending app first.")
                     : undefined
               }
-              onClick={() =>
-                publish.mutate({ id: row.id, hash: row.hash, version: row.version }, { onSuccess: refresh })
-              }
+              onClick={() => publish.mutate({ id: row.id, hash: row.hash }, { onSuccess: refresh })}
             >
               {row.unpublished ? t("Publish changes") : t("Switch on")}
             </Button>
