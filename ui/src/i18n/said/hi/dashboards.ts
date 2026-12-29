@@ -190,8 +190,21 @@ export const hi: Words = {
     "इस डैशबोर्ड के {open} लिंक अभी खुले हैं। वे खुले रहते हैं।",
   "Split this report into smaller sections with fewer nested lists or tables.":
     "रिपोर्ट को छोटे हिस्सों में बाँटें। एक सूची या तालिका के अंदर बहुत सारी सूचियाँ या तालिकाएँ न रखें।",
-  "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.":
-    "सादा पाठ, शीर्षक, सूचियाँ और तालिकाएँ रखें। लिंक, मीडिया, स्टाइल, फ़ॉर्म और स्क्रिप्ट हटाएँ।",
+  "Remove links, media, forms and scripts. Use headings, lists, tables or static charts.":
+    "लिंक, मीडिया, फ़ॉर्म और स्क्रिप्ट हटाएँ। शीर्षक, सूचियाँ, तालिकाएँ या स्थिर चार्ट इस्तेमाल करें।",
+  "Remove scripts from the report. Use a static chart or table for the figures.":
+    "रिपोर्ट से स्क्रिप्ट हटाएँ। आँकड़ों के लिए स्थिर चार्ट या तालिका इस्तेमाल करें।",
+  "Remove links to other files. Put simple styles in the report itself.":
+    "दूसरी फ़ाइलों के लिंक हटाएँ। साधारण सजावट के निर्देश रिपोर्ट में ही लिखें।",
+  "This report uses a style we cannot show.": "इस रिपोर्ट की कुछ सजावट हम दिखा नहीं सकते।",
+  "Check style rule {rule}. It uses a setting we cannot show.":
+    "सजावट का नियम {rule} जाँचें। इसमें ऐसी सेटिंग है जिसे हम दिखा नहीं सकते।",
+  "Use simple headings or classes with colours, spacing, borders, grid or flex. Remove imports, links and effects.":
+    "साधारण शीर्षक या क्लास के साथ रंग, खाली जगह, किनारे, ग्रिड या फ़्लेक्स इस्तेमाल करें। इम्पोर्ट, लिंक और इफ़ेक्ट हटाएँ।",
+  "Use a static chart with a viewBox, simple shapes and text labels.":
+    "viewBox, साधारण आकृतियों और लिखे हुए नामों वाला स्थिर चार्ट इस्तेमाल करें।",
+  "Remove links, images, scripts and effects from the chart, or use a table instead.":
+    "चार्ट से लिंक, तस्वीरें, स्क्रिप्ट और इफ़ेक्ट हटाएँ या उसकी जगह तालिका इस्तेमाल करें।",
   "Add some text to the report body.": "रिपोर्ट में कुछ लिखें।",
   "Keep each report under 64 KB or split it across pages.": "हर रिपोर्ट 64 KB से छोटी रखें या उसे कई पन्नों में बाँटें।",
   "Remove unreadable characters from the report.": "रिपोर्ट से ऐसे अक्षर हटाएँ जिन्हें पढ़ा नहीं जा सकता।",

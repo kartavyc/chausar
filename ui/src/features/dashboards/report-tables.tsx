@@ -9,13 +9,15 @@ type DataTable = { caption: string; columns: string[]; rows: string[][] };
 // context and are never attached. Only strings reach the app, never elements,
 // attributes, links or instructions from the document.
 function tables(html: string): DataTable[] {
-  if (!html.includes("<table>")) return [];
+  if (!html.includes("<table")) return [];
   const template = document.createElement("template");
   template.innerHTML = html;
   // Keep adjacent lines distinct, especially when two numbers share a cell.
   for (const line of template.content.querySelectorAll("br, p, div, li, pre, blockquote")) line.after("\n");
   return Array.from(template.content.querySelectorAll("table")).flatMap((table) => {
-    if (table.querySelector("table") || table.parentElement?.closest("table")) return [];
+    // A merged cell cannot be sorted independently of the rows it spans.
+    if (table.querySelector("table, [colspan], [rowspan]") || table.parentElement?.closest("table"))
+      return [];
     const [head, ...body] = Array.from(table.rows);
     if (
       !head ||

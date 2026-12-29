@@ -131,3 +131,36 @@ async fn preview_does_not_save_and_export_rebuilds_inert_markup() {
         );
     }
 }
+
+#[tokio::test]
+async fn agent_can_correct_a_rejected_shop_report_and_save_two_tabs_without_rewriting_it() {
+    let (k, c, id) = start().await;
+    let writer = agent(&k, "shop");
+    let source = include_str!("shop-week.html");
+    let broken = source.replace("font-size: 32px", "background: url(https://example.test/private)");
+    let mut save = json!({"id":id,"version":1,"title":"Stock for Monday","format":"html","body":broken});
+    for (op, input) in [
+        ("dashboards.report_preview", json!({"format":"html","body":broken})),
+        ("dashboards.report_save", save.clone()),
+    ] {
+        let error = writer.call(op, input).await.unwrap_err();
+        assert_eq!(error.code, Code::InvalidInput);
+        assert!(error.message.contains("style rule 5"), "{error:?}");
+        assert!(error.recovery.as_deref().unwrap().contains("Remove imports"));
+        assert!(!error.message.contains("example.test"));
+    }
+    assert_eq!(ok(&c, "dashboards.get", json!({"id":id})).await["version"], 1);
+    let preview = ok(&writer, "dashboards.report_preview", json!({"format":"html","body":source})).await;
+    save["body"] = json!(source);
+    let board = ok(&writer, "dashboards.report_save", save.clone()).await;
+    let report = &board["pages"][1];
+    let widget = &report["widgets"][0];
+    save["version"] = json!(2);
+    save["page"] = report["id"].clone();
+    assert_eq!(ok(&writer, "dashboards.report_save", save).await, board);
+    let notes = ok(&writer,"dashboards.report_save",json!({"id":id,"version":2,"title":"Checklist","format":"markdown","body":"- [ ] Check for unopened cartons"})).await;
+    assert_eq!(notes["version"], 3);
+    assert_eq!(notes["pages"][1], *report);
+    let result = ok(&c, "dashboards.data", json!({"id":id,"page":report["id"]})).await;
+    assert_eq!(result[widget["id"].as_str().unwrap()]["html"], preview["html"]);
+}

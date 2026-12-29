@@ -32,8 +32,10 @@ export const reportHi = {
   "Report format": "रिपोर्ट का प्रारूप",
   "Use at most 120 characters for the title.": "शीर्षक में अधिकतम 120 अक्षर रखें।",
   "Report source": "रिपोर्ट का मूल पाठ",
-  "Use headings, lists and tables. Leave out links, images, styles and scripts.":
-    "शीर्षक, सूचियाँ और तालिकाएँ इस्तेमाल करें। लिंक, तस्वीरें, शैलियाँ और स्क्रिप्ट न डालें।",
+  "Use simple styles, tables and static charts. Leave out links, images, forms and scripts.":
+    "साधारण सजावट, तालिकाएँ और स्थिर चार्ट इस्तेमाल करें। लिंक, तस्वीरें, फ़ॉर्म और स्क्रिप्ट न डालें।",
+  "Use headings, lists, checklists and tables. Leave out links, images and HTML.":
+    "शीर्षक, सूचियाँ, काम की जाँच सूची और तालिकाएँ इस्तेमाल करें। लिंक, तस्वीरें और HTML न डालें।",
   "<h2>Highlights</h2>": "<h2>मुख्य बातें</h2>",
   "## Highlights": "## मुख्य बातें",
   "Keep the report under 64 KB.": "रिपोर्ट 64 KB से छोटी रखें।",

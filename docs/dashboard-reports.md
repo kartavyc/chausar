@@ -1,0 +1,21 @@
+# Writing a dashboard report page
+
+Start with what the owner needs to decide. Give the figures, the time period and where the numbers came from. Put the next step close to the result it follows from. The [example shop report](../crates/dashboards/tests/shop-week.html) uses fictional figures and adapts to a narrow phone.
+
+Use `dashboards.report_preview` with `format` set to `html` or `markdown` and the whole page as `body`. Preview uses the same checks as saving. Fix any error and preview again. A rejected edit leaves the saved version unchanged. Read the latest dashboard with `dashboards.get`, then call `dashboards.report_save` with the same body, format, dashboard id, version and a title. Include the report’s page id in `page` to update that tab. Only its original agent or the owner can change it. Saving an identical report keeps the same version.
+
+## What fits on a page
+
+- Keep the source within 64 KiB, 4,096 parsed nodes and 32 levels of nesting. Split longer reports across tabs.
+- Markdown accepts headings, paragraphs, lists, numbered steps, checklists, block quotes, code, footnotes and tables with column alignment. Check marks are text. Use HTML for the whole page if you need a custom layout.
+- HTML accepts a complete document or a body fragment. Use headings, sections, figures, captions, lists, tables and text. Put a heading in the body even when the document has a title. The tab uses the title from the save request.
+- Use table headers with `scope`, and cell spans up to 64. Search and sort work on rectangular tables with a single row of column headings. Merged cells and nested tables stay in reading order.
+- Use an inline SVG with a numeric `viewBox` for a chart. Use `g`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon` and `text` with numeric coordinates and simple fill and stroke colours. Give the chart an `aria-label` or `title` for a text alternative. Include the figures in a caption or table alongside it.
+
+## Styling HTML
+
+Put a style sheet in the document head. Use element names, classes, IDs, descendant selectors and simple child selectors. Use width or colour scheme media queries for responsive layouts. Supported settings include text size and weight, font families available on the device, alignment, line height, hex and RGB colours, colour variables, borders, margins, padding, grid columns, flex layout and gaps. For example, `grid-template-columns: repeat(3, minmax(0, 1fr))` makes three equal columns. Switch to `1fr` on narrow screens.
+
+A rejected style rule is numbered from one within its style sheet. Simplify the rule and try again. Unsupported inline declarations and event attributes are discarded so older reports remain readable. Review the preview before saving.
+
+The viewer rebuilds the report in a sandbox without network or script access. Leave out links, images, imports, forms, embedded pages and scripts. Author styles stay inside the frame. Downloads and snapshots use the dashboard’s own styles. The print view uses chart descriptions and table text.

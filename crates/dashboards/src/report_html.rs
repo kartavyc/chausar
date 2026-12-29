@@ -1,5 +1,8 @@
 //! The preview and static export use one serializer. Only fixed element
-//! names and escaped text survive. No original attributes or HTML pass through.
+//! names, checked values and escaped text survive. Author styles are only
+//! emitted in the sandboxed frame, never in a larger dashboard document.
+mod chart;
+mod style;
 use crate::render::esc;
 use chausar_kernel::{Error, Result};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
@@ -13,12 +16,16 @@ const CSS: &str = include_str!("report_html/report.css");
 
 /// The enclosing iframe must also have an empty sandbox attribute.
 pub(crate) fn document(format: &str, body: &str) -> Result<String> {
-    let content = fragment(format, body)?;
+    let report = render(format, body, true)?;
+    let content = report.out;
+    let styles = report.styles;
+    let attributes = report.body;
+    let lang = report.lang;
     Ok(format!(
-        r#"<!doctype html><html><head><meta charset="utf-8">
+        r#"<!doctype html><html{lang}><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>{CSS}</style></head><body>{content}</body></html>"#
+<style>{CSS}</style><style>{styles}</style></head><body{attributes}>{content}</body></html>"#
     ))
 }
 
@@ -26,15 +33,17 @@ fn complex() -> Error {
     Error::invalid("Split this report into smaller sections with fewer nested lists or tables.")
 }
 fn unsupported() -> Error {
-    Error::invalid(
-        "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.",
-    )
+    Error::invalid("Remove links, media, forms and scripts. Use headings, lists, tables or static charts.")
 }
 fn empty() -> Error {
     Error::invalid("Add some text to the report body.")
 }
 
 pub(crate) fn fragment(format: &str, body: &str) -> Result<String> {
+    Ok(render(format, body, false)?.out)
+}
+
+fn render(format: &str, body: &str, frame: bool) -> Result<Report> {
     if body.len() > MAX_BYTES {
         return Err(Error::invalid("Keep each report under 64 KB or split it across pages."));
     }
@@ -65,8 +74,14 @@ pub(crate) fn fragment(format: &str, body: &str) -> Result<String> {
     if html.tree.nodes().take(MAX_NODES + 1).count() > MAX_NODES {
         return Err(complex());
     }
-    let mut report =
-        Report { text: false, out: String::from("<article class=\"report-body\" dir=\"auto\">") };
+    let mut report = Report {
+        frame,
+        text: false,
+        out: String::from("<article class=\"report-body\" dir=\"auto\">"),
+        styles: String::new(),
+        body: String::new(),
+        lang: String::new(),
+    };
     for node in html.tree.root().children() {
         if let Some(root) = ElementRef::wrap(node) {
             report.write(root, 0)?;
@@ -79,12 +94,40 @@ pub(crate) fn fragment(format: &str, body: &str) -> Result<String> {
         return Err(empty());
     }
     report.out.push_str("</article>");
-    Ok(report.out)
+    Ok(report)
 }
 
 struct Report {
+    frame: bool,
+    styles: String,
+    body: String,
+    lang: String,
     text: bool,
     out: String,
+}
+
+fn attributes(node: ElementRef<'_>, styled: bool) -> Result<String> {
+    let mut out = String::new();
+    if styled {
+        let mut classes: Vec<_> =
+            node.value().classes().filter(|v| style::name(v)).map(|v| format!("r-{v}")).collect();
+        if let Some(id) = node.attr("id").filter(|v| style::name(v)) {
+            classes.push(format!("i-{id}"));
+        }
+        if !classes.is_empty() {
+            out.push_str(&format!(" class=\"{}\"", classes.join(" ")));
+        }
+    }
+    if let Some(raw) = node.attr("style") {
+        let css = style::declarations(raw, false)?;
+        if !css.is_empty() {
+            out.push_str(&format!(" style=\"{}\"", esc(&css)));
+        }
+    }
+    if let Some(lang) = node.attr("lang").filter(|v| style::name(v)) {
+        out.push_str(&format!(" lang=\"{lang}\""));
+    }
+    Ok(out)
 }
 
 impl Report {
@@ -93,21 +136,58 @@ impl Report {
             return Err(complex());
         }
         let elem = node.value();
+        if elem.name() == "svg" {
+            return chart::write(node, &mut self.out, depth, true);
+        }
         if &*elem.name.ns != "http://www.w3.org/1999/xhtml" {
             return Err(unsupported());
         }
         let tag = match elem.name() {
-            "html" | "head" | "body" => "",
+            "html" => {
+                if let Some(lang) = node.attr("lang").filter(|v| style::name(v)) {
+                    self.lang = format!(" lang=\"{lang}\"");
+                }
+                ""
+            }
+            "head" => "",
+            "body" => {
+                if self.frame {
+                    self.body = attributes(node, !self.styles.is_empty())?;
+                }
+                ""
+            }
+            "style"
+                if node.parent().and_then(ElementRef::wrap).is_some_and(|n| n.value().name() == "head") =>
+            {
+                self.styles.push_str(&style::stylesheet(&node.text().collect::<String>())?);
+                return Ok(());
+            }
+            "script" => {
+                return Err(Error::invalid(
+                    "Remove scripts from the report. Use a static chart or table for the figures.",
+                ));
+            }
+            "link" => {
+                return Err(Error::invalid(
+                    "Remove links to other files. Put simple styles in the report itself.",
+                ));
+            }
             // Never render a supplied window title or any metadata. Refresh,
             // external links and unusual head elements are refused.
             "title" => return Ok(()),
             "meta"
                 if elem.attr("http-equiv").is_none()
                     && (elem.attr("charset").is_some()
-                        || elem.attr("name").is_some_and(|v| v.eq_ignore_ascii_case("viewport"))) =>
+                        || elem.attr("name").is_some_and(|v| {
+                            matches!(
+                                v.to_ascii_lowercase().as_str(),
+                                "viewport" | "description" | "author" | "color-scheme"
+                            )
+                        })) =>
             {
                 return Ok(());
             }
+            "main" if self.frame => "main",
             "main" => "div",
             "br" | "hr" | "wbr" | "col" => {
                 self.out.push_str(&format!("<{}>", elem.name()));
@@ -127,6 +207,28 @@ impl Report {
         if !tag.is_empty() {
             self.out.push('<');
             self.out.push_str(tag);
+            if self.frame {
+                self.out.push_str(&attributes(node, !self.styles.is_empty())?);
+            }
+            if matches!(tag, "th" | "td") {
+                for key in ["rowspan", "colspan"] {
+                    if let Some(n) =
+                        elem.attr(key).and_then(|s| s.parse::<u8>().ok()).filter(|n| (2..=64).contains(n))
+                    {
+                        self.out.push_str(&format!(" {key}=\"{n}\""));
+                    }
+                }
+                if tag == "th"
+                    && let Some(scope @ ("row" | "col" | "rowgroup" | "colgroup")) = elem.attr("scope")
+                {
+                    self.out.push_str(&format!(" scope=\"{scope}\""));
+                }
+            }
+            if tag == "ol"
+                && let Some(n) = elem.attr("start").and_then(|s| s.parse::<i32>().ok())
+            {
+                self.out.push_str(&format!(" start=\"{n}\""));
+            }
             self.out.push('>');
         }
         for child in node.children() {
@@ -154,6 +256,7 @@ impl Report {
 fn markdown(body: &str) -> Result<String> {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_DEFINITION_LIST;
     let mut events = Vec::new();
@@ -179,6 +282,7 @@ fn markdown(body: &str) -> Result<String> {
                 ));
             }
             Event::Start(Tag::Link { .. } | Tag::Image { .. }) => return Err(unsupported()),
+            Event::TaskListMarker(done) => Event::Text(if done { "☑ " } else { "☐ " }.into()),
             Event::FootnoteReference(name) => {
                 let n = notes.entry(name.to_string()).or_insert(next);
                 Event::InlineHtml(format!("<sup>[{n}]</sup>").into())

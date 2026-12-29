@@ -3697,6 +3697,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check style rule {rule}. It uses a setting we cannot show.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check team audit access",
       "crate": "server"
     },
@@ -14989,6 +14993,18 @@
       "crate": "agents"
     },
     {
+      "text": "Remove links to other files. Put simple styles in the report itself.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Remove links, images, scripts and effects from the chart, or use a table instead.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Remove links, media, forms and scripts. Use headings, lists, tables or static charts.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Remove one of the links.",
       "crate": "agents"
     },
@@ -15011,6 +15027,10 @@
     {
       "text": "Remove private post results",
       "crate": "social"
+    },
+    {
+      "text": "Remove scripts from the report. Use a static chart or table for the figures.",
+      "crate": "dashboards"
     },
     {
       "text": "Remove that first.",
@@ -24969,6 +24989,10 @@
       "crate": "agents"
     },
     {
+      "text": "This report uses a style we cannot show.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This repository snapshot is too large to review.",
       "crate": "market"
     },
@@ -26237,6 +26261,10 @@
       "crate": "connect"
     },
     {
+      "text": "Use a static chart with a viewBox, simple shapes and text labels.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Use a tab directly",
       "crate": "browser"
     },
@@ -26433,7 +26461,7 @@
       "crate": "connect"
     },
     {
-      "text": "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.",
+      "text": "Use simple headings or classes with colours, spacing, borders, grid or flex. Remove imports, links and effects.",
       "crate": "dashboards"
     },
     {

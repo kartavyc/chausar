@@ -26,17 +26,20 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 1rem/1.65 system-ui, sans-serif;
+  font: 1rem/1.65 Geist, "Anek Devanagari", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .report-body {
-  max-width: 52rem;
+  max-width: 58rem;
   margin-inline: auto;
   padding: clamp(1rem, 4vw, 2.75rem);
 }
 .report-body > :first-child, :is(section, article, aside, header) > :first-child { margin-top: 0; }
 .report-body > :last-child, :is(section, article, aside, footer) > :last-child { margin-bottom: 0; }
+main > :first-child { margin-top: 0; }
+figure svg { margin-block: 1rem .4rem; }
+svg:not([fill]) { fill: currentColor; }
 h1, h2, h3, h4, h5, h6 {
   margin: 1.55em 0 .45em;
   line-height: 1.22;
@@ -88,12 +91,12 @@ th, td {
 }
 th { background: var(--tint); color: var(--accent); font-weight: 650; }
 thead tr:first-child > * { border: 0; }
-tbody tr:nth-child(even) td { background: var(--wash); }
+:where(tbody tr:nth-child(even)) td { background: var(--wash); }
 tfoot td { font-weight: 650; }
 pre, code, samp, kbd {
   background: var(--wash);
   border-radius: .3em;
-  font: .92rem/1.55 ui-monospace, monospace;
+  font: .92rem/1.55 "Geist Mono", ui-monospace, monospace;
   padding: .12em .3em;
 }
 pre { white-space: pre-wrap; padding: 1em; border: 1px solid var(--line); border-radius: .6em; }

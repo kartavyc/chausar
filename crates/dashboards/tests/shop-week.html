@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neem Lane Grocers | Week ending 27 December</title>
+  <style>
+    :root { --leaf: #11664c; --rule: #dce3e2; }
+    body { background: #fff; color: #16181b; font-family: Geist, "Anek Devanagari", system-ui, sans-serif; }
+    header { border-bottom: 1px solid var(--rule); padding-bottom: 18px; }
+    header p { color: var(--leaf); font-size: 14px; font-weight: 650; letter-spacing: .04em; }
+    h1 { margin: 6px 0; font-size: 32px; }
+    .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+    .totals dt { font-weight: 500; color: #505962; }
+    .totals dd { font-size: 24px; font-weight: 650; margin: 0; }
+    #next { background: #e7f6ef; color: #15392f; border-left: 4px solid var(--leaf); }
+    .stock th { background-color: #eff7f4; color: var(--leaf); }
+    .stock td { background: white; }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; }
+    figure { max-width: 560px; }
+    figcaption, footer { color: #505962; }
+    @media (max-width: 480px) {
+      .totals { grid-template-columns: 1fr; gap: 8px; }
+      .totals div { display: flex; justify-content: space-between; align-items: baseline; }
+      .totals dd { font-size: 20px; }
+      h1 { font-size: 26px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>Neem Lane Grocers · 21 to 27 December</p>
+      <h1>Tea ran low by Saturday</h1>
+      Add 12 packs to Monday’s order to cover another week like this one.
+    </header>
+    <dl class="totals">
+      <div><dt>Sales</dt><dd>₹38,400</dd></div>
+      <div><dt>Bills</dt><dd>160</dd></div>
+      <div><dt>Average bill</dt><dd style="color: #11664c">₹240</dd></div>
+    </dl>
+    <figure>
+      <svg viewBox="0 0 360 76" role="img" aria-label="Tea sales rose from 9 to 15 packs">
+        <g fill="#16181b" font-size="15">
+          <text x="0" y="20">Last week</text><text x="0" y="58">This week</text>
+          <rect x="88" y="4" width="114" height="20" rx="3" fill="#82938e"/>
+          <rect x="88" y="42" width="190" height="20" rx="3" fill="#11664c"/>
+          <text x="210" y="20">9 packs</text><text x="286" y="58">15 packs</text>
+        </g>
+      </svg>
+      <figcaption>Tea sales rose by six packs. Three packs are left.</figcaption>
+    </figure>
+    <table class="stock">
+      <caption>Monday’s order</caption>
+      <thead><tr><th scope="col">Item</th><th scope="col" class="amount">Left</th><th scope="col" class="amount">Order</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Tea</th><td class="amount">3</td><td class="amount">12</td></tr>
+        <tr><th scope="row">Rice</th><td class="amount">8</td><td class="amount">4</td></tr>
+      </tbody>
+    </table>
+    <aside id="next"><strong>Before opening</strong> Check the tea shelf for any unopened cartons.</aside>
+    <footer>Estimates from sample till receipts and Sunday’s stock count.</footer>
+  </main>
+</body>
+</html>

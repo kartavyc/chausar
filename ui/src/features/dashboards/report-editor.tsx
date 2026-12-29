@@ -249,7 +249,13 @@ export function ReportEditor({
             )}
             <Field
               label={t("Report source")}
-              hint={t("Use headings, lists and tables. Leave out links, images, styles and scripts.")}
+              hint={
+                format === "html"
+                  ? t(
+                      "Use simple styles, tables and static charts. Leave out links, images, forms and scripts.",
+                    )
+                  : t("Use headings, lists, checklists and tables. Leave out links, images and HTML.")
+              }
             >
               <Textarea
                 disabled={busy}
