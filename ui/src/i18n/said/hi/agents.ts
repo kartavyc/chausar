@@ -4,6 +4,14 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Research paused because repeated checks found no new information.":
+    "कई बार जाँचने पर भी नई जानकारी नहीं मिली, इसलिए खोज रोक दी गई है।",
+  "Stop searching. Share what you verified and what is missing. Ask one focused question if it would help.":
+    "खोज रोकें। बताएँ कि किस बात की पुष्टि हुई और क्या पता नहीं चला। ज़रूरत हो तो एक सटीक सवाल पूछें।",
+  "Job searches paused after several unfiltered checks. You can narrow the search to a role or company.":
+    "कई बार बिना फ़िल्टर के नौकरियाँ देखने के बाद खोज रोक दी गई है। आप कोई पद या कंपनी बता सकते हैं।",
+  "Summarize useful matches. Use a requested role or company, or ask which direction to pursue.":
+    "अब तक मिले काम के विकल्प संक्षेप में बताएँ। बताए गए पद या कंपनी की जाँच करें या पूछें कि आगे किस दिशा में खोजें।",
   Note: "ध्यान दें",
   "Choose when new messages join a reply": "चुनें कि नए संदेश जवाब में कब जुड़ें",
   "See when new messages join a reply": "देखें कि नए संदेश जवाब में कब जुड़ते हैं",

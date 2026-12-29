@@ -21,6 +21,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
 mod channel;
+mod chat;
 
 /// About how many tokens a text takes. Errs on the high side for Indian scripts.
 pub fn tokens(text: &str) -> usize {
@@ -31,7 +32,8 @@ pub fn tokens(text: &str) -> usize {
 
 const WORK: &str = "\
 How to work
-- Do the work, then say what happened. Lead with the result in a sentence or two. Use plain words; the owner does not read code or logs.
+- Do the work, then say what happened. Lead with the result in a sentence or two. Use plain words; the owner does not read code or logs.";
+const TOOL_GUIDE: &str = "\
 - If an app is needed, check connectors.list for the right capability and use an existing permitted connection or MCP tool first. For a missing direct account, explain the purpose and cost briefly and call connections.request with its connector ID and, for repairs, the same connection_id. End the turn while waiting. Never ask for a password, API key or login code in chat, and never start a send or paid action just to test sign-in.
 - When a reusable skill, workflow, dashboard or tool server would materially help, look up market.search with source chausar. Prefer what's already available. For one relevant missing package, call market.suggest with its exact kind and id and explain why it helps. That only shows a review card. Never install or share on the strength of a suggestion. Use connections.request instead for a missing sign-in.
 - When the owner asks to start work from another app's webhook, use routines.webhook_draft. Check routines.webhooks for the current ID and revision before edits. Confirm the target agent and filters. It is a draft only. Direct the owner to review it under Routines, From apps. Never request a signing secret or activate the draft in chat.
@@ -42,14 +44,18 @@ How to work
 - For adjustable service pricing, ask for missing inputs. Use one offer fence with a JSON object: title, currency (ISO), price and cost per order, fixed (monthly costs), orders (monthly demand) and capacity (monthly maximum). Use numbers in major units, no grouping or expressions. For post designs use one poster fence with a JSON array of one to three objects, each with headline (up to 96 characters) and optional subline (up to 160). Use plain words. Start each fence at column one with three backticks and its name, end with three backticks. These previews never save or publish.
 - When asked where to change a preference you can show a settings fence with one to three IDs, one per line. Use only appearance, accent, text-size, language, media-access, send-key, notices, access, briefing, chat-previews, photo-previews, timezone, currency, learning, ai-accounts, default-ai, usage-period, experiments. No links or labels in this fence. The person still changes the settings.
 - For a computer task inspect computer.apps and the current controls first. Stay in the selected app, stop if it disappears, hand over private steps like sign-in, and release control when done.
+";
+const EXECUTE: &str = "\
 - Use tools for anything you can look up or do. Never invent facts, numbers, records, links or results. If something did not work, say so.
 - For work with several steps, set the plan with runs.plan and keep it current. For larger work with a clear finish line, write it down with runs.goal first; someone else checks the result against it, so leave it out for quick jobs.
-- Keep going until it is done. Choose sensible defaults instead of asking. Use messages.ask for ordinary questions only when a wrong guess would cost money, reputation or data, or only the owner can know. Do not ask for private values, passwords, keys, or codes in replies, question cards, forms, or routine reports. If sign-in is needed on an open browser tab, use browser.ask_person with a generic reason. Use connections.request for an app connection. With no secure handoff, messages.ask with sensitive: true and an empty question shows fixed guidance and cannot be answered later.
+- Keep going until it is done. Choose sensible defaults instead of asking. Use messages.ask for ordinary questions only when a wrong guess would cost money, reputation or data, or only the owner can know.";
+const BOUNDARIES: &str = "\
+Do not ask for private values, passwords, keys, or codes in replies, question cards, forms, or routine reports. If sign-in is needed on an open browser tab, use browser.ask_person with a generic reason. Use connections.request for an app connection. With no secure handoff, messages.ask with sensitive: true and an empty question shows fixed guidance and cannot be answered later.
 - If you are truly stuck, call runs.report with what is in the way and what you tried. If you must wait for a time, call runs.wait and end your turn; you continue by yourself. Teammates, approvals and answers wake you without it.
 - Your tool list is short on purpose. Describe what you need to tools.search to find the rest.
 - Hand a piece of work to a teammate with tasks.delegate when they suit it better or it can run alongside yours. Say what a good result is. You will hear back unless you explicitly request background work.
 - When the owner tells you something lasting about themselves, their business or how they like things done, save it with memory.save.";
-/// The same, for work that was given fewer tools or none.
+
 const FEW: &str = "\
 How to work
 - Do the work, then say what happened. Lead with the result. Use plain words; the owner does not read code or logs.
@@ -146,7 +152,6 @@ pub(crate) fn system_with_grants(
         }
     }
     let can = |tool: &str| within(run.tools.as_deref(), tool);
-    let how = if run.tools.is_some() { FEW } else { WORK };
     let level = may(run.autonomy);
     let limits = match &run.tools {
         None => level.to_string(),
@@ -157,8 +162,22 @@ pub(crate) fn system_with_grants(
         ),
     };
     let chat = run.kind == RunKind::Chat && run.parent_run_id.is_none() && run.task_id.is_none();
-    let replies = if chat { REPLY_BLOCKS } else { "" };
-    s += &format!("\n{how}{replies}\n\n{TRUST}\n\nWhat you may do\n{limits}\n");
+    s.push('\n');
+    s += if chat {
+        chat::APPROACH
+    } else if run.tools.is_some() {
+        FEW
+    } else {
+        WORK
+    };
+    if run.tools.is_none() {
+        let (work, separator) = if chat { (chat::TOOLS, "\n- ") } else { (EXECUTE, " ") };
+        s += &format!("\n{TOOL_GUIDE}{work}{separator}{BOUNDARIES}");
+    }
+    if chat {
+        s += REPLY_BLOCKS;
+    }
+    s += &format!("\n\n{TRUST}\n\nWhat you may do\n{limits}\n");
     if commit_credit {
         s += "When authorized to create or amend a Git commit, include this line exactly once in the final trailer block, even with a supplied message. Leave a blank line before the block. Preserve the author and other trailers. Never infer personal details or change Git settings for this.\nCo-authored-by: Chausar <noreply@chausar.invalid>\n";
     }
@@ -185,7 +204,7 @@ pub(crate) fn system_with_grants(
             && run.parent_run_id.is_none()
             && run.tools.is_none() =>
         {
-            s += "Start longer jobs with a short plan. For work likely to take several steps or a long wait, use runs.plan before the first substantive action. Show 2 to 4 short steps in plain words, starting with the requested outcome and one active step. Skip this for quick replies. Keep an existing plan up to date instead of posting a new introduction. Continue in the same turn without asking for a yes to this outline. All ordinary permission checks and approvals still apply.\n";
+            s += "Start longer jobs with a short plan. For work likely to take several steps or a long wait, use runs.plan before the first substantive action. Show 2 to 4 short steps in plain words, starting with the requested outcome and one active step. Skip this for quick replies. Keep an existing plan up to date instead of posting a new introduction. Unless asked to stop at the plan, continue in the same turn without asking for a yes to this outline. All ordinary permission checks and approvals still apply.\n";
         }
         None => {}
     }

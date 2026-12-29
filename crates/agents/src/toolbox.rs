@@ -23,6 +23,7 @@ mod browser_input;
 mod calls;
 mod continuation;
 mod reconnect;
+mod research;
 mod review;
 mod scope;
 pub use calls::{call_key, calls, cut_off, lose_open, lose_turn};
@@ -190,6 +191,7 @@ pub struct Toolbox {
     /// Only looks. Used by the reviewer, who must not change what it judges.
     read_only: bool,
     review_reads: review::Reads,
+    research: Option<research::Research>,
     writer: Option<Arc<Writer>>,
 }
 enum Ready {
@@ -197,6 +199,10 @@ enum Ready {
     /// Finished before a restart; its saved result.
     Known(String, Value),
     Refused(Error),
+}
+
+fn call_digest(name: &str, input: &Value) -> String {
+    hex::encode(Sha256::digest(format!("{name}\n{input}")))
 }
 
 impl Toolbox {
@@ -234,6 +240,12 @@ impl Toolbox {
             side_work,
             read_only: writer.is_none(),
             review_reads: review::Reads::default(),
+            research: (writer.is_some()
+                && run.kind == run::RunKind::Chat
+                && run.parent_run_id.is_none()
+                && run.task_id.is_none()
+                && matches!(run.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. }))
+            .then(research::Research::default),
             writer,
         })
     }
@@ -372,7 +384,7 @@ impl Toolbox {
         let own = OWN.contains(&spec.name.as_str());
         let (effect, repeats) =
             if own { (Effect::Write, spec.name == "runs.plan") } else { (effect, spec.idempotent) };
-        let digest = hex::encode(Sha256::digest(format!("{}\n{input}", spec.name)));
+        let digest = call_digest(&spec.name, input);
         self.ctx.write(|tx| {
             self.scope.check(tx, &spec.name)?;
             let mut old = tx
@@ -682,6 +694,7 @@ impl ToolHost for Toolbox {
                 .recovery("Do it another way with the tools you have, or tell the owner what you need."));
         }
         self.check_tool(&name)?;
+        let research = self.research_check(&spec.name, effect, &input).await?;
         if let Some((w, what)) = self.writer.as_ref().zip(in_words(&spec.title, facts.summary.as_deref())) {
             w.called(&call_key(&name, &input), what)?;
         }
@@ -700,6 +713,9 @@ impl ToolHost for Toolbox {
         }
         let r = ctx.call(&name, input).await;
         self.finish(&id, &name, &r)?;
+        if let Some(check) = research {
+            check.record(&r);
+        }
         self.say(&id, &spec, r)
     }
     async fn permit(&self, act: &OwnAct) -> Result<Permit> {
