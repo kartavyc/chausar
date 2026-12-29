@@ -36,6 +36,7 @@ import { SkillProposals, SkillWindow } from "./skills";
 import { SkillTeaching } from "./skill-teaching";
 import { activeSkill, hasSkill, skillMode, useSkillAccess } from "./skill-access";
 import { kinds } from "@/features/permissions/lines";
+import { reviewedAccess } from "./tool-access";
 import { agentName } from "./names";
 import { autonomy as levels, autonomyNotice, autonomyOptions, everyEffect, levelAllows } from "./words";
 
@@ -46,7 +47,7 @@ const sentence = (all: string[]) =>
 /** Null where this device may only look: the owner alone changes what an agent may do. */
 type Save = ((change: AgentUpdate, more?: string[]) => void) | null;
 
-export function Powers({ a: given }: { a: Agent }) {
+export function Powers({ a: given, compact }: { a: Agent; compact?: boolean }) {
   const client = useQueryClient();
   const [saved, setSaved] = useState<Agent>();
   const [savingBudget, setSavingBudget] = useState(false);
@@ -90,9 +91,7 @@ export function Powers({ a: given }: { a: Agent }) {
         : true;
       if (!yes) return;
       const access = change.autonomy != null || change.tools != null;
-      const reviewed = access
-        ? { expected_autonomy: a.autonomy ?? "prepare", expected_tools: a.tools ?? [] }
-        : {};
+      const reviewed = access ? reviewedAccess(a) : {};
       try {
         await update.mutateAsync({ id: a.id, ...change, ...reviewed });
       } catch {
@@ -114,10 +113,14 @@ export function Powers({ a: given }: { a: Agent }) {
       <Level a={a} save={save} />
       <Management agent={a} save={update.isPending ? null : save} />
       <Tools a={a} save={save} />
-      {owner === true && <DefaultBrowser agent={a} />}
-      <Skills a={a} />
-      <Spend key={a.id} a={a} save={savingBudget ? null : save} />
-      <Standing a={a} />
+      {!compact && (
+        <>
+          {owner === true && <DefaultBrowser agent={a} />}
+          <Skills a={a} />
+          <Spend key={a.id} a={a} save={savingBudget ? null : save} />
+          <Standing a={a} />
+        </>
+      )}
     </div>
   );
 }
@@ -136,6 +139,10 @@ function Level({ a, save }: { a: Agent; save: Save }) {
             value={level}
             onChange={(to) => {
               const gained = levelAllows(to).filter((e) => !alone.includes(e));
+              if (to === "within_limits" && level === "prepare") {
+                save({ autonomy: to }, [t(levels[to].about)]);
+                return;
+              }
               save(
                 { autonomy: to },
                 gained.map((e) => t("{what}, without asking you", { what: t(kinds[e]) })),

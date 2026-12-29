@@ -2,11 +2,14 @@ import type { Approval, Effort, Shown } from "@/contracts";
 import { effortWords } from "@/features/ai/model-pick";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Link } from "@/shell/router";
+import { lazy, Suspense } from "react";
+import { Waiting } from "@/kit";
 import { ShownList } from "./shown";
 
+const ProfileActions = lazy(() => import("../agents/profile-actions"));
+const increase = "Access needs your permission";
 const remaining = "Still to do";
-const isRemaining = (line: Shown) => !line.written && line.label === remaining;
+const isRemaining = (line: Shown) => !line.written && (line.label === remaining || line.label === increase);
 
 export const hasRemainingProfileChanges = (a: Pick<Approval, "facts">) =>
   a.facts.shown?.some(isRemaining) ?? false;
@@ -78,14 +81,32 @@ export function ProfileReview({ approval }: { approval: Approval }) {
   );
 }
 
+export function AccessChanges({ approval }: { approval: Approval }) {
+  const rows =
+    approval.facts.shown?.filter(
+      (line) => !line.written && ["Level", "May use", "Internet for its commands"].includes(line.label),
+    ) ?? [];
+  return (
+    <>
+      {rows.map((line) => (
+        <span className="block mt-2 wrap-anywhere" key={line.label}>
+          <strong>{said(line.label)}</strong>
+          {line.before != null && <span className="block line-through">{value(line, line.before)}</span>}
+          <span className="block">{value(line, line.text)}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 export function RemainingProfileChanges({ approval }: { approval: Approval }) {
   const steps = approval.facts.shown?.filter(isRemaining);
   if (!steps?.length || !["pending", "approved", "done"].includes(approval.state)) return null;
   const { input, facts, state } = approval;
   const target = facts.object_id;
-  // Only offer navigation for the exact saved target and reviewed actions. Never
-  // turn proposal prose into operations, or use the requesting agent as the target.
-  const follow =
+  const grant = steps.some((line) => line.label === increase);
+  const requested = input && typeof input === "object" && "deferred" in input ? input.deferred : [];
+  const exact =
     state === "done" &&
     facts.bound &&
     target &&
@@ -93,39 +114,32 @@ export function RemainingProfileChanges({ approval }: { approval: Approval }) {
     typeof input === "object" &&
     "id" in input &&
     input.id === target &&
-    "deferred" in input &&
-    Array.isArray(input.deferred) &&
-    input.deferred.length === steps.length
-      ? input.deferred
-      : [];
-  const profile = "/agents/" + encodeURIComponent(target ?? "");
-  const link = "text-link underline underline-offset-2";
+    Array.isArray(requested) &&
+    requested.length === steps.filter((line) => line.label === remaining).length &&
+    requested.every((step) => ["portrait", "personal_notifications", "further_access"].includes(step)) &&
+    new Set(requested).size === requested.length;
   return (
-    <div className="mt-3 border-t border-line pt-3 text-sm">
-      <p className="font-medium">{t("Still to do")}</p>
-      <ul className="list-disc space-y-1 ps-5">
-        {steps.map(({ text }) => (
-          <li key={text}>{said(text)}</li>
-        ))}
-      </ul>
-      {follow.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-          {follow.includes("portrait") && (
-            <Link className={link} to={profile + "?tab=details"}>
-              {t("Review picture")}
-            </Link>
-          )}
-          {follow.includes("further_access") && (
-            <>
-              <Link className={link} to={profile + "?tab=may"}>
-                {t("What it may do")}
-              </Link>
-              <Link className={link} to={profile + "?tab=details"}>
-                {t("Folders it may use")}
-              </Link>
-            </>
-          )}
+    <div className="mt-3 space-y-2 border-t border-line pt-3 text-sm">
+      {exact && target ? (
+        <div
+          role="group"
+          aria-label={t("Finish changes for {name}", {
+            name: facts.shown?.find((line) => !line.written && line.label === "Agent")?.text ?? target,
+          })}
+        >
+          <Suspense fallback={<Waiting rows={1} />}>
+            <ProfileActions approval={approval} target={target} steps={requested} increase={grant} />
+          </Suspense>
         </div>
+      ) : (
+        <>
+          <p className="font-medium">{t("Still to do")}</p>
+          <ul className="list-disc space-y-1 ps-5">
+            {steps.map(({ text }) => (
+              <li key={text}>{said(text)}</li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

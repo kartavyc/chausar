@@ -40,7 +40,7 @@ fn list(c: &Ctx, ask: WorkNoticeAsk) -> Result<Vec<WorkNotice>> {
         } else {
             false
         };
-        let member = agent_preferences::member_key(c, device.as_deref());
+        let member = agent_preferences::reader_key(c, device.as_deref());
         let reply_titles = ask.reply_titles && !chausar_kernel::hold::is_held(&snapshot, ws)?;
         let sql = include_str!("notices/list.sql").replace("{open}", super::OPEN);
         let mut q = snapshot.prepare_cached(&sql)?;

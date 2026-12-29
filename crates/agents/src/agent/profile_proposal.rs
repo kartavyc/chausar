@@ -1,5 +1,6 @@
 //! A chat request uses the settings form's write path, after an exact, one-time owner review.
 
+mod access;
 mod ai;
 
 use super::{
@@ -49,16 +50,12 @@ enum DeferredProfileChange {
 impl DeferredProfileChange {
     fn shown(self) -> Shown {
         match self {
-            Self::Portrait => Shown::new(
+            Self::Portrait => Shown::new(REMAINING, "Choose or generate a picture here after saving."),
+            Self::FurtherAccess => Shown::new(REMAINING, "Review other access changes here after saving."),
+            Self::PersonalNotifications => Shown::new(
                 REMAINING,
-                "Choose and review the picture separately in the profile chat or agent settings.",
+                "Choose your own notifications here after saving. Other members keep their choices.",
             ),
-            Self::FurtherAccess => {
-                Shown::new(REMAINING, "Review other access changes in the agent’s settings.")
-            }
-            Self::PersonalNotifications => {
-                Shown::new(REMAINING, "Each member can change their own notifications in Agent settings.")
-            }
         }
     }
 }
@@ -224,7 +221,7 @@ fn revision(a: &Agent, route: &ai::Route) -> String {
     if let Some(required) = &a.required_ai {
         before.push(json!({"required_ai": required}));
     }
-    before.extend(route.stamps());
+    before.extend(route.stamps.iter().cloned());
     let before = Value::Array(before);
     hex::encode(Sha256::digest(before.to_string()))
 }
@@ -321,15 +318,20 @@ fn review(
     if before.notify != next.notify {
         lines.push(Shown::new("Profile note", "Members who use the workspace default follow this choice."));
     }
+    if access::separate(old, &mut i.clone()).is_some() {
+        lines.push(Shown::new("Access needs your permission",
+            "Save the profile first. Allow more access separately here. Pending requests still need their own answers."));
+    }
     lines.extend(deferred.iter().copied().map(DeferredProfileChange::shown));
     Ok(lines)
 }
 
 pub(super) fn register(s: &mut Setup) {
+    access::register(s);
     s.provide(Arc::new(RecoverCommittedApproval(OP, committed)));
     s.ops.add(
         Op::new(Effect::Admin, OP, "Review agent profile changes")
-            .describe("Propose one review for all requested profile edits, including your own profile. Use agents.list for the ID and providers.list for connected account IDs and models. Job title is role. Use ai for a complete account, model and reasoning choice, fallbacks in requested order with distinct accounts, wait_for_ai false to enable backups. Use autonomy, network and tools for access and notify for the workspace notification level. Include only requested edits. Keep portrait, further_access and personal_notifications in deferred when requested. Never generate a picture, grant access or change personal settings as a side effect. Explain these separate steps even after approval. If all changes are deferred, explain where to review them instead.")
+            .describe("Propose one review for all requested profile edits, including your own profile. Use agents.list for the ID and providers.list for connected account IDs and models. Job title is role. Use ai for a complete account, model and reasoning choice, fallbacks in requested order with distinct accounts, wait_for_ai false to enable backups. Use autonomy, network and tools for access and notify for the workspace notification level. Include only requested edits. Keep portrait, further_access and personal_notifications in deferred when requested. The owner finishes pictures, further access and private alerts in the same review. Increased access always needs a separate owner decision after saving. Never report that access was granted or personal settings changed based on profile approval. If all changes are deferred, explain where to review them instead.")
             .owners_yes("The owner reviews each profile change before saving it.")
             .fixed_approval()
             .discover_when(|c| super::management::available(c, OP))
@@ -370,19 +372,22 @@ pub(super) fn register(s: &mut Setup) {
                 }
                 source(&c, tx, ws, true)?;
                 let old = target(tx, ws, &i.id)?;
-                let patch = i.patch(&old);
+                let mut patch = i.patch(&old);
                 let route = ai::Route::read(&c, tx, &old, &patch).map_err(|_| stale())?;
                 if a.facts.content.as_deref() != Some(revision(&old, &route).as_str()) {
                     return Err(stale());
                 }
                 validate(&c, tx, ws, &old, &patch)?;
+                let grant = access::separate(&old, &mut patch);
                 let agent = update(tx, ws, patch, None)?;
+                let access = grant.map(|_| access::revision(&c, tx, &agent)).transpose()?;
                 // Commit the approval proof with the settings and turn fences. The approval stays
                 // open through the drain, and startup can settle it from this proof after a stop.
                 tx.emit(NewEvent::new(ws, "approvals", COMMITTED, id, json!({
                     "agent_id": agent.id,
                     "request": request_digest(&a)?,
                     "review": review,
+                    "access": access,
                 })))?;
                 Ok((old, agent))
             }).await?;

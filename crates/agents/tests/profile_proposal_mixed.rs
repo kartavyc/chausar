@@ -178,3 +178,110 @@ async fn losing_management_withdraws_the_entire_pending_request() {
     assert_eq!(d.ok("agents.get", json!({"id":worker})).await, before);
     d.k.shutdown().await;
 }
+
+const ALLOW: &str = "agents.allow_profile_access";
+
+async fn increase(d: &Desk, manager: &str, worker: &str) -> Value {
+    d.ok(
+        "agents.update",
+        json!({"id":worker,"autonomy":"suggest", "tools":["fixture.find"],"network":false}),
+    )
+    .await;
+    let author = caller(d, manager).await;
+    let mut input = mixed(worker);
+    input["changes"]["autonomy"] = json!("autonomous");
+    input["changes"]["network"] = json!(true);
+    input["changes"]["tools"] = json!(["fixture.find", "fixture.note"]);
+    let error = author.call(PROPOSE, input).await.unwrap_err();
+    assert_eq!(error.code, Code::ApprovalRequired);
+    let id = text(&error.data.unwrap(), "approval_id");
+    let pending = card(d, &id);
+    assert!(pending.facts.shown.iter().any(|line| line.label == "Access needs your permission"));
+    let allow = json!({"id":worker, "approval_id":id, "seen":pending.facts.bound});
+    assert!(d.call(ALLOW, allow.clone()).await.is_err());
+    d.ok("approvals.answer", yes(&id)).await;
+    testkit::eventually("profile saved without the grant", || card(d, &id).state == ApprovalState::Done)
+        .await;
+    let shared = d.ok("agents.get", json!({"id":worker})).await;
+    assert_eq!(shared["name"], "Lina");
+    assert_eq!(shared["model"], "studio-pro");
+    assert_eq!(shared["notify"], "nothing");
+    assert_eq!(shared["autonomy"], "suggest");
+    assert_eq!(shared["network"], false);
+    assert_eq!(shared["tools"], json!(["fixture.find"]));
+    assert!(author.call(ALLOW, allow.clone()).await.is_err());
+    allow
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn access_requires_a_separate_exact_owner_decision_and_cannot_be_replayed() {
+    let (d, manager, worker) = studio().await;
+    let allow = increase(&d, &manager, &worker).await;
+    for key in ["id", "seen", "approval_id"] {
+        let mut wrong = allow.clone();
+        wrong[key] = json!(manager);
+        assert!(d.call(ALLOW, wrong).await.is_err());
+    }
+    for level in ["suggest", "prepare", "within_limits", "autonomous"] {
+        d.ok("agents.update", json!({"id":manager,"autonomy":level})).await;
+        assert!(testkit::agent(&d.k, &manager).call(ALLOW, allow.clone()).await.is_err());
+    }
+    let portrait =
+        d.ok("agents.set_portrait", json!({"id":worker,"previous":"","rgba":"2299ccff".repeat(96*96)})).await;
+    d.ok(ALLOW, allow.clone()).await;
+    let saved = d.ok("agents.get", json!({"id":worker})).await;
+    assert_eq!(saved["portrait"], portrait);
+    assert_eq!(saved["autonomy"], "autonomous");
+    assert_eq!(saved["tools"], json!(["fixture.find", "fixture.note"]));
+    assert_eq!(saved["network"], true);
+    d.ok("agents.update", json!({"id":worker,"autonomy":"suggest","tools":["fixture.find"],"network":false}))
+        .await;
+    assert_eq!(d.call(ALLOW, allow).await.unwrap_err().code, Code::Conflict);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_window_or_replaced_backup_invalidates_the_separate_access_choice() {
+    for replacement in [false, true] {
+        let (d, manager, worker) = studio().await;
+        let allow = increase(&d, &manager, &worker).await;
+        if replacement {
+            d.k.ext::<ProviderHub>().unwrap().add("east", "East desk", Scripted::echo());
+        } else {
+            d.ok("agents.update", json!({"id":worker,"tools":["fixture.page"]})).await;
+        }
+        let before = d.ok("agents.get", json!({"id":worker})).await;
+        assert_eq!(d.call(ALLOW, allow).await.unwrap_err().code, Code::Conflict);
+        assert_eq!(d.ok("agents.get", json!({"id":worker})).await, before);
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_increase_does_not_release_earlier_requests_or_raise_their_run_level() {
+    let (d, manager, worker) = studio().await;
+    d.ok("agents.update", json!({"id":worker,"autonomy":"suggest"})).await;
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[worker]})).await);
+    d.brain.then([call("fixture.send", json!({"to":"Sample desk","text":"Check sample stock."}))]);
+    let run = text(&d.say(&chat, "Prepare a sample note.").await, "run_id");
+    d.until(&run, "waiting").await;
+    let calls = d.ok("runs.calls", json!({"id":run})).await;
+    let earlier = text(&calls[0], "approval_id");
+    let proposer = caller(&d, &manager).await;
+    let e = proposer
+        .call(PROPOSE, json!({"id":worker,"changes":{"autonomy":"autonomous","notify":"nothing"}}))
+        .await
+        .unwrap_err();
+    let review = text(&e.data.unwrap(), "approval_id");
+    d.ok("approvals.answer", yes(&review)).await;
+    testkit::eventually("the owner can make a separate decision", || {
+        card(&d, &review).state == ApprovalState::Done
+    })
+    .await;
+    d.ok(ALLOW, json!({"id":worker,"approval_id":review,"seen":testkit::seen(&review)})).await;
+    assert_eq!(card(&d, &earlier).state, ApprovalState::Pending);
+    assert_eq!(d.run(&run).await["autonomy"], "suggest");
+    assert_eq!(d.world.sent.load(std::sync::atomic::Ordering::SeqCst), 0);
+    d.ok("approvals.answer", json!({"id":earlier,"approve":false})).await;
+    d.k.shutdown().await;
+}

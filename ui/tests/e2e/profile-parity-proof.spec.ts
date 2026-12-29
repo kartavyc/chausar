@@ -4,7 +4,7 @@ import { expect, KEYS, reviewModel, reviewProvider, test, type Stage } from "./f
 import { png } from "./pictures";
 import { startReader } from "./research-models";
 
-async function propose(app: Stage, page: Page, ws: string, prompt: string, input: object) {
+async function propose(app: Stage, page: Page, ws: string, prompt: string, input: object, hindi = false) {
   const chat = (await app.call("conversations.create", { title: "Packing desk" }, ws)) as Conversation;
   app.ai.turns.push({
     when: prompt,
@@ -18,12 +18,14 @@ async function propose(app: Stage, page: Page, ws: string, prompt: string, input
   const composer = page.locator("textarea[data-message]").last();
   await composer.fill(prompt);
   await composer.press("Enter");
-  const card = page.getByRole("article", { name: "Review agent profile changes" });
+  const card = page.getByRole("article", {
+    name: hindi ? "एजेंट की प्रोफ़ाइल के बदलाव देखें" : "Review agent profile changes",
+  });
   await expect(card).toBeVisible();
   return { card, manager: chat.agent_ids[0]! };
 }
 
-test("one chat review saves the backup order and leaves picture and extra access for the named teammate", async ({
+test("one chat review finishes model, alerts, picture and access for the named teammate", async ({
   fresh: app,
   page,
 }) => {
@@ -86,8 +88,8 @@ test("one chat review saves the backup order and leaves picture and extra access
       deferred: ["portrait", "further_access", "personal_notifications"],
     });
     const peer = await read(manager);
-    const picture = card.getByRole("link", { name: "Review picture" });
-    const access = card.getByRole("link", { name: "What it may do" });
+    const picture = card.getByRole("button", { name: "Choose picture" });
+    const access = card.getByText("What it may do", { exact: true });
     const save = card.getByRole("button", { name: "Save reviewed changes" });
     await expect(card).toContainText(/1\. West desk.*2\. East desk/s);
     await expect(card).toContainText(/1\. East desk.*2\. West desk/s);
@@ -98,9 +100,9 @@ test("one chat review saves the backup order and leaves picture and extra access
       "A lot",
       "files.list",
       "Nothing",
-      "Choose and review the picture separately",
+      "Choose or generate a picture here after saving",
       "Review other access changes",
-      "Each member can change their own notifications",
+      "Choose your own notifications here after saving",
     ]) {
       await expect(card).toContainText(text);
     }
@@ -112,24 +114,35 @@ test("one chat review saves the backup order and leaves picture and extra access
     await expect(card).toContainText("Reviewed profile changes saved");
     expect(await read()).toMatchObject({ ...edits, ...ai });
     expect((await read()).portrait).toBeFalsy();
-    const path = "/agents/" + id;
-    await expect(access).toHaveAttribute("href", path + "?tab=may");
-    await picture.click();
-    await expect(page).toHaveURL(app.url + path + "?tab=details");
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser"),
-      page.getByRole("button", { name: "Choose picture" }).click(),
-    ]);
-    await chooser.setFiles({ name: "sari.png", mimeType: "image/png", buffer: Buffer.from(png(), "base64") });
+    const path = page.url();
+    const personal = () => app.call("agents.notification_preference", { id }, ws);
+    await expect.poll(personal).toMatchObject({ mode: "inherit", effective_notify: "nothing" });
+    await card.getByText("My notifications", { exact: true }).click();
+    await card.getByRole("radio", { name: /Whenever it finishes/ }).click();
+    await expect.poll(personal).toMatchObject({ mode: "inherit" });
+    await card.getByRole("button", { name: "Save my notice preference" }).click();
+    await expect.poll(personal).toMatchObject({ mode: "everything", default_notify: "nothing" });
+    await card.getByText("My notifications", { exact: true }).click();
+    const choose = async () => {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), picture.click()]);
+      await chooser.setFiles({
+        name: "sari.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(png(), "base64"),
+      });
+    };
+    await choose();
     const crop = page.getByRole("dialog", { name: "Crop picture" });
+    await crop.getByRole("button", { name: "Cancel" }).click();
+    expect((await read()).portrait).toBeFalsy();
+    await choose();
     await expect(crop).toContainText(edits.name);
     await crop.getByRole("button", { name: "Save picture" }).click();
     await expect(page.getByRole("button", { name: "Replace picture" })).toBeVisible();
     const portrait = (await read()).portrait;
     expect(portrait).toHaveLength(32);
-    await page.goBack();
     await access.click();
-    await expect(page).toHaveURL(app.url + path + "?tab=may");
+    await expect(page).toHaveURL(path);
     await expect(page.getByRole("radio", { name: /^Only suggests/ })).toBeChecked();
     await page.getByRole("radio", { name: /^Prepares, then asks/ }).click();
     const grant = page.getByRole("dialog", { name: "Let Neela do more?" });
@@ -137,7 +150,10 @@ test("one chat review saves the backup order and leaves picture and extra access
     await grant.getByRole("button", { name: "Allow it" }).click();
     await expect.poll(read).toMatchObject({ autonomy: "prepare" });
     await page.reload();
-    await expect(page.getByRole("radio", { name: /^Prepares, then asks/ })).toBeChecked();
+    await expect(page).toHaveURL(path);
+    await expect(card.getByRole("button", { name: "Replace picture" })).toBeVisible();
+    await access.click();
+    await expect(card.getByRole("radio", { name: /^Prepares, then asks/ })).toBeChecked();
     expect(await read()).toMatchObject({ ...edits, ...ai, portrait, autonomy: "prepare" });
     const unchanged = await read(manager);
     expect(unchanged.portrait).toEqual(peer.portrait);
@@ -353,3 +369,82 @@ test("a tool change requires a new review even when the agent's level stayed the
   expect(await read()).toMatchObject({ autonomy: "prepare", tools });
   await expect(page.getByRole("radio", { name: /^Prepares, then asks/ })).toBeChecked();
 });
+
+for (const language of ["en", "hi"] as const) {
+  test(`an increase needs its own answer and checks the current profile in ${language}`, async ({
+    app,
+    page,
+  }) => {
+    const hindi = language === "hi";
+    const ws = await app.workspace("Sample print desk");
+    const { id } = (await app.call(
+      "agents.create",
+      { name: "Lila", autonomy: "suggest", tools: ["files.list"], network: false },
+      ws,
+    )) as Agent;
+    const read = () => app.call("agents.get", { id }, ws);
+    await page.addInitScript(
+      (value) => localStorage.setItem("chausar.prefs", JSON.stringify({ language: value })),
+      language,
+    );
+    const prompt = hindi
+      ? "लीला को पैकिंग का काम दें और इंटरनेट की अनुमति माँगें।"
+      : "Make Lila a packer and ask for internet access.";
+    const { card } = await propose(
+      app,
+      page,
+      ws,
+      prompt,
+      {
+        id,
+        changes: {
+          role: "Packer",
+          notify: "nothing",
+          autonomy: "prepare",
+          tools: ["files.list", "files.read"],
+          network: true,
+        },
+      },
+      hindi,
+    );
+    await card.getByRole("button", { name: hindi ? "जाँचे गए बदलाव सहेजें" : "Save reviewed changes" }).click();
+    const review = card.getByRole("button", { name: hindi ? "बढ़ी हुई पहुँच जाँचें" : "Review increased access" });
+    await review.click();
+    const dialog = page.getByRole("dialog", { name: hindi ? "Lila को और करने दें?" : "Let Lila do more?" });
+    await expect(dialog).toContainText("files.read");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(await read()).toMatchObject({
+      role: "Packer",
+      notify: "nothing",
+      autonomy: "suggest",
+      tools: ["files.list"],
+      network: false,
+    });
+    await review.click();
+    const allow = dialog.getByRole("button", { name: hindi ? "अनुमति दें" : "Allow it" });
+    await expect(allow).toBeVisible();
+    if (!hindi) {
+      const other = await page.context().newPage();
+      try {
+        await app.open(other, "/agents/" + id + "?tab=may", ws);
+        await other.getByRole("radio", { name: /^Prepares, then asks/ }).click();
+        await other.getByRole("dialog").getByRole("button", { name: "Allow it" }).click();
+        await expect.poll(read).toMatchObject({ autonomy: "prepare" });
+        await allow.click();
+        await expect(card).toContainText("The profile proposal is out of date");
+        expect(await read()).toMatchObject({ tools: ["files.list"], network: false });
+      } finally {
+        await other.close();
+      }
+    } else {
+      await allow.click();
+      await expect(card).toContainText("जाँची गई पहुँच लागू हो गई है।");
+      expect(await read()).toMatchObject({
+        autonomy: "prepare",
+        tools: ["files.list", "files.read"],
+        network: true,
+      });
+    }
+  });
+}

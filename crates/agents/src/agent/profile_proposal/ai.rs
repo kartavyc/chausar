@@ -12,6 +12,7 @@ use std::collections::HashSet;
 pub(super) struct Route {
     primary: Option<Resolved>,
     backups: Vec<Resolved>,
+    pub(super) stamps: Vec<Value>,
 }
 
 impl Route {
@@ -20,7 +21,11 @@ impl Route {
         let backups = patch.fallbacks.as_ref().unwrap_or(&before.fallbacks);
         let enabling = before.wait_for_ai && patch.wait_for_ai == Some(false);
         if patch.ai.is_none() && !enabling && (backups.is_empty() || backups == &before.fallbacks) {
-            return Ok(Self::default());
+            let mut route = Self::default();
+            if super::access::separate(old, &mut patch.clone()).is_some() {
+                route.stamps = configured_stamps(c, db, old)?;
+            }
+            return Ok(route);
         }
         if old.required_ai.is_some() {
             return Err(required_ai::refused());
@@ -57,14 +62,8 @@ impl Route {
         if primary.iter().chain(&backups).any(|r| !seen.insert(&r.provider_id)) {
             return Err(Error::invalid("Choose each AI account only once."));
         }
-        Ok(Self { primary, backups })
-    }
-
-    pub(super) fn stamps(&self) -> impl Iterator<Item = Value> {
-        self.primary
-            .iter()
-            .chain(&self.backups)
-            .map(|r| json!([r.provider_id, r.provider_name, r.client_id, r.model, r.effort]))
+        let stamps = primary.iter().chain(&backups).map(|r| stamp(db, &hub, ws, r)).collect::<Result<_>>()?;
+        Ok(Self { primary, backups, stamps })
     }
 
     fn account(&self, choice: &Choice) -> String {
@@ -124,4 +123,27 @@ impl Route {
         }
         Ok(())
     }
+}
+
+// A grant removed and restored under the same ID still needs a fresh review.
+fn stamp(db: &Connection, hub: &ProviderHub, ws: &str, r: &Resolved) -> Result<Value> {
+    let changed = hub.review_account_revision(db, r)?;
+    let revoked: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events WHERE workspace_id=? AND topic='providers' AND kind='access_revoked' AND entity_id=?",
+        [ws, &r.provider_id], |row| row.get(0),
+    )?;
+    Ok(json!([r.provider_id, r.provider_name, r.client_id, r.model, r.effort, changed, revoked]))
+}
+
+pub(super) fn configured_stamps(c: &Ctx, db: &Connection, agent: &Agent) -> Result<Vec<Value>> {
+    let configured = ProfileProposal::configured_ai(agent);
+    let ws = &agent.workspace_id;
+    let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(Vec::new()) };
+    std::iter::once(agent.required_ai.as_ref().unwrap_or(&configured))
+        .chain(&agent.profile.fallbacks)
+        .map(|pick| match hub.resolve_in(db, ws, pick) {
+            Ok(r) => stamp(db, &hub, ws, &r),
+            Err(_) => Ok(Value::Null),
+        })
+        .collect()
 }

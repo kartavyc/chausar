@@ -4,6 +4,14 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Allow the reviewed increase in agent access": "एजेंट की जाँची गई अतिरिक्त पहुँच की अनुमति दें",
+  "Access needs your permission": "पहुँच के लिए आपकी अनुमति चाहिए",
+  "Save the profile first. Allow more access separately here. Pending requests still need their own answers.":
+    "पहले प्रोफ़ाइल सहेजें। फिर यहीं अतिरिक्त पहुँच की अलग से अनुमति दें। लंबित अनुरोधों का जवाब अभी भी अलग से देना होगा।",
+  "Choose or generate a picture here after saving.": "सहेजने के बाद यहीं तस्वीर चुनें या बनाएँ।",
+  "Review other access changes here after saving.": "सहेजने के बाद पहुँच के बाकी बदलाव यहीं जाँचें।",
+  "Choose your own notifications here after saving. Other members keep their choices.":
+    "सहेजने के बाद अपनी सूचनाएँ यहीं चुनें। बाकी सदस्यों की पसंद वही रहेगी।",
   "Research paused because repeated checks found no new information.":
     "कई बार जाँचने पर भी नई जानकारी नहीं मिली, इसलिए खोज रोक दी गई है।",
   "Stop searching. Share what you verified and what is missing. Ask one focused question if it would help.":
@@ -243,11 +251,6 @@ export const hi: Words = {
   "Profile note": "प्रोफ़ाइल के बारे में",
   "Members who use the workspace default follow this choice.":
     "कार्यस्थान का डिफ़ॉल्ट इस्तेमाल करने वाले सदस्यों पर यह विकल्प लागू होगा।",
-  "Choose and review the picture separately in the profile chat or agent settings.":
-    "प्रोफ़ाइल की चैट या एजेंट की सेटिंग में तस्वीर अलग से चुनें और जाँचें।",
-  "Review other access changes in the agent’s settings.": "पहुँच में बाकी बदलाव एजेंट की सेटिंग में जाँचें।",
-  "Each member can change their own notifications in Agent settings.":
-    "हर सदस्य एजेंट की सेटिंग में अपनी सूचनाएँ बदल सकता है।",
   "AI model": "AI मॉडल",
   "Reasoning effort": "तर्क का स्तर",
   "Backup AI accounts, models and reasoning": "बैकअप AI खाते, मॉडल और तर्क का स्तर",

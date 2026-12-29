@@ -27,6 +27,7 @@ import { ModelPick } from "@/features/ai/model-pick";
 import { useProviders } from "@/features/ai/use-providers";
 import { useAgentAccess, useMay, useOwner } from "@/shell/role";
 import { agentName } from "./names";
+import { reviewedAccess } from "./tool-access";
 import { Appearance } from "./portrait";
 import { ProfileField } from "./profile-field";
 import { ReplyStyle } from "./guidance";
@@ -118,7 +119,7 @@ function Place({ a, save, owner }: { a: Agent; save: Save; owner: boolean }) {
 }
 
 /** More folders on this computer it may read and write. The engine refuses the wide or private ones. */
-function Folders({ a, save, error }: { a: Agent; save: Save; error?: string }) {
+export function Folders({ a, save, error }: { a: Agent; save: Save; error?: string }) {
   const dirs = a.extra_dirs ?? [];
   const [path, setPath] = useState("");
   const add = async () => {
@@ -130,7 +131,7 @@ function Folders({ a, save, error }: { a: Agent; save: Save; error?: string }) {
       action: t("Allow it"),
     });
     if (yes) {
-      save({ extra_dirs: [...dirs, p] });
+      save({ ...reviewedAccess(a), extra_dirs: [...dirs, p] });
       setPath("");
     }
   };
@@ -147,7 +148,7 @@ function Folders({ a, save, error }: { a: Agent; save: Save; error?: string }) {
                 <IconButton
                   icon={X}
                   label={t("Take away {folder}", { folder: d })}
-                  onClick={() => save({ extra_dirs: dirs.filter((x) => x !== d) })}
+                  onClick={() => save({ ...reviewedAccess(a), extra_dirs: dirs.filter((x) => x !== d) })}
                 />
               }
             />

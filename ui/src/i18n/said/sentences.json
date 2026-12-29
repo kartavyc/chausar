@@ -1141,6 +1141,10 @@
       "crate": "computer"
     },
     {
+      "text": "Access needs your permission",
+      "crate": "agents"
+    },
+    {
       "text": "Accessibility is not available.",
       "crate": "computer"
     },
@@ -1507,6 +1511,10 @@
     {
       "text": "Allow task callbacks for an MCP client key",
       "crate": "server"
+    },
+    {
+      "text": "Allow the reviewed increase in agent access",
+      "crate": "agents"
     },
     {
       "text": "Allow the reviewed window request",
@@ -5017,10 +5025,6 @@
       "crate": "workflows"
     },
     {
-      "text": "Choose and review the picture separately in the profile chat or agent settings.",
-      "crate": "agents"
-    },
-    {
       "text": "Choose another AI in Settings, AI. Start this work again if it does not continue by itself.",
       "crate": "providers"
     },
@@ -5261,6 +5265,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose or generate a picture here after saving.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose recipients automatically",
       "crate": "agents"
     },
@@ -5491,6 +5499,10 @@
     {
       "text": "Choose workspaces other than the one this server is in.",
       "crate": "connect"
+    },
+    {
+      "text": "Choose your own notifications here after saving. Other members keep their choices.",
+      "crate": "agents"
     },
     {
       "text": "Chooses a way",
@@ -6799,10 +6811,6 @@
     {
       "text": "Each line needs a description.",
       "crate": "business"
-    },
-    {
-      "text": "Each member can change their own notifications in Agent settings.",
-      "crate": "agents"
     },
     {
       "text": "Each provider can be in the list once.",
@@ -15653,7 +15661,7 @@
       "crate": "agents"
     },
     {
-      "text": "Review other access changes in the agent’s settings.",
+      "text": "Review other access changes here after saving.",
       "crate": "agents"
     },
     {
@@ -16219,6 +16227,10 @@
     {
       "text": "Save the old site's pages as HTML, with their pictures, and try again.",
       "crate": "content"
+    },
+    {
+      "text": "Save the profile first. Allow more access separately here. Pending requests still need their own answers.",
+      "crate": "agents"
     },
     {
       "text": "Save the routine \"{title}\" and let it run by itself. {what}",

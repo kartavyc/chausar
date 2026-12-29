@@ -12,12 +12,24 @@ type Preference = Output<typeof readNoticePreference>;
 type Mode = Preference["mode"];
 type Draft = { mode: Mode; revision: string };
 
-export function MemberNotificationLevel({ id, workspace }: { id: string; workspace: string }) {
+export function MemberNotificationLevel({
+  id,
+  workspace,
+  compact,
+}: {
+  id: string;
+  workspace: string;
+  compact?: boolean;
+}) {
   const [draft, edit] = useState<Draft>();
   const [loadingSaved, setLoadingSaved] = useState(false);
   const engine = useEngine();
   const client = useQueryClient();
-  const options = opQuery(engine, workspace, readNoticePreference, { id }, ["devices", "workspaces"]);
+  const options = opQuery(engine, workspace, readNoticePreference, { id }, [
+    "devices",
+    "workspaces",
+    "agents",
+  ]);
   // Another window can save a personal preference without a shared event.
   const query = useQuery<Preference, EngineError>({ ...options, refetchOnMount: "always" });
   function refreshNotices() {
@@ -142,9 +154,11 @@ export function MemberNotificationLevel({ id, workspace }: { id: string; workspa
         <p className="text-sm text-mute">
           {t("Pending approvals stay in Home and Approvals at every level.")}
         </p>
-        <Link to={settingPath("notices")} className="text-sm underline underline-offset-2">
-          {t("Open device notice settings")}
-        </Link>
+        {!compact && (
+          <Link to={settingPath("notices")} className="text-sm underline underline-offset-2">
+            {t("Open device notice settings")}
+          </Link>
+        )}
       </form>
     </Section>
   );

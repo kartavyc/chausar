@@ -40,6 +40,7 @@ import { memberNoticeAgent, useMemberNoticeAccess } from "./member-notice-access
 import { Details } from "./details";
 import { SharedGuidance } from "./guidance";
 import { Knows } from "./memory";
+import { reviewedAccess } from "./tool-access";
 import { Powers } from "./powers";
 import { SharedAi } from "./required-ai";
 import { AgentNotifications } from "./notification-level";
@@ -225,7 +226,7 @@ export function AgentAbout({ a }: { a: Agent }) {
                       action: t("Allow it"),
                     })
                   : Promise.resolve(true)
-              ).then((yes) => yes && save({ network }))
+              ).then((yes) => yes && save({ ...reviewedAccess(a), network }))
             }
           />
         </div>
@@ -275,19 +276,21 @@ function Mind({ a, onChange }: { a: Agent; onChange: (v: AgentUpdate) => void })
   // The one chosen earlier stays in the list when it is out of order, so the choice is not hidden.
   const able = list.filter((p) => works(p) || (p.connected && p.id === a.provider_id));
   const usual = list.find((p) => p.default);
+  const saved = a.next_ai ?? { provider_id: a.provider_id, model: a.model, effort: a.effort };
   if (a.required_ai) return <SharedAi title={t("Which AI it uses")} choice={a.required_ai} />;
   if (!able.length) return null;
   return (
     <Section title={t("Which AI it uses")}>
       <div className="pt-1">
         <ModelPick
-          value={a}
+          value={saved}
           list={able}
-          keepEffort
           usual={usual ? t("The usual one, {name}", { name: usual.name }) : t("The usual one")}
           onChange={(v) =>
-            // An empty word clears a choice. Leaving it out would keep the old one.
-            onChange({ provider_id: v.provider_id ?? "", model: v.model ?? "", effort: v.effort })
+            onChange({
+              ai: v,
+              expected_ai: saved,
+            })
           }
         />
       </div>

@@ -93,6 +93,10 @@ pub struct AgentUpdate {
     pub expected_autonomy: Option<Autonomy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_tools: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_network: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_extra_dirs: Option<Vec<String>>,
     /// Host owner only. Include the revision received with the agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management: Option<super::AgentManagement>,
@@ -438,7 +442,7 @@ pub(crate) fn register(s: &mut Setup) {
                         "This setting changed elsewhere. Check the latest text before saving.",
                     ));
                 }
-                if let Some(ai) = &i.ai {
+                if let Some(ai) = &i.ai && *ai != Choice::default() {
                     let hub = c.k.ext::<chausar_providers::ProviderHub>()
                         .ok_or_else(|| Error::internal("missing provider hub"))?;
                     hub.check_pick(tx, &ws, ai)?;

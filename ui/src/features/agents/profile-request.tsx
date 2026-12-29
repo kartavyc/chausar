@@ -297,7 +297,7 @@ function Request({ agent }: { agent: Agent }) {
                 />
               </Field>
               <p className="text-sm text-mute">
-                {t("Picture, access and personal notification requests may need a separate step.")}
+                {t("After saving, choose the picture, extra access and your own notifications here.")}
               </p>
               {error && <ErrorNote error={error} />}
               <div className="flex flex-wrap justify-end gap-2">

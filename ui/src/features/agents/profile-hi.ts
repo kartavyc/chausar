@@ -1,4 +1,11 @@
 export const profileHi = {
+  "Finish changes for {name}": "{name} के बदलाव पूरे करें",
+  "My notifications": "मेरी सूचनाएँ",
+  "Review increased access": "बढ़ी हुई पहुँच जाँचें",
+  "The reviewed access is in place.": "जाँची गई पहुँच लागू हो गई है।",
+  "Pending requests still need their own answers.": "लंबित अनुरोधों का जवाब अभी भी अलग से देना होगा।",
+  "After saving, choose the picture, extra access and your own notifications here.":
+    "सहेजने के बाद तस्वीर, अतिरिक्त पहुँच और अपनी सूचनाएँ यहीं चुनें।",
   "Choose a text file up to 64 KB.": "64 KB तक की टेक्स्ट फ़ाइल चुनें।",
   "Use plain text without hidden controls.": "बिना छिपे नियंत्रण चिह्नों वाला सादा टेक्स्ट इस्तेमाल करें।",
   "Choose instructions": "निर्देश चुनें",

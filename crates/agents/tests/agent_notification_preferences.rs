@@ -132,7 +132,12 @@ async fn one_member_choice_follows_linked_devices_and_cannot_change_the_default(
     let mut extra = change(&a, &exact, "everything");
     extra["reader"] = json!(device(&peer));
     assert!(member.call(SET, extra).await.is_err());
-    for nonmember in [&viewer, &owner, &owner.clone().with_actor(Actor::system("fixture"))] {
+    for nonmember in [
+        &viewer,
+        &owner.clone().with_paired(true),
+        &owner.clone().with_remote_origin(true),
+        &owner.clone().with_actor(Actor::system("fixture")),
+    ] {
         assert!(nonmember.call(GET, request.clone()).await.is_err());
         assert!(nonmember.call(SET, change(&a, &exact, "nothing")).await.is_err());
     }
@@ -204,6 +209,17 @@ async fn notices_use_the_effective_level_and_keep_channel_and_access_boundaries(
         assert_eq!(notices(c).await, attention);
     }
 
+    let host = preference(&owner, &a).await;
+    let mute = set(&owner, &a, "nothing").await;
+    assert!(notices(&owner).await.is_empty());
+    assert_eq!(notices(&member).await, attention);
+    assert_eq!(listed(&owner, &a).await["reader_notify"], "nothing");
+    assert_eq!(listed(&owner, &a).await["notify"], "needs_you");
+    assert!(listed(&member, &a).await.get("reader_notify").is_none());
+    assert_eq!(owner.call(SET, change(&a, &host, "everything")).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(member.call(SET, change(&a, &mute, "everything")).await.unwrap_err().code, Code::Conflict);
+    set(&owner, &a, "inherit").await;
+    assert_eq!(notices(&owner).await, attention);
     let exact = set(&member, &a, "everything").await;
     let mut with_reply = attention.clone();
     with_reply.push(("finished".into(), direct.clone()));

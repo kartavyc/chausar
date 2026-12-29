@@ -14,6 +14,7 @@ import { settingPath } from "@/features/settings/targets";
 import { t } from "@/i18n";
 import { Button, Choices, ErrorNote, Section, toast } from "@/kit";
 import { useAgentAccess, useMay, useOwner } from "@/shell/role";
+import { MemberNotificationLevel } from "./member-notification-level";
 import { Link } from "@/shell/router";
 
 export const notifyWords: Record<Notify, { title: string; about: string }> = {
@@ -33,6 +34,7 @@ export const notifyWords: Record<Notify, { title: string; about: string }> = {
 
 export function AgentNotifications({ agent }: { agent: Agent }) {
   const server = useCurrentServer();
+  const supportsPersonal = useOperations().data?.has("agents.allow_profile_access");
   const owner = useOwner() === true;
   const may = useMay("agents.update");
   const access = useAgentAccess();
@@ -48,18 +50,30 @@ export function AgentNotifications({ agent }: { agent: Agent }) {
   )
     return null;
   return (
-    <NotificationEditor
-      key={JSON.stringify([
-        server.id,
-        server.url,
-        reader.data?.device_id,
-        agent.workspace_id,
-        agent.id,
-        allowed,
-      ])}
-      agent={agent}
-      allowed={allowed}
-    />
+    <>
+      <NotificationEditor
+        key={JSON.stringify([
+          server.id,
+          server.url,
+          reader.data?.device_id,
+          agent.workspace_id,
+          agent.id,
+          allowed,
+        ])}
+        agent={agent}
+        allowed={allowed}
+      />
+      {supportsPersonal &&
+        reader.data?.host_owner &&
+        !reader.data.device_id &&
+        !agent.hidden &&
+        agent.state !== "archived" && (
+          <details key={JSON.stringify([server.id, server.url, workspace, agent.id])}>
+            <summary className="cursor-pointer text-sm font-medium">{t("My notifications")}</summary>
+            <MemberNotificationLevel id={agent.id} workspace={workspace} />
+          </details>
+        )}
+    </>
   );
 }
 

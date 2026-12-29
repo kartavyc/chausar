@@ -155,7 +155,7 @@ pub struct Agent {
     /// Owner review from agents.get. Changes to chat activity do not invalidate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_revision: Option<String>,
-    /// Personal override for the current member, only on agents.list.
+    /// Personal override for the current reader, only on agents.list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader_notify: Option<Notify>,
     /// Only an opaque revision. Pixels are never part of a profile or model tool.
@@ -559,8 +559,10 @@ fn apply_update(tx: &Tx, old: Agent, i: AgentUpdate, device: Option<&str>, resto
     {
         return Err(Error::conflict("The reply colour changed. Open it again before saving."));
     }
-    // A change to either setting can change which actions the owner is granting.
+    // A change to any of these settings can change which actions the owner is granting.
     if i.expected_autonomy.is_some_and(|seen| seen != old.profile.autonomy)
+        || i.expected_network.is_some_and(|seen| seen != old.profile.network)
+        || i.expected_extra_dirs.as_ref().is_some_and(|seen| seen != &old.profile.extra_dirs)
         || i.expected_tools.as_ref().is_some_and(|seen| seen != &old.profile.tools)
     {
         return Err(Error::conflict(

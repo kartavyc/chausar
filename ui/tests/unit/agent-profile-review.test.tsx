@@ -26,7 +26,7 @@ vi.mock("@/kit/time", async (load) => ({
 
 const partial = {
   label: "Still to do",
-  text: "Each member can change their own notifications in Agent settings.",
+  text: "Choose your own notifications here after saving. Other members keep their choices.",
 };
 const request: Approval = {
   id: "apr-sample",
@@ -105,7 +105,7 @@ it("keeps partial follow-up steps visible after saving and translates them witho
   expect(review).toContain("खाते का डिफ़ॉल्ट");
   expect(review).toContain("बाकी काम");
   expect(review).toContain("जाँचे गए बदलाव सहेजें");
-  expect(review).toContain("हर सदस्य एजेंट की सेटिंग में अपनी सूचनाएँ बदल सकता है।");
+  expect(review).toContain("सहेजने के बाद अपनी सूचनाएँ यहीं चुनें। बाकी सदस्यों की पसंद वही रहेगी।");
   expect(card({ state: "done", facts })).toContain("जाँचे गए प्रोफ़ाइल बदलाव सहेजे गए");
 });
 
@@ -161,9 +161,9 @@ const mixed: Partial<Approval> = {
       { label: "Tells you about", before: "Nothing", text: "Only when it needs you" },
       {
         label: "Still to do",
-        text: "Choose and review the picture separately in the profile chat or agent settings.",
+        text: "Choose or generate a picture here after saving.",
       },
-      { label: "Still to do", text: "Review other access changes in the agent’s settings." },
+      { label: "Still to do", text: "Review other access changes here after saving." },
       partial,
     ],
   },
@@ -193,21 +193,20 @@ it.each(["en", "hi"] as const)(
       expect(review).toContain(phrase);
     expect(review).not.toContain("/agents/agt-lina");
     const saved = card({ ...mixed, state: "done" });
-    expect(saved).toContain(hindi ? "तस्वीर जाँचें" : "Review picture");
-    expect(saved).toContain("/agents/agt-lina?tab=details");
-    expect(saved).toContain("/agents/agt-lina?tab=may");
-    expect(saved).not.toContain("/agents/agt-sample");
-    expect(saved).not.toContain("Generate a portrait");
+    const finish = hindi ? "Lina के बदलाव पूरे करें" : "Finish changes for Lina";
+    expect(saved).toContain(finish);
+    expect(saved).not.toContain("/agents/");
+    expect(review).not.toContain(finish);
     for (const state of ["declined", "failed", "withdrawn", "expired", "approved"] as const)
-      expect(card({ ...mixed, state })).not.toContain("/agents/agt-lina");
+      expect(card({ ...mixed, state })).not.toContain(finish);
     expect(card({ ...mixed, state: "done", facts: { ...mixed.facts, object_id: "other" } })).not.toContain(
-      "/agents/",
+      finish,
     );
     session.owner = false;
-    expect(card({ ...mixed, state: "done" })).not.toContain("/agents/agt-lina");
+    expect(card({ ...mixed, state: "done" })).not.toContain(finish);
     session.owner = true;
     session.workspace = "other";
-    expect(card({ ...mixed, state: "done" })).not.toContain("/agents/agt-lina");
+    expect(card({ ...mixed, state: "done" })).not.toContain(finish);
   },
 );
 

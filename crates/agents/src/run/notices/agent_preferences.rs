@@ -1,4 +1,4 @@
-//! Notification choices belong to one continuous member grant in one workspace.
+//! Notification choices belong to the host owner or one continuous member grant in one workspace.
 use crate::agent::Notify;
 use chausar_kernel::kernel::ChatReaders;
 use chausar_kernel::people::{agents::AgentLevel, nothing_here};
@@ -33,7 +33,10 @@ struct AgentNotificationChange {
     revision: String,
 }
 
-pub(super) fn member_key<'a>(c: &Ctx, cursor: Option<&'a str>) -> Option<&'a str> {
+pub(super) fn reader_key<'a>(c: &Ctx, cursor: Option<&'a str>) -> Option<&'a str> {
+    if c.is_host_owner() && c.approval().is_none() {
+        return Some("owner");
+    }
     if !matches!(c.actor, Actor::Person { role: Role::Member, .. }) || c.k.ext::<ChatReaders>().is_none() {
         return None;
     }
@@ -49,7 +52,7 @@ pub(crate) fn apply_reader_levels(
     cursor: Option<&str>,
     agents: &mut [crate::agent::Agent],
 ) -> Result<()> {
-    let Some(reader) = member_key(c, cursor) else { return Ok(()) };
+    let Some(reader) = reader_key(c, cursor) else { return Ok(()) };
     let mut q = db.prepare_cached(
         "SELECT a.id,p.mode FROM agents a JOIN agent_notification_preferences p
          ON p.agent_id=a.id AND p.reader=?2
@@ -100,7 +103,7 @@ fn current(c: &Ctx, db: &Connection, id: &str, reader: &str) -> Result<AgentNoti
 fn save(c: &Ctx, change: AgentNotificationChange) -> Result<AgentNotificationPreference> {
     c.write(|tx| {
         let cursor = crate::conversation::read_key(c, tx)?;
-        let reader = member_key(c, cursor.as_deref()).ok_or_else(nothing_here)?;
+        let reader = reader_key(c, cursor.as_deref()).ok_or_else(nothing_here)?;
         let previous = current(c, tx, &change.id, reader)?;
         if previous.revision != change.revision {
             return Err(Error::conflict(
@@ -133,7 +136,7 @@ pub(super) fn register(s: &mut Setup) {
             c.read(|db| {
                 let snapshot = db.unchecked_transaction()?;
                 let cursor = crate::conversation::read_key(&c, &snapshot)?;
-                let reader = member_key(&c, cursor.as_deref()).ok_or_else(nothing_here)?;
+                let reader = reader_key(&c, cursor.as_deref()).ok_or_else(nothing_here)?;
                 current(&c, &snapshot, &i.id, reader)
             })
         },
