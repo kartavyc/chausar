@@ -38,6 +38,12 @@ export const hi = {
   "Reviewed profile changes saved": "जाँचे गए प्रोफ़ाइल बदलाव सहेजे गए",
   "Profile changes rejected": "प्रोफ़ाइल के बदलाव अस्वीकार किए गए",
   "Ask the agent for a new proposal.": "एजेंट से नया प्रस्ताव माँगें।",
+  "Review picture": "तस्वीर जाँचें",
+  "No backups on this profile": "इस प्रोफ़ाइल पर कोई बैकअप नहीं है",
+  "With automatic backups on, Chausar tries these accounts in order before any shared backups.":
+    "अपने आप बैकअप इस्तेमाल करने पर Chausar साझा बैकअप से पहले इन खातों को इसी क्रम में आज़माता है।",
+  "The profile or AI account changed. Ask the agent for a new proposal.":
+    "प्रोफ़ाइल या AI खाता बदल गया है। एजेंट से नया प्रस्ताव माँगें।",
   "Still to do": "बाकी काम",
   "Workspace default account": "कार्यस्थान का डिफ़ॉल्ट खाता",
   "Account default": "खाते का डिफ़ॉल्ट",

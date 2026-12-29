@@ -76,6 +76,9 @@ fn notify(n: Notify) -> String {
 fn yes_no(b: bool, yes: &str, no: &str) -> String {
     if b { yes.into() } else { no.into() }
 }
+pub(super) fn backup_setting(wait_for_ai: bool) -> String {
+    yes_no(wait_for_ai, "Off", "Use configured backups")
+}
 fn skills(p: &Profile, names: &BTreeMap<String, String>) -> String {
     if super::no_skills(&p.skills) {
         return "None".into();
@@ -158,8 +161,8 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
                     }),
         ),
         line(
-            Shown::new("Automatic AI backups", yes_no(p.wait_for_ai, "Off", "Use configured backups")),
-            yes_no(w.wait_for_ai, "Off", "Use configured backups"),
+            Shown::new("Automatic AI backups", backup_setting(p.wait_for_ai)),
+            backup_setting(w.wait_for_ai),
             was.is_some() && w.wait_for_ai && !p.wait_for_ai,
         ),
         line(

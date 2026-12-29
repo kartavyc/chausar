@@ -9,7 +9,15 @@ import { dispatch, Document, type Element } from "./fake-dom";
 
 const { call, session } = vi.hoisted(() => ({
   call: vi.fn(),
-  session: { owner: true, manage: true, manageChat: true, operation: true, ws: "bindery", server: "" },
+  session: {
+    owner: true,
+    host: true,
+    manage: true,
+    manageChat: true,
+    operation: true,
+    ws: "bindery",
+    server: "",
+  },
 }));
 
 vi.mock("@/engine", async (original) => ({
@@ -22,7 +30,7 @@ vi.mock("@/engine", async (original) => ({
   },
   useCurrentServer: () => ({ id: session.server }),
   useWorkspace: () => ({ id: session.ws, state: "active" }),
-  useOp: (op: string) => ({ data: op === "people.me" ? { role: "owner" } : chat }),
+  useOp: (op: string) => ({ data: op === "people.me" ? { role: "owner", host_owner: session.host } : chat }),
 }));
 vi.mock("@/shell/role", () => ({
   useOwner: () => session.owner,
@@ -101,6 +109,7 @@ const initialLanguage = prefs.get().language;
 beforeEach(() => {
   Object.assign(session, {
     owner: true,
+    host: true,
     manage: true,
     manageChat: true,
     operation: true,
@@ -161,6 +170,7 @@ it("puts an unsent request in a chat bound to the reviewed agent and keeps any o
     ["agents.get", { id: agent.id }],
     ["agents.get", { id: agent.id }],
     ["conversations.create", { agent_ids: [agent.id], title: "Profile changes for Leena" }],
+    ["agents.get", { id: agent.id }],
   ]);
   expect(draftStore(key(chat.id)).get()).toMatchObject({
     team: [agent.id],
@@ -170,7 +180,7 @@ it("puts an unsent request in a chat bound to the reviewed agent and keeps any o
   expect(draftStore(key("new")).get().text).toBe("A different draft");
   await click("Close fixture dialog");
   await click("Open profile chat");
-  expect(call).toHaveBeenCalledTimes(3);
+  expect(call).toHaveBeenCalledTimes(4);
 });
 
 it.each([false, true])(
@@ -182,7 +192,11 @@ it.each([false, true])(
       copy_revision: "saved instructions",
     };
     const checking = Promise.withResolvers<Agent>();
-    call.mockResolvedValueOnce(saved).mockReturnValueOnce(checking.promise);
+    call
+      .mockResolvedValueOnce(saved)
+      .mockReturnValueOnce(checking.promise)
+      .mockResolvedValueOnce(chat)
+      .mockResolvedValueOnce(saved);
     await render();
     await click("Ask for profile changes");
     await write("Change the job title.");
@@ -196,6 +210,8 @@ it.each([false, true])(
 
 it.each([
   { copy_revision: "new instructions" },
+  { required_ai: { provider_id: "another", model: "sample" } },
+  { management: { mode: "off", revision: "revoked" } },
   { portrait: "replacement" },
   { next_ai: { provider_id: "sample-provider", model: "sample-model" } },
   { id: "other" },
@@ -285,7 +301,7 @@ it("keeps the request editable when the dialog closes during a check", async () 
 });
 
 it("requires a current owner, agent access and a host that supports proposal review", async () => {
-  for (const permission of ["owner", "manage", "operation"] as const) {
+  for (const permission of ["owner", "host", "manage", "operation"] as const) {
     session[permission] = false;
     await render();
     expect(button("Ask for profile changes")).toBeUndefined();
@@ -315,7 +331,12 @@ it("keeps the chat draft when the reader can no longer manage portraits from tha
   session.owner = false;
   await render();
   expect(button("Open profile chat")).toBeUndefined();
-  expect(call.mock.calls.map(([op]) => op)).toEqual(["agents.get", "agents.get", "conversations.create"]);
+  expect(call.mock.calls.map(([op]) => op)).toEqual([
+    "agents.get",
+    "agents.get",
+    "conversations.create",
+    "agents.get",
+  ]);
 });
 
 it("drafts in Hindi and leaves the prompt in the form if the returned chat is for someone else", async () => {
@@ -334,4 +355,121 @@ it("drafts in Hindi and leaves the prompt in the form if the returned chat is fo
   expect(draftStore(key(chat.id)).get().text).toBe(
     "आईडी leena वाले एजेंट की प्रोफ़ाइल में ये बदलाव सुझाएँ। कुछ स्पष्ट न हो तो मुझसे पूछें।\n\nकाम का नाम बदलें।",
   );
+});
+
+it.each(["en", "hi"] as const)(
+  "recovers a mixed request after a silent edit during chat creation in %s",
+  async (language) => {
+    const hindi = language === "hi";
+    prefs.set((p) => ({ ...p, language }));
+    const prompt = hindi
+      ? "लीना का नाम लीना राय और पद प्रेषण प्रभारी करें। पैक करने से पहले स्टॉक जाँचें। पत्ते की तस्वीर लगाएँ। Studio पर ज़्यादा तर्क के साथ Pro चुनें, फिर East और West। सिर्फ़ खोजने दें और ज़रूरत पर ही बताएँ।"
+      : "Rename Leena to Lina Roy, dispatch lead. Check stock before packing. Use a fern picture. Use Pro on Studio with high reasoning, then East and West. Search only and alert me only when needed.";
+    const newer = { ...agent, copy_revision: "saved elsewhere", role: "Desk lead" };
+    const nextChat = { ...chat, id: "new-review" };
+    call
+      .mockResolvedValueOnce(agent)
+      .mockResolvedValueOnce(agent)
+      .mockResolvedValueOnce(chat)
+      .mockResolvedValueOnce(newer);
+    await render();
+    await click(hindi ? "प्रोफ़ाइल में बदलाव माँगें" : "Ask for profile changes");
+    await write(prompt);
+    await submit();
+    expect(textarea().value).toBe(prompt);
+    expect(draftStore(key(chat.id)).get().text).toBe("");
+    call
+      .mockResolvedValueOnce(newer)
+      .mockResolvedValueOnce(newer)
+      .mockResolvedValueOnce(nextChat)
+      .mockResolvedValueOnce(newer);
+    await click(hindi ? "प्रोफ़ाइल फिर से लोड करें" : "Reload profile");
+    expect(textarea().value).toBe(prompt);
+    expect(draftStore(key(nextChat.id)).get().text).toBe("");
+    await submit();
+    expect(draftStore(key(nextChat.id)).get().text).toContain(prompt);
+    expect(call.mock.calls.every(([op]) => ["agents.get", "conversations.create"].includes(op))).toBe(true);
+  },
+);
+
+it.each(["owner", "host", "workspace", "server"] as const)(
+  "drops private text and aborts the final check across a change of %s",
+  async (change) => {
+    const pending = Promise.withResolvers<Agent>();
+    await render();
+    await click("Ask for profile changes");
+    await write("A private draft.");
+    call.mockResolvedValueOnce(agent).mockResolvedValueOnce(chat).mockReturnValueOnce(pending.promise);
+    await submit();
+    const previous = { ...session };
+    if (change === "workspace") session.ws = "other";
+    else if (change === "server") session.server = "other";
+    else session[change] = false;
+    await render();
+    expect(call.mock.calls[3]?.[2].aborted).toBe(true);
+    Object.assign(session, previous);
+    await render();
+    await act(async () => pending.resolve(agent));
+    expect(draftStore(key(chat.id)).get().text).toBe("");
+    await click("Ask for profile changes");
+    expect(textarea().value).toBe("");
+  },
+);
+
+it("cancels an in-flight draft without losing the option to start over", async () => {
+  await render();
+  await click("Ask for profile changes");
+  await write("Discard these changes.");
+  const pending = Promise.withResolvers<Agent>();
+  call.mockReturnValueOnce(pending.promise);
+  await submit();
+  await click("Discard request");
+  await act(async () => pending.resolve(agent));
+  expect(call.mock.calls[1]?.[2].aborted).toBe(true);
+  await click("Ask for profile changes");
+  expect(textarea().value).toBe("");
+  expect(call.mock.calls.every(([op]) => op === "agents.get")).toBe(true);
+});
+
+it("keeps a saved review and portrait controls reachable after limiting the agent's tools", async () => {
+  await render();
+  await click("Ask for profile changes");
+  await write("Limit tools to search and change my picture.");
+  await submit();
+  await render({ ...agent, tools: ["fixture.find"], copy_revision: "saved" });
+  expect(button("Generate a portrait")).toBeDefined();
+  await click("Close fixture dialog");
+  await click("Open profile chat");
+  expect(button("Generate a portrait")).toBeDefined();
+  expect(call).toHaveBeenCalledTimes(4);
+});
+
+it.each([{ agent_access: "view" }, { routine_run_id: "routine" }, { about: { kind: "task", id: "task" } }])(
+  "does not store profile words in another kind of chat %j",
+  async (change) => {
+    await render();
+    await click("Ask for profile changes");
+    await write("A private request.");
+    call.mockResolvedValueOnce(agent).mockResolvedValueOnce({ ...chat, ...change });
+    await submit();
+    expect(textarea().value).toBe("A private request.");
+    expect(draftStore(key(chat.id)).get().text).toBe("");
+  },
+);
+
+it("offers a way out of a closed profile chat without deleting its unsent draft", async () => {
+  await render();
+  await click("Ask for profile changes");
+  await write("Rename the profile.");
+  await submit();
+  try {
+    chat.state = "archived";
+    await render();
+    expect(button("Generate a portrait")).toBeUndefined();
+    await click("Leave this profile chat");
+    expect(button("Ask for profile changes")).toBeDefined();
+    expect(draftStore(key(chat.id)).get().text).toContain("Rename the profile.");
+  } finally {
+    chat.state = "open";
+  }
 });

@@ -43,6 +43,11 @@ export const profileHi = {
   "What would you like to change?": "आप क्या बदलना चाहते हैं?",
   "Picture, access and personal notification requests may need a separate step.":
     "तस्वीर, पहुँच और निजी सूचनाओं के अनुरोधों के लिए अलग से बदलाव करना पड़ सकता है।",
+  "Leave this profile chat": "इस प्रोफ़ाइल की चैट बंद करें",
+  "Discard request": "अनुरोध हटाएँ",
+  "Reload profile": "प्रोफ़ाइल फिर से लोड करें",
+  "If you have a pending proposal, review it before changing the model or picture here.":
+    "अगर कोई प्रस्ताव लंबित है, तो यहाँ मॉडल या तस्वीर बदलने से पहले उसकी जाँच करें।",
   "Open chat draft": "चैट का मसौदा खोलें",
   "The agent or profile changed. Check its settings and try again.":
     "एजेंट या उसकी प्रोफ़ाइल बदल गई है। उसकी सेटिंग जाँचकर फिर से कोशिश करें।",

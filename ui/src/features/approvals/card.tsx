@@ -561,10 +561,16 @@ export function ApprovalCard({
             )}
             {native && <OwnPermissionOutcome approval={a} compact={!open} />}
             {a.answer_note && <p className={cx("text-fg2", open && "mt-3")}>{a.answer_note}</p>}
-            {changed ? (
+            {profile && changed ? (
+              profileVisible && (
+                <p className="text-fg2">
+                  {t("The profile or AI account changed. Ask the agent for a new proposal.")}
+                </p>
+              )
+            ) : changed ? (
               <Again approval={a} what={changed} />
             ) : (
-              a.state === "failed" && !check && <Trouble result={a.result} />
+              profileVisible && a.state === "failed" && !check && <Trouble result={a.result} />
             )}
             {evidence && <Settle receipt={evidence} />}
             {readReceipt && receipt.error && (

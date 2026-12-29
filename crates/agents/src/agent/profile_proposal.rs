@@ -1,5 +1,7 @@
 //! A chat request uses the settings form's write path, after an exact, one-time owner review.
 
+mod ai;
+
 use super::{
     Agent, AgentState, AgentUpdate, Avatar, Notify, ai_choice, in_workspace, update, validated_patch, yes,
 };
@@ -8,8 +10,8 @@ use crate::run::{self, Run, RunState};
 use chausar_kernel::approval::{self, Approval, ApprovalState, RecoverCommittedApproval};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, DONE, Effect, Error, Facts, NewEvent, Op, Result, Setup};
+use chausar_providers::Choice;
 use chausar_providers::runtime::Effort;
-use chausar_providers::{Choice, ProviderHub};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -163,7 +165,8 @@ fn source(c: &Ctx, db: &Connection, ws: &str, reviewing: bool) -> Result<Run> {
     let r = run::in_workspace(db, ws, run_id)?;
     let chat = conversation::in_workspace(db, ws, &r.conversation_id)?;
     let a = in_workspace(db, ws, agent_id)?;
-    if r.agent_id != *agent_id
+    if chausar_kernel::base::workspace(db, ws)?.state != chausar_kernel::base::WorkspaceState::Active
+        || r.agent_id != *agent_id
         || !crate::side_work::source_kind(&r)
         || !matches!(r.state, RunState::Working | RunState::Waiting)
         || !crate::access::of_run(db, &r.id)?.is_empty()
@@ -208,7 +211,7 @@ fn committed(db: &Connection, a: &Approval) -> Result<Option<Value>> {
     found.then(|| serde_json::to_value(DONE).map_err(Into::into)).transpose()
 }
 
-fn revision(a: &Agent) -> String {
+fn revision(a: &Agent, route: &ai::Route) -> String {
     let mut before = vec![
         json!(a.id),
         json!(a.name),
@@ -218,6 +221,10 @@ fn revision(a: &Agent) -> String {
         json!(a.updated_at),
     ];
     before.extend(a.next_ai.as_ref().map(|ai| json!(ai)));
+    if let Some(required) = &a.required_ai {
+        before.push(json!({"required_ai": required}));
+    }
+    before.extend(route.stamps());
     let before = Value::Array(before);
     hex::encode(Sha256::digest(before.to_string()))
 }
@@ -250,7 +257,10 @@ fn ready(c: &Ctx, db: &Connection, ws: &str, v: &Value) -> Result<()> {
         return Err(Error::invalid("List each remaining profile change once."));
     }
     let a = target(db, ws, &i.id)?;
-    validate(c, db, ws, &a, &i.patch(&a))
+    let patch = i.patch(&a);
+    validate(c, db, ws, &a, &patch)?;
+    ai::Route::read(c, db, &a, &patch)?;
+    Ok(())
 }
 
 fn target(db: &Connection, ws: &str, id: &str) -> Result<Agent> {
@@ -264,7 +274,6 @@ fn target(db: &Connection, ws: &str, id: &str) -> Result<Agent> {
 fn validate(c: &Ctx, db: &Connection, ws: &str, old: &Agent, i: &AgentUpdate) -> Result<()> {
     let (name, _, mut next) = validated_patch(db, ws, old, i)?;
     let changed_primary = i.ai.is_some();
-    let primary = ai_choice(&next);
     let before = &old.profile;
     // A pending choice is what the owner can replace, even when reverting to the active choice.
     super::set_ai(&mut next, &ai_choice(before));
@@ -279,73 +288,20 @@ fn validate(c: &Ctx, db: &Connection, ws: &str, old: &Agent, i: &AgentUpdate) ->
     {
         return Err(Error::invalid("Choose up to 64 distinct tool names listed by Chausar."));
     }
-    let changed_backups = next.fallbacks != before.fallbacks;
-    if changed_primary || changed_backups {
-        let hub =
-            c.k.ext::<ProviderHub>().ok_or_else(|| Error::unavailable("No AI account is available."))?;
-        if changed_primary && primary != Choice::default() {
-            let account = hub.resolve_in(db, ws, &primary)?;
-            hub.check_pick(db, ws, &Choice { provider_id: Some(account.provider_id), ..primary })?;
-        }
-        if changed_backups {
-            if next.fallbacks.len() > 12 || next.fallbacks.iter().any(|choice| choice.provider_id.is_none()) {
-                return Err(Error::invalid("Choose up to 12 backups and name the AI account for each."));
-            }
-            for choice in &next.fallbacks {
-                hub.check_pick(db, ws, choice)?;
-            }
-        }
-    }
     Ok(())
 }
 
-fn review(old: &Agent, i: &AgentUpdate, deferred: &[DeferredProfileChange]) -> Result<Vec<Shown>> {
+fn review(
+    old: &Agent,
+    i: &AgentUpdate,
+    route: &ai::Route,
+    deferred: &[DeferredProfileChange],
+) -> Result<Vec<Shown>> {
     let (_, _, next) = super::patched(old, i);
     let before = &old.profile;
     let mut lines = yes::change(old, i, &Default::default());
     lines.retain(|line| !matches!(line.label.as_str(), "AI account" | "Change"));
-    let previous = ProfileProposal::configured_ai(old);
-    let primary = i.ai.as_ref().unwrap_or(&previous);
-    let choice = |c: &Choice| -> Result<String> {
-        Ok(format!(
-            "{} / {} / {}",
-            c.provider_id.as_deref().unwrap_or_default(),
-            c.model.as_deref().unwrap_or_default(),
-            c.effort.map(|e| chausar_kernel::db::enum_str(&e)).transpose()?.unwrap_or_default()
-        ))
-    };
-    let backups = |choices: &[Choice]| -> Result<String> {
-        Ok(choices.iter().map(choice).collect::<Result<Vec<_>>>()?.join("\n"))
-    };
-    if *primary != previous {
-        let effort = |effort: Option<Effort>| -> Result<String> {
-            Ok(effort.map(|e| chausar_kernel::db::enum_str(&e)).transpose()?.unwrap_or_default())
-        };
-        lines.extend([
-            Shown::change(
-                "AI account",
-                previous.provider_id.as_deref().unwrap_or_default(),
-                primary.provider_id.as_deref().unwrap_or_default(),
-            ),
-            Shown::change(
-                "AI model",
-                previous.model.as_deref().unwrap_or_default(),
-                primary.model.as_deref().unwrap_or_default(),
-            ),
-            Shown::change("Reasoning effort", effort(previous.effort)?, effort(primary.effort)?),
-            Shown::new(
-                "Profile note",
-                "Running turns keep their current AI. New turns that follow the agent use this choice.",
-            ),
-        ]);
-    }
-    if before.fallbacks != next.fallbacks {
-        lines.push(Shown::change(
-            "Backup AI accounts, models and reasoning",
-            backups(&before.fallbacks)?,
-            backups(&next.fallbacks)?,
-        ));
-    }
+    route.show(old, i, &mut lines)?;
     if before.avatar != next.avatar {
         lines.push(Shown::change(
             if old.portrait.is_some() { "Colour without a picture" } else { "Icon colour" },
@@ -373,7 +329,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(RecoverCommittedApproval(OP, committed)));
     s.ops.add(
         Op::new(Effect::Admin, OP, "Review agent profile changes")
-            .describe("Propose an exact edit to a teammate's profile at the owner's request in chat. Use agents.list for the agent ID and providers.list for connected AI accounts and their models. Include only the requested fields. List separately in deferred any requested portrait, other access, or personal notification changes that need the owner to act. Explain those steps in your reply. If nothing can be proposed, explain where the owner can do it instead. The owner decides whether to save the proposal.")
+            .describe("Propose one review for all requested profile edits, including your own profile. Use agents.list for the ID and providers.list for connected account IDs and models. Job title is role. Use ai for a complete account, model and reasoning choice, fallbacks in requested order with distinct accounts, wait_for_ai false to enable backups. Use autonomy, network and tools for access and notify for the workspace notification level. Include only requested edits. Keep portrait, further_access and personal_notifications in deferred when requested. Never generate a picture, grant access or change personal settings as a side effect. Explain these separate steps even after approval. If all changes are deferred, explain where to review them instead.")
             .owners_yes("The owner reviews each profile change before saving it.")
             .fixed_approval()
             .discover_when(|c| super::management::available(c, OP))
@@ -384,7 +340,8 @@ pub(super) fn register(s: &mut Setup) {
                     source(&c, db, ws, true)?;
                     let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
-                    Ok(Facts { content: Some(revision(&a)), object_id: Some(a.id), ..Default::default() })
+                    let route = ai::Route::read(&c, db, &a, &i.patch(&a)).map_err(|_| stale())?;
+                    Ok(Facts { content: Some(revision(&a, &route)), object_id: Some(a.id), ..Default::default() })
                 });
                 facts.unwrap_or_else(|e| Facts { unread: Some(e), ..Default::default() })
             })
@@ -394,7 +351,9 @@ pub(super) fn register(s: &mut Setup) {
                     source(&c, db, ws, true)?;
                     let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
-                    review(&a, &i.patch(&a), &i.deferred)
+                    let patch = i.patch(&a);
+                    let route = ai::Route::read(&c, db, &a, &patch).map_err(|_| stale())?;
+                    review(&a, &patch, &route, &i.deferred)
                 })
             }),
         |c: Ctx, i: ProfileProposal| async move {
@@ -411,10 +370,11 @@ pub(super) fn register(s: &mut Setup) {
                 }
                 source(&c, tx, ws, true)?;
                 let old = target(tx, ws, &i.id)?;
-                if a.facts.content.as_deref() != Some(revision(&old).as_str()) {
+                let patch = i.patch(&old);
+                let route = ai::Route::read(&c, tx, &old, &patch).map_err(|_| stale())?;
+                if a.facts.content.as_deref() != Some(revision(&old, &route).as_str()) {
                     return Err(stale());
                 }
-                let patch = i.patch(&old);
                 validate(&c, tx, ws, &old, &patch)?;
                 let agent = update(tx, ws, patch, None)?;
                 // Commit the approval proof with the settings and turn fences. The approval stays

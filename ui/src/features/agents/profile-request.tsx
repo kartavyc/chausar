@@ -1,7 +1,7 @@
 import { MessageSquare } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Agent, Conversation } from "@/contracts";
-import { asError, EngineError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
+import { asError, EngineError, useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { AgentModel } from "@/features/chat/agent-model";
 import { draftStore, hasContents, needsOriginalWindow, useDraftKeys } from "@/features/chat/drafts";
 import { ProfilePortraitTarget } from "@/features/content/chat-asset-portrait";
@@ -18,7 +18,13 @@ const Chat = lazy(() =>
 const proposal = "agents.propose_profile";
 
 function canRequestProfile(agent: Agent) {
-  return agent.state === "active" && !agent.hidden && !!agent.copy_revision && allowsTool(agent, proposal);
+  return (
+    agent.state === "active" &&
+    !agent.hidden &&
+    !!agent.copy_revision &&
+    agent.management?.mode !== "off" &&
+    allowsTool(agent, proposal)
+  );
 }
 
 function sameAgent(a: Agent, b: Agent) {
@@ -30,6 +36,11 @@ function sameProfile(a: Agent, b: Agent) {
     sameAgent(a, b) &&
     a.copy_revision === b.copy_revision &&
     a.portrait === b.portrait &&
+    a.management?.revision === b.management?.revision &&
+    a.required_ai?.provider_id === b.required_ai?.provider_id &&
+    a.required_ai?.model === b.required_ai?.model &&
+    a.required_ai?.effort === b.required_ai?.effort &&
+    !!a.required_ai === !!b.required_ai &&
     a.next_ai?.provider_id === b.next_ai?.provider_id &&
     a.next_ai?.model === b.next_ai?.model &&
     a.next_ai?.effort === b.next_ai?.effort &&
@@ -43,6 +54,8 @@ function isProfileChat(chat: Conversation, agent: Agent) {
     chat.kind === "direct" &&
     chat.state === "open" &&
     chat.origin === "owner" &&
+    !chat.about &&
+    !chat.routine_run_id &&
     !chat.parent_id &&
     !chat.channel_id &&
     chat.agent_ids.length === 1 &&
@@ -59,7 +72,9 @@ const changed = () =>
 type ProfileReview = { displayed: Agent; saved: Agent; call: ReturnType<typeof useCall> };
 
 export function ProfileRequest({ agent }: { agent: Agent }) {
+  const server = useCurrentServer();
   const ws = useWorkspace();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const owner = useOwner();
   const access = useAgentAccess();
   const operations = useHasAll([
@@ -74,12 +89,22 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   ]);
   const allowed =
     owner === true &&
+    !me.error &&
+    me.data?.host_owner === true &&
+    !me.data.device_id &&
     operations &&
     ws.state === "active" &&
     ws.id === agent.workspace_id &&
-    canRequestProfile(agent) &&
+    agent.state === "active" &&
+    !agent.hidden &&
     access([agent.id], "manage") &&
     access([agent.id], "chat");
+  // A chat, local words and generated picture IDs belong to one owner on one server.
+  if (!allowed) return null;
+  return <Request key={JSON.stringify([server.id, server.url, ws.id, agent.id])} agent={agent} />;
+}
+
+function Request({ agent }: { agent: Agent }) {
   const call = useCall();
   const draftKey = useDraftKeys();
   const button = useRef<HTMLButtonElement>(null);
@@ -90,6 +115,9 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   const [review, setReview] = useState<ProfileReview>();
   const [text, write] = useState("");
   const [chatId, setChat] = useState<string>();
+  // A reviewed tool restriction may remove the ability to propose another edit.
+  // Keep the existing chat open so the owner can see the result and finish the picture.
+  const allowed = !!chatId || canRequestProfile(agent);
   const [portraits, setPortraits] = useState<string[]>([]);
   const [opening, wait] = useState(false);
   const [error, report] = useState<EngineError>();
@@ -101,6 +129,7 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   }, [agent, allowed, call]);
   useLayoutEffect(
     () => () => {
+      current.current = undefined;
       request.current?.abort();
       request.current = undefined;
     },
@@ -145,6 +174,7 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
       const starting = { displayed: agent, saved, call };
       check(signal, starting);
       setReview(starting);
+      input.current?.focus();
       show(true);
     });
   }
@@ -160,7 +190,14 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
       if (!canRequestProfile(latest) || !sameProfile(saved, latest)) throw changed();
       const chat = await call("conversations.create", { agent_ids: [saved.id], title }, signal);
       check(signal, review);
-      if (!isProfileChat(chat, saved)) throw changed();
+      if (!isProfileChat(chat, saved) || (chat.agent_access && chat.agent_access !== "manage"))
+        throw changed();
+
+      // The agent can change while the engine creates the conversation, before
+      // the settings page receives the event. Check again before storing private words.
+      const confirmed = await call("agents.get", { id: saved.id }, signal);
+      check(signal, review);
+      if (!canRequestProfile(confirmed) || !sameProfile(saved, confirmed)) throw changed();
 
       // This is a fresh chat. A draft found here belongs to the person who wrote it.
       const draft = draftStore(draftKey(chat.id));
@@ -232,6 +269,10 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
               agent={agent}
               id={chatId}
               ids={portraits}
+              onLeave={() => {
+                close();
+                setChat(undefined);
+              }}
               onMade={(id) => {
                 const active = current.current;
                 if (active?.call === call && sameAgent(active.agent, agent))
@@ -259,9 +300,23 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
                 {t("Picture, access and personal notification requests may need a separate step.")}
               </p>
               {error && <ErrorNote error={error} />}
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button type="submit" kind="primary" busy={opening} disabled={!text.trim()}>
                   {t("Open chat draft")}
+                </Button>
+                {error?.code === "conflict" && (
+                  <Button type="button" disabled={opening} onClick={openRequest}>
+                    {t("Reload profile")}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  onClick={() => {
+                    write("");
+                    close();
+                  }}
+                >
+                  {t("Discard request")}
                 </Button>
               </div>
             </form>
@@ -272,12 +327,22 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   );
 }
 
-function ProfileChat({ agent, id, ids, onMade }: { agent: Agent; id: string } & ProfilePortraits) {
+function ProfileChat({
+  agent,
+  id,
+  ids,
+  onMade,
+  onLeave,
+}: { agent: Agent; id: string; onLeave: () => void } & ProfilePortraits) {
   const chat = useOp("conversations.get", { id }, { topics: ["messages", "runs", "agents", "devices"] });
   const access = useConversationAccess(chat.data);
-  if (chat.error) return <ErrorNote error={chat.error} onRetry={() => void chat.refetch()} />;
-  if (chat.data && (chat.data.id !== id || !isProfileChat(chat.data, agent))) {
-    return <ErrorNote error={changed()} />;
+  if (chat.error || (chat.data && (chat.data.id !== id || !isProfileChat(chat.data, agent)))) {
+    return (
+      <div className="space-y-2">
+        <ErrorNote error={chat.error ?? changed()} onRetry={() => void chat.refetch()} />
+        <Button onClick={onLeave}>{t("Leave this profile chat")}</Button>
+      </div>
+    );
   }
   if (!chat.data) return <Waiting />;
   const canReview = access("manage");
@@ -286,6 +351,9 @@ function ProfileChat({ agent, id, ids, onMade }: { agent: Agent; id: string } & 
       <div className="space-y-2">
         {canReview && (
           <div className="space-y-2">
+            <p className="text-sm text-mute">
+              {t("If you have a pending proposal, review it before changing the model or picture here.")}
+            </p>
             <AgentModel chat={chat.data} />
             <ProfilePortrait agent={agent} ids={ids} onMade={onMade} />
           </div>

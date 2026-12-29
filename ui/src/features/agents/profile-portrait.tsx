@@ -11,6 +11,8 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { ErrorNote, StateLabel, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
+import { agentName } from "./names";
+import { Face } from "./use-agents";
 import { PictureButtons } from "./portrait";
 import { PortraitGeneration, portraitGenerationOperations } from "./portrait-generation";
 
@@ -29,8 +31,12 @@ export function ProfilePortrait({ agent, ids, onMade }: { agent: Agent } & Profi
   if (!supported && !local) return null;
   return (
     <div className="flex flex-col items-start gap-2 border-b border-line pb-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Face agent={agent} size={36} />
+        <span className="text-sm font-medium wrap-anywhere">{agentName(agent)}</span>
+        {supported && <PortraitGeneration agent={agent} onMade={onMade} />}
+      </div>
       {local && <PictureButtons key={agent.id} a={agent} generation={false} />}
-      {supported && <PortraitGeneration agent={agent} onMade={onMade} />}
       {supported && !!ids.length && (
         <ul className="w-full max-h-36 space-y-2 overflow-y-auto">
           {ids.map((id) => (
