@@ -4,7 +4,7 @@
 use crate::{backup, daemon, logging};
 use chausar_kernel::{Clock, Ms};
 use runtime::Runtime;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -17,11 +17,18 @@ pub fn diagnostics(home: &Path, out: Option<PathBuf>) -> anyhow::Result<PathBuf>
     let path =
         out.unwrap_or_else(|| home.join("diagnostics").join(format!("chausar-diagnostics-{now}.tar.gz")));
     let (running, stopped_lock) = engine_lock(home);
+    // The collector and the engine may be different builds. A crash can leave
+    // stale launch metadata behind, so only report it while the lock is busy.
+    let launch = if running == Some(true) { metadata::<Launch>(home, daemon::INFO) } else { None };
+    let damage = metadata::<Damage>(home, backup::DAMAGED);
     let runtime = Runtime::collect(home, now, stopped_lock.is_some());
     drop(stopped_lock);
     let status = json!({
         "running": running,
-        "damage_recorded": home.join(backup::DAMAGED).is_file(),
+        "engine_version": launch.as_ref().and_then(|info| build(&info.version)),
+        "engine_started_at": launch.map(|info| info.started_at).filter(|at| (1..=now).contains(at)),
+        "damage_recorded": home.join(backup::DAMAGED).symlink_metadata().is_ok_and(|m| m.is_file()),
+        "damage_found_at": damage.map(|d| d.found_at).filter(|at| (1..=now).contains(at)),
     });
     let checks = json!({
         "home_present": home.is_dir(),
@@ -32,7 +39,7 @@ pub fn diagnostics(home: &Path, out: Option<PathBuf>) -> anyhow::Result<PathBuf>
         "backups_directory_present": home.join("backups").is_dir(),
     });
     let about = json!({
-        "version": crate::VERSION,
+        "version": build(crate::VERSION),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "made_at": now,
@@ -55,6 +62,45 @@ pub fn diagnostics(home: &Path, out: Option<PathBuf>) -> anyhow::Result<PathBuf>
     append_json(&mut tar, "logs/summary.json", now, &logs)?;
     tar.into_inner()?.finish()?;
     Ok(path)
+}
+
+#[derive(Deserialize)]
+struct Launch {
+    version: String,
+    started_at: Ms,
+}
+
+#[derive(Deserialize)]
+struct Damage {
+    found_at: Ms,
+}
+
+// These files can also contain addresses, paths and exception text. Only decode
+// the fields above, never copy metadata or include a parser error.
+fn metadata<T: serde::de::DeserializeOwned>(home: &Path, name: &str) -> Option<T> {
+    const LIMIT: u64 = 16 * 1024;
+    let path = home.join(name);
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(path).ok()?.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > LIMIT as usize {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn build(version: &str) -> Option<&str> {
+    // Accept release versions and the commit suffix made by scripts/desktop.sh.
+    // Neither a custom build label nor arbitrary text from engine.json is safe.
+    static BUILD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:\+(?:local|[0-9a-f]{7,40})(?:\.[0-9]{10})?)?$",
+        )
+        .unwrap()
+    });
+    BUILD.is_match(version).then_some(version)
 }
 
 fn append_json(
@@ -100,6 +146,7 @@ struct LogSummary {
     info: usize,
     warn: usize,
     error: usize,
+    latest_error_utc: Option<String>,
 }
 
 impl LogSummary {
@@ -123,7 +170,14 @@ impl LogSummary {
                 let mut fields =
                     line.split(|byte| byte.is_ascii_whitespace()).filter(|field| !field.is_empty());
                 let Some(time) = fields.next() else { continue };
-                if time.get(4) != Some(&b'-') || time.get(10) != Some(&b'T') || !time.ends_with(b"Z") {
+                // Accept only the UTC tracing timestamp, down to whole seconds.
+                static UTC: std::sync::LazyLock<regex::bytes::Regex> = std::sync::LazyLock::new(|| {
+                    regex::bytes::Regex::new(
+                        r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z$",
+                    )
+                    .unwrap()
+                });
+                if !UTC.is_match(time) {
                     continue;
                 }
                 match fields.next() {
@@ -131,7 +185,17 @@ impl LogSummary {
                     Some(b"DEBUG") => summary.debug += 1,
                     Some(b"INFO") => summary.info += 1,
                     Some(b"WARN") => summary.warn += 1,
-                    Some(b"ERROR") => summary.error += 1,
+                    Some(b"ERROR") => {
+                        summary.error += 1;
+                        let seconds = &time[..19];
+                        if summary
+                            .latest_error_utc
+                            .as_ref()
+                            .is_none_or(|last| &last.as_bytes()[..19] < seconds)
+                        {
+                            summary.latest_error_utc = Some(format!("{}Z", String::from_utf8_lossy(seconds)));
+                        }
+                    }
                     _ => {}
                 }
             }
