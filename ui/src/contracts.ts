@@ -839,6 +839,33 @@ export type AppCheck = {
   app: string;
 };
 
+export type AppLink = {
+  app_id: string;
+  path?: string | null;
+  generation: string;
+  version: number;
+  sha256: string;
+  expires_at: number;
+};
+
+export type AppLinkResult = {
+  path?: string | null;
+  passcode?: string | null;
+  expires_at: number;
+};
+
+export type AppLinkReview = {
+  page: unknown;
+  content: string;
+  expires_at?: number | null;
+};
+
+export type AppLinkSource = {
+  slug: string;
+  app: AppStudioRevision;
+  metadata: AppStudioRevision;
+};
+
 export type AppList = {
   candidate_id: string;
 };
@@ -3158,6 +3185,11 @@ export type ClockSchedule = {
 };
 
 export type ClockState = "running" | "paused";
+
+export type CloseAppLink = {
+  app_id: string;
+  generation: string;
+};
 
 export type Code = "invalid_input" | "not_found" | "conflict" | "rate_limited" | "budget_exceeded" | "unavailable" | "timeout" | "cancelled" | "internal" | "not_allowed_now" | "denied" | "approval_required" | "auth_required" | "missing" | "uncertain";
 
@@ -13119,6 +13151,7 @@ export type Prefs = {
   not_these: string[];
   excluded_companies: string[];
   freelance_only: boolean;
+  worldwide_remote_only?: boolean;
   field?: string | null;
 };
 
@@ -13876,6 +13909,8 @@ export type Provider = {
   base_url?: string | null;
   /** Owner-only review of this account for automatic backups in the current workspace. */
   backup_revision?: string | null;
+  /** Owner-only review of a program for a grant in the current workspace. */
+  work_revision?: string | null;
   models: ModelInfo[];
   /** Exact models that can make a single decision under a known price bound. */
   approval_review_models?: string[];
@@ -13921,6 +13956,11 @@ export type Publish = {
   /** Omit only for anyone-with-the-link access. Match the preview exactly. */
   protection?: LinkProtection | null;
   /** `content` from `dashboards.publish_preview`. Publishing is refused if the page has changed. */
+  content: string;
+};
+
+export type PublishAppLink = {
+  source: AppLinkSource;
   content: string;
 };
 
@@ -17717,7 +17757,7 @@ export type Slot = {
   end_at: number;
 };
 
-export type Slot2 = "roles" | "keywords" | "cities" | "remote_ok" | "levels" | "salary_min" | "notice_days" | "not_this" | "excluded_company" | "freelance_only" | "field";
+export type Slot2 = "roles" | "keywords" | "cities" | "remote_ok" | "levels" | "salary_min" | "notice_days" | "not_this" | "excluded_company" | "freelance_only" | "worldwide_remote_only" | "field";
 
 export type Snapshot = {
   id: string;
@@ -20774,6 +20814,8 @@ export type Wording = {
 export type Work = {
   id: string;
   allowed: boolean;
+  /** Exact work_revision shown with the program's account and warning. Revocation needs no review. */
+  reviewed?: string | null;
 };
 
 export type WorkNotice = {
@@ -22038,8 +22080,16 @@ export interface Ops {
   "app_studio.change": { input: AppStudioChangeIn; output: File };
   /** Compare a project version (read) */
   "app_studio.compare": { input: AppStudioCompareIn; output: AppStudioCompared };
+  /** See interactive app links (read) */
+  "app_studio.links": { input: Empty; output: AppLink[] };
+  /** Share an interactive app (publish) */
+  "app_studio.publish": { input: PublishAppLink; output: AppLinkResult };
+  /** Review an interactive app (read) */
+  "app_studio.publish_preview": { input: AppLinkSource; output: AppLinkReview };
   /** Restore a project version (write) */
   "app_studio.restore": { input: AppStudioRestoreIn; output: AppStudioRestored };
+  /** Close an interactive app link (write) */
+  "app_studio.unpublish": { input: CloseAppLink; output: boolean };
   /** List project versions (read) */
   "app_studio.versions": { input: AppStudioVersionsIn; output: AppStudioProjectVersions };
   /** Answer a request (admin) */
