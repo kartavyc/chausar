@@ -121,7 +121,7 @@ function CurrentPage({ d, page, grant }: { d: Dashboard; page: DashboardPage; gr
   const data = useBoardData(d, page, true);
   if (data.error) return <ErrorNote error={data.error} onRetry={() => void data.refetch()} />;
   if (!data.isFetchedAfterMount || data.isPending) return <Waiting />;
-  if (reportOf(page)) return <ReportView d={d} page={page} data={data.data} presenting />;
+  if (reportOf(page)) return <ReportView d={d} page={page} data={data.data} embedded />;
   return (
     <div className="grid grid-cols-12 gap-4 [grid-auto-rows:5rem] narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
       {page.widgets?.map((w) => (

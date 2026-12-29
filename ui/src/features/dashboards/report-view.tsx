@@ -62,7 +62,8 @@ export function ReportView({
   presenting,
   children,
   active = true,
-}: ReportProps & { active?: boolean }) {
+  embedded = false,
+}: ReportProps & { active?: boolean; embedded?: boolean }) {
   const status = useStatus();
   const widget = reportOf(page);
   const response = renderedReport(data?.[widget?.id ?? ""]);
@@ -90,7 +91,8 @@ export function ReportView({
   const frame = rendered || checking?.html;
   if (!active && !frame) return null;
   const author = widget.options?.author;
-  const heading = (
+  // A reviewer already has the title and version controls above the document.
+  const heading = !embedded && (
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <span className="rounded-lg bg-accent-soft p-2 text-accent-text">
         <FileText aria-hidden size={18} />

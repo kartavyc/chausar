@@ -4,6 +4,7 @@ import type {
   Me,
   Object as RecordRow,
   PageListGrant,
+  PageReviewers,
   Published,
   PublishPreview,
 } from "../../src/contracts";
@@ -382,5 +383,48 @@ test("a named reviewer edits the selected list until the owner removes that acce
     });
   } finally {
     await recipient.close();
+  }
+});
+
+test("a shared report uses the available reading space with a single page title", async ({
+  fresh: app,
+  page,
+}) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
+  const ws = await app.workspace("Tea diary");
+  const board = await draft(app, ws, "Not for the reviewer");
+  const title = "Supplier quotes";
+  const report = (await app.call(
+    "dashboards.report_save",
+    {
+      id: board.id,
+      version: board.version,
+      format: "markdown",
+      title,
+      body: "## Tea orders\n\nIndigo Tea offered 15 cartons.",
+    },
+    ws,
+  )) as Dashboard;
+  const target = {
+    id: report.id,
+    page: report.pages.find((p) => p.title === title)!.id!,
+    version: report.version,
+  };
+  const member = await pair(app, page, ws);
+  const { revision } = (await app.call("dashboards.page_reviewers", target, ws)) as PageReviewers;
+  await app.call(
+    "dashboards.set_page_reviewer",
+    { ...target, revision, device_id: member.id, first_version: report.version },
+    ws,
+  );
+  await page.goto(app.url + "/dashboards/" + report.id + "?page=" + target.page);
+  const frame = page.getByRole("region", { name: "Report page" }).locator("iframe");
+  for (const width of [1500, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(frame.contentFrame().getByText("Indigo Tea offered 15 cartons.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: title, exact: true })).toHaveCount(1);
+    await expect.poll(() => frame.evaluate((f) => f.clientHeight)).toBeGreaterThan(400);
+    await expect(frame).toHaveAttribute("sandbox", "");
+    await expect(page.getByText("Not for the reviewer")).toHaveCount(0);
   }
 });
