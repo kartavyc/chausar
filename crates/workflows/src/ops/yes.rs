@@ -92,6 +92,8 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
                     Ok(place) => Shown::new("Reports in", place),
                     Err(_) => Shown::new("Reports in", "A conversation without a name"),
                 });
+            } else {
+                out.push(Shown::new("Reports in", "A separate conversation for each run"));
             }
         }
         RoutineAction::Workflow { workflow_id, input } => {
@@ -135,14 +137,16 @@ fn by_itself(body: &RoutineBody) -> Shown {
 pub async fn save(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: RoutineSave = parse(v)?;
     let mut out = routine(&ctx, &i.title, &i.body).await?;
+    let mut paused = i.paused;
     if let Some(id) = &i.id {
         let was = found(&ctx, &json!({ "id": id })).await?;
+        paused |= was.state == crate::machines::RoutineState::Paused;
         // What it was made with may be gone by now: then all of it is said as it will be.
         if let Ok(was) = routine(&ctx, &was.title, &was.body).await {
             out = compared(&was, out);
         }
     }
-    if i.paused {
+    if paused {
         out.push(Shown::new("After your yes", "It stays switched off until somebody switches it on."));
     } else {
         out.extend([by_itself(&i.body), still_asks()]);

@@ -1,5 +1,6 @@
 import type { WorkflowRunView } from "@/contracts";
 import { useOp } from "@/engine";
+import { RunDestination } from "@/features/routines/destination";
 import { fileWatchRunReason } from "@/features/routines/file-watch";
 import {
   callerConversation,
@@ -74,6 +75,7 @@ export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }
         {t("Recorded {time}", { time: occurrence(log?.at ?? run.created_at) })}
       </span>
       {place}
+      {log && <RunDestination log={log} />}
       {log && can("routines.get") && can("routines.history") && (
         <Link className={link} to={`/routines?open=${encodeURIComponent(log.routine_id)}`}>
           {t("Routine history")}

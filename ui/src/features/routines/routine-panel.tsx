@@ -30,6 +30,7 @@ import { useCan, useMay, useOwner } from "@/shell/role";
 import { fileWatchMissingNote, fileWatchReason, isFileWatch } from "./file-watch";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
+import { RunDestination, useReportDestination } from "./destination";
 import { EditRoutine } from "./edit";
 import { HistoryChat } from "./history-chat";
 import { eventWatch } from "./mcp-event";
@@ -170,6 +171,8 @@ function Detail({
   const canRun = revisionReady && !r.run_id && !pause.isPending && !resume.isPending;
   // As it was when it was opened to be read: the yes is for that, and the engine checks it.
   const [reading, setReading] = useState<RoutineRow | null>(null);
+  const destination = useReportDestination(r.do);
+  const reviewed = useReportDestination(reading?.do ?? r.do);
   const can = useCan();
   const canOpen = can("conversations.get");
   const supportsReplyReads = useHasAll(replyReads);
@@ -320,6 +323,7 @@ function Detail({
           {r.state === "paused" && !script && (
             <Button
               busy={resume.isPending}
+              disabled={!destination.ready}
               onClick={() =>
                 event || notOwners(r.hands)
                   ? setReading(r)
@@ -358,10 +362,15 @@ function Detail({
           ],
           [
             t("Reports in"),
-            "prompt" in r.do && r.do.conversation_id && (
-              <Link className="underline underline-offset-2" to={`/chat/${r.do.conversation_id}`}>
-                {t("The conversation")}
+            destination.id && destination.ready ? (
+              <Link
+                className="underline underline-offset-2"
+                to={`/chat/${encodeURIComponent(destination.id)}`}
+              >
+                {destination.label}
               </Link>
+            ) : (
+              destination.label
             ),
           ],
         ]}
@@ -379,11 +388,24 @@ function Detail({
           }
           action={t("Switch it on")}
           busy={resume.isPending}
-          onYes={() =>
-            resume.mutate({ id: reading.id, hash: reading.hash, expected: reading.revision, read: true })
+          onYes={
+            reviewed.ready
+              ? () =>
+                  resume.mutate({
+                    id: reading.id,
+                    hash: reading.hash,
+                    expected: reading.revision,
+                    read: true,
+                  })
+              : undefined
           }
           onClose={() => setReading(null)}
         >
+          {reviewed.label && (
+            <p className="mb-2 wrap-anywhere">
+              {t("Reports in")} · {reviewed.label}
+            </p>
+          )}
           <Reads
             lines={reading.reads.map((line) =>
               line.startsWith("It checks MCP connection ") ? said(line) : line,
@@ -408,6 +430,9 @@ function Detail({
                       <span className="block">
                         {owner && fileWatchReason(r, x)} {routineOrigin(x, names)}
                         {x.run_id && <> · {startPlace(x.started_on)}</>}
+                      </span>
+                      <span className="block">
+                        <RunDestination log={x} />
                       </span>
                       {x.outcome === "skipped"
                         ? t("An earlier run was still open.")

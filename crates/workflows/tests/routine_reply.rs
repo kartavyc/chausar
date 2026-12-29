@@ -45,6 +45,7 @@ impl Module for Fixture {
         }));
         s.provide(Arc::new(RoutineThreads {
             find: |_, _, _| Ok(Some("dedicated".into())),
+            reported_in: |_, _, _, _, _| Ok(false),
             settle: |_, _, _| Ok(false),
             private_input: |db, _, id| {
                 let private: bool =

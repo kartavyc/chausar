@@ -4,6 +4,7 @@ import { useCall } from "@/engine";
 import { t } from "@/i18n";
 import { Button, toastError } from "@/kit";
 import { go } from "@/shell/router";
+import { reportChat } from "./destination";
 
 type Call = ReturnType<typeof useCall>;
 type Authors = Map<string, string>;
@@ -34,7 +35,9 @@ export async function firstRoutineReply(call: Call, log: RoutineLog, signal: Abo
   const step = occurrence.definition.nodes?.find((node) => node.id === "work");
   if (step?.kind !== "agent" && step?.kind !== "model") return;
   const savedChat = step.config?.conversation_id;
-  const destination = typeof savedChat === "string" ? savedChat : undefined;
+  const actual = occurrence.routine_log && reportChat(occurrence.routine_log);
+  if (reportChat(log) && actual !== reportChat(log)) return;
+  const destination = actual ?? (typeof savedChat === "string" ? savedChat : undefined);
 
   // A continued occurrence can have more than one agent run. Match the recorded
   // actor and saved destination, even when the routine has since been edited.

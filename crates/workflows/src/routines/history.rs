@@ -169,6 +169,9 @@ pub struct Log {
     /// Dedicated conversation for this occurrence, when available in routine history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
+    /// Existing chat reached by this occurrence's agent, distinct from a dedicated thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
     /// This occurrence reached its own agent step. Reply access is checked in chat.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_step: bool,
@@ -239,12 +242,43 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
         run_id: r.get("run_id")?,
         started_on: origin::read(r)?,
         thread_id: None,
+        chat_id: None,
         agent_step: r.get("agent_step")?,
         handoffs: vec![],
         note: r.get("note")?,
         recovery: r.get("recovery")?,
         provenance,
     })
+}
+
+impl Log {
+    pub(crate) fn locate(
+        &mut self,
+        threads: &chausar_kernel::check_in::RoutineThreads,
+        db: &Connection,
+        ws: &str,
+    ) -> Result<()> {
+        let Some(id) = self.run_id.as_deref().filter(|_| self.agent_step) else { return Ok(()) };
+        self.thread_id = (threads.find)(db, ws, id)?;
+        if self.thread_id.is_none() {
+            // The step keeps the resolved input, including any change made at approval.
+            // The routine itself may point somewhere else by the time history is read.
+            let chat: Option<String> = db
+                .prepare_cached(
+                    "SELECT input->>'$.conversation_id' FROM workflow_steps
+                 WHERE workspace_id=? AND run_id=? AND node_id='work' AND iter='' AND kind='agent'",
+                )?
+                .query_row([ws, id], |row| row.get(0))
+                .optional()?
+                .flatten();
+            if let Some(chat) = chat
+                && (threads.reported_in)(db, ws, &self.routine_id, id, &chat)?
+            {
+                self.chat_id = Some(chat);
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn history(c: &Connection, id: &str, from: Ms, limit: u32) -> Result<Vec<Log>> {

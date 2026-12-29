@@ -76,6 +76,9 @@ pub struct ResolveTaskReview(pub fn(&Connection, &str, &Actor, crate::Ms) -> Res
 /// supplies its workspace and run ID. Settle returns true while work remains.
 pub struct RoutineThreads {
     pub find: fn(&Connection, &str, &str) -> Result<Option<String>>,
+    /// Confirm an actual ask in a pre-existing chat. Never use this for thread
+    /// cleanup, handoffs or forwarding a reply.
+    pub reported_in: fn(&Connection, &str, &str, &str, &str) -> Result<bool>,
     pub settle: fn(&crate::Tx, &str, &str) -> Result<bool>,
     /// Fixed guidance when this occurrence tried to ask for private input.
     pub private_input: fn(&Connection, &str, &str) -> Result<Option<&'static str>>,

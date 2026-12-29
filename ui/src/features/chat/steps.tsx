@@ -5,6 +5,7 @@ import { type Message, type Part, type ToolPart, useOp, useOperations } from "@/
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { go } from "@/shell/router";
+import { openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { Button, Code, prefs, useStore, Markdown, StateIcon, type Tone, cx, duration } from "@/kit";
 import { ProviderHelpers } from "./provider-help";
@@ -87,6 +88,23 @@ export function groupSteps(steps: Step[]) {
   return groups;
 }
 
+function SavedRoutine({ output }: { output: unknown }) {
+  const mayRead = useMay("routines.get");
+  const value = readOutput(output).pieces[0]?.value;
+  const id =
+    value && typeof value === "object" && "id" in value
+      ? value.id
+      : typeof value === "string"
+        ? /^\s*\{\s*"id"\s*:\s*"(rtn_[a-f0-9]{32})"/.exec(value)?.[1]
+        : null;
+  if (!mayRead || typeof id !== "string" || !/^rtn_[a-f0-9]{32}$/.test(id)) return null;
+  return (
+    <Button className="mb-2" size="sm" onClick={() => openPanel("routine", id)}>
+      {t("Review routine")}
+    </Button>
+  );
+}
+
 export function Steps({
   steps,
   source,
@@ -107,6 +125,12 @@ export function Steps({
           )
         ) : (
           <StepList steps={group} expanded={expanded} />
+        )}
+        {group.map(
+          (step, n) =>
+            step.type === "tool" &&
+            step.state === "done" &&
+            step.name === "routines.save" && <SavedRoutine key={n} output={step.output} />,
         )}
         {group
           .filter((s) => s.type === "tool" && s.state === "done" && s.name === "routines.webhook_draft")

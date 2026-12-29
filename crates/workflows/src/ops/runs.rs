@@ -705,7 +705,12 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let mut kids = c.prepare_cached(&format!("{} WHERE r.parent_step_id IN (SELECT id FROM workflow_steps WHERE run_id=?) ORDER BY r.created_at LIMIT 200", row_select()))?;
         let children = kids.query_map([&run.id], row)?.collect::<rusqlite::Result<_>>()?;
         let cost = c.query_row("SELECT coalesce(sum(cost_micros),0) FROM workflow_steps WHERE run_id=?", [&run.id], |r| r.get(0))?;
-        let routine_log = crate::routines::for_run(c, &run)?;
+        let mut routine_log = crate::routines::for_run(c, &run)?;
+        if let Some(log) = &mut routine_log
+            && let Some(threads) = ctx.k.ext::<chausar_kernel::check_in::RoutineThreads>()
+        {
+            log.locate(&threads, c, &ws)?;
+        }
         let script = routine_log.as_ref()
             .filter(|log| log.run_id.as_ref() == Some(&run.id) && Some(&log.routine_id) == run.routine_id.as_ref())
             .and_then(|log| log.provenance.as_ref()?.script);

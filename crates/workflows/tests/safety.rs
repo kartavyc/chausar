@@ -187,7 +187,9 @@ async fn a_running_routine_does_not_change_unseen() {
         swap["id"] = r["id"].clone();
         pending(&a.call("routines.save", swap.clone()).await.unwrap_err());
         swap["paused"] = json!(true);
-        with_yes(&b, &a, "routines.save", swap).await.unwrap();
+        let request = pending(&a.call("routines.save", swap).await.unwrap_err());
+        assert_eq!(b.sql("SELECT state FROM routines"), ["active"]);
+        answered(&b, &request).await.unwrap();
         b.k.clock().advance(2 * HOUR);
         settle().await;
         assert_eq!(b.w.done(), Vec::<String>::new(), "{level:?}");

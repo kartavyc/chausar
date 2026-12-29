@@ -22,6 +22,7 @@ import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Input, Load, Segmented, Select, StateLabel, toast } from "@/kit";
 import { Link } from "@/shell/router";
 import { useOwner } from "@/shell/role";
+import { useReportDestination } from "./destination";
 import { EditRoutine } from "./edit";
 import { CheckScriptReview } from "./script-review";
 import { TOPICS, states, whenOf } from "./words";
@@ -248,6 +249,7 @@ function Review({
   const busy = pause.isPending || resume.isPending || remove.isPending;
   const error = pause.error ?? resume.error ?? remove.error;
   const seen = { id: r.id, expected: r.revision };
+  const destination = useReportDestination(r.do);
   const zone = r.schedule.timezone ?? ws.timezone;
   const script = r.check?.script;
   if (mode === "edit")
@@ -292,6 +294,7 @@ function Review({
               <Button
                 kind="primary"
                 icon={Play}
+                disabled={!destination.ready}
                 busy={resume.isPending}
                 onClick={() => resume.mutate({ ...seen, hash: r.hash, read: true })}
               >
@@ -319,6 +322,11 @@ function Review({
               }).format(r.next_at),
             })}{" "}
             · {zone}
+          </p>
+        )}
+        {destination.label && (
+          <p className="wrap-anywhere">
+            {t("Reports in")} · {destination.label}
           </p>
         )}
         <Reads

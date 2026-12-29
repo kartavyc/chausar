@@ -1,4 +1,9 @@
 export const hi = {
+  "A separate conversation for each run": "हर बार एक अलग बातचीत",
+  "Separate routine conversation": "इस नियमित काम की अलग बातचीत",
+  "Existing chat": "पहले से चल रही बातचीत",
+  "Conversation unavailable": "बातचीत उपलब्ध नहीं है",
+  "Review routine": "नियमित काम देखें",
   "Listening for events": "चालू है",
   "Review final replies for a linked app": "जुड़े हुए ऐप पर भेजने के लिए अंतिम जवाबों की समीक्षा करें",
   "Messaging app": "संदेश भेजने वाला ऐप",

@@ -322,7 +322,7 @@ pub struct Routine {
     pub updated_at: Ms,
 }
 
-fn changed() -> Error {
+pub(crate) fn changed() -> Error {
     Error::conflict("It was changed since you looked at it.").recovery("Open it again and check the changes.")
 }
 

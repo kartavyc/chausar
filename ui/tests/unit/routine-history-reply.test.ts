@@ -38,7 +38,7 @@ const message = (seq: number) => ({
   parts: [{ type: "text", text: `Proof ${seq}` }],
 });
 
-function reader(reads: Record<string, unknown[]>) {
+function reader(reads: Record<string, unknown[]>, entry: RoutineLog = log) {
   const read = vi.fn(async (op: string) => {
     const answers = reads[op];
     if (!answers?.length) throw new Error(`Unexpected read ${op}`);
@@ -47,7 +47,7 @@ function reader(reads: Record<string, unknown[]>) {
     return next;
   });
   const call = read as unknown as Parameters<typeof firstRoutineReply>[0];
-  return { read, find: () => firstRoutineReply(call, log, new AbortController().signal) };
+  return { read, find: () => firstRoutineReply(call, entry, new AbortController().signal) };
 }
 
 describe("opening a routine reply", () => {
@@ -76,6 +76,43 @@ describe("opening a routine reply", () => {
       expect.any(AbortSignal),
     );
     expect(read).toHaveBeenLastCalledWith("messages.get", { id: first.id }, expect.any(AbortSignal));
+  });
+
+  it("uses the actual chat if the approved ask changed the planned destination", async () => {
+    const entry = { ...log, chat_id: run.conversation_id };
+    const planned = {
+      ...occurrence,
+      routine_log: entry,
+      definition: { nodes: [{ id: "work", kind: "agent", config: { conversation_id: "cnv_planned" } }] },
+    };
+    const { find, read } = reader(
+      {
+        "workflows.run_get": [planned],
+        "runs.list": [[run]],
+        "messages.list": [[message(1)]],
+        "conversations.get": [{ id: run.conversation_id }],
+        "messages.get": [message(1)],
+      },
+      entry,
+    );
+    await expect(find()).resolves.toEqual(message(1));
+    expect(read).toHaveBeenCalledWith(
+      "runs.list",
+      expect.objectContaining({ conversation_id: run.conversation_id }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("stops before reading chats if the recorded destination no longer matches", async () => {
+    const entry = { ...log, chat_id: run.conversation_id };
+    const { find, read } = reader(
+      {
+        "workflows.run_get": [{ ...occurrence, routine_log: { ...entry, chat_id: "cnv_other" } }],
+      },
+      entry,
+    );
+    await expect(find()).resolves.toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an audience change between listing the message and opening it", async () => {

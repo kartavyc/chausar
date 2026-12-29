@@ -231,6 +231,7 @@ for (const language of ["en", "hi"] as const) {
     await expect(history).toContainText(
       language === "hi" ? "इसी Chausar सर्वर पर शुरू हुआ" : "Started on this Chausar server",
     );
+    await expect(history).toContainText(language === "hi" ? "चैट · Proofs" : "Chat · Proofs");
     const open = page.getByRole("button", {
       name: language === "hi" ? "जवाब खोलें" : "Open reply",
       exact: true,

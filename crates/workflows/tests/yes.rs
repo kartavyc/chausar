@@ -41,6 +41,7 @@ async fn a_routine_says_when_it_runs_and_every_word_it_is_asked() {
     )
     .await;
     assert_eq!(has(&q, "Routine"), "Chase");
+    assert_eq!(has(&q, "Reports in"), "A separate conversation for each run");
     assert!(has(&q, "When").contains("hour"), "{q:?}");
     assert_eq!(has(&q, "It goes on only when"), "It finds something");
     assert_eq!(has(&q, "What it is asked"), long.trim());
@@ -156,4 +157,34 @@ async fn a_token_inside_a_step_is_not_repeated_and_a_saved_one_is_named() {
         !steps.contains("abcdefgh") && steps.contains("not shown") && steps.contains("shop key"),
         "{steps}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn editing_a_paused_draft_does_not_promise_activation_or_offer_a_stale_revision() {
+    let (b, a) = bench().await;
+    let mut edit = json!({"title":"Samples","schedule":{"every":"1d"},"paused":true,
+        "do":{"prompt":"Check the sample order."}});
+    let saved = b.op("routines.save", edit.clone()).await;
+    let current = b.op("routines.get", json!({"id":saved["id"]})).await;
+    edit["id"] = saved["id"].clone();
+    edit["expected"] = current["revision"].clone();
+    edit["paused"] = json!(false);
+    let shown = question(&b, &a, "routines.save", edit.clone()).await;
+    assert_eq!(has(&shown, "After your yes"), "It stays switched off until somebody switches it on.");
+    edit["title"] = json!("Later version");
+    b.op("routines.save", edit.clone()).await;
+    let stale = a.call("routines.save", edit).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    let stale = a
+        .call(
+            "routines.resume",
+            json!({
+                "id":saved["id"],"expected":current["revision"],"hash":saved["hash"]
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert_eq!(b.sql("SELECT count(*) FROM approvals"), ["1"]);
+    assert_eq!(b.sql("SELECT state FROM routines"), ["paused"]);
 }

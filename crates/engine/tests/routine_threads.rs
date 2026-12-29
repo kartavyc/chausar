@@ -428,3 +428,57 @@ async fn a_question_does_not_make_mixed_or_private_work_safe_to_resume() {
         c.k.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn a_scheduled_follow_up_keeps_the_actual_report_chat_after_an_edit_and_restart() {
+    let model = Scripted::new([answer("Meera's proof needs a signature.")]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    let meera = call(&c, "conversations.create", json!({"title":"Meera orders"})).await;
+    let asha = call(&c, "conversations.create", json!({"title":"Asha orders"})).await;
+    let mut input = json!({"title":"Proofs","schedule":{"every":"1h","timezone":"Asia/Kolkata"},
+        "do":{"prompt":"Review the signed proof.","conversation_id":meera["id"]}});
+    let saved = call(&c, "routines.save", input.clone()).await;
+    let id = json!({"id":saved["id"]});
+    clock.advance(60 * MINUTE);
+    testkit::eventually("scheduled report", || {
+        c.read(|db| {
+            Ok(db
+                .prepare_cached("SELECT 1 FROM routine_log WHERE outcome='done' AND routine_id=?")?
+                .exists([saved["id"].as_str().unwrap()])?)
+        })
+        .unwrap()
+    })
+    .await;
+    let log = call(&c, "routines.history", id.clone()).await[0].clone();
+    assert_eq!(log["chat_id"], meera["id"]);
+    assert!(log["thread_id"].is_null());
+    assert_eq!(log["source"], "schedule");
+    assert_eq!(log["started_on"], "this_server");
+    assert_eq!(log["provenance"]["by"], "system:routines");
+    assert_eq!(log["provenance"]["schedule"], input["schedule"]);
+    let current = call(&c, "routines.get", id.clone()).await;
+    input["expected"] = current["revision"].clone();
+    input["id"] = saved["id"].clone();
+    input["do"]["conversation_id"] = asha["id"].clone();
+    input["schedule"]["every"] = json!("2h");
+    call(&c, "routines.save", input).await;
+    let c = open(testkit::power_cut(&c.k).home(&c.k).await, clock, &model).await;
+    let view = call(&c, "workflows.run_get", json!({"id":log["run_id"]})).await;
+    assert_eq!(view["routine_log"], log);
+    assert_eq!(call(&c, "routines.get", id.clone()).await["last"], log);
+    assert_eq!(call(&c, "routines.history", id.clone()).await[0], log);
+    // A step's requested destination alone is not evidence of an actual ask.
+    c.write(|tx| {
+        tx.execute(
+            "UPDATE runs SET actor=json_set(actor,'$.run_id','wfr_other') WHERE conversation_id=?",
+            [meera["id"].as_str().unwrap()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let unknown = call(&c, "routines.history", id).await;
+    assert!(unknown[0]["chat_id"].is_null() && unknown[0]["thread_id"].is_null());
+    assert_eq!(unknown[0]["run_id"], log["run_id"]);
+    c.k.shutdown().await;
+}

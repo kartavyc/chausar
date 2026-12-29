@@ -17,6 +17,17 @@ fn find(db: &Connection, ws: &str, occurrence: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
+// A configured destination alone cannot prove the agent ever reached it.
+// Bound the lookup to this occurrence's keyed asks, including continuations.
+fn reported_in(db: &Connection, ws: &str, routine: &str, occurrence: &str, chat: &str) -> Result<bool> {
+    Ok(db.prepare_cached(
+        "SELECT 1 FROM runs r JOIN conversations c ON c.id=r.conversation_id AND c.workspace_id=r.workspace_id
+         WHERE r.workspace_id=?1 AND r.conversation_id=?2 AND r.kind='ask'
+           AND r.key GLOB ?3 AND r.actor->>'$.kind'='workflow'
+           AND r.actor->>'$.workflow_id'=?4 AND r.actor->>'$.run_id'=?5 AND r.actor->>'$.step'='work'",
+    )?.exists(params![ws, chat, format!("wf:{occurrence}:work:*"), routine, occurrence])?)
+}
+
 pub(super) fn restored(tx: &Tx, id: &str) -> Result<()> {
     tx.execute(
         "UPDATE conversations SET auto_archived_at=NULL WHERE id=? AND auto_archived_at IS NOT NULL",
@@ -126,6 +137,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(PrivateChat(private)));
     s.provide(Arc::new(RoutineThreads {
         find,
+        reported_in,
         settle,
         private_input: crate::own::private_input::routine_notice,
     }));

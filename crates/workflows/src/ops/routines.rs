@@ -101,7 +101,8 @@ pub struct RoutineSwitchOn {
     pub read: bool,
 }
 
-fn private_input(threads: &RoutineThreads, db: &Connection, ws: &str, log: &mut Log) -> Result<()> {
+fn explain_log(threads: &RoutineThreads, db: &Connection, ws: &str, log: &mut Log) -> Result<()> {
+    log.locate(threads, db, ws)?;
     let Some(id) = log.run_id.as_deref() else { return Ok(()) };
     if let Some(notice) = (threads.private_input)(db, ws, id)? {
         log.recovery = Some(match log.recovery.take() {
@@ -125,7 +126,7 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
             .map(|r| {
                 let mut last = routines::history(c, &r.id, 0, 1)?.pop();
                 if let Some((threads, log)) = threads.as_deref().zip(last.as_mut()) {
-                    private_input(threads, c, &ws, log)?;
+                    explain_log(threads, c, &ws, log)?;
                 }
                 let active = routines::active(c, &ws, &r.id, true)?;
                 let run_revision = active.as_ref().and_then(|a| a.start.as_ref()?.revision.clone());
@@ -166,9 +167,25 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
             .collect()
     })
 }
-async fn save(ctx: Ctx, i: RoutineSave) -> Result<Routine> {
+async fn save(ctx: Ctx, mut i: RoutineSave) -> Result<Routine> {
     let ws = ctx.workspace()?.to_string();
     ctx.read(|db| ai::authorise(&ctx, db, &i))?;
+    if let Some(id) = &i.id {
+        let old = ctx.read(|db| routines::get(db, &ws, id))?;
+        old.check_revision(i.expected.as_deref())?;
+        // Keep the decision and the authors tied to this version through validation
+        // and the final write, even for callers that omitted the optional revision.
+        i.expected = Some(old.revision()?);
+        if old.state == RoutineState::Paused {
+            i.paused = true;
+        } else if i.paused
+            && matches!(ctx.actor, chausar_kernel::Actor::Agent { .. })
+            && ctx.approval().is_none()
+        {
+            // A draft may have been switched on since the policy check.
+            return Err(routines::changed());
+        }
+    }
     let hands = routines::hands_after(&ctx, &i).await?;
     routines::check(&ctx, &i, &hands).await?;
     ctx.write(|tx| {
@@ -178,14 +195,19 @@ async fn save(ctx: Ctx, i: RoutineSave) -> Result<Routine> {
     })
 }
 /// What saving it allows. Switched on, it is a standing rule.
-fn save_facts(v: &Value) -> Facts {
+async fn save_facts(ctx: Ctx, v: Value) -> Facts {
+    let editing = v["id"].is_string();
+    let paused = editing && find(&ctx, &v).await.is_ok_and(|old| old.state == RoutineState::Paused);
+    // Replacing a running routine with a draft also switches it off. An agent
+    // cannot use the permission to prepare drafts to make that decision.
+    let replaces = editing && !paused && matches!(ctx.actor, chausar_kernel::Actor::Agent { .. });
     let title = v["title"].as_str().unwrap_or("a routine").trim();
     let off = v["paused"] == json!(true);
     let body = serde_json::from_value::<RoutineBody>(v.clone()).ok();
     let what = body.as_ref().map_or("What it does cannot be read.".into(), RoutineBody::words);
-    let on = if off { "switched off" } else { "and let it run by itself" };
+    let on = if off || paused { "switched off" } else { "and let it run by itself" };
     Facts {
-        effect: (!off).then_some(Effect::Admin),
+        effect: (!off || replaces).then_some(Effect::Admin),
         summary: Some(format!("Save the routine \"{title}\" {on}. {what}")),
         content: body.and_then(|b| b.hash().ok()),
         ..Default::default()
@@ -302,10 +324,16 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("routines.save", "Save a routine")
             .describe("Something to do again and again, or once later: a schedule (cron, crons for up to eight independent expressions, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. Set ends_at (Unix milliseconds) only for recurring schedules. Scheduled agents can report complete=true to finish early. Only the owner can extend or remove a deadline. With `paused` it waits for the owner to switch it on.")
-            .facts(save_facts)
+            .facts_in(save_facts)
             .ready(|c, v| async move {
-                let i = chausar_kernel::op::parse(v)?;
-                c.read(|db| ai::authorise(&c, db, &i))
+                let i: RoutineSave = chausar_kernel::op::parse(v)?;
+                c.read(|db| {
+                    ai::authorise(&c, db, &i)?;
+                    if let Some(id) = &i.id {
+                        routines::get(db, c.workspace()?, id)?.check_revision(i.expected.as_deref())?;
+                    }
+                    Ok(())
+                })
             })
             .shows_or(super::yes::save),
         save,
@@ -381,6 +409,7 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::resume)
             .ready(|c, v| async move {
                 let r = find(&c, &v).await?;
+                r.check_revision(v["expected"].as_str())?;
                 if r.body.event_watch().is_some() || r.body.script().is_some() {
                     deadline::owner(&c)?;
                 }
@@ -412,10 +441,7 @@ pub fn register(s: &mut Setup) {
                 let mut logs = routines::history(db, &r.id, from, i.limit.unwrap_or(200).clamp(1, 2000))?;
                 if let Some(threads) = c.k.ext::<RoutineThreads>() {
                     for log in &mut logs {
-                        if let Some(id) = log.run_id.as_deref() {
-                            log.thread_id = (threads.find)(db, &ws, id)?;
-                        }
-                        private_input(&threads, db, &ws, log)?;
+                        explain_log(&threads, db, &ws, log)?;
                     }
                 }
                 Ok(logs)
