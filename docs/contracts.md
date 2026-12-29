@@ -417,6 +417,8 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## connect
 
+- `inbox.propose_reply_change {conversation: {thread_id, route}, connection_id, reply_revision, reply? | signature?}` proposes one shared email reply by exact title and body, or one signature. Use the route and revision from `inbox.thread`. The request must come from a private owner chat. The owner can compare the proposed text with the current sender’s library before deciding. A changed mailbox, thread, permission or library invalidates the review. Saving wording and sending mail are separate decisions.
+
 - To disconnect one account, pass its original `removal_review` from `connections.list`, `connections.get` or the WhatsApp QR step as `connections.remove {id, review}`. Use the same pair from `mcp.list` for `mcp.remove`. The engine checks the owner, workspace, account, destination, permissions and saved sign-in in the deletion transaction. On conflict, reopen the account and review it again. Never retry without the review. Existing owner scripts can still request an unconditional removal by ID.
 - A team restriction and the owner’s tool choice both apply. The owner can remove individual actions from a supported nested batch before approval. Only the reviewed remainder can run. A withdrawn connection can leave an undispatched action safe to retry.
 - `mcp.review_program {id, path}` lets the local owner review a replacement executable for a failed server. `mcp.install_program {id, review, agreed}` consumes that review and pins a private copy. Startup, saved credentials and tool selection retain separate checks.

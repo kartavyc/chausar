@@ -15211,6 +15211,18 @@ export type ReplyCandidate = {
   purpose: string;
 };
 
+export type ReplyChange = {
+  /** The thread ID and route from inbox.thread. */
+  conversation: LibraryFor;
+  /** Copy thread.connection_id and reply_revision from that same result. */
+  connection_id: string;
+  reply_revision: string;
+  /** Add a reply or replace only the reply with this exact title. */
+  reply?: ReplySnippet | null;
+  /** Set the shared signature instead of a reply. */
+  signature?: string | null;
+};
+
 /** Something a reply may mean, in a playbook's own terms. */
 export type ReplyIntent = {
   /** What a playbook switches on, such as `promise`. */
@@ -16118,6 +16130,7 @@ export type RoutineLog = {
   /** `schedule`, `manual`, `test`, `agent` or `workflow`. */
   source: string;
   run_id?: string | null;
+  started_on?: WorkflowStartHost | null;
   /** Dedicated conversation for this occurrence, when available in routine history. */
   thread_id?: string | null;
   /** This occurrence reached its own agent step. Reply access is checked in chat. */
@@ -16166,6 +16179,8 @@ export type RoutinePreview = {
 };
 
 export type RoutineProvenance = {
+  /** How a script was involved, independent of the authenticated caller and schedule. */
+  script?: RoutineScriptStart | null;
   /** Authenticated caller, independent of the authors of the routine. */
   by: string;
   ends_at?: number | null;
@@ -16317,6 +16332,8 @@ export type RoutineScriptReview = {
   /** What the script is given, in words. Empty when it is given only the time. */
   reads: string[];
 };
+
+export type RoutineScriptStart = "request" | "check";
 
 export type RoutineScriptState = "approved" | "unreviewed" | "changed";
 
@@ -21775,6 +21792,8 @@ export type WorkflowRunRow = {
   state: WorkflowRunState;
   mode: WorkflowRunMode;
   cause: WorkflowRunCause;
+  started_on?: WorkflowStartHost | null;
+  via?: WorkflowStartRoute | null;
   error?: WorkflowRunError | null;
   /** What it is waiting for, most urgent first. */
   waits: WorkflowRunWait[];
@@ -21816,6 +21835,8 @@ export type WorkflowRunView = {
   finished_at?: number | null;
   created_at: number;
   updated_at: number;
+  started_on?: WorkflowStartHost | null;
+  via?: WorkflowStartRoute | null;
   /** The original routine occurrence, including on a child workflow. */
   routine_log?: RoutineLog | null;
   definition: WorkflowDefinition;
@@ -21954,6 +21975,10 @@ export type WorkflowStart = {
   /** Same key, same run: repeating the call never starts a second one. */
   key?: string | null;
 };
+
+export type WorkflowStartHost = "this_server" | "another_server";
+
+export type WorkflowStartRoute = "script_request" | "scheduled_script" | "webhook" | "agent_webhook" | "retry";
 
 export type WorkflowState = "draft" | "live" | "paused" | "archived";
 
@@ -22329,6 +22354,7 @@ export type Yes = {
 export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "agents.propose_profile",
   "computer.sandbox_create",
+  "inbox.propose_reply_change",
   "mail.delete_folder",
   "messages.request_side_work",
   "money.bank_confirm",
@@ -23942,6 +23968,8 @@ export interface Ops {
   "inbox.pairing": { input: SenderPairingThread; output: SenderPairingStatus };
   /** Look at a person and their channels (read) */
   "inbox.person": { input: ById; output: Person };
+  /** Review a shared email reply or signature (write) */
+  "inbox.propose_reply_change": { input: ReplyChange; output: Done };
   /** Set a reply reminder (write) */
   "inbox.remind": { input: ReplyReminder; output: Thread };
   /** Reopen a conversation (write) */
