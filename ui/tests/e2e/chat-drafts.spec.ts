@@ -361,6 +361,8 @@ test("retrying a direct message after a lost response reopens the original reply
   await expect(
     page.getByRole("textbox", { name: "Draft awaiting delivery confirmation" }),
   ).not.toBeEditable();
+  await expect(page.getByText("Original message", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Retrying keeps any later edits/)).toBeVisible();
   await button(page, "Retry this message").click();
   await expect(box(page)).toBeEditable();
   await expect(button(page, "Saved drafts (1)")).toHaveCount(0);

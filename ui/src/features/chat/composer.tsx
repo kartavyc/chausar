@@ -280,6 +280,7 @@ export function Composer({
     draftSource.set((d) => ({ ...d, text: value }));
   };
   const [sending, setSending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<string>();
   const [talking, setTalking] = useState(false);
   const removed =
     reply?.sender.kind === "agent" &&
@@ -889,7 +890,12 @@ export function Composer({
         toastError(error);
       } else {
         if (!hasContents(current) && !current.choice) restore(draftSource, id);
-        toastError(channelRecoveryError());
+        const receipt = draft.channelReceipt;
+        if (receipt?.direct && draftSource.get().channelReceipt?.id === receipt.id) {
+          setUnconfirmed(receipt.id);
+        } else {
+          toastError(channelRecoveryError());
+        }
       }
     } finally {
       setSending(false);
@@ -898,6 +904,9 @@ export function Composer({
   if (recovering)
     return (
       <div data-screen-composer="" className="rounded-xl border border-field/60 bg-surface">
+        {draft.channelReceipt?.direct && (
+          <p className="px-3.5 pt-3 text-sm font-medium text-fg2">{t("Original message")}</p>
+        )}
         <textarea
           ref={area}
           data-message=""
@@ -913,7 +922,13 @@ export function Composer({
           </p>
         )}
         {conversationId && <DraftQuoteList quotes={quotes} chat={conversationId} />}
-        <DraftTools source={draftSource} save={save} busy={sending} focus={() => area.current?.focus()} />
+        <DraftTools
+          source={draftSource}
+          save={save}
+          busy={sending}
+          retryFailed={unconfirmed === draft.channelReceipt?.id}
+          focus={() => area.current?.focus()}
+        />
         <div className="flex justify-end p-1.5">
           <Button
             kind="primary"

@@ -12,6 +12,7 @@ export function DraftTools({
   source,
   save,
   busy,
+  retryFailed,
   focus,
   inline,
 }: {
@@ -20,6 +21,7 @@ export function DraftTools({
   source: DraftStore;
   save?: () => void;
   busy: boolean;
+  retryFailed?: boolean;
   focus: () => void;
 }) {
   const [open, show] = useState(false);
@@ -46,7 +48,11 @@ export function DraftTools({
         <p role="status" className="order-first w-full px-1 py-1">
           {recovering
             ? draft.channelReceipt?.direct
-              ? t("Delivery was not confirmed. Retry this message or set the draft aside.")
+              ? retryFailed
+                ? t(
+                    "We couldn’t confirm delivery. Check the chat. If you took this message back, set this copy aside.",
+                  )
+                : t("Delivery was not confirmed. Retrying keeps any later edits.")
               : t("Delivery was not confirmed. Retry with the original team or set this draft aside.")
             : t("Delivery was not confirmed. Check the conversation before sending again.")}
         </p>

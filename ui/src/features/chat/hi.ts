@@ -581,8 +581,10 @@ export const hi = {
   "Could not confirm the original send. Check the conversation or set this draft aside.":
     "पहले भेजे गए संदेश की पुष्टि नहीं हो सकी। बातचीत देखें या यह ड्राफ़्ट अलग रखें।",
   "Draft awaiting delivery confirmation": "ड्राफ़्ट जिसके पहुँचने की पुष्टि बाकी है",
-  "Delivery was not confirmed. Retry this message or set the draft aside.":
-    "संदेश पहुँचने की पुष्टि नहीं हुई। इसी संदेश को फिर से भेजें या ड्राफ़्ट अलग रखें।",
+  "Delivery was not confirmed. Retrying keeps any later edits.":
+    "संदेश पहुँचने की पुष्टि नहीं हुई। फिर से कोशिश करने पर बाद के बदलाव बने रहेंगे।",
+  "We couldn’t confirm delivery. Check the chat. If you took this message back, set this copy aside.":
+    "पहले भेजे गए संदेश की पुष्टि नहीं हो सकी। चैट देखें। अगर आपने संदेश वापस लिया था, तो यह कॉपी अलग रखें।",
   "Retry this message": "इसी संदेश को फिर से भेजें",
   "Retry original send": "उसी टीम को फिर से भेजें",
   "Set aside this draft": "यह ड्राफ़्ट अलग रखें",
