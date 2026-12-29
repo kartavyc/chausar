@@ -9,6 +9,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → AI usage | Run a model and an agent in one workflow, restart and compare the daily breakdown with the exported costs. | ai-usage | 3 | |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
+| Settings → Another Codex account | Cancel setup, resolve duplicate names, confirm a plan and model, then switch back after a restart. Use two fictional accounts in English and Hindi. | named-codex | 2 | |
 | Start → Choose an AI | Choose where to work and explore one server without dismissing another’s welcome. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 7 | start.png explore.png resumed.png |
 | Start → Try an example | Resolve a scheduling conflict and preview a reply before connecting an AI. Keep any existing draft in the chosen workspace. | try-example | 2 | schedule.png schedule-mobile.png choose-mobile.png schedule-draft.png |
 | Setup → Resume | Keep each computer’s plan choice across reloads. Return to the requested document, resume a download and separate testing from saving. | start-resume | 5 | |
@@ -38,7 +39,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Inbox → More → Allow for one hour | Choose the hour on two pending requests with a fast desktop clock. Both use one deadline and at most ten further writes. Test the eleventh. | approval-window | 2 | hour.png |
 | Chat → Exclude a photo | Keep the original visible and exclude one image from future requests. Check what reaches the next request and what a second member can change. | chat-exclude-image | 2 | |
 | Chat → Preview files | Preview the sent revision of images, video, Markdown, code, inert HTML and PDF text. Try to load external content, swap workspaces or download the wrong version. | chat-file-previews | 4 | |
-| Chat → Deliver a file | Verify the exact revision and prior versions. Cancel a reply before it can deliver its file. | chat-deliverable | 3 | handover.png history.png original.png |
+| Chat → Deliver a file | Verify the exact revision and prior versions. Stop a reply after a saved change. Only the confirmed write belongs in the history. Keep the undelivered draft private. | chat-deliverable | 4 | handover.png history.png original.png |
 | Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
 | Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
 | Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 4 | |
@@ -71,6 +72,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 2 | conflict.png |
 | Agents → Computers | Reorder servers by mouse or keyboard. Verify unread counts and updated number keys after reload. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 7 | numbered.png |
+| Desktop → Switch computers | Keep drafts in separate windows. Retry with a changed grant, a closed window and a forgotten login. Check the Hindi fallback at 390 pixels. | computer-windows | 5 | |
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 4 | recovered.png |
 | Browser → Share a tab in a side chat | Check saved, queued and private side chats. Share one tab with one chat. Change the parent into a team before sending and recover the draft. | browser-side-entry | 5 | side-busy.png main-busy.png side-picker.png side-mention.png side-result.png |
@@ -135,7 +137,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 6 | folder.png hi.png |
 | Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 6 | team.png |
-| Chat → Follow ongoing work | Reload a failed helper and distinguish an earlier edit, a sign-in and a timed retry on a narrow screen. | chat-progress-queue | 2 | |
+| Chat → Follow ongoing work | Distinguish an earlier edit, sign-in, timed retry and pending AI session. Change the model during a reply and check that each queued message runs once. | chat-progress-queue | 4 | |
 | Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
 | Chat → Shared drafts | Switch accounts in one tab while editing a queued message. Keep the draft, edit and workspace private to their author. | chat-shared | 6 | people.png shared.png |
@@ -406,7 +408,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workflows → Preview a proposal | Change a starter, inspect known prices and recover an unsaved proposal in Hindi without activating or spending. | workflow-proposals | 4 | |
 | Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. | desktop-updates | 4 | |
 | AI → Refresh usage | Ask a local Codex program for changed limits without making a model request. | codex-limits-refresh | 1 | |
-| Desktop → Activity strip | Show, resize and hide the strip with a simulated native bridge. Check stale review actions and deny browser and paired sessions. | activity-strip | 5 | |
+| Desktop → Activity strip | Choose computers, change size, enable trackpad feedback and hide the strip. Remove a login, disconnect a computer and check viewer limits with a simulated native bridge. | activity-strip | 10 | |
 | Agents → Fresh context | Check the server default, an individual choice and inheritance across reloads in English and Hindi. | agent-started-chats | 2 | |
 | Servers → Separate logins | Pair two members on one local server, keep drafts apart and remove a revoked login without losing the other. | server-logins | 1 | |
 | Marketplace → Review installed parts | Reject stale skill and routine selections. Enable an installed skill and a paused routine separately. | market-agent-parts | 2 | |
