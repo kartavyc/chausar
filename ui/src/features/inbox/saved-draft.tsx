@@ -87,7 +87,7 @@ export function SavedDraft({
       parent,
       files,
     ]);
-  const [review, show] = useState<string>(() => (startReview ? snapshot() : undefined));
+  const [review, show] = useState<string | undefined>(() => (startReview ? snapshot() : undefined));
   const changed = review !== undefined && review !== snapshot();
   const label = files ? t("Review files") : t("Review draft");
   const copy = (withFiles?: Picked[]) => {

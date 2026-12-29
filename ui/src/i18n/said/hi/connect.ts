@@ -3,8 +3,8 @@ import type { Words } from "../../said-match";
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
   "Read formatted email from the original mailbox": "मूल मेल खाते से फ़ॉर्मैट सहित ईमेल पढ़ें",
-  "That is more than 50 addresses.": "यह 50 से ज़्यादा पते हैं।",
   "Find mail servers": "मेल सर्वर खोजें",
+  "Use at most 50 addresses, including To.": "मुख्य प्राप्तकर्ता सहित अधिकतम 50 पते डालें।",
   "Ask for saved reply changes in a private chat with the owner.":
     "सहेजे गए जवाब में बदलाव के लिए मालिक के साथ निजी चैट में पूछें।",
   "Propose one reply or one signature at a time.": "एक बार में एक जवाब या एक हस्ताक्षर सुझाएँ।",

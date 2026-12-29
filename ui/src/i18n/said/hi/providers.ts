@@ -209,6 +209,7 @@ export const hi: Words = {
   "Switch off an AI provider": "AI प्रदाता बंद करें",
   "Test an AI provider": "AI प्रदाता को आज़माएँ",
   "That does not look like a key.": "यह कुंजी जैसी नहीं लगती।",
+  "That is more than 50 addresses.": "यह 50 से ज़्यादा पते हैं।",
   "That program is not on this computer.": "वह प्रोग्राम इस कंप्यूटर पर नहीं है।",
   "That provider no longer exists.": "वह प्रदाता अब नहीं है।",
   "The end must be after the start.": "अंत शुरू के बाद का होना चाहिए।",

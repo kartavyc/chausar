@@ -19342,7 +19342,7 @@
     },
     {
       "text": "That is more than 50 addresses.",
-      "crate": "connect"
+      "crate": "providers"
     },
     {
       "text": "That is no goal of this week.",
@@ -26215,6 +26215,10 @@
     {
       "text": "Use at most 20 filters.",
       "crate": "business"
+    },
+    {
+      "text": "Use at most 50 addresses, including To.",
+      "crate": "connect"
     },
     {
       "text": "Use auto_reply, archived, or state: and the name of a state, such as state:won.",

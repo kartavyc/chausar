@@ -134,7 +134,7 @@ pub(super) fn check_new(c: &Ctx, i: &SendInput) -> Result<()> {
 fn check_limit(addresses: &str) -> Result<()> {
     // The single To address counts too.
     if crate::tools::split_addresses(addresses).len() >= 50 {
-        return Err(Error::invalid("That is more than 50 addresses."));
+        return Err(Error::invalid("Use at most 50 addresses, including To."));
     }
     Ok(())
 }
