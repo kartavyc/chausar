@@ -15,7 +15,7 @@ use rusqlite::{Connection, ToSql};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -373,9 +373,16 @@ fn where_clause(
     q: &Query,
     place: &Place,
     today: NaiveDate,
+    hidden: &BTreeSet<String>,
 ) -> Result<Built> {
     let mut params: Vec<Sql> = vec![Sql::Text(ws.into()), Sql::Text(t.name.clone())];
     let mut parts = vec!["o.workspace_id = ?".to_string(), "o.type = ?".into(), objects::live_sql("o")];
+    let mut relation_scope = "";
+    if !hidden.is_empty() {
+        params.push(Sql::Text(serde_json::to_string(hidden)?));
+        parts.push("o.id NOT IN (SELECT value FROM json_each(?3))".into());
+        relation_scope = "AND r.id NOT IN (SELECT value FROM json_each(?3))";
+    }
     if !q.include_archived {
         parts.push("o.archived_at IS NULL".into());
     }
@@ -410,7 +417,7 @@ fn where_clause(
             parts.push(format!(
                 "EXISTS (SELECT 1 FROM object_links l JOIN objects r ON r.id = l.to_id
                 WHERE l.from_id = o.id AND l.workspace_id = o.workspace_id AND r.workspace_id = o.workspace_id
-                AND l.rel = '{rel}' AND {} AND {cond})",
+                AND l.rel = '{rel}' {relation_scope} AND {} AND {cond})",
                 objects::live_sql("r")
             ));
         } else {
@@ -494,11 +501,21 @@ impl P<'_> {
 }
 
 pub fn run(c: &Connection, ws: &str, q: &Query, now: Ms) -> Result<QueryResult> {
+    run_visible(c, ws, q, now, &BTreeSet::new())
+}
+
+pub(crate) fn run_visible(
+    c: &Connection,
+    ws: &str,
+    q: &Query,
+    now: Ms,
+    hidden: &BTreeSet<String>,
+) -> Result<QueryResult> {
     register(c)?;
     let t = types::get(c, ws, &q.type_)?;
     let place = util::place(c, ws)?;
     let today = place.day(now);
-    let w = where_clause(c, ws, &t, q, &place, today)?;
+    let w = where_clause(c, ws, &t, q, &place, today, hidden)?;
     let total: u64 = c.query_row(
         &format!("SELECT count(*) FROM objects o WHERE {}", w.sql),
         P(&w.params).refs().as_slice(),

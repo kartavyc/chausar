@@ -1,4 +1,11 @@
 export const hi = {
+  "Check your workspace and editing access before saving.": "सहेजने से पहले कार्यक्षेत्र और बदलाव करने की अनुमति जाँचें।",
+  "This record is no longer available to edit.": "अब इस रिकॉर्ड में बदलाव नहीं किया जा सकता।",
+  "Latest saved changes": "हाल में सहेजे गए बदलाव",
+  "This record changed since you opened it.": "आपके खोलने के बाद यह रिकॉर्ड बदल गया।",
+  "Keep this draft open until the customer is active again.": "ग्राहक के फिर से सक्रिय होने तक यह मसौदा खुला रखें।",
+  "Check the saved changes above. Keep your edits, then review the draft before saving.":
+    "ऊपर सहेजे गए बदलाव देखें। अपने बदलाव रखें और सहेजने से पहले मसौदा जाँचें।",
   "Draft previews and their earlier versions": "मसौदा पूर्वावलोकन और उनके पिछले संस्करण",
   "Customer record and sources": "ग्राहक का रिकॉर्ड और स्रोत",
   Tags: "टैग",

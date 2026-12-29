@@ -123,7 +123,7 @@ test("a record is added from a form made from its kind, and changed", async ({ p
   expect(found.rows[0]?.fields.phone).toBeUndefined();
   const p = page.getByRole("complementary", { name: "Details" });
   await p.getByRole("button", { name: "Change", exact: true }).click();
-  const c = page.getByRole("dialog", { name: "Change this lead" });
+  const c = page.getByRole("dialog", { name: "Edit lead", exact: true });
   await c.getByLabel("Company").fill("Menon Textiles");
   await c.getByRole("button", { name: "Save", exact: true }).click();
   await expect

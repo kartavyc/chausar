@@ -75,6 +75,11 @@ test("customer tag and status edits use the viewed revision and refresh their fi
   );
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit.getByText("This record changed since you opened it.")).toBeVisible();
+  await expect(edit.getByLabel("New tag")).toHaveValue("repeat");
+  await edit.getByRole("button", { name: "Keep my edits" }).click();
+  await expect(edit.getByRole("button", { name: "Remove tag priority" })).toBeVisible();
+  await expect(edit.getByRole("button", { name: "Remove tag print" })).toHaveCount(0);
+  await expect(edit.getByLabel("New tag")).toHaveValue("repeat");
   await edit.getByRole("button", { name: "Cancel", exact: true }).click();
 
   await expect(panel).toContainText("priority");
@@ -97,3 +102,48 @@ test("customer tag and status edits use the viewed revision and refresh their fi
   expect(stored.state).toBe("churned");
   expect(stored.fields.tags).toEqual(["repeat"]);
 });
+
+for (const language of ["en", "hi"] as const) {
+  test(`${language}: keep a draft commitment across a status change and review before saving`, async ({
+    page,
+    app,
+  }) => {
+    const ws = await app.workspace("Orchid Studio");
+    const customer = (await app.call(
+      "objects.create",
+      { type: "customer", fields: { name: "Orchid" } },
+      ws,
+    )) as Obj;
+    await page.addInitScript((prefs) => localStorage.setItem("chausar.prefs", JSON.stringify(prefs)), {
+      language,
+      lookedAround: [ws],
+    });
+    await app.open(page, "/customers?panel=customer:" + customer.id, ws);
+    const hi = language === "hi";
+    await page.getByRole("button", { name: hi ? "जानकारी जोड़ें" : "Add update", exact: true }).click();
+    const form = page.getByRole("dialog", { name: /Orchid/ });
+    await form.getByRole("radio", { name: hi ? "वादा" : "Commitment", exact: true }).click();
+    const title = form.getByLabel(hi ? "क्या वादा किया था" : "What was promised");
+    await title.fill("Bring samples");
+    await form.getByLabel(hi ? "तय तारीख" : "Due date").fill("2027-01-04");
+    const save = form.getByRole("button", { name: hi ? "सहेजें" : "Save", exact: true });
+    const paused = (await app.call(
+      "objects.move",
+      { id: customer.id, version: customer.version, event: "pause" },
+      ws,
+    )) as Obj;
+    await expect(form).toContainText(hi ? "यह मसौदा खुला रखें" : "Keep this draft open");
+    await expect(save).toBeDisabled();
+    await expect(title).toHaveValue("Bring samples");
+    await app.call("objects.move", { id: customer.id, version: paused.version, event: "resume" }, ws);
+    await form.getByRole("button", { name: hi ? "मेरे बदलाव रखें" : "Keep my edits" }).click();
+    await expect(title).toHaveValue("Bring samples");
+    expect(await app.call("objects.query", { type: "commitment" }, ws)).toMatchObject({ total: 0 });
+    await save.click();
+    await expect(form).toBeHidden();
+    expect(await app.call("objects.query", { type: "commitment" }, ws)).toMatchObject({
+      total: 1,
+      rows: [{ fields: { to: customer.id, title: "Bring samples", due_on: "2027-01-04" } }],
+    });
+  });
+}

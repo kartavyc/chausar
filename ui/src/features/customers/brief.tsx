@@ -50,7 +50,12 @@ export function Brief({ customer }: { customer: Obj }) {
   const has = useHas("briefings.customer");
   const may = useMay("briefings.customer");
   const q = useOp("briefings.customer", { id: customer.id }, { ...refresh, enabled: may });
-  const [review, setReview] = useState<{ source: CustomerSource; draft: boolean; zone: string } | null>(null);
+  const [review, setReview] = useState<{
+    source: CustomerSource;
+    draft: boolean;
+    zone: string;
+    version: number;
+  } | null>(null);
   const [more, expand] = useState(false);
   const [allOpen, expandOpen] = useState(false);
   const [checking, check] = useState(false);
@@ -62,6 +67,11 @@ export function Brief({ customer }: { customer: Obj }) {
       mounted.current = false;
     };
   }, []);
+
+  const version = useRef(customer.version);
+  useLayoutEffect(() => {
+    version.current = customer.version;
+  }, [customer.version]);
 
   // A result may have been on screen for a while. Re-read under the current permissions
   // before opening evidence, preparing a message or copying any words.
@@ -77,6 +87,7 @@ export function Brief({ customer }: { customer: Obj }) {
       !b ||
       b.customer_id !== customer.id ||
       b.version !== customer.version ||
+      version.current !== customer.version ||
       b.day !== q.data?.day ||
       b.timezone !== q.data?.timezone ||
       !find(b, s)
@@ -88,7 +99,6 @@ export function Brief({ customer }: { customer: Obj }) {
   }
 
   if (!has || !may) return null;
-  if (q.error) return <ErrorNote error={q.error} onRetry={() => void q.refetch()} />;
   function item(s: CustomerSource, zone: string, canDraft: boolean) {
     const parts = context(s, zone).filter(Boolean);
     return (
@@ -99,7 +109,7 @@ export function Brief({ customer }: { customer: Obj }) {
             className="min-w-0 flex-1 rounded-sm text-left hover:underline wrap-anywhere"
             disabled={checking}
             onClick={async () => {
-              if (await current(s)) setReview({ source: s, draft: false, zone });
+              if (await current(s)) setReview({ source: s, draft: false, zone, version: customer.version });
             }}
           >
             <span className="block text-sm text-fg2">{parts.join(" · ")}</span>
@@ -112,7 +122,7 @@ export function Brief({ customer }: { customer: Obj }) {
               aria-label={t("Draft a follow-up about {title}", { title: s.title })}
               disabled={checking}
               onClick={async () => {
-                if (await current(s)) setReview({ source: s, draft: true, zone });
+                if (await current(s)) setReview({ source: s, draft: true, zone, version: customer.version });
               }}
             >
               {t("Draft")}
@@ -134,7 +144,7 @@ export function Brief({ customer }: { customer: Obj }) {
     <section aria-label={t("Customer brief")}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="mr-auto font-semibold">{t("Customer brief")}</h3>
-        {active && <AddUpdate customer={customer} />}
+        <AddUpdate customer={customer} />
         <IconButton
           icon={RefreshCw}
           size="sm"
@@ -143,80 +153,88 @@ export function Brief({ customer }: { customer: Obj }) {
           onClick={() => void q.refetch()}
         />
       </div>
-      <Load query={q} rows={2}>
-        {(b) => {
-          if (b.customer_id !== customer.id || b.version !== customer.version)
-            return <p className="text-mute">{t("Refresh the brief to see recent changes.")}</p>;
-          const empty = !b.upcoming && !b.open.length && !b.recent.length;
-          const selected =
-            review && (!review.draft || active) && review.zone === b.timezone && find(b, review.source);
-          return (
-            <>
-              {empty && (
-                <p className="text-sm text-mute">
-                  {t("No appointments, commitments, open deals or notes to show yet.")}
-                </p>
-              )}
-              {b.upcoming && <List>{item(b.upcoming, b.timezone, true)}</List>}
-              {b.open.length > 0 && (
-                <>
-                  <List aria-label={t("Open commitments and deals")}>
-                    {b.open.slice(0, allOpen ? undefined : 4).map((s) => item(s, b.timezone, true))}
-                  </List>
-                  {b.open.length > 4 && (
-                    <Button size="sm" onClick={() => expandOpen(!allOpen)}>
-                      {allOpen ? t("Show less") : t("Show all {n}", { n: b.open.length })}
-                    </Button>
-                  )}
-                </>
-              )}
-              {b.recent.length > 0 && (
-                <>
-                  <h4 className="mt-3 font-medium">{t("Recent records and evidence")}</h4>
-                  <List>
-                    {b.recent
-                      .slice(0, more ? undefined : 3)
-                      .map((s) => item(s, b.timezone, s.topic === "met"))}
-                  </List>
-                  {b.recent.length > 3 && (
-                    <Button size="sm" onClick={() => expand(!more)}>
-                      {more ? t("Show less") : t("Show all {n}", { n: b.recent.length })}
-                    </Button>
-                  )}
-                </>
-              )}
-              {b.limited && (
-                <p className="mt-2 text-sm text-mute">
-                  {t("This brief covers a selection of linked records.")}
-                </p>
-              )}
-              {review &&
-                (selected ? (
-                  review.draft ? (
-                    <Draft
-                      key={selected.id}
-                      customer={customer.title}
-                      source={selected}
-                      zone={b.timezone}
-                      verify={() => current(selected)}
-                      close={() => setReview(null)}
-                    />
+      {q.error ? (
+        <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+      ) : (
+        <Load query={q} rows={2}>
+          {(b) => {
+            if (b.customer_id !== customer.id || b.version !== customer.version)
+              return <p className="text-mute">{t("Refresh the brief to see recent changes.")}</p>;
+            const empty = !b.upcoming && !b.open.length && !b.recent.length;
+            const selected =
+              review &&
+              review.version === b.version &&
+              (!review.draft || active) &&
+              review.zone === b.timezone &&
+              find(b, review.source);
+            return (
+              <>
+                {empty && (
+                  <p className="text-sm text-mute">
+                    {t("No appointments, commitments, open deals or notes to show yet.")}
+                  </p>
+                )}
+                {b.upcoming && <List>{item(b.upcoming, b.timezone, true)}</List>}
+                {b.open.length > 0 && (
+                  <>
+                    <List aria-label={t("Open commitments and deals")}>
+                      {b.open.slice(0, allOpen ? undefined : 4).map((s) => item(s, b.timezone, true))}
+                    </List>
+                    {b.open.length > 4 && (
+                      <Button size="sm" onClick={() => expandOpen(!allOpen)}>
+                        {allOpen ? t("Show less") : t("Show all {n}", { n: b.open.length })}
+                      </Button>
+                    )}
+                  </>
+                )}
+                {b.recent.length > 0 && (
+                  <>
+                    <h4 className="mt-3 font-medium">{t("Recent records and evidence")}</h4>
+                    <List>
+                      {b.recent
+                        .slice(0, more ? undefined : 3)
+                        .map((s) => item(s, b.timezone, s.topic === "met"))}
+                    </List>
+                    {b.recent.length > 3 && (
+                      <Button size="sm" onClick={() => expand(!more)}>
+                        {more ? t("Show less") : t("Show all {n}", { n: b.recent.length })}
+                      </Button>
+                    )}
+                  </>
+                )}
+                {b.limited && (
+                  <p className="mt-2 text-sm text-mute">
+                    {t("This brief covers a selection of linked records.")}
+                  </p>
+                )}
+                {review &&
+                  (selected ? (
+                    review.draft ? (
+                      <Draft
+                        key={selected.id}
+                        customer={customer.title}
+                        source={selected}
+                        zone={b.timezone}
+                        verify={() => current(selected)}
+                        close={() => setReview(null)}
+                      />
+                    ) : (
+                      <BriefSource source={selected} brief={b} close={() => setReview(null)} />
+                    )
                   ) : (
-                    <BriefSource source={selected} brief={b} close={() => setReview(null)} />
-                  )
-                ) : (
-                  <Dialog
-                    open
-                    onOpenChange={() => setReview(null)}
-                    title={t("The record changed or can’t be checked. Review the brief again.")}
-                  >
-                    <Button onClick={() => setReview(null)}>{t("Close")}</Button>
-                  </Dialog>
-                ))}
-            </>
-          );
-        }}
-      </Load>
+                    <Dialog
+                      open
+                      onOpenChange={() => setReview(null)}
+                      title={t("The record changed or can’t be checked. Review the brief again.")}
+                    >
+                      <Button onClick={() => setReview(null)}>{t("Close")}</Button>
+                    </Dialog>
+                  ))}
+              </>
+            );
+          }}
+        </Load>
+      )}
     </section>
   );
 }

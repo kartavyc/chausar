@@ -45,7 +45,17 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, q: Query| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
-            let out: Exported = c.read(|db| csvio::export(db, &ws, q, now))?;
+            let out: Exported = c.read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                let hidden = crate::crm::access::hidden(
+                    &c,
+                    &snapshot,
+                    &ws,
+                    &q.type_,
+                    &["objects.get", "objects.query", "objects.export"],
+                )?;
+                csvio::export_visible(&snapshot, &ws, q, now, &hidden)
+            })?;
             Ok(out)
         },
     );

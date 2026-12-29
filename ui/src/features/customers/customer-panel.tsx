@@ -22,14 +22,26 @@ const text = (o: Obj, k: string) => (typeof o.fields[k] === "string" ? (o.fields
 /** One customer, their current work, contact details and invoices. */
 export default function CustomerPanel({ id }: PanelProps) {
   const owner = useOwner();
-  const c = useOp("objects.get", { id, links: owner }, { topics: ["links"] });
+  const canRead = useMay("objects.get");
+  const c = useOp(
+    "objects.get",
+    { id, links: owner },
+    { enabled: canRead, topics: ["links", "devices", "privacy"] },
+  );
   const [forgetting, setForgetting] = useState(false);
   const [exporting, setExporting] = useState(false);
   // Forgetting a person for good is the owner's alone.
   const mayForget = useMay("privacy.forget");
   const mayExport = useMay("privacy.export");
   const customer =
-    c.data?.type === "customer" && !c.data.archived && !c.data.merged_into && !c.error ? c.data : undefined;
+    canRead &&
+    c.data?.id === id &&
+    c.data.type === "customer" &&
+    !c.data.archived &&
+    !c.data.merged_into &&
+    !c.error
+      ? c.data
+      : undefined;
   const name = customer?.title ?? t("Customer");
   const subject = (c.data && text(c.data, "email")) || (c.data && text(c.data, "phone")) || id;
   return (
@@ -49,7 +61,7 @@ export default function CustomerPanel({ id }: PanelProps) {
         )
       }
     >
-      {exporting && (
+      {customer && mayExport && exporting && (
         <ExportDialog
           subject={subject}
           name={name}
@@ -57,7 +69,9 @@ export default function CustomerPanel({ id }: PanelProps) {
           onForget={mayForget ? () => (setExporting(false), setForgetting(true)) : undefined}
         />
       )}
-      {forgetting && <ForgetDialog subject={subject} name={name} onClose={() => setForgetting(false)} />}
+      {customer && mayForget && forgetting && (
+        <ForgetDialog subject={subject} name={name} onClose={() => setForgetting(false)} />
+      )}
       <Load query={c}>
         {(o) =>
           !customer ? (
@@ -75,7 +89,7 @@ export default function CustomerPanel({ id }: PanelProps) {
                   </div>
                 )}
               </div>
-              <Brief key={o.id + o.version} customer={o} />
+              <Brief key={o.workspace_id + o.id} customer={o} />
               <RecordActions o={o} />
               <Facts
                 rows={[

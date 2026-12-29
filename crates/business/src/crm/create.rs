@@ -78,7 +78,11 @@ fn checked(c: &Ctx, db: &Connection, ws: &str, i: &CustomerCreate) -> Result<Pro
     let mut targets = Vec::new();
     for f in t.live_fields().filter(|f| f.kind == FieldKind::Relation) {
         for id in fields.get(&f.key).into_iter().flat_map(ids) {
+            check_deny(c, db, ws, &["objects.get", "objects.link"], Some(id))?;
             let target = objects::load_live(db, ws, id)?;
+            if target.archived {
+                return Err(Error::not_found("record", id));
+            }
             links.push(Shown::new(&f.title, &target.title));
             targets.push((target.id, target.version));
         }

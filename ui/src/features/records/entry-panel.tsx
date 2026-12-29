@@ -4,7 +4,20 @@ import { useState } from "react";
 import type { Change, FieldDef, RecordLink, Money, Object as Obj, TypeDef } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Facts, IconButton, List, Load, Menu, Row, StateLabel, confirm, full, money } from "@/kit";
+import {
+  Button,
+  ErrorNote,
+  Facts,
+  IconButton,
+  List,
+  Load,
+  Menu,
+  Row,
+  StateLabel,
+  confirm,
+  full,
+  money,
+} from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
@@ -51,16 +64,38 @@ function short(v: unknown): string {
 }
 
 export default function EntryPanel({ id }: PanelProps) {
-  const o = useOp("objects.get", { id, lineage: true }, { topics: ["objects"] });
+  const canRead = useMay("objects.get");
+  const o = useOp(
+    "objects.get",
+    { id, lineage: true },
+    { enabled: canRead, topics: ["objects", "devices", "privacy"] },
+  );
   const kind = useOp(
     "objects.type_get",
     { name: o.data?.type ?? "" },
-    { enabled: Boolean(o.data), topics: ["objects", "object_types"] },
+    { enabled: canRead && !o.error && Boolean(o.data), topics: ["objects", "object_types"] },
   );
+  const error = o.error ?? kind.error;
+  if (!canRead || error)
+    return (
+      <Panel title={t("Record")}>
+        {error ? (
+          <ErrorNote error={error} onRetry={() => void (o.error ? o : kind).refetch()} />
+        ) : (
+          t("Not found")
+        )}
+      </Panel>
+    );
   return (
     <Panel title={o.data?.title || t("Record")}>
       <Load query={o}>
-        {(r) => (kind.data ? <Entry key={r.id} o={r} kind={kind.data} /> : <p className="text-mute">…</p>)}
+        {(r) =>
+          kind.data ? (
+            <Entry key={r.workspace_id + r.id} o={r} kind={kind.data} />
+          ) : (
+            <p className="text-mute">…</p>
+          )
+        }
       </Load>
     </Panel>
   );
@@ -135,7 +170,7 @@ function Entry({ o, kind }: { o: Obj; kind: TypeDef }) {
       <Links id={o.id} />
       <Where o={o} kind={kind} />
       <History id={o.id} kind={kind} />
-      {changing && <RecordDialog kind={kind} record={o} close={() => setChanging(false)} />}
+      {changing && mayEdit && <RecordDialog kind={kind} record={o} close={() => setChanging(false)} />}
     </div>
   );
 }

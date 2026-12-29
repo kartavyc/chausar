@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 #[path = "crm/convert.rs"]
 mod convert;
+#[path = "crm/overlap.rs"]
+mod overlap;
 
 const EDIT: &str = "objects.customer_edit";
 const SAVE: &str = "money.recurring_save";

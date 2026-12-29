@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Menu, Select, confirm } from "@/kit";
 import { useCan } from "@/shell/role";
 import { typed } from "../records/kinds";
+import { ReviewEdit, carryEdits, versionConflict } from "./review-edit";
 import { tagNames } from "./words";
 
 export function CustomerEdit({ customer }: { customer: Obj }) {
@@ -68,13 +69,15 @@ export function CustomerEdit({ customer }: { customer: Obj }) {
 }
 
 function TagEditor({ customer, field, close }: { customer: Obj; field: FieldDef; close: () => void }) {
-  const [opened] = useState(() => ({ version: customer.version, tags: tagNames(customer.fields.tags) }));
-  const [tags, setTags] = useState(opened.tags);
+  const [opened, setOpened] = useState(customer);
+  const previous = tagNames(opened.fields.tags);
+  const [tags, setTags] = useState(previous);
   const [typed, setTyped] = useState("");
   const save = useAction("objects.update", { quiet: true, onSuccess: close });
+  const stale = versionConflict(save.error);
   const draft = typed.trim();
   const values = draft && !tags.includes(draft) ? [...tags, draft] : tags;
-  const unchanged = values.length === opened.tags.length && values.every((tag, i) => tag === opened.tags[i]);
+  const unchanged = values.length === previous.length && values.every((tag, i) => tag === previous[i]);
   const options = field.options ?? [];
   const remaining = options.filter((tag) => !tags.includes(tag));
 
@@ -91,7 +94,7 @@ function TagEditor({ customer, field, close }: { customer: Obj; field: FieldDef;
             type="submit"
             form="customer-tags"
             busy={save.isPending}
-            disabled={unchanged}
+            disabled={unchanged || stale}
           >
             {t("Save")}
           </Button>
@@ -103,7 +106,7 @@ function TagEditor({ customer, field, close }: { customer: Obj; field: FieldDef;
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!unchanged && !save.isPending) {
+          if (!unchanged && !save.isPending && !stale) {
             save.mutate({ id: customer.id, version: opened.version, fields: { tags: values } });
           }
         }}
@@ -155,7 +158,19 @@ function TagEditor({ customer, field, close }: { customer: Obj; field: FieldDef;
             </Button>
           </div>
         )}
-        {save.error && <ErrorNote error={save.error} />}
+        {stale ? (
+          <ReviewEdit
+            opened={opened}
+            fields={[field]}
+            accept={(latest) => {
+              setTags(tagNames(carryEdits(opened.fields, { tags }, latest.fields).tags));
+              setOpened(latest);
+              save.reset();
+            }}
+          />
+        ) : (
+          save.error && <ErrorNote error={save.error} />
+        )}
       </form>
     </Dialog>
   );

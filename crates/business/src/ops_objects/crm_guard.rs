@@ -89,6 +89,33 @@ fn new_edges<'a>(
 }
 
 pub(super) fn create(c: &Ctx, db: &Connection, ws: &str, t: &TypeDef, i: &Create) -> Result<()> {
+    if let Some(version) = i.customer_version {
+        // This is still a CRM edge. Refuse an agent before disclosing a version.
+        manual_kind(c, "customer")?;
+        // A brief writes one direct update. Resolve its real target again under
+        // the writer, even if the window missed a customer change event.
+        let customer = match t.name.as_str() {
+            "commitment" => i.fields.get("to").and_then(Value::as_str),
+            "note" => i
+                .fields
+                .get("about")
+                .and_then(Value::as_array)
+                .filter(|about| about.len() == 1)
+                .and_then(|about| about[0].as_str()),
+            _ => None,
+        }
+        .ok_or_else(|| Error::invalid("Choose one customer for this update."))?;
+        crm::check_deny(c, db, ws, &["objects.get"], Some(customer))?;
+        let record = objects::load_live(db, ws, customer)?;
+        if record.type_ != "customer" || record.archived {
+            return Err(Error::not_found("record", customer));
+        }
+        crm::check_version(&record, version)?;
+        if record.state.as_deref() != Some("active") {
+            return Err(Error::new(Code::NotAllowedNow, "This customer is no longer active.")
+                .recovery("Review the customer’s status before adding an update."));
+        }
+    }
     check_legacy_fee_buyer(c, db, ws, &t.name)?;
     crm::check_create(c, &t.name)?;
     check_fee_fields(c, &t.name, |key| {

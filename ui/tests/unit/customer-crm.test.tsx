@@ -16,7 +16,9 @@ vi.mock("@/engine", () => ({
   useOp: (name: string, input: unknown, options: unknown) => {
     fixture.read(name, input, options);
     if (name === "people.me")
-      return { data: fixture.owner ? { role: "owner" } : { role: "viewer", may: [] } };
+      return {
+        data: fixture.owner ? { role: "owner" } : { role: "viewer", may: ["objects.query", "objects.get"] },
+      };
     if (name === "objects.type_get") {
       const fields =
         (input as { name: string }).name === "lead"
@@ -56,7 +58,7 @@ it("queries leads by their source and presents the CRM controls in Hindi", () =>
       type: "lead",
       where: [{ field: "source", op: "eq", value: "referral" }],
     }),
-    undefined,
+    expect.objectContaining({ enabled: true }),
   );
   expect(html).toContain("संभावित ग्राहक जोड़ें");
   expect(html).toContain("स्रोत से छाँटें");
@@ -75,7 +77,7 @@ it("queries former customers and whole tags together", () => {
         { field: "tags", op: "contains", value: "Repeat" },
       ],
     }),
-    undefined,
+    expect.objectContaining({ enabled: true }),
   );
 });
 
@@ -90,7 +92,7 @@ it("ignores owner-only filters after a role change", () => {
       type: "customer",
       where: [],
     }),
-    undefined,
+    expect.objectContaining({ enabled: true }),
   );
   expect(html).not.toMatch(/Add a lead|Lead records|Filter by tag|Filter by source|Add a customer/);
 });
@@ -102,6 +104,6 @@ it("keeps old tag URLs usable if the workspace removed tags from customers", () 
   expect(fixture.read).toHaveBeenCalledWith(
     "objects.query",
     expect.objectContaining({ type: "customer", where: [] }),
-    undefined,
+    expect.objectContaining({ enabled: true }),
   );
 });

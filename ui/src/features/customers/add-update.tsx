@@ -5,6 +5,7 @@ import { useAction } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, Textarea } from "@/kit";
 import { useMay } from "@/shell/role";
+import { ReviewEdit, versionConflict } from "./review-edit";
 import { waiting } from "./brief-words";
 
 /** Capture a call outcome on the customer already open. Only the form's own words are saved. */
@@ -14,15 +15,18 @@ export function AddUpdate({ customer }: { customer: Obj }) {
   if (!may) return null;
   return (
     <>
-      <Button icon={Plus} size="sm" kind="ghost" onClick={() => show(true)}>
-        {t("Add update")}
-      </Button>
+      {customer.state === "active" && (
+        <Button icon={Plus} size="sm" kind="ghost" onClick={() => show(true)}>
+          {t("Add update")}
+        </Button>
+      )}
       {open && <UpdateForm customer={customer} close={() => show(false)} />}
     </>
   );
 }
 
 function UpdateForm({ customer, close }: { customer: Obj; close: () => void }) {
+  const [opened, setOpened] = useState(customer);
   const [kind, setKind] = useState("note");
   const [title, rename] = useState("");
   const [body, write] = useState("");
@@ -30,12 +34,13 @@ function UpdateForm({ customer, close }: { customer: Obj; close: () => void }) {
   const [who, setWho] = useState<string>();
   const save = useAction("objects.create", { quiet: true, onSuccess: close });
   const promise = kind === "commitment";
-  const ready = !!title.trim() && (!promise || !!due);
+  const stale = customer.version > opened.version || versionConflict(save.error);
+  const ready = !stale && opened.state === "active" && !!title.trim() && (!promise || !!due);
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && close()}
-      title={t("Add an update for {customer}", { customer: customer.title })}
+      title={t("Add an update for {customer}", { customer: opened.title })}
       actions={
         <>
           <Button onClick={close}>{t("Cancel")}</Button>
@@ -52,9 +57,10 @@ function UpdateForm({ customer, close }: { customer: Obj; close: () => void }) {
           e.preventDefault();
           if (!ready || save.isPending) return;
           const fields = promise
-            ? { title: title.trim(), to: customer.id, due_on: due, ...(who && { waiting_on: who }) }
-            : { title: title.trim(), about: [customer.id], ...(body.trim() && { body: body.trim() }) };
-          save.mutate({ type: kind, fields });
+            ? { title: title.trim(), to: opened.id, due_on: due, ...(who && { waiting_on: who }) }
+            : { title: title.trim(), about: [opened.id], ...(body.trim() && { body: body.trim() }) };
+          const update = { type: kind, fields, customer_version: opened.version };
+          save.mutate(update);
         }}
       >
         <Segmented
@@ -90,7 +96,19 @@ function UpdateForm({ customer, close }: { customer: Obj; close: () => void }) {
             <Textarea value={body} onChange={(e) => write(e.target.value)} />
           </Field>
         )}
-        {save.error && <ErrorNote error={save.error} />}
+        {stale ? (
+          <ReviewEdit
+            opened={opened}
+            fields={[]}
+            update
+            accept={(latest) => {
+              setOpened(latest);
+              save.reset();
+            }}
+          />
+        ) : (
+          save.error && <ErrorNote error={save.error} />
+        )}
       </form>
     </Dialog>
   );

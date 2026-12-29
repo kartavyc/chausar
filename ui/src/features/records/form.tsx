@@ -5,6 +5,7 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, MoneyInput, Select, Textarea } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { ReviewEdit, carryEdits, versionConflict } from "../customers/review-edit";
 import { LeadSourceSelect } from "../customers/lead-source";
 import { useCurrency } from "../money/parts";
 import { addWords, placeOf, typed } from "./kinds";
@@ -133,7 +134,8 @@ const missing = (fields: FieldDef[], values: Draft) =>
 export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: Obj; close: () => void }) {
   const currency = useCurrency();
   const fields = kind.fields.filter(typed);
-  const [opened] = useState(() => record);
+  const [opened, setOpened] = useState(() => record);
+  const directory = ["customer", "lead", "person", "organisation", "commitment", "note"].includes(kind.name);
   const [draft, setDraft] = useState<Draft>(() => ({ ...opened?.fields }));
   const done = (o: Obj) => {
     close();
@@ -142,11 +144,13 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
   const add = useAction("objects.create", { quiet: true, onSuccess: done });
   const change = useAction("objects.update", { quiet: true, onSuccess: done });
   const run = record ? change : add;
+  const stale =
+    directory && opened && record && (versionConflict(change.error) || record.version > opened.version);
   const values = read(fields, draft);
   const lacking = missing(fields, values);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (lacking) return;
+    if (lacking || run.isPending || stale) return;
     if (opened) {
       // Only what changed, so someone else's edit to another field is not overwritten.
       const changed = Object.fromEntries(
@@ -179,6 +183,7 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
             type="submit"
             form="record-form"
             busy={run.isPending}
+            disabled={stale}
             why={lacking && t("{field} is needed first", { field: lacking.title })}
           >
             {record ? t("Save") : t("Add")}
@@ -213,7 +218,19 @@ export function RecordDialog({ kind, record, close }: { kind: TypeDef; record?: 
             </Field>
           ),
         )}
-        {run.error && <ErrorNote error={run.error} />}
+        {stale && opened ? (
+          <ReviewEdit
+            opened={opened}
+            fields={fields}
+            accept={(latest) => {
+              setDraft(carryEdits(opened.fields, draft, latest.fields));
+              setOpened(latest);
+              change.reset();
+            }}
+          />
+        ) : (
+          run.error && <ErrorNote error={run.error} />
+        )}
       </form>
     </Dialog>
   );

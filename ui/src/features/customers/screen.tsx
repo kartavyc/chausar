@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { Filter, Object as Obj, Query } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, Empty, Load, Page, SearchField, Segmented, StateLabel, Table, date } from "@/kit";
+import { Button, Empty, ErrorNote, Load, Page, SearchField, Segmented, StateLabel, Table, date } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { FollowUps } from "./brief";
 import { AddCustomer } from "./add-customer";
@@ -64,7 +64,8 @@ export default function CustomersScreen() {
     sort: [{ field: "name", dir: "asc" }],
     limit: 1000,
   };
-  const rows = useOp("objects.query", query);
+  const canRead = may("objects.query") && may("objects.get");
+  const rows = useOp("objects.query", query, { enabled: canRead, topics: ["devices", "privacy"] });
   const exp = useAction("objects.export", {
     onSuccess: (x) => {
       const url = URL.createObjectURL(new Blob([x.csv], { type: "text/csv" }));
@@ -72,6 +73,12 @@ export default function CustomersScreen() {
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     },
   });
+  if (!canRead)
+    return (
+      <Page title={t("Customers")}>
+        <p>{t("Customer unavailable")}</p>
+      </Page>
+    );
   const filtered = Boolean(q || where.length);
   return (
     <Page
@@ -139,7 +146,7 @@ export default function CustomersScreen() {
               className="w-40"
             />
           )}
-          {rows.data && (
+          {rows.data && !rows.error && (
             <span className="ml-auto text-sm text-mute">
               {leads
                 ? tn(rows.data.total, "1 lead", "{n} leads")
@@ -150,94 +157,100 @@ export default function CustomersScreen() {
       }
     >
       {!leads && !filtered && <FollowUps />}
-      <Load
-        query={rows}
-        isEmpty={(r) => !r.rows?.length}
-        empty={
-          <Empty
-            title={
-              leads
-                ? filtered
-                  ? t("No leads match")
-                  : t("No leads yet")
-                : filtered
-                  ? t("No customers match")
-                  : t("No customers yet")
-            }
-          >
-            {!leads && !filtered && t("Customers appear here as you add them, import a file or win a deal.")}
-          </Empty>
-        }
-      >
-        {(r) => (
-          <Table
-            label={leads ? t("Leads") : t("Customers")}
-            rows={r.rows ?? []}
-            id={(o) => o.id}
-            className="max-h-[calc(100dvh-10rem)]"
-            onOpen={(o) => openPanel(placeOf(o), o.id)}
-            columns={[
-              { id: "name", title: t("Name"), cell: (o) => o.title, sort: (o) => o.title },
-              {
-                id: leads ? "company" : "city",
-                title: leads ? t("Company") : t("City"),
-                width: "14%",
-                cell: (o) => text(o, leads ? "company" : "city"),
-                sort: (o) => text(o, leads ? "company" : "city"),
-                filled: (o) => text(o, leads ? "company" : "city"),
-                hide: "narrow",
-              },
-              {
-                id: "email",
-                title: t("Email"),
-                width: "17%",
-                cell: (o) => text(o, "email"),
-                filled: (o) => text(o, "email"),
-                hide: "medium",
-              },
-              {
-                id: "phone",
-                title: t("Phone"),
-                width: "20%",
-                cell: (o) => phone(text(o, "phone")),
-                filled: (o) => text(o, "phone"),
-                hide: "medium",
-              },
-              {
-                id: leads ? "source" : "since",
-                title: leads ? t("Source") : t("Since"),
-                width: "14%",
-                cell: (o) =>
-                  leads
-                    ? leadSource(o.fields.source)
-                    : text(o, "since")
-                      ? date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true })
-                      : "",
-                sort: (o) => (leads ? leadSource(o.fields.source) : text(o, "since")),
-                filled: (o) => text(o, leads ? "source" : "since"),
-                hide: "narrow",
-              },
-              {
-                id: "state",
-                title: t("Status"),
-                width: "7rem",
-                cell: (o) => o.state && <StateLabel state={o.state} words={leads ? LEAD_STATES : WORDS} />,
-              },
-              ...(filterTags
-                ? [
-                    {
-                      id: "tags",
-                      title: t("Tags"),
-                      cell: (o: Obj) => tagNames(o.fields.tags).join(", "),
-                      filled: (o: Obj) => tagNames(o.fields.tags).length > 0,
-                      hide: "medium" as const,
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        )}
-      </Load>
+      {rows.error ? (
+        <ErrorNote error={rows.error} onRetry={() => void rows.refetch()} />
+      ) : (
+        <Load
+          query={rows}
+          isEmpty={(r) => !r.rows?.length}
+          empty={
+            <Empty
+              title={
+                leads
+                  ? filtered
+                    ? t("No leads match")
+                    : t("No leads yet")
+                  : filtered
+                    ? t("No customers match")
+                    : t("No customers yet")
+              }
+            >
+              {!leads &&
+                !filtered &&
+                t("Customers appear here as you add them, import a file or win a deal.")}
+            </Empty>
+          }
+        >
+          {(r) => (
+            <Table
+              label={leads ? t("Leads") : t("Customers")}
+              rows={r.rows ?? []}
+              id={(o) => o.id}
+              className="max-h-[calc(100dvh-10rem)]"
+              onOpen={(o) => openPanel(placeOf(o), o.id)}
+              columns={[
+                { id: "name", title: t("Name"), cell: (o) => o.title, sort: (o) => o.title },
+                {
+                  id: leads ? "company" : "city",
+                  title: leads ? t("Company") : t("City"),
+                  width: "14%",
+                  cell: (o) => text(o, leads ? "company" : "city"),
+                  sort: (o) => text(o, leads ? "company" : "city"),
+                  filled: (o) => text(o, leads ? "company" : "city"),
+                  hide: "narrow",
+                },
+                {
+                  id: "email",
+                  title: t("Email"),
+                  width: "17%",
+                  cell: (o) => text(o, "email"),
+                  filled: (o) => text(o, "email"),
+                  hide: "medium",
+                },
+                {
+                  id: "phone",
+                  title: t("Phone"),
+                  width: "20%",
+                  cell: (o) => phone(text(o, "phone")),
+                  filled: (o) => text(o, "phone"),
+                  hide: "medium",
+                },
+                {
+                  id: leads ? "source" : "since",
+                  title: leads ? t("Source") : t("Since"),
+                  width: "14%",
+                  cell: (o) =>
+                    leads
+                      ? leadSource(o.fields.source)
+                      : text(o, "since")
+                        ? date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true })
+                        : "",
+                  sort: (o) => (leads ? leadSource(o.fields.source) : text(o, "since")),
+                  filled: (o) => text(o, leads ? "source" : "since"),
+                  hide: "narrow",
+                },
+                {
+                  id: "state",
+                  title: t("Status"),
+                  width: "7rem",
+                  cell: (o) => o.state && <StateLabel state={o.state} words={leads ? LEAD_STATES : WORDS} />,
+                },
+                ...(filterTags
+                  ? [
+                      {
+                        id: "tags",
+                        title: t("Tags"),
+                        cell: (o: Obj) => tagNames(o.fields.tags).join(", "),
+                        filled: (o: Obj) => tagNames(o.fields.tags).length > 0,
+                        hide: "medium" as const,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
+        </Load>
+      )}
     </Page>
   );
 }

@@ -2,6 +2,7 @@
 
 pub(crate) mod crm_guard;
 
+use crate::crm::access;
 use crate::objects::{self, Change, Fields, Link, Managed, NewObject, Source};
 use crate::projection::{self, Project, Projected};
 use crate::query::{self, Query, QueryResult};
@@ -36,6 +37,9 @@ pub struct Create {
     pub fields: Fields,
     #[serde(default)]
     pub links: Vec<LinkInput>,
+    /// For a note or commitment from a customer brief, the active customer version reviewed.
+    #[serde(default)]
+    pub customer_version: Option<u32>,
     /// `owner`, `playbook:{id}`, `agent:{id}`.
     #[serde(default)]
     pub origin: Option<String>,
@@ -246,7 +250,14 @@ pub fn register(s: &mut Setup) {
             let now = c.k.now();
             c.read(|db| {
                 objects::read_record(db, &ws, &i.id, c.bound(), |db| {
-                    objects::get(db, &ws, &i.id, i.links, i.lineage, now)
+                    let mut record = objects::get(db, &ws, &i.id, i.links, i.lineage, now)?;
+                    if access::in_directory(&record.type_) {
+                        crate::crm::check_deny(&c, db, &ws, &["objects.get"], Some(&i.id))?;
+                    }
+                    if let Some(links) = &mut record.links {
+                        access::links(&c, db, &ws, &i.id, links)?;
+                    }
+                    Ok(record)
                 })
             })
         },
@@ -286,7 +297,9 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let out: Vec<Link> = c.read(|db| {
                 objects::read_record(db, &ws, &i.id, c.bound(), |db| {
-                    objects::related(db, &ws, &i.id, i.rel.as_deref())
+                    let mut links = objects::related(db, &ws, &i.id, i.rel.as_deref())?;
+                    access::links(&c, db, &ws, &i.id, &mut links)?;
+                    Ok(links)
                 })
             })?;
             Ok(out)
@@ -314,7 +327,10 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             let out: Vec<Change> = c.read(|db| {
-                objects::read_record(db, &ws, &i.id, c.bound(), |db| objects::history(db, &ws, &i.id))
+                objects::read_record(db, &ws, &i.id, c.bound(), |db| {
+                    access::detail(&c, db, &ws, &i.id)?;
+                    objects::history(db, &ws, &i.id)
+                })
             })?;
             Ok(out)
         },
@@ -382,7 +398,10 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
-                objects::read_record(db, &ws, &i.id, c.bound(), |db| crate::whose::of(db, &ws, &i.id))
+                objects::read_record(db, &ws, &i.id, c.bound(), |db| {
+                    access::detail(&c, db, &ws, &i.id)?;
+                    crate::whose::of(db, &ws, &i.id)
+                })
             })
         },
     );
@@ -392,7 +411,11 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Query| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
-            let r: QueryResult = c.read(|db| query::run(db, &ws, &i, now))?;
+            let r: QueryResult = c.read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                let hidden = access::hidden(&c, &snapshot, &ws, &i.type_, &["objects.get", "objects.query"])?;
+                query::run_visible(&snapshot, &ws, &i, now, &hidden)
+            })?;
             Ok(r)
         },
     );

@@ -165,7 +165,17 @@ pub struct Exported {
 }
 
 /// Export the rows of a query (up to 50,000) as CSV. Cells that look like formulas are made safe.
-pub fn export(c: &Connection, ws: &str, mut q: Query, now: Ms) -> Result<Exported> {
+pub fn export(c: &Connection, ws: &str, q: Query, now: Ms) -> Result<Exported> {
+    export_visible(c, ws, q, now, &Default::default())
+}
+
+pub(crate) fn export_visible(
+    c: &Connection,
+    ws: &str,
+    mut q: Query,
+    now: Ms,
+    hidden: &std::collections::BTreeSet<String>,
+) -> Result<Exported> {
     let t = types::get(c, ws, &q.type_)?;
     q.group_by.clear();
     q.measures.clear();
@@ -177,7 +187,7 @@ pub fn export(c: &Connection, ws: &str, mut q: Query, now: Ms) -> Result<Exporte
     q.offset = Some(0);
     q.limit = Some(1000);
     loop {
-        let r = query::run(c, ws, &q, now)?;
+        let r = query::run_visible(c, ws, &q, now, hidden)?;
         let page = r.rows.unwrap_or_default();
         for o in &page {
             let cell = |v: Option<&Value>| match v {
