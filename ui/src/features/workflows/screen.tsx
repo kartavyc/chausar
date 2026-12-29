@@ -143,7 +143,7 @@ function Rows({ list }: { list: WorkflowRow[] }) {
   // Removing for good is the owner's alone; archiving stays open to the team.
   const mayRemove = useMay("workflows.remove");
   const file = useFile();
-  const act = (op: "workflows.pause" | "workflows.archive" | "workflows.unarchive", id: string) =>
+  const act = (op: "workflows.archive" | "workflows.unarchive", id: string) =>
     void call(op, { id }).catch(toastError);
   return (
     <List aria-label={t("Workflows")}>
@@ -188,7 +188,11 @@ function Rows({ list }: { list: WorkflowRow[] }) {
                 />
               }
               items={[
-                w.state === "live" && { label: t("Pause it"), onSelect: () => act("workflows.pause", w.id) },
+                w.state === "live" && {
+                  label: t("Pause it"),
+                  onSelect: () =>
+                    void call("workflows.pause", { id: w.id, revision: w.revision }).catch(toastError),
+                },
                 w.last_run && {
                   label: t("Show the last run"),
                   onSelect: () => go(`/workflows/${w.id}?run=${w.last_run?.id}`),

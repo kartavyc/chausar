@@ -449,3 +449,29 @@ async fn a_draft_in_the_routines_list_does_not_borrow_a_schedules_status() {
     let after = b.op("workflows.get", json!({"id":id})).await;
     assert_eq!(after["next_at"], before["next_at"]);
 }
+
+#[tokio::test]
+async fn pausing_an_old_webhook_cannot_stop_the_schedule_that_replaced_it() {
+    let b = Bench::new().await;
+    let definition = |config| {
+        json!({
+            "nodes": [node("start", "trigger", config), node("done", "end", json!({}))],
+            "edges": lines("start>done")
+        })
+    };
+    let id = b.live(definition(json!({"on":"webhook"}))).await;
+    let old = b.op("workflows.get", json!({"id":id})).await;
+    let schedule = definition(json!({"on":"schedule","schedule":{"every":"1h"}}));
+    b.op("workflows.save", json!({"id":id,"definition":schedule})).await;
+    let new = b.op("workflows.publish", json!({"id":id})).await;
+    let stale = json!({"id":id,"revision":old["revision"]});
+    let err = b.owner().call("workflows.pause", stale).await.unwrap_err();
+    assert_eq!(err.code, Code::Conflict);
+    let live = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(live["state"], "live");
+    assert!(live["next_at"].is_number());
+    let current = json!({"id":id,"revision":new["revision"]});
+    let paused = b.op("workflows.pause", current.clone()).await;
+    assert_eq!(paused["state"], "paused");
+    assert_eq!(b.op("workflows.pause", current).await, paused);
+}

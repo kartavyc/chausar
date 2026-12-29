@@ -172,7 +172,7 @@ function Setup({
             <Button
               busy={pause.isPending}
               disabled={busy || publish.isPending}
-              onClick={() => pause.mutate({ id: row.id }, { onSuccess: refresh })}
+              onClick={() => pause.mutate({ id: row.id, revision: d.revision }, { onSuccess: refresh })}
             >
               {t("Pause")}
             </Button>

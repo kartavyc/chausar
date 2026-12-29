@@ -172,6 +172,15 @@ pub struct WorkflowSave {
     pub origin: Option<String>,
 }
 
+pub(crate) fn check_revision(w: &Workflow, revision: Option<u32>) -> Result<()> {
+    if revision.is_some_and(|r| r != w.revision) {
+        return Err(Error::conflict(format!("\"{}\" was changed somewhere else in the meantime.", w.title))
+            .recovery("Open the latest version and make your change again.")
+            .data(serde_json::json!({"revision": w.revision})));
+    }
+    Ok(())
+}
+
 /// Edits that follow each other closely end up in one version, unless it was published, used or
 /// given a note.
 const SAME_SITTING: Ms = 15 * MINUTE;
@@ -232,11 +241,7 @@ fn save_draft(
         return get_row(tx, &id);
     };
     let w = get(tx, ws, &id)?;
-    if i.revision.is_some_and(|r| r != w.revision) {
-        return Err(Error::conflict(format!("\"{}\" was changed somewhere else in the meantime.", w.title))
-            .recovery("Open the latest version and make your change again.")
-            .data(serde_json::json!({"revision": w.revision})));
-    }
+    check_revision(&w, i.revision)?;
     if w.state == WorkflowState::Archived {
         return Err(Error::conflict(format!("\"{}\" is archived.", w.title)).recovery("Bring it back first."));
     }

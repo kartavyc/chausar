@@ -373,7 +373,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
               w.state === "live" && {
                 label: t("Pause it"),
                 onSelect: () =>
-                  void call("workflows.pause", { id: w.id }).then(
+                  void call("workflows.pause", { id: w.id, revision: w.revision }).then(
                     () => toast(t("Paused. Nothing sets it off until you make it live again.")),
                     toastError,
                   ),

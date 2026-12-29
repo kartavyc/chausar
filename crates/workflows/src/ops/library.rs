@@ -536,9 +536,24 @@ pub(super) fn step_lines(def: &Definition) -> Vec<String> {
     );
     out
 }
-fn switch(ctx: &Ctx, id: &str, e: WorkflowEvent) -> Result<Workflow> {
+#[derive(Deserialize, JsonSchema)]
+struct WorkflowPause {
+    id: String,
+    /// Revision shown when Pause was chosen. An older window cannot stop replacement work.
+    #[serde(default)]
+    revision: Option<u32>,
+}
+
+fn switch(ctx: &Ctx, id: &str, e: WorkflowEvent, revision: Option<u32>) -> Result<Workflow> {
     let ws = ctx.workspace()?.to_string();
-    ctx.write(|tx| library::pause(tx, &library::get(tx, &ws, id)?, e))
+    ctx.write(|tx| {
+        let w = library::get(tx, &ws, id)?;
+        if matches!(e, WorkflowEvent::Pause) && w.state != WorkflowState::Live {
+            return Ok(w);
+        }
+        library::check_revision(&w, revision)?;
+        library::pause(tx, &w, e)
+    })
 }
 fn bring_back(tx: &Tx, ws: &str, id: &str) -> Result<Workflow> {
     tx.advance::<WorkflowMachine>(&library::get(tx, ws, id)?.id, WorkflowEvent::Restore, None)?;
@@ -696,17 +711,12 @@ pub fn register(s: &mut Setup) {
         Op::write("workflows.pause", "Pause a workflow")
             .describe("Nothing starts it until it is published again. Runs already going finish.")
             .idempotent(),
-        |c: Ctx, i: ById| async move {
-            let ws = c.workspace()?.to_string();
-            let w = c.read(|db| library::get(db, &ws, &i.id))?;
-            // Already quiet is what was asked for.
-            if w.state != WorkflowState::Live { Ok(w) } else { switch(&c, &i.id, WorkflowEvent::Pause) }
-        },
+        |c: Ctx, i: WorkflowPause| async move { switch(&c, &i.id, WorkflowEvent::Pause, i.revision) },
     );
     o.add(
         Op::write("workflows.archive", "Put a workflow away")
             .describe("Stops it and takes it off the list. Its versions and history are kept."),
-        |c: Ctx, i: ById| async move { switch(&c, &i.id, WorkflowEvent::Archive) },
+        |c: Ctx, i: ById| async move { switch(&c, &i.id, WorkflowEvent::Archive, None) },
     );
     o.add(Op::write("workflows.unarchive", "Bring a workflow back"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
