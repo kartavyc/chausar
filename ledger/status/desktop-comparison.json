@@ -12,14 +12,14 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-profile-request.spec.ts",
-        "note": "Chat reviews support a complete AI choice, ordered fallbacks, precise tool access and separate owner actions. Profile tests cover stale and partial changes, reviewed portrait crops and per-member alerts. Live portrait generation remains unverified."
+        "file": "crates/agents/tests/profile_proposal_mixed.rs",
+        "note": "A mixed chat review saves the exact instructions, AI account, backup order, tool restrictions and alerts. Changing an account, picture or workspace rule invalidates the proposal. Portrait, new access and personal alerts require separate steps. Live picture generation needs verification."
       },
       {
         "id": "OB-agents-003",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/workspace_rules.rs",
-        "note": "Workspace instruction edits take effect on the next authorized session. Tests cover stale drafts, replacements, restart and retained files. The Windows file handling still needs a Windows run."
+        "note": "The Mac checks save a private instruction file, reject paths through links, detect stale edits and apply only the reviewed revision to the next eligible session. Windows file permissions still need a device check."
       },
       {
         "id": "OB-agents-004",
@@ -41,15 +41,15 @@
       },
       {
         "id": "OB-agents-007",
-        "status": "partial",
-        "file": "ui/src/features/agents/details.tsx",
-        "note": "A hidden agent keeps working and can be shown again. Continued routing across external channels is unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/hidden-agent-work.spec.ts",
+        "note": "Hiding an active agent preserves queued work, chat history, drafts, channel handoffs, text requests and scoped MCP follow-ups. Six local cases include restoring, running a saved routine manually, rejecting file access and removing permissions."
       },
       {
         "id": "OB-agents-008",
         "status": "partial",
         "file": "crates/engine/tests/agent_removal_commands.rs",
-        "note": "Reviewed removal stops tracked commands and retries disposal of empty private folders. Linked folders, saved outputs and nonempty scratch space remain. Detached processes may outlive a command."
+        "note": "Chat and sidebar deletion recheck the exact review and stop active work. Cleanup preserves shared conversations and modified folders, then retries eligible empty folders after restart. Processes outside the tracked command lifecycle remain unverified."
       },
       {
         "id": "OB-agents-009",
@@ -229,7 +229,7 @@
         "id": "OB-messaging-003",
         "status": "tested",
         "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
-        "note": "The selected turn alone receives a correction. When steering is blocked by a routine, an agent request, an unsupported provider or a failed attempt, the reason is shown and the queued item keeps its attachment and recipient."
+        "note": "Only the chosen reply receives a live correction. Unsupported requests stay queued. A rejected, disconnected or interrupted correction survives restart for review. The author can edit it and send the revised text once."
       },
       {
         "id": "OB-messaging-004",
@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-permission-recovery.spec.ts",
-        "note": "English and Hindi desktops handle two interrupted ACP requests without combining their cards. Browser handoff and return were tested locally. Delivery to actual phones remains unverified."
+        "file": "crates/agents/tests/tool_waits.rs",
+        "note": "Pending questions, approvals and browser handoffs survive independently. A tool result needs a matching host receipt to open a wait. Mac checks recover only the intended notification. Live phone push and cross-device expiry remain unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -331,7 +331,7 @@
         "id": "OB-messaging-020",
         "status": "partial",
         "file": "ui/tests/e2e/chat-usage.spec.ts",
-        "note": "Local tests cover usage reporting and acknowledgment of Claude session compaction. Native Claude, Codex, Pi and OpenCode sessions still need live provider checks."
+        "note": "Reported usage drives the context meter. Eligible chats can prepare a summary during idle time. Local tests preserve corrections through compaction and charge summary tools against the limit. Continuations and other active budgets still restrict automatic shortening."
       },
       {
         "id": "OB-messaging-021",
@@ -347,9 +347,9 @@
       },
       {
         "id": "OB-messaging-023",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-reading.spec.ts",
-        "note": "A conversation restores its exact reading position and keeps newer replies unread until the reader catches up. Separate browser windows can share one device identity."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-tab-reading.spec.ts",
+        "note": "Two agent tabs recover the same visible messages and pixel positions after new replies arrive in both. Keyboard switching keeps drafts and unread counts separate. Latest disappears at the bottom of each tab."
       },
       {
         "id": "OB-messaging-024",
@@ -366,8 +366,8 @@
       {
         "id": "OB-messaging-026",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-deliverable.spec.ts",
-        "note": "Direct chat can deliver the actual revision the agent wrote, with a preview and download. Stopping the reply or changing the draft prevents delivery. It cannot stage arbitrary files from other systems."
+        "file": "ui/tests/e2e/chat-delivery-windows.spec.ts",
+        "note": "Two windows see the exact subtitle revision only as a chat result after the reply commits. Stopping prevents delivery. The saved workspace file still exists during writing and is accessible to people who already have file access. Private file staging remains open."
       },
       {
         "id": "OB-messaging-027",
@@ -419,9 +419,9 @@
       },
       {
         "id": "OB-workspace-003",
-        "status": "partial",
-        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
-        "note": "Sidebar publication now submits the selected agent. A second workspace reviews and installs that snapshot after the original changes. Existing tests cover menus, copying, mute, identity and drafts. Native multi-window switching still needs verification."
+        "status": "tested",
+        "file": "ui/tests/e2e/sidebar-agent-management.spec.ts",
+        "note": "Both sidebar layouts support editing, copying, pinning, read state, alerts, publishing, side chats, hiding, restoring and deleting. A role change or workspace switch dismisses a stale action. New windows use a simulated desktop bridge."
       },
       {
         "id": "OB-workspace-004",
@@ -443,9 +443,9 @@
       },
       {
         "id": "OB-workspace-007",
-        "status": "partial",
-        "file": "ui/tests/e2e/channel-members.spec.ts",
-        "note": "The owner can select members when creating a channel and revise the list. Restart preserved membership without expanding other access. A revoked Hindi selection required review. Independent physical devices remain unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/channel-lifecycle.spec.ts",
+        "note": "Local owner and paired member flows cover purpose, picture, lead, member selection, alerts and human-only posts. Archive keeps settings but revokes folder access. Selecting a member grants no new rights."
       },
       {
         "id": "OB-workspace-008",
@@ -485,9 +485,9 @@
       },
       {
         "id": "OB-workspace-014",
-        "status": "partial",
-        "file": "ui/tests/e2e/lead-conversion.spec.ts",
-        "note": "Reviewed lead conversion links one customer atomically and survives restart. Desktop tests cover tags, sources, payments and changes to recurring terms, including a stale edit. Connected payment sync remains unverified."
+        "status": "tested",
+        "file": "crates/business/tests/crm/overlap.rs",
+        "note": "Owners can review lead conversion, tags, sources, agreements, recurring terms and payments. Scoped agent checks cover reads, edits, search, exports and a competing owner edit. Drafts survive conflicts. Payment rechecks use local services."
       },
       {
         "id": "OB-workspace-015",
@@ -551,15 +551,15 @@
       },
       {
         "id": "OB-workspace-025",
-        "status": "partial",
-        "file": "ui/tests/e2e/app-studio-sharing.spec.ts",
-        "note": "Reviewed snapshot publication preserves saved values with password protection, version checks, expiry and revocation. Interactive app hosting remains open."
+        "status": "tested",
+        "file": "ui/tests/e2e/app-studio-interactive.spec.ts",
+        "note": "The host owner can review and publish a passcode-protected interactive version, compare its hash with the saved app, update the same link or revoke it. Only supported controls and reviewed data are shared. Reader edits stay local."
       },
       {
         "id": "OB-providers-001",
         "status": "partial",
-        "file": "crates/providers/src/codex/mod.rs",
-        "note": "Chausar drives the Codex app server with a fresh tool connection each turn. It keeps a separate login."
+        "file": "ui/tests/e2e/chat-income-pdf.spec.ts",
+        "note": "A local Codex program fixture reads the exact uploaded PDF through the tool bridge on its first attempt. The owner’s correction and plan survive restart with no duplicate read. Live subscription and account continuity need separate checks."
       },
       {
         "id": "OB-providers-002",
@@ -720,8 +720,8 @@
       {
         "id": "OB-browser-002",
         "status": "partial",
-        "file": "crates/browser/src/ops.rs",
-        "note": "Local tests cover live page actions and snapshot differences. Five input repairs accept an unambiguous reference or field while preserving approval checks. General page JavaScript execution differs."
+        "file": "crates/browser/tests/public_navigation.rs",
+        "note": "Local browser checks distinguish public pay ranges from checkout actions and reject a listing redirect to a payment. Snapshot references expire at private handoff. Arbitrary page scripts and full argument repair remain outside this coverage."
       },
       {
         "id": "OB-browser-003",
@@ -959,9 +959,9 @@
       },
       {
         "id": "OB-marketplace-006",
-        "status": "partial",
-        "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Import a skill from a pack, inspect text, images and inert script source, and review corrections before enabling. A bad folder does not prevent reviewing other entries. Running imported scripts remains outside this workflow."
+        "status": "tested",
+        "file": "ui/tests/e2e/skill-access.spec.ts",
+        "note": "Owners can review a skill proposed in chat, import and repair packs, give one agent access and restore earlier files. A resumed run cannot combine old instructions with a replacement file. Bundled scripts are readable as text only."
       },
       {
         "id": "OB-marketplace-007",
@@ -971,9 +971,9 @@
       },
       {
         "id": "OB-marketplace-008",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-skill-request.spec.ts",
-        "note": "Choose an installed skill, keep a pending question and send it with the reviewed skill version. A changed or unavailable selection is blocked. Imported skills may need different tools."
+        "note": "The slash picker and library can keep an existing draft and request an exact skill for a named agent. Reads are recorded by revision and run, which identifies the agent. The local cases use scripted agents."
       },
       {
         "id": "OB-marketplace-009",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-mail-organization.spec.ts",
-        "note": "Six local mail-folder tests and five desktop cases cover the exact mailbox, an empty folder, changed review, cancel, deletion and lost replies. An uncertain deletion cannot be repeated after reopening. Live mailbox access and all server dialects remain open."
+        "file": "ui/tests/e2e/mail-setup.spec.ts",
+        "note": "Mail setup checks both services without sending. Local tests cover retry, folders, inline review, PDF attachment changes, account-bound drafts and uncertain moves. Live mailbox behavior and server variations remain unverified."
       },
       {
         "id": "OB-communications-009",
@@ -1081,7 +1081,7 @@
         "id": "OB-communications-014",
         "status": "partial",
         "file": "ui/tests/e2e/notice-routing.spec.ts",
-        "note": "Alerts hide private content and recheck the destination when opened. Mac click routing was simulated. Mobile push and real OS delivery remain unverified."
+        "note": "Notification levels and previews are separate per reader. Mac tests cover locked sessions, expiry, stale windows and reopening the exact target once after restart. Live system delivery and phone pushes remain unverified."
       },
       {
         "id": "OB-communications-015",
@@ -1127,9 +1127,9 @@
       },
       {
         "id": "OB-communications-022",
-        "status": "tested",
-        "file": "crates/connect/tests/telegram_inbox/restart.rs",
-        "note": "A local Telegram bot receives and replies alongside a restarting Discord connection. Late responses, an older cursor and rejected replies cannot disable a repaired bot or duplicate delivery. Tests use local substitutes for both services and cover Chausar’s direct connections."
+        "status": "partial",
+        "file": "ui/tests/e2e/inbox-bot-restart.spec.ts",
+        "note": "Local Telegram and Discord connections recover together after restart. Late checks cannot disconnect a repaired bot. These are direct connections. Competing route registrations through a shared Signal relay remain untested."
       },
       {
         "id": "OB-communications-023",
@@ -1241,9 +1241,9 @@
       },
       {
         "id": "OB-remote-018",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/workspace-elsewhere.spec.ts",
-        "note": "The desktop owner can add a workspace on an already known computer and reopen it after restart. A member was refused in Hindi. This covers the cited workflow on local engines. Native mobile interaction remains untested."
+        "note": "A paired owner can create a workspace on a known computer and reopen it after the host restarts. A member is refused. Creating a separate server from a mobile device remains open."
       },
       {
         "id": "OB-workflows-001",
@@ -1500,8 +1500,8 @@
       {
         "id": "OB-automation-016",
         "status": "tested",
-        "file": "crates/agents/tests/late_answer.rs",
-        "note": "An ordinary late answer resumes the original conversation after restart. A newer message or a stopped run closes the question. Interrupted private prompts cannot resume and the answer is absent from saved chat and events."
+        "file": "crates/engine/tests/routine_threads.rs",
+        "note": "After a failed turn or a crash, an eligible unanswered routine question survives restart in the original report thread. Only one answer wins. A new occurrence, Stop or private input cannot reuse that question."
       },
       {
         "id": "OB-automation-017",
@@ -2077,9 +2077,9 @@
         "id": "RZ-001",
         "area": "Conversation",
         "name": "Choose an AI for a conversation",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-model.spec.ts",
-        "note": "Each chat can use a different AI. An owner can schedule a switch after messages already in line and cancel or reset it before it takes effect. Continuity with every provider remains unverified.",
+        "note": "An owner can pick an AI per chat, defer a change until queued work clears and cancel it. Two scripted providers cover the saved summary and correction through a switch, outage and restart. Live provider continuity remains unverified.",
         "upstream": [
           "packages/adapters/src/models"
         ]
@@ -2352,9 +2352,9 @@
         "id": "RZ-026",
         "area": "Connections",
         "name": "Connected app catalogue",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/market-app-directory.spec.ts",
-        "note": "Search 267 services offline, or follow a guide, review a saved account and make an agent draft. Local checks confirm explicit account choice and scope. Provider setup and live calls for the full directory remain unverified.",
+        "note": "The offline catalogue lists 267 services. The desktop checks cover keyboard search, named account choice, pinned addresses, sign-in review and blocking setup under team policy. Only selected setup paths use simulated services. A listing does not certify a live integration.",
         "upstream": [
           "packages/adapters/src/integrations/installed-catalog.ts"
         ]
@@ -2452,8 +2452,8 @@
         "area": "Pages & media",
         "name": "Quote and reconcile generation costs",
         "status": "partial",
-        "file": "crates/content/tests/generation.rs",
-        "note": "Local service checks cover quote changes, simultaneous requests against one limit, exact per-currency receipts, and recovery without a second order after a restart. Provider invoices and charges outside the saved rate are unverified.",
+        "file": "crates/content/tests/generation/orders.rs",
+        "note": "Simultaneous orders share a reviewed workspace limit. Local tests check price changes, holds, cancellation, per-currency receipts and restart without a duplicate order. Outside charges and real provider invoices remain unverified.",
         "upstream": [
           "packages/adapters/src/media/media-generation-tools.ts"
         ]
@@ -4344,9 +4344,9 @@
         "id": "RZ-195",
         "area": "Desktop",
         "name": "Find a specific setting by its keywords",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/settings-server-search.spec.ts",
-        "note": "English and Hindi keyboard search covers billing, team administrators, custom roles, unavailable controls, and host settings with a simulated native bridge. Native availability and additional deployment choices remain unverified.",
+        "note": "Settings search opens the matching control or panel by keyboard. Local English and Hindi cases cover server controls, team roles, unavailable choices and owner-only results. Platform availability is simulated.",
         "upstream": [
           "apps/web/src/pages/settings/settings-search.ts"
         ]
@@ -4402,8 +4402,8 @@
         "area": "Conversation",
         "name": "Inspect repeated tool activity from a reply",
         "status": "tested",
-        "file": "ui/tests/e2e/chat-tool-names.spec.ts",
-        "note": "The last six live steps collapse to a duration after the reply. The owner can inspect repeated tools and filter the run without exposing arguments.",
+        "file": "ui/tests/e2e/chat-income-steer.spec.ts",
+        "note": "The owner can inspect calls for the selected reply while keeping a draft and newer work in place. A CV research exercise checks the recorded calls, salary lookup and saved draft after restart. Local providers supply the responses.",
         "upstream": [
           "apps/web/src/lib/chat/tool-activity-view.ts",
           "docs/tool-activity.md"
@@ -4424,9 +4424,9 @@
         "id": "RZ-202",
         "area": "Models",
         "name": "Check that a newly connected model actually answers",
-        "status": "partial",
-        "file": "crates/providers/tests/compatible_setup.rs",
-        "note": "Local checks distinguish rejected credentials, exhausted credit, missing models and a 15-second timeout. An empty replacement key preserves the saved one. Live endpoints remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/first-start.spec.ts",
+        "note": "A selected model must return a nonempty answer before its test succeeds. Local cases distinguish discovery from a working model, reject an ambiguous selection, handle exhausted credit or a timeout and preserve the previous choice after failed setup. Live accounts remain unverified.",
         "upstream": [
           "packages/adapters/src/models/model-connect-check.ts"
         ]
