@@ -340,6 +340,62 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // Exercise the actual Mac entry point and argument quoting without registering
+    // an application with Launch Services or starting the owner's desktop instance.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_launcher_selects_only_its_own_copy_and_cannot_reopen_after_removal() {
+        use super::super::launcher::{launched, name};
+        use std::process::Command;
+
+        let (root, registry, mut first) = fixture("native-launch");
+        let folder = root.join("Local Applications");
+        let receiver = root.join("Owner's Chausar");
+        std::os::unix::fs::symlink("/bin/echo", &receiver).unwrap();
+        first.title = "डिलीवरी & orders".into();
+        let mut second = first.clone();
+        second.id = "pageapp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into();
+        for grant in [&mut first, &mut second] {
+            grant.shortcut = Some(Platform::Mac.write(&folder, &receiver, &grant.id, &grant.title).unwrap());
+            registry.save(grant).unwrap();
+        }
+        let contents = |g: &Grant| folder.join(format!("{}.app/Contents", name(&g.title, &g.id)));
+        let launch = |g: &Grant| {
+            let meta = Command::new("/usr/bin/plutil")
+                .args(["-extract", "CFBundleExecutable", "raw", "-o", "-"])
+                .arg(contents(g).join("Info.plist"))
+                .output()
+                .unwrap();
+            assert!(meta.status.success());
+            let entry = String::from_utf8(meta.stdout).unwrap();
+            assert_eq!(entry.trim(), "launch");
+            let result =
+                Command::new(contents(g).join("MacOS").join(entry.trim())).env_clear().output().unwrap();
+            assert!(result.status.success());
+            let arg = String::from_utf8(result.stdout).unwrap();
+            let selector = launched(["Chausar".to_owned(), arg.trim_end().to_owned()]).unwrap();
+            assert_eq!(selector, g.id);
+            registry
+                .check_open(&selector, |ws, op, input| {
+                    assert_eq!(ws, g.workspace);
+                    assert_eq!(op, "dashboards.desktop_page");
+                    assert_eq!(input, json!({"target":g.input(), "render":false}));
+                    Ok(json!({"scope":g.scope}))
+                })
+                .unwrap();
+            selector
+        };
+        let stale = launch(&first);
+        let copy = registry.read(&stale).unwrap();
+        assert!(registry.revoke(&copy, "other", true, Platform::Mac, &folder, None).is_err());
+        assert_eq!(launch(&first), stale);
+        assert!(registry.revoke(&copy, "first-account", true, Platform::Mac, &folder, None).unwrap());
+        assert!(!contents(&first).exists());
+        assert!(registry.check_open(&stale, |_, _, _| panic!("revoked copy reached the engine")).is_err());
+        assert_eq!(launch(&second), second.id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn revocation_deletes_the_grant_even_when_the_shortcut_was_edited() {
         let (root, registry, mut grant) = fixture("edited");
