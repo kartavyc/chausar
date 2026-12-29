@@ -66,6 +66,9 @@ pub struct Approval {
     pub state: ApprovalState,
     pub answer_note: Option<String>,
     pub result: Option<Value>,
+    /// Set only on an owner's restored draft review. Version checks also apply to private revisions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private_reply: bool,
     /// Delivery of the one-time permission reply over ACP. Absent on older requests and other approvals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_permission_delivery: Option<native::NativePermissionDelivery>,
@@ -129,6 +132,7 @@ fn load(r: &rusqlite::Row) -> rusqlite::Result<Approval> {
         state: crate::db::enum_col(r, "state")?,
         answer_note: r.get("answer_note")?,
         result: r.get::<_, Option<String>>("result")?.and_then(|s| serde_json::from_str(&s).ok()),
+        private_reply: false,
         native_permission_delivery: native::load(r)?,
         expires_at: r.get("expires_at")?,
         created_at: r.get("created_at")?,

@@ -216,7 +216,7 @@ fn evidence(c: &Ctx, run: &Run) -> Result<String> {
             CallState::Lost | CallState::Started => "unknown",
         };
         // The reviewer needs neither a private write nor its revision identifiers.
-        if chausar_files::store::reply::private_write(&x.name, &x.input) {
+        if chausar_kernel::approval::private_receipt(&x.name, &x.input) {
             steps.push(format!("- {} ({how})", x.name));
             continue;
         }

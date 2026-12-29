@@ -924,8 +924,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     // instruction at turn open, including changes to the tools available for this task.
     let commit_credit = agent::commit_attribution::applies(tx, &run, &a)?;
     // Only the writer connection knows which drafts survived the approval wait.
-    let continued_reply =
-        run.turn > 1 && !chausar_files::store::reply::continued(tx, &run.id, run.turn)?.is_empty();
+    let continued_reply = chausar_files::store::reply::has_private_continuation(tx, &run.id, run.turn)?;
     let s = if continued_reply {
         session::drop_all(tx, &run.conversation_id, Some(&a.id), Some(&r.provider_id))?;
         Session::default()

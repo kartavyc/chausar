@@ -182,6 +182,20 @@ pub fn load_review(tx: &Tx, call: &str, a: &Approval) -> Result<(Value, Facts, S
     ).optional()?.ok_or_else(stopped)
 }
 
+/// At turn open the approval inputs still have no turn number. The writer's
+/// trigger has already carried surviving drafts forward. Guard the provider
+/// immediately, but require the full continued() checks before releasing files.
+pub fn has_private_continuation(tx: &Tx, run: &str, turn: u32) -> Result<bool> {
+    if turn <= 1 || !active(tx)? {
+        return Ok(false);
+    }
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM reply_drafts WHERE run=?1 AND continuation=?2 AND turn<?2)",
+        params![run, turn],
+        |row| row.get(0),
+    )?)
+}
+
 /// Keep the original call and turn. Every intervening turn must be an
 /// approval continuation of the same human request. A pending request can
 /// be shared by duplicate calls, so only its recorded origin qualifies.

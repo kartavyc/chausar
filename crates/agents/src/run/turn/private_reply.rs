@@ -42,7 +42,7 @@ fn classify(name: &str, input: &Value) -> Write {
         _ => return Write::Other,
     };
     let Some(input) = object(input) else { return Write::Incomplete };
-    if chausar_files::store::reply::private_write("files.write", &input) {
+    if chausar_kernel::approval::reply_write("files.write", &input) {
         Write::Private
     } else if !input["path"].is_string() || (!input["text"].is_string() && !input["base64"].is_string()) {
         Write::Incomplete

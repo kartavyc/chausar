@@ -227,9 +227,11 @@ async fn checked_revision_can_wait_for_its_own_private_approval() {
     let req = d.ok("approvals.list", json!({"state":"pending"})).await[0].clone();
     assert_eq!(req["input"]["text"], SECOND);
     assert_eq!(req["input"]["expect_version"], 1);
+    assert_eq!(req["private_reply"], true);
     assert!(req["facts"]["shown"].to_string().contains(SECOND));
     let masked = testkit::agent(&d.k, "other").call("approvals.get", json!({"id":req["id"]})).await.unwrap();
     assert!(!masked.to_string().contains(SECOND));
+    assert!(masked.get("private_reply").is_none());
     let mut edited = yes(&req);
     edited["input"] = json!({"path":"elsewhere.txt","text":SECOND,"expect_version":1});
     assert!(d.call("approvals.answer", edited).await.is_err());

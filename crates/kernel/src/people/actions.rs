@@ -25,8 +25,9 @@ pub(crate) fn request(c: &Ctx, mut a: Approval) -> Approval {
     if crate::approval::private_reply(&a) {
         if a.state == crate::approval::ApprovalState::Pending
             && c.actor == Actor::Owner
-            && let Ok(review) = crate::approval::reply::for_review(c, &a)
+            && let Ok(mut review) = crate::approval::reply::for_review(c, &a)
         {
+            review.private_reply = true;
             return review;
         }
     } else if !private(c, &a.tool) {
