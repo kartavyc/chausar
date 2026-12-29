@@ -293,6 +293,7 @@ test("the sidebar marks an inactive chat without navigating or clearing a draft"
   await app.open(page, "/chat/new", ws);
   const box = page.locator("textarea[data-message]").last();
   await box.fill("Keep this question for later.");
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const link = page.getByRole("link", { name: /Campaign checklist/ }).first();
   await link.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Mark as read" }).click();

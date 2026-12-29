@@ -77,6 +77,7 @@ test("a workspace can distinguish replies without changing a picture, names or u
     await app.call("messages.send", { conversation_id: id, to: [to], text }, ws);
     await expect(page.getByText(reply, { exact: true }).first()).toBeVisible();
   }
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
   const entryInList = page.locator("li", { has: page.getByRole("link", { name: "Prep", exact: true }) });
   await expect(entryInList).toContainText("Dev: The guest list needs a final review.");
   await expect(entryInList).not.toContainText("Mira:");

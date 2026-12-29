@@ -57,7 +57,7 @@ const shown = [
   { label: "Work stopped", text: "npm run dev" },
   {
     label: "Temporary folders",
-    text: "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
+    text: "Only verified empty command folders can be removed. Files, links and saved output stay. Detached programs may keep running.",
   },
   {
     label: "Temporary AI folders",
@@ -71,6 +71,8 @@ const initialLanguage = prefs.get().language;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  call.mockReset();
+  read.mockReset();
   engine.supported = true;
   engine.owner = true;
   client = new QueryClient();
@@ -143,7 +145,8 @@ it("keeps the submitted review on an interrupted response and shows the review i
   expect(host.textContent).toContain("साझा यादें");
   expect(host.textContent).toContain("यह काम रुक जाएगा");
   expect(host.textContent).toContain("npm run dev");
-  expect(host.textContent).toContain("कमांड का सहेजा गया आउटपुट");
+  expect(host.textContent).toContain("फ़ाइलें, लिंक और सहेजे गए नतीजे बने रहते हैं");
+  expect(host.textContent).toContain("अलग हुए प्रोग्राम चलते रह सकते हैं");
   expect(host.textContent).toContain("AI के अस्थायी फ़ोल्डर");
   expect(host.textContent).toContain("2 फ़ोल्डर फिर से जाँचेगा");
   expect(host.textContent).toContain("फ़ाइलें और स्थानीय कॉपियाँ बनी रहेंगी");
