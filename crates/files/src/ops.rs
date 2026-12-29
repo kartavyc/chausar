@@ -235,6 +235,32 @@ pub struct PathIn {
     pub path: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RenameIn {
+    pub from: String,
+    pub to: String,
+    /// The item and existing destination selected in a folder listing.
+    #[serde(default)]
+    pub review: Option<MoveReview>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MoveReview {
+    #[serde(default)]
+    pub file_id: Option<String>,
+    #[serde(default)]
+    pub version: Option<u32>,
+    #[serde(default)]
+    pub folder: Option<MoveFolder>,
+    #[serde(default)]
+    pub destination: Option<MoveFolder>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MoveFolder {
+    #[serde(default)]
+    pub folder_ids: Option<Vec<String>>,
+    /// Used on disks without stable folder identities.
+    pub modified: i64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MoveIn {
     pub from: String,
     pub to: String,
@@ -628,9 +654,9 @@ pub fn register(s: &mut Setup) {
         quiet(Op::write("files.move", "Move or rename"))
             .describe("Move or rename a file or folder. History follows the file.")
             .facts(path_summary("Move")),
-        |c: Ctx, i: MoveIn| async move {
+        |c: Ctx, i: RenameIn| async move {
             let (s, ws, by) = (store(&c), c.workspace()?.to_string(), who(&c));
-            blocking(move || s.rename(&by, &ws, &i.from, &i.to)).await
+            blocking(move || s.rename_reviewed(&by, &ws, &i.from, &i.to, i.review.as_ref())).await
         },
     );
     o.add(

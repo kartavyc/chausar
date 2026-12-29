@@ -112,6 +112,17 @@ export function moveTarget(e: Entry, folder: string) {
   return (folder ? folder + "/" : "") + e.path.split("/").at(-1);
 }
 
+const selectedFolder = ({ folder_ids, modified }: Entry) => ({ folder_ids, modified });
+
+export function moveReview(entry: Entry, destination?: Entry) {
+  return {
+    ...(entry.file
+      ? { file_id: entry.file.id, version: entry.file.version }
+      : { folder: selectedFolder(entry) }),
+    destination: destination && selectedFolder(destination),
+  };
+}
+
 export function sameEntry(before: Entry, after: Entry) {
   if (!movable(after) || before.path !== after.path || before.kind !== after.kind) return false;
   if (before.kind === "file")

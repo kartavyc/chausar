@@ -1240,7 +1240,7 @@ fn directory_id(_: &str, _: &Path) -> Option<String> {
     None
 }
 
-fn folder_ids(ws: &str, loc: &Located) -> Option<Vec<String>> {
+pub(crate) fn folder_ids(ws: &str, loc: &Located) -> Option<Vec<String>> {
     if loc.rel.components().next().is_some_and(|name| key_of(name) == key_of(LINKED)) {
         return None;
     }

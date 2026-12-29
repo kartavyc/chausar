@@ -4,7 +4,7 @@ import { NewFolder } from "./new-folder";
 import { ServerLibrary } from "./server-library";
 import { RecentFiles } from "./recent";
 import { MoveEntry } from "./move-entry";
-import { movable, parentOf, visitedFolder } from "./library";
+import { movable, moveReview, parentOf, visitedFolder } from "./library";
 import { FileRow } from "./entry-row";
 import {
   AppWindow,
@@ -673,7 +673,8 @@ function EntryRow({
                 return;
               }
               doneRenaming();
-              if (name && name !== e.name) move.mutate({ from: e.path, to: join(parentOf(e.path), name) });
+              if (name && name !== e.name)
+                move.mutate({ from: e.path, to: join(parentOf(e.path), name), review: moveReview(e) });
             }
           }}
           onBlur={doneRenaming}

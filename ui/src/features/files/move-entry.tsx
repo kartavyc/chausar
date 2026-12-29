@@ -6,7 +6,7 @@ import { asError, EngineError, useCall, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, List, Row, Waiting, toast } from "@/kit";
 import { childOf, mayBrowse } from "./agent-scope";
-import { movable, moveTarget, parentOf, sameEntry } from "./library";
+import { movable, moveReview, moveTarget, parentOf, sameEntry } from "./library";
 
 export function MoveEntry({ entry, close }: { entry: Entry; close: () => void }) {
   const ws = useWorkspace();
@@ -33,8 +33,8 @@ export function MoveEntry({ entry, close }: { entry: Entry; close: () => void })
   const move = useMutation({
     mutationFn: async () => {
       const { signal } = lifetime.current!;
-      // files.move accepts paths. Re-read both ends just before the explicit
-      // move so a replaced item or missing destination can't silently stand in.
+      // Refresh access and the visible choices. The engine also checks the
+      // original selection inside the move transaction.
       async function stillHere(item: Entry) {
         const parent = parentOf(item.path);
         const rows = await call("files.list", { path: parent || null }, signal);
@@ -51,7 +51,7 @@ export function MoveEntry({ entry, close }: { entry: Entry; close: () => void })
           code: "conflict",
           message: t("The file or its access changed. Return to the folder and check again."),
         });
-      return call("files.move", { from: entry.path, to });
+      return call("files.move", { from: entry.path, to, review: moveReview(entry, current) });
     },
   });
   const pending = move.isPending;

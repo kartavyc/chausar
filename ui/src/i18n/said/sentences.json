@@ -4349,7 +4349,15 @@
       "crate": "careers"
     },
     {
+      "text": "Check whether you can run this program and open its working folder.",
+      "crate": "connect"
+    },
+    {
       "text": "Check which Microsoft account is connected.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check which account has access with the server owner, then retry the check.",
       "crate": "connect"
     },
     {
@@ -21329,6 +21337,10 @@
       "crate": "business"
     },
     {
+      "text": "The file or folder changed. Open the folder and try again.",
+      "crate": "files"
+    },
+    {
       "text": "The file says it is UTF-8 but has letters that cannot be read.",
       "crate": "files"
     },
@@ -22969,6 +22981,10 @@
       "crate": "connect"
     },
     {
+      "text": "The tool server refused access to this account.",
+      "crate": "connect"
+    },
+    {
       "text": "The tool's routing changed after it was agreed.",
       "crate": "connect"
     },
@@ -24163,6 +24179,10 @@
     {
       "text": "This computer cannot shut a program in.",
       "crate": "providers"
+    },
+    {
+      "text": "This computer denied permission to start the tool server.",
+      "crate": "connect"
     },
     {
       "text": "This computer has no built-in voice Chausar can use.",
@@ -29026,10 +29046,6 @@
     },
     {
       "text": "{title} did not accept Chausar's sign-up.",
-      "crate": "connect"
-    },
-    {
-      "text": "{title} did not list its tools in time.",
       "crate": "connect"
     },
     {

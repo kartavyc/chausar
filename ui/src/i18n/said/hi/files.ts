@@ -153,6 +153,8 @@ export const hi: Words = {
   "Say why the command needs the network or other folders.": "बताएँ कि कमांड को नेटवर्क या दूसरे फ़ोल्डर क्यों चाहिए।",
   "Search files": "फ़ाइलें खोजें",
   "Set the file space limit": "फ़ाइल जगह की सीमा तय करें",
+  "The file or folder changed. Open the folder and try again.":
+    "फ़ाइल या फ़ोल्डर बदल गया है। फ़ोल्डर खोलकर फिर कोशिश करें।",
   "Something called {rel} is already there.": "{rel} नाम की कोई चीज़ पहले से वहाँ है।",
   "Stop sharing a linked folder": "जुड़े हुए फ़ोल्डर को साझा करना बंद करें",
   "Supported: PDF, Word, Excel, PowerPoint, web pages, Markdown, CSV and plain text.":

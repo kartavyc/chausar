@@ -2,6 +2,7 @@
 //! blob store before the file leaves the disk, and the trash can put it back until it is emptied.
 
 use crate::model::{File, FileEvent, FileMachine, FileState, load_file};
+use crate::ops::{MoveFolder, MoveReview};
 use crate::paths::{Located, RelPath, key_of};
 use crate::store::{Store, WriteOpts, get_row, make_dirs, trash_row};
 use chausar_kernel::{Code, Error, NewEvent, Result};
@@ -193,6 +194,17 @@ impl Store {
 
     /// Move or rename a file or folder.
     pub fn rename(&self, actor: &str, ws: &str, from: &str, to: &str) -> Result<Vec<File>> {
+        self.rename_reviewed(actor, ws, from, to, None)
+    }
+
+    pub(crate) fn rename_reviewed(
+        &self,
+        actor: &str,
+        ws: &str,
+        from: &str,
+        to: &str,
+        review: Option<&MoveReview>,
+    ) -> Result<Vec<File>> {
         let src = self.locate(ws, from)?;
         let dst = self.locate(ws, to)?;
         if src.rel.is_root() || dst.rel.is_root() {
@@ -220,9 +232,15 @@ impl Store {
         } else {
             self.by_path(ws, &src.rel)?.into_iter().collect()
         };
-        if let Some(dir) = dst.disk.parent() {
-            make_dirs(&dst.base, dir)?;
-        }
+        // A reviewed move must never silently recreate a vanished destination.
+        let parent = if review.is_some() {
+            Some(self.locate(ws, dst.rel.parent().as_str())?)
+        } else {
+            if let Some(dir) = dst.disk.parent() {
+                make_dirs(&dst.base, dir)?;
+            }
+            None
+        };
         self.k.db().write_as(actor, |tx| {
             for f in &rows {
                 let current = get_row(tx, ws, &f.id)?;
@@ -235,6 +253,26 @@ impl Store {
             if !same_thing && dst.disk.exists() {
                 return Err(Error::conflict(format!("Something called {} is already there.", dst.rel))
                     .recovery("Choose another name."));
+            }
+            if let (Some(check), Some(parent)) = (review, &parent) {
+                let source_matches = match (&check.file_id, check.version, &check.folder) {
+                    (Some(id), Some(version), None) => {
+                        !was_dir
+                            && src.disk.is_file()
+                            && matches!(rows.as_slice(), [f] if &f.id == id && f.version == version)
+                    }
+                    (None, None, Some(folder)) => was_dir && folder.matches(ws, &src),
+                    _ => false,
+                };
+                let destination_matches = match &check.destination {
+                    Some(folder) => folder.matches(ws, parent),
+                    None => (parent.rel.is_root() || parent.rel == src.rel.parent()) && parent.disk.is_dir(),
+                };
+                if !source_matches || !destination_matches {
+                    return Err(Error::conflict(
+                        "The file or folder changed. Open the folder and try again.",
+                    ));
+                }
             }
             move_disk(&src, &dst)?;
             if was_dir {
@@ -289,6 +327,19 @@ impl Store {
             )?);
         }
         Ok(out)
+    }
+}
+
+impl MoveFolder {
+    fn matches(&self, ws: &str, loc: &Located) -> bool {
+        if !loc.disk.is_dir() {
+            return false;
+        }
+        match (&self.folder_ids, crate::store::folder_ids(ws, loc)) {
+            (Some(expected), Some(current)) => *expected == current,
+            (None, None) => self.modified == crate::store::mtime_of(&loc.disk),
+            _ => false,
+        }
     }
 }
 

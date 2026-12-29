@@ -68,3 +68,48 @@ async fn identity_survives_restart_and_rename_but_not_replacement() {
     assert_eq!(folders[0]["name"], "Private");
     assert!(folders[0].get("folder_ids").is_none());
 }
+
+#[tokio::test]
+async fn move_checks_the_selected_version_and_identity_even_on_rename() {
+    let k = testkit::kernel(vec![Box::new(FilesModule::default())]).await;
+    let f = call(&k, "files.write", json!({"path":"order.txt","text":"one"})).await;
+    let mut input = json!({"from":"order.txt","to":"sent.txt","review":{"file_id":f["id"],"version":1}});
+    let g = call(&k, "files.write", json!({"path":"order.txt","text":"two"})).await;
+    assert!(testkit::owner(&k).call("files.move", input.clone()).await.is_err());
+    input["review"]["version"] = g["version"].clone();
+    input["review"]["file_id"] = json!("earlier-file");
+    assert!(testkit::owner(&k).call("files.move", input.clone()).await.is_err());
+    input["review"]["file_id"] = g["id"].clone();
+    let moved = call(&k, "files.move", input).await;
+    assert_eq!(moved[0]["id"], f["id"]);
+    assert_eq!(moved[0]["path"], "sent.txt");
+    assert_eq!(moved[0]["version"], 2);
+}
+
+#[tokio::test]
+async fn reviewed_move_refuses_a_replaced_source_or_destination_and_never_recreates_it() {
+    let k = testkit::kernel(vec![Box::new(FilesModule::default())]).await;
+    let selected = |row: &Value| json!({"folder_ids":row["folder_ids"],"modified":row["modified"]});
+    let src = call(&k, "files.mkdir", json!({"path":"Orders"})).await;
+    let dst = call(&k, "files.mkdir", json!({"path":"Sales"})).await;
+    let review = json!({"folder":selected(&src),"destination":selected(&dst)});
+    let mut input = json!({"from":"Orders","to":"Sales/Orders","review":review});
+    call(&k, "files.remove", json!({"path":"Sales"})).await;
+    assert!(testkit::owner(&k).call("files.move", input.clone()).await.is_err());
+    assert_eq!(call(&k, "files.list", json!({})).await.as_array().unwrap().len(), 1);
+    let replacement = call(&k, "files.mkdir", json!({"path":"Sales"})).await;
+    if dst["folder_ids"].is_null() {
+        input["review"]["destination"]["modified"] = json!(-1);
+    }
+    assert!(testkit::owner(&k).call("files.move", input.clone()).await.is_err());
+    input["review"]["destination"] = selected(&replacement);
+    call(&k, "files.move", json!({"from":"Orders","to":"Earlier"})).await;
+    let current = call(&k, "files.mkdir", json!({"path":"Orders"})).await;
+    if src["folder_ids"].is_null() {
+        input["review"]["folder"]["modified"] = json!(-1);
+    }
+    assert!(testkit::owner(&k).call("files.move", input.clone()).await.is_err());
+    input["review"]["folder"] = selected(&current);
+    call(&k, "files.move", input).await;
+    assert_eq!(call(&k, "files.list", json!({"path":"Sales"})).await[0]["path"], "Sales/Orders");
+}
