@@ -36,8 +36,12 @@ export function DesktopNotices() {
     const fresh = seenDone.current ? finished.data.filter((r) => !seenDone.current?.has(r.id)) : [];
     seenDone.current = new Set(finished.data.map((r) => r.id));
     if (!on || quiet || document.hasFocus()) return;
-    for (const r of fresh.filter((r) => byId.get(r.agent_id)?.notify === "everything").slice(0, 3)) {
-      const note = browserNotice(t("Finished"), r.title, r.id);
+    const mayFinish = fresh.filter((r) => {
+      const agent = byId.get(r.agent_id);
+      return (agent?.reader_notify ?? agent?.notify) === "everything";
+    });
+    for (const r of mayFinish.slice(0, 3)) {
+      const note = browserNotice(t("Finished"), r.title, r.id, "agent_done");
       if (!note) continue;
       note.onclick = () => {
         window.focus();
@@ -50,7 +54,10 @@ export function DesktopNotices() {
     if (!ready) return;
     // An agent set to "never" does not disturb; with several in it, one that may is enough.
     const mayTell = (n: Need) => {
-      const who = whose(n).map((id) => byId.get(id)?.notify ?? "needs_you");
+      const who = whose(n).map((id) => {
+        const agent = byId.get(id);
+        return agent?.reader_notify ?? agent?.notify ?? "needs_you";
+      });
       return who.length === 0 || who.some((w) => w !== "nothing");
     };
     const requests = list.filter((n) => n.kind !== "overdue");

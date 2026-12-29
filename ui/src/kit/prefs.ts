@@ -45,6 +45,8 @@ export type Prefs = Appearance & {
   /** Tell this computer when something needs an answer and Chausar is not in front. */
   desktopNotices: boolean;
   noticePreviews: boolean;
+  noticeSound: boolean;
+  finishedSound: boolean;
   noticesMutedUntil: number;
   /** Areas kept in the sidebar even when empty. */
   pinned: string[];
@@ -72,6 +74,8 @@ const defaults: Prefs = {
   showToolNames: false,
   desktopNotices: false,
   noticePreviews: false,
+  noticeSound: false,
+  finishedSound: false,
   noticesMutedUntil: 0,
   pinned: [],
   panelWidth: 440,

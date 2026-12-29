@@ -836,10 +836,43 @@ export const hi = {
   "Shift and Enter makes a new line.": "Shift और Enter से नई पंक्ति बनती है।",
   "Enter makes a new line.": "Enter से नई पंक्ति बनती है।",
   Notices: "सूचनाएँ",
-  "Applies to this device. Send a test notice to check system permission.":
-    "यह सेटिंग इस डिवाइस के लिए है। सिस्टम की अनुमति जाँचने के लिए एक नमूना सूचना भेजें।",
-  "If no test appears, allow Chausar notifications in system settings.":
-    "अगर नमूना नहीं दिखता है तो सिस्टम की सेटिंग में Chausar को सूचनाएँ दिखाने की अनुमति दें।",
+  "Applies to notices on this computer.": "यह सेटिंग इस कंप्यूटर की सूचनाओं पर लागू होती है।",
+  "Allow notifications on this device and try again.": "इस डिवाइस पर सूचनाओं को अनुमति दें और फिर कोशिश करें।",
+  "The test failed. Check this device’s notification settings and try again.":
+    "नमूना नहीं भेज सके। इस डिवाइस की सूचना सेटिंग जाँचें और फिर कोशिश करें।",
+  "The browser reports that it showed the test notice.": "ब्राउज़र के अनुसार नमूना सूचना दिखाई गई।",
+  "Chausar could not confirm the test. Check this device’s notifications.":
+    "नमूने की पुष्टि नहीं हो सकी। इस डिवाइस की सूचनाएँ देखें।",
+  "Test requested on this device. If no test appears, allow Chausar notifications in system settings.":
+    "इस डिवाइस पर नमूना दिखाने का अनुरोध किया है। अगर नहीं दिखा तो सिस्टम सेटिंग में Chausar की सूचनाओं को अनुमति दें।",
+  "Sample notice": "नमूना सूचना",
+  "Preview size": "झलक का आकार",
+  Desktop: "डेस्कटॉप",
+  "Work finished · Sample shop": "काम पूरा हुआ · नमूना दुकान",
+  "Friday’s stock list": "शुक्रवार के स्टॉक की सूची",
+  "This is only a size preview. Nothing goes to a phone.": "यह सिर्फ़ आकार की झलक है। फ़ोन पर कुछ नहीं भेजा जाता।",
+  "This example uses made-up work. Your device controls how notices look.":
+    "यह काल्पनिक उदाहरण है। सूचना कैसी दिखेगी, यह आपके डिवाइस पर निर्भर है।",
+  "Notices are blocked. Allow Chausar notifications in system settings.":
+    "सूचनाएँ बंद हैं। सिस्टम सेटिंग में Chausar की सूचनाओं को अनुमति दें।",
+  "System notification permission is unavailable. Reopen the installed app and try again.":
+    "सूचनाओं की अनुमति नहीं जाँच सके। इंस्टॉल किया गया ऐप फिर खोलकर कोशिश करें।",
+  "Allow notices on this computer": "इस कंप्यूटर पर सूचनाओं को अनुमति दें",
+  "Sound when work finishes": "काम पूरा होने पर आवाज़ बजाएँ",
+  "Only for finished work your agent and chat settings allow.":
+    "सिर्फ़ तब जब एजेंट और चैट की सेटिंग में काम पूरा होने की सूचना चालू हो।",
+  "Sound for other notices": "दूसरी सूचनाओं पर आवाज़ बजाएँ",
+  "Includes questions, approvals and reminders.": "इसमें सवाल, मंज़ूरी के अनुरोध और याद दिलाने वाली सूचनाएँ शामिल हैं।",
+  "System sounds are off for Chausar. Allow sounds in notification settings.":
+    "सिस्टम में Chausar की आवाज़ बंद है। सूचना सेटिंग में आवाज़ की अनुमति दें।",
+  "Quiet hours apply to workspace notices. Your device controls the sound and volume.":
+    "शांत समय में कार्यक्षेत्र की सूचनाएँ रुकी रहती हैं। आवाज़ और उसकी तीव्रता डिवाइस की सेटिंग पर निर्भर हैं।",
+  "Test on this device only": "सिर्फ़ इस डिवाइस पर जाँचें",
+  "Notice to test": "जाँच के लिए सूचना",
+  "Work finished": "काम पूरा हुआ",
+  "Other notices": "दूसरी सूचनाएँ",
+  "This test asks your device to play a sound.": "इस जाँच में डिवाइस से आवाज़ बजाने का अनुरोध किया जाएगा।",
+  "This test requests a silent notice.": "इस जाँच में बिना आवाज़ की सूचना का अनुरोध किया जाएगा।",
   "Chausar could not confirm your notice settings. Focus this window and try again.":
     "सूचनाओं की सेटिंग की पुष्टि नहीं हो सकी। इस विंडो पर वापस आकर फिर कोशिश करें।",
   "Checking this device…": "इस डिवाइस की जाँच हो रही है…",

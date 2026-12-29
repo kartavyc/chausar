@@ -322,11 +322,19 @@ pub fn update_joined_notices(
                     scope: scope.clone(),
                     id: key.clone(),
                 }),
-                false,
+                matches!(kind, Kind::AgentDone),
             );
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = app.notification().builder().id(id).extra(MARKER, true).title(title).body(body).show();
+        {
+            let builder = app.notification().builder().id(id).extra(MARKER, true).title(title).body(body);
+            let builder = if preferences.sound_for(matches!(kind, Kind::AgentDone), crate::notify::now()) {
+                builder.sound("default")
+            } else {
+                builder
+            };
+            let _ = builder.show();
+        }
     }
     Ok(())
 }

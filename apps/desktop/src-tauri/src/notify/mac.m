@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <stdatomic.h>
+#import <dispatch/dispatch.h>
 
 static NSString *const prefix = @"chausar.notice.";
 static void (*activate)(const char *);
@@ -34,7 +35,9 @@ static bool stale_preview(UNNotificationRequest *request) {
         complete(UNNotificationPresentationOptionNone);
         return;
     }
-    complete(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+    UNNotificationPresentationOptions options = UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList;
+    if (notification.request.content.sound) options |= UNNotificationPresentationOptionSound;
+    complete(options);
 }
 
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
@@ -50,25 +53,38 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 @end
 
 static ChausarNotices *delegate;
-static atomic_bool permitted;
+// Shared with permission() in mac.rs.
+enum { NoticeUnavailable, NoticeAsk, NoticeBlocked, NoticeAllowed, NoticeSilent };
+static atomic_int permission;
+static void (*permissionChanged)(void);
 
 static void check_permission(void) {
     [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:
         ^(UNNotificationSettings *settings) {
-            permitted = settings.authorizationStatus == UNAuthorizationStatusAuthorized ||
-                        settings.authorizationStatus == UNAuthorizationStatusProvisional;
+            int next = NoticeUnavailable;
+            switch (settings.authorizationStatus) {
+                case UNAuthorizationStatusNotDetermined: next = NoticeAsk; break;
+                case UNAuthorizationStatusDenied: next = NoticeBlocked; break;
+                case UNAuthorizationStatusAuthorized:
+                case UNAuthorizationStatusProvisional:
+                    next = settings.soundSetting == UNNotificationSettingEnabled ? NoticeAllowed : NoticeSilent;
+                    break;
+                default: break;
+            }
+            if (atomic_exchange(&permission, next) != next && permissionChanged) permissionChanged();
         }];
 }
 
-bool chausar_notices_permitted(void) {
-    return permitted;
+int chausar_notices_permission(void) {
+    return permission;
 }
 
 void chausar_notices_enable(void) {
     @autoreleasepool {
-        if (!delegate) return;
-        [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-            completionHandler:^(BOOL granted, __unused NSError *error) { permitted = granted; }];
+        if (!delegate || permission != NoticeAsk) return;
+        [UNUserNotificationCenter.currentNotificationCenter
+            requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
+            completionHandler:^(__unused BOOL granted, __unused NSError *error) { check_permission(); }];
     }
 }
 
@@ -108,11 +124,12 @@ static void submit(UNUserNotificationCenter *center, UNNotificationRequest *requ
     }];
 }
 
-void chausar_notices_install(void (*callback)(const char *)) {
+void chausar_notices_install(void (*callback)(const char *), void (*changed)(void)) {
     @autoreleasepool {
         // The notification center requires an installed app identity.
         if (!NSBundle.mainBundle.bundleIdentifier) return;
         activate = callback;
+        permissionChanged = changed;
         delegate = [ChausarNotices new];
         UNUserNotificationCenter.currentNotificationCenter.delegate = delegate;
         check_permission();
@@ -145,28 +162,45 @@ void chausar_notices_remove(void) {
     }
 }
 
-void chausar_notice_show(const char *key, const char *title, const char *body, bool test, bool preview, uint64_t epoch) {
+// The test has no click target or receipt. Only the explicit permission control
+// may display the system prompt. Acceptance does not guarantee a visible banner.
+static int submit_test(UNUserNotificationCenter *center, NSString *message, bool sound) {
+    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+    content.title = @"Chausar";
+    content.body = message;
+    if (sound) content.sound = UNNotificationSound.defaultSound;
+    UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:@"chausar.test"
+                                                                          content:content
+                                                                          trigger:nil];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block int accepted = 0;
+    [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+        accepted = error ? 0 : 1;
+        dispatch_semaphore_signal(done);
+    }];
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) return -1;
+    return accepted;
+}
+
+int chausar_notice_test(const char *message, bool sound) {
+    @autoreleasepool {
+        if (!delegate || (permission != NoticeAllowed && permission != NoticeSilent) || NSThread.isMainThread) return 0;
+        return submit_test(UNUserNotificationCenter.currentNotificationCenter, @(message), sound);
+    }
+}
+
+void chausar_notice_show(const char *key, const char *title, const char *body, bool sound, bool preview, uint64_t epoch) {
     @autoreleasepool {
         if (!delegate) return;
         NSString *identifier = [prefix stringByAppendingString:@(key)];
         UNMutableNotificationContent *content = [UNMutableNotificationContent new];
         content.title = @(title);
         content.body = @(body);
+        if (sound) content.sound = UNNotificationSound.defaultSound;
         if (preview) content.userInfo = @{@"preview": @YES, @"epoch": @(epoch)};
         UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier
                                                                               content:content
                                                                               trigger:nil];
-        UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-        // Only explicit setup or a test can prompt. Never queue private text behind
-        // a permission dialog, where the reader or settings could change.
-        if (test) {
-            [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
-                                  completionHandler:^(BOOL granted, __unused NSError *error) {
-                permitted = granted;
-                if (granted) submit(center, request);
-            }];
-        } else {
-            submit(center, request);
-        }
+        submit(UNUserNotificationCenter.currentNotificationCenter, request);
     }
 }

@@ -45,7 +45,7 @@ use engine::{Conn, Engine, Problem, local_engines};
 use locale::{menu, text};
 use serde_json::{Value, json};
 use startup::{Milestone, Startup};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -347,7 +347,7 @@ fn quit(app: &AppHandle) {
 /// Shows what is new in `notices.list` of every workspace. What was already open when the app
 /// started is on Home, not news; in the quiet hours nothing is shown and it waits until they end; a
 /// briefing or subscription warning is shown only by the device that claims it first.
-fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
+fn tell(app: &AppHandle, e: &Engine, history: &mut HashMap<String, HashSet<String>>) {
     let Some(connection) = e.connection() else { return };
     let Some(Value::Array(spaces)) = e.call("workspaces.list", json!({})) else { return };
     let preferences = notify::current(app);
@@ -365,14 +365,18 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
         }
         #[cfg(target_os = "macos")]
         notify::mac::refresh(app, w, &now["list"]);
+        // A transient error on the first poll must not turn old work into new alerts.
+        let Some(lines) = now["list"].as_array() else { continue };
+        let first = !history.contains_key(ws);
+        let told = history.entry(ws.to_owned()).or_default();
         let quiet = now["quiet"] != false;
-        for n in now["list"].as_array().into_iter().flatten() {
+        for n in lines {
             let Some(click) = notify::Click::from_notice(w, n) else { continue };
             let things: Vec<String> = n["things"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|t| t.as_str().map(|t| format!("{ws}:{t}")))
+                .filter_map(|t| t.as_str().map(str::to_owned))
                 .collect();
             let briefing = n["kind"] == "briefing";
             let sign_in = n["kind"] == "ai_sign_in";
@@ -419,7 +423,13 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
                 _ => title.to_string(),
             };
             if e.while_connected(&connection, || ()).is_some() {
-                notify::workspace(app, &title, n["body"].as_str().unwrap_or_default(), click);
+                notify::workspace(
+                    app,
+                    &title,
+                    n["body"].as_str().unwrap_or_default(),
+                    click,
+                    n["kind"] == "agent_done",
+                );
             }
         }
     }
@@ -427,8 +437,7 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
 
 fn supervise(app: AppHandle, mut launch_page: Option<String>) {
     let e = app.state::<Arc<Engine>>().inner().clone();
-    let mut told: HashSet<String> = HashSet::new();
-    let mut first = true;
+    let mut told = HashMap::new();
     let mut opened = false;
     let recovery = app.state::<database_recovery::Recovery>();
     let mut round: u32 = 0;
@@ -523,8 +532,7 @@ fn supervise(app: AppHandle, mut launch_page: Option<String>) {
             // engine holds: the engine lists one notice per open thing in each workspace's language
             // (several requests at once are one notice) and says whether it is the quiet hours.
             if round.is_multiple_of(5) {
-                tell(&app, &e, &mut told, first);
-                first = false;
+                tell(&app, &e, &mut told);
             }
             round = round.wrapping_add(1);
         } else {

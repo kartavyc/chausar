@@ -8,7 +8,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { NoticeLine, NoticesNow } from "@/contracts";
-import { useEngine, useHas, useOp, useWorkspace } from "@/engine";
+import { useEngine, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { language } from "@/i18n";
 import { said } from "@/i18n/said";
 import { prefs, toast, useStore } from "@/kit";
@@ -23,19 +23,22 @@ export function NoticesPoll() {
   const until = useStore(prefs, (p) => p.noticesMutedUntil);
   const muted = useMuted(until);
   const shell = typeof window !== "undefined" && Boolean(window.__TAURI__);
+  const online = useStatus().state === "online";
   const has = useHas("notices.list") && !shell;
   const engine = useEngine();
   const openNotice = useOpenNotice();
   const here = useWorkspace().id;
   const spaces = useOp("workspaces.list", {}, { enabled: has });
   const lang = language();
-  const replyTitles = on && previews && !muted;
+  const replyTitles = on && previews && !muted && canNotify();
   const request = { language: lang, ...(replyTitles ? { reply_titles: true } : {}) };
   const activeSpaces = (spaces.data ?? []).filter((w) => w.state === "active");
   const lists = useQueries({
     queries: activeSpaces.map((w) => ({
       queryKey: ["notices.list", w.id, lang, replyTitles],
       queryFn: () => engine.call("notices.list", request, { workspace: w.id }),
+      // A different preview choice may have left an old snapshot in the cache.
+      staleTime: 0,
       refetchInterval: EVERY,
       refetchIntervalInBackground: on,
       enabled: has,
@@ -50,6 +53,7 @@ export function NoticesPoll() {
           "agents",
           "runs",
           "messages",
+          "conversations",
           "providers",
           "routines",
         ],
@@ -63,8 +67,11 @@ export function NoticesPoll() {
           : [],
       )
     : [];
-  const ready = has && spaces.isSuccess && lists.every((q) => !q.isPending);
-  const told = useRef<Set<string> | null>(null);
+  const ready = has && online && spaces.isSuccess && lists.every((q) => !q.isPending);
+  const fetching = spaces.isFetching || lists.some((q) => q.isFetching);
+  // A workspace may fail its first read while others succeed. Baseline it only
+  // once its own first snapshot arrives. Keep revisions through reconnects.
+  const told = useRef(new Map<string, Set<string>>());
   const showing = useRef(new Map<string, Notification>());
   useEffect(() => {
     const open = showing.current;
@@ -74,9 +81,19 @@ export function NoticesPoll() {
     };
   }, [on, previews, muted]);
 
-  const stamp = all
-    .map((n) => `${n.workspace_id}:${n.quiet}:${n.list.map((l) => l.things.join()).join("|")}`)
-    .join(";");
+  const stamp = JSON.stringify(
+    all.map((n) => [n.workspace_id, n.quiet, n.list.map((l) => [l.kind, l.key, l.things])]),
+  );
+
+  // A poll starting with unchanged data must not discard a claim already in flight.
+  // Invalidate it on a changed snapshot, connection, reader or device choice.
+  const generation = useRef(0);
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [ready, stamp, on, muted, previews, here, engine, openNotice],
+  );
 
   useEffect(() => {
     if (!ready) {
@@ -84,20 +101,24 @@ export function NoticesPoll() {
       showing.current.clear();
       return;
     }
-    const first = told.current === null;
-    const seen = (told.current ??= new Set());
+    if (fetching) return;
     const open = new Set<string>();
     const allowed = canNotify();
-    let disposed = false;
+    const attempt = generation.current;
     for (const now of all) {
+      const first = !told.current.has(now.workspace_id);
+      const seen = told.current.get(now.workspace_id) ?? new Set<string>();
+      told.current.set(now.workspace_id, seen);
       for (const n of now.list) {
         const signIn = n.kind === "ai_sign_in";
         const tag = signIn ? `${n.key}:${n.things[0]}` : `${now.workspace_id}:${n.key}`;
         open.add(tag);
-        const things = n.things.map((t) => `${now.workspace_id}:${t}`);
+        const things = n.things;
         const news = things.some((t) => !seen.has(t));
-        // What was already open when this was opened is on Home, not news.
-        if (!news || (first && n.kind !== "briefing" && !signIn)) {
+        // Do not replay an existing backlog or build one while notices are off.
+        // Foreground toasts can still help while the app is in use.
+        const skip = first || (!on && (now.quiet || !document.hasFocus()));
+        if (!news || (skip && n.kind !== "briefing" && !signIn)) {
           for (const t of things) seen.add(t);
           continue;
         }
@@ -110,7 +131,7 @@ export function NoticesPoll() {
         const title = several ? `${n.title} · ${now.workspace}` : n.title;
         const click = clickFor(now.workspace_id, n);
         const show = () => {
-          if (disposed) return;
+          if (attempt !== generation.current) return;
           tell(title, n, tag, allowed, showing.current, () => void openNotice(click));
         };
         if (n.kind === "briefing") {
@@ -136,10 +157,7 @@ export function NoticesPoll() {
         showing.current.delete(tag);
       }
     }
-    return () => {
-      disposed = true;
-    };
-  }, [ready, stamp, on, muted, here, engine, openNotice]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, fetching, stamp, on, muted, previews, here, engine, openNotice]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -159,7 +177,7 @@ function tell(
     return;
   }
   if (!allowed) return;
-  const note = browserNotice(title, body, tag);
+  const note = browserNotice(title, body, tag, n.kind);
   if (!note) return;
   note.onclick = () => {
     window.focus();

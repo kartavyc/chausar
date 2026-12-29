@@ -113,7 +113,10 @@ test("browser notices hide work, honor the agent level and open the unread reply
 }) => {
   const { here, ws, chat, level, ask, notices } = await setup(app);
   await page.addInitScript(() => {
-    localStorage.setItem("chausar.prefs", JSON.stringify({ desktopNotices: true, noticePreviews: false }));
+    localStorage.setItem(
+      "chausar.prefs",
+      JSON.stringify({ desktopNotices: true, noticePreviews: false, finishedSound: true }),
+    );
     const alerts: { title: string; body: string; onclick?: () => void }[] = [];
     Object.assign(window, {
       alerts,
@@ -121,7 +124,9 @@ test("browser notices hide work, honor the agent level and open the unread reply
         static permission = "granted";
         title: string;
         body: string;
+        silent?: boolean | null;
         constructor(title: string, opts: NotificationOptions) {
+          this.silent = opts.silent;
           this.title = title;
           this.body = opts.body ?? "";
           alerts.push(this);
@@ -140,10 +145,13 @@ test("browser notices hide work, honor the agent level and open the unread reply
   expect(await notices()).toEqual([]);
   const alerts = () =>
     page.evaluate(() =>
-      (window as unknown as { alerts: { title: string; body: string }[] }).alerts.map(({ title, body }) => ({
-        title,
-        body,
-      })),
+      (window as unknown as { alerts: { title: string; body: string; silent: boolean }[] }).alerts.map(
+        ({ title, body, silent }) => ({
+          silent,
+          title,
+          body,
+        }),
+      ),
     );
   expect(await alerts()).toEqual([]);
   await app.call("conversations.read", { id: chat.id }, ws);
@@ -153,7 +161,9 @@ test("browser notices hide work, honor the agent level and open the unread reply
   await expect
     .poll(notices)
     .toEqual([expect.objectContaining({ kind: "agent_done", path: "/chat/" + chat.id })]);
-  await expect.poll(alerts).toEqual([{ title: "Chausar", body: "Open Chausar to see the update." }]);
+  await expect
+    .poll(alerts)
+    .toEqual([{ title: "Chausar", body: "Open Chausar to see the update.", silent: false }]);
   await page.evaluate(() =>
     (window as unknown as { alerts: { onclick: () => void }[] }).alerts[0]!.onclick(),
   );

@@ -17,21 +17,26 @@ export function canNotify() {
   const p = prefs.get();
   return (
     !window.__TAURI__ &&
-    p.desktopNotices &&
-    !(p.noticesMutedUntil > Date.now()) &&
-    "Notification" in window &&
+    p.desktopNotices === true &&
+    Number.isSafeInteger(p.noticesMutedUntil) &&
+    p.noticesMutedUntil <= Date.now() &&
+    typeof window.Notification === "function" &&
     Notification.permission === "granted"
   );
 }
 
 // Re-read privacy preferences at delivery. A pending request may outlive the setting.
-export function browserNotice(title: string, body: string, tag: string) {
+export function browserNotice(title: string, body: string, tag: string, kind?: string) {
   if (!canNotify()) return;
-  const preview = prefs.get().noticePreviews === true;
+  const p = prefs.get();
+  const preview = p.noticePreviews === true;
+  // Use the eligible notice kind, never a title, chat excerpt or raw task event.
+  const sound = kind === "agent_done" ? p.finishedSound : p.noticeSound;
   try {
     return new Notification(preview ? title : "Chausar", {
       body: preview ? body : t("Open Chausar to see the update."),
       tag,
+      silent: sound !== true,
     });
   } catch {
     // Some browsers expose Notification but require a service worker to show one.

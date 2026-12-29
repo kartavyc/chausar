@@ -39,17 +39,18 @@ impl Inbox {
 }
 
 unsafe extern "C" {
-    fn chausar_notices_install(callback: extern "C" fn(*const c_char));
+    fn chausar_notices_install(callback: extern "C" fn(*const c_char), changed: extern "C" fn());
     fn chausar_preview_epoch() -> u64;
     fn chausar_notice_show(
         key: *const c_char,
         title: *const c_char,
         body: *const c_char,
-        test: bool,
+        sound: bool,
         preview: bool,
         epoch: u64,
     );
-    fn chausar_notices_permitted() -> bool;
+    fn chausar_notice_test(message: *const c_char, sound: bool) -> i32;
+    fn chausar_notices_permission() -> i32;
     fn chausar_notices_enable();
     fn chausar_notices_remove();
     fn chausar_notice_retire(key: *const c_char);
@@ -57,12 +58,41 @@ unsafe extern "C" {
 
 pub fn install() {
     // SAFETY: AppKit launches on this thread. The callback has process lifetime.
-    unsafe { chausar_notices_install(activate) };
+    unsafe { chausar_notices_install(activate, changed) };
+}
+
+extern "C" fn changed() {
+    if let Some(app) = APP.get() {
+        let _ = app.emit("notice-preferences-changed", ());
+    }
+}
+
+pub fn permission() -> &'static str {
+    // SAFETY: atomic read. The delegate refreshes on launch, activation and explicit permission changes.
+    match unsafe { chausar_notices_permission() } {
+        1 => "ask",
+        2 => "blocked",
+        3 => "allowed",
+        4 => "silent",
+        _ => "unavailable",
+    }
 }
 
 pub fn permitted() -> bool {
-    // SAFETY: an atomic read, refreshed at launch and when the app becomes active.
-    unsafe { chausar_notices_permitted() }
+    matches!(permission(), "allowed" | "silent")
+}
+
+pub fn test(message: &str, sound: bool) -> Result<(), &'static str> {
+    if !permitted() {
+        return Err("blocked");
+    }
+    let message = CString::new(message).map_err(|_| "delivery")?;
+    // SAFETY: called on a blocking worker. The delegate copies the fixed message before returning.
+    match unsafe { chausar_notice_test(message.as_ptr(), sound) } {
+        1 => Ok(()),
+        0 => Err("delivery"),
+        _ => Err("unknown"),
+    }
 }
 
 pub fn enable() {
@@ -152,9 +182,9 @@ pub fn take(app: &AppHandle) -> Option<Target> {
     })
 }
 
-pub fn show(app: &AppHandle, title: &str, body: &str, target: Option<Target>, test: bool) {
+pub fn show(app: &AppHandle, title: &str, body: &str, target: Option<Target>, finished: bool) {
     let Ok(_guard) = DELIVERY.lock() else { return };
-    if !test && !current(app).allows(now()) {
+    if !current(app).allows(now()) {
         return;
     }
     let (Some(path), Some(owner)) = (index(app), owner(app)) else { return };
@@ -165,10 +195,10 @@ pub fn show(app: &AppHandle, title: &str, body: &str, target: Option<Target>, te
     // final screen-lock and preference checks, never after them.
     let epoch = unsafe { chausar_preview_epoch() };
     let preferences = current(app);
-    if !test && !preferences.allows(now()) {
+    if !preferences.allows(now()) {
         return;
     }
-    let (title, body) = if test { (title, body) } else { preferences.text(title, body) };
+    let (title, body) = preferences.text(title, body);
     let (Ok(key), Ok(title), Ok(body)) = (CString::new(key), CString::new(title), CString::new(body)) else {
         return;
     };
@@ -178,8 +208,8 @@ pub fn show(app: &AppHandle, title: &str, body: &str, target: Option<Target>, te
             key.as_ptr(),
             title.as_ptr(),
             body.as_ptr(),
-            test,
-            !test && preferences.previews,
+            preferences.sound_for(finished, now()),
+            preferences.previews,
             epoch,
         )
     };
