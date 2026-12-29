@@ -121,6 +121,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Pause alerts | Mute, snooze and resume one chat independently as a member in English and Hindi. | chat-alert-pauses | 2 | |
 | Sidebar → Named pins | Organize pinned agents and groups by keyboard or drag, then check that access changes remove the affected entries. | sidebar-pinned-sections | 3 | |
 | Files → Agent results | Open saved results from different chats for the selected day. Refuse downloads after workspace or conversation access changes. | files-agent-results | 4 | |
+| Files → Browse and organise | Check workspace and agent access, move only the selected version and follow a recorded change to the reply. | server-file-journeys | 4 | |
 | Settings → Remove a teammate | Review the affected devices and invitations in a shared workspace and require an up-to-date confirmation before removal. | team-removal | 1 | |
 | Activity → Agent runs | Find a failed run by agent and local calendar day across a clock change. Page through tied timestamps. Check narrow Hindi filters and workspace access. | activity-runs | 2 | |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |
@@ -131,6 +132,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 6 | folder.png hi.png |
 | Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 6 | team.png |
+| Chat → Follow ongoing work | Reload a failed helper and distinguish an earlier edit, a sign-in and a timed retry on a narrow screen. | chat-progress-queue | 2 | |
 | Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
 | Chat → Shared drafts | Switch accounts in one tab while editing a queued message. Keep the draft, edit and workspace private to their author. | chat-shared | 6 | people.png shared.png |
@@ -150,6 +152,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
 | Connections → Named accounts | Inspect tools under separate logins to the same local service. Remove one and confirm the other remains. | mcp-accounts | 1 | named-tools.png |
+| Connections → Retry a check | Distinguish silence from an empty or blocked tool list. Keep retries on the selected account. | mcp-check-recovery | 3 | |
 | Playbooks → First delivery | Move a customised setup into a second workspace. Keep its edits, exclude private records and require the new owner to approve delivery. | playbook | 2 | |
 | Settings → Backups | Restore a backup and undo the restore on a temporary engine with an automatically assigned port. Verify data after each restart. | backups | 2 | |
 | Marketplace → Apps | Search by task, recover from a failed check, choose an account and review the draft. Verify only the selected local tool runs on Send. | market-app-guide | 5 | review.png tools.png guide-hi.png |
@@ -343,6 +346,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Review a standing permission | Compare the current and proposed rule, then change the saved rule before answering in each autonomy setting. | chat-permission-change | 4 | |
 | Recall an old arrangement | Check the source of a disputed memory, settle it and search past notes in English and Hindi. | memory | 2 | |
 | Manage model choices | Pin and hide models, reload and check that the changes stay in one workspace without switching its AI. | model-list | 1 | |
+| Settings → Change model | Choose a specific model, keep the account selection and open its own usage in English and Hindi. | owner-model-change | 2 | |
 | Manage routines across workspaces | Open another workspace’s routine without leaving the current window. Preserve a rename made on another device. | routine-server | 3 | |
 | Follow a T3 task | Review a follow-up and verify that a change invalidates the old request. | t3-task-follow | 1 | |
 | Connect a tool from chat | Keep credentials separate and grant access to one reviewed tool for the agent that requested it. | tool-access | 5 | |
@@ -390,6 +394,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Review multiple exports | Review one export at a time. Skip unreadable files, cancel, reload and reject duplicates in English and Hindi. | history-import-queue | 3 | |
 | Privacy → Daily machine usage | Inspect seven days of checks after restart. Deny a viewer and exclude the data from the support export. | resource-days | 1 | |
 | Workflows → Agent edits | Review changed steps and recover a draft after someone else saves first. | workflow-agent-edits | 2 | |
+| Workflows → Preview a proposal | Change a starter, inspect known prices and recover an unsaved proposal in Hindi without activating or spending. | workflow-proposals | 4 | |
 | Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. | desktop-updates | 4 | |
 | AI → Refresh usage | Ask a local Codex program for changed limits without making a model request. | codex-limits-refresh | 1 | |
 | Desktop → Activity strip | Show, resize and hide the strip with a simulated native bridge. Check stale review actions and deny browser and paired sessions. | activity-strip | 5 | |
