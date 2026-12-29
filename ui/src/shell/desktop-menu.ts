@@ -118,6 +118,9 @@ export function useDesktopMenu(commands: Command[]) {
       });
       return;
     }
+    // A label-targeted menu event may arrive after another desk took focus.
+    // The activity panel's review invitation above can itself bring us forward.
+    if (!document.hasFocus()) return;
     if (action === "mac-home") return go("/");
     if (action === "mac-updates") {
       go(device);

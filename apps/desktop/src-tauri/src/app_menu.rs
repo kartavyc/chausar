@@ -245,11 +245,15 @@ pub mod mac {
     }
 
     fn focused(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-        app.webview_windows().into_values().find(|v| {
-            !crate::dock::is_dock(v.label())
-                && v.is_focused().unwrap_or(false)
-                && v.url().is_ok_and(|url| permissions::local(v.label(), &url))
-        })
+        focused_desk(app.webview_windows().into_values(), super::active)
+    }
+
+    // Focus can move while walking the window list. Never pick a desk by
+    // map order, or send to a desk that lost focus during the scan.
+    fn focused_desk<T>(windows: impl IntoIterator<Item = T>, active: impl Fn(&T) -> bool) -> Option<T> {
+        let mut desks = windows.into_iter().filter(&active);
+        let desk = desks.next()?;
+        (desks.next().is_none() && active(&desk)).then_some(desk)
     }
 
     pub fn recording(app: &AppHandle) -> bool {
@@ -422,6 +426,29 @@ pub mod mac {
             assert_eq!(desk.language(), Some(true));
             assert_eq!(Available::default().language(), None);
             assert_eq!(Available { hindi: false, ..desk }.language(), Some(false));
+        }
+
+        #[test]
+        fn menu_target_follows_the_only_visible_desk_and_never_falls_back() {
+            let local = tauri::Url::parse("tauri://localhost/index.html").unwrap();
+            let agent = format!("compact-{}", "a".repeat(64));
+            let windows = ["main", "main-2", &agent];
+            let target = |focus: &str, hidden: &str| {
+                focused_desk(windows, |&label| {
+                    super::super::accepts(label, label, &local, focus == label, hidden != label)
+                })
+            };
+            assert_eq!(target("main", ""), Some("main"));
+            assert_eq!(target("main-2", ""), Some("main-2"));
+            assert_eq!(target("main", "main"), None);
+            assert_eq!(target(&agent, ""), None);
+            assert_eq!(target("", ""), None);
+            // The focused second desk was closed, leaving the first behind.
+            assert_eq!(focused_desk(["main"], |&label| label == "main-2"), None);
+            assert_eq!(focused_desk(windows, |&label| label.starts_with("main")), None);
+
+            let first_check = std::cell::Cell::new(true);
+            assert_eq!(focused_desk(["main"], |_| first_check.replace(false)), None);
         }
 
         #[test]
