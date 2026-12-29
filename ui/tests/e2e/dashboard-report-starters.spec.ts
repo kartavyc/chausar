@@ -89,7 +89,9 @@ test("desktop report requests open dated records, preserve edits and stop at a c
   await expect(box).toHaveValue("Review next month’s catalogue with the printer.\n\n" + edited);
   await expect(box).not.toHaveValue(/Sample room|Monday proofs|Supplier price sheet/);
   await expect(page).toHaveURL(desktop + "/chat/new");
-  await page.getByRole("link", { name: "Dashboards", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main", exact: true });
+  await nav.getByRole("button", { name: "Tools", exact: true }).click();
+  await nav.getByRole("link", { name: "Dashboards", exact: true }).click();
   await choose("Plan my day");
   await open.click();
   await expect(page.getByText("Your current draft is unchanged.")).toBeVisible();

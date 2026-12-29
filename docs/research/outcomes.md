@@ -110,6 +110,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
 | Reports → Inventory | Correct a weekly stock report, read both tabs on a phone and reopen the saved result. | dashboard-shop-report | 1 | stock-desktop.png stock-phone.png |
+| Reports → Start with a question | Review dated records and verified totals. Keep an existing draft intact and send nothing when opening another briefing. | dashboard-report-starters | 3 | meeting-brief.png research-hi.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 5 | team-post.png team-change.png team-post-hi.png |
 | Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
@@ -180,12 +181,14 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Instructions | Import, edit and download instructions. Reject bad files and preserve competing edits. | agent-instructions | 2 | review.png |
 | Agents → Memory limit | Limit new memories and keep earlier notes at both widths. | agent-memory-budget | 2 | memory-1280.png limit-390.png |
 | Chat → Review agent edits | Inspect proposed changes, reject a stale proposal and recover a missing result without approving twice. | agent-profile-chat | 3 | |
+| Agents → Review a picture | Choose a saved picture, reject a changed file and check the 512 KiB limit before saving the profile. | agent-profile-workspace-picture | 4 | |
 | Agents → Edit profile | Compare versions and prevent an outdated or unguarded edit from replacing newer details. | agent-profile-edit | 3 | compare.png |
 | Agents → Transfer | Preview and import a restricted helper. Review and reimport a single exported agent. Reject ambiguous files. | agent-transfer | 2 | |
 | Agents → Autonomy | Cancel and confirm independent sending before creation. Check defaults and preserve permissions when moving a peer. | agent-permission-consent | 1 | |
 | Agents → Settings | Review changes to groups and defaults, stopping work and requiring approval before a plan runs. | agent-settings | 3 | |
 | Agents → Notifications | Mute an agent while keeping its request available in the approval list. | agent-notifications | 3 | |
 | Chat → Open an alert | Return to the original conversation and check access again. Keep private details out of browser notifications. | notice-routing | 2 | |
+| Settings → Test alerts | Check sound, private previews and denied permissions on this device without reporting delivery to a phone. | device-notice-sounds | 3 | |
 | Job search → Candidate | Inspect a vacancy’s source, withhold submission when the posting changes, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 10 | |
 | Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
 | Start → First connection | Check where a missing creative service takes the user. Verify a new customer appears in both lists. | first-day | 3 | |
@@ -303,6 +306,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Routines → Repeating times | Preview several times, change one, remove a schedule and confirm the time zone in English and Hindi. | routine-multiple | 2 | |
 | Settings → Open a control | Navigate by keyboard and follow setting links. Verify the active workspace, focus and restricted roles. | settings-links | 4 | |
 | Settings → Search | Find a server panel by its keywords and check host-only and administrator options in both languages. | settings-server-search | 4 | |
+| Settings → Open a server panel | Find the right section in either language. Keep the selected computer and workspace while going back. | settings-server-panels | 4 | |
 | Team and tasks → Notes | Compare shared and private edits across members, keep device drafts separate and wait for a save before closing. | team-notes | 3 | |
 | Work → Activity recap | Choose the dates and inspect activity visible to this reader across agents. | activity-recap | 2 | |
 | Agents → Instruction history | Review and restore an earlier instruction version, including a concurrent edit. | agent-instruction-history | 4 | |
