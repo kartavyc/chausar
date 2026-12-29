@@ -2,7 +2,9 @@
 //! else that gains powers is Admin, so an agent always has to ask the owner, and the yes covers
 //! exactly the files that were shown (their hash is the call's `content`).
 
-use super::life::{self, MarketInstall, MarketInstalled, MarketRemoved, MarketUpdateInput};
+use super::life::{
+    self, MarketInstall, MarketInstalled, MarketRemoveInput, MarketRemoved, MarketUpdateInput,
+};
 use super::package::PackageKind;
 use super::preview::{self, MarketDetail, MarketListing};
 use super::share::{
@@ -298,13 +300,15 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Delete, "market.remove", "Remove an installed package")
             .describe(
-                "Take away what it made. Says what stays. Refused while another installed package needs it.",
+                "Take away what it made. Pass removal.revision from market.installation as expected_revision to remove only the reviewed copy. Says what stays. Refused while another installed package needs it.",
             )
             .facts_in(|c: Ctx, v: Value| async move {
                 let mut f = Facts::default();
-                if let (Some(id), Ok(ws)) = (v["installation"].as_str(), c.workspace().map(str::to_string))
-                    && let Ok(r) = c.read(|db| store::get(db, &ws, id))
+                if let Some(id) = v["installation"].as_str()
+                    && let Ok(plan) = life::Plan::read(&c, id)
                 {
+                    let r = plan.row;
+                    f.content = Some(plan.review.revision);
                     f.object_id = Some(r.id.clone());
                     f.summary = Some(format!("Remove the {} \"{}\"", r.kind, r.title));
                 }
@@ -312,9 +316,7 @@ pub fn register(s: &mut Setup) {
             })
             .shows_or(super::yes::remove)
             .timeout(300),
-        |c: Ctx, i: MarketInstallation| async move {
-            life::remove(&c, &i.installation).await as Result<MarketRemoved>
-        },
+        |c: Ctx, i: MarketRemoveInput| async move { life::remove(&c, i).await as Result<MarketRemoved> },
     );
     o.add(
         Op::read("market.export_look", "See what sharing a business would put in the file")

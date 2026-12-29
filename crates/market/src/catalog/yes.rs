@@ -87,7 +87,8 @@ pub async fn rollback(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 
 /// `market.remove`: everything it made, which goes with it, each tied to the version it is at.
 pub async fn remove(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let r = row(&c, &v)?;
+    let plan = super::life::Plan::read(&c, v["installation"].as_str().unwrap_or_default())?;
+    let r = &plan.row;
     let items: Vec<Item> = r
         .items
         .iter()
@@ -99,10 +100,18 @@ pub async fn remove(c: Ctx, v: Value) -> Result<Vec<Shown>> {
             ..Default::default()
         })
         .collect();
-    let mut out = vec![package(&r)];
+    let mut out = vec![
+        package(r),
+        Shown { digest: Some(plan.review.revision.clone()), ..Shown::new("Version", r.version.clone()) },
+        Shown::new("If you remove it", plan.review.stays.clone()),
+    ];
     out.extend(shown::all_of("Taken away with it", &items, None)?);
-    if !r.needed_by.is_empty() {
-        out.push(Shown::new("Needed by", r.needed_by.join(", ")));
+    let kept = plan.review.kept;
+    if !kept.is_empty() {
+        out.push(Shown::new("Stays installed", kept.join(", ")));
+    }
+    if !plan.users.is_empty() {
+        out.push(Shown::new("Needed by", plan.users.join(", ")));
     }
     Ok(out)
 }

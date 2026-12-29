@@ -45,7 +45,23 @@ pub(super) fn stale() -> Error {
 }
 
 pub(super) fn acquire(c: &Ctx, id: &str, write: bool) -> Result<File> {
-    let dir = c.k.home().dir("playbook-locks")?;
+    lock_file(c, "playbook-locks", id, write, || {
+        Error::new(Code::Conflict, "This playbook is already being changed or reviewed in another request.")
+            .recovery("Wait for it to finish, then review the playbook again.")
+    })
+}
+
+/// Package dependencies can cross the whole workspace. Hold one exclusive lock from
+/// before reading the plan through all delegated operations and the final commit.
+pub(crate) fn packages(c: &Ctx) -> Result<File> {
+    lock_file(c, "market-locks", c.workspace()?, true, || {
+        Error::conflict("Another package change is in progress in this workspace.")
+            .recovery("Wait for it to finish, then review the package again.")
+    })
+}
+
+fn lock_file(c: &Ctx, folder: &str, id: &str, write: bool, busy: impl FnOnce() -> Error) -> Result<File> {
+    let dir = c.k.home().dir(folder)?;
     let file = File::options()
         .create(true)
         .truncate(false)
@@ -57,11 +73,7 @@ pub(super) fn acquire(c: &Ctx, id: &str, write: bool) -> Result<File> {
     let locked = if write { file.try_lock() } else { file.try_lock_shared() };
     match locked {
         Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(Error::new(
-            Code::Conflict,
-            "This playbook is already being changed or reviewed in another request.",
-        )
-        .recovery("Wait for it to finish, then review the playbook again.")),
+        Err(TryLockError::WouldBlock) => Err(busy()),
         Err(TryLockError::Error(e)) => Err(e.into()),
     }
 }

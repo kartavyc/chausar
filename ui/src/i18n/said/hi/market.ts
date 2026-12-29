@@ -340,6 +340,7 @@ export const hi: Words = {
   "Remove a playbook": "प्लेबुक हटाएँ",
   "Remove a source": "स्रोत हटाएँ",
   "Remove an installed package": "इंस्टॉल किया पैकेज हटाएँ",
+  "This package is still needed by {users}.": "{users} को अभी भी इस पैकेज की ज़रूरत है।",
   "Remove that first.": "पहले उसे हटाएँ।",
   "Rename or remove yours first, so neither is overwritten.":
     "पहले अपना वाला नाम बदलें या हटाएँ, ताकि कोई भी ओवरराइट न हो।",
@@ -510,6 +511,11 @@ export const hi: Words = {
   "It may": "यह कर सकता है",
   'The {kind} "{title}" {version}, by {name}, from {title2}.':
     '{kind} "{title}" {version}, {name} का, {title2} से।',
+  "Another package change is in progress in this workspace.": "इस कार्यक्षेत्र में किसी पैकेज में बदलाव चल रहा है।",
+  "Wait for it to finish, then review the package again.": "बदलाव पूरा होने के बाद पैकेज दोबारा जाँचें।",
+  "This installation changed. Close and review it again.": "यह इंस्टॉलेशन बदल गया है। इसे बंद करके दोबारा जाँचें।",
+  "If you remove it": "इसे हटाने पर",
+  "Stays installed": "ये इंस्टॉल रहेंगे",
   "Needed by": "जिन्हें इसकी ज़रूरत है",
   Package: "पैकेज",
   "Taken away with it": "इसके साथ हटाया जाएगा",

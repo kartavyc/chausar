@@ -555,6 +555,8 @@ export const hi = {
   Remove: "हटाएँ",
   "Removed {title}": "हटा दिया गया · {title}",
   "View saved apps": "सहेजे गए ऐप देखें",
+  "Chausar can’t verify what would be removed. Close and reopen this package.":
+    "चौसर जाँच नहीं पा रहा है कि क्या हटेगा। यह पैकेज बंद करके फिर खोलें।",
   "This installation changed. Close and review it again.": "यह इंस्टॉलेशन बदल गया है। इसे बंद करके दोबारा जाँचें।",
   "Remove {title}?": "{title} हटाएँ?",
   "Say where it is first": "पहले बताएँ कि यह कहाँ है",

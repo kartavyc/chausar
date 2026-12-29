@@ -1,7 +1,12 @@
 //! Installing, updating, going back and removing. Everything that could stop an install is
 //! checked before anything is written; a part that fails takes every part made so far away again.
 
+mod removal;
 mod template;
+
+use crate::install::lease;
+pub use removal::{MarketRemoval, MarketRemoveInput, MarketRemoved};
+pub(super) use removal::{Plan, remove};
 
 use super::kinds::{self, Health};
 use super::package::{self, Package, PackageKind};
@@ -49,6 +54,9 @@ pub struct MarketInstalled {
     pub version: String,
     pub title: String,
     pub items: Vec<Made>,
+    /// Available once installation finishes. Review this copy before removing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removal: Option<MarketRemoval>,
     /// Dependencies installed along with it.
     pub with: Vec<String>,
     pub steps: Vec<MarketStep>,
@@ -124,6 +132,7 @@ pub fn order<'a>(all: &'a [Entry], first: &'a Entry, installed: &[store::Row]) -
 }
 
 pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
+    let _lease = lease::packages(c)?;
     let ws = c.workspace()?.to_string();
     let o = super::hands(c);
     let (all, _) = sources::all(c).await?;
@@ -286,11 +295,10 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
 
 /// The installed package with its next steps and health.
 pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstalled> {
-    let ws = c.workspace()?.to_string();
-    let row = c.read(|db| store::get(db, &ws, id))?;
-    if row.state != "installed" && row.state != "installing" {
-        return Err(Error::not_found("installed package", id));
-    }
+    let plan = Plan::read(c, id)?;
+    let with = plan.linked().map(|r| r.title.clone()).collect();
+    let row = plan.row;
+    let removal = (row.state == "installed").then_some(plan.review);
     if matches!(c.actor, chausar_kernel::Actor::Person { .. }) {
         for m in row.items.iter().filter(|m| m.kind == "agent") {
             c.call("agents.get", json!({"id": m.id})).await?;
@@ -352,9 +360,8 @@ pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstall
             done: live,
         });
     }
-    let with =
-        here.installed.iter().filter(|r| r.needed_by.contains(&row.id)).map(|r| r.title.clone()).collect();
     Ok(MarketInstalled {
+        removal,
         health,
         installation: row.id,
         kind: p.manifest.kind,
@@ -403,8 +410,9 @@ async fn switch(
 }
 
 pub async fn update(c: &Ctx, i: MarketUpdateInput) -> Result<MarketInstalled> {
+    let _lease = lease::packages(c)?;
     let ws = c.workspace()?.to_string();
-    let row = c.read(|db| store::get(db, &ws, &i.installation))?;
+    let row = c.read(|db| store::installed(db, &ws, &i.installation))?;
     let kind = PackageKind::parse(&row.kind).ok_or_else(|| Error::internal("unknown kind"))?;
     let (all, _) = sources::all(c).await?;
     let e = sources::pick(&all, kind, &row.package_id, row.source["id"].as_str())?;
@@ -449,65 +457,11 @@ pub async fn update(c: &Ctx, i: MarketUpdateInput) -> Result<MarketInstalled> {
 }
 
 pub async fn rollback(c: &Ctx, installation: &str) -> Result<MarketInstalled> {
+    let _lease = lease::packages(c)?;
     let ws = c.workspace()?.to_string();
-    let row = c.read(|db| store::get(db, &ws, installation))?;
+    let row = c.read(|db| store::installed(db, &ws, installation))?;
     let prev =
         row.previous.clone().ok_or_else(|| Error::conflict("There is no earlier version to go back to."))?;
     let p = package::parse(prev.files)?;
     switch(c, &row, &p, &BTreeMap::new(), "rolled_back").await
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct MarketRemoved {
-    pub installation: String,
-    pub title: String,
-    /// What stays, in plain words.
-    pub stays: String,
-    /// Dependencies installed with it that stay installed.
-    pub kept: Vec<String>,
-}
-
-pub async fn remove(c: &Ctx, installation: &str) -> Result<MarketRemoved> {
-    let ws = c.workspace()?.to_string();
-    let o = super::hands(c);
-    let row = c.read(|db| store::get(db, &ws, installation))?;
-    let live = c.read(|db| store::live(db, &ws))?;
-    let users: Vec<String> =
-        live.iter().filter(|r| row.needed_by.contains(&r.id)).map(|r| r.title.clone()).collect();
-    if !users.is_empty() {
-        return Err(Error::conflict(format!("{} needs it.", users.join(", "))).recovery("Remove that first."));
-    }
-    for m in row.items.iter().rev() {
-        kinds::take_away(&o, m, false).await?;
-    }
-    let kept: Vec<String> =
-        live.iter().filter(|r| r.needed_by.contains(&row.id)).map(|r| r.title.clone()).collect();
-    c.write(|tx| {
-        tx.advance::<PackageMachine>(&row.id, PackageEvent::Remove, None)?;
-        for r in live.iter().filter(|r| r.needed_by.contains(&row.id)) {
-            let by: Vec<&String> = r.needed_by.iter().filter(|x| **x != row.id).collect();
-            tx.execute(
-                "UPDATE market_packages SET needed_by=? WHERE id=?",
-                params![serde_json::to_string(&by)?, r.id],
-            )?;
-        }
-        tx.emit(NewEvent::new(
-            &ws,
-            "market",
-            "removed",
-            &row.id,
-            json!({"kind": row.kind, "id": row.package_id}),
-        ))?;
-        Ok(())
-    })?;
-    Ok(MarketRemoved {
-        installation: row.id,
-        title: row.title,
-        stays: if row.kind == "agent" && row.files.contains_key(super::agent_template::FILE) {
-            super::agent_template::STAYS.into()
-        } else {
-            kinds::stays(PackageKind::parse(&row.kind).unwrap_or(PackageKind::Agent)).into()
-        },
-        kept,
-    })
 }

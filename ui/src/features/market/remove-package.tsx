@@ -22,6 +22,7 @@ export function RemovePackage({ review, d, close }: { review: Removal; d: Detail
   const call = useCall();
   const refresh = useRefreshCatalog();
   const { copy, stays, source, builtIn } = review;
+  const revision = copy.removal?.revision;
   const [receipt, setReceipt] = useState<Output<"market.remove">>();
   const [failure, fail] = useState<ReturnType<typeof asError>>();
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export function RemovePackage({ review, d, close }: { review: Removal; d: Detail
   useLayoutEffect(() => () => pending.current?.abort(), [call, stale]);
 
   async function remove() {
-    if (pending.current || stale || receipt || failure) return;
+    if (!revision || pending.current || stale || receipt || failure) return;
     const active = new AbortController();
     pending.current = active;
     setBusy(true);
@@ -47,25 +48,22 @@ export function RemovePackage({ review, d, close }: { review: Removal; d: Detail
     try {
       const current = await call("market.installation", input, active.signal);
       if (active.signal.aborted) return;
-      if (
-        current.installation !== copy.installation ||
-        current.kind !== copy.kind ||
-        current.id !== copy.id ||
-        current.title !== copy.title ||
-        current.version !== copy.version ||
-        JSON.stringify(current.items) !== JSON.stringify(copy.items) ||
-        JSON.stringify(current.with) !== JSON.stringify(copy.with)
-      ) {
+      // Never substitute the latest revision for the one shown in this dialog.
+      if (current.installation !== copy.installation || current.removal?.revision !== revision) {
         markChanged(true);
         refresh();
         return;
       }
       submitted = true;
-      setReceipt(await call("market.remove", input));
+      setReceipt(await call("market.remove", { ...input, expected_revision: revision }));
     } catch (e) {
       if (!submitted && active.signal.aborted) return;
       const error = asError(e);
-      if (!submitted && error.code === "not_found") markChanged(true);
+      if (
+        (!submitted && error.code === "not_found") ||
+        (error.code === "conflict" && error.get("conflict") === "stale_removal")
+      )
+        markChanged(true);
       else fail(error);
       refresh();
     } finally {
@@ -75,7 +73,7 @@ export function RemovePackage({ review, d, close }: { review: Removal; d: Detail
   }
 
   const name = ours(builtIn, copy.title);
-  const kept = receipt?.kept ?? copy.with;
+  const kept = receipt?.kept ?? copy.removal?.kept ?? copy.with;
   const finish = () => {
     if (busy) return;
     close();
@@ -90,9 +88,9 @@ export function RemovePackage({ review, d, close }: { review: Removal; d: Detail
       actions={
         <>
           <Button disabled={busy} onClick={finish}>
-            {receipt || stale || failure ? t("Done") : t("Cancel")}
+            {receipt || stale || failure || !revision ? t("Done") : t("Cancel")}
           </Button>
-          {!receipt && !failure && (!stale || busy) && (
+          {revision && !receipt && !failure && (!stale || busy) && (
             <Button kind="danger" busy={busy} onClick={() => void remove()}>
               {t("Remove")}
             </Button>
@@ -106,11 +104,15 @@ export function RemovePackage({ review, d, close }: { review: Removal; d: Detail
         </p>
         {failure ? (
           <ErrorNote error={failure} />
+        ) : !revision ? (
+          <p role="alert">
+            {t("Chausar can’t verify what would be removed. Close and reopen this package.")}
+          </p>
         ) : !busy && stale && !receipt ? (
           <p role="alert">{t("This installation changed. Close and review it again.")}</p>
         ) : (
           <>
-            <p>{ours(true, receipt?.stays ?? stays)}</p>
+            <p>{ours(true, receipt?.stays ?? copy.removal?.stays ?? stays)}</p>
             {kept.length > 0 && (
               <p>{t("These packages stay installed · {names}", { names: kept.join(", ") })}</p>
             )}

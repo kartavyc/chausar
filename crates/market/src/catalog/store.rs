@@ -176,10 +176,19 @@ pub fn get(c: &Connection, ws: &str, id: &str) -> Result<Row> {
     .ok_or_else(|| Error::not_found("installed package", id))
 }
 
+/// An old id must never change the parts of a removed or unfinished package.
+pub fn installed(c: &Connection, ws: &str, id: &str) -> Result<Row> {
+    let row = get(c, ws, id)?;
+    if row.state != "installed" {
+        return Err(Error::not_found("installed package", id));
+    }
+    Ok(row)
+}
+
 /// Installed (and installing) packages, oldest first.
 pub fn live(c: &Connection, ws: &str) -> Result<Vec<Row>> {
     let mut q = c.prepare_cached(&format!(
-        "SELECT {COLS} FROM market_packages WHERE workspace_id=?1 AND state IN ('installing','installed') ORDER BY created_at"
+        "SELECT {COLS} FROM market_packages WHERE workspace_id=?1 AND state IN ('installing','installed') ORDER BY created_at, rowid"
     ))?;
     let rows = q.query_map(params![ws], row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
