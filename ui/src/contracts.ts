@@ -8053,6 +8053,13 @@ export type Lead = {
   /** One line per point given. */
   breakdown: string[];
   created_at: number;
+  /** The exact sign-up shown to the owner. */
+  revision: string;
+};
+
+export type LeadReview = {
+  id: string;
+  expected_revision?: string | null;
 };
 
 export type LeadState = "new" | "scored" | "flagged" | "picked" | "declined";
@@ -12338,6 +12345,7 @@ export type Pick2 = {
 
 export type Pick3 = {
   id: string;
+  expected_revision?: string | null;
   is_test?: boolean;
 };
 
@@ -20541,7 +20549,7 @@ export type UsedIn = {
 
 export type VAlign = "top" | "middle" | "bottom";
 
-export type VacancyProblem = "changed" | "unavailable" | "choice";
+export type VacancyProblem = "changed" | "unavailable" | "choice" | "preferences";
 
 export type VacancyVersion = {
   id: string;
@@ -23191,7 +23199,7 @@ export interface Ops {
   /** List a candidate's interviews (read) */
   "careers.interviews": { input: ForCandidate; output: Interview[] };
   /** Allow a flagged sign-up after looking at it (write) */
-  "careers.lead_clear": { input: ById; output: Lead };
+  "careers.lead_clear": { input: LeadReview; output: Lead };
   /** Choose someone from the waiting list (write) */
   "careers.lead_pick": { input: Pick3; output: Candidate };
   /** Score new sign-ups (write) */

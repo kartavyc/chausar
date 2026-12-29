@@ -21,6 +21,7 @@ test("AC-005 shows the reasons for the score even beside a job title", async ({ 
   );
   await app.call("careers.lead_score", {}, ws);
   const [lead] = (await app.call("careers.leads", {}, ws)) as Lead[];
+  if (!lead) throw new Error("Expected the scored sign-up");
   expect(lead.grade).toBe("A");
   expect(lead.breakdown.length).toBeGreaterThan(0);
   await app.open(page, "/careers/people?show=signups", ws);

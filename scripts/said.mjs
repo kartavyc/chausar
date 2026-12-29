@@ -106,6 +106,8 @@ export const SCOPED = [
     constants: ["ACCESS_CHANGED"],
   },
   { file: "connect/src/inbox/sent.rs", calls: { Some: [0] }, lets: [] },
+  { file: "careers/src/applications/vacancy.rs", calls: {}, lets: [], constants: ["MISMATCH", "RECOVERY"] },
+  { file: "careers/src/lint.rs", calls: { "Finding::block": [1], "Finding::warn": [1] }, lets: [] },
   { file: "careers/src/filter.rs", calls: {}, lets: [], constants: ["UNVERIFIED", "CONTRACT_UNCONFIRMED", "WORLDWIDE_UNCONFIRMED", "NO_REMOTE"] },
   { file: "careers/src/matching.rs", calls: {}, lets: [], constants: ["CHECK_LOCATION", "CHECK_PAY", "NO_EVIDENCE"] },
   { file: "careers/src/sources/fetch.rs", calls: {}, lets: [], constants: ["BOARD_MISSING"] },

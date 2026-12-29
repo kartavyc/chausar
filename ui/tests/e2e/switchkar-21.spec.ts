@@ -511,36 +511,40 @@ test("AC-030 • permission for a different board cannot authorize this applicat
 
 test("AC-029 • a changed letter file stops both the member handoff and an old answer", async ({
   app,
-  page,
+  page: owner,
+  browser,
 }) => {
   const { ws, call, get, id, candidate_id } = await review(app);
   const { url } = await call("careers.page_link", { candidate_id });
   const member = app.url + new URL(url, app.url).pathname;
-  await page.setExtraHTTPHeaders({ "Accept-Language": "hi-IN,hi;q=0.9" });
-  await page.goto(member);
-  await expect(page.getByText("Notice period: 60 days", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "इसी संस्करण को मंज़ूरी दें" }).click();
-  const apply = page.getByRole("region", { name: /^आवेदन करें:/ });
-  await expect(apply).toContainText("आपका कवर लेटर");
-  await expect(apply).toContainText("Dear hiring team,");
-  const pack = await get();
-  expect(pack.approved).toBe(pack.fingerprint);
-  const owner = await page.context().newPage();
-  await app.open(owner, `/careers?panel=job-application:${id}`, ws);
-  const panel = owner.getByRole("complementary");
-  await expect(panel).toContainText("The approved cover letter is on their private page.");
-  const letter = pack.pack.letter!;
-  const changed = await call("careers.document_file", { id: letter.document_id, format: "md" });
-  expect(changed.file_sha).not.toEqual(letter.file_sha);
-  await owner.reload();
-  await expect(panel).toContainText("This version is unavailable on their private page.");
-  await expect(panel.getByRole("button", { name: "Record that they applied" })).toHaveCount(0);
-  await expect(panel.getByText("Dear hiring team,", { exact: true })).toHaveCount(0);
-  await apply.getByRole("button", { name: "मैंने आवेदन कर दिया" }).click();
-  await expect(page.getByText("आवेदन बदल गया है। आपका जवाब दर्ज नहीं हुआ।")).toBeVisible();
-  await page.goto(member);
-  await expect(page.getByText(/इस आवेदन का इस्तेमाल करने से पहले/)).toBeVisible();
-  await expect(page.getByText("Dear hiring team,", { exact: true })).toHaveCount(0);
-  await expect(apply).toHaveCount(0);
-  expect(await get()).toMatchObject({ reported_at: null, submitted_at: null, receipt_id: null });
+  const page = await browser.newPage({ locale: "hi-IN" });
+  try {
+    await page.goto(member);
+    await expect(page.getByText("Notice period: 60 days", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "इसी संस्करण को मंज़ूरी दें" }).click();
+    const apply = page.getByRole("region", { name: /^आवेदन करें:/ });
+    await expect(apply).toContainText("आपका कवर लेटर");
+    await expect(apply).toContainText("Dear hiring team,");
+    const pack = await get();
+    expect(pack.approved).toBe(pack.fingerprint);
+    await app.open(owner, `/careers?panel=job-application:${id}`, ws);
+    const panel = owner.getByRole("complementary");
+    await expect(panel).toContainText("The approved cover letter is on their private page.");
+    const letter = pack.pack.letter!;
+    const changed = await call("careers.document_file", { id: letter.document_id, format: "md" });
+    expect(changed.file_sha).not.toEqual(letter.file_sha);
+    await owner.reload();
+    await expect(panel).toContainText("This version is unavailable on their private page.");
+    await expect(panel.getByRole("button", { name: "Record that they applied" })).toHaveCount(0);
+    await expect(panel.getByText("Dear hiring team,", { exact: true })).toHaveCount(0);
+    await apply.getByRole("button", { name: "मैंने आवेदन कर दिया" }).click();
+    await expect(page.getByText("आवेदन बदल गया है। आपका जवाब दर्ज नहीं हुआ।")).toBeVisible();
+    await page.goto(member);
+    await expect(page.getByText(/इस आवेदन का इस्तेमाल करने से पहले/)).toBeVisible();
+    await expect(page.getByText("Dear hiring team,", { exact: true })).toHaveCount(0);
+    await expect(apply).toHaveCount(0);
+    expect(await get()).toMatchObject({ reported_at: null, submitted_at: null, receipt_id: null });
+  } finally {
+    await page.close();
+  }
 });

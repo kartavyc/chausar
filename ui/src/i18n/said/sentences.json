@@ -85,6 +85,10 @@
       "crate": "connect"
     },
     {
+      "text": "\"{m}\" promises a result. Say what will be done instead.",
+      "crate": "careers"
+    },
+    {
       "text": "\"{name}\" ({lang}) is not an approved template on this WhatsApp number.",
       "crate": "market"
     },
@@ -4275,6 +4279,10 @@
     {
       "text": "Check what the agent did.",
       "crate": "workflows"
+    },
+    {
+      "text": "Check what the candidate wants now and prepare a new application for a matching role.",
+      "crate": "careers"
     },
     {
       "text": "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
@@ -11483,6 +11491,10 @@
     {
       "text": "Nothing changes in what it made.",
       "crate": "market"
+    },
+    {
+      "text": "Nothing confirmed contains the figure {n}. Check it.",
+      "crate": "careers"
     },
     {
       "text": "Nothing else of this workspace: no other page, record or file.",
@@ -20789,6 +20801,14 @@
       "crate": "careers"
     },
     {
+      "text": "The candidate corrected this claim. Remove it or confirm the new wording with them.",
+      "crate": "careers"
+    },
+    {
+      "text": "The candidate corrected this figure. Remove it or confirm the new figure with them.",
+      "crate": "careers"
+    },
+    {
       "text": "The candidate file, fee, buyer details or reply changed before the fee was recorded.",
       "crate": "market"
     },
@@ -20814,6 +20834,10 @@
     },
     {
       "text": "The candidate has not confirmed anything yet, so there is nothing to write from.",
+      "crate": "careers"
+    },
+    {
+      "text": "The candidate has not confirmed the figure {n}. Ask them first or leave it out.",
       "crate": "careers"
     },
     {
@@ -24089,6 +24113,18 @@
       "crate": "browser"
     },
     {
+      "text": "This contains a phone number. Employers get one only from the candidate.",
+      "crate": "careers"
+    },
+    {
+      "text": "This contains an Aadhaar number. Take it out.",
+      "crate": "careers"
+    },
+    {
+      "text": "This contains {what}. Take it out.",
+      "crate": "careers"
+    },
+    {
       "text": "This conversation changed. Check the latest messages first.",
       "crate": "connect"
     },
@@ -24585,6 +24621,10 @@
       "crate": "connect"
     },
     {
+      "text": "This mentions another candidate. Take it out.",
+      "crate": "careers"
+    },
+    {
       "text": "This merge was made before Chausar kept what a merge moved, so it cannot be undone.",
       "crate": "business"
     },
@@ -25006,6 +25046,10 @@
     },
     {
       "text": "This role is not at a point where an interview can happen.",
+      "crate": "careers"
+    },
+    {
+      "text": "This role no longer matches the candidate’s preferences.",
       "crate": "careers"
     },
     {
@@ -26401,6 +26445,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use the approved sentence for {term} exactly.",
+      "crate": "careers"
+    },
+    {
       "text": "Use the element ref from the latest browser snapshot.",
       "crate": "agents"
     },
@@ -26435,6 +26483,10 @@
     {
       "text": "Use the list of recurring times on its own.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use the new invitation and its date for the changed interview.",
+      "crate": "careers"
     },
     {
       "text": "Use the original document if you saved a copy.",
@@ -28997,6 +29049,10 @@
       "crate": "business"
     },
     {
+      "text": "{value} has not been decided, so nothing may state it.",
+      "crate": "careers"
+    },
+    {
       "text": "{value} has not ended yet. Bill it from {value2}, when every payment of the month can be counted.",
       "crate": "market"
     },
@@ -29514,11 +29570,6 @@
       "text": "Question {number}",
       "crate": "careers",
       "why": "too little fixed text"
-    },
-    {
-      "text": "Read careers.policy, work by what it says now, then try again.",
-      "crate": "careers",
-      "why": "names an operation or shows code: written for an agent"
     },
     {
       "text": "Read the app again with computer.tree once the display is unlocked.",

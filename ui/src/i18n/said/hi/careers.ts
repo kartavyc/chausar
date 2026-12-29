@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  '"{m}" promises a result. Say what will be done instead.':
+    '"{m}" में नतीजे का वादा किया गया है। इसकी जगह लिखें कि आप क्या करेंगे।',
+  "Nothing confirmed contains the figure {n}. Check it.":
+    "पुष्टि की गई जानकारी में {n} नहीं मिला। इस आँकड़े की जाँच करें।",
+  "This contains a phone number. Employers get one only from the candidate.":
+    "इसमें फ़ोन नंबर है। सिर्फ़ उम्मीदवार अपना नंबर नियोक्ता को दे सकते हैं।",
+  "This contains an Aadhaar number. Take it out.": "इसमें आधार नंबर है। इसे हटा दें।",
+  "This contains {what}. Take it out.": "इसमें {what} है। इसे हटा दें।",
+  "This mentions another candidate. Take it out.": "इसमें किसी और उम्मीदवार का ज़िक्र है। उसे हटा दें।",
+  "Use the approved sentence for {term} exactly.": "{term} के लिए मंज़ूर किए गए वाक्य को ज्यों का त्यों लिखें।",
+  "{value} has not been decided, so nothing may state it.": "{value} अभी तय नहीं हुआ है। इसका ज़िक्र न करें।",
   "That flag no longer exists.": "वह सूचना अब मौजूद नहीं है।",
   "This board is already linked to a different employer.": "यह बोर्ड पहले से किसी दूसरे नियोक्ता से जुड़ा है।",
   "Check the employer and the public board link before continuing.":
