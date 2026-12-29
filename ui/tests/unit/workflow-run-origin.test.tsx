@@ -83,3 +83,16 @@ it("separates a local request from a scheduled script decision, a quiet check an
   expect(startPlace("another_server")).toContain("दूसरे Chausar सर्वर");
   expect(startPlace(null)).toContain("जानकारी नहीं है");
 });
+
+it("keeps a completed run readable without disclosing an unverified reply", () => {
+  const missing = {
+    cause: { source: "manual", by: "owner" },
+    routine_log: { ...log, agent_step: true, note: "Private answer" },
+  } as const;
+  for (const language of ["en", "hi"] as const) {
+    prefs.set({ ...initial, language });
+    const html = opened(missing);
+    expect(html).toContain(language === "hi" ? "बातचीत उपलब्ध नहीं है" : "Conversation unavailable");
+    expect(html).not.toMatch(/Private answer|\/chat\/|Open reply|जवाब खोलें/);
+  }
+});

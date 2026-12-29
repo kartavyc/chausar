@@ -56,10 +56,17 @@ export function useOccurrenceChat(log: RoutineLog) {
   return !log.thread_id || (chat?.kind === "work" && chat.routine_run_id === log.run_id) ? chat : undefined;
 }
 
-export function RunDestination({ log, showNote }: { log: RoutineLog; showNote?: boolean }) {
+type DestinationProps = { log: RoutineLog; showNote?: boolean };
+
+export function RunDestination(props: DestinationProps) {
+  const { log } = props;
+  if (reportChat(log)) return <RecordedChat {...props} />;
+  return log.agent_step && log.outcome === "done" ? <span>{t("Conversation unavailable")}</span> : null;
+}
+
+function RecordedChat({ log, showNote }: DestinationProps) {
   const chat = useOccurrenceChat(log);
-  if (!chat)
-    return log.agent_step && log.outcome === "done" ? <span>{t("Conversation unavailable")}</span> : null;
+  if (!chat) return <span>{t("Conversation unavailable")}</span>;
   return (
     <>
       <span className="block">
