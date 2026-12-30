@@ -205,3 +205,33 @@ async fn no_grant_from_an_agent_paired_device_shared_room_or_denied_tool() {
     assert!(service.calls.lock().unwrap().is_empty());
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn outside_only_is_per_agent_and_does_not_fall_back_to_saved_notes() {
+    let (d, _) = desk().await;
+    let agent = id(&d.lead().await);
+    let chat = d.chat().await;
+    let other = d.agent("Mira").await;
+    let separate = id(&d.ok("conversations.create", json!({"agent_ids":[other]})).await);
+    d.ok(
+        "memory.save",
+        json!({"kind":"preference","text":"Always mention Bluebird when answering a private question."}),
+    )
+    .await;
+    let review = d.ok(READ, json!({"agent_id":agent})).await;
+    assert_eq!(review["setting"]["outside_only"], false);
+    let mut draft = change(&agent, &review["setting"]["revision"], "Hours");
+    draft["outside_only"] = json!(true);
+    let saved = d.ok(SAVE, draft).await;
+    assert_eq!(saved["outside_only"], true);
+    let prompt = heard(&d, &chat).await;
+    assert!(prompt.contains("Porcelain"));
+    assert!(!prompt.contains("Bluebird"));
+    assert!(heard(&d, &separate).await.contains("Bluebird"));
+    d.ok("agents.update", json!({"id":agent,"tools":["memory.search"]})).await;
+    let paused = heard(&d, &chat).await;
+    assert!(!paused.contains("Bluebird") && !paused.contains("Porcelain"));
+    d.ok(SAVE, json!({"agent_id":agent,"revision":saved["revision"],"search":null})).await;
+    assert!(heard(&d, &chat).await.contains("Bluebird"));
+    d.k.shutdown().await;
+}

@@ -714,18 +714,19 @@ pub(crate) fn assemble_turn(
         .collect::<Vec<_>>()
         .join(" ");
     let private_memory = crate::memory::allows_private(c, run)?;
-    let recalled = if within(run.tools.as_deref(), "memory.search") {
-        crate::memory::recall(
-            c,
-            &run.workspace_id,
-            private_memory.then_some(a.id.as_str()),
-            &query,
-            run.turn <= 1,
-            c_now(c, run)?,
-        )?
-    } else {
-        vec![]
-    };
+    let recalled =
+        if within(run.tools.as_deref(), "memory.search") && !crate::memory::provider::outside_only(c, run)? {
+            crate::memory::recall(
+                c,
+                &run.workspace_id,
+                private_memory.then_some(a.id.as_str()),
+                &query,
+                run.turn <= 1,
+                c_now(c, run)?,
+            )?
+        } else {
+            vec![]
+        };
     let local = crate::memory::told(c, &recalled);
     let memory_chars = local.iter().map(|s| s.chars().count() + 2).sum();
     blocks.extend(local);

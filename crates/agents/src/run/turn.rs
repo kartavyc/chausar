@@ -988,6 +988,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     let s = if now.id.is_some()
         && (member_route.is_some()
             || search.is_some()
+            || provider::outside_only(tx, run)?
             || !facts.is_empty()
             || !private_memory && !now.shared_memory_only)
     {

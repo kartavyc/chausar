@@ -2224,6 +2224,11 @@ export type BrowserExcerptRecipient = {
   agent_name: string;
 };
 
+export type BrowserLessonStarted = {
+  id: string;
+  run_id: string;
+};
+
 /** An explicit owner grant for the new agent, bound to the named default seen in review. */
 export type BrowserProfileGrant = {
   id: string;
@@ -5462,6 +5467,16 @@ export type Draft2 = {
   kind: DocKind;
   /** Lines to check. Leave out to have them written from confirmed evidence. */
   lines?: Line3[] | null;
+};
+
+export type DraftBrowserLesson = {
+  agent_id: string;
+  agent_updated_at: number;
+  /** Omitted for the new-chat composer. Never read its transcript. */
+  conversation_id?: string | null;
+  name: string;
+  body: string;
+  hindi: boolean;
 };
 
 export type DraftIn = {
@@ -10731,6 +10746,7 @@ export type MemoryProviderChange = {
   agent_id: string;
   revision: string;
   search?: MemoryProviderSearch | null;
+  outside_only?: boolean;
 };
 
 export type MemoryProviderFor = {
@@ -10753,6 +10769,7 @@ export type MemoryProviderSearch = {
 export type MemoryProviderSetting = {
   revision: string;
   search?: MemoryProviderSearch | null;
+  outside_only?: boolean;
 };
 
 /** A cached, classified search. The revision binds the installation, account, definition and effect. A new grant requires a new owner selection. */
@@ -26545,6 +26562,8 @@ export interface Ops {
   "skills.accept": { input: SkillAccept; output: Skill };
   /** Cancel a skill teaching session (write) */
   "skills.cancel_teaching": { input: ById; output: Done };
+  /** Ask an agent to draft a skill from reviewed steps (write) */
+  "skills.draft_lesson": { input: DraftBrowserLesson; output: BrowserLessonStarted };
   /** Export a skill as SKILL.md (read) */
   "skills.export": { input: ById; output: SkillMd };
   /** Check local skill copies (read) */

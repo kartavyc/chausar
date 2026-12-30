@@ -2065,6 +2065,10 @@
       "crate": "agents"
     },
     {
+      "text": "Ask an agent to draft a skill from reviewed steps",
+      "crate": "agents"
+    },
+    {
       "text": "Ask for a project folder, not the home folder or the disk.",
       "crate": "files"
     },
@@ -15737,6 +15741,10 @@
       "crate": "content"
     },
     {
+      "text": "Resume or cancel the unfinished lesson before starting another.",
+      "crate": "agents"
+    },
+    {
       "text": "Resume the project chat before using AI.",
       "crate": "agents"
     },
@@ -21069,6 +21077,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent or chat changed. Review the lesson again.",
+      "crate": "agents"
+    },
+    {
       "text": "The agent or its AI changed. Review the current choice and agree again.",
       "crate": "agents"
     },
@@ -22046,6 +22058,10 @@
     },
     {
       "text": "The lead’s AI cannot choose recipients right now.",
+      "crate": "agents"
+    },
+    {
+      "text": "The lesson changed. Ask for a proposal again.",
       "crate": "agents"
     },
     {
@@ -24466,6 +24482,10 @@
     },
     {
       "text": "This agent cannot manage other agents.",
+      "crate": "agents"
+    },
+    {
+      "text": "This agent cannot propose skills. Choose another agent or save the steps yourself.",
       "crate": "agents"
     },
     {

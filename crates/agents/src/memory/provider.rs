@@ -30,12 +30,16 @@ struct MemoryProviderChange {
     agent_id: String,
     revision: String,
     search: Option<MemoryProviderSearch>,
+    #[serde(default)]
+    outside_only: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub(crate) struct MemoryProviderSetting {
     revision: String,
     search: Option<MemoryProviderSearch>,
+    #[serde(default)]
+    outside_only: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -55,10 +59,9 @@ fn key(ws: &str, id: &str) -> String {
 }
 
 fn saved(db: &Connection, ws: &str, id: &str) -> Result<MemoryProviderSetting> {
-    Ok(base::setting(db, &key(ws, id))?
-        .map(serde_json::from_value)
-        .transpose()?
-        .unwrap_or_else(|| MemoryProviderSetting { revision: "off".into(), search: None }))
+    Ok(base::setting(db, &key(ws, id))?.map(serde_json::from_value).transpose()?.unwrap_or_else(|| {
+        MemoryProviderSetting { revision: "off".into(), search: None, outside_only: false }
+    }))
 }
 
 pub(crate) fn remove(tx: &Tx, ws: &str, id: &str) -> Result<()> {
@@ -153,7 +156,11 @@ pub(super) fn register(s: &mut Setup) {
                         return Err(changed());
                     }
                 }
-                let next = MemoryProviderSetting { revision: new_id("rev"), search: i.search };
+                let next = MemoryProviderSetting {
+                    revision: new_id("rev"),
+                    outside_only: i.outside_only && i.search.is_some(),
+                    search: i.search,
+                };
                 tx.execute(
                     "INSERT INTO settings(key,value,updated_at) VALUES(?,?,?)
                      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
@@ -248,6 +255,23 @@ fn check(c: &Ctx, db: &Connection, grant: &MemoryProviderSetting, limit: usize) 
         return Err(changed());
     }
     Ok(())
+}
+
+/// The choice governs automatic note injection, including continuation turns.
+/// A paused provider must not silently switch the owner back to local recall.
+pub(crate) fn outside_only(db: &Connection, run: &Run) -> Result<bool> {
+    if run.kind != RunKind::Chat
+        || run.actor != Actor::Owner
+        || run.tools.is_some()
+        || run.parent_run_id.is_some()
+        || run.task_id.is_some()
+        || run.desktop_question.is_some()
+        || !saved(db, &run.workspace_id, &run.agent_id)?.outside_only
+    {
+        return Ok(false);
+    }
+    let chat = conversation::in_workspace(db, &run.workspace_id, &run.conversation_id)?;
+    Ok(chat.parent_id.is_none() && conversation::direct_context(db, &chat)?)
 }
 
 pub(crate) fn prepare(c: &Ctx, db: &Connection, run: &Run) -> Option<MemoryProviderSetting> {

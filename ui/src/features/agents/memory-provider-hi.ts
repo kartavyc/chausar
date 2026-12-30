@@ -1,4 +1,7 @@
 export const memoryProviderHi = {
+  "Use only this service for automatic note recall": "नोट अपने आप ढूँढने के लिए सिर्फ़ इस सेवा का उपयोग करें",
+  "In direct chats, local notes stay out of automatic recall even when this search is paused. Chat history and manual searches are unchanged.":
+    "निजी चैट में यह खोज रुकने पर भी स्थानीय नोट अपने आप शामिल नहीं होंगे। पुरानी बातचीत और खुद की गई खोज पर कोई असर नहीं पड़ेगा।",
   "Outside memory": "बाहरी यादें",
   "Search paused": "खोज रुकी हुई है",
   "Manage search": "खोज की सेटिंग",

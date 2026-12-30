@@ -450,7 +450,7 @@ test("a narrow Hindi recording lesson can recover when the assistant needs more 
   await expect(teaching.getByRole("button", { name: "स्किल का प्रस्ताव जाँचें" })).toHaveCount(0);
   const box = teaching.getByRole("textbox", { name: /को संदेश लिखें/ });
   await box.fill(reply);
-  await box.press("Enter");
+  await teaching.getByRole("button", { name: "भेजें", exact: true }).click();
   await expect(teaching).toContainText("मसौदा तैयार है");
   await teaching.getByRole("button", { name: "स्किल का प्रस्ताव जाँचें" }).click();
   const proposal = page.getByRole("dialog", { name: "find-openings" });

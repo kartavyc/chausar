@@ -75,6 +75,7 @@ function Edit({
   const [selected, select] = useState(start.search?.source);
   const [scope, setScope] = useState(start.search?.scope_id ?? "");
   const [query, setQuery] = useState(start.search?.query ?? "");
+  const [only, setOnly] = useState(start.outside_only === true);
   const [review, setReview] = useState(false);
   const save = useAction("memory.set_provider", {
     quiet: true,
@@ -93,6 +94,7 @@ function Edit({
     save.mutate({
       agent_id: agent.id,
       revision: start.revision,
+      ...(enable && only ? { outside_only: true } : {}),
       search:
         enable && source ? { source: source.revision, scope_id: scope.trim(), query: query.trim() } : null,
     });
@@ -180,6 +182,27 @@ function Edit({
               <p>{source.address}</p>
               <p>{source.tool}</p>
             </div>
+            {typeof start.outside_only === "boolean" && (
+              <div className="grid gap-1">
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={only}
+                    disabled={review}
+                    onChange={(e) => setOnly(e.target.checked)}
+                  />
+                  {t("Use only this service for automatic note recall")}
+                </label>
+                {only && (
+                  <p className="text-fg2">
+                    {t(
+                      "In direct chats, local notes stay out of automatic recall even when this search is paused. Chat history and manual searches are unchanged.",
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
             {review ? (
               <div>
                 <h3 className="font-medium">{t("Exact search sent each time")}</h3>
