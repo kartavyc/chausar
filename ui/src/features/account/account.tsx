@@ -6,6 +6,7 @@ import { CodeField, PersonCheck } from "./code-fields";
 import { DeleteAccount } from "./delete-account";
 import { checkPage } from "./check-page";
 import { OrganizationSignIn } from "./organization-sign-in";
+import { OwnerAccess } from "./owner-access";
 import { AccountPasskeys } from "./passkeys";
 
 type Pending = Output<"account.request_code"> & { email: string };
@@ -218,6 +219,7 @@ export function Account() {
             </form>
           </details>
         )}
+        {account?.can_configure && !status.error && !pending && <OwnerAccess />}
       </div>
     </Section>
   );

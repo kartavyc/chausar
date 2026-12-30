@@ -1,0 +1,286 @@
+{
+  "schema_version": 1,
+  "skill_count": 40,
+  "skills": {
+    "accessibility-review": {
+      "files": {
+        "SKILL.md": "f0ca8cb4a3dd89f4fd169f4eb52e4854e0813ca80a1c76970d0a7fda2dba2f68",
+        "package.yaml": "f8179c64cea56f9c8c684e079312f3a94eb9ac538efe519fb24d02fd9cf77e06"
+      },
+      "sha256": "0d1f6f2b24da4bbbbb8e092674315d2b25405f0f7d23812e262b83aeee029809"
+    },
+    "account-brief": {
+      "files": {
+        "SKILL.md": "3ab87dbecd7a01d35823272ee37259a33ebfe287a9a16934626ba124e4658d16",
+        "package.yaml": "228afa2651699f41bd1d74aedba5cd5ee320d416404477a0bb5efa483e2be449"
+      },
+      "sha256": "f137c07fda932cd3098a8a716fd965e0e122fde82ae8cf18a5a2238e8d33deda"
+    },
+    "bug-triage": {
+      "files": {
+        "SKILL.md": "1d4ec96058267da11187937e2967f6f370628312aedb337f82adc6f717fa98f0",
+        "package.yaml": "c9689ab1c3ef0a9aa627dc6c124b57e776743ecc834137f323dcedd243fca937"
+      },
+      "sha256": "0645d9112c807fba76a95d5366e0a25a0aeee1822781c294fedfa62f997b1b03"
+    },
+    "call-review": {
+      "files": {
+        "SKILL.md": "1f2618d531ef9b2bda96c8e14a4ac9067d8770860a8fcf169e429f6c63799be4",
+        "package.yaml": "009f9dfe753e7d94e351c34666a78f23c71360f8c83c08609ae5552f8cc70377"
+      },
+      "sha256": "d67d56a34fd5bc0c81c84d1ee2a01e98c53615de6a46e37a761825f21cd7e19c"
+    },
+    "campaign-rights": {
+      "files": {
+        "SKILL.md": "e54776c644a0b92b35e63c69431c7c21ded4a63df56fe6fd4cb22abec53581f7",
+        "package.yaml": "2acf72754bcf740e4aadeee7bc276a007a91b9f65cb1733636d848c8b90b4481"
+      },
+      "sha256": "345a16dea8592dd184f76a964ddac283b148d580a50b141bd7c0893f647cdc43"
+    },
+    "change-review": {
+      "files": {
+        "SKILL.md": "b30d8e5ad964f9ab3a4f2f787198edfd005843758174b97651fa77dcabdb4d8e",
+        "package.yaml": "d9917f6789a1a2f6241cd4a114c8aa6b4b25949092d119d0144ead91360583f1"
+      },
+      "sha256": "be16f724961deeaf744e02a2547e3c1870326a3587c14fc9128be1913761047b"
+    },
+    "competitor-comparison": {
+      "files": {
+        "SKILL.md": "109f7cd83c83cb6129f6918871bc8bd990c0459d3c500a2275830010847191b3",
+        "package.yaml": "2ae12a9781beab408f242b549b29406534f0b81a192227de7dfdddbee1ee7937"
+      },
+      "sha256": "e6fc19d72911f56e3353408cc4108fb8cfaf8c0429ae3615882c724dc68ddfb9"
+    },
+    "complaint-reply": {
+      "files": {
+        "SKILL.md": "25244fbcc0596f549f64a37681c61215d4fcc75aa1feb8d4f6923742c634e93c",
+        "package.yaml": "5bf6a6d37c50db120bc5d73732e703f0dc05f98e773170e073b4efe4750a7058"
+      },
+      "sha256": "939da20bdf9fb24447218c044466213b6598d7c74f09960ea67529eaca92369f"
+    },
+    "creator-results": {
+      "files": {
+        "SKILL.md": "848af7bd00496376fb6ae51bb4bf349cb6d88bf9e000a64d6030c79beecdf862",
+        "package.yaml": "4e0770c443e4804704c09d6a8945f63bde6dc631794a75907f4ca1e7763a3ad3"
+      },
+      "sha256": "56e6a79a73b55ca942e39a48001ad8944b3e6c42f11a3f9a77d62d9529b3efbe"
+    },
+    "daily-brief": {
+      "files": {
+        "SKILL.md": "b7acc412c0e96879ebf7d393dda8ae92ca64fab29a402a874de0257aa6ce3530",
+        "package.yaml": "c79e15cd5d280d1dd5f9247875836103ef4742c1d21197eca4945675042920bd"
+      },
+      "sha256": "9eddc16f810fd94f85408ec162f4735f81d68146dacf252ea18269b475cf341a"
+    },
+    "data-audit": {
+      "files": {
+        "SKILL.md": "4906b176cff61536b78711ca85360221341d4c442b7bfd73612492ec18f822f5",
+        "package.yaml": "5d250b19726afef6b42493370f115b4261a520f779c1addf6e908329aeb3a2b1"
+      },
+      "sha256": "0daa6a68aac19b27d7bea4ece51e8cf16a0fc7e20f1b5ecd75d899a35cca0b0c"
+    },
+    "decision-check": {
+      "files": {
+        "SKILL.md": "eaac349f3653ca41db7a58495d7013b964772e721ef6283ec8da9fd6ed2de085",
+        "package.yaml": "008ca398a4bd4fcc8ec8e967e062d1906a5cd53f8fa09c8885b77f5939f86c24"
+      },
+      "sha256": "e62833a17b59b101ae2f2ba8fd4c48adc67351ec9cbd2acbf88afce00840a603"
+    },
+    "delivery-acceptance": {
+      "files": {
+        "SKILL.md": "4d3eb656ab099aea6f17cafcdff362143838cc9e7230702d7a0efe7957138307",
+        "package.yaml": "15116f6646ad714407bca9c856ead142e601abf13ab115425d7d0fc2b6bd21ce"
+      },
+      "sha256": "be3a4d7936a23e6fe04b7382a288b64a6cffa561e1ce99fc081062e8cec9703e"
+    },
+    "enquiry-reply": {
+      "files": {
+        "SKILL.md": "a68d5fa3d6e6924193f313449b4a38a034ae4d0608ac5d25d5f7940e34886029",
+        "package.yaml": "966c9987da5e96929455d44f6776f4507b307b65ba24998a38e266393b398d9e"
+      },
+      "sha256": "3fec04bec3d7338b025b52b12522f91dcf5e73e4a60020216c167c1b87f0a627"
+    },
+    "evidence-brief": {
+      "files": {
+        "SKILL.md": "bb6a7eb08f5f4faf0c2c000fb70d893c4cd246c3df7c530660064e9530dab102",
+        "package.yaml": "ea783a8c23378ae04b3e8c396f866216c04bd0c33752bec24f916514e25b1a49"
+      },
+      "sha256": "a19189f45c3b7b71e4481b4e6395cc3dee5378534fbdcfc868d17aa065274d13"
+    },
+    "image-descriptions": {
+      "files": {
+        "SKILL.md": "b3c860048dbf52fdbde5114c5de44d58f53f2df38fe2ec98a135ca9c8fa04051",
+        "package.yaml": "7fecbcbb88e1b0cd6f9a6da9a0d27381d93c2e8015bf89efc09593db0ee5a7ff"
+      },
+      "sha256": "b08a99169f64eb7491a0e26300f89b134849f658dfb3ef65cb6523bc3688be7e"
+    },
+    "interface-critique": {
+      "files": {
+        "SKILL.md": "334a1baa02d9b464adce635e5ca6f60a585e0d54bc51baaf0026eac75b932fe8",
+        "package.yaml": "61a4f723c0fc9b92abdf4e468719479517de8ed91eae8ce46c02e5d88076e656"
+      },
+      "sha256": "4e8fc2175a2701ccd966ea75a8727fcf38ffc8449ee2c9a4773e792fe4b3d1f4"
+    },
+    "internal-update": {
+      "files": {
+        "SKILL.md": "6cba253656415813a6d5423faef5594ce410fd1f93660ebad9bf6204a81426aa",
+        "package.yaml": "aa2e9c0b438a9ccec689b328c35cfdfe455f1a25060dcb40192449de0607acdf"
+      },
+      "sha256": "e8194d2edcabbf184761b895fc26dab47d66e22f066b82054193247b87ea7c49"
+    },
+    "interview-practice": {
+      "files": {
+        "SKILL.md": "88b1118a9d55597c8c3bc6370626cb72847e680504c31fb0198879fac5283589",
+        "package.yaml": "0571355471ea4522d2c6c0d41e8c18980ad9348208841384b7e50e73098b9169"
+      },
+      "sha256": "a7477352078e452d9fe3e18320851e6ac251c1ff52fb07808a067945f1f4c3a5"
+    },
+    "lead-qualifying": {
+      "files": {
+        "SKILL.md": "6f5b504f21374c610bf1cb747237fd534a927ad4968322ffca56f87cb4d27bd3",
+        "package.yaml": "c591c6651bb3b0930b7e30d89c8f3a87ab38b3531572205ed29ff20f1154a47c"
+      },
+      "sha256": "0ce63368d8fdf7cd3da08ec141c56daa2a700de33a727caa8c5cca3a99e454ea"
+    },
+    "listing-audit": {
+      "files": {
+        "SKILL.md": "d2fe28cca59769a41f451efac00479bd84512e2bf7fe2c226318e90b6977804d",
+        "package.yaml": "65a8e87a313dac62373674db0010fe2f8da7e246379ddc6a10aa739122dc85c3"
+      },
+      "sha256": "7efede57e75315cc6289a85248e4fe4289bdbde6806bf65fb52ac3957c44e865"
+    },
+    "meeting-notes-to-tasks": {
+      "files": {
+        "SKILL.md": "a4808d5fba9eb3ac33945d733819aec9c24239c5b81d7f9990779554c912a762",
+        "package.yaml": "d60fd32d85fa6a9fabe2dbff3eb43a19137ee1f305ad2c01f5a2430f35ae75f6"
+      },
+      "sha256": "581971b97d2d3a1f29ea9aabfbea78625f334a3094c0843738e7fe9a3e780e14"
+    },
+    "metric-definition": {
+      "files": {
+        "SKILL.md": "d297cd3bef27a5904a411879e5bc849f75b403df1290f885da1df0fda83734c2",
+        "package.yaml": "928167372401cdaafddbd1fa6899e48ccdf61f5ce5078d206c2d5d598afd4d7e"
+      },
+      "sha256": "fcf8242093819944cf13d67f5740be194436a1f19625f8102b294e674cbc29a7"
+    },
+    "outreach-draft": {
+      "files": {
+        "SKILL.md": "186ffbcfbcf8796194baccad12ae2ad1ad3a29b0d4879d5766b9030cbe37dd3d",
+        "package.yaml": "a7080eafdbb6ddb7c81034224ee06eb6ff064f2bb23f585deaef19fb61e233ab"
+      },
+      "sha256": "72f5f89a47d1cb123f510a358600e675f81f5bcb9df0a143f973bb00264d06cf"
+    },
+    "payment-match": {
+      "files": {
+        "SKILL.md": "e72d1a103cbdd5421bbfc7c20e93cdfc9dafaf7d90c222e7e1b9ab3ca6c83df8",
+        "package.yaml": "788ea7fdc23edfd064f8f6a4ce6b175ff4b5f4de546907010fec2460bcd358ab"
+      },
+      "sha256": "286c15c2a97c8c8aab4d1208abb4b9af75a25bdc0dde99b6fc196891938b2a0c"
+    },
+    "payment-reminder": {
+      "files": {
+        "SKILL.md": "2f0c295cd185f1fa22991cc17879100916e928d13e2e5a1500cdd6efbc19dff2",
+        "package.yaml": "f87b57f722901bb949c1d153855271eb32bab18488f0d7c2be029a879dc1127b"
+      },
+      "sha256": "e98589c5886679074028a4d62905a014076a7f2dafd55cf5fb27cc1a680e7513"
+    },
+    "project-plan": {
+      "files": {
+        "SKILL.md": "a63ee13581683f5dc114c569dcaa07fa6edf3324102123c9aa62d78129a9a6e3",
+        "package.yaml": "6afed45a5ad1b25e9d3de2e4a0b31409dc51f497494111ec03382228057d31a4"
+      },
+      "sha256": "64c7aa36f70d09d4392b3383b7e162861352035ea484876b29507c77b2dfc5a6"
+    },
+    "quote-from-brief": {
+      "files": {
+        "SKILL.md": "fad471d2a8a7749b808c26a561c3b53f117e6f1abef19c5d0ddbf044393d10cf",
+        "package.yaml": "ca96dc27baef2684f3dc5c882fada90e5a7cb98ab6dcc5eaafd72218f9f5b228"
+      },
+      "sha256": "645cd670c0be4002f396b83b9c78044a0bab7c124c8a9b1808b38229354958b6"
+    },
+    "recurring-costs": {
+      "files": {
+        "SKILL.md": "e0174ebe7faef372d79a749a5c42b63419cc50ff2cc2fca58a0e751ee8f16958",
+        "package.yaml": "34cb206845ed3e3d05f732962e274c46de3fe71eea80bec2b809304d6cc5e2c0"
+      },
+      "sha256": "b17bcc1b71dec2132f59bcdffebd4fdaf53db0d5f4f670292e010c102f418276"
+    },
+    "release-notes": {
+      "files": {
+        "SKILL.md": "631ee40af87165f75975dd06e870b270af4862725ada533b6e8d114e11b0ca4e",
+        "package.yaml": "7f8a5cf0a60e9b058a9f405e002627c199f3c78daed8043f15c5555913a3527e"
+      },
+      "sha256": "f7de2d3c818dd31ce0766a42819be45485fbf6e38f661b38b0fc7e65a79573ef"
+    },
+    "renewal-brief": {
+      "files": {
+        "SKILL.md": "bf8c69f6766538ae20668b4369c95dbd1af112bfa56be3384c6392fa01c1ef61",
+        "package.yaml": "868242c31a9d5a8df49925831b10cd5f52a8faa210e64a048a32002f128a10c1"
+      },
+      "sha256": "68ebba4de36e290c9c0d2b5390de01632ac0ab656d1ddc409dae979842242107"
+    },
+    "report-review": {
+      "files": {
+        "SKILL.md": "952b44d54bcd65d196b08f146418d0566264c2d50e50f9a2653fb5922bb36935",
+        "package.yaml": "cbc2f705958affe500afbd7ed3541ec188b065298e2d5508df2f0f58542cd215"
+      },
+      "sha256": "04a37a5a5fbea1fbfcbe0fee2e91086527c89016bfd38dfaca2ed3948e61f51e"
+    },
+    "resume-evidence": {
+      "files": {
+        "SKILL.md": "279d287adb4e79974d1f245287e850c1eaba7af3b00a6c9843962e34fd9d7b15",
+        "package.yaml": "b28b028c9cba362447a650d03fa2eed4866df96b07b906e43f2f82ed2713b1b7"
+      },
+      "sha256": "4424f0b7efd29ab149e3ad262d9879169f2137bd206f35ba62ae9637d640bb71"
+    },
+    "role-fit": {
+      "files": {
+        "SKILL.md": "c018ac657fb3e9a70182c04dbb4ae93837480f96890c2c2e1b89bf0748c48437",
+        "package.yaml": "15586040da765d929ed44c2855897476b7720680179c4705a707329fbf1d5d22"
+      },
+      "sha256": "5158c9645a0e35fee2d71a1dc94ca4dd605b504b9637f1c8c4c35f0b4abf7ad8"
+    },
+    "scope-change": {
+      "files": {
+        "SKILL.md": "73194f3c49102ad015bde8a0a60874d8f4fe9d57fa9fb8f941a3ad000e8e253f",
+        "package.yaml": "cc553307eb37761ea6eaf7d6caaca213ab44910870e7c931c339f0b0dd68870b"
+      },
+      "sha256": "8c883d64c2524416c21fa9212fcbc889b4f83be53ceee39d9d4e7e08ee0535c7"
+    },
+    "spend-audit": {
+      "files": {
+        "SKILL.md": "db3262bd5a749a8b9cc2c6a048cf3f99b262c0ed2b42fe2b62345ec364a76c78",
+        "package.yaml": "6c292e18fb30881f54294bbb39e7f468431c92a364c8ab3c1b87419e19a02087"
+      },
+      "sha256": "112df036c7720828beb486c00b0af6824f5c5157e6f3c6c7305603c3abc60a99"
+    },
+    "sponsor-fit": {
+      "files": {
+        "SKILL.md": "2458cb17d2a653b910f9c62c2e18ad7ccf80787fadaee93a22a7eb29d3d66775",
+        "package.yaml": "7adbad2a2f526dc283669e0dc8aba389176b867134604d429f5e66fe6b03a180"
+      },
+      "sha256": "f9e7b7a398d97328ae5be02d3644c846f2ef345d0a46b48d5760be5a85eca6dd"
+    },
+    "tour-shot-list": {
+      "files": {
+        "SKILL.md": "33cc00b1c243fe80b17b798f2bbeadc63cb1ec7b3dda0f922b9f0c76e378a2fb",
+        "package.yaml": "f49d4d325d1a60edaa0ab770083ec5ed002943f40bf3baa1be5b3eec1e7a8e49"
+      },
+      "sha256": "7617ae1bbb4f4bbd07a011557b8081f300472404872ac87ff7dbdd198255fecf"
+    },
+    "viewing-handoff": {
+      "files": {
+        "SKILL.md": "746a53c20af4413e347c77c44e52d6c3b7af5ee1af9fc88a9487b2a650adf099",
+        "package.yaml": "7814cfb52976d54285162dad144a793be1f86ca23bd7ab0d92bda3f6a0541a07"
+      },
+      "sha256": "1f2296e09efc53b8ec583630516abff7e7ba9ed92f6f0d5c907f969b4af8087c"
+    },
+    "weekly-summary": {
+      "files": {
+        "SKILL.md": "2d3c8640bcf583120b4afedbc3f495800dad15f1239d016ee8f61f073d792d57",
+        "package.yaml": "70d6645dd6890821ae803bff35eaf8b11e0fdff3bff5db74a5184c2c7194282b"
+      },
+      "sha256": "a82875e94340b03991cb136eb075c8fa1b305e69adae950b71db7739c679debb"
+    }
+  }
+}

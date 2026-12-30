@@ -17,6 +17,7 @@ impl ConnectionGuard {
     pub fn track(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<Self> {
         let mut guard = watch(k, device)?;
         guard.check(k, actor)?;
+        expire_machine(k, device, &guard.stop)?;
         guard.admitted = Some(k.clock().clone());
         Ok(guard)
     }
@@ -38,8 +39,36 @@ impl ConnectionGuard {
     }
 }
 
+pub(crate) fn expire_machine(k: &Kernel, id: &str, stop: &tokio_util::sync::CancellationToken) -> Result<()> {
+    if !id.starts_with("mt_") {
+        return Ok(());
+    }
+    let until = k
+        .db()
+        .read(|db| crate::account::parity::machine_expiry(db, id))?
+        .filter(|at| *at > k.now())
+        .ok_or_else(|| Error::new(Code::AuthRequired, "This device was disconnected by the owner."))?;
+    let stop = stop.clone();
+    let clock = k.clock().clone();
+    tokio::spawn(async move {
+        loop {
+            let wait = until.saturating_sub(clock.now());
+            if wait <= 0 {
+                stop.cancel();
+                break;
+            }
+            tokio::select! {
+                _=stop.cancelled()=>break,
+                _=tokio::time::sleep(std::time::Duration::from_millis(wait.min(1000) as u64))=>{}
+            }
+        }
+    });
+    Ok(())
+}
+
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
+        self.stop.cancel();
         self.sessions.close_at(&self.device, self.id, self.admitted.as_ref().map(|clock| clock.now()));
     }
 }

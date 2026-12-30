@@ -3737,6 +3737,10 @@
       "crate": "market"
     },
     {
+      "text": "Check live account revision, sessions and entitlements",
+      "crate": "server"
+    },
+    {
       "text": "Check local skill copies",
       "crate": "agents"
     },
@@ -4597,6 +4601,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a 6-digit hex colour such as #2563eb.",
+      "crate": "server"
+    },
+    {
       "text": "Choose a JavaScript file from this workspace.",
       "crate": "workflows"
     },
@@ -4759,6 +4767,10 @@
     {
       "text": "Choose a length of time, a moment or an event.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose a lifetime from one hour to one year.",
+      "crate": "server"
     },
     {
       "text": "Choose a limit from 0 to 100.",
@@ -4947,6 +4959,10 @@
     {
       "text": "Choose a scheduled agent outside a chat to share a final reply.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose a session to revoke.",
+      "crate": "server"
     },
     {
       "text": "Choose a shape only for a picture or video.",
@@ -7273,12 +7289,20 @@
       "crate": "server"
     },
     {
+      "text": "Enter a display name of up to 80 characters.",
+      "crate": "server"
+    },
+    {
       "text": "Enter a few search words without secrets, up to 160 characters.",
       "crate": "agents"
     },
     {
       "text": "Enter a folder path inside the repository.",
       "crate": "market"
+    },
+    {
+      "text": "Enter a machine token name of up to 80 characters.",
+      "crate": "server"
     },
     {
       "text": "Enter a model name of up to 256 characters without a key or password.",
@@ -7299,6 +7323,10 @@
     {
       "text": "Enter a public GitHub repository URL.",
       "crate": "market"
+    },
+    {
+      "text": "Enter a public HTTPS image address without a query or fragment.",
+      "crate": "server"
     },
     {
       "text": "Enter a public HTTPS product page address without sign-in details.",
@@ -9257,6 +9285,10 @@
       "crate": "server"
     },
     {
+      "text": "Issue a scoped machine access token",
+      "crate": "server"
+    },
+    {
       "text": "Issue an MCP client key",
       "crate": "server"
     },
@@ -10173,6 +10205,10 @@
       "crate": "content"
     },
     {
+      "text": "List active sessions across desktop, web and phone",
+      "crate": "server"
+    },
+    {
       "text": "List agents",
       "crate": "agents"
     },
@@ -10411,6 +10447,10 @@
     {
       "text": "List saved web secrets",
       "crate": "workflows"
+    },
+    {
+      "text": "List scoped machine access tokens",
+      "crate": "server"
     },
     {
       "text": "List sequences",
@@ -10882,6 +10922,10 @@
     },
     {
       "text": "Machine resources",
+      "crate": "server"
+    },
+    {
+      "text": "Machine tokens may use only the member or viewer role.",
       "crate": "server"
     },
     {
@@ -12945,6 +12989,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Only the owner can view the account profile.",
+      "crate": "server"
+    },
+    {
       "text": "Only the owner can view the integration inventory.",
       "crate": "connect"
     },
@@ -12991,6 +13039,10 @@
     {
       "text": "Only the owner on this computer can change the menu.",
       "crate": "computer"
+    },
+    {
+      "text": "Only the owner on this computer can change this account setting.",
+      "crate": "server"
     },
     {
       "text": "Only the owner on this computer can change who manages other agents.",
@@ -16437,6 +16489,10 @@
       "crate": "server"
     },
     {
+      "text": "Revoke a scoped machine access token",
+      "crate": "server"
+    },
+    {
       "text": "Revoke a supervised site assignment",
       "crate": "browser"
     },
@@ -16446,6 +16502,14 @@
     },
     {
       "text": "Revoke an MCP client key",
+      "crate": "server"
+    },
+    {
+      "text": "Revoke an active desktop, web or phone session",
+      "crate": "server"
+    },
+    {
+      "text": "Revoke the existing machine token before changing its access.",
       "crate": "server"
     },
     {
@@ -18243,6 +18307,10 @@
     {
       "text": "Show a table, chart or form",
       "crate": "agents"
+    },
+    {
+      "text": "Show account profile and avatar",
+      "crate": "server"
     },
     {
       "text": "Show active agent names in the computer menu",
@@ -20257,6 +20325,10 @@
       "crate": "content"
     },
     {
+      "text": "That machine token no longer exists.",
+      "crate": "server"
+    },
+    {
       "text": "That mail folder no longer exists.",
       "crate": "connect"
     },
@@ -20610,6 +20682,10 @@
     },
     {
       "text": "That server no longer exists.",
+      "crate": "server"
+    },
+    {
+      "text": "That session no longer exists.",
       "crate": "server"
     },
     {
@@ -25697,6 +25773,10 @@
       "crate": "agents"
     },
     {
+      "text": "This profile changed. Review it again.",
+      "crate": "server"
+    },
+    {
       "text": "This project folder or file is unavailable in this chat.",
       "crate": "agents"
     },
@@ -26911,6 +26991,10 @@
     {
       "text": "Update a playbook to a new version",
       "crate": "market"
+    },
+    {
+      "text": "Update account display name and avatar",
+      "crate": "server"
     },
     {
       "text": "Update an installed package",

@@ -2,6 +2,30 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Enter a public HTTPS image address without a query or fragment.":
+    "तस्वीर का सार्वजनिक HTTPS पता दें। इसमें क्वेरी या फ़्रैगमेंट न हो।",
+  "Choose a lifetime from one hour to one year.": "एक घंटे से एक साल तक की अवधि चुनें।",
+  "Revoke the existing machine token before changing its access.": "पहुँच बदलने से पहले पुराना मशीन टोकन रद्द करें।",
+  "This profile changed. Review it again.": "यह प्रोफ़ाइल बदल गई है। इसे फिर से जाँचें।",
+  "Check live account revision, sessions and entitlements": "लाइव खाता संस्करण, सत्र और अधिकार जाँचें",
+  "Choose a 6-digit hex colour such as #2563eb.": "#2563eb जैसा 6-अंकीय हेक्स रंग चुनें।",
+  "Choose a session to revoke.": "रद्द करने के लिए कोई सत्र चुनें।",
+  "Enter a display name of up to 80 characters.": "अधिकतम 80 अक्षरों का प्रदर्शन नाम दर्ज करें।",
+  "Enter a machine token name of up to 80 characters.": "मशीन टोकन के लिए अधिकतम 80 अक्षरों का नाम दर्ज करें।",
+  "Issue a scoped machine access token": "सीमित पहुँच वाला मशीन टोकन जारी करें",
+  "List active sessions across desktop, web and phone": "डेस्कटॉप, वेब और फ़ोन पर सक्रिय सत्र दिखाएँ",
+  "List scoped machine access tokens": "सीमित पहुँच वाले मशीन टोकन दिखाएँ",
+  "Machine tokens may use only the member or viewer role.":
+    "मशीन टोकन केवल सदस्य या दर्शक भूमिका का उपयोग कर सकते हैं।",
+  "Only the owner can view the account profile.": "सिर्फ़ मालिक खाते की प्रोफ़ाइल देख सकता है।",
+  "Only the owner on this computer can change this account setting.":
+    "सिर्फ़ इस कंप्यूटर का मालिक यह खाता सेटिंग बदल सकता है।",
+  "Revoke a scoped machine access token": "सीमित पहुँच वाला मशीन टोकन रद्द करें",
+  "Revoke an active desktop, web or phone session": "सक्रिय डेस्कटॉप, वेब या फ़ोन सत्र रद्द करें",
+  "Show account profile and avatar": "खाते की प्रोफ़ाइल और अवतार दिखाएँ",
+  "That machine token no longer exists.": "वह मशीन टोकन अब मौजूद नहीं है।",
+  "That session no longer exists.": "वह सत्र अब मौजूद नहीं है।",
+  "Update account display name and avatar": "खाते का प्रदर्शन नाम और अवतार बदलें",
   "Check for changed workspaces": "कार्यक्षेत्रों में हुए बदलाव देखें",
   "Create a connection ticket": "कनेक्शन टिकट बनाएँ",
   "Directory group not found.": "डायरेक्टरी में समूह नहीं मिला।",

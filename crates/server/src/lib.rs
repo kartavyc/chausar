@@ -140,7 +140,7 @@ impl Module for ServerModule {
         s.provide(self.tickets.clone());
         s.people(teammates::theirs);
         devices::register(s, self.sessions.clone(), self.reach.clone());
-        account::register(s);
+        account::register(s, self.sessions.clone());
         audit_forwarding::register(s);
         mcp_client::callback::register(s);
         follow_ups::register(s);
@@ -630,6 +630,14 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     };
     let revoked = session.as_ref().map(|(_, t)| t.child_token()).unwrap_or_default();
     let _stop_ticket_monitor = revoked.clone().drop_guard();
+    if let Some(d) = device.as_deref()
+        && devices::connections::expire_machine(&app.k, d, &revoked).is_err()
+    {
+        if let (Some((id, _)), Some(s)) = (&session, &sessions) {
+            s.close(d, *id);
+        }
+        return;
+    }
     if let Some(stop) = ticket_cancel {
         let cut = revoked.clone();
         tokio::spawn(async move {

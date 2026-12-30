@@ -159,6 +159,9 @@ impl Gate for DeviceGate {
         if Sha256::digest(token.as_bytes()) == Sha256::digest(self.owner.as_bytes()) {
             return Some(Admitted { actor: Actor::Owner, device: None });
         }
+        if token.starts_with("cm_") {
+            return crate::account::parity::admit_machine_token(k, token);
+        }
         self.device(k, token, false)
     }
 }

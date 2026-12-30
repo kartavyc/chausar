@@ -182,6 +182,12 @@ fn pair(tx: &Tx, i: DirectoryInvite) -> Result<Pairing> {
 }
 
 pub(crate) fn require_unmanaged(tx: &Tx, id: &str) -> Result<()> {
+    if id.starts_with("mt_") {
+        return Err(Error::new(
+            Code::Denied,
+            "Revoke the existing machine token before changing its access.",
+        ));
+    }
     if tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND scim_user IS NOT NULL)",
         [id],

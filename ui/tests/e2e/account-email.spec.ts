@@ -80,3 +80,53 @@ test("a delayed first setup and an old confirmation cannot replace settings from
   await expect(page.getByRole("alert").filter({ hasText: conflict })).toHaveCount(0);
   expect(writes).toBe(3);
 });
+
+for (const hi of [false, true])
+  test(
+    "host profile, session review and revocation " + (hi ? "Hindi" : "English"),
+    async ({ fresh, page }) => {
+      await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+      const ws = await fresh.workspace("Kaveri");
+      const invitation = (await fresh.call("devices.pair_start", {
+        name: "Till",
+        role: "viewer",
+        workspaces: [ws],
+      })) as { code: string };
+      const pair = await fetch(fresh.url + "/api/pair", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: invitation.code, name: "Till", platform: "android" }),
+      });
+      const device = (await pair.json()).ok;
+      expect(device.device_id).toBeTruthy();
+      if (hi) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.addInitScript(() =>
+          localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
+        );
+      }
+      await fresh.open(page, "/settings/account", ws);
+      await page
+        .getByText(hi ? "मालिक की प्रोफ़ाइल और जुड़े डिवाइस" : "Owner profile and connected devices", {
+          exact: true,
+        })
+        .click();
+      await page.getByLabel(hi ? "मालिक का नाम" : "Owner display name").fill("मीरा");
+      await page.getByRole("button", { name: hi ? "मालिक की प्रोफ़ाइल सहेजें" : "Save owner profile" }).click();
+      await expect(page.getByText(hi ? "मालिक की प्रोफ़ाइल सहेज ली गई।" : "Owner profile saved.")).toBeVisible();
+      expect(await fresh.call("account.profile", {})).toMatchObject({ display_name: "मीरा" });
+      await page.getByRole("button", { name: hi ? "पहुँच बंद करें" : "End access", exact: true }).click();
+      const prompt = page.getByRole("dialog");
+      await expect(prompt).toContainText(device.device_id);
+      await prompt.getByRole("button", { name: hi ? "अभी कनेक्शन बंद करें" : "Disconnect now" }).click();
+      await expect(
+        page.getByText(hi ? "किसी और डिवाइस को पहुँच नहीं दी गई है।" : "No other devices have access."),
+      ).toBeVisible();
+      const check = await fetch(fresh.url + "/api/op/workspaces.list", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + device.token },
+        body: "{}",
+      });
+      expect(check.status).toBe(401);
+    },
+  );

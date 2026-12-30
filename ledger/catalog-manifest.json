@@ -1,0 +1,632 @@
+{
+  "manifest_sha256": "a5ada8ab8d0d06987afba706e3ab770350670839f16d5a0a51a7bcd9d459a232",
+  "package_count": 62,
+  "packages": [
+    {
+      "file_count": 3,
+      "files": {
+        "agent.yaml": "00a5d333feb9fbd869a08b23266f4c5434f770dc6fdcd90e30b6b38a7ab57b8b",
+        "instructions.md": "3d1264ed7ce00cbfc0f813ea8c1e4cdc3da9e01c768785abfeb969b3ee72ded1",
+        "package.yaml": "f530e199d45f8e7caa77cdb2b3f23aed71f7d9cf8ec3a23495e569330204d3bc"
+      },
+      "id": "bookkeeper",
+      "kind": "agents",
+      "sha256": "c9920049b8522ad5db52f2605ce150877c532db085502d521a350837de21ca87"
+    },
+    {
+      "file_count": 3,
+      "files": {
+        "agent.yaml": "2fcaa4d87b2bd3abf3862ca350730710f1eaf6cd2600c9c540bdc0f6a62cbf80",
+        "instructions.md": "0caeaa0122fe0758e52ebc78f3fe486271125a15ccf12490b374220bd862d06a",
+        "package.yaml": "97ede5ec398b94fa724cf7bd37f3067bbcf418ab363f62643520bef96910f98d"
+      },
+      "id": "front-desk",
+      "kind": "agents",
+      "sha256": "3dca6fc59b494a983f21cd7243f5660568946d1d8527956a3ff89c0d14dd5f4a"
+    },
+    {
+      "file_count": 3,
+      "files": {
+        "agent.yaml": "85802ba777ee4a722cfcf8e9cf40088c4e62822708a5bbd2dd930ca3fe1720a4",
+        "instructions.md": "5d362b59b5c3638432de71d7e615ad78a3923f8faad3e0083e67cd46987e9161",
+        "package.yaml": "85c5579627ada48f3df4e39966a4d882832452ccbe32a60ffdd70d12428d3d41"
+      },
+      "id": "project-coordinator",
+      "kind": "agents",
+      "sha256": "7bb1dee1224bc9114ab79bc2ab440ce382c4ba313ae93fb02ec5bac83db700cb"
+    },
+    {
+      "file_count": 3,
+      "files": {
+        "agent.yaml": "6c8c9e5fd04625a86fdabe21ca47f20201c7ebd93bdb9b22b88d00c83c510ef4",
+        "instructions.md": "56f499634d435bd0aaceaea7b6251473a92f6b41b27af34d48d5b3faa8339e60",
+        "package.yaml": "54e54fe9fc4300bca0999d83d9ded4aa0d437e7a49c1fedf330c9b71a7be7a9b"
+      },
+      "id": "sales-follow-up",
+      "kind": "agents",
+      "sha256": "70ca103dfa53bc80d9ddac1de27764245a722760864bc623551f6d8ce1c4e4eb"
+    },
+    {
+      "file_count": 3,
+      "files": {
+        "agent.yaml": "9b900987a1b4c336c859ae42e3ecf9410deee899b947cf81c827c57da9192ac0",
+        "instructions.md": "bc30a96c9c96d7da3efe6b82876cf98ce1b0996f2c43797f2cbebaa0ef87d895",
+        "package.yaml": "3828432273702b5b228ffc69cf544e24a8313bb84e593e0a59e3a2eeb061f80b"
+      },
+      "id": "weekly-reporter",
+      "kind": "agents",
+      "sha256": "ab74c4cbaf7f034c8e9e799f1034a585132b34ab6b490381b32d0aa441c0d9c1"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "dashboard.json": "62a0b1ef3157a088c06af0bec58eea304ebafd7ef3832fe6ae2858e4c697f8ad",
+        "package.yaml": "ed46245c9da82de04bcef86d9b4cfa906d03d66a2bc0f2395f1a37adf7cff561"
+      },
+      "id": "cash-collection",
+      "kind": "dashboards",
+      "sha256": "31b864b473d4eaebc2f1dd70b773e40f2fb1750a3ee38211385bb7b7d5d1bddb"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "dashboard.json": "e143f3c5632a7d14be61aa306c8a806910fc1e9057015907488432c025cc426d",
+        "package.yaml": "e21f6709366a557660dc835a9fc440299096c4389ec7ce748c9b82d6dd3ce51b"
+      },
+      "id": "lead-sources",
+      "kind": "dashboards",
+      "sha256": "e766d0f0b29d561b7e9cf6381b1824e5ed73f55458ac3e3bc8de62f95a742906"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "dashboard.json": "5451f2edd7efbee1e1dbb73589f928e507cc426d19bc5d9847337807840aef43",
+        "package.yaml": "6ac3c0e94e67099c99d4c9571d0e44e9af403c61d94df204a8646fdd195cc537"
+      },
+      "id": "spending-watch",
+      "kind": "dashboards",
+      "sha256": "b8a199150bc58b5ae1fab12117343da052450f326e66dc46f518bd623c7d4ddb"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "a87bcb654f6b4b952ade5ae86885e7d0458413af6abb112cd03c76ab3525e792",
+        "server.yaml": "561b7e54244138b44a2ca8c8fde5ca1529a078f3c7baca4d49fadf81dd11f169"
+      },
+      "id": "fetch",
+      "kind": "mcp",
+      "sha256": "45957593183f708ee610bcdfcf7d797a9b68429fd8666e475a4f69eec66a0be7"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "96eaa3f4e9a9a96b1b1c6da091f48d9dc7a0dcd04b82383d33c79336e9e59e1d",
+        "server.yaml": "da7236601c148072ae9cba54ea99a2f87dc741a87a876fb84a1c867204973adf"
+      },
+      "id": "filesystem",
+      "kind": "mcp",
+      "sha256": "a8b834e9839c0fec0e1f770be8abbd451da1d1b75f860757d4153d9a0a42db66"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "f6098a18b3bcf81b6c2b70a88b5849036099e72b538613f1298a7f5cd99a8d17",
+        "server.yaml": "f6491d6b488873dd62a20ce15336f8ab1f3c5ef27006bcea646543ec5cf009ce"
+      },
+      "id": "git",
+      "kind": "mcp",
+      "sha256": "8b200e0b50e51e44299d02e07be573505e3c0c73c2ddf4fe6e3f86dc3a6778e7"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "fb00d60dada08d1b1d65de8c5b893ebff5377732b45616d57b99636ccfaca9ae",
+        "server.yaml": "64142ac520e6e30f3a6eed81499f7f61b6654b81568baf329a4fd15064d0449d"
+      },
+      "id": "github",
+      "kind": "mcp",
+      "sha256": "6dd108835968a68b72a203ecc49d90e9c1b1c66e88e5d4c6aa6249ec39df262c"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "3454bdb71c526e674fc6bdfbc0e78cb5f6ec51adfd8a2de8c210bc9131b5008d",
+        "server.yaml": "c9d102c5d79812328a55b78b7de29d2800a777583193460c477f1bd0f17e089b"
+      },
+      "id": "memory",
+      "kind": "mcp",
+      "sha256": "764972b82756da87885760d3ed078d168a0890f617335646a676b3e3d23d297b"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "1ce28abe07dc4cf14eda0f03df2ac7ec1ac722fafd88225731c6a41120280af8",
+        "server.yaml": "6b0924268b4bc4c65a0ccf7704296b345b2ed3c27bdd8faa7e0722560c726543"
+      },
+      "id": "notion",
+      "kind": "mcp",
+      "sha256": "c2df931fa838e12685d9161eb7ecae78f80c9e9ec55306e72589f0cd5d5622bc"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "3a9f752c4cd72fa8a7fe6e3c7205880c7e27e809d4f0201cff14ad05dd6eb98d",
+        "server.yaml": "362b231179e57f8f919dd97e955a157f0a332963c4cb8274c4a651cf7082dcea"
+      },
+      "id": "playwright",
+      "kind": "mcp",
+      "sha256": "6dbe2da2ce1ba32076ee51d527bd9d50eb369c66a01e8226b2ffa2eb671e5676"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "659d77eb063e713d586b187402f78e3f716e036339f24e92bb89db6e3ab960dc",
+        "server.yaml": "8e983e3d98ac8736a3f58db0181868ff27ee85486d7b237ef6fafd9864145121"
+      },
+      "id": "sequential-thinking",
+      "kind": "mcp",
+      "sha256": "8db0e054f28a416940264edfd103d8903ae6fb91877c8fd8b84ab103282b7f4e"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "2c51e13783b580ee7570dd017e22efd3966c95d8d450061c61f11e86d62d5c53",
+        "server.yaml": "f84b70c1e861c0f237a6ce44dce39477d4d401b734bd0cb8e7ef43783b02b59c"
+      },
+      "id": "stripe",
+      "kind": "mcp",
+      "sha256": "3c12ab489bf0bf6ebb34aa88ba8bc8318718780e8c3f7ebe63e101ac59edfe66"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "c9ffd1aeb1db18f7c7592fa76f1a48075312de47131a7ef699a37b70f6e5729e",
+        "server.yaml": "4f8bf314c352d83c3a4b70fa6d6c50591d9c115e9adf1ef4d65a55d78b277953"
+      },
+      "id": "time",
+      "kind": "mcp",
+      "sha256": "7eb9412c1255081bd31438f305adf11f426ba2494a1af3c29d4b24ddfc9af466"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "f0ca8cb4a3dd89f4fd169f4eb52e4854e0813ca80a1c76970d0a7fda2dba2f68",
+        "package.yaml": "f8179c64cea56f9c8c684e079312f3a94eb9ac538efe519fb24d02fd9cf77e06"
+      },
+      "id": "accessibility-review",
+      "kind": "skills",
+      "sha256": "0d1f6f2b24da4bbbbb8e092674315d2b25405f0f7d23812e262b83aeee029809"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "3ab87dbecd7a01d35823272ee37259a33ebfe287a9a16934626ba124e4658d16",
+        "package.yaml": "228afa2651699f41bd1d74aedba5cd5ee320d416404477a0bb5efa483e2be449"
+      },
+      "id": "account-brief",
+      "kind": "skills",
+      "sha256": "f137c07fda932cd3098a8a716fd965e0e122fde82ae8cf18a5a2238e8d33deda"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "1d4ec96058267da11187937e2967f6f370628312aedb337f82adc6f717fa98f0",
+        "package.yaml": "c9689ab1c3ef0a9aa627dc6c124b57e776743ecc834137f323dcedd243fca937"
+      },
+      "id": "bug-triage",
+      "kind": "skills",
+      "sha256": "0645d9112c807fba76a95d5366e0a25a0aeee1822781c294fedfa62f997b1b03"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "1f2618d531ef9b2bda96c8e14a4ac9067d8770860a8fcf169e429f6c63799be4",
+        "package.yaml": "009f9dfe753e7d94e351c34666a78f23c71360f8c83c08609ae5552f8cc70377"
+      },
+      "id": "call-review",
+      "kind": "skills",
+      "sha256": "d67d56a34fd5bc0c81c84d1ee2a01e98c53615de6a46e37a761825f21cd7e19c"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "e54776c644a0b92b35e63c69431c7c21ded4a63df56fe6fd4cb22abec53581f7",
+        "package.yaml": "2acf72754bcf740e4aadeee7bc276a007a91b9f65cb1733636d848c8b90b4481"
+      },
+      "id": "campaign-rights",
+      "kind": "skills",
+      "sha256": "345a16dea8592dd184f76a964ddac283b148d580a50b141bd7c0893f647cdc43"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "b30d8e5ad964f9ab3a4f2f787198edfd005843758174b97651fa77dcabdb4d8e",
+        "package.yaml": "d9917f6789a1a2f6241cd4a114c8aa6b4b25949092d119d0144ead91360583f1"
+      },
+      "id": "change-review",
+      "kind": "skills",
+      "sha256": "be16f724961deeaf744e02a2547e3c1870326a3587c14fc9128be1913761047b"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "109f7cd83c83cb6129f6918871bc8bd990c0459d3c500a2275830010847191b3",
+        "package.yaml": "2ae12a9781beab408f242b549b29406534f0b81a192227de7dfdddbee1ee7937"
+      },
+      "id": "competitor-comparison",
+      "kind": "skills",
+      "sha256": "e6fc19d72911f56e3353408cc4108fb8cfaf8c0429ae3615882c724dc68ddfb9"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "25244fbcc0596f549f64a37681c61215d4fcc75aa1feb8d4f6923742c634e93c",
+        "package.yaml": "5bf6a6d37c50db120bc5d73732e703f0dc05f98e773170e073b4efe4750a7058"
+      },
+      "id": "complaint-reply",
+      "kind": "skills",
+      "sha256": "939da20bdf9fb24447218c044466213b6598d7c74f09960ea67529eaca92369f"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "848af7bd00496376fb6ae51bb4bf349cb6d88bf9e000a64d6030c79beecdf862",
+        "package.yaml": "4e0770c443e4804704c09d6a8945f63bde6dc631794a75907f4ca1e7763a3ad3"
+      },
+      "id": "creator-results",
+      "kind": "skills",
+      "sha256": "56e6a79a73b55ca942e39a48001ad8944b3e6c42f11a3f9a77d62d9529b3efbe"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "b7acc412c0e96879ebf7d393dda8ae92ca64fab29a402a874de0257aa6ce3530",
+        "package.yaml": "c79e15cd5d280d1dd5f9247875836103ef4742c1d21197eca4945675042920bd"
+      },
+      "id": "daily-brief",
+      "kind": "skills",
+      "sha256": "9eddc16f810fd94f85408ec162f4735f81d68146dacf252ea18269b475cf341a"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "4906b176cff61536b78711ca85360221341d4c442b7bfd73612492ec18f822f5",
+        "package.yaml": "5d250b19726afef6b42493370f115b4261a520f779c1addf6e908329aeb3a2b1"
+      },
+      "id": "data-audit",
+      "kind": "skills",
+      "sha256": "0daa6a68aac19b27d7bea4ece51e8cf16a0fc7e20f1b5ecd75d899a35cca0b0c"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "eaac349f3653ca41db7a58495d7013b964772e721ef6283ec8da9fd6ed2de085",
+        "package.yaml": "008ca398a4bd4fcc8ec8e967e062d1906a5cd53f8fa09c8885b77f5939f86c24"
+      },
+      "id": "decision-check",
+      "kind": "skills",
+      "sha256": "e62833a17b59b101ae2f2ba8fd4c48adc67351ec9cbd2acbf88afce00840a603"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "4d3eb656ab099aea6f17cafcdff362143838cc9e7230702d7a0efe7957138307",
+        "package.yaml": "15116f6646ad714407bca9c856ead142e601abf13ab115425d7d0fc2b6bd21ce"
+      },
+      "id": "delivery-acceptance",
+      "kind": "skills",
+      "sha256": "be3a4d7936a23e6fe04b7382a288b64a6cffa561e1ce99fc081062e8cec9703e"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "a68d5fa3d6e6924193f313449b4a38a034ae4d0608ac5d25d5f7940e34886029",
+        "package.yaml": "966c9987da5e96929455d44f6776f4507b307b65ba24998a38e266393b398d9e"
+      },
+      "id": "enquiry-reply",
+      "kind": "skills",
+      "sha256": "3fec04bec3d7338b025b52b12522f91dcf5e73e4a60020216c167c1b87f0a627"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "bb6a7eb08f5f4faf0c2c000fb70d893c4cd246c3df7c530660064e9530dab102",
+        "package.yaml": "ea783a8c23378ae04b3e8c396f866216c04bd0c33752bec24f916514e25b1a49"
+      },
+      "id": "evidence-brief",
+      "kind": "skills",
+      "sha256": "a19189f45c3b7b71e4481b4e6395cc3dee5378534fbdcfc868d17aa065274d13"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "b3c860048dbf52fdbde5114c5de44d58f53f2df38fe2ec98a135ca9c8fa04051",
+        "package.yaml": "7fecbcbb88e1b0cd6f9a6da9a0d27381d93c2e8015bf89efc09593db0ee5a7ff"
+      },
+      "id": "image-descriptions",
+      "kind": "skills",
+      "sha256": "b08a99169f64eb7491a0e26300f89b134849f658dfb3ef65cb6523bc3688be7e"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "334a1baa02d9b464adce635e5ca6f60a585e0d54bc51baaf0026eac75b932fe8",
+        "package.yaml": "61a4f723c0fc9b92abdf4e468719479517de8ed91eae8ce46c02e5d88076e656"
+      },
+      "id": "interface-critique",
+      "kind": "skills",
+      "sha256": "4e8fc2175a2701ccd966ea75a8727fcf38ffc8449ee2c9a4773e792fe4b3d1f4"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "6cba253656415813a6d5423faef5594ce410fd1f93660ebad9bf6204a81426aa",
+        "package.yaml": "aa2e9c0b438a9ccec689b328c35cfdfe455f1a25060dcb40192449de0607acdf"
+      },
+      "id": "internal-update",
+      "kind": "skills",
+      "sha256": "e8194d2edcabbf184761b895fc26dab47d66e22f066b82054193247b87ea7c49"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "88b1118a9d55597c8c3bc6370626cb72847e680504c31fb0198879fac5283589",
+        "package.yaml": "0571355471ea4522d2c6c0d41e8c18980ad9348208841384b7e50e73098b9169"
+      },
+      "id": "interview-practice",
+      "kind": "skills",
+      "sha256": "a7477352078e452d9fe3e18320851e6ac251c1ff52fb07808a067945f1f4c3a5"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "6f5b504f21374c610bf1cb747237fd534a927ad4968322ffca56f87cb4d27bd3",
+        "package.yaml": "c591c6651bb3b0930b7e30d89c8f3a87ab38b3531572205ed29ff20f1154a47c"
+      },
+      "id": "lead-qualifying",
+      "kind": "skills",
+      "sha256": "0ce63368d8fdf7cd3da08ec141c56daa2a700de33a727caa8c5cca3a99e454ea"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "d2fe28cca59769a41f451efac00479bd84512e2bf7fe2c226318e90b6977804d",
+        "package.yaml": "65a8e87a313dac62373674db0010fe2f8da7e246379ddc6a10aa739122dc85c3"
+      },
+      "id": "listing-audit",
+      "kind": "skills",
+      "sha256": "7efede57e75315cc6289a85248e4fe4289bdbde6806bf65fb52ac3957c44e865"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "a4808d5fba9eb3ac33945d733819aec9c24239c5b81d7f9990779554c912a762",
+        "package.yaml": "d60fd32d85fa6a9fabe2dbff3eb43a19137ee1f305ad2c01f5a2430f35ae75f6"
+      },
+      "id": "meeting-notes-to-tasks",
+      "kind": "skills",
+      "sha256": "581971b97d2d3a1f29ea9aabfbea78625f334a3094c0843738e7fe9a3e780e14"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "d297cd3bef27a5904a411879e5bc849f75b403df1290f885da1df0fda83734c2",
+        "package.yaml": "928167372401cdaafddbd1fa6899e48ccdf61f5ce5078d206c2d5d598afd4d7e"
+      },
+      "id": "metric-definition",
+      "kind": "skills",
+      "sha256": "fcf8242093819944cf13d67f5740be194436a1f19625f8102b294e674cbc29a7"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "186ffbcfbcf8796194baccad12ae2ad1ad3a29b0d4879d5766b9030cbe37dd3d",
+        "package.yaml": "a7080eafdbb6ddb7c81034224ee06eb6ff064f2bb23f585deaef19fb61e233ab"
+      },
+      "id": "outreach-draft",
+      "kind": "skills",
+      "sha256": "72f5f89a47d1cb123f510a358600e675f81f5bcb9df0a143f973bb00264d06cf"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "e72d1a103cbdd5421bbfc7c20e93cdfc9dafaf7d90c222e7e1b9ab3ca6c83df8",
+        "package.yaml": "788ea7fdc23edfd064f8f6a4ce6b175ff4b5f4de546907010fec2460bcd358ab"
+      },
+      "id": "payment-match",
+      "kind": "skills",
+      "sha256": "286c15c2a97c8c8aab4d1208abb4b9af75a25bdc0dde99b6fc196891938b2a0c"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "2f0c295cd185f1fa22991cc17879100916e928d13e2e5a1500cdd6efbc19dff2",
+        "package.yaml": "f87b57f722901bb949c1d153855271eb32bab18488f0d7c2be029a879dc1127b"
+      },
+      "id": "payment-reminder",
+      "kind": "skills",
+      "sha256": "e98589c5886679074028a4d62905a014076a7f2dafd55cf5fb27cc1a680e7513"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "a63ee13581683f5dc114c569dcaa07fa6edf3324102123c9aa62d78129a9a6e3",
+        "package.yaml": "6afed45a5ad1b25e9d3de2e4a0b31409dc51f497494111ec03382228057d31a4"
+      },
+      "id": "project-plan",
+      "kind": "skills",
+      "sha256": "64c7aa36f70d09d4392b3383b7e162861352035ea484876b29507c77b2dfc5a6"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "fad471d2a8a7749b808c26a561c3b53f117e6f1abef19c5d0ddbf044393d10cf",
+        "package.yaml": "ca96dc27baef2684f3dc5c882fada90e5a7cb98ab6dcc5eaafd72218f9f5b228"
+      },
+      "id": "quote-from-brief",
+      "kind": "skills",
+      "sha256": "645cd670c0be4002f396b83b9c78044a0bab7c124c8a9b1808b38229354958b6"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "e0174ebe7faef372d79a749a5c42b63419cc50ff2cc2fca58a0e751ee8f16958",
+        "package.yaml": "34cb206845ed3e3d05f732962e274c46de3fe71eea80bec2b809304d6cc5e2c0"
+      },
+      "id": "recurring-costs",
+      "kind": "skills",
+      "sha256": "b17bcc1b71dec2132f59bcdffebd4fdaf53db0d5f4f670292e010c102f418276"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "631ee40af87165f75975dd06e870b270af4862725ada533b6e8d114e11b0ca4e",
+        "package.yaml": "7f8a5cf0a60e9b058a9f405e002627c199f3c78daed8043f15c5555913a3527e"
+      },
+      "id": "release-notes",
+      "kind": "skills",
+      "sha256": "f7de2d3c818dd31ce0766a42819be45485fbf6e38f661b38b0fc7e65a79573ef"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "bf8c69f6766538ae20668b4369c95dbd1af112bfa56be3384c6392fa01c1ef61",
+        "package.yaml": "868242c31a9d5a8df49925831b10cd5f52a8faa210e64a048a32002f128a10c1"
+      },
+      "id": "renewal-brief",
+      "kind": "skills",
+      "sha256": "68ebba4de36e290c9c0d2b5390de01632ac0ab656d1ddc409dae979842242107"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "952b44d54bcd65d196b08f146418d0566264c2d50e50f9a2653fb5922bb36935",
+        "package.yaml": "cbc2f705958affe500afbd7ed3541ec188b065298e2d5508df2f0f58542cd215"
+      },
+      "id": "report-review",
+      "kind": "skills",
+      "sha256": "04a37a5a5fbea1fbfcbe0fee2e91086527c89016bfd38dfaca2ed3948e61f51e"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "279d287adb4e79974d1f245287e850c1eaba7af3b00a6c9843962e34fd9d7b15",
+        "package.yaml": "b28b028c9cba362447a650d03fa2eed4866df96b07b906e43f2f82ed2713b1b7"
+      },
+      "id": "resume-evidence",
+      "kind": "skills",
+      "sha256": "4424f0b7efd29ab149e3ad262d9879169f2137bd206f35ba62ae9637d640bb71"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "c018ac657fb3e9a70182c04dbb4ae93837480f96890c2c2e1b89bf0748c48437",
+        "package.yaml": "15586040da765d929ed44c2855897476b7720680179c4705a707329fbf1d5d22"
+      },
+      "id": "role-fit",
+      "kind": "skills",
+      "sha256": "5158c9645a0e35fee2d71a1dc94ca4dd605b504b9637f1c8c4c35f0b4abf7ad8"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "73194f3c49102ad015bde8a0a60874d8f4fe9d57fa9fb8f941a3ad000e8e253f",
+        "package.yaml": "cc553307eb37761ea6eaf7d6caaca213ab44910870e7c931c339f0b0dd68870b"
+      },
+      "id": "scope-change",
+      "kind": "skills",
+      "sha256": "8c883d64c2524416c21fa9212fcbc889b4f83be53ceee39d9d4e7e08ee0535c7"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "db3262bd5a749a8b9cc2c6a048cf3f99b262c0ed2b42fe2b62345ec364a76c78",
+        "package.yaml": "6c292e18fb30881f54294bbb39e7f468431c92a364c8ab3c1b87419e19a02087"
+      },
+      "id": "spend-audit",
+      "kind": "skills",
+      "sha256": "112df036c7720828beb486c00b0af6824f5c5157e6f3c6c7305603c3abc60a99"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "2458cb17d2a653b910f9c62c2e18ad7ccf80787fadaee93a22a7eb29d3d66775",
+        "package.yaml": "7adbad2a2f526dc283669e0dc8aba389176b867134604d429f5e66fe6b03a180"
+      },
+      "id": "sponsor-fit",
+      "kind": "skills",
+      "sha256": "f9e7b7a398d97328ae5be02d3644c846f2ef345d0a46b48d5760be5a85eca6dd"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "33cc00b1c243fe80b17b798f2bbeadc63cb1ec7b3dda0f922b9f0c76e378a2fb",
+        "package.yaml": "f49d4d325d1a60edaa0ab770083ec5ed002943f40bf3baa1be5b3eec1e7a8e49"
+      },
+      "id": "tour-shot-list",
+      "kind": "skills",
+      "sha256": "7617ae1bbb4f4bbd07a011557b8081f300472404872ac87ff7dbdd198255fecf"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "746a53c20af4413e347c77c44e52d6c3b7af5ee1af9fc88a9487b2a650adf099",
+        "package.yaml": "7814cfb52976d54285162dad144a793be1f86ca23bd7ab0d92bda3f6a0541a07"
+      },
+      "id": "viewing-handoff",
+      "kind": "skills",
+      "sha256": "1f2296e09efc53b8ec583630516abff7e7ba9ed92f6f0d5c907f969b4af8087c"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "SKILL.md": "2d3c8640bcf583120b4afedbc3f495800dad15f1239d016ee8f61f073d792d57",
+        "package.yaml": "70d6645dd6890821ae803bff35eaf8b11e0fdff3bff5db74a5184c2c7194282b"
+      },
+      "id": "weekly-summary",
+      "kind": "skills",
+      "sha256": "a82875e94340b03991cb136eb075c8fa1b305e69adae950b71db7739c679debb"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "31f688a8313b01b4ece0a17b9594e2c40d3636957d6231e5befd27b0bb8298ca",
+        "workflow.json": "9cdb669f7dc668de9537888f6d62fdd207fd1ee6f71320c06480db2c8db0ac17"
+      },
+      "id": "friday-money-note",
+      "kind": "workflows",
+      "sha256": "db0ef491b9f0a74a9201bcebd67fbe9ea4fd2afb6ad47941e42d114d0bd07a40"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "e708cc9344cbc9435a83a91118e3b0da49e3a28053f95b1fe24cb4553997b5c8",
+        "workflow.json": "eb9f003023f8194ed705f6633e817f21fef9d2d408ed948f66011ffa1a68126c"
+      },
+      "id": "late-invoices-weekly",
+      "kind": "workflows",
+      "sha256": "e846ddc8894a628653d1a6e12828b720821946bd417600c111ee3b05cd4d1624"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "4ee8c1d9efbda55f16a6128da910fb2140c69e65e8bb02d915637c30db7cf233",
+        "workflow.json": "bec1b631407b0147b8c5a5885dd32b8be861c7d2b18f4125640b02c899463e6f"
+      },
+      "id": "month-end-close",
+      "kind": "workflows",
+      "sha256": "ab5a5dfec654aa22506701a61c32cb028afea08ac5bfdc1f5b98634d5ecda366"
+    },
+    {
+      "file_count": 2,
+      "files": {
+        "package.yaml": "0954abfe525034641b663ab555350ca8de1c661938dc6d19f3ecc6eb0a5dd6a5",
+        "workflow.json": "eee27d92eefa4c05322dea6ddb3b8cb34109f95671c55b2dc04abcf247bfedd2"
+      },
+      "id": "new-lead-first-reply",
+      "kind": "workflows",
+      "sha256": "dcded09e06306295c94ce31c83bf22886431b9b22b69e47ad99241380379579b"
+    }
+  ],
+  "schema_version": 1
+}

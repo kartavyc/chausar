@@ -126,10 +126,25 @@ export type Account = {
   account_id: string;
 };
 
+export type AccountLiveState = {
+  revision: string;
+  latest_event_seq: number;
+  profile: AccountProfile;
+  active_sessions: number;
+  billing_connected: boolean;
+};
+
 export type AccountOption = {
   label: string;
   added_at: number;
   choice: string;
+};
+
+export type AccountProfile = {
+  display_name: string;
+  avatar_url?: string | null;
+  avatar_color: string;
+  updated_at: number;
 };
 
 export type AccountReplyFacts = {
@@ -237,6 +252,19 @@ export type ActiveRun = {
   requested_by?: Sender | null;
   /** What it is waiting for, in words. */
   waiting_for: string[];
+};
+
+export type ActiveSession = {
+  id: string;
+  kind: string;
+  name: string;
+  platform: string;
+  role: string;
+  email?: string | null;
+  created_at: number;
+  last_seen_at?: number | null;
+  expires_at?: number | null;
+  revocable: boolean;
 };
 
 export type Activity = "idle" | "working" | "waiting";
@@ -8264,9 +8292,25 @@ export type Issue2 = {
 
 export type Issue3 = "access" | "connection";
 
+export type IssueMachineTokenInput = {
+  name: string;
+  workspace_id: string;
+  role: string;
+  ttl_hours?: number | null;
+};
+
 export type Issued = {
   id: string;
   key: string;
+};
+
+export type IssuedMachineToken = {
+  id: string;
+  name: string;
+  workspace_id: string;
+  role: string;
+  token: string;
+  expires_at: number;
 };
 
 export type Item = {
@@ -9116,6 +9160,16 @@ export type MachineInfo = {
   states: StateInfo[];
   events: string[];
   transitions: [string, string, string][];
+};
+
+export type MachineTokenInfo = {
+  id: string;
+  name: string;
+  workspace_id: string;
+  role: string;
+  created_at: number;
+  expires_at: number;
+  expired: boolean;
 };
 
 export type Made = {
@@ -17027,6 +17081,18 @@ export type RevokeGrant = {
   grant_id: string;
 };
 
+export type RevokeMachineTokenInput = {
+  id: string;
+};
+
+export type RevokeRouteTicketInput = {
+  ticket_id: string;
+};
+
+export type RevokeSessionInput = {
+  session_id: string;
+};
+
 export type Revoked = {
   ok: boolean;
   /** Sockets that were closed. */
@@ -17148,6 +17214,12 @@ export type RollBack = {
 };
 
 export type Room = "exterior" | "living_room" | "bedroom" | "kitchen" | "bathroom" | "balcony" | "view" | "amenity" | "entrance" | "plot" | "other";
+
+export type RouteTicket = {
+  ticket_id: string;
+  route_ticket: string;
+  expires_at: number;
+};
 
 export type Routine = {
   id: string;
@@ -21797,6 +21869,13 @@ export type UpdateInput = {
   fingerprint?: string | null;
 };
 
+export type UpdateProfileInput = {
+  expected_updated_at: number;
+  display_name: string;
+  avatar_url?: string | null;
+  avatar_color?: string | null;
+};
+
 export type UpdateReceipt = {
   message_id: string;
 };
@@ -23774,6 +23853,12 @@ export type WorkspaceCreate = {
   color?: string | null;
 };
 
+export type WorkspaceDelta = {
+  versions: Record<string, string>;
+  upsert: unknown[];
+  delete: string[];
+};
+
 export type WorkspaceGuidance = {
   instructions: string;
   personality: string;
@@ -23822,6 +23907,10 @@ export type WorkspaceUpdate = {
   color?: string | null;
   /** Merged into the saved settings, key by key. */
   settings?: Record<string, unknown> | null;
+};
+
+export type WorkspaceVersions = {
+  have?: Record<string, string>;
 };
 
 export type WorkspaceYear = {
@@ -23925,6 +24014,12 @@ export interface Ops {
   "account.configure_organization": { input: SetupInput; output: Done };
   /** Permanently delete your email account on this server (delete) */
   "account.delete": { input: DeleteEmailAccount; output: Done };
+  /** Issue a scoped machine access token (admin) */
+  "account.issue_machine_token": { input: IssueMachineTokenInput; output: IssuedMachineToken };
+  /** Check live account revision, sessions and entitlements (read) */
+  "account.live_state": { input: Empty; output: AccountLiveState };
+  /** List scoped machine access tokens (read) */
+  "account.machine_tokens": { input: Empty; output: MachineTokenInfo[] };
   /** Start organization sign-in (admin) */
   "account.organization_begin": { input: Begin; output: OpenBrowser };
   /** Cancel organization sign-in (admin) */
@@ -23941,16 +24036,26 @@ export interface Ops {
   "account.passkey_finish": { input: Selection2; output: Status2 };
   /** Check account passkeys on this computer (read) */
   "account.passkey_status": { input: Empty; output: PasskeySetup };
+  /** Show account profile and avatar (read) */
+  "account.profile": { input: Empty; output: AccountProfile };
   /** Email a sign-in code (send) */
   "account.request_code": { input: RequestEmailCode; output: EmailChallenge };
   /** Email a code to delete your account (send) */
   "account.request_deletion_code": { input: RequestDeletionCode; output: EmailChallenge };
   /** Review deletion of your email account (read) */
   "account.review_deletion": { input: ReviewEmailDeletion; output: EmailDeletionReview };
+  /** Revoke a scoped machine access token (admin) */
+  "account.revoke_machine_token": { input: RevokeMachineTokenInput; output: Done };
+  /** Revoke an active desktop, web or phone session (admin) */
+  "account.revoke_session": { input: RevokeSessionInput; output: Done };
+  /** List active sessions across desktop, web and phone (read) */
+  "account.sessions": { input: Empty; output: ActiveSession[] };
   /** Sign out of the email account on this device (admin) */
   "account.sign_out": { input: Empty; output: Done };
   /** Check email sign-in on this device (read) */
   "account.status": { input: Empty; output: EmailAccountStatus };
+  /** Update account display name and avatar (admin) */
+  "account.update_profile": { input: UpdateProfileInput; output: AccountProfile };
   /** Sign in with an email code (admin) */
   "account.verify": { input: VerifyEmail; output: EmailSession };
   /** Recent activity (read) */
@@ -26601,6 +26706,10 @@ export interface Ops {
   "servers.reconnect": { input: ServerReconnect; output: Server };
   /** Forget another engine (admin) */
   "servers.remove": { input: ById; output: Done };
+  /** End a ticketed connection (admin) */
+  "servers.revoke_route_ticket": { input: RevokeRouteTicketInput; output: Done };
+  /** Create a connection ticket (read) */
+  "servers.route_ticket": { input: Empty; output: RouteTicket };
   /** Change experimental features on this server (admin) */
   "servers.set_experiments": { input: SetServerExperiments; output: ServerExperiments };
   /** Take work back from another engine (admin) */
@@ -27075,6 +27184,8 @@ export interface Ops {
   "workspaces.restore": { input: ById; output: Workspace };
   /** Pause or resume this workspace (admin) */
   "workspaces.set_paused": { input: SetWorkspacePaused; output: WorkspacePause };
+  /** Check for changed workspaces (read) */
+  "workspaces.sync_collections": { input: WorkspaceVersions; output: WorkspaceDelta };
   /** Change a workspace (write) */
   "workspaces.update": { input: WorkspaceUpdate; output: Workspace };
 }

@@ -1,4 +1,18 @@
 export const hi = {
+  "Owner profile and connected devices": "मालिक की प्रोफ़ाइल और जुड़े डिवाइस",
+  "This profile belongs to this server. It does not change your email sign-in.":
+    "यह प्रोफ़ाइल इस सर्वर के लिए है। इससे आपका ईमेल साइन-इन नहीं बदलेगा।",
+  "Owner display name": "मालिक का नाम",
+  "Profile colour": "प्रोफ़ाइल का रंग",
+  "Save owner profile": "मालिक की प्रोफ़ाइल सहेजें",
+  "Owner profile saved.": "मालिक की प्रोफ़ाइल सहेज ली गई।",
+  "No other devices have access.": "किसी और डिवाइस को पहुँच नहीं दी गई है।",
+  "Devices with access": "पहुँच वाले डिवाइस",
+  "Automation access": "ऑटोमेशन की पहुँच",
+  "This ends access for {id} immediately. A new invitation or token is needed to reconnect.":
+    "{id} की पहुँच अभी बंद हो जाएगी। दोबारा जोड़ने के लिए नया निमंत्रण या टोकन चाहिए।",
+  "Disconnect now": "अभी कनेक्शन बंद करें",
+  "End access": "पहुँच बंद करें",
   "Review account deletion": "खाता मिटाने से पहले जाँचें",
   "Delete the email account for {email} on this server?": "इस सर्वर से {email} का ईमेल खाता मिटाएँ?",
   "This permanently removes the account, its codes and its passkeys. It signs this account out on every device.":

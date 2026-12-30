@@ -354,7 +354,7 @@ pub(super) fn joined(tx: &Tx, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn removed(tx: &Tx, id: &str, by: Option<&str>, kind: &str) -> Result<()> {
+pub(crate) fn removed(tx: &Tx, id: &str, by: Option<&str>, kind: &str) -> Result<()> {
     super::team_admin::end(tx, id)?;
     let Some(old) = lookup(tx, id, true)? else { return Ok(()) };
     add(tx, kind, &old.name, by, Some(&old), None)

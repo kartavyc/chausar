@@ -6,6 +6,7 @@ mod delivery;
 mod handoff;
 pub(super) use handoff::leave_device;
 mod organization;
+pub(crate) mod parity;
 mod passkey;
 #[cfg(test)]
 mod tests;
@@ -290,6 +291,14 @@ pub fn clear_restored_account_credentials(db: &mut Connection) -> chausar_kernel
             tx.execute(&format!("DELETE FROM main.{table}"), [])?;
         }
     }
+    let has_settings: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='settings')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_settings {
+        tx.execute("DELETE FROM main.settings WHERE key='account:machine-tokens'", [])?;
+    }
     tx.commit()
 }
 
@@ -306,11 +315,12 @@ pub(super) fn on_start(k: &Kernel) -> Result<()> {
     })
 }
 
-pub(super) fn register(s: &mut Setup) {
+pub(super) fn register(s: &mut Setup, sessions: std::sync::Arc<crate::devices::Sessions>) {
     s.machine::<codes::EmailCode>();
     deletion::register(s);
     handoff::register(s);
     organization::register(s);
+    parity::register(s, sessions);
     passkey::register(s);
     s.ops.add(
         Op::read("account.status", "Check email sign-in on this device").ui_only(),
