@@ -145,7 +145,7 @@
         "id": "OB-agents-024",
         "status": "partial",
         "file": "ui/tests/e2e/agent-tables.spec.ts",
-        "note": "An owner can open live records from an agent’s settings, review visibility and share or revoke a shortcut for an eligible teammate. Existing access still governs reads and changes. English and Hindi checks cover restart, stale reviews and loss of access. Direct SQL and table deletion are unavailable."
+        "note": "The owner can share, archive and restore agent tables. Restart, stale reviews, removed creators, preserved links and archived rows have local tests. Field changes and new sharing pause while archived. Existing access still applies. Direct SQL and permanent table deletion remain unavailable."
       },
       {
         "id": "OB-agents-025",
@@ -487,7 +487,7 @@
         "id": "OB-workspace-014",
         "status": "tested",
         "file": "crates/business/tests/crm/overlap.rs",
-        "note": "Owners can review lead conversion, tags, sources, agreements, recurring terms and payments. Scoped agent checks cover reads, edits, search, exports and a competing owner edit. Drafts survive conflicts. Payment rechecks use local services."
+        "note": "Review leads, agreements and customer history. A selected sale stays linked through an offer correction, order and invoice. English and Hindi tests cover two payments across a restart and a changed buyer. First invoices and first cleared payments are counted separately."
       },
       {
         "id": "OB-workspace-015",
@@ -1045,7 +1045,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/inbox-mailbox-draft.spec.ts",
-        "note": "A second local IMAP client changed a reply, Cc and files during review. Chausar preserved the draft across restart, checked identical saves, refused uncertain replacements and offered text-only recovery. Live mailbox interoperability and delivery remain unverified."
+        "note": "An offline IMAP and SMTP fixture covers bilingual invoices, inline images, PDF preview, Cc, reply references and a lost acknowledgement with one accepted delivery. Concurrent draft edits require review. Live mailbox interoperability and delivery remain unverified."
       },
       {
         "id": "OB-communications-009",
@@ -1363,7 +1363,7 @@
         "id": "OB-dashboards-007",
         "status": "partial",
         "file": "ui/tests/e2e/dashboard-report-calendar.spec.ts",
-        "note": "Five report starters distinguish sources and estimates. Review up to five timed calendar entries in a week and recheck saved research or Inbox sources. Changed events require another review. All-day events and automatic evidence refresh remain open."
+        "note": "Five built-in report starters cover business figures, day plans, meetings, status and research. Local tests check cited figures, estimates, timed and all-day entries, changed evidence and dated revisions. Chat requests stop at an editable draft. Automatic generation from third-party agent templates remains unverified."
       },
       {
         "id": "OB-files-001",
@@ -2464,7 +2464,7 @@
         "name": "Generate media using selected providers",
         "status": "partial",
         "file": "crates/content/tests/generation.rs",
-        "note": "Recover a paid workflow order after a lost reply without submitting another order. Tests separate runs and loop iterations, preserve explicit order keys and check the original receipt after a restart. Older unkeyed orders cannot be matched automatically. No paid provider was contacted.",
+        "note": "After a lost reply the editor recovers one paid order and receipt from a local provider fixture. A separate purchase needs fresh confirmation. Workflow retries and loops retain their own order identities. Older unkeyed jobs cannot be matched automatically. Live providers remain unverified.",
         "upstream": [
           "packages/adapters/src/media/media-generation-factory.ts"
         ]

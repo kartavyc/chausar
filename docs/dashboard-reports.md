@@ -8,6 +8,7 @@ In **Dashboards → Reports and briefings**, choose **Business figures**, **Plan
 
 - Open a Money amount to check its records. **Insert these figures in the report** copies the period, amounts, currencies and source counts. The outstanding balance covers all open invoices. A missing amount stays missing.
 - For other reports, choose the appointments, promises, tasks or saved evidence to include. Check the exact text of each line. A title can contain private details. The date on a source may be when it was updated or captured.
+- Check all-day events by date. For example, a shop closure from Monday through Wednesday covers all three days. If a calendar entry moves or a research source changes before saving, review the updated details or remove the source. Your previous report stays in place.
 - Open **Fill in the sections**. Add findings next to their sources and give the period and unit for each figure. Put estimates and their basis in the estimates field. Unanswered questions appear under **Still to check** once you add content.
 - Review the text, choose **Preview report**, then **Save report**. Everyone with access to the dashboard can read it. The page is a dated copy. To revise it, reopen the page and choose **Edit report**. Editing the Markdown directly keeps the text and ends the guided steps.
 
