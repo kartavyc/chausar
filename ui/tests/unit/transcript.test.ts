@@ -62,6 +62,21 @@ describe("Transcript", () => {
     t.put([msg(3, [{ ...second, gone: "Work stopped." }], { sender: agent, updated_at: 10 })]);
     expect(pending()).toEqual([]);
   });
+  it("keeps recorded answers and closed questions through a late page with the same timestamp", () => {
+    const t = new Transcript();
+    const agent = { kind: "agent", agent_id: "sample" } as const;
+    const first = { type: "question", id: "qst_a", text: "Which box?" } as const;
+    const second = { ...first, id: "qst_b" };
+    const closed = [
+      { ...first, answer: "Small" },
+      { ...second, gone: "No longer needed." },
+    ];
+    t.put([msg(1, closed, { sender: agent })]);
+    t.newest([msg(1, [first, second], { sender: agent, pinned: true })]);
+    expect(t.partsOf("m1")).toEqual(closed);
+    expect(t.list[0]?.pinned).toBe(true);
+    expect(pendingQuestions(t.list, (id) => t.partsOf(id))).toEqual([]);
+  });
   it("drops what was deleted and keeps what is older than the page", () => {
     const t = new Transcript();
     t.newest([msg(5), msg(4), msg(3)], 3);

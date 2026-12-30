@@ -36,6 +36,7 @@ import { ReplyTint } from "@/features/agents/reply-tint";
 import { agentName, cleanName } from "@/features/agents/names";
 import { Face, identityColour, useAgents, usePeople } from "@/features/agents/use-agents";
 import { type Transcript, useParts } from "./live";
+import { questionScope } from "./question-draft";
 import { Parts, textOf } from "./parts";
 import { laterReply } from "./tool-progress";
 import { isSideResult } from "./side-result";
@@ -200,7 +201,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
           reactionScope={
             p.reactionReader && m.sender.kind === "agent" && m.run_id && !imported
-              ? JSON.stringify([p.reactionReader, m.workspace_id, m.conversation_id, m.id, m.run_id])
+              ? questionScope(p.reactionReader, m)
               : undefined
           }
           firstTaskAgent={

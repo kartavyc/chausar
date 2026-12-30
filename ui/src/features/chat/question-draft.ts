@@ -1,6 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { EngineError } from "@/engine";
+import type { EngineError, Message } from "@/engine";
 import { store, type Store } from "@/kit/store";
 
 type Draft = {
@@ -11,6 +11,10 @@ type Draft = {
   error?: EngineError;
   checked?: boolean;
 };
+
+export function questionScope(reader: string, m: Message) {
+  return JSON.stringify([reader, m.workspace_id, m.conversation_id, m.id, m.run_id]);
+}
 
 export const emptyAnswer: Draft = { own: "", picked: [] };
 export type AnswerDraft = Store<Draft>;

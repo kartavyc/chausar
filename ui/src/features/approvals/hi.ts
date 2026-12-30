@@ -29,6 +29,8 @@ export const hi = {
     "यह कमांड दिखाए गए फ़ोल्डर में एक बार शुरू होगी। चैट बंद करने के बाद भी यह चलती रह सकती है।",
   "This request expired. Ask for a new request if you still want this action.":
     "इस अनुरोध का समय खत्म हो गया है। अगर अब भी यह काम चाहिए तो नया अनुरोध माँगें।",
+  "Request history": "पिछले अनुरोध",
+  "Check the result": "नतीजा जाँचें",
   "Checking the decision": "फ़ैसला जाँच रहे हैं",
   "Approve this request and allow future requests": "इस अनुरोध को मंज़ूरी दें और आगे के लिए भी अनुमति दें",
   "{name} can create or replace any file in this workspace across chats, including linked folders.":

@@ -1,5 +1,5 @@
 import { FileBatches } from "./batch";
-import { useOp } from "@/engine";
+import { useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Empty, List, Load, Page, Row, Section, Status, Time } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -11,12 +11,16 @@ import { useWaiting } from "./waiting";
 import { heading } from "./who";
 
 export default function Approvals() {
-  const waiting = useWaiting();
+  const workspace = useWorkspace().id;
   const all = useOp("approvals.list", {});
+  const waiting = useWaiting(all.error ? undefined : all.data);
   const who = useWho();
   const first = waiting.list.find((item) => item.state === "pending");
-  const answered = (all.data ?? [])
-    .filter((a) => a.state !== "pending" && !waiting.list.some((w) => w.id === a.id))
+  const answered = (all.error ? [] : (all.data ?? []))
+    .filter(
+      (a) =>
+        a.workspace_id === workspace && a.state !== "pending" && !waiting.list.some((w) => w.id === a.id),
+    )
     .slice(0, 30);
   return (
     <Page
@@ -27,7 +31,7 @@ export default function Approvals() {
         </Button>
       }
     >
-      <FileBatches list={waiting.query.error ? [] : (waiting.query.data ?? [])} />
+      <FileBatches list={waiting.query.error ? [] : waiting.pending} />
       <Load
         query={waiting.query}
         isEmpty={() => waiting.list.length === 0}
@@ -49,7 +53,7 @@ export default function Approvals() {
         )}
       </Load>
       {answered.length > 0 && (
-        <Section title={t("Answered")} className="mt-10">
+        <Section title={t("Request history")} className="mt-10">
           <List>
             {answered.map((a) => {
               const [tone, words, icon] = standing(a, undefined);

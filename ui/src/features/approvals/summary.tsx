@@ -12,7 +12,7 @@ import { changedAfterYes } from "./again";
 import { ownPermissionStanding } from "./own-permission";
 import { asRecord, isPaidGeneration } from "./payload";
 import { hasRemainingProfileChanges } from "./profile-review";
-import { aboutProfile, aboutSideWork, privateReply } from "./who";
+import { aboutProfile, aboutSideWork } from "./who";
 
 const ended: Record<Exclude<Approval["state"], "pending">, Standing> = {
   approved: ["quiet", "Approved, awaiting result"],
@@ -86,12 +86,12 @@ function RequestChat({ runId, agent, directChat }: { runId: string; agent: strin
     run.id !== runId ||
     run.workspace_id !== workspace ||
     run.agent_id !== agent ||
-    (directChat
-      ? run.kind !== "chat"
-      : run.kind !== "ask" ||
+    !run.conversation_id ||
+    (!(directChat && run.kind === "chat") &&
+      (run.kind !== "ask" ||
         run.actor.kind !== "workflow" ||
         run.actor.step !== "work" ||
-        !run.actor.workflow_id.startsWith("rtn_"))
+        !run.actor.workflow_id.startsWith("rtn_")))
   )
     return null;
   return (
@@ -111,6 +111,7 @@ export function Summary({
   receipt,
   history,
   checking,
+  inChat,
 }: {
   approval: Approval;
   title: string;
@@ -118,12 +119,14 @@ export function Summary({
   receipt?: Receipt;
   history?: ReactNode;
   checking?: boolean;
+  inChat?: boolean;
 }) {
   const workspace = useWorkspace().id;
   const [tone, words, icon] = standing(a, receipt);
   const can = useCan();
   const terminal = a.tool === "terminals.run" && a.state === "done" && asRecord(a.result).id;
   const pending = a.state === "pending";
+  const workRequest = a.tool === "files.write" || a.tool === "terminals.run";
   const deadline = new Date(a.expires_at);
   const { amount } = a.facts;
   const price = amount && money(amount, { exact: true }) + " " + amount.currency;
@@ -170,13 +173,6 @@ export function Summary({
               <>
                 <span>{requester}</span>
                 <Time at={a.created_at} />
-                {a.workspace_id === workspace && a.actor.kind === "agent" && (
-                  <RequestChat
-                    runId={a.actor.run_id}
-                    agent={a.actor.agent_id}
-                    directChat={aboutSideWork(a.tool) || privateReply(a)}
-                  />
-                )}
               </>
             )}
           </>
@@ -185,6 +181,7 @@ export function Summary({
             <Status tone={tone} icon={icon} className="whitespace-normal!">
               {t(words)}
             </Status>
+            {!inChat && workRequest && requester && <span>{requester}</span>}
             <Time at={a.updated_at} />
             {typeof terminal === "string" &&
               /^term_[a-zA-Z0-9_-]+$/.test(terminal) &&
@@ -199,6 +196,16 @@ export function Summary({
             {history}
           </>
         )}
+        {!inChat &&
+          a.workspace_id === workspace &&
+          a.actor.kind === "agent" &&
+          ((pending && requester) || workRequest) && (
+            <RequestChat
+              runId={a.actor.run_id}
+              agent={a.actor.agent_id}
+              directChat={aboutSideWork(a.tool) || workRequest}
+            />
+          )}
       </div>
     </header>
   );

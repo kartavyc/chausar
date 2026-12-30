@@ -14,7 +14,7 @@ import { QuestionCheck } from "./question-check";
 import { QuestionReaction } from "./question-reaction";
 
 /** A question can also be answered by the agent that requested delegated work. */
-type QuestionProps = { part: QuestionPart; reactionScope?: string; message?: Message };
+type QuestionProps = { part: QuestionPart; reactionScope?: string; message?: Message; fromHome?: boolean };
 
 export function Question(props: QuestionProps) {
   const { part: q, reactionScope } = props;
@@ -29,7 +29,13 @@ function ChatQuestion({ scope, ...props }: QuestionProps & { scope: string }) {
   return <QuestionCard {...props} draft={draft} />;
 }
 
-function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps & { draft: AnswerDraft }) {
+function QuestionCard({
+  part: q,
+  reactionScope,
+  message,
+  draft,
+  fromHome,
+}: QuestionProps & { draft: AnswerDraft }) {
   const { actor, mine } = useWho();
   const answer = useAction("messages.answer", { quiet: true });
   // A plan is put by the engine itself, and only the owner's yes starts the work.
@@ -40,11 +46,13 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
   // Review this question's snapshot, even if the live plan has since changed.
   const planLines = plan ? proposalLines(q.text) : undefined;
   const owner = useOwner();
-  const may = useMay("messages.answer") && (!plan || owner === true);
+  // Only a writable, open chat supplies a reader scope. A device can have
+  // messages.answer in general but only view access to this agent.
+  const may = useMay("messages.answer") && (!ordinary || !!reactionScope) && (!plan || owner === true);
   const hasAnswer = useHas("messages.answer");
   const { picked, own, sending, sent, error, checked } = useStore(draft);
   const privateAnswer = ordinary && hasSecretValue(own);
-  const done = q.answer ?? sent ?? null;
+  const done = q.answer ?? (q.gone ? null : sent) ?? null;
   const reviewed = ordinary && (done !== null || !!q.gone);
   const by = q.answer != null ? q.answered_by : undefined;
   const check =
@@ -52,7 +60,7 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
     message &&
     error &&
     !checked &&
-    ["uncertain", "not_found", "not_allowed_now", "conflict"].includes(error.code);
+    ["uncertain", "timeout", "not_found", "not_allowed_now", "conflict"].includes(error.code);
   useEffect(() => {
     if (q.answer != null || q.gone) draft.set(emptyAnswer);
   }, [draft, q.answer, q.gone]);
@@ -166,7 +174,7 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
             : t("Waiting for an answer from someone who works here.")}
         </p>
       ) : check && message ? (
-        <QuestionCheck message={message} id={q.id} draft={draft} />
+        <QuestionCheck message={message} id={q.id} draft={draft} fromHome={fromHome} />
       ) : (
         <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
           {ordinary && (
@@ -240,7 +248,7 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
               {t("Remove private keys, tokens or passwords from your answer.")}
             </p>
           )}
-          {checked && error?.code === "uncertain" ? (
+          {checked && (error?.code === "uncertain" || error?.code === "timeout") ? (
             <p role="status" className="text-sm text-fg2">
               {t("This question is still open. Review your answer before sending it again.")}
             </p>

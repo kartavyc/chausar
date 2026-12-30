@@ -1,7 +1,7 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useAction, useHas, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, Input, Time, date, money, cx } from "@/kit";
+import { Button, Time, date, money, cx } from "@/kit";
 import {
   ChevronDown,
   ChevronRight,
@@ -37,6 +37,7 @@ import { MovedList } from "@/features/connections/moved";
 import { SkillProposals } from "@/features/agents/skills";
 import { said } from "@/i18n/said";
 import { priority, byPriority, type Ranked } from "./priority";
+import { HeldQuestion } from "./held-question";
 import { Next } from "./next";
 import { Notice } from "./notices";
 import { ReplyReminders } from "./reply-reminders";
@@ -291,20 +292,12 @@ const card = "flex items-start gap-3 rounded-lg border border-line bg-surface p-
 /** A question, or an account to connect, that work is standing still for. */
 function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }) {
   const { byId } = useAgents();
-  const [text, setText] = useState("");
-  const answer = useAction("messages.answer");
-  const mayAnswer = useMay("messages.answer");
   const mayConnect = useMayConnectAI();
   const agent = byId.get(run.agent_id);
-  const question = wait.key.replace(/^question:/, "");
-  // A yes to a plan is given where the whole plan can be read.
-  const plan = question.startsWith("pln");
-  // Whether something happened is said on its card in the chat, never in words here.
-  const inChat = plan || wait.key.startsWith("receipt:");
-  const send = (e: FormEvent) => {
-    e.preventDefault();
-    if (text.trim()) answer.mutate({ id: question, answer: text.trim() });
-  };
+  if (wait.kind === "owner" && wait.key.startsWith("question:qst_"))
+    return <HeldQuestion run={run} wait={wait} />;
+  // Plans, file handoffs and receipts need their own review in the chat.
+  const inChat = wait.kind === "owner" || wait.key.startsWith("receipt:");
   return (
     <div className={card}>
       <Face agent={agent} size={32} />
@@ -319,24 +312,6 @@ function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }
           <Button kind="primary" className="mt-3" asChild>
             <Link to={`/chat/${run.conversation_id}`}>{t("See the conversation")}</Link>
           </Button>
-        ) : wait.kind === "owner" && mayAnswer ? (
-          <form onSubmit={send} className="mt-3 flex flex-wrap gap-2">
-            <Input
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-              }}
-              aria-label={t("Your answer")}
-              placeholder={t("Your answer")}
-              className="min-w-0 flex-[1_1_12rem]"
-            />
-            <Button kind="primary" type="submit" busy={answer.isPending} disabled={!text.trim()}>
-              {t("Answer")}
-            </Button>
-            <Button kind="ghost" asChild>
-              <Link to={`/chat/${run.conversation_id}`}>{t("See the conversation")}</Link>
-            </Button>
-          </form>
         ) : wait.kind === "connection" ? (
           <>
             <RequiredConnection target={wait.key.replace(/^connection:/, "")} />

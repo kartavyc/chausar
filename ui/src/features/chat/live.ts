@@ -24,6 +24,7 @@ import {
 import { staleHelperSignal } from "./provider-help-source";
 
 const PAGE = 40;
+export const recentMessages = (conversation_id: string) => ({ conversation_id, limit: PAGE });
 const SEEK_PAGE = 100;
 
 /**
@@ -116,10 +117,26 @@ export class Transcript {
   }
   put(messages: Message[]) {
     if (this.discarded) return;
-    for (const m of messages) {
+    for (let m of messages) {
       if (this.erased.has(m.id)) continue;
       const old = this.byId.get(m.id);
       if (old && old.updated_at > m.updated_at) continue;
+      // A page and a decision read can share a millisecond. An older page
+      // cannot reopen a question whose answer or withdrawal we already saw.
+      if (old && old.updated_at === m.updated_at && old !== m) {
+        const parts = m.parts.map((p, index) => {
+          const prior = old.parts[index];
+          return p.type === "question" &&
+            p.answer == null &&
+            !p.gone &&
+            prior?.type === "question" &&
+            prior.id === p.id &&
+            (prior.answer != null || prior.gone)
+            ? prior
+            : p;
+        });
+        if (parts.some((p, i) => p !== m.parts[i])) m = { ...m, parts };
+      }
       this.byId.set(m.id, m);
       if (m.state !== "writing") {
         this.live.delete(m.id);
@@ -307,7 +324,7 @@ export function useOpenTranscript(conversation: string) {
 export function useTranscript(conversation: string) {
   const { store, messages, reader } = useOpenTranscript(conversation);
   const call = useCall();
-  const latest = useOp("messages.list", { conversation_id: conversation, limit: PAGE });
+  const latest = useOp("messages.list", recentMessages(conversation));
   const [older, setOlder] = useState<{ busy: boolean; error: EngineError | null }>({
     busy: false,
     error: null,

@@ -22,7 +22,7 @@ import { useWideAsk } from "@/features/permissions/grant";
 import { Destination, useNotConnected } from "./destination";
 import { EditWords, Payload, Rest, asRecord, canEdit, isPaidGeneration, unchanged } from "./payload";
 import { Again, changedAfterYes } from "./again";
-import { keepAnswered } from "./waiting";
+import { latestDecision, useDecisions, useSubmitting } from "./waiting";
 import { type OnScreen, READ_MS, answerOf, firstOnScreen, isEdited, onScreen, readYet } from "./answer";
 import { useEdited } from "./edited";
 import { Place } from "./place";
@@ -110,12 +110,6 @@ export function yesLabel(
   return t(verbs[a.effect] ?? "Yes, do it");
 }
 
-// A decision and its result may have the same millisecond timestamp.
-// In that case a late acknowledgement cannot replace a completed result.
-function stage(state: Approval["state"]) {
-  return state === "pending" ? 0 : state === "approved" ? 1 : 2;
-}
-
 const noEdit: Record<string, unknown> = {};
 
 type Mode = "ask" | "no" | "edit" | "always";
@@ -134,11 +128,15 @@ export function ApprovalCard({
 }) {
   const who = useWho();
   const { currency, id: workspace } = useWorkspace();
+  const { keep: keepAnswered } = useDecisions();
   // Its failures are said on the card itself, where the answer was given.
-  const answer = useAction("approvals.answer", { quiet: true, onSuccess: keepAnswered });
+  const keepResult = (result: Approval) => {
+    if (result.id === given.id && result.workspace_id === workspace) keepAnswered(result);
+  };
+  const answer = useAction("approvals.answer", { quiet: true, onSuccess: keepResult });
   const confirmMail = useAction("tools.call", {
     quiet: true,
-    onSuccess: (out) => keepAnswered(out as Approval),
+    onSuccess: (out) => keepResult(out as Approval),
   });
   const answerError = confirmMail.error ?? answer.error;
   const owner = useOwner();
@@ -156,33 +154,32 @@ export function ApprovalCard({
   // A refusal may mean another window already answered. Read the decision,
   // even when its event or our acknowledgement never arrived.
   const recheck = owner === true && given.workspace_id === workspace && !!answer.error;
-  const live = useOp("approvals.get", { id: given.id }, { enabled: answer.isSuccess || recheck });
+  const canRead = useHas("approvals.get") && owner === true && given.workspace_id === workspace;
+  const live = useOp(
+    "approvals.get",
+    { id: given.id },
+    { enabled: canRead && (answer.isSuccess || recheck) },
+  );
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
   const since = privateReply(given) ? undefined : sinceSeen(answerError, given);
   const newest = [
     given,
     answer.data,
-    live.data,
+    canRead && !live.error ? live.data : undefined,
     since?.approval,
     confirmMail.data as Approval | undefined,
     mail,
-  ].reduce<Approval>(
-    (newest, x) =>
-      x &&
-      x.id === given.id &&
-      x.workspace_id === given.workspace_id &&
-      (x.updated_at > newest.updated_at ||
-        (x.updated_at === newest.updated_at && stage(x.state) >= stage(newest.state)))
-        ? x
-        : newest,
-    given,
-  );
+  ].reduce<Approval>(latestDecision, given);
+  // Reflect a missed decision or a deadline read in the waiting count and
+  // batch choices too. Never collect unrelated history from a chat.
+  useEffect(() => {
+    if (!said && canRead && given.state !== newest.state && newest.state !== "pending") keepAnswered(newest);
+  }, [said, canRead, given.state, newest, keepAnswered]);
   // A completion event can be lost while the first read still sees "approved".
   // Read back this decision only. Never replay the action or its approval.
-  const canRead = useHas("approvals.get");
-  const awaiting =
-    canRead && owner === true && newest.workspace_id === workspace && newest.state === "approved";
+  const awaiting = canRead && newest.state === "approved";
   const { refetch } = live;
+  const submitting = useSubmitting(given.id, canRead && newest.state === "pending" && answer.isIdle, refetch);
   useEffect(() => {
     if (!awaiting) return;
     const timers = [1000, 4000, 15000].map((wait) =>
@@ -293,7 +290,14 @@ export function ApprovalCard({
     if (answerError) sending.current = false;
   }, [answerError]);
   const reply = (approve: boolean, as: Remember = "no") => {
-    if (!canAnswer || a.state !== "pending" || sending.current || answer.isPending || (approve && blocked))
+    if (
+      !canAnswer ||
+      a.state !== "pending" ||
+      submitting.busy() ||
+      sending.current ||
+      answer.isPending ||
+      (approve && blocked)
+    )
       return;
     sending.current = true;
     answer.mutate(
@@ -316,6 +320,7 @@ export function ApprovalCard({
       ),
       {
         onError: async () => {
+          if (!canRead) return;
           const current = await live.refetch();
           if (
             !current.error &&
@@ -445,6 +450,7 @@ export function ApprovalCard({
               : name
         }
         checking={edited && !fresh}
+        inChat={said}
         history={
           history && (
             <button
@@ -571,6 +577,21 @@ export function ApprovalCard({
         )}
         {a.state !== "pending" ? (
           <>
+            {awaiting && live.error ? (
+              <ErrorNote error={live.error} onRetry={() => void refetch()} className="mt-2" />
+            ) : (
+              awaiting && (
+                <Button
+                  size="sm"
+                  kind="ghost"
+                  className="mt-2"
+                  busy={live.isFetching}
+                  onClick={() => void refetch({ cancelRefetch: false })}
+                >
+                  {t("Check the result")}
+                </Button>
+              )
+            )}
             {profile && profileVisible && a.state === "done" && !open && (
               <RemainingProfileChanges approval={a} />
             )}
@@ -600,7 +621,11 @@ export function ApprovalCard({
               <p className="mt-2 text-sm text-fg2">{t("Check the outcome before repeating this action.")}</p>
             )}
           </>
-        ) : recheck && (live.isFetching || live.error) ? (
+        ) : submitting.pending && !answer.isPending ? (
+          <p role="status" className="mt-3 text-sm text-fg2">
+            {t("Checking the decision")}
+          </p>
+        ) : canRead && ((recheck && live.isFetching) || live.error) ? (
           live.error ? (
             <ErrorNote error={live.error} onRetry={() => void live.refetch()} className="mt-3" />
           ) : (

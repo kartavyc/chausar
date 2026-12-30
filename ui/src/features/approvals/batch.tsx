@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 import { Button, Dialog } from "@/kit";
 import { isOrdinaryFileWrite } from "./who";
 import { ShownItem } from "./shown";
-import { keepAnswered } from "./waiting";
+import { useDecisions } from "./waiting";
 
 const hash = /^[0-9a-f]{64}$/;
 const odd = /[\p{Cf}\uFFFD]/u;
@@ -176,6 +176,7 @@ function Review({
   separate: (id: string, bound: string) => void;
 }) {
   const call = useCall();
+  const { keep: keepAnswered } = useDecisions();
   const active = useRef(true);
   const started = useRef(false);
   const [phase, set] = useState<"ready" | "checking" | "writing" | "stopped" | "done">("ready");
