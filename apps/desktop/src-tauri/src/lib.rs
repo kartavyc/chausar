@@ -857,16 +857,9 @@ pub fn run() {
         .build(context)
         .expect("Chausar's window could not be created")
         .run(|app, event| match event {
-            // No windows left is not a reason to quit; only "Quit Chausar" is.
-            RunEvent::ExitRequested { api, code: None, .. } => {
-                api.prevent_exit();
-                // A Mac system Quit (for example from the Dock) needs the same
-                // choice as the app menu. Never prompt for a last-window close.
-                #[cfg(target_os = "macos")]
-                if app.get_webview_window("main").is_some() {
-                    quit(app);
-                }
-            }
+            // Wry requests exit when the last window is destroyed. AppKit
+            // sends an intentional Quit separately to the application delegate.
+            RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(app),
             RunEvent::ExitRequested { code: Some(_), .. } => recovery::stop(app),

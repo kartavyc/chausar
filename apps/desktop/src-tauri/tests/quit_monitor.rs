@@ -54,12 +54,15 @@ static NSEventMask subscribed;
 @interface Session : NSObject
 @property BOOL active;
 @property(strong) Session *keyWindow;
-@property(strong) id modalWindow, attachedSheet;
+@property(strong) id modalWindow, attachedSheet, delegate;
 @property double systemUptime;
+@property(strong) NSAppleEventDescriptor *currentAppleEvent;
++ (Session *)sharedAppleEventManager;
 @end
 static Session *session;
 @implementation Session
 + (Session *)processInfo { return session; }
++ (Session *)sharedAppleEventManager { return session; }
 - (NSScreen *)screen { return nil; }
 @end
 
@@ -86,6 +89,12 @@ static Session *session;
 - (void)orderOut:(id)sender { self.visible = NO; }
 @end
 
+@interface QuitDelegate : NSObject
+@end
+@implementation QuitDelegate
+@end
+
+#define NSAppleEventManager Session
 #define NSApp session
 #define NSEvent Input
 #define NSProcessInfo Session
@@ -220,19 +229,40 @@ static void dialogs(void) {
     }
 }
 
+static void system_quit(void) {
+    id<NSApplicationDelegate> delegate = session.delegate;
+    int before = choices;
+    for (NSNumber *reason in @[@(kAEShutDown), @(kAERestart), @(kAELogOut), @(kAEReallyLogOut)]) {
+        session.currentAppleEvent = [NSAppleEventDescriptor appleEventWithEventClass:kCoreEventClass
+            eventID:kAEQuitApplication targetDescriptor:nil returnID:kAutoGenerateReturnID
+            transactionID:kAnyTransactionID];
+        [session.currentAppleEvent setParamDescriptor:[NSAppleEventDescriptor descriptorWithTypeCode:reason.unsignedIntValue]
+                                          forKeyword:kAEQuitReason];
+        assert([delegate applicationShouldTerminate:(id)session] == NSTerminateNow);
+        assert(choices == before);
+    }
+    session.currentAppleEvent = nil;
+    assert([delegate applicationShouldTerminate:(id)session] == NSTerminateCancel);
+    assert(choices == before + 1 && openPrompt);
+    openPrompt = false;
+}
+
 int main(void) {
     @autoreleasepool {
         session = [Session new];
         session.active = YES;
+        session.delegate = [QuitDelegate new];
         session.keyWindow = [Session new];
         chausar_quit_guard_install(prompt, english, confirm);
         deadlines();
         interruptions();
         dialogs();
+        system_quit();
         press(false);
         NSTimer *old = timer;
         chausar_quit_guard_close();
         assert(!dispatch && !old.valid && !timer);
+        assert([session.delegate applicationShouldTerminate:(id)session] == NSTerminateNow);
         chausar_quit_guard_install(prompt, english, confirm);
         fresh_pair();
         chausar_quit_guard_close();

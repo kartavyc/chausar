@@ -1,6 +1,41 @@
-// Monitor events dispatched to Chausar. Native menu selections and system quit never use this path.
+// Guard the app-local shortcut and route ordinary AppKit quit requests to the same decision.
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #include "quit_guard.h"
+
+static void (*request_quit)(void);
+
+// AppKit's terminate: (including Dock Quit) otherwise skips Tauri's exit
+// request and goes straight to applicationWillTerminate:. Cancel that native
+// exit and let the same asynchronous choice as the menu call app.exit(0).
+static NSApplicationTerminateReply should_terminate(__unused id self, __unused SEL command,
+                                                    __unused NSApplication *app) {
+    NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    // Let session shutdown, restart and logout proceed without a second dialog.
+    if (!request_quit) return NSTerminateNow;
+    if (event.eventID == kAEQuitApplication) {
+        switch ([event paramDescriptorForKeyword:kAEQuitReason].typeCodeValue) {
+            case kAEShutDown:
+            case kAERestart:
+            case kAELogOut:
+            case kAEReallyLogOut:
+                return NSTerminateNow;
+        }
+    }
+    request_quit();
+    return NSTerminateCancel;
+}
+
+static void install_system_quit(id delegate, void (*confirm)(void)) {
+    request_quit = confirm;
+    SEL selector = @selector(applicationShouldTerminate:);
+    // Tao owns the delegate. Supply only the missing optional method, never
+    // override an existing implementation (including one on a superclass).
+    if (!delegate || [delegate respondsToSelector:selector]) return;
+    struct objc_method_description method =
+        protocol_getMethodDescription(@protocol(NSApplicationDelegate), selector, NO, YES);
+    if (method.types) class_addMethod([delegate class], selector, (IMP)should_terminate, method.types);
+}
 
 static QuitGuard guard;
 static id monitor;
@@ -61,6 +96,7 @@ static void show_hint(bool hindi) {
 }
 
 void chausar_quit_guard_install(bool (*prompt_open)(void), bool (*hindi)(void), void (*confirm)(void)) {
+    install_system_quit(NSApp.delegate, confirm);
     NSEventMask events = NSEventMaskKeyDown | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown |
                          NSEventMaskOtherMouseDown;
     monitor = [NSEvent addLocalMonitorForEventsMatchingMask:events handler:^NSEvent *(NSEvent *event) {
@@ -91,6 +127,7 @@ void chausar_quit_guard_install(bool (*prompt_open)(void), bool (*hindi)(void), 
 }
 
 void chausar_quit_guard_close(void) {
+    request_quit = NULL;
     if (monitor) [NSEvent removeMonitor:monitor];
     monitor = nil;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
