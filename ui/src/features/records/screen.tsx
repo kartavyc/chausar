@@ -117,7 +117,7 @@ function Records() {
       ) : isLoading ? (
         <Waiting />
       ) : kind ? (
-        <Kind key={kind.name} kind={kind} kinds={kinds} onKind={pick} />
+        <RecordTable key={kind.name} kind={kind} kinds={kinds} onKind={pick} />
       ) : (
         <>
           {requested && (
@@ -175,7 +175,15 @@ function Tables({ kinds, files }: { kinds: TypeDef[]; files: boolean }) {
 
 const PAGE = 200;
 
-function Kind({ kind, kinds, onKind }: { kind: TypeDef; kinds: TypeDef[]; onKind: (n: string) => void }) {
+export function RecordTable({
+  kind,
+  kinds,
+  onKind,
+}: {
+  kind: TypeDef;
+  kinds?: TypeDef[];
+  onKind?: (n: string) => void;
+}) {
   const [q, setQ] = useQueryValue("q");
   const [raw, setRaw] = useQueryValue("f");
   const [order, setOrder] = useQueryValue("sort");
@@ -232,14 +240,16 @@ function Kind({ kind, kinds, onKind }: { kind: TypeDef; kinds: TypeDef[]; onKind
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-52 max-w-full">
-          <Select
-            label={t("Kind of record")}
-            value={kind.name}
-            onChange={onKind}
-            options={kinds.map((k) => ({ value: k.name, label: tableName(k) }))}
-          />
-        </div>
+        {kinds && onKind && (
+          <div className="w-52 max-w-full">
+            <Select
+              label={t("Kind of record")}
+              value={kind.name}
+              onChange={onKind}
+              options={kinds.map((k) => ({ value: k.name, label: tableName(k) }))}
+            />
+          </div>
+        )}
         <SearchField
           value={typed}
           onChange={setTyped}
@@ -292,7 +302,7 @@ function Kind({ kind, kinds, onKind }: { kind: TypeDef; kinds: TypeDef[]; onKind
           )}
         </div>
       </div>
-      {kind.schema_agent_id && <AgentTableNote kind={kind} />}
+      {onKind && kind.schema_agent_id && <AgentTableNote kind={kind} />}
       <Chips kind={kind} filters={filters} onChange={(f) => setRaw(f.length ? JSON.stringify(f) : null)} />
       {rows.error ? (
         <ErrorNote error={rows.error} onRetry={() => void rows.refetch()} />

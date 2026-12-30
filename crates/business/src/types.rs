@@ -257,6 +257,9 @@ pub struct TypeDef {
     /// This never gives access to a record or to the operation itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_agent_id: Option<String>,
+    /// Highlighted for the calling agent in objects.types. This is not a permission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_with_me: Option<bool>,
     /// Built into Chausar. Its own fields cannot be removed or changed in kind.
     #[serde(default)]
     pub builtin: bool,
@@ -438,6 +441,7 @@ fn ty(
         title_field: title_field.into(),
         origin: Some("builtin".into()),
         schema_agent_id: None,
+        shared_with_me: None,
         builtin: true,
         managed: false,
         managed_by: None,
@@ -1202,6 +1206,8 @@ fn stored(c: &Connection, ws: &str, name: &str) -> Result<Option<TypeDef>> {
     row.map(|(d, v)| {
         let mut t: TypeDef = serde_json::from_str(&d)?;
         t.version = v;
+        // Only live links for the calling agent can supply this hint.
+        t.shared_with_me = None;
         Ok(t)
     })
     .transpose()
@@ -1340,6 +1346,7 @@ pub(crate) fn save_checked(
             .or(i.origin)
             .or_else(|| Some("owner".into())),
         schema_agent_id,
+        shared_with_me: None,
         builtin: base.is_some(),
         managed: base.as_ref().is_some_and(|b| b.managed),
         managed_by: base

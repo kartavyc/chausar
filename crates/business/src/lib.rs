@@ -25,6 +25,7 @@ pub mod privacy;
 pub mod projection;
 pub mod query;
 pub mod says;
+mod table_links;
 pub mod types;
 pub mod util;
 pub mod watch;
@@ -43,6 +44,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "business", version: 6, sql: include_str!("schema_v6.sql") },
     Migration { module: "business", version: 7, sql: include_str!("schema_v7.sql") },
     Migration { module: "business", version: 8, sql: include_str!("schema_v8.sql") },
+    Migration { module: "business", version: 9, sql: include_str!("schema_v9.sql") },
 ];
 
 /// The business module. Add it to the engine assembly.
@@ -94,6 +96,7 @@ impl Module for Business {
         s.machine::<intake::store::LayoutMachine>();
         s.machine::<intake::store::ImportMachine>();
         ops_objects::register(s);
+        table_links::register(s);
         ops_money::register(s);
         ops_insights::register(s);
         crm::register(s);

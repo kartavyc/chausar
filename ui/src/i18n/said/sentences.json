@@ -3005,6 +3005,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change an agent table link",
+      "crate": "business"
+    },
+    {
       "text": "Change an agent’s picture",
       "crate": "agents"
     },
@@ -13009,6 +13013,10 @@
       "crate": "market"
     },
     {
+      "text": "Only the workspace owner can manage table links.",
+      "crate": "business"
+    },
+    {
       "text": "Only the workspace owner can review past candidate erasures.",
       "crate": "market"
     },
@@ -15835,6 +15843,10 @@
     {
       "text": "Review agent profile changes",
       "crate": "agents"
+    },
+    {
+      "text": "Review agent table links",
+      "crate": "business"
     },
     {
       "text": "Review allowed email for a chat run",
@@ -23311,6 +23323,10 @@
     {
       "text": "The table has more than {rows} rows.",
       "crate": "files"
+    },
+    {
+      "text": "The table, agent or sharing settings changed. Open the table again to review them.",
+      "crate": "business"
     },
     {
       "text": "The task callback address could not be verified.",

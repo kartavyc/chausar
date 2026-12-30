@@ -6,6 +6,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { agentAccess, useRole } from "@/shell/role";
 import { Link, go, usePlace, useQueryValue } from "@/shell/router";
+import { useTableAccess } from "../records/table-access";
 import { useAgentActions } from "./actions";
 import { AgentAbout } from "./agent";
 import { memberNoticeAgent, useMemberNoticeAccess } from "./member-notice-access";
@@ -128,6 +129,7 @@ function ManageButtons({
   const archiveTrigger = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const historyTrigger = useRef<HTMLButtonElement>(null);
+  const tables = useTableAccess(agent.id);
   const visibility = controls.visibilityAction(agent);
   const archive = controls.archiveAction(agent, () => archiveTrigger, true);
   const history = controls.historyAction(agent, () => historyTrigger);
@@ -146,6 +148,13 @@ function ManageButtons({
             {t("What it knows")}
           </Link>
         </li>
+        {tables && (
+          <li>
+            <Link className={link} to={profile + "?tab=tables"}>
+              {t("Agent tables")}
+            </Link>
+          </li>
+        )}
         <li>
           <Link className={link} to={profile + "?tab=details"}>
             {t("Folders it may use")}

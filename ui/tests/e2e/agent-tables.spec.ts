@@ -1,10 +1,9 @@
 import type { Agent, Conversation, TypeDef } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { desktopComputers } from "./computers";
+import { type Stage, expect, test } from "./fixtures";
+import { pairMember } from "./pair-member";
 
-test("an agent creates a shared table and the owner puts it to work on a dashboard", async ({
-  app,
-  page,
-}, info) => {
+async function studio(app: Stage) {
   const ws = await app.workspace("Studio team");
   const maker = (await app.call("agents.create", { name: "Meera", autonomy: "autonomous" }, ws)) as Agent;
   const c = (await app.call(
@@ -49,6 +48,14 @@ test("an agent creates a shared table and the owner puts it to work on a dashboa
           ?.schema_agent_id,
     )
     .toBe(maker.id);
+  return { ws, maker, chat: c.id };
+}
+
+test("an agent creates a shared table and the owner puts it to work on a dashboard", async ({
+  app,
+  page,
+}, info) => {
+  const { ws } = await studio(app);
   await app.open(page, "/records", ws);
   await page.getByRole("button", { name: "Agent tables" }).click();
   const gallery = page.getByRole("dialog", { name: "Agent tables" });
@@ -106,4 +113,124 @@ test("starting a table gives the owner an editable request and never overwrites 
   await page.getByRole("button", { name: "Resume draft" }).click();
   await expect(box).toHaveValue("Keep these notes intact");
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
+});
+
+test("agent settings open only this creator’s tables, live rows and a way back", async ({ app, page }) => {
+  const { ws, maker, chat } = await studio(app);
+  const other = (await app.call("agents.create", { name: "Dolly" }, ws)) as Agent;
+  await app.open(page, `/chat/${chat}?panel=agent-settings:${maker.id}&agentTab=${maker.id}:manage`, ws);
+  await page.getByRole("link", { name: "Agent tables", exact: true }).click();
+  await expect(page.getByText("Made by Meera", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: /Partners.*Partner name/ }).click();
+  const table = page.getByRole("table", { name: "Partners" });
+  await expect(table).toContainText("Red Studio");
+  await app.call(
+    "objects.create",
+    { type: "partner", fields: { name: "Indigo Studio", city: "Gurugram" } },
+    ws,
+  );
+  await expect(table).toContainText("Gurugram");
+  await page.reload();
+  await expect(table).toContainText("Indigo Studio");
+  await page.getByRole("link", { name: "Back to agent tables" }).click();
+  await expect(page.getByRole("link", { name: /Partners/ })).toBeVisible();
+  await page.goto(app.url + `/agents/${other.id}?tab=tables&table=partner`);
+  await expect(page.getByText("This table is unavailable.")).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to agent tables" }).click();
+  await expect(page.getByText("Dolly has not made any tables yet.")).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await page.goto(app.url + `/agents/${maker.id}?tab=tables&table=partner`);
+  await expect(page.getByRole("link", { name: "एजेंट की तालिकाओं पर वापस जाएँ" })).toBeVisible();
+  await expect(table).toContainText("Indigo Studio");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("an owner shares a table link with one namesake and takes it back after restart and loss of access", async ({
+  app,
+  page,
+}) => {
+  test.setTimeout(90000);
+  const { ws, maker } = await studio(app);
+  const archived = (await app.call("agents.create", { name: "Neha", role: "Events" }, ws)) as Agent;
+  await app.call("agents.archive", { id: archived.id }, ws);
+  const recipient = (await app.call("agents.create", { name: "Neha", role: "Accounts" }, ws)) as Agent;
+  await app.call("agents.create", { name: "No searches", tools: ["objects.types"] }, ws);
+  const elsewhere = await app.workspace("Other studio");
+  await app.call("agents.create", { name: "Outside" }, elsewhere);
+  const path = (id: string) => `/agents/${id}?tab=tables&table=partner`;
+  const review = () => app.call("objects.table_links", {}, ws);
+  const permissions = await app.call("permissions.list", {}, ws);
+  await app.open(page, path(maker.id), ws);
+  const panel = page.getByRole("region", { name: "Table links" });
+  await panel.getByRole("button", { name: "Share table" }).click();
+  const picker = page.getByRole("dialog", { name: "Share table" });
+  await expect(picker).not.toContainText("No searches");
+  await expect(picker).not.toContainText("Outside");
+  await expect(picker).not.toContainText("Events");
+  await picker.getByRole("searchbox").fill("Neha");
+  await picker.getByRole("button", { name: /Neha.*Accounts/ }).click();
+  const confirm = picker.getByRole("button", { name: "Share link" });
+  await app.call("agents.update", { id: recipient.id, name: "Ritu" }, ws);
+  await expect(picker.getByRole("alert")).toContainText("The table or agent changed");
+  await expect(confirm).toBeDisabled();
+  await picker.getByRole("button", { name: "Cancel" }).click();
+  await expect(picker).toHaveCount(0);
+  await app.call("agents.update", { id: recipient.id, name: "Neha" }, ws);
+  await panel.getByRole("button", { name: "Share table" }).click();
+  await picker.getByRole("button", { name: /Neha.*Accounts/ }).click();
+  await confirm.click();
+  await expect(panel.getByRole("link", { name: /Neha.*Accounts/ })).toBeVisible();
+  expect(await review()).toMatchObject({ tables: { partner: { recipients: [recipient.id] } } });
+  expect(await app.call("objects.table_links", {}, elsewhere)).toMatchObject({ tables: {} });
+  expect(await app.call("permissions.list", {}, ws)).toEqual(permissions);
+  await panel.getByRole("link", { name: /Neha.*Accounts/ }).click();
+  await expect(page).toHaveURL(app.url + path(recipient.id));
+  await expect(page.getByRole("table", { name: "Partners" })).toContainText("Red Studio");
+  await page.goto("about:blank");
+  await app.kill();
+  await app.restart();
+  await page.goto(app.url + `/agents/${recipient.id}?tab=tables`);
+  await expect(page.getByText(/Shared with Neha.*Accounts/)).toBeVisible();
+  await page.getByRole("link", { name: /Partners.*Made by Meera/ }).click();
+  await expect(page.getByRole("table", { name: "Partners" })).toContainText("Delhi");
+  await app.call(
+    "permissions.save",
+    {
+      policy: {
+        title: "Require review",
+        rule: "ask",
+        scope: { tools: ["objects.query"], agent_ids: [recipient.id] },
+      },
+    },
+    ws,
+  );
+  await expect(panel).toContainText("needs permission");
+  await panel.getByRole("button", { name: "Remove link" }).click();
+  const remove = page.getByRole("dialog", { name: "Remove table link?" });
+  await remove.getByRole("button", { name: "Cancel" }).click();
+  expect(await review()).toMatchObject({ tables: { partner: { recipients: [recipient.id] } } });
+  await panel.getByRole("button", { name: "Remove link" }).click();
+  await remove.getByRole("button", { name: "Remove link" }).click();
+  await expect(page.getByText(/has not made any tables/)).toBeVisible();
+  await page.goto(app.url + path(recipient.id));
+  await expect(page.getByText("This table is unavailable.")).toBeVisible();
+  await page.goto(app.url + path(maker.id));
+  await expect(page.getByRole("table", { name: "Partners" })).toContainText("Red Studio");
+  await expect(panel).toContainText("No links shared yet.");
+  await panel.getByRole("button", { name: "Share table" }).click();
+  await expect(picker).not.toContainText("Neha");
+});
+
+test("a paired member following the owner’s settings link sees no table controls", async ({ app, page }) => {
+  const { ws, maker } = await studio(app);
+  const member = await pairMember(app, ws);
+  await desktopComputers(page, { url: app.url, token: member.token }, ws, []);
+  await page.goto("http://tauri.localhost/agents/" + maker.id + "?tab=tables&table=partner");
+  await expect(page.getByText("Agent settings are unavailable here.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Agent tables" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Share table" })).toHaveCount(0);
+  await expect(page.getByText("Red Studio")).toHaveCount(0);
 });

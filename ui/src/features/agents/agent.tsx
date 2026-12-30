@@ -1,3 +1,5 @@
+import { AgentRecords } from "../records/agent-records";
+import { useTableAccess } from "../records/table-access";
 import { AgentFiles } from "@/features/files/agent-files";
 import { agentRoot, useAgentOwner } from "@/features/files/agent-scope";
 import { ProfileField } from "./profile-field";
@@ -51,13 +53,15 @@ import { FirstTaskLink } from "./first-task";
 import { agentName } from "./names";
 import { useCan } from "@/shell/role";
 
-type Tab = "about" | "preferences" | "notifications" | "may" | "work" | "knows" | "details" | "files";
+type Tab =
+  "about" | "preferences" | "notifications" | "may" | "work" | "knows" | "details" | "files" | "tables";
 export default function AgentScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
   const workspace = useWorkspace().id;
   const q = useOp("agents.get", { id }, { topics: ["runs", "devices", "workspaces"] });
   const [tab, setTab] = useQueryValue("tab");
   const owner = useOwner();
+  const tables = useTableAccess(id);
   const personalNotices = useMemberNoticeAccess()(id);
   const now = (
     (tab === "preferences" || tab === "notifications") && owner !== true ? "about" : (tab ?? "about")
@@ -116,7 +120,11 @@ export default function AgentScreen({ params }: ScreenProps) {
         <Segmented<Tab>
           label={t("Show")}
           value={now}
-          onChange={(v) => setTab(v === "about" ? null : v)}
+          onChange={(v) => {
+            if (now === "tables" || v === "tables") {
+              go("/agents/" + encodeURIComponent(id) + (v === "about" ? "" : "?tab=" + v), { replace: true });
+            } else setTab(v === "about" ? null : v);
+          }}
           options={[
             { value: "about", label: t("About") },
             ...(owner
@@ -128,6 +136,7 @@ export default function AgentScreen({ params }: ScreenProps) {
             { value: "may", label: t("What it may do") },
             { value: "work", label: t("Work") },
             { value: "knows", label: t("What it knows") },
+            ...(tables ? [{ value: "tables" as const, label: t("Agent tables") }] : []),
             ...(browse ? [{ value: "files" as const, label: t("Files") }] : []),
             { value: "details", label: t("Details") },
           ]}
@@ -145,6 +154,12 @@ export default function AgentScreen({ params }: ScreenProps) {
         <Powers a={a} />
       ) : now === "work" ? (
         <Work a={a} />
+      ) : now === "tables" ? (
+        tables ? (
+          <AgentRecords key={tables} agent={a} />
+        ) : (
+          <Empty title={t("Agent settings are unavailable here.")} />
+        )
       ) : now === "files" ? (
         browse ? (
           <AgentFiles key={id + ":" + browse} agent={a} dir={browse} />

@@ -1,4 +1,32 @@
 export const hi = {
+  "Agent no longer here": "एजेंट अब यहाँ नहीं है",
+  "People and agents in {workspace} can read or change records as their permissions allow.":
+    "{workspace} में लोग और एजेंट अपनी अनुमतियों के अनुसार रिकॉर्ड पढ़ या बदल सकते हैं।",
+  "{who} has not made any tables yet.": "{who} ने अभी तक कोई तालिका नहीं बनाई है।",
+  "Shared with {who}": "{who} के साथ साझा की गईं",
+  "All workspace tables": "कार्यक्षेत्र की सभी तालिकाएँ",
+  "Back to agent tables": "एजेंट की तालिकाओं पर वापस जाएँ",
+  "Table link shared": "तालिका का लिंक साझा किया गया",
+  "Table link removed": "तालिका का लिंक हटाया गया",
+  "A link highlights this table in the agent’s list. It gives no extra access to records or fields.":
+    "लिंक से यह तालिका एजेंट की सूची में अलग दिखती है। इससे रिकॉर्ड या फ़ील्ड की कोई अतिरिक्त अनुमति नहीं मिलती।",
+  "Table links": "तालिका के लिंक",
+  "Share table": "तालिका साझा करें",
+  "No links shared yet.": "अब तक कोई लिंक साझा नहीं किया गया है।",
+  "No more agents are available to share with.": "साझा करने के लिए कोई और एजेंट उपलब्ध नहीं है।",
+  "This agent is unavailable or needs permission to look up records.":
+    "यह एजेंट उपलब्ध नहीं है या इसे रिकॉर्ड देखने की अनुमति चाहिए।",
+  "Remove link": "लिंक हटाएँ",
+  "Open the original agent’s table": "तालिका बनाने वाले एजेंट की तालिका खोलें",
+  "Remove table link?": "तालिका का लिंक हटाएँ?",
+  "This removes the shortcut. Records, fields and existing permissions stay the same.":
+    "इससे शॉर्टकट हट जाएगा। रिकॉर्ड, फ़ील्ड और मौजूदा अनुमतियाँ वैसी ही रहेंगी।",
+  "Share link": "लिंक साझा करें",
+  "The table or agent changed. Close this window and review again.":
+    "तालिका या एजेंट में बदलाव हुआ है। यह विंडो बंद करके फिर से जाँचें।",
+  "Choose an active agent that can already look up records.":
+    "ऐसा सक्रिय एजेंट चुनें जिसे रिकॉर्ड देखने की अनुमति पहले से है।",
+  "Find an agent": "एजेंट खोजें",
   "More tables": "और तालिकाएँ",
   "Find a table": "तालिका खोजें",
   "This table is unavailable.": "यह तालिका उपलब्ध नहीं है।",

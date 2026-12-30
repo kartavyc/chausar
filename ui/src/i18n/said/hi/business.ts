@@ -4,6 +4,11 @@ import type { Words } from "../../said-match";
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
   ...conversionMessages,
+  "Change an agent table link": "एजेंट की तालिका का लिंक बदलें",
+  "Review agent table links": "एजेंट की तालिकाओं के लिंक जाँचें",
+  "Only the workspace owner can manage table links.": "सिर्फ़ कार्यक्षेत्र के मालिक तालिकाओं के लिंक सँभाल सकते हैं।",
+  "The table, agent or sharing settings changed. Open the table again to review them.":
+    "तालिका, एजेंट या साझा करने की सेटिंग में बदलाव हुआ है। जाँचने के लिए तालिका फिर से खोलें।",
   "The matching payments changed. Check the entries again.":
     "मेल खाने वाले भुगतान बदल गए हैं। प्रविष्टियाँ फिर से जाँचें।",
   "A payment with this reference and amount is already recorded.": "इस संदर्भ और राशि का भुगतान पहले से दर्ज है।",

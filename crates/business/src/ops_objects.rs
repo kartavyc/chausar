@@ -202,10 +202,15 @@ fn update_record(
 
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
-    o.add(Op::read("objects.types", "List record types").facts_in(crate::says::of("objects.types")).describe("Every type of business record here, with fields, links, lifecycle and actions. Read this before querying or creating records."), |c: Ctx, _: chausar_kernel::Empty| async move {
+    o.add(Op::read("objects.types", "List record types").facts_in(crate::says::of("objects.types")).describe("Every type of business record here, with fields, links, lifecycle and actions. Read this before querying or creating records. shared_with_me highlights tables the owner picked for you. Usual permissions apply."), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?.to_string();
-        let out: Vec<TypeDef> = c.read(|db| types::list(db, &ws))?;
-        Ok(out)
+        c.read(|db| {
+            let mut out = types::list(db, &ws)?;
+            if let Some(agent) = c.actor.agent_id() {
+                crate::table_links::highlight(db, &ws, agent, &mut out)?;
+            }
+            Ok(out)
+        })
     });
     o.add(
         Op::read("objects.type_get", "Look at one record type").facts_in(crate::says::of("objects.type_get")),
