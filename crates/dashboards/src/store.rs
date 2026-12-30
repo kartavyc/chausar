@@ -192,6 +192,7 @@ pub fn hold(tx: &Tx, ws: &str, id: &str, take: bool) -> Result<Dashboard> {
         "UPDATE dashboards SET held_by=?, updated_at=? WHERE id=?",
         params![take.then_some("owner"), tx.now, id],
     )?;
+    tx.emit(NewEvent::new(ws, "dashboards", "hold_changed", id, json!({})))?;
     get(tx, tx.now, ws, id)
 }
 

@@ -2,6 +2,24 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Remove an unused OpenCode copy before downloading another.":
+    "नई प्रति डाउनलोड करने से पहले OpenCode की कोई ऐसी प्रति हटाएँ जो इस्तेमाल में नहीं है।",
+  "Show OpenCode copies on this Mac": "इस Mac पर OpenCode की प्रतियाँ दिखाएँ",
+  "Manage OpenCode copies on this Mac": "इस Mac पर OpenCode की प्रतियाँ सँभालें",
+  "Only the owner on this Mac can manage OpenCode copies.":
+    "सिर्फ़ इस Mac पर मौजूद मालिक OpenCode की प्रतियाँ सँभाल सकते हैं।",
+  "OpenCode could not be verified. Check for updates or choose another copy.":
+    "OpenCode की पुष्टि नहीं हो सकी। अपडेट खोजें या दूसरी प्रति चुनें।",
+  "Could not reach OpenCode on npm. Check your connection and try again.":
+    "npm पर OpenCode से संपर्क नहीं हो सका। अपना कनेक्शन जाँचकर फिर कोशिश करें।",
+  "The OpenCode choices changed. Refresh the list and try again.":
+    "OpenCode के विकल्प बदल गए हैं। सूची फिर लोड करके दोबारा कोशिश करें।",
+  "OpenCode is busy. Finish the current work or check and try again.":
+    "OpenCode व्यस्त है। मौजूदा काम या जाँच पूरी होने के बाद फिर कोशिश करें।",
+  "Disconnect OpenCode before switching between the system and Chausar copies.":
+    "सिस्टम और चौसर की प्रतियों के बीच बदलने से पहले OpenCode का कनेक्शन हटाएँ।",
+  "Choose a no-key OpenCode model or connect OpenCode Go separately.":
+    "बिना कुंजी वाला OpenCode मॉडल चुनें या OpenCode Go अलग से जोड़ें।",
   "Codex could not verify this personal ChatGPT account. Add a separate sign-in to use a different account.":
     "Codex इस निजी ChatGPT खाते की पुष्टि नहीं कर पाया। दूसरा खाता इस्तेमाल करने के लिए अलग साइन इन जोड़ें।",
   "Enter only a label for a separate Codex sign-in.": "अलग Codex साइन इन के लिए सिर्फ़ एक लेबल भरें।",

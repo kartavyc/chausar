@@ -1,4 +1,6 @@
 //! A reader sees only the last copy deliberately released to this particular link.
+#[path = "link_update/follow.rs"]
+mod follow;
 use chausar_business::Business;
 use chausar_dashboards::{Dashboards, hash};
 use chausar_kernel::{
@@ -163,6 +165,8 @@ async fn data_changes_and_new_grants_need_fresh_review_even_on_the_same_version(
 
 #[derive(Default)]
 struct Gate {
+    skip_validation: AtomicBool,
+    fail: AtomicBool,
     pause: AtomicBool,
     entered: Notify,
     resume: Notify,
@@ -183,9 +187,14 @@ impl Module for Figures {
         s.ops.add(Op::read("money.summary", "Test figures"), move |_: Ctx, _: Value| {
             let gate = gate.clone();
             async move {
-                if gate.pause.swap(false, Ordering::SeqCst) {
+                if !gate.skip_validation.swap(false, Ordering::SeqCst)
+                    && gate.pause.swap(false, Ordering::SeqCst)
+                {
                     gate.entered.notify_one();
                     gate.resume.notified().await;
+                }
+                if gate.fail.load(Ordering::SeqCst) {
+                    return Err(chausar_kernel::Error::invalid("Test source unavailable."));
                 }
                 Ok(json!({"total":7}))
             }

@@ -18,9 +18,9 @@ fn pinned(dir: &Path) -> Copies {
     let (one, bytes) = release("0.9.9");
     let archive = dir.join("fixture.tar.gz");
     fs::write(&archive, bytes).unwrap();
-    let record = package::unpack(&archive, &copies.root.join(&one.sha256), one.clone()).unwrap();
+    let record = package::unpack(&archive, &copies.root.join(&one.digest), one.clone()).unwrap();
     copies
-        .save(&mut Library { selected: Some(one.sha256), copies: vec![record], ..Library::default() })
+        .save(&mut Library { selected: Some(one.digest), copies: vec![record], ..Library::default() })
         .unwrap();
     copies
 }
@@ -83,7 +83,7 @@ async fn only_a_fresh_due_check_can_stage_a_newer_copy_and_removal_is_respected(
         clock.advance(HOUR);
         m.hourly_check(&clock, || Ok(true), |_| async { Ok(Some(offer)) }, no_download).await.unwrap();
     }
-    m.remove(&saved.revision, &next.sha256).unwrap();
+    m.remove(&saved.revision, &next.digest).unwrap();
     clock.advance(HOUR);
     restarted.hourly_check(&clock, || Ok(true), |_| async { Ok(Some(next)) }, no_download).await.unwrap();
     assert_eq!(m.status(clock.now()).unwrap().copies, before.copies);
@@ -126,7 +126,7 @@ async fn automatic_transfer_is_exclusive_revocable_and_does_not_retry_after_a_re
             assert_eq!((progress.received, progress.total), (17, next.bytes));
             assert!(other.status(clock.now()).unwrap().download_recovery.is_none());
             assert_eq!(
-                other.fetch(&next.version, &next.sha256, no_download).await.unwrap_err().code,
+                other.fetch(&next.version, &next.digest, no_download).await.unwrap_err().code,
                 Code::Conflict
             );
             assert!(other.reserve::<()>(&before.revision, None, || panic!("no switch")).is_err());
@@ -153,7 +153,7 @@ async fn automatic_transfer_is_exclusive_revocable_and_does_not_retry_after_a_re
         assert_eq!(saved.download_recovery.unwrap().outcome, outcome);
         assert_eq!(saved.selected, before.selected);
         assert_eq!(saved.revision, before.revision);
-        assert!(!m.root.join(&next.sha256).exists());
+        assert!(!m.root.join(&next.digest).exists());
         clock.advance(HOUR);
         other
             .hourly_check(&clock, || Ok(true), |_| async { Ok(Some(next.clone())) }, no_download)
@@ -248,7 +248,7 @@ async fn host_operation_separates_the_two_grants_and_preserves_named_sessions_an
     assert_eq!(offered["switch_busy"], true);
     assert_eq!(offered["selected"], before["selected"]);
     assert_eq!(offered["copies"][1]["version"], next.version);
-    let activate = json!({"action":"use","revision":offered["revision"],"sha256":next.sha256});
+    let activate = json!({"action":"use","revision":offered["revision"],"sha256":next.digest});
     assert_eq!(owner.call(PROGRAM, activate).await.unwrap_err().code, Code::Conflict);
     assert_eq!(status().await.unwrap()["selected"], before["selected"]);
     drop(session);
@@ -285,7 +285,7 @@ async fn hourly_consent_never_runs_a_new_program_or_overrides_a_failed_activatio
     stage(&m, &clock, &mismatch, &bytes).await.unwrap();
     let codex = Codex::at(None, tmp.path().join("isolated"));
     let saved = m.status(clock.now()).unwrap();
-    assert!(m.select(&codex, &saved.revision, Some(mismatch.sha256)).await.is_err());
+    assert!(m.select(&codex, &saved.revision, Some(mismatch.digest)).await.is_err());
     assert_eq!(m.status(clock.now()).unwrap().selected, before.selected);
     for version in ["0.11.0", "0.12.0", "0.13.0"] {
         let (newer, bytes) = release(version);

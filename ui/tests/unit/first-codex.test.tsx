@@ -66,6 +66,9 @@ const recheck = vi.fn();
 let desktop: boolean;
 let others: Provider[];
 let state: CodexProgram | null;
+const baseline = { version: "2.4.5", digest: "42".repeat(32), bytes: 117366346 };
+let openState: object | null;
+const manageOpen = vi.fn();
 let codex: Provider;
 let paired: boolean;
 let root: Root;
@@ -82,6 +85,8 @@ const rpc = vi.fn(async (name: string, input: unknown): Promise<unknown> => {
         "providers.recheck",
         "providers.test",
         "providers.set_default",
+        "providers.opencode_status",
+        "providers.opencode_program",
         "providers.codex_status",
         "providers.codex_program",
       ].map((name) => ({ name }));
@@ -91,6 +96,10 @@ const rpc = vi.fn(async (name: string, input: unknown): Promise<unknown> => {
       return [...others, codex];
     case "providers.recheck":
       return recheck(input);
+    case "providers.opencode_status":
+      return openState;
+    case "providers.opencode_program":
+      return manageOpen(input);
     case "providers.codex_status":
       return state;
     case "providers.codex_program":
@@ -102,6 +111,8 @@ const rpc = vi.fn(async (name: string, input: unknown): Promise<unknown> => {
 
 beforeEach(() => {
   state = initial;
+  openState = null;
+  manageOpen.mockReset();
   others = [another];
   desktop = false;
   recheck.mockReset();
@@ -435,5 +446,140 @@ it("lets a returning owner leave interrupted download recovery without retrying 
   expect(button("ChatGPT with Codex")).toBeDefined();
   await click("ChatGPT with Codex");
   expect(row("Codex")?.textContent).toContain("was interrupted");
+  expect(action).not.toHaveBeenCalled();
+});
+
+it.each(["en", "hi"] as const)(
+  "guides OpenCode installation and recovers without connecting in %s",
+  async (language) => {
+    desktop = true;
+    prefs.set({ ...initialPrefs, language });
+    const hi = language === "hi";
+    const plan = hi ? "मेरे पास AI प्लान नहीं है" : "No AI plan";
+    const check = hi ? "OpenCode को फिर खोजें" : "Check for OpenCode again";
+    const app: Provider = {
+      ...missing,
+      id: "opencode",
+      name: "OpenCode",
+      before_connect: warning,
+      fix: { kind: "install", label: "Install OpenCode", url: "https://example.invalid/instructions" },
+    };
+    others = [app];
+    const step = () =>
+      host.find((el) => el.getAttribute("aria-current") === "step").map((el) => el.textContent);
+    const stored = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    });
+    recheck
+      .mockResolvedValueOnce([{ id: "opencode", status: "missing" }])
+      .mockResolvedValueOnce([{ id: "opencode", status: "present" }]);
+    await render();
+    await until(() => expect(button(plan)?.textContent).toContain("OpenCode"));
+    await click(plan);
+    expect(step()).toEqual([hi ? "1इंस्टॉल करें" : "1Install"]);
+    expect(host.textContent).toContain(hi ? "निर्देश ‘सेट अप’ में देखें" : "Open Set up for instructions.");
+    expect([...stored.values()]).toEqual(["opencode"]);
+    expect(recheck).not.toHaveBeenCalled();
+    await click(check);
+    await until(() =>
+      expect(host.textContent).toContain(hi ? "इंस्टॉलेशन पूरा करें" : "Finish installing OpenCode"),
+    );
+    expect(step()).toEqual([hi ? "1इंस्टॉल करें" : "1Install"]);
+    others = [{ ...app, state: "off", fix: null }];
+    await click(check);
+    await until(() => expect(step()).toEqual([hi ? "2मॉडल" : "2Models"]));
+    expect(button(hi ? "OpenCode के मॉडल जाँचें" : "Check OpenCode models")).toBeDefined();
+    expect(recheck.mock.calls).toEqual([[{ id: "opencode" }], [{ id: "opencode" }]]);
+    await click(hi ? "पीछे" : "Back");
+    expect(stored.size).toBe(0);
+    expect(action).not.toHaveBeenCalled();
+    expect(
+      rpc.mock.calls
+        .map(([op]) => op)
+        .filter(
+          (op) =>
+            ![
+              "system.operations",
+              "people.me",
+              "providers.list",
+              "providers.recheck",
+              "providers.codex_status",
+              "providers.opencode_status",
+            ].includes(op),
+        ),
+    ).toEqual([]);
+  },
+);
+
+it("keeps a changed connection from reopening a saved OpenCode route", async () => {
+  desktop = true;
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => (key.endsWith(".plan") ? "opencode" : null) });
+  others = [{ ...another, id: "opencode", name: "OpenCode", before_connect: null }];
+  await render();
+  await until(() => expect(button("No AI plan")).toBeDefined());
+  expect(button("No AI plan")?.textContent).not.toContain("OpenCode");
+  expect(host.textContent).not.toContain("Without an AI plan");
+  expect(recheck).not.toHaveBeenCalled();
+  expect(action).not.toHaveBeenCalled();
+});
+
+it("keeps OpenCode download, activation and model review separate on the no-plan route", async () => {
+  desktop = true;
+  const absent = { ...missing, id: "opencode", name: "OpenCode", before_connect: warning };
+  others = [absent];
+  openState = { ...initial, baseline, switch_busy: false };
+  await render();
+  await until(() => expect(button("No AI plan")?.textContent).toContain("Set up OpenCode"));
+  await click("No AI plan");
+  expect(host.textContent).toContain("Choose Get OpenCode to review the download.");
+  await click("Get OpenCode");
+  expect(host.textContent).toContain("117.4 MB");
+  expect(manageOpen).not.toHaveBeenCalled();
+  confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
+  await click("Download 2.4.5");
+  expect(manageOpen).not.toHaveBeenCalled();
+  manageOpen.mockImplementationOnce(
+    async () => (openState = { ...openState, revision: "saved", copies: [baseline] }),
+  );
+  await click("Download 2.4.5");
+  await until(() => expect(button("Use 2.4.5")).toBeDefined());
+  expect(manageOpen).toHaveBeenCalledExactlyOnceWith({ action: "download", ...baseline });
+  manageOpen.mockImplementationOnce(async () => {
+    others = [{ ...absent, state: "off", fix: null }];
+    return (openState = { ...openState, revision: "chosen", selected: baseline.digest });
+  });
+  await click("Use 2.4.5");
+  await until(() => expect(button("Check OpenCode models")).toBeDefined());
+  expect(manageOpen).toHaveBeenLastCalledWith({ action: "use", digest: baseline.digest, revision: "saved" });
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain("providers.connect");
+  expect(onReady).not.toHaveBeenCalled();
+});
+
+it("restores OpenCode transfer progress on return and stops only this attempt in Hindi", async () => {
+  prefs.set({ ...initialPrefs, language: "hi" });
+  desktop = true;
+  others = [{ ...missing, id: "opencode", name: "OpenCode", before_connect: warning }];
+  openState = {
+    ...initial,
+    baseline,
+    download: { ...download, version: baseline.version, total: baseline.bytes },
+  };
+  manageOpen.mockImplementationOnce(
+    async () =>
+      (openState = {
+        ...openState,
+        download: null,
+        download_recovery: { outcome: "cancelled", release: baseline },
+      }),
+  );
+  await render();
+  await until(() => expect(button("डाउनलोड रद्द करें")).toBeDefined());
+  expect(bars(host)).toHaveLength(1);
+  await click("डाउनलोड रद्द करें");
+  await until(() => expect(host.textContent).toContain("OpenCode 2.4.5 का डाउनलोड रद्द हो गया।"));
+  expect(manageOpen).toHaveBeenCalledExactlyOnceWith({ action: "cancel", id: download.id });
   expect(action).not.toHaveBeenCalled();
 });

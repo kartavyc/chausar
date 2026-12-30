@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ModelInfo, Provider } from "@/contracts";
-import { firstOffer, offerText } from "@/features/start/offer";
+import { canGuideOpenCode, firstOffer, offerText } from "@/features/start/offer";
 
 const supported = { local: true, catalogue: true };
 const key: Provider = {
@@ -63,4 +63,23 @@ it("does not lead with an ambiguous local model or incomplete pricing informatio
   ]) {
     expect(firstOffer([{ ...local, models }, plan], supported)).toBe(plan);
   }
+});
+
+it("requires a real, reviewable OpenCode route before offering installation", () => {
+  const missing: Provider = { ...program, state: "not_installed" };
+  const install = { kind: "install", label: "Set up OpenCode" } as const;
+  const instructions = { ...install, url: "https://example.invalid/fixture" };
+  expect(canGuideOpenCode(program)).toBe(true);
+  expect(canGuideOpenCode({ ...missing, fix: instructions })).toBe(true);
+  expect(canGuideOpenCode({ ...missing, fix: { ...install, command: "fixture" } })).toBe(true);
+  for (const provider of [
+    missing,
+    { ...missing, fix: install },
+    { ...missing, fix: { ...install, url: "file:///fixture" } },
+    { ...missing, fix: { ...install, command: "  ", url: "https://" } },
+    { ...missing, fix: instructions, before_connect: " " },
+    { ...program, custom: true },
+    { ...program, id: "opencode-go" },
+  ])
+    expect(canGuideOpenCode(provider)).toBe(false);
 });

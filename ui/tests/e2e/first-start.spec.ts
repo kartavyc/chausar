@@ -349,11 +349,15 @@ test("desktop offers a no-plan path without starting a test on open, language ch
     .analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);
   await main.getByRole("button", { name: "No AI plan" }).press("Enter");
+  await page.screenshot({ path: info.outputPath("desktop-welcome.png"), animations: "disabled" });
+  // Paid keys stay under other options when OpenCode can be set up.
+  const other = main.getByRole("button", { name: "Other AI options", exact: true });
+  await other.press("Enter");
   await expect(add).toBeVisible();
   await expect(main.getByRole("button", { name: "Choose a specialist" })).toBeHidden();
   await expect(main.getByRole("button", { name: "Join by invitation" })).toBeHidden();
   await expect(main.getByText(/Your key and the test go to/)).toContainText(new URL(fresh.ai.url).origin);
-  await page.screenshot({ path: info.outputPath("desktop-welcome.png"), animations: "disabled" });
+  await main.getByRole("button", { name: "Show fewer options" }).press("Enter");
   await page.setViewportSize({ width: 360, height: 720 });
   await main.getByRole("radio", { name: "हिन्दी" }).click();
   await expect(main.getByRole("heading", { name: "AI जोड़ें", exact: true })).toBeVisible();
@@ -363,6 +367,7 @@ test("desktop offers a no-plan path without starting a test on open, language ch
   await main.getByRole("button", { name: "कम विकल्प दिखाएँ" }).press("Enter");
   await page.screenshot({ path: info.outputPath("desktop-welcome-hi.png"), animations: "disabled" });
   await main.getByRole("radio", { name: "English" }).click();
+  await other.press("Enter");
   await add.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Connect OpenAI" });
   await expect(dialog).toContainText("This key can be used across workspaces.");

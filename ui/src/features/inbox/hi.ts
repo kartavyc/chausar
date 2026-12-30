@@ -11,6 +11,28 @@ import { voiceNoteHi } from "./voice-note-hi";
 export const hi = {
   ...businessNotesHi,
   ...mailboxDraftHi,
+  "Check the earlier send before continuing with local drafts.":
+    "स्थानीय ड्राफ़्ट पर आगे काम करने से पहले पिछला ईमेल भेजा गया या नहीं, यह जाँचें।",
+  "Local drafts": "स्थानीय ड्राफ़्ट",
+  "Unnamed draft": "बिना नाम का ड्राफ़्ट",
+  "Files · {n}": "फ़ाइलें · {n}",
+  "No text yet": "अभी कुछ नहीं लिखा",
+  "Current draft": "मौजूदा ड्राफ़्ट",
+  "Draft name": "ड्राफ़्ट का नाम",
+  "Save name": "नाम सहेजें",
+  "New draft": "नया ड्राफ़्ट",
+  "Continue {name}": "{name} पर आगे काम करें",
+  "Discard {name}": "{name} हटाएँ",
+  "Discard this local draft?": "यह स्थानीय ड्राफ़्ट हटा दें?",
+  "Discard local draft": "स्थानीय ड्राफ़्ट हटाएँ",
+  "Only the local draft “{name}” will be removed.": "सिर्फ़ स्थानीय ड्राफ़्ट “{name}” हटेगा।",
+  "Only on this computer. Switching keeps the other drafts and leaves your mailbox unchanged.":
+    "सिर्फ़ इस कंप्यूटर पर। ड्राफ़्ट बदलने पर बाकी ड्राफ़्ट और आपका मेलबॉक्स वैसे ही रहेंगे।",
+  "Checking local drafts…": "स्थानीय ड्राफ़्ट जाँच रहे हैं…",
+  "Could not confirm this draft. Check again before making another change.":
+    "इस ड्राफ़्ट की पुष्टि नहीं हो पाई। कोई और बदलाव करने से पहले फिर जाँचें।",
+  "Choose a different draft name for this conversation.": "इस बातचीत में ड्राफ़्ट का कोई दूसरा नाम चुनें।",
+  "Discard a local draft before creating another one.": "नया ड्राफ़्ट बनाने से पहले कोई स्थानीय ड्राफ़्ट हटाएँ।",
   "Could not check for an unfinished reply.": "अधूरा जवाब ढूँढ नहीं पाए।",
   "Check again before continuing. Your edits are still here.": "आगे बढ़ने से पहले फिर जाँचें। आपके बदलाव यहीं हैं।",
   "Another reply or draft changed. Your edits are still here. Save a separate draft or check again.":

@@ -73,7 +73,7 @@ pub async fn publish(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     sharing::check(&c, i.protection)?;
     let (_, d) = dashboard(&c, &i.id)?;
     crate::reviewers::publishable(&d)?;
-    let (html, content, _) = preview(&c, &d, i.protection, crate::Stamp::Omit).await?;
+    let crate::Rendered { html, content, .. } = preview(&c, &d, i.protection, crate::Stamp::Omit).await?;
     c.read(|db| crate::reviewers::publishable(&crate::reviewers::read(&c, db, &i.id)?))?;
     if content != i.content {
         return Err(Error::conflict(

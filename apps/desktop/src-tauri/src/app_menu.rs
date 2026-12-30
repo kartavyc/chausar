@@ -266,11 +266,7 @@ pub mod mac {
         let labels = Builder::default();
         let item =
             |id, label| Item::with_id(app, id, label, true, None::<&str>).map(|row| labels.bind(row, label));
-        let updates = if updates::configured(app.config().plugins.0.get("updater")) {
-            "Check for updates…"
-        } else {
-            "App updates…"
-        };
+        let updates = if updates::enabled(app) { "Check for updates…" } else { "App updates…" };
         let sep = || Native::separator(app);
         let items = Items {
             dir,

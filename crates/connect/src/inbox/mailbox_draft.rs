@@ -26,6 +26,9 @@ struct MailboxDraftRequest {
     source: String,
     from: String,
     to: String,
+    /// If opened from a local editor, compare its version throughout review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mail_recovery: Option<mail_recovery::MailRecoveryVersion>,
     /// Omitted to inspect or discard the current copy.
     reply: Option<MailboxLetter>,
 }
@@ -103,6 +106,9 @@ impl MailboxDraftRequest {
                 || matches!(block, Some(assist::DraftBlock::NoContact | assist::DraftBlock::DeliveryPending))
             {
                 return Err(assist::changed());
+            }
+            if let Some(expected) = &self.mail_recovery {
+                expected.check(ctx, &db, &t, &revision)?;
             }
             let offer = send::cc::offer(&db, &t)?;
             if offer.source != self.source

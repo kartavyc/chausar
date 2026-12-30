@@ -5,8 +5,17 @@ import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Waiting, full, toast, useNow } from "@/kit";
 import { liveTables, privateTableNote } from "./records";
 
-export function ShareUpdate({ d, onClose }: { d: Dashboard; onClose: () => void }) {
+export function ShareUpdate({
+  d,
+  onClose,
+  rollback = false,
+}: {
+  d: Dashboard;
+  rollback?: boolean;
+  onClose: () => void;
+}) {
   const now = useNow();
+  const [follow, setFollow] = useState(false);
   const [reviewed, setReviewed] = useState<string>();
   const { mutate: preview, data, error } = useAction("dashboards.update_link_preview", { quiet: true });
   const update = useAction("dashboards.update_link", {
@@ -18,29 +27,35 @@ export function ShareUpdate({ d, onClose }: { d: Dashboard; onClose: () => void 
   });
   // Fetch only on opening or explicit re-review. A background refresh cannot replace
   // the document behind a checked box.
-  useEffect(() => preview({ id: d.id }), [preview, d.id]);
+  useEffect(() => preview({ id: d.id, ...(rollback && { rollback: true }) }), [preview, d.id, rollback]);
   const problem = update.error ?? error;
   const multiple = problem?.get("reason") === "multiple_links";
   const changed =
-    problem?.code === "conflict" ||
+    (problem?.code === "conflict" && !(rollback && error)) ||
     (data &&
-      (d.version > data.version ||
+      (d.version > (data.current ?? data.version) ||
         !d.published ||
         (data.expires_at ?? null) !== (d.protected_until ?? null) ||
         (data.expires_at != null && data.expires_at <= now)));
   const busy = update.isPending;
-  const ready = data && !problem && !changed && reviewed === data.content;
+  const consent = follow ? data?.follow_content : data?.content;
+  const ready = data && !problem && !changed && !!consent && reviewed === consent;
   const again = () => {
     setReviewed(undefined);
     update.reset();
-    preview({ id: d.id });
+    setFollow(false);
+    preview({ id: d.id, ...(rollback && { rollback: true }) });
   };
   return (
     <Dialog
       open
       onOpenChange={(open) => !open && !busy && onClose()}
-      title={t("Replace the copy at the same link?")}
-      about={t("Review all pages, including reports and rows pinned from chat. Later edits stay private.")}
+      title={rollback ? t("Roll back the shared copy?") : t("Replace the copy at the same link?")}
+      about={
+        rollback
+          ? t("Only the link changes. Your dashboard keeps its latest edits. Automatic updates stop.")
+          : t("Review every page, including reports and rows pinned from chat.")
+      }
       width="lg"
       actions={
         <>
@@ -58,10 +73,20 @@ export function ShareUpdate({ d, onClose }: { d: Dashboard; onClose: () => void 
                 busy={busy}
                 disabled={!ready}
                 onClick={() => {
-                  if (ready && !busy) update.mutate({ id: d.id, content: data.content });
+                  if (ready && !busy)
+                    update.mutate({
+                      id: d.id,
+                      content: consent,
+                      ...(follow && { follow: true }),
+                      ...(rollback && { rollback: true }),
+                    });
                 }}
               >
-                {t("Update shared copy")}
+                {rollback
+                  ? t("Roll back and pin")
+                  : follow
+                    ? t("Update and follow layout")
+                    : t("Update shared copy")}
               </Button>
             ))}
         </>
@@ -96,11 +121,48 @@ export function ShareUpdate({ d, onClose }: { d: Dashboard; onClose: () => void 
             srcDoc={data.html}
             className="h-72 w-full rounded-md border border-line bg-white narrow:h-56"
           />
+          {data.follow_content && !rollback && (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-1 font-medium">{t("After this update")}</legend>
+              {([false, true] as const).map((on) => (
+                <label key={String(on)} className="flex items-start gap-2">
+                  <input
+                    className="mt-1"
+                    type="radio"
+                    name="link-mode"
+                    checked={on === follow}
+                    disabled={busy}
+                    onChange={() => {
+                      setFollow(on);
+                      setReviewed(undefined);
+                    }}
+                  />
+                  <span>
+                    {on ? t("Follow my layout changes") : t("Keep a fixed copy")}
+                    <span className="block text-sm text-fg2">
+                      {on
+                        ? t(
+                            "Only page order, card order and card widths you save here update the link. New words or figures need review.",
+                          )
+                        : t("Stop automatic updates. Later edits stay private.")}
+                    </span>
+                  </span>
+                </label>
+              ))}
+              {follow && (
+                <p className="text-sm text-fg2">
+                  {t(
+                    "Changes to sources, access or who edits the page pause updates. The link and passcode expire as planned.",
+                  )}
+                </p>
+              )}
+            </fieldset>
+          )}
           <Checkbox
             label={t("I reviewed every page for these readers")}
-            checked={reviewed === data.content}
+            checked={!!consent && reviewed === consent}
             disabled={busy}
-            onChange={(on) => setReviewed(on ? data.content : undefined)}
+            onChange={(on) => setReviewed(on ? (consent ?? undefined) : undefined)}
           />
         </div>
       )}

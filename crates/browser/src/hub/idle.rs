@@ -1,10 +1,29 @@
 //! Only automatic cleanup needs proof that the live pages can be discarded.
 //! A later sweep can try again if a frame is navigating or Chrome is busy.
 use super::*;
+use chausar_kernel::kernel::BrowserAgentBusy;
 use std::time::Duration;
 
-fn busy(k: &Kernel, profile: &str, tabs: &[(Arc<LiveTab>, usize)]) -> bool {
-    if tabs.iter().any(|(t, generation)| held(t, *generation)) {
+#[path = "pressure.rs"]
+mod pressure;
+
+const NORMAL: i64 = 15 * MINUTE;
+const PRESSURE: i64 = 5 * MINUTE;
+
+fn active_run(k: &Kernel, t: &LiveTab) -> bool {
+    let (Some(agent), Some(busy)) = (&t.opened_by, k.ext::<BrowserAgentBusy>()) else { return false };
+    k.db().read(|db| (busy.0)(db, &t.workspace_id, agent)).unwrap_or(true)
+}
+
+fn busy(k: &Kernel, profile: &str, tabs: &[(Arc<LiveTab>, usize)], cutoff: i64) -> bool {
+    // The profile timeout must not put a younger agent page or an operation to sleep.
+    if tabs.iter().any(|(t, generation)| {
+        held(t, *generation)
+            || (t.opened_by.is_some()
+                && (t.last_used.load(Ordering::SeqCst) > cutoff
+                    || Arc::strong_count(t) != 2
+                    || active_run(k, t)))
+    }) {
         return true;
     }
     k.db()
@@ -22,7 +41,17 @@ fn busy(k: &Kernel, profile: &str, tabs: &[(Arc<LiveTab>, usize)]) -> bool {
 
 impl Hub {
     pub async fn sweep(&self, k: &Kernel, idle: i64) {
+        self.sweep_with_pressure(k, idle, pressure::is_high).await;
+    }
+
+    async fn sweep_with_pressure(&self, k: &Kernel, idle: i64, under_pressure: impl FnOnce() -> bool) {
         let now = k.now();
+        // Sample once across profiles, only when the reading can change this sweep.
+        let sensitive = lock(&self.tabs).values().any(|t| {
+            t.opened_by.is_some()
+                && (PRESSURE..NORMAL).contains(&now.saturating_sub(t.last_used.load(Ordering::SeqCst)))
+        });
+        let cutoff = now.saturating_sub(if sensitive && under_pressure() { PRESSURE } else { NORMAL });
         let stop = k.stopping();
         let stale: Vec<_> = lock(&self.running)
             .iter()
@@ -40,7 +69,7 @@ impl Hub {
                 .collect();
             let clean_stop = !cdp.closed() && !candidate.stopping.is_cancelled();
             if clean_stop {
-                if busy(k, &profile, &tabs) {
+                if busy(k, &profile, &tabs, cutoff) {
                     continue;
                 }
                 let check = clear_to_close(cdp.as_ref(), &tabs, None);
@@ -48,7 +77,7 @@ impl Hub {
                     _ = stop.cancelled() => return,
                     result = tokio::time::timeout(Duration::from_secs(3), check) => matches!(result, Ok(Some(true))),
                 };
-                if !clear || busy(k, &profile, &tabs) {
+                if !clear || busy(k, &profile, &tabs, cutoff) {
                     continue;
                 }
             }
@@ -70,6 +99,8 @@ impl Hub {
                     }
                 }
             }
+            // A disconnect during the probe is crash recovery, not a clean sleep.
+            let clean_stop = clean_stop && !cdp.closed() && !candidate.stopping.is_cancelled();
             tracing::info!(%profile, "stopping an idle browser");
             if let Err(error) = session.stop().await {
                 tracing::warn!(%profile, ?error, "could not stop idle browser");
@@ -81,7 +112,7 @@ impl Hub {
                 }
             }
         }
-        self.unload_idle_pages(k, now).await;
+        self.unload_idle_pages(k, cutoff).await;
         if let Err(error) = self.expire_sleeping(k, now) {
             tracing::warn!(?error, "could not close unused agent tabs");
         }
@@ -89,35 +120,29 @@ impl Hub {
 
     // A busy profile may have untouched agent pages. Keep their tab IDs and
     // saved addresses so ensure() can load just that page on the next request.
-    async fn unload_idle_pages(&self, k: &Kernel, now: i64) {
-        let mut low = None;
+    async fn unload_idle_pages(&self, k: &Kernel, cutoff: i64) {
         let stop = k.stopping();
         let profiles: Vec<_> = lock(&self.running).values().filter(|r| r.headless).cloned().collect();
         for r in profiles {
             if r.cdp.closed() || r.stopping.is_cancelled() {
                 continue;
             }
-            let mut tabs: Vec<_> = lock(&self.tabs)
+            let tabs: Vec<_> = lock(&self.tabs)
                 .values()
                 .filter(|t| Arc::ptr_eq(&r.cdp, &t.cdp))
                 .map(|t| (t.clone(), t.view_generation.load(Ordering::SeqCst)))
                 .collect();
-            tabs.sort_by_key(|(t, _)| t.last_used.load(Ordering::SeqCst));
-            let mut candidates: Vec<_> = tabs
-                .iter()
-                .filter(|(t, g)| t.opener.is_none() && !held(t, *g) && can_restore(k, t))
-                .collect();
-            // Count only unused pages. Never evict a tab with an operation in flight.
-            candidates.retain(|(t, _)| Arc::strong_count(t) == 2);
-            let excess = candidates.len().saturating_sub(3);
-            for (index, (t, generation)) in candidates.into_iter().enumerate() {
-                let age = now.saturating_sub(t.last_used.load(Ordering::SeqCst));
-                if age < 2 * MINUTE
-                    || (index >= excess
-                        && age < 15 * MINUTE
-                        && (age < 5 * MINUTE || !*low.get_or_insert_with(memory_low)))
+            for (t, generation) in &tabs {
+                let last_used = t.last_used.load(Ordering::SeqCst);
+                if last_used > cutoff
+                    || t.opened_by.is_none()
+                    || t.opener.is_some()
+                    || Arc::strong_count(t) != 2
+                    || held(t, *generation)
+                    || !can_restore(k, t)
+                    || active_run(k, t)
                 {
-                    break;
+                    continue;
                 }
                 let document = lock(&t.refs).document.clone();
                 let check = clear_to_close(r.cdp.as_ref(), &tabs, Some(t));
@@ -125,7 +150,7 @@ impl Hub {
                     _ = stop.cancelled() => return,
                     result = tokio::time::timeout(Duration::from_secs(3), check) => matches!(result, Ok(Some(true))),
                 };
-                if !clear || held(t, *generation) || !can_restore(k, t) {
+                if !clear || held(t, *generation) || !can_restore(k, t) || active_run(k, t) {
                     continue;
                 }
                 let Ok(_guard) = self.profile_lock(&t.profile_id).try_lock_owned() else { continue };
@@ -133,7 +158,7 @@ impl Hub {
                     let live = lock(&self.tabs);
                     if !live.get(&t.id).is_some_and(|l| Arc::ptr_eq(t, l))
                         || Arc::strong_count(t) != 2
-                        || t.last_used.load(Ordering::SeqCst) != now - age
+                        || t.last_used.load(Ordering::SeqCst) != last_used
                         || !Arc::ptr_eq(&lock(&t.refs).document, &document)
                         || live.values().any(|o| o.opener.as_deref() == Some(&t.id))
                         || held(t, *generation)
@@ -163,6 +188,7 @@ fn held(t: &LiveTab, generation: usize) -> bool {
     t.watching.load(Ordering::SeqCst) > 0
         || t.view_generation.load(Ordering::SeqCst) != generation
         || t.with_owner()
+        || t.protected()
         || crate::checkout::tracking(t)
         || lock(&t.dialog).is_some()
         || !lock(&t.sending).is_empty()
@@ -199,21 +225,6 @@ async fn close_page(t: &LiveTab) -> Option<bool> {
             return Some(false);
         }
     }
-}
-
-fn memory_low() -> bool {
-    let mut system = sysinfo::System::new();
-    system.refresh_memory();
-    under_pressure(system.available_memory(), system.total_memory())
-}
-
-fn under_pressure(available: u64, total: u64) -> bool {
-    const MIB: u64 = 1 << 20;
-    if total == 0 {
-        return false;
-    }
-    let reserve = (256 * MIB).max(total / 100 * 6) + 64 * MIB;
-    available < reserve.max(total / 100 * 12).max((512 * MIB).min(total / 5))
 }
 
 async fn clear_to_close(
@@ -314,17 +325,6 @@ async fn has_text(cdp: &dyn Cdp, session: &str, frame: &str) -> Option<bool> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn shorten_the_delay_only_under_known_memory_pressure() {
-        const MIB: u64 = 1 << 20;
-        assert!(!under_pressure(0, 0));
-        assert!(under_pressure(310 * MIB, 1024 * MIB));
-        assert!(under_pressure(500 * MIB, 3072 * MIB));
-        assert!(!under_pressure(513 * MIB, 3072 * MIB));
-        assert!(under_pressure(1800 * MIB, 16384 * MIB));
-        assert!(!under_pressure(2100 * MIB, 16384 * MIB));
-    }
-
     struct LosingFrame {
         draft: bool,
         checked: Mutex<Vec<String>>,
@@ -373,3 +373,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "idle_tests.rs"]
+mod chromium;

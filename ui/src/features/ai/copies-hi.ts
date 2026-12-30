@@ -1,4 +1,44 @@
 export const copiesHi = {
+  "Get OpenCode": "OpenCode डाउनलोड करें",
+  "Manage OpenCode": "OpenCode सँभालें",
+  "OpenCode on this Mac": "इस Mac पर OpenCode",
+  "Download OpenCode {version}?": "OpenCode {version} डाउनलोड करें?",
+  "OpenCode choice saved for all workspaces on this Mac.":
+    "इस Mac के सभी वर्कस्पेस के लिए OpenCode का चुनाव सहेज लिया।",
+  "Switch OpenCode for all workspaces?": "सभी वर्कस्पेस के लिए OpenCode की प्रति बदलें?",
+  "Chausar will verify and start OpenCode {version} in a temporary folder. Like other apps, it can access your files. No message will be sent.":
+    "चौसर OpenCode {version} की जाँच करके उसे अस्थायी फ़ोल्डर में चलाएगा। दूसरे ऐप की तरह यह आपकी फ़ाइलें खोल सकता है। कोई संदेश नहीं भेजा जाएगा।",
+  "The next connection will use your system copy and its own settings.":
+    "अगला कनेक्शन आपके सिस्टम की प्रति और उसकी सेटिंग इस्तेमाल करेगा।",
+  "OpenCode will be unavailable until you select or install a copy.":
+    "कोई प्रति चुनने या इंस्टॉल करने तक OpenCode उपलब्ध नहीं होगा।",
+  "Downloading OpenCode": "OpenCode डाउनलोड हो रहा है",
+  "Verifying OpenCode…": "OpenCode की जाँच हो रही है…",
+  "Automatic download": "अपने आप डाउनलोड",
+  "OpenCode {version} download cancelled.": "OpenCode {version} का डाउनलोड रद्द हो गया।",
+  "OpenCode {version} download interrupted.": "OpenCode {version} का डाउनलोड बीच में रुक गया।",
+  "OpenCode {version} download failed.": "OpenCode {version} डाउनलोड नहीं हो सका।",
+  "Your selection has not changed.": "आपका चुनाव नहीं बदला है।",
+  "Chausar saves OpenCode from npm separately from your system copy and sign-ins. You can check Zen models without a key. Your OpenCode Go key stays separate.":
+    "चौसर npm से OpenCode की अलग प्रति सहेजता है। सिस्टम की प्रति और आपके साइन इन अलग रहते हैं। आप बिना कुंजी के Zen मॉडल देख सकते हैं। OpenCode Go की कुंजी अलग रहती है।",
+  "Disconnect OpenCode before switching between the system and Chausar copies.":
+    "सिस्टम और चौसर की प्रतियों के बीच बदलने से पहले OpenCode का कनेक्शन हटाएँ।",
+  "OpenCode is busy. Switch copies after work or checks finish.":
+    "OpenCode व्यस्त है। काम या जाँच पूरी होने के बाद प्रति बदलें।",
+  "Recommended copy": "सुझाई गई प्रति",
+  "Latest release": "नवीनतम संस्करण",
+  "Chausar will download {size} MB from npm and verify the files. The program stays inactive until you choose it.":
+    "चौसर npm से {size} MB डाउनलोड करके फ़ाइलों की जाँच करेगा। आपके चुनने तक यह प्रोग्राम नहीं चलेगा।",
+  "Remove OpenCode {version}?": "OpenCode {version} हटाएँ?",
+  "Choose Check OpenCode models to review access and list available models.":
+    "अनुमतियाँ और उपलब्ध मॉडल देखने के लिए “OpenCode के मॉडल जाँचें” चुनें।",
+  "Download new OpenCode releases automatically?": "OpenCode के नए संस्करण अपने आप डाउनलोड करें?",
+  "Each hourly check can save one newer OpenCode 2 release from npm, up to 512 MiB per download. Chausar keeps up to five copies. You choose when to test and use each one.":
+    "हर घंटे की जाँच में npm से OpenCode 2 का एक नया संस्करण डाउनलोड हो सकता है। हर डाउनलोड का आकार 512 MiB तक हो सकता है। चौसर पाँच प्रतियाँ तक रखता है। कौन सी प्रति कब जाँचनी और इस्तेमाल करनी है, यह आप तय करते हैं।",
+  "While you use a Chausar copy, Chausar can check npm every hour for OpenCode 2 updates. Downloads need separate permission.":
+    "चौसर की प्रति चुनी हो तो हर घंटे npm पर OpenCode 2 के अपडेट की जाँच हो सकती है। डाउनलोड के लिए अलग से अनुमति चाहिए।",
+  "Scheduled updates wait until OpenCode is idle.":
+    "तय समय पर होने वाले अपडेट के लिए पहले OpenCode का काम पूरा होना चाहिए।",
   "You’re using this release.": "आप यही संस्करण इस्तेमाल कर रहे हैं।",
   "Automatic downloads on": "अपने आप डाउनलोड चालू है",
   "Automatic downloads off": "अपने आप डाउनलोड बंद है",

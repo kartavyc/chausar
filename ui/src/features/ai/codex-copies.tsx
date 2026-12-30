@@ -12,7 +12,7 @@ import { CodexDownloadRecovery } from "./codex-copies-recovery";
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
 /** The destination is the host itself. A paired device may be an owner too. */
-export function useCodexStatus(enabled = true, polling = false) {
+export function useHostOwner() {
   const url = new URL(useCurrentServer().url);
   const me = useOp("people.me", {}).data;
   const here =
@@ -20,6 +20,11 @@ export function useCodexStatus(enabled = true, polling = false) {
     me?.role === "owner" &&
     !me.device_id &&
     me.host_owner !== false;
+  return here;
+}
+
+export function useCodexStatus(enabled = true, polling = false) {
+  const here = useHostOwner();
   const hasProgram = useHas("providers.codex_program");
   const available = enabled && hasProgram && here;
   const query = useOp(

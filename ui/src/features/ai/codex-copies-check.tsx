@@ -40,6 +40,7 @@ export function releaseCheck(program: object): ReleaseCheck | undefined {
 
 export function CodexReleaseChecks({
   check,
+  openCode = false,
   pending,
   disabled,
   managed,
@@ -49,6 +50,7 @@ export function CodexReleaseChecks({
   setAutomatic,
 }: {
   check: ReleaseCheck;
+  openCode?: boolean;
   pending: boolean;
   disabled: boolean;
   managed: boolean;
@@ -62,10 +64,16 @@ export function CodexReleaseChecks({
     if (
       !check.automatic &&
       !(await confirm({
-        title: t("Download new Codex releases automatically?"),
-        about: t(
-          "Each hourly check can save one newer release from OpenAI on GitHub, up to 512 MiB per download. Chausar keeps up to five copies on this Mac. You still choose when to test and use a copy. Your sign-ins stay the same.",
-        ),
+        title: openCode
+          ? t("Download new OpenCode releases automatically?")
+          : t("Download new Codex releases automatically?"),
+        about: openCode
+          ? t(
+              "Each hourly check can save one newer OpenCode 2 release from npm, up to 512 MiB per download. Chausar keeps up to five copies. You choose when to test and use each one.",
+            )
+          : t(
+              "Each hourly check can save one newer release from OpenAI on GitHub, up to 512 MiB per download. Chausar keeps up to five copies on this Mac. You still choose when to test and use a copy. Your sign-ins stay the same.",
+            ),
         action: t("Turn on automatic downloads"),
       }))
     )
@@ -93,9 +101,13 @@ export function CodexReleaseChecks({
           ? t(
               "With a Chausar copy selected, hourly checks can download and verify newer releases. Turning off checks also turns off automatic downloads.",
             )
-          : t(
-              "While Chausar runs with a Chausar copy selected, it checks GitHub for official release information. You choose what to download and which copy to use.",
-            )}
+          : openCode
+            ? t(
+                "While you use a Chausar copy, Chausar can check npm every hour for OpenCode 2 updates. Downloads need separate permission.",
+              )
+            : t(
+                "While Chausar runs with a Chausar copy selected, it checks GitHub for official release information. You choose what to download and which copy to use.",
+              )}
       </p>
       {check.hourly && check.preference !== undefined && (managed || check.automatic) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -113,7 +125,11 @@ export function CodexReleaseChecks({
       )}
       <div role="status">
         {check.automatic && managed && waiting && (
-          <p>{t("Scheduled updates wait until Codex is idle and any pending switch is complete.")}</p>
+          <p>
+            {openCode
+              ? t("Scheduled updates wait until OpenCode is idle.")
+              : t("Scheduled updates wait until Codex is idle and any pending switch is complete.")}
+          </p>
         )}
         {full && <p>{t("Remove an unused copy to make room for another download.")}</p>}
         <p>

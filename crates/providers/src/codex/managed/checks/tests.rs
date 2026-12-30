@@ -7,7 +7,7 @@ use std::{
 use tokio::sync::oneshot;
 
 fn release() -> CodexRelease {
-    CodexRelease { version: "0.182.0".into(), sha256: "ab".repeat(32), bytes: 123 }
+    CodexRelease { version: "0.182.0".into(), digest: "ab".repeat(32), bytes: 123 }
 }
 
 #[tokio::test]

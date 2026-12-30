@@ -11,6 +11,7 @@ import { MailDictation, useDraftVoice } from "./dictation";
 import type { Recovery } from "./mail-recovery";
 import type { EditorProps } from "./drafts";
 import { Suggest } from "./suggest";
+import { LocalDrafts } from "./local-drafts";
 import { MailboxDraft } from "./mailbox-draft";
 import { SavedDraft } from "./saved-draft";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
@@ -52,6 +53,8 @@ export function Composer({
   refresh: () => void;
 }) {
   const {
+    local_id,
+    name,
     text,
     key,
     revision,
@@ -82,12 +85,12 @@ export function Composer({
       text,
       cc: next,
       revision:
-        next || text || files.length || subject != null || parent
+        name || next || text || files.length || subject != null || parent
           ? (revision ?? view.reply_revision)
           : undefined,
     });
   const revisionFor = (body: string, attachments: Picked[]) =>
-    body || copying || attachments.length || subject != null || parent
+    name || body || copying || attachments.length || subject != null || parent
       ? (revision ?? view.reply_revision)
       : undefined;
   const pick = (next: Picked[]) =>
@@ -145,7 +148,9 @@ export function Composer({
   const occupied = !!text || !!files.length || !!cc || subject != null || !!parent;
   const noConfirmation = t("No confirmation yet. Check the original account before sending again.");
   const draft = useAction("inbox.draft", { onSuccess: (_out, input) => clear(scope, input.key) });
-  const destination = voicePaused ? null : JSON.stringify([scope, sender, recipient, view.reply_revision]);
+  const destination = voicePaused
+    ? null
+    : JSON.stringify([scope, sender, recipient, view.reply_revision, local_id]);
   const {
     voice,
     listening,
@@ -302,7 +307,7 @@ export function Composer({
         )
       ) : (
         <Suggest
-          key={JSON.stringify([scope, sender, recipient])}
+          key={JSON.stringify([scope, sender, recipient, local_id])}
           view={view}
           currentKey={key}
           hasText={!!text}
@@ -363,7 +368,7 @@ export function Composer({
       />
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 empty:hidden">
         {recovery?.notice}
-        {email && occupied && (
+        {email && (occupied || name) && (
           <>
             {!recovery && (
               <p className="text-xs text-mute">
@@ -383,6 +388,7 @@ export function Composer({
                 if (
                   await confirm({
                     title: t("Discard this reply?"),
+                    about: name ? t("Only the local draft “{name}” will be removed.", { name }) : undefined,
                     action: t("Discard reply"),
                     danger: true,
                   })
@@ -445,17 +451,35 @@ export function Composer({
             {t("Save as draft")}
           </Button>
         )}
+        {recovery && (
+          <LocalDrafts
+            key={JSON.stringify([scope, key, recovery.choices?.version, busy, listening, uncertain])}
+            choices={recovery.choices}
+            name={name}
+            disabled={busy || listening || uncertain}
+            focus={() => editor.current?.focus()}
+          />
+        )}
         {recovery &&
           view.mail_edit &&
           view.thread.channel === "mail" &&
           view.thread.connection_id &&
           offer?.message_id && (
             <MailboxDraft
-              key={JSON.stringify([scope, view.mail_edit, view.reply_revision, offer.source, recipient, key])}
+              key={JSON.stringify([
+                scope,
+                view.mail_edit,
+                view.reply_revision,
+                offer.source,
+                recipient,
+                key,
+                recovery.guard?.version,
+              ])}
               request={{
                 thread_id: thread,
                 connection_id: view.thread.connection_id,
                 mail_edit: view.mail_edit,
+                mail_recovery: recovery.guard,
                 reply_revision: view.reply_revision,
                 source: offer.source,
                 from: offer.sender,
@@ -477,6 +501,7 @@ export function Composer({
                 recovery.conflict ||
                 recovery.mustCheck ||
                 !recovery.guard ||
+                !recovery.choices ||
                 uncertain
               }
               latest={offer.message_id}
@@ -534,7 +559,7 @@ export function Composer({
             onClick={() =>
               put(scope, {
                 text: before.text,
-                revision: before.revision ?? (copying ? revision : undefined),
+                revision: before.revision ?? (copying || name ? revision : undefined),
                 key: crypto.randomUUID(),
               })
             }

@@ -15,8 +15,10 @@ vi.mock("@/features/settings/target", () => ({
 type Status = {
   current: string;
   enabled: boolean;
+  external?: "nix" | "package" | "read_only" | "manual";
   automatic_checks: { on: boolean; revision: number; download?: boolean } | null;
   downloading?: boolean;
+  launch_failed?: boolean;
   available: string | null;
   offer: number | null;
   prepared: number | null;
@@ -132,6 +134,86 @@ describe("desktop launch update consent", () => {
     await render();
     expect(host.textContent).toContain("This build uses manual updates.");
     expect(host.textContent).not.toContain(label);
+    expect(actions()).toEqual([]);
+  });
+
+  it.each([
+    ["nix", "Nix profile", "Nix प्रोफ़ाइल"],
+    ["package", "system’s package manager", "पैकेज मैनेजर"],
+    ["read_only", "ask your administrator", "एडमिन से पूछें"],
+    ["manual", "same place you got Chausar", "जहाँ से Chausar मिला था"],
+  ] as const)(
+    "explains %s in both languages and hides conflicting cached controls",
+    async (external, en, hi) => {
+      state = {
+        ...state,
+        external,
+        available: "1.2.4",
+        prepared: 8,
+        automatic_checks: { on: true, download: true, revision: 7 },
+      };
+      await render();
+      expect(host.textContent).toContain(en);
+      expect(button("Install update")).toBeUndefined();
+      expect(button("Remove download")).toBeUndefined();
+      expect(toggle()).toBeUndefined();
+      prefs.set((p) => ({ ...p, language: "hi" }));
+      await render();
+      expect(host.textContent).toContain(hi);
+      expect(actions()).toEqual([]);
+    },
+  );
+
+  it("drops a restart wait on return to a read-only installation even if a stale download is reported", async () => {
+    vi.useFakeTimers();
+    state = { ...state, available: "1.2.4", prepared: 8 };
+    await render();
+    expect(host.textContent).toContain("until you quit Chausar");
+    await click(button("Install update")!);
+    await click(button("Restart when work finishes")!);
+    state = { ...state, enabled: false, external: "read_only" };
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(host.textContent).toContain("ask your administrator");
+    expect(button("Stop waiting")).toBeUndefined();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(9000)));
+    expect(actions()).toEqual([{ action: "install", version: "1.2.4", prepared: 8 }]);
+  });
+
+  it("recovers from a failed download with a fresh check and no install", async () => {
+    state = { ...state, available: "1.2.4", offer: 7 };
+    await render();
+    native.mockImplementationOnce(async () => {
+      state = { ...state, available: null, offer: null };
+      throw "download";
+    });
+    await click(button("Download update")!);
+    expect(host.textContent).toContain("Check your connection and check for updates again.");
+    expect(button("Check for updates")).toBeDefined();
+    expect(button("Install update")).toBeUndefined();
+    expect(actions()).toEqual([{ action: "download", version: "1.2.4", offer: 7 }]);
+  });
+
+  it("shows a failed launch check without retrying until asked", async () => {
+    state = { ...state, automatic_checks: { on: true, revision: 3 }, launch_failed: true };
+    await render();
+    expect(host.textContent).toContain("The last automatic check failed.");
+    expect(actions()).toEqual([]);
+    native.mockImplementationOnce(async () => (state = { ...state, launch_failed: false }));
+    await click(button("Check for updates")!);
+    expect(host.textContent).toContain("Chausar is up to date.");
+    expect(actions()).toEqual([{ action: "check" }]);
+  });
+
+  it("withdraws the confirmation if the copy becomes managed while the dialog is open", async () => {
+    state = { ...state, available: "1.2.4", prepared: 8 };
+    await render();
+    let decide!: (ok: boolean) => void;
+    confirm.mockImplementationOnce(() => new Promise((resolve) => (decide = resolve)));
+    await click(button("Install update")!);
+    state = { ...state, external: "package" };
+    await act(async () => listener?.());
+    await act(async () => decide(true));
+    expect(host.textContent).toContain("package manager");
     expect(actions()).toEqual([]);
   });
 

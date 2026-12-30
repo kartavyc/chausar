@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, createContext, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { asError, EngineError, type Provider, useCall, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { antigravityWarning, hermesWarning } from "@/features/ai/said";
@@ -42,7 +42,41 @@ function advertised(p: Provider) {
 }
 
 export const offersAcpModels = (p: Provider) => advertised(p).length > 0;
-export const offersZenFree = (p: Provider) => isOpenCode(p) && advertised(p).some((m) => zenFree.has(m.id));
+export const offersZenFree = (p: Provider) =>
+  isOpenCode(p) && advertised(p).some((m) => zenFree.has(m.id) && listedModel(p, m.id));
+
+// Only first setup remembers a draft, scoped to this window, login, workspace
+// and the host's revision of this connection. No account or permission is saved.
+export const ModelSetup = createContext<
+  { key?: string; row: RefObject<HTMLUListElement | null> } | undefined
+>(undefined);
+
+function useModelDraft(p: Provider, key?: string) {
+  const storage = key && isOpenCode(p) && p.work_revision ? key + ".zen" : undefined;
+  const [selected, select] = useState(() => {
+    if (!storage) return "";
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(storage) ?? "null");
+      if (draft?.revision === p.work_revision && zenFree.has(draft.model) && listedModel(p, draft.model))
+        return String(draft.model);
+    } catch {
+      // Session storage may be unavailable or from an older build.
+    }
+    return "";
+  });
+  function choose(model: string) {
+    select(model);
+    if (!storage) return;
+    try {
+      if (zenFree.has(model))
+        sessionStorage.setItem(storage, JSON.stringify({ revision: p.work_revision, model }));
+      else sessionStorage.removeItem(storage);
+    } catch {
+      // The current choice still works without storage.
+    }
+  }
+  return [selected, choose] as const;
+}
 
 const choosing = store<Record<string, string>>(null, {});
 
@@ -90,7 +124,8 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
   const call = useCall();
   const client = useQueryClient();
   const active = useRef<AbortController>(null);
-  const [selected, select] = useState("");
+  const setup = useContext(ModelSetup);
+  const [selected, select] = useModelDraft(p, setup?.key);
   const [tested, rememberTest] = useState<{ model: string; provider: Provider }>();
   const [query, search] = useState("");
   const proof = tested?.provider.work_revision === p.work_revision ? tested : undefined;
@@ -99,12 +134,20 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
   const models = filter
     ? listed.filter((m) => [m.id, m.name].some((text) => text.toLowerCase().includes(filter)))
     : listed;
-  const found = models.some((m) => m.id === selected);
+  const found = models.some((m) => m.id === selected) && !!listedModel(p, selected);
   const hermes = isHermes(p);
   const antigravity = isAntigravity(p);
   const openCode = isOpenCode(p);
-  const free = !openCode ? [] : models.filter((m) => zenFree.has(m.id));
-  const other = !openCode ? models : models.filter((m) => !zenFree.has(m.id));
+  // Keep an ambiguous ID visible for recovery, never label it as a usable option.
+  const seen = new Set<string>();
+  const unclear = new Set<string>();
+  for (const { id } of p.models) {
+    if (id.trim() !== id || seen.has(id)) unclear.add(id);
+    seen.add(id);
+  }
+  const noKey = (m: Provider["models"][number]) => openCode && zenFree.has(m.id) && !unclear.has(m.id);
+  const free = models.filter(noKey);
+  const other = models.filter((m) => !noKey(m));
   useLayoutEffect(() => {
     const controller = new AbortController();
     active.current = controller;
@@ -115,13 +158,15 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
       choosing.set((all) => (all[scope] === name ? { ...all, [scope]: "" } : all));
     };
   }, [scope, name, call]);
+  const errorNote = useRef<HTMLDivElement>(null);
   const choose = useMutation({
     mutationFn: async (model: string) => {
       const signal = active.current?.signal;
-      if (!signal || signal.aborted) return;
+      if (!signal || signal.aborted || !listedModel(p, model)) return;
       try {
         let verified = proof?.model === model ? proof : undefined;
         if (!verified) {
+          rememberTest(undefined);
           const result = await call("providers.test", { id: p.id, model }, signal);
           signal.throwIfAborted();
           if (
@@ -148,16 +193,26 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
             message: t("The model answered. Review your usual AI in settings before starting work."),
           });
         }
-        if (!signal.aborted) ready({ ...verified.provider, default: true });
+        if (!signal.aborted) {
+          select("");
+          ready({ ...verified.provider, default: true });
+        }
       } finally {
-        void client.invalidateQueries({ queryKey: ["providers.list"] });
-        void client.invalidateQueries({ queryKey: ["providers.choices"] });
+        // A reply can change work_revision. Let the row see it before
+        // re-enabling the action so a failed save does not suggest a new test.
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ["providers.list"] }),
+          client.invalidateQueries({ queryKey: ["providers.choices"] }),
+        ]);
       }
     },
   });
+  useLayoutEffect(() => {
+    if (choose.error) errorNote.current?.focus();
+  }, [choose.error]);
   const group = (label: string, entries: typeof models) =>
     entries.length > 0 && (
-      <fieldset disabled={choose.isPending} className="flex flex-col gap-2">
+      <fieldset disabled={choose.isPending} className="flex min-w-0 flex-col gap-2">
         <legend className="mb-2 font-medium">{label}</legend>
         {entries.map((model) => (
           <label key={model.id} className="flex cursor-pointer items-start gap-2 text-sm wrap-anywhere">
@@ -167,15 +222,19 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
               name={name}
               value={model.id}
               checked={selected === model.id}
+              disabled={unclear.has(model.id)}
               onChange={() => {
                 select(model.id);
                 rememberTest(undefined);
                 choose.reset();
               }}
             />
-            <span>
+            <span className="min-w-0">
               {model.name || model.id}
               {model.name && model.name !== model.id && <span className="block text-mute">{model.id}</span>}
+              {unclear.has(model.id) && (
+                <span className="block text-fg2">{t("Unclear model ID. Check the list again.")}</span>
+              )}
             </span>
           </label>
         ))}
@@ -185,15 +244,48 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
     <Dialog
       open
       title={t("Choose a model from {name}", { name: p.name })}
+      // Discovery replaces its trigger with Choose a model. Read the current
+      // control when the dialog closes, after the connection has settled.
+      returnTo={
+        setup && {
+          get current() {
+            return setup.row.current?.querySelector("button") ?? setup.row.current;
+          },
+        }
+      }
       onOpenChange={(open) => !open && !choose.isPending && close()}
       actions={
         <>
+          {choose.isPending ? (
+            <p role="status" className="max-h-20 w-full overflow-y-auto text-sm text-fg2 wrap-anywhere">
+              {tested?.model === selected
+                ? t("Saving {model} as your usual model…", { model: selected })
+                : t("Testing {model} with one short message…", { model: selected })}
+            </p>
+          ) : (
+            proof?.model !== selected && (
+              <p className="w-full text-sm text-mute">
+                {antigravity
+                  ? t(
+                      "Testing sends one short message to Google and uses your plan’s allowance. It may stay in Antigravity history.",
+                    )
+                  : hermes
+                    ? t(
+                        "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.",
+                      )
+                    : t(
+                        "A test sends one short message to OpenCode. It may cost money and stay in your history.",
+                      )}
+              </p>
+            )
+          )}
           <Button onClick={close} disabled={choose.isPending}>
             {t("Cancel")}
           </Button>
           <Button
             kind="primary"
             busy={choose.isPending}
+            className="h-auto! min-h-8 max-w-full py-1.5 whitespace-normal!"
             disabled={!found}
             onClick={() => choose.mutate(selected)}
           >
@@ -202,7 +294,7 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
         </>
       }
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3 [&>button]:h-auto [&>button]:min-h-9 [&>button]:py-1.5 [&>button]:whitespace-normal">
         {(listed.length > 10 || query) && (
           <SearchField
             value={query}
@@ -218,6 +310,11 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
           />
         )}
         {!models.length && <p role="status">{t("No models match your search.")}</p>}
+        {openCode && !filter && !offersZenFree(p) && (
+          <p role="status" className="text-sm text-fg2">
+            {t("No models marked “without a key” were found. Check again or choose another AI.")}
+          </p>
+        )}
         {group(t("OpenCode Zen without a key"), free)}
         {free.length > 0 && (
           <p className="text-sm text-mute">
@@ -236,17 +333,6 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
           <p className="text-sm text-mute">{t("Other models may need a sign-in or incur charges.")}</p>
         )}
 
-        <p className="text-sm text-mute">
-          {antigravity
-            ? t(
-                "Testing sends one short message to Google and uses your plan’s allowance. It may stay in Antigravity history.",
-              )
-            : hermes
-              ? t(
-                  "Testing sends one short message to the selected model. It may cost money and stay in Hermes history.",
-                )
-              : t("The test sends OpenCode one short message. It may stay in OpenCode’s history.")}
-        </p>
         {p.works_here === false && (
           <p className="text-sm text-fg2">
             {t(
@@ -261,14 +347,20 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
         ) : (
           <OpenCodeGoKey disabled={choose.isPending} onCheck={check} ready={ready} />
         )}
-        {choose.isPending && (
-          <p role="status" className="text-sm text-fg2 wrap-anywhere">
-            {proof?.model === selected
-              ? t("Saving {model} as your usual model…", { model: selected })
-              : t("Testing {model} with one short message…", { model: selected })}
-          </p>
+        {choose.error && (
+          <div tabIndex={-1} ref={errorNote} className="text-sm wrap-anywhere">
+            <ErrorNote error={asError(choose.error)} />
+            {proof?.model === selected ? (
+              <p>{t("The model answered. Save again here without sending another test.")}</p>
+            ) : (
+              openCode && (
+                <p>
+                  {t("Check your usage before testing again. You can also cancel and choose another AI.")}
+                </p>
+              )
+            )}
+          </div>
         )}
-        {choose.error && <ErrorNote error={asError(choose.error)} />}
       </div>
     </Dialog>
   );

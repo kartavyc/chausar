@@ -97,6 +97,12 @@ impl Listed {
                     );
                 }
                 let mut backend = Acp::new(p, None, place);
+                if self.id == "opencode"
+                    && cfg!(all(target_os = "macos", any(target_arch = "aarch64", target_arch = "x86_64")))
+                {
+                    backend.copies =
+                        Some(codex::managed::Copies::opencode(home.dir("programs")?.join("opencode-copies")));
+                }
                 backend.registry_digest = reach.registry.as_ref().map(|r| r.digest.clone());
                 Arc::new(backend)
             }

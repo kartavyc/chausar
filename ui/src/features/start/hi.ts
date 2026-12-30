@@ -1,8 +1,37 @@
 export const hi = {
+  "Setup steps for {name}": "{name} सेट अप करने के चरण",
+  "Update app": "ऐप अपडेट करें",
+  Models: "मॉडल",
+  "Set up OpenCode to look for models that don’t need a key.":
+    "बिना कुंजी वाले मॉडल खोजने के लिए OpenCode सेट अप करें।",
+  "OpenCode was found. Check its models next.": "OpenCode मिल गया। अब उसके मॉडल देखें।",
+  "Open Set up for instructions. After installing {name}, come back here to check again.":
+    "निर्देश ‘सेट अप’ में देखें। {name} इंस्टॉल करने के बाद यहाँ लौटकर फिर जाँचें।",
+  "Open Set up for instructions. Install {name} on the server, then check again.":
+    "निर्देश ‘सेट अप’ में देखें। सर्वर पर {name} इंस्टॉल करें, फिर जाँचें।",
+  "Follow the download below. You can cancel it at any time.":
+    "डाउनलोड की प्रगति नीचे देखें। इसे कभी भी रद्द कर सकते हैं।",
+  "Review what OpenCode can access. Checking the list sends no test message.":
+    "देखें कि OpenCode को किस चीज़ की पहुँच मिलेगी। सूची देखने पर जाँच संदेश नहीं जाता।",
+  "Choose a model under OpenCode Zen without a key. A test may cost money.":
+    "‘बिना कुंजी के OpenCode Zen मॉडल’ में से एक चुनें। जाँच का शुल्क लग सकता है।",
+  "Check the account and any charges before trying another test.": "दोबारा परखने से पहले खाता और शुल्क देख लें।",
+  "No model list yet. Check OpenCode models again or choose another AI.":
+    "मॉडल की सूची नहीं मिली। OpenCode के मॉडल फिर जाँचें या कोई दूसरा AI चुनें।",
+  "No models marked “without a key” were found. Check again or choose another AI.":
+    "बिना कुंजी के इस्तेमाल होने वाला कोई मॉडल नहीं मिला। फिर जाँचें या कोई दूसरा AI चुनें।",
+  "Unclear model ID. Check the list again.": "मॉडल की पहचान साफ़ नहीं है। सूची फिर जाँचें।",
+  "The model answered. Save again here without sending another test.":
+    "मॉडल ने जवाब दिया। दूसरा जाँच संदेश भेजे बिना यहीं से फिर सहेजें।",
+  "Check your usage before testing again. You can also cancel and choose another AI.":
+    "फिर जाँचने से पहले इस्तेमाल देख लें। चाहें तो रद्द करके कोई दूसरा AI चुनें।",
   "No models to try here yet. You can check again or look around first.":
     "अभी यहाँ आज़माने के लिए कोई मॉडल नहीं मिला। फिर जाँचें या पहले ऐप देख लें।",
   "Try {model} in {name} without a key. Check for cloud use and charges before testing.":
     "{name} में {model} बिना कुंजी के आज़माएँ। जाँचने से पहले देख लें कि मॉडल क्लाउड इस्तेमाल करता है या नहीं और कितना शुल्क लगेगा।",
+  "Choose Get OpenCode to review the download.": "डाउनलोड की जानकारी देखने के लिए ‘OpenCode डाउनलोड करें’ चुनें।",
+  "Open Get Codex to review a download or choose a copy.":
+    "डाउनलोड की जानकारी देखने या कोई प्रति चुनने के लिए ‘Codex डाउनलोड करें’ खोलें।",
   "Open Get Codex to review a download or choose a copy. Set up shows manual instructions.":
     "डाउनलोड की जानकारी देखने या कोई प्रति चुनने के लिए ‘Codex डाउनलोड करें’ खोलें। ख़ुद इंस्टॉल करने के निर्देश ‘सेट अप’ में हैं।",
   "Choose a downloaded copy of Codex": "पहले से डाउनलोड किया गया Codex चुनें",
@@ -40,7 +69,8 @@ export const hi = {
   "Do you have an AI plan?": "क्या आपके पास AI प्लान है?",
   "No AI plan": "मेरे पास AI प्लान नहीं है",
   "Without an AI plan": "बिना AI प्लान के",
-  "You can look around for free. API keys are billed separately.": "ऐप देखना मुफ़्त है। API कुंजी का बिल अलग आता है।",
+  "You can explore without connecting. API keys are billed separately.":
+    "बिना AI जोड़े भी ऐप देख सकते हैं। API कुंजी का बिल अलग आता है।",
   "Signing in or connecting can send one test without your chats or files. Your first connection becomes the usual AI across workspaces.":
     "साइन इन करने या जोड़ने पर एक जाँच संदेश जा सकता है। इसमें आपकी चैट या फ़ाइलें शामिल नहीं होंगी। पहला कनेक्शन सभी वर्कस्पेस का डिफ़ॉल्ट AI बन जाएगा।",
   "Have your own Linux server? Open the instructions to set it up yourself. Chausar won’t rent a server for you.":
@@ -205,8 +235,8 @@ export const hi = {
   "Other OpenCode models": "OpenCode के दूसरे मॉडल",
   "Other models may need a sign-in or incur charges.":
     "दूसरे मॉडल के लिए साइन इन करना पड़ सकता है या शुल्क लग सकता है।",
-  "The test sends OpenCode one short message. It may stay in OpenCode’s history.":
-    "जाँच में OpenCode को एक छोटा संदेश भेजा जाता है। वह OpenCode के इतिहास में रह सकता है।",
+  "A test sends one short message to OpenCode. It may cost money and stay in your history.":
+    "जाँच में OpenCode को एक छोटा संदेश जाता है। इसका शुल्क लग सकता है और संदेश आपके इतिहास में रह सकता है।",
   "Test configured model": "सेट किया गया मॉडल परखें",
   "This test may use your OpenCode plan or key.": "इस जाँच में आपका OpenCode प्लान या कुंजी इस्तेमाल हो सकती है।",
   "Change the OpenCode Go key": "OpenCode Go की कुंजी बदलें",

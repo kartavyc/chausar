@@ -1,7 +1,7 @@
 //! One scheduled check may stage one strictly newer package. Hold the library
 //! lock across both steps so a switch cannot invalidate the selected copy or
 //! a second manager admit another download using the same receipt.
-use super::{Checks, CodexRelease, Copies, Dispatch, Library, Progress, release};
+use super::{Checks, CodexRelease, Copies, Dispatch, Library, Progress};
 use chausar_kernel::{Clock, Result};
 use std::{future::Future, path::PathBuf, sync::Arc};
 use tokio_util::sync::CancellationToken;
@@ -22,7 +22,7 @@ impl Library {
                 .map(|copy| &copy.release)
                 .chain(self.reviewed_through.as_ref())
                 .chain(self.download_attempt.iter().map(|a| &a.release))
-                .all(|saved| release.sha256 != saved.sha256 && release.newer_than(saved))
+                .all(|saved| release.digest != saved.digest && release.newer_than(saved))
     }
 }
 
@@ -36,8 +36,8 @@ impl Copies {
         tokio::select! {
             biased;
             _ = stopping.cancelled() => Ok(()),
-            result = self.hourly_check(clock, idle, release::check, |release, path, progress| async move {
-                release::download(&release, &path, &progress).await
+            result = self.hourly_check(clock, idle, |d| self.check_release(d), |release, path, progress| async move {
+                self.download_release(&release, &path, &progress).await
             }) => result,
         }
     }

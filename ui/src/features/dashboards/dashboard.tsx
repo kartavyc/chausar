@@ -36,6 +36,7 @@ import { ChangeInWords } from "./ask";
 import { ReviewBoard, useReview } from "./review";
 import { Comments, Versions } from "./notes";
 import { ShareDialog } from "./share-dialog";
+import { SharedCopy } from "./shared-copy";
 import { ShareUpdate } from "./share-update";
 import { Widget } from "./widget";
 import { Present, Question } from "./present";
@@ -197,6 +198,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
         )
       }
     >
+      {!d.restricted && d.published && d.protected_until != null && <SharedCopy d={d} />}
       {arranging && can("dashboards.save") && (
         <ArrangeEditor
           base={arranging.base}

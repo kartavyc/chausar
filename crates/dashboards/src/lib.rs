@@ -51,6 +51,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 7, sql: include_str!("reviewers.sql") },
     Migration { module: "dashboards", version: 8, sql: include_str!("reviewers/edits.sql") },
     Migration { module: "dashboards", version: 9, sql: include_str!("reviewers/fields.sql") },
+    Migration { module: "dashboards", version: 10, sql: include_str!("link_follow.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 
@@ -209,7 +210,7 @@ fn closed(db: &rusqlite::Connection, id: &str, now: i64) -> Result<i64> {
 }
 
 pub async fn page(c: &Ctx, d: &Dashboard) -> Result<(String, String)> {
-    let (html, content, _) = preview(c, d, None, Stamp::Include).await?;
+    let Rendered { html, content, .. } = preview(c, d, None, Stamp::Include).await?;
     Ok((html, content))
 }
 
@@ -221,12 +222,20 @@ enum Stamp {
     Update,
 }
 
+struct Rendered {
+    html: String,
+    content: String,
+    generation: i64,
+    snapshot: String,
+    scope: Option<String>,
+}
+
 async fn preview(
     c: &Ctx,
     d: &Dashboard,
     protection: Option<LinkProtection>,
     stamp: Stamp,
-) -> Result<(String, String, i64)> {
+) -> Result<Rendered> {
     let ws = c.workspace()?.to_string();
     let generation = c.read(|db| closed(db, &d.id, c.k.now()))?;
     // Never read or render live record tables for an exported or public page.
@@ -248,6 +257,9 @@ async fn preview(
     let doc = Doc { title: d.title.clone(), pages: printable.pages };
     let mut stable = render::report(&doc, &data, &name, "");
     let html_len = stable.len();
+    let snapshot = hash(&stable);
+    let scope =
+        if matches!(stamp, Stamp::Update) { Some(link_update::scope(d, &data, &name)?) } else { None };
     // Preserve the original key for dashboards whose access has never been revoked.
     if generation != 0 {
         stable.push_str(&format!(":closed:{generation}"));
@@ -266,7 +278,7 @@ async fn preview(
             stable
         }
     };
-    Ok((html, content, generation))
+    Ok(Rendered { html, content, generation, snapshot, scope })
 }
 
 /// Take a snapshot, keep it, and raise an insight for every alert whose condition now holds.
@@ -449,10 +461,17 @@ impl Module for Dashboards {
                     reports::preserve(&mut pages, &prior, i.version.is_some())?;
                 }
                 let d = check_changes(&c, Doc { title: i.title, pages },&prior).await?;
-                c.write(|tx| {
+                let (saved, follow) = c.write(|tx| {
                     let saved = store::save(tx, &ws, i.id.as_deref(), &d, i.version, i.note.as_deref())?;
-                    page_routine::made(&c, tx, &ws, saved)
-                })
+                    let follow = link_update::prior(&c, tx, &ws, &saved, i.version);
+                    Ok((page_routine::made(&c, tx, &ws, saved)?, follow))
+                })?;
+                // A private save is durable even if the separate publication is interrupted.
+                // A gap in the sequence always requires a new review.
+                if let Some(prior) = follow {
+                    link_update::follow(&c, &saved, prior).await;
+                }
+                Ok(saved)
             },
         );
         o.add(
@@ -662,7 +681,7 @@ impl Module for Dashboards {
                 sharing::check(&c, i.protection)?;
                 let d = c.read(|db| reviewers::read(&c,db,&i.id))?;
                 reviewers::publishable(&d)?;
-                let (html, content, _) = preview(&c, &d, i.protection, Stamp::Include).await?;
+                let Rendered { html, content, .. } = preview(&c, &d, i.protection, Stamp::Include).await?;
                 c.read(|db| reviewers::publishable(&reviewers::read(&c,db,&i.id)?))?;
                 let html = sharing::with_reader(html, &reader_state::targets(&d.pages)?, None);
                 Ok(PublishPreview { protection: i.protection, content, title: d.title, audience: i.protection.map_or(AUDIENCE, LinkProtection::audience).into(), html })
@@ -675,7 +694,7 @@ impl Module for Dashboards {
                 if let Ok(i) = serde_json::from_value::<Publish>(v)
                     && let Ok(d) = c.read(|db| reviewers::read(&c,db,&i.id))
                     && !d.restricted
-                    && let Ok((_, content, _)) = preview(&c, &d, i.protection, Stamp::Omit).await
+                    && let Ok(Rendered { content, .. }) = preview(&c, &d, i.protection, Stamp::Omit).await
                 {
                     f.content = Some(content);
                 }
@@ -688,7 +707,7 @@ impl Module for Dashboards {
                 let ws = c.workspace()?.to_string();
                 let d = c.read(|db| reviewers::read(&c,db,&i.id))?;
                 reviewers::publishable(&d)?;
-                let (html, content, generation) = preview(&c, &d, i.protection, Stamp::Include).await?;
+                let Rendered { html, content, generation, snapshot, .. } = preview(&c, &d, i.protection, Stamp::Include).await?;
                 if content != i.content {
                     return Err(Error::conflict("This dashboard changed since it was shown for sharing, so it was not published.")
                         .recovery("Look at it again, then share what you see.")
@@ -700,6 +719,7 @@ impl Module for Dashboards {
                 let digest = passcode.as_ref().map(|code| sharing::digest(&t, code));
                 let expires_at = i.protection.map(|p| c.k.now() + p.duration());
                 let reader_pages = reader_state::targets(&d.pages)?;
+                let snapshot = hash(&format!("{snapshot}:{reader_pages}"));
                 let description = match i.protection {
                     Some(protection) => format!("Share \"{}\". {}", d.title, protection.audience()),
                     None => format!("Publish \"{}\" to anyone with the link", d.title),
@@ -719,7 +739,7 @@ impl Module for Dashboards {
                         if current.protected_until.is_some() || (current.published && digest.is_some()) {
                             return Err(Error::conflict("This page already has a link. Stop sharing before making another one."));
                         }
-                        tx.execute("INSERT INTO dashboard_shares(token_hash, dashboard_id, workspace_id, html, created_at, code_hash, expires_at, reader_pages) VALUES(?,?,?,?,?,?,?,?)", params![h2, id2, ws2, html, tx.now, digest, expires_at, reader_pages])?;
+                        tx.execute("INSERT INTO dashboard_shares(token_hash, dashboard_id, workspace_id, html, created_at, code_hash, expires_at, reader_pages, published_version, published_at, snapshot_mark) VALUES(?,?,?,?,?,?,?,?,?,?,?)", params![h2, id2, ws2, html, tx.now, digest, expires_at, reader_pages, d.version, tx.now, snapshot])?;
                         tx.emit(chausar_kernel::NewEvent::new(&ws2, "dashboards", "published", &id2, json!({})))?;
                         Ok(())
                     });

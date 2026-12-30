@@ -11,6 +11,8 @@ use tauri::{AppHandle, State, Url};
 mod automatic;
 #[cfg(desktop)]
 mod background;
+#[cfg(desktop)]
+mod installation;
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -27,12 +29,15 @@ pub enum Action {
 pub struct Status {
     current: String,
     enabled: bool,
+    #[cfg(desktop)]
+    external: Option<installation::External>,
     available: Option<String>,
     offer: Option<u64>,
     prepared: Option<u64>,
     restart_later: bool,
     automatic_checks: Option<automatic::Consent>,
     downloading: bool,
+    launch_failed: bool,
 }
 
 #[cfg(desktop)]
@@ -71,6 +76,8 @@ pub struct Updates {
     #[cfg(desktop)]
     downloading: AtomicBool,
     #[cfg(desktop)]
+    launch_failed: AtomicBool,
+    #[cfg(desktop)]
     stop_download: tokio::sync::Notify,
 }
 
@@ -85,6 +92,27 @@ impl Drop for Checking<'_> {
 
 #[cfg(desktop)]
 impl Updates {
+    fn external_status(
+        &self,
+        current: String,
+        reason: installation::External,
+    ) -> Result<Status, &'static str> {
+        self.stop_download.notify_waiters();
+        *self.pending.lock().map_err(|_| "busy")? = None;
+        Ok(Status {
+            current,
+            enabled: false,
+            external: Some(reason),
+            available: None,
+            offer: None,
+            prepared: None,
+            restart_later: false,
+            automatic_checks: None,
+            downloading: false,
+            launch_failed: false,
+        })
+    }
+
     fn begin(&self) -> Result<Checking<'_>, &'static str> {
         self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).map_err(|_| "busy")?;
         Ok(Checking(&self.busy))
@@ -211,9 +239,14 @@ fn same_release(expected: u64, name: &str, id: Option<u64>, version: Option<&str
     id == Some(expected) && version == Some(name)
 }
 
+#[cfg(target_os = "macos")]
+pub fn enabled(app: &AppHandle) -> bool {
+    installation::channel(app).is_ok()
+}
+
 #[cfg(desktop)]
-fn signed_config(app: &AppHandle) -> Option<&Value> {
-    app.config().plugins.0.get("updater").filter(|config| configured(Some(config)))
+fn signed_config(app: &AppHandle) -> Result<&Value, &'static str> {
+    installation::channel(app).map_err(|_| "disabled")
 }
 
 #[cfg(desktop)]
@@ -247,7 +280,7 @@ async fn release(
 /// One delayed attempt per launch, with a persisted cooldown shared by successive launches.
 #[cfg(desktop)]
 pub fn start(app: &AppHandle) {
-    let Some(config) = signed_config(app) else { return };
+    let Ok(config) = signed_config(app) else { return };
     let Ok(local) = automatic::Local::open(app, config) else { return };
     let consent = local.consent();
     if !consent.on {
@@ -264,7 +297,7 @@ pub fn start(app: &AppHandle) {
 #[cfg(desktop)]
 async fn launch_check(app: &AppHandle, revision: u64) -> Result<(), &'static str> {
     use tauri::Manager;
-    let config = signed_config(app).ok_or("disabled")?;
+    let config = signed_config(app)?;
     let updates = app.state::<Updates>();
     let guard = updates.begin()?;
     if updates.checked.load(Ordering::Relaxed)
@@ -277,7 +310,18 @@ async fn launch_check(app: &AppHandle, revision: u64) -> Result<(), &'static str
         return Ok(());
     }
     updates.checked.store(true, Ordering::Relaxed);
-    let Some(package) = release(app, std::time::Duration::from_secs(20)).await? else { return Ok(()) };
+    let package = match release(app, std::time::Duration::from_secs(20)).await {
+        Ok(Some(package)) => package,
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            if automatic::Local::open(app, config)?.allows(revision) {
+                updates.launch_failed.store(true, Ordering::Release);
+                drop(guard);
+                changed(app);
+            }
+            return Err(error);
+        }
+    };
     // Subscribe before checking the revision so a change between reading the
     // preference and the first network poll cancels the request as well.
     let stop = updates.stop_download.notified();
@@ -286,6 +330,7 @@ async fn launch_check(app: &AppHandle, revision: u64) -> Result<(), &'static str
         return Ok(());
     }
     let bytes = if consent.download {
+        signed_config(app)?;
         updates.downloading.store(true, Ordering::Release);
         let active = Checking(&updates.downloading);
         changed(app);
@@ -296,6 +341,7 @@ async fn launch_check(app: &AppHandle, revision: u64) -> Result<(), &'static str
         None
     };
     let result: Result<(), &'static str> = (|| {
+        signed_config(app)?;
         let consent = automatic::Local::open(app, config)?;
         if !consent.allows(revision) {
             return Ok(());
@@ -316,8 +362,11 @@ async fn launch_check(app: &AppHandle, revision: u64) -> Result<(), &'static str
 
 #[cfg(desktop)]
 fn status(app: &AppHandle, updates: &Updates) -> Result<Status, &'static str> {
-    let config = signed_config(app);
-    let automatic_checks = config.and_then(|c| automatic::Local::open(app, c).ok().map(|p| p.consent()));
+    let config = match installation::channel(app) {
+        Ok(config) => config,
+        Err(reason) => return updates.external_status(app.package_info().version.to_string(), reason),
+    };
+    let automatic_checks = automatic::Local::open(app, config).ok().map(|p| p.consent());
     let pending = updates.pending.lock().map_err(|_| "busy")?;
     let (available, offer, prepared) = match pending.as_ref() {
         Some(Pending::Offered(o)) => (Some(o.version.clone()), Some(o.id), None),
@@ -326,13 +375,15 @@ fn status(app: &AppHandle, updates: &Updates) -> Result<Status, &'static str> {
     };
     Ok(Status {
         current: app.package_info().version.to_string(),
-        enabled: config.is_some(),
+        enabled: true,
+        external: None,
         available,
         offer,
         prepared,
         restart_later: updates.installed.load(Ordering::Acquire),
         automatic_checks,
         downloading: updates.downloading.load(Ordering::Acquire),
+        launch_failed: updates.launch_failed.load(Ordering::Acquire),
     })
 }
 
@@ -353,7 +404,7 @@ pub async fn desktop_update(
         if action == Action::Status {
             return status(app, &updates);
         }
-        let config = signed_config(app).ok_or("disabled")?;
+        let config = signed_config(app)?;
         if action == Action::AutomaticChecks {
             if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
                 return Err("settings");
@@ -363,6 +414,7 @@ pub async fn desktop_update(
             let current = local.change(consent.ok_or("settings")?)?;
             if previous.revision != current {
                 updates.stop_download.notify_waiters();
+                updates.launch_failed.store(false, Ordering::Release);
             }
             changed(app);
             return status(app, &updates);
@@ -394,6 +446,7 @@ pub async fn desktop_update(
             restart_later: false,
             automatic_checks: None,
             downloading: false,
+            launch_failed: false,
         })
     }
 }
@@ -420,6 +473,7 @@ async fn manual(
         }
         if action == Action::Install {
             check_activity(app, window).await?;
+            signed_config(app)?;
         }
         let Some(Pending::Downloaded(file)) = updates.pending.lock().map_err(|_| "busy")?.take() else {
             return Err("changed");
@@ -451,6 +505,7 @@ async fn manual(
             *pending = None;
         }
         updates.checked.store(true, Ordering::Relaxed);
+        updates.launch_failed.store(false, Ordering::Release);
         if let Some(package) = release(app, timeout).await? {
             updates.remember(package)?;
         }
@@ -464,79 +519,12 @@ async fn manual(
     if reviewed.version != package.version || reviewed.signature != package.signature {
         return Err("changed");
     }
-    let bytes = package.download(|_, _| {}, || {}).await.map_err(|_| "install")?;
+    signed_config(app)?;
+    let bytes = package.download(|_, _| {}, || {}).await.map_err(|_| "download")?;
+    signed_config(app)?;
     updates.stage(package, bytes)?;
     Ok(false)
 }
 
 #[cfg(all(test, desktop))]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn only_live_work_blocks_a_restart_and_unknown_states_fail_closed() {
-        let h = json!({"jobs":{"queued":9,"waiting":2},"pending_approvals":7,"database":"ok","restart":{"sending":false,"signing_in":false}});
-        let device = json!({"active":[]});
-        assert_eq!(idle(&h, &device), Ok(()));
-        for (path, value, result) in [
-            ("/jobs/running", json!(1), "working"),
-            ("/jobs/running", json!("zero"), "unknown"),
-            ("/restart/sending", json!(true), "sending"),
-            ("/restart/signing_in", json!(true), "signin"),
-            ("/restart", json!(null), "unknown"),
-            ("/database", json!("broken"), "unknown"),
-        ] {
-            let mut changed = h.clone();
-            changed["jobs"]["running"] = json!(0);
-            *changed.pointer_mut(path).unwrap() = value;
-            assert_eq!(idle(&changed, &device), Err(result));
-        }
-        for state in ["person", "agent"] {
-            assert_eq!(idle(&h, &json!({"active":[{"state":state}]})), Err("control"));
-        }
-        assert_eq!(idle(&h, &Value::Null), Err("unknown"));
-        assert!(same_release(2, "1.0", Some(2), Some("1.0")));
-        assert!(!same_release(2, "1.0", Some(1), Some("1.0")));
-        assert!(!same_release(2, "1.0", Some(2), Some("2.0")));
-        assert!(!same_release(2, "1.0", None, None));
-    }
-
-    #[test]
-    fn only_a_secure_release_feed_can_enable_updates() {
-        assert!(!configured(None));
-        let mut release = json!({"requireSignedVersion":true,"pubkey":"fixture","endpoints":["https://releases.service.dev/latest.json"]});
-        assert!(configured(Some(&release)));
-        for endpoint in [
-            "http://releases.service.dev",
-            "https://updates.example.org",
-            "https://127.0.0.1",
-            "https://user@host.dev",
-            "https://host.dev/a?token=oops",
-        ] {
-            release["endpoints"][0] = json!(endpoint);
-            assert!(!configured(Some(&release)));
-        }
-        release["endpoints"][0] = json!("https://releases.service.dev/latest.json");
-        release["requireSignedVersion"] = json!(false);
-        assert!(!configured(Some(&release)));
-        release["requireSignedVersion"] = json!(true);
-        release["allowDowngrades"] = json!(true);
-        assert!(!configured(Some(&release)));
-    }
-
-    #[test]
-    fn stale_windows_cannot_consume_an_offer_for_the_same_version() {
-        let updates = Updates::default();
-        let offer = Offer { id: 2, version: "1.2.3".into(), signature: "fixture".into() };
-        *updates.pending.lock().unwrap() = Some(Pending::Offered(offer));
-        assert!(updates.take_offer(Some(1), Some("1.2.3")).is_err());
-        assert!(updates.take_offer(Some(2), Some("1.2.4")).is_err());
-        assert_eq!(updates.take_offer(Some(2), Some("1.2.3")).unwrap().signature, "fixture");
-        assert!(updates.take_offer(Some(2), Some("1.2.3")).is_err());
-        let lock = updates.begin().unwrap();
-        assert!(updates.begin().is_err());
-        drop(lock);
-        assert!(updates.begin().is_ok());
-    }
-}
+mod tests;

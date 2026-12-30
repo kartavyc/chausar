@@ -7,7 +7,7 @@ import { mightFindProgram } from "@/features/ai/installed-programs";
 import { useMay } from "@/shell/role";
 import { t } from "@/i18n";
 import { Button, ErrorNote } from "@/kit";
-import { isAntigravity } from "./opencode";
+import { isAntigravity, isOpenCode } from "./opencode";
 
 export function planName(p: Provider) {
   if (p.custom || p.kind !== "program") return;
@@ -22,12 +22,12 @@ export function usePlanPicker(
   key: string | undefined,
   list: Provider[],
   resume: boolean,
+  openCode: Provider | undefined,
   managed?: CodexProgram | null,
 ) {
   const title = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   const storage = key && key + ".plan";
-  const [fresh] = useState(!!key && !resume);
   const [choice, set] = useState(() => {
     try {
       return storage && sessionStorage.getItem(storage);
@@ -35,11 +35,19 @@ export function usePlanPicker(
       return null;
     }
   });
+  // A reviewed model list or an unfinished sign-in is already a connection.
+  // Resume that same path, but never displace another saved account.
+  const [showPlans] = useState(() => {
+    if (!key) return false;
+    if (!resume) return true;
+    const saved = list.filter((p) => p.connected || p.default);
+    return saved.length === 1 && saved[0]?.id === choice && !saved[0]?.custom;
+  });
   useLayoutEffect(() => {
     if (moved.current) title.current?.focus();
     moved.current = false;
   }, [choice]);
-  const plans = fresh
+  const plans = showPlans
     ? list.filter(
         (p) =>
           planName(p) &&
@@ -47,7 +55,8 @@ export function usePlanPicker(
       )
     : [];
   const selected = plans.find((p) => p.id === choice);
-  const without = choice === "without";
+  const checkingModels = showPlans && choice === "opencode" && !!openCode;
+  const without = (showPlans && choice === "without") || checkingModels;
   const choose = (id?: string) => {
     moved.current = true;
     set(id);
@@ -59,7 +68,7 @@ export function usePlanPicker(
       // Browsers can block storage. Back still works in this window.
     }
   };
-  return { enabled: plans.length > 0, plans, selected, without, choose, title, managed };
+  return { enabled: plans.length > 0, plans, selected, without, checkingModels, choose, title, managed };
 }
 
 function planHint(p: Provider, managed?: CodexProgram | null) {
@@ -88,7 +97,7 @@ export function PlanPicker({
   back: () => void;
   busy: boolean;
   local: boolean;
-  openCode: boolean;
+  openCode?: Provider;
   hasKey: boolean;
   featured: boolean;
 }) {
@@ -97,10 +106,12 @@ export function PlanPicker({
   const available = plans.filter((p) => !mightFindProgram(p));
   const install = plans.filter(mightFindProgram);
   const noPlan = {
-    id: "without",
+    id: openCode ? "opencode" : "without",
     name: t("No AI plan"),
     hint: openCode
-      ? t("Check OpenCode for models that don’t need a key.")
+      ? mightFindProgram(openCode)
+        ? t("Set up OpenCode to look for models that don’t need a key.")
+        : t("Check OpenCode for models that don’t need a key.")
       : local
         ? t("Look for AI on this computer without signing in.")
         : hasKey
@@ -155,7 +166,7 @@ export function PlanPicker({
                 </span>
                 <ChevronRight
                   size={16}
-                  className="shrink-0 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5 motion-safe:group-focus-visible:translate-x-0.5"
+                  className="shrink-0 transition-transform duration-150 motion-safe:group-hover:translate-x-0.5 motion-safe:group-focus-visible:translate-x-0.5 motion-reduce:translate-x-0!"
                   aria-hidden
                 />
               </Button>
@@ -163,16 +174,9 @@ export function PlanPicker({
           })}
         </div>
       )}
-      {without && (
+      {without && !picker.checkingModels && (
         <p className="text-sm text-fg2">
-          {t("You can look around for free. API keys are billed separately.")}
-        </p>
-      )}
-      {selected && !selected.connected && !isAntigravity(selected) && (
-        <p className="text-sm text-fg2">
-          {t(
-            "Signing in or connecting can send one test without your chats or files. Your first connection becomes the usual AI across workspaces.",
-          )}
+          {t("You can explore without connecting. API keys are billed separately.")}
         </p>
       )}
     </div>
@@ -207,6 +211,7 @@ export function CheckInstallation({ p }: { p: Provider }) {
         onBlur={() => setFocused(false)}
         size="sm"
         kind="ghost"
+        className="-ml-2 h-auto! min-h-8 max-w-full py-1 whitespace-normal! wrap-anywhere"
         icon={RefreshCw}
         busy={check.isPending}
         onClick={() => check.mutate({ id: p.id })}
@@ -218,7 +223,9 @@ export function CheckInstallation({ p }: { p: Provider }) {
           ? t("Looking for {name}…", { name: p.name })
           : check.isSuccess &&
             (found
-              ? t("{name} was found. Connect it to continue.", { name: p.name })
+              ? isOpenCode(p)
+                ? t("OpenCode was found. Check its models next.")
+                : t("{name} was found. Connect it to continue.", { name: p.name })
               : status === "missing"
                 ? t("Finish installing {name}, then check again.", { name: p.name })
                 : status === "outdated"

@@ -18,7 +18,9 @@ pub(super) const TARGET: &str =
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub(crate) struct CodexRelease {
     pub version: String,
-    pub sha256: String,
+    // Preserve the existing Codex wire and library format. OpenCode exposes its own digest field.
+    #[serde(rename = "sha256")]
+    pub digest: String,
     pub bytes: u64,
 }
 
@@ -27,7 +29,7 @@ pub(super) fn digest(s: &str) -> bool {
 }
 
 impl CodexRelease {
-    fn numbers(&self) -> Option<[u32; 3]> {
+    pub(super) fn numbers(&self) -> Option<[u32; 3]> {
         let mut parts = self.version.split('.');
         let mut component = || {
             let part = parts.next()?;
@@ -39,7 +41,11 @@ impl CodexRelease {
     }
 
     pub fn valid(&self) -> bool {
-        self.numbers().is_some() && digest(&self.sha256) && (1..=MAX).contains(&self.bytes)
+        self.numbers().is_some()
+            && (digest(&self.digest)
+                || (self.digest.len() == 128
+                    && self.digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())))
+            && (1..=MAX).contains(&self.bytes)
     }
 
     pub(super) fn newer_than(&self, other: &Self) -> bool {
@@ -54,7 +60,7 @@ impl CodexRelease {
     }
 }
 
-fn network() -> Error {
+pub(super) fn network() -> Error {
     Error::unavailable("Could not reach the official Codex release on GitHub. Try again later.")
 }
 
@@ -65,13 +71,14 @@ fn parse(bytes: &[u8]) -> Result<CodexRelease> {
     let entry = choices.next().ok_or_else(bad)?;
     let release = CodexRelease {
         version: v["tag_name"].as_str().and_then(|v| v.strip_prefix("rust-v")).ok_or_else(bad)?.into(),
-        sha256: entry["digest"].as_str().and_then(|s| s.strip_prefix("sha256:")).ok_or_else(bad)?.into(),
+        digest: entry["digest"].as_str().and_then(|s| s.strip_prefix("sha256:")).ok_or_else(bad)?.into(),
         bytes: entry["size"].as_u64().ok_or_else(bad)?,
     };
     if v["draft"] != false
         || v["prerelease"] != false
         || choices.next().is_some()
         || !release.valid()
+        || !digest(&release.digest)
         || entry["browser_download_url"] != release.url()
     {
         return Err(bad());
@@ -138,7 +145,7 @@ async fn fetch_metadata(dispatch: Dispatch) -> Result<Option<CodexRelease>> {
 }
 
 pub(super) async fn download(release: &CodexRelease, archive: &Path, job: &Progress) -> Result<()> {
-    if !release.valid() {
+    if !release.valid() || !digest(&release.digest) {
         return Err(bad());
     }
     let mut response = request(Url::parse(&release.url()).map_err(Error::internal)?, job).await?;
@@ -157,10 +164,19 @@ pub(super) async fn receive<B: AsRef<[u8]>, E>(
     release: &CodexRelease,
     archive: &Path,
     job: &Progress,
+    stream: impl futures::Stream<Item = std::result::Result<B, E>> + Unpin,
+) -> Result<()> {
+    receive_with::<Sha256, _, _>(release, archive, job, stream).await
+}
+
+pub(super) async fn receive_with<H: Digest, B: AsRef<[u8]>, E>(
+    release: &CodexRelease,
+    archive: &Path,
+    job: &Progress,
     mut stream: impl futures::Stream<Item = std::result::Result<B, E>> + Unpin,
 ) -> Result<()> {
     let mut out = tokio::fs::OpenOptions::new().create_new(true).write(true).open(archive).await?;
-    let mut hash = Sha256::new();
+    let mut hash = H::new();
     let mut bytes = 0;
     while let Some(chunk) = stream.next().await {
         if job.stop.is_cancelled() {
@@ -177,7 +193,7 @@ pub(super) async fn receive<B: AsRef<[u8]>, E>(
         job.received.store(bytes, std::sync::atomic::Ordering::Relaxed);
     }
     out.flush().await?;
-    if bytes != release.bytes || hex::encode(hash.finalize()) != release.sha256 {
+    if bytes != release.bytes || hex::encode(hash.finalize()) != release.digest {
         return Err(bad());
     }
     Ok(())
@@ -189,9 +205,9 @@ mod tests {
     use serde_json::json;
     #[test]
     fn only_the_matching_tag_target_and_publisher_digest_count() {
-        let r = CodexRelease { version: "0.180.0".into(), bytes: 123, sha256: "ab".repeat(32) };
+        let r = CodexRelease { version: "0.180.0".into(), bytes: 123, digest: "ab".repeat(32) };
         let data = json!({"draft":false,"prerelease":false,"tag_name":"rust-v0.180.0","assets":[{
-            "name":format!("codex-package-{TARGET}.tar.gz"),"size":123,"digest":format!("sha256:{}",r.sha256),
+            "name":format!("codex-package-{TARGET}.tar.gz"),"size":123,"digest":format!("sha256:{}",r.digest),
             "browser_download_url":r.url()
         }]});
         assert_eq!(parse(&serde_json::to_vec(&data).unwrap()).unwrap(), r);

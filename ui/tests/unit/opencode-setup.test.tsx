@@ -406,7 +406,8 @@ it("deduplicates models, excludes blank/default IDs, locks controls during test,
       model("   ", "Whitespace"),
       model("default", "Default placeholder"),
       zenBeamFree,
-      { ...zenBeamFree, name: "Duplicate Beam Free" },
+      zenGlmFree,
+      { ...zenGlmFree, name: "Duplicate GLM" },
       paidFixture,
     ],
   };
@@ -428,7 +429,14 @@ it("deduplicates models, excludes blank/default IDs, locks controls during test,
   const radioValues = inputs()
     .filter((el) => propsOf(el).type === "radio")
     .map((el) => propsOf(el).value);
-  expect(radioValues).toEqual([zenBeamFree.id, paidFixture.id]);
+  expect(radioValues).toEqual([zenBeamFree.id, zenGlmFree.id, paidFixture.id]);
+  expect(fieldset("OpenCode Zen without a key")?.textContent).not.toContain(zenGlmFree.id);
+  expect(
+    inputs()
+      .find((el) => propsOf(el).value === zenGlmFree.id)
+      ?.getAttribute("disabled"),
+  ).toBe("");
+  expect(session.call).not.toHaveBeenCalled();
 
   await selectModel(zenBeamFree.id);
   await click("Test and use by default");

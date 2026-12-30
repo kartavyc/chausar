@@ -5,7 +5,7 @@ import { takeUpdateMenuRequest, useUpdateMenuRequest } from "@/shell/desktop-men
 import { Button, Section, Switch, confirm } from "@/kit";
 import { hasVolatileDraft } from "@/features/chat/drafts";
 import { audioActive } from "@/features/chat/voice";
-import { updateBridge, watchUpdates, type Status, type Request } from "@/shell/desktop-update";
+import { canSelfUpdate, updateBridge, watchUpdates, type Status, type Request } from "@/shell/desktop-update";
 import { followSetting, SettingTarget } from "./target";
 
 type Phase = Exclude<Request["action"], "status"> | "idle" | "current" | "restart" | "waiting";
@@ -22,6 +22,10 @@ function message(error: unknown) {
       return t("Chausar could not read or save the update preference.");
     case "invalid":
       return t("The update details could not be verified. Nothing was installed.");
+    case "download":
+      return t(
+        "Chausar could not download or verify the update. Check your connection and check for updates again.",
+      );
     case "install":
       return t("Chausar could not verify or install this update. Check again before retrying.");
     case "disabled":
@@ -48,6 +52,25 @@ function message(error: unknown) {
   }
 }
 
+function externalNotice(source: Status["external"]) {
+  switch (source) {
+    case "nix":
+      return t(
+        "Nix manages this copy. Update Chausar in the Nix profile or system configuration that installed it. Then quit and reopen Chausar to check the version here.",
+      );
+    case "package":
+      return t(
+        "Check for Chausar in your system’s package manager. After updating, quit and reopen Chausar to check the version here.",
+      );
+    case "read_only":
+      return t(
+        "Chausar can’t update this copy in its current location. Get an updated copy from the same source or ask your administrator.",
+      );
+    default:
+      return t("This build uses manual updates.");
+  }
+}
+
 /** A verified download belongs to the native process. Waiting belongs to this
  * visible screen only. Leaving it cancels waiting without losing the download. */
 export function DesktopUpdates() {
@@ -56,12 +79,14 @@ export function DesktopUpdates() {
   const [step, setPhase] = useState<Phase>("idle");
   const [problem, setProblem] = useState<unknown>();
   const [blockedInstall, setBlockedInstall] = useState<{ version: string; prepared: number }>();
-  const version = status?.available;
-  const prepared = status?.prepared;
+  const enabled = !!status && canSelfUpdate(status);
+  const version = enabled ? status.available : null;
+  const prepared = enabled ? status.prepared : null;
   const sameBlockedInstall =
     blockedInstall?.version === version && blockedInstall?.prepared === prepared && !!blockedInstall;
   const phase = step === "waiting" && !sameBlockedInstall ? "idle" : step;
   const session = useRef<{ invoke: typeof invoke; open: boolean }>(undefined);
+  const latest = useRef<Status>(undefined);
   const active = useRef(false);
   const reads = useRef(0);
   const refresh = useRef<() => void>(() => {});
@@ -86,7 +111,14 @@ export function DesktopUpdates() {
       invoke("desktop_update", { action: "status" })
         .then((result) => {
           if (!mounted.open || readId !== reads.current || active.current) return;
-          if (typeof result?.current === "string" && typeof result.enabled === "boolean") setStatus(result);
+          if (typeof result?.current !== "string" || typeof result.enabled !== "boolean") return;
+          if (!canSelfUpdate(result) || result.current !== latest.current?.current) {
+            setPhase("idle");
+            setProblem(undefined);
+            setBlockedInstall(undefined);
+          }
+          latest.current = result;
+          setStatus(result);
         })
         .catch(() => {
           /* Older shells have no update controls. */
@@ -117,6 +149,7 @@ export function DesktopUpdates() {
         if (args.action !== "status") setPhase(args.action);
         const next = await invoke("desktop_update", args);
         if (!mounted.open) return;
+        latest.current = next;
         setStatus(next);
         if (args.action === "install" && !next.restart_later) setPhase("restart");
         else if (args.action === "check" && !next.available) setPhase("current");
@@ -159,7 +192,8 @@ export function DesktopUpdates() {
       stopFollowing.current = followSetting(section.current);
       // A menu check never advances an existing offer or pending installation.
       if (
-        status.enabled &&
+        canSelfUpdate(status) &&
+        !status.downloading &&
         !status.available &&
         status.prepared == null &&
         !status.restart_later &&
@@ -197,10 +231,20 @@ export function DesktopUpdates() {
       ),
       action: t("Install and restart"),
     });
-    if (yes) await request({ action: "install", version, prepared });
+    // A status refresh may have withdrawn this download while the dialog was open.
+    const current = latest.current;
+    if (
+      yes &&
+      current &&
+      canSelfUpdate(current) &&
+      current.available === version &&
+      current.prepared === prepared &&
+      current.current === status?.current
+    )
+      await request({ action: "install", version, prepared });
   }
   function notice(s: Status) {
-    if (!s.enabled) return t("This build uses manual updates.");
+    if (!canSelfUpdate(s)) return externalNotice(s.external);
     if (phase === "restart") return t("Restarting Chausar…");
     if (s.restart_later) return t("Update installed. Quit and reopen Chausar when you finish working.");
     if (waiting)
@@ -225,9 +269,11 @@ export function DesktopUpdates() {
         ? t("Version {version} is verified and ready.", { version })
         : t("Version {version} is available.", { version });
     }
+    if (consent?.on && s.launch_failed)
+      return t("The last automatic check failed. Check your connection and try again here.");
     return consent?.on ? t("Automatic update checks are on.") : t("Chausar checks only when you ask.");
   }
-  const failed = visibleProblem != null && !isWork && !waiting;
+  const failed = enabled && visibleProblem != null && !isWork && !waiting;
   return (
     <SettingTarget name="app-updates" className="mb-10 last:mb-0">
       <Section title={t("App updates")}>
@@ -246,8 +292,22 @@ export function DesktopUpdates() {
             >
               {notice(status)}
             </p>
+            {!enabled && (!status.external || status.external === "manual") && (
+              <p className="text-sm text-fg2">
+                {t(
+                  "Get the latest version from the same place you got Chausar. Quit and reopen it to check the version here.",
+                )}
+              </p>
+            )}
+            {ready && !busy && !waiting && !status.restart_later && (
+              <p className="text-sm text-fg2">
+                {t(
+                  "This download stays here until you quit Chausar. If you quit before installing, check for updates again when you reopen it.",
+                )}
+              </p>
+            )}
           </div>
-          {status.enabled && !status.restart_later && phase !== "restart" && (
+          {enabled && !status.restart_later && phase !== "restart" && (
             <div className="flex flex-wrap gap-2">
               {waiting ? (
                 <Button
@@ -284,7 +344,7 @@ export function DesktopUpdates() {
             </div>
           )}
         </div>
-        {status.enabled && consent && (
+        {enabled && consent && (
           <div className="mt-4 border-t border-line pt-4">
             <Switch
               label={t("Check for updates at launch")}
@@ -323,7 +383,7 @@ export function DesktopUpdates() {
             )}
           </div>
         )}
-        {status.enabled && consent === null && (
+        {enabled && consent === null && (
           <p className="mt-4 text-sm text-fail" role="alert">
             {message("settings")}
           </p>

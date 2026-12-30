@@ -14,10 +14,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → Usage by account | Open the right account usage from a wide and narrow sidebar. | sidebar-limits | 2 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
 | Settings → Automatic downloads | Turn on update checks without downloading. Review a separate download choice, reload and turn it off without switching copies. | codex-update-consent | 1 | download-consent.png |
+| First use → Set up OpenCode | Review the Mac download, resume or cancel it in Hindi, then select a saved copy. Keep model choice, connection and workspace access separate. | opencode-install-review | 2 | opencode-progress-hi.png opencode-review-en.png opencode-saved-en.png opencode-model-en.png |
 | Settings → Another Codex account | Cancel setup, resolve duplicate names, confirm a plan and model, then switch back after a restart. Use two fictional accounts in English and Hindi. | named-codex | 2 | |
 | Start → Choose an AI | Choose where to work and explore one server without dismissing another’s welcome. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 7 | start.png explore.png resumed.png |
 | Start → Try an example | Resolve a scheduling conflict and preview a reply before connecting an AI. Keep any existing draft in the chosen workspace. | try-example | 2 | schedule.png schedule-mobile.png choose-mobile.png schedule-draft.png |
-| Setup → Resume | Keep each computer’s plan choice across reloads. Return to the requested document, resume a download and separate testing from saving. | start-resume | 6 | plans.png |
+| Setup → Resume | Keep each computer’s plan choice across reloads. Return to the requested document, resume a download and separate testing from saving. | start-resume | 7 | plans.png opencode-install-hi.png |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
 | Settings → AI cache and summaries | Keep account and workspace choices separate after restart. Refuse stale changes and paired writes. Restore the default for one AI in English and Hindi. | provider-cache | 4 | |
@@ -387,7 +388,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Provider helpers | Inspect reported helper progress, reopen the conversation and distinguish private inputs from ordinary step labels. | chat-provider-help | 1 | |
 | Chat → Follow helpers | Watch two helpers with the same role report different actions and failures. Reopen the pane while the answer is still arriving. | chat-provider-help-live | 6 | |
 | Customers → Convert a lead | Review a qualified lead, recover from a concurrent change and reopen the linked customer after restart in English and Hindi. | lead-conversion | 2 | |
-| Dashboards → Update an existing link | Review all pages, publish the chosen revision at the same URL and check its existing protection. | dashboard-share-update | 1 | |
+| Dashboards → Update an existing link | Review all pages, publish the chosen revision at the same URL and check its existing protection. Pause layout updates when text changes, then roll back the shared copy. | dashboard-share-update | 2 | |
 | Connections → Answer a tool | Choose reviewed form values once and keep them out of chat. Check titled choices and empty selections in Hindi. | mcp-forms | 3 | |
 | Dashboard → Edit a chart | Create a chart, reload and edit the original card. Keep a Hindi draft when another editor saves. | dashboard-chart-editor | 2 | |
 | Dashboard → Follow a chart from chat | Inspect all twelve chart types in English and Hindi at desktop and phone widths. Reopen the dashboard, inspect the data and return to the original reply. | dashboard-owner-charts | 4 | reply.png dashboard.png chat-hint.png dashboard-hint.png |
@@ -418,7 +419,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Privacy → Daily machine usage | Inspect seven days of checks after restart. Deny a viewer and exclude the data from the support export. | resource-days | 1 | |
 | Workflows → Agent edits | Review changed steps and recover a draft after someone else saves first. | workflow-agent-edits | 2 | |
 | Workflows → Preview a proposal | Change a starter, inspect known prices and recover an unsaved proposal in Hindi without activating or spending. | workflow-proposals | 4 | |
-| Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. | desktop-updates | 4 | |
+| Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. Check that Nix installations offer instructions offline. | desktop-updates | 8 | |
 | AI → Refresh usage | Ask a local Codex program for changed limits without making a model request. | codex-limits-refresh | 1 | |
 | Desktop → Activity strip | Choose computers, change size, enable trackpad feedback and hide the strip. Remove a login, disconnect a computer and check viewer limits with a simulated native bridge. | activity-strip | 10 | |
 | Agents → Fresh context | Check the server default, an individual choice and inheritance across reloads in English and Hindi. | agent-started-chats | 2 | |
@@ -450,6 +451,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Mail → Setup and attachments | Recover from an empty lookup without submitting and search an invoice without opening a link. | mail-owner-proof | 2 | |
 | Mail → Read an attachment and resume a reply | Inspect a spreadsheet, switch mailboxes and return to the correct unsaved text, copies and file. | inbox-mail-inspection | 1 | |
 | Inbox → Mailbox drafts | Keep autosave local. Review the mailbox copy, reopen it after restart and refuse to replace or discard a changed draft. Treat lost confirmation as unresolved. | inbox-mailbox-draft | 4 | first-review.png saved.png after-restart.png replace-review.png discard-review.png lost-confirmation.png unconfirmed-after-restart.png stale-discard.png |
+| Inbox → Local drafts | Switch drafts and reopen the conversation after a restart. Keep file and Cc choices separate. Recheck changes made in another window before replacing a mailbox copy. | inbox-local-drafts | 2 | local-drafts-narrow.png local-drafts-hindi.png |
 | Mail → Find settings | Check the domain disclosure in both languages. Ignore late results and preserve manual settings after a failed lookup. | mail-lookup | 2 | |
 | Work → Publish changes | Save narrower filters from another window before a delayed switch takes effect. | webhook-publish | 1 | |
 | Workflows → Schedule | Change the start time with a review open, check clock changes and look up a skipped run. | workflow-schedule | 4 | clock.png |

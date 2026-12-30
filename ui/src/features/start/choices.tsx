@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { type Provider, useHas } from "@/engine";
 import { useAsking, works } from "@/features/ai/ask";
+import { useOpenCodeStatus } from "@/features/ai/opencode-copies";
 import { useCodexStatus } from "@/features/ai/codex-copies";
 import { costWords, nextFor } from "@/features/ai/next";
 import { ProviderRow } from "@/features/ai/provider-row";
@@ -10,9 +11,10 @@ import { useComputer } from "@/features/ai/where";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
-import { isOpenCode, offersZenFree } from "./opencode";
-import { firstOffer, offerText } from "./offer";
+import { isOpenCode, offersZenFree, ModelSetup } from "./opencode";
+import { canGuideOpenCode, firstOffer, offerText } from "./offer";
 import { CheckInstallation, PlanPicker, planName, usePlanPicker } from "./plan-picker";
+import { SetupSteps } from "./setup-steps";
 import { FinishChoice } from "./finish-choice";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
@@ -63,18 +65,31 @@ export function Choices({
   const mayConnect = useMay("providers.connect");
   const codex = firstSetup && list.find((p) => p.id === "codex" && !p.custom);
   const managed = useCodexStatus(!!codex && mayConnect);
+  const mayTest = useMay("providers.test");
+  const maySave = useMay("providers.set_default");
+  const catalogue = test && save && mayTest && maySave && mayConnect;
+  const program = firstSetup && list.find(isOpenCode);
+  const openStatus = useOpenCodeStatus(!!program && catalogue && !welcome?.remote);
+  const setup = openStatus.available && openStatus.query.data && program;
+  const openCode = catalogue
+    ? list.find((p) => canGuideOpenCode(p) || (p === setup && !!p.before_connect?.trim()))
+    : undefined;
   const picker = usePlanPicker(
-    welcome?.optionsKey,
+    welcome?.review ? undefined : welcome?.optionsKey,
     list,
-    !!(welcome?.resume || welcome?.review),
+    !!welcome?.resume,
+    openCode,
     managed.available ? managed.query.data : undefined,
   );
   const [offer] = useState(() => {
     if (!welcome || welcome.review) return;
-    const support = { local: local && choices, catalogue: test && save };
-    const p = firstOffer(list, support);
+    const support = { local: local && choices, catalogue };
+    const first = firstOffer(list, support);
+    // With no plan picker the recommended row appears immediately. Never
+    // replace an existing account or an already selectable local model.
+    const p = welcome.resume || first?.kind === "local" ? first : (openCode ?? first);
     const without = firstOffer(
-      list.filter((item) => !planName(item) && item.id !== "hermes"),
+      list.filter((item) => !planName(item) && item.id !== "hermes" && !isOpenCode(item)),
       support,
     );
     return {
@@ -87,18 +102,23 @@ export function Choices({
   });
   const usual = list.find((p) => p.id === offer?.id && p.custom === offer.custom);
   const alternative = list.find((p) => !p.custom && p.id === offer?.without);
-  const openCode =
-    !!alternative &&
-    isOpenCode(alternative) &&
-    alternative.state !== "not_installed" &&
-    !!alternative.before_connect &&
-    test &&
-    save;
   const guided = picker.enabled;
   const featured = !guided
     ? usual
-    : (picker.selected ?? (picker.without || alternative?.kind === "local" ? alternative : undefined));
+    : picker.checkingModels
+      ? openCode
+      : (picker.selected ?? (picker.without || alternative?.kind === "local" ? alternative : undefined));
+  const guiding =
+    featured &&
+    (featured === openCode || !!planName(featured)) &&
+    !(featured.connected && featured.state === "ready" && featured.answered_at) &&
+    (featured.state !== "not_installed" ||
+      featured.fix?.kind === "install" ||
+      featured === setup ||
+      (featured === codex && !!managed.query.data));
+  const showingOpenCode = !!featured && featured === openCode;
   const resuming = featured && (featured.default || featured.connected);
+  const featuredRow = useRef<HTMLUListElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   // Resume the list in this window only. Never store a form, key or consent,
   // or start discovery again because the window was reloaded.
@@ -121,18 +141,25 @@ export function Choices({
   };
   // Keep saved accounts together, including a program that needs reinstalling.
   // Use the initial IDs so a newly connected row keeps its dialog and focus.
-  const saved = list.filter((p) => p.connected && offer?.saved.includes(p.id) && p !== featured);
+  const saved = list.filter(
+    (p) =>
+      p.connected &&
+      (offer?.saved.includes(p.id) || (guided && offer?.resume && p === usual)) &&
+      p !== featured,
+  );
   const options = list.filter((p) => p !== featured && !saved.includes(p));
   const ready = (p: Provider) => {
     if (works(p) && (!firstSetup || p.default)) onReady?.();
   };
   const managedCodex = managed.available && managed.query.data && codex && options.includes(codex) && codex;
   // Keep the managed row in place while a release is checked, downloaded and selected.
-  const other = managedCodex ? options.filter((p) => p.id !== managedCodex.id) : options;
+  const managedOpenCode = setup && options.includes(setup) && setup;
+  const other = options.filter((p) => p !== managedCodex && p !== managedOpenCode);
   const here = other
     .filter((p) => p.kind !== "api" && p.state !== "not_installed")
     .sort((a, b) => Number(offersZenFree(b)) - Number(offersZenFree(a)));
-  const found = managedCodex && managedCodex.state !== "not_installed" ? [managedCodex, ...here] : here;
+  const found = managedCodex && managedCodex.state !== "not_installed" ? [managedCodex, ...here] : [...here];
+  if (managedOpenCode && managedOpenCode.state !== "not_installed") found.push(managedOpenCode);
   const installed =
     saved.some((p) => p.kind !== "api" && p.state !== "not_installed") ||
     (featured && featured.kind !== "api" && featured.state !== "not_installed") ||
@@ -149,15 +176,20 @@ export function Choices({
   const rest = absent.slice(offered.length);
   const plans = offered.every((p) => p.kind === "program");
   // A download started earlier needs its progress and cancellation controls on return.
-  const downloading = !!managedCodex && !!managed.query.data?.download;
-  const interrupted = !!managedCodex && !!managed.query.data?.download_recovery;
+  const openTransfer = !!setup && !!openStatus.query.data?.download;
+  const downloading =
+    (!!managedCodex && !!managed.query.data?.download) || (!!managedOpenCode && openTransfer);
+  const interrupted =
+    (!!managedCodex && !!managed.query.data?.download_recovery) ||
+    (!!managedOpenCode && !!openStatus.query.data?.download_recovery);
   if (welcome && downloading && !showOptions) expand(true);
   const checking = !!managedCodex && managed.query.data?.release_check?.outcome === "checking";
   const localFirst = featured?.kind === "local";
   const showLocal =
     !!welcome?.local &&
     !localFirst &&
-    ((guided && picker.without) || (!guided && !offer?.resume && (!featured || featured.kind === "api")));
+    ((guided && picker.without) ||
+      (!guided && !offer?.resume && (!featured || showingOpenCode || featured.kind === "api")));
   const pinned =
     checking ||
     downloading ||
@@ -170,6 +202,7 @@ export function Choices({
     canCheck ||
     here.length > 0 ||
     !!managedCodex ||
+    !!managedOpenCode ||
     absent.length > 0 ||
     keys.length > 0 ||
     (!!welcome?.local && !showLocal) ||
@@ -179,7 +212,11 @@ export function Choices({
     busy ||
     pinned ||
     !!welcome?.review ||
-    !!(picker.selected?.id === "codex" && managed.query.data?.download);
+    openTransfer ||
+    !!(
+      picker.selected?.id === "codex" &&
+      (managed.query.data?.download || managed.query.data?.release_check?.outcome === "checking")
+    );
   const hasOffer = !!featured || guided || !!saved.length || showLocal;
   const getCodex =
     featured === codex && codex && codex.state === "not_installed" && managed.available && managed.query.data;
@@ -216,6 +253,7 @@ export function Choices({
           key={p.id}
           p={p}
           plain={plain}
+          setupOpenCode={firstSetup && isOpenCode(p)}
           setupCodex={firstSetup && p.id === "codex" && !p.custom}
           main={
             !firstSetup && main && !busy && i === 0 && !p.before_connect && !p.note && nextFor(p) !== null
@@ -276,6 +314,13 @@ export function Choices({
           </List>
         </Section>
       )}
+      {managedOpenCode && (
+        <Section className="mb-0!" title={t("OpenCode on this Mac")}>
+          <List>
+            <ProviderRow p={managedOpenCode} setupOpenCode onReady={ready} />
+          </List>
+        </Section>
+      )}
       {!here.length && refresh}
       {here.length > 0 && (
         <Section className="mb-0! [&>header]:flex-wrap [&>header]:gap-y-1" title={pc.on} aside={refresh}>
@@ -292,6 +337,9 @@ export function Choices({
       )}
       {keys.length > 0 && (
         <Section className="mb-0!" title={t("Pay as you go with a key")}>
+          {welcome && alternative?.id === "openai" && keys.includes(alternative) && (
+            <p className="text-sm text-fg2 wrap-anywhere">{offerText(alternative)}</p>
+          )}
           {rows(extraKeys.length ? starters : keys, { plain: true })}
           {extraKeys.length > 0 && (
             <Button
@@ -349,38 +397,55 @@ export function Choices({
       }}
     >
       {(!localFirst || picker.without) && planPicker}
-      {showLocal && !openCode && welcome.local?.(true)}
+      {showLocal && !showingOpenCode && welcome.local?.(true)}
       {welcome && featured && (
         <div>
-          <p className="text-sm text-fg2 wrap-anywhere">
-            {resuming
-              ? featured.default
-                ? t("Usual AI across workspaces")
-                : t("Saved connection")
-              : offer?.resume
-                ? costWords(featured, pc.here)
-                : getCodex
-                  ? t(
-                      "Open Get Codex to review a download or choose a copy. Set up shows manual instructions.",
-                    )
-                  : offerText(featured)}
-          </p>
-          {picker.selected && !welcome.remote && !managed.query.data?.download && (
-            <CheckInstallation key={picker.selected.id} p={picker.selected} />
-          )}
-          <List>
-            <ProviderRow
-              key={JSON.stringify([featured.id, featured.base_url])}
+          {guiding && (
+            <SetupSteps
               p={featured}
-              plain={!resuming && !offer?.resume}
-              main={!getCodex && (!showLocal || openCode) && (!expanded || !!resuming) && !busy}
-              setupCodex={featured.id === "codex" && !featured.custom}
-              onReady={ready}
+              remote={!!welcome.remote}
+              managedOpenCode={featured === setup ? (openTransfer ? "downloading" : "available") : undefined}
+              codex={managed.available ? managed.query.data : undefined}
             />
-          </List>
+          )}
+          {!guiding && (
+            <p className="text-sm text-fg2 wrap-anywhere">
+              {resuming
+                ? featured.default
+                  ? t("Usual AI across workspaces")
+                  : t("Saved connection")
+                : offer?.resume
+                  ? costWords(featured, pc.here)
+                  : offerText(featured)}
+            </p>
+          )}
+          {guiding &&
+            !welcome.remote &&
+            !openTransfer &&
+            !(featured.id === "codex" && managed.query.data?.download) && (
+              <CheckInstallation key={featured.id} p={featured} />
+            )}
+          <ModelSetup value={showingOpenCode ? { key: welcome.optionsKey, row: featuredRow } : undefined}>
+            <List
+              ref={featuredRow}
+              tabIndex={-1}
+              aria-label={featured.name}
+              className="narrow:[&>li>div:first-child]:flex-col narrow:[&>li>div:first-child]:items-stretch narrow:[&>li>div:first-child>div:last-child]:flex-wrap narrow:[&_button]:h-auto narrow:[&_button]:min-h-8 narrow:[&_button]:max-w-full narrow:[&_button]:whitespace-normal"
+            >
+              <ProviderRow
+                key={JSON.stringify([featured.id, featured.base_url])}
+                p={featured}
+                plain={!resuming && !offer?.resume}
+                main={!getCodex && (!showLocal || showingOpenCode) && (!expanded || !!resuming) && !busy}
+                setupOpenCode={showingOpenCode && !welcome.remote}
+                setupCodex={featured.id === "codex" && !featured.custom}
+                onReady={ready}
+              />
+            </List>
+          </ModelSetup>
         </div>
       )}
-      {showLocal && openCode && welcome.local?.(false)}
+      {showLocal && showingOpenCode && welcome.local?.(false)}
       {localFirst && !picker.without && planPicker}
       {firstSetup && mayConnect && !error && !busy && !looking && !welcome?.review && (
         <FinishChoice list={list} refreshing={query.isFetching} primary={!!welcome && !featured} />

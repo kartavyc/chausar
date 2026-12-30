@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::path::Path;
 
-fn add(t: &mut tar::Builder<GzEncoder<Vec<u8>>>, path: &str, data: &str) {
+pub(super) fn add(t: &mut tar::Builder<GzEncoder<Vec<u8>>>, path: &str, data: &str) {
     let mut h = tar::Header::new_ustar();
     h.set_size(data.len() as u64);
     h.set_mode(0o755);
@@ -62,7 +62,7 @@ done
         CodexRelease {
             version: version.into(),
             bytes: bytes.len() as u64,
-            sha256: hex::encode(Sha256::digest(&bytes)),
+            digest: hex::encode(Sha256::digest(&bytes)),
         },
         bytes,
     )
@@ -71,7 +71,7 @@ done
 async fn fake(copies: &Copies, r: &CodexRelease, bytes: &[u8]) -> Result<()> {
     Checks::check(&copies.root, &Clock::manual(0), false, |_| async { Ok(Some(r.clone())) }).await?;
     copies
-        .fetch(&r.version, &r.sha256, |r, archive, job| async move {
+        .fetch(&r.version, &r.digest, |r, archive, job| async move {
             let chunks = futures::stream::iter(bytes.chunks(11).map(Ok::<_, ()>));
             release::receive(&r, &archive, &job, chunks).await?;
             assert_eq!(job.status().received, r.bytes);
@@ -114,7 +114,7 @@ async fn cancelled_interrupted_and_failed_updates_keep_the_verified_choice_and_c
     let (one, bytes) = bundle("0.181.0", release::TARGET, "0.181.0", "");
     fake(&m, &one, &bytes).await.unwrap();
     let revision = m.library().unwrap().revision;
-    m.select(&codex, &revision, Some(one.sha256.clone())).await.unwrap();
+    m.select(&codex, &revision, Some(one.digest.clone())).await.unwrap();
     let revision = m.library().unwrap().revision;
     let working = m.selected().await.unwrap().unwrap();
     let (two, valid) = bundle("0.182.0", release::TARGET, "0.182.0", "");
@@ -122,11 +122,11 @@ async fn cancelled_interrupted_and_failed_updates_keep_the_verified_choice_and_c
     Checks::check(&m.root, &clock, false, |_| async { Ok(Some(two.clone())) }).await.unwrap();
 
     let hold = |_, _, _| std::future::pending();
-    let mut first = Box::pin(m.fetch(&two.version, &two.sha256, hold));
+    let mut first = Box::pin(m.fetch(&two.version, &two.digest, hold));
     assert!(futures::poll!(&mut first).is_pending());
     let first_id = m.status(0).unwrap().download.unwrap().id;
     assert!(restarted.status(0).unwrap().download_recovery.is_none());
-    assert_eq!(restarted.fetch(&two.version, &two.sha256, hold).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(restarted.fetch(&two.version, &two.digest, hold).await.unwrap_err().code, Code::Conflict);
     assert_eq!(restarted.select(&codex, &revision, None).await.unwrap_err().code, Code::Conflict);
     m.cancel(&first_id).unwrap();
     first.await.unwrap();
@@ -135,7 +135,7 @@ async fn cancelled_interrupted_and_failed_updates_keep_the_verified_choice_and_c
     assert_eq!(cancelled.outcome, DownloadOutcome::Cancelled);
     assert_eq!(cancelled.release, two);
 
-    let mut second = Box::pin(m.fetch(&two.version, &two.sha256, hold));
+    let mut second = Box::pin(m.fetch(&two.version, &two.digest, hold));
     assert!(futures::poll!(&mut second).is_pending());
     let second_id = m.status(0).unwrap().download.unwrap().id;
     assert!(m.cancel(&first_id).is_err(), "an old cancel cannot stop a retry");
@@ -146,7 +146,7 @@ async fn cancelled_interrupted_and_failed_updates_keep_the_verified_choice_and_c
     // A process exit can leave both staging and a package renamed before the library saved.
     fs::create_dir(m.root.join(&second_id)).unwrap();
     fs::write(m.root.join(&second_id).join("download"), "partial").unwrap();
-    fs::create_dir(m.root.join(&two.sha256)).unwrap();
+    fs::create_dir(m.root.join(&two.digest)).unwrap();
     assert!(fake(&restarted, &two, &valid[1..]).await.is_err());
     assert!(!m.root.join(&second_id).exists());
     assert_eq!(m.status(0).unwrap().download_recovery.unwrap().outcome, DownloadOutcome::Failed);
@@ -155,11 +155,11 @@ async fn cancelled_interrupted_and_failed_updates_keep_the_verified_choice_and_c
 
     let (new_offer, _) = bundle("0.183.0", release::TARGET, "0.183.0", "");
     Checks::check(&m.root, &clock, false, |_| async { Ok(Some(new_offer)) }).await.unwrap();
-    assert!(m.fetch(&two.version, &two.sha256, |_, _, _| async { panic!("stale offer") }).await.is_err());
+    assert!(m.fetch(&two.version, &two.digest, |_, _, _| async { panic!("stale offer") }).await.is_err());
     fake(&restarted, &two, &valid).await.unwrap();
     let status = m.status(0).unwrap();
     assert!(status.download_recovery.is_none());
-    assert_eq!(status.selected, Some(one.sha256.clone()));
+    assert_eq!(status.selected, Some(one.digest.clone()));
     assert_eq!(m.selected().await.unwrap(), Some(working));
     assert_eq!(status.copies, vec![one, two]);
 }
@@ -175,8 +175,8 @@ async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version
     fake(m, &one, &bytes).await.unwrap();
     assert!(m.selected().await.unwrap().is_none());
     let before = m.library().unwrap().revision;
-    m.select(&codex, &before, Some(one.sha256.clone())).await.unwrap();
-    let program = m.root.join(&one.sha256).join("bin/codex");
+    m.select(&codex, &before, Some(one.digest.clone())).await.unwrap();
+    let program = m.root.join(&one.digest).join("bin/codex");
     assert_eq!(m.selected_version().unwrap().as_deref(), Some("0.181.0"));
     let selected = codex.launch().await.unwrap().unwrap();
     assert_eq!(selected.program, program);
@@ -189,16 +189,16 @@ async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version
     fake(m, &two, &valid).await.unwrap();
     let revision = m.library().unwrap().revision;
     assert!(m.select(&codex, &before, None).await.is_err());
-    assert!(m.remove(&revision, &one.sha256).is_err());
+    assert!(m.remove(&revision, &one.digest).is_err());
     let lock = codex.live.lock().await;
     assert!(m.select(&codex, &revision, None).await.is_err());
     drop(lock);
-    m.select(&codex, &revision, Some(two.sha256.clone())).await.unwrap();
-    assert!(m.selected().await.unwrap().unwrap().starts_with(m.root.join(&two.sha256)));
+    m.select(&codex, &revision, Some(two.digest.clone())).await.unwrap();
+    assert!(m.selected().await.unwrap().unwrap().starts_with(m.root.join(&two.digest)));
     let restored = Copies::new(m.root.clone());
-    restored.select(&codex, &restored.library().unwrap().revision, Some(one.sha256.clone())).await.unwrap();
+    restored.select(&codex, &restored.library().unwrap().revision, Some(one.digest.clone())).await.unwrap();
     assert_eq!(restored.selected().await.unwrap(), Some(program.clone()));
-    let helper = m.root.join(&one.sha256).join("codex-path/rg");
+    let helper = m.root.join(&one.digest).join("codex-path/rg");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&helper, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(m.selected_version().is_err(), "discovery must not claim a broken helper is usable");
@@ -208,9 +208,9 @@ async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version
     assert!(codex.launch().await.is_err(), "no fallback to a different program");
     m.select(&codex, &m.library().unwrap().revision, None).await.unwrap();
     assert!(m.selected().await.unwrap().is_none());
-    m.remove(&m.library().unwrap().revision, &one.sha256).unwrap();
+    m.remove(&m.library().unwrap().revision, &one.digest).unwrap();
     assert!(!program.exists());
-    assert!(m.root.join(&two.sha256).exists());
+    assert!(m.root.join(&two.digest).exists());
 }
 
 #[tokio::test]
@@ -219,8 +219,8 @@ async fn cancellation_and_review_match_only_the_exact_download() {
     let m = Copies::new(tmp.path().join("library"));
     let (r, _) = bundle("0.181.0", release::TARGET, "0.181.0", "");
     Checks::check(&m.root, &Clock::manual(0), false, |_| async { Ok(Some(r.clone())) }).await.unwrap();
-    assert_eq!(m.offer(&r.version, &r.sha256).unwrap(), r);
-    assert!(m.offer("0.182.0", &r.sha256).is_err());
+    assert_eq!(m.offer(&r.version, &r.digest).unwrap(), r);
+    assert!(m.offer("0.182.0", &r.digest).is_err());
     assert!(m.offer(&r.version, "different").is_err());
     let job = Arc::new(Progress::new(r));
     *m.job.lock().unwrap() = Some(job.clone());
@@ -249,7 +249,7 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
         fs::create_dir_all(&copies.root).unwrap();
         let mut lib = Library {
             revision: String::new(),
-            selected: Some(one.sha256.clone()),
+            selected: Some(one.digest.clone()),
             copies: vec![serde_json::from_value(json!({"release": one, "hashes": {}})).unwrap()],
             download_attempt: None,
             reviewed_through: None,
@@ -264,12 +264,12 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
         .await
         .unwrap();
     m.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
-    assert_eq!(m.offer(&two.version, &two.sha256).unwrap(), two);
-    assert!(m.offer(&two.version, &one.sha256).is_err());
+    assert_eq!(m.offer(&two.version, &two.digest).unwrap(), two);
+    assert!(m.offer(&two.version, &one.digest).is_err());
     assert_eq!(m.library().unwrap().revision, revision);
-    assert_eq!(m.library().unwrap().selected, Some(one.sha256));
+    assert_eq!(m.library().unwrap().selected, Some(one.digest));
     assert_eq!(m.library().unwrap().copies.len(), 1);
-    assert!(!m.root.join(&two.sha256).exists());
+    assert!(!m.root.join(&two.digest).exists());
     Checks::set_hourly(&m.root, clock.now(), false, None).unwrap();
     clock.advance(2 * chausar_kernel::HOUR);
     restarted.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
@@ -286,13 +286,13 @@ async fn switching_checks_activity_and_the_review_again_after_verification() {
     let before = m.library().unwrap().revision;
     let held = codex.live.lock().await;
     assert!(codex.switch_busy());
-    let result = m.select_checked(&codex, &before, Some(one.sha256.clone()), || panic!("busy")).await;
+    let result = m.select_checked(&codex, &before, Some(one.digest.clone()), || panic!("busy")).await;
     assert_eq!(result.unwrap_err().code, Code::Conflict);
     drop(held);
     assert!(!codex.switch_busy());
     let checked = std::cell::Cell::new(false);
     let result = m
-        .select_checked(&codex, &before, Some(one.sha256), || {
+        .select_checked(&codex, &before, Some(one.digest), || {
             if checked.replace(true) { Err(stale()) } else { Ok(()) }
         })
         .await;

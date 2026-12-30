@@ -103,11 +103,19 @@ impl Copies {
     where
         F: Future<Output = Result<()>> + Send,
     {
+        if !self.valid_release(&r) {
+            return Err(bad());
+        }
         let mut lib = self.library()?;
-        if lib.get(&r.sha256).is_ok() {
+        if lib.get(&r.digest).is_ok()
+            || (self.opencode.is_some() && lib.copies.iter().any(|c| c.release.version == r.version))
+        {
             return Err(stale());
         }
         if lib.copies.len() >= 5 {
+            if self.opencode.is_some() {
+                return Err(Error::conflict("Remove an unused OpenCode copy before downloading another."));
+            }
             return Err(Error::conflict("Remove an unused Codex copy before downloading another."));
         }
         crate::private::only_ours(&self.root)?;
@@ -167,15 +175,21 @@ impl Copies {
             _ = stop.cancelled() => return Ok(false),
             result = download(r.clone(), archive.clone(), progress.clone()) => result?,
         }
+        let opencode = self.opencode.is_some();
         let (stage, record) = tokio::task::spawn_blocking(move || {
-            let record = package::unpack(&archive, &stage.path.join("package"), r).map_err(|_| bad())?;
+            let folder = stage.path.join("package");
+            let record = if opencode {
+                super::opencode::unpack(&archive, &folder, r)?
+            } else {
+                package::unpack(&archive, &folder, r).map_err(|_| bad())?
+            };
             Ok::<_, Error>((stage, record))
         })
         .await??;
         let folder = stage.path.join("package");
         // The hourly grant covers transfer and file verification only. The reviewed
         // switch verifies the files again and runs the isolated probe before use.
-        if !progress.dispatch.automatic() {
+        if !opencode && !progress.dispatch.automatic() {
             tokio::select! {
                 biased;
                 _ = stop.cancelled() => return Ok(false),
@@ -192,7 +206,7 @@ impl Copies {
             job.take();
         }
         self.library()?.expect(&lib.revision)?;
-        let target = self.root.join(&record.release.sha256);
+        let target = self.root.join(&record.release.digest);
         // A crash after rename can leave an unselected package. Replace it only after verification.
         if target.symlink_metadata().is_ok() {
             package::dir(&target)?;

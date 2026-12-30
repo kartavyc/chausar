@@ -6,8 +6,12 @@ import { appendWords } from "./dictation";
 import type { Picked } from "./files";
 
 export type Draft = {
+  local_id?: string;
+  name?: string;
   source_draft?: string;
   checkpoint?: string;
+  // In memory only. Leaving the thread must not change which edit we check.
+  checkingSend?: { key: string; checkpoint?: string };
   cc?: ReplyCc;
   files?: Picked[];
   subject?: string;
@@ -65,9 +69,22 @@ export function useReplyDrafts(session?: object) {
   const put = (id: string, draft: Draft) =>
     setDrafts((was) => {
       const { [id]: previous, ...rest } = was;
-      const { files, subject, parent, cc, source_draft, checkpoint } = previous ?? {};
-      const next = { files, subject, parent, cc, source_draft, checkpoint, ...draft };
+      const { files, subject, parent, cc, source_draft, checkpoint, checkingSend, local_id, name } =
+        previous ?? {};
+      const next = {
+        files,
+        subject,
+        parent,
+        cc,
+        source_draft,
+        checkpoint,
+        checkingSend,
+        local_id,
+        name,
+        ...draft,
+      };
       if (
+        !next.name &&
         !next.text &&
         !next.files?.length &&
         !next.cc &&

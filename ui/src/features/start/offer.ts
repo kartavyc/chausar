@@ -14,6 +14,17 @@ function localCandidate(p: Provider) {
   );
 }
 
+// A missing row can arrive before the host has supplied any instructions.
+// Do not offer a setup dialog that can only check again.
+export function canGuideOpenCode(p: Provider) {
+  if (!isOpenCode(p) || !p.before_connect?.trim()) return false;
+  if (p.state !== "not_installed" && nextFor(p) !== "set_up") return true;
+  return (
+    p.fix?.kind === "install" &&
+    (!!p.fix.command?.trim() || (!!p.fix.url && /^https?:\/\//.test(p.fix.url) && URL.canParse(p.fix.url)))
+  );
+}
+
 /** Recommend a route, never an account or model to use without confirmation. */
 export function firstOffer(list: Provider[], support: Support) {
   const usual = list.filter((p) => p.default);
@@ -33,9 +44,7 @@ export function firstOffer(list: Provider[], support: Support) {
   const plan = programs.find((p) => p.id === "codex" || p.id === "claude");
   if (plan) return plan;
   if (support.catalogue) {
-    const program =
-      programs.find((p) => isOpenCode(p) && p.before_connect) ??
-      programs.find((p) => isHermes(p) || isAntigravity(p));
+    const program = programs.find(canGuideOpenCode) ?? programs.find((p) => isHermes(p) || isAntigravity(p));
     if (program) return program;
   }
   return available.find((p) => p.kind === "api" && p.id === "openai" && nextFor(p) === "key");

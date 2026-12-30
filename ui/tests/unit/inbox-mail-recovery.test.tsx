@@ -15,6 +15,7 @@ let token = "one",
   page: Document,
   root: Root;
 let type: (next: string) => void;
+let nameDraft: (next: string) => void;
 let finishAction: (() => void) | undefined;
 const file = { id: "f", name: "price.csv", path: "old/price.csv", sha256: "a".repeat(64), version: 2 };
 const saved = {
@@ -49,6 +50,9 @@ vi.mock("@/features/inbox/suggest", () => ({ Suggest: () => null }));
 vi.mock("@/features/inbox/library", () => ({ SavedReplies: () => null }));
 vi.mock("@/kit", () => ({
   confirm: async () => true,
+  Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  date: () => "30 Dec",
+  clock: () => "10 am",
   Button: ({ children, onClick, disabled, why }: ComponentProps<"button"> & { why?: string }) => (
     <button disabled={disabled || !!why} onClick={onClick}>
       {children}
@@ -59,11 +63,16 @@ vi.mock("@/kit", () => ({
     return <output>{value}</output>;
   },
   Field: ({ children }: { children: ReactNode }) => children,
-  Input: ({ value }: ComponentProps<"input">) => <output>{value}</output>,
+  Input: ({ value, maxLength, onChange }: ComponentProps<"input">) => {
+    if (maxLength === 60)
+      nameDraft = (next) => onChange!({ target: { value: next } } as React.ChangeEvent<HTMLInputElement>);
+    return <output>{value}</output>;
+  },
 }));
 
-function Inbox({ revision = "first" }: { revision?: string }) {
+function Inbox({ revision = "first", hidden }: { revision?: string; hidden?: boolean }) {
   const editor = useReplyDrafts();
+  if (hidden) return null;
   const view = {
     thread: { id: "order", connection_id: "desk", channel: "mail" },
     messages: [],
@@ -433,3 +442,192 @@ it("does not write over a different window's new reply after the previous send",
   expect(page.body.textContent).toContain("Save a separate draft");
   expect(manual).toHaveBeenCalledTimes(1);
 });
+
+const second = {
+  local_id: "2".repeat(32),
+  name: "Retail",
+  preview: "Small order",
+  updated_at: 10,
+  version: "retail-v1",
+  has_cc: false,
+  files: 0,
+};
+const listed = {
+  version: "base",
+  reply: saved,
+  choices: [
+    second,
+    {
+      ...second,
+      version: "base",
+      local_id: undefined,
+      name: undefined,
+      preview: saved.text,
+      has_cc: true,
+      files: 1,
+    },
+  ],
+};
+const retail = {
+  version: second.version,
+  local_id: second.local_id,
+  reply: {
+    name: second.name,
+    text: second.preview,
+    revision: "first",
+    key: "retail",
+    files: [],
+  },
+};
+
+it("switches the entire edit, never bringing the earlier Cc, file or subject into another draft", async () => {
+  call.mockResolvedValueOnce(listed).mockResolvedValueOnce(listed).mockResolvedValueOnce(retail);
+  await show();
+  expect(page.body.textContent).toContain(file.path);
+  await click("Local drafts");
+  expect(page.body.textContent).toContain("30 Dec · 10 am");
+  expect(page.body.textContent).toContain("Retail");
+  expect(page.body.textContent).toContain("Files · 1");
+  await click("Continue");
+  expect(page.body.textContent).toContain(second.preview);
+  expect(page.body.textContent).not.toContain(file.path);
+  expect(page.body.textContent).not.toContain(saved.cc.value);
+  expect(page.body.textContent).not.toContain(saved.subject);
+  expect(call.mock.calls.at(-1)![1].local_id).toBe(second.local_id);
+  await act(() => type("New quantity"));
+  call.mockResolvedValueOnce({ version: "retail-v2" });
+  await advance();
+  const update = call.mock.calls.at(-1)![1];
+  expect(update).toMatchObject({
+    editor: { local_id: second.local_id },
+    version: second.version,
+    reply: { name: second.name, text: "New quantity", files: [] },
+  });
+  expect(update.reply.cc).toBeUndefined();
+  await click("Save as draft");
+  expect(manual.mock.calls[0]![1].mail_recovery).toEqual({
+    login: await mailLogin(token),
+    local_id: second.local_id,
+    version: "retail-v2",
+  });
+});
+
+it("creates a named empty draft without copying private fields and keeps its name when cleared", async () => {
+  call
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce({ version: "new-slot" })
+    .mockResolvedValueOnce({ version: "stored" });
+  await show();
+  await click("Local drafts");
+  await act(() => nameDraft("retail"));
+  expect(button("New draft").getAttribute("disabled")).toBe("");
+  await act(() => nameDraft("आपूर्ति"));
+  await click("New draft");
+  const creation = call.mock.calls.at(-1)![1];
+  expect(creation.editor.local_id).toMatch(/^[a-f0-9]{32}$/);
+  expect(creation.reply).toEqual({ name: "आपूर्ति", key: expect.any(String), text: "", revision: "first" });
+  expect(page.body.textContent).not.toContain(file.path);
+  await act(() => type("New words"));
+  await act(() => type(""));
+  call.mockResolvedValueOnce({ version: "cleared" });
+  await advance();
+  expect(call.mock.calls.at(-1)![1]).toMatchObject({
+    editor: creation.editor,
+    version: "stored",
+    reply: { name: "आपूर्ति", text: "" },
+  });
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("keeps the current edit when another window replaced the preview before Continue", async () => {
+  call
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce({ ...retail, version: "newer" });
+  await show();
+  await click("Local drafts");
+  await click("Continue");
+  expect(page.body.textContent).toContain("Could not confirm this draft");
+  expect(page.body.textContent).toContain(saved.cc.value);
+  expect(page.body.textContent).toContain(file.path);
+  await advance();
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("discards only the reviewed sibling and keeps the current edit and version", async () => {
+  call.mockResolvedValueOnce(listed).mockResolvedValueOnce(listed).mockResolvedValueOnce({ version: "gone" });
+  await show();
+  await click("Local drafts");
+  await click("Discard");
+  expect(call.mock.calls.at(-1)![1]).toMatchObject({
+    editor: { local_id: second.local_id },
+    version: second.version,
+  });
+  expect(page.body.textContent).not.toContain(second.preview);
+  expect(page.body.textContent).toContain(saved.cc.value);
+  expect(page.body.textContent).toContain(file.path);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("after a named send failure checks the exact outbox key and keeps the independent original", async () => {
+  call.mockResolvedValueOnce(retail);
+  await show();
+  await click("Send");
+  const sent = manual.mock.calls[0]![1];
+  expect(sent.mail_recovery).toMatchObject({ local_id: second.local_id, version: second.version });
+  call
+    .mockResolvedValueOnce({ version: "consumed", local_id: second.local_id, submitted_key: sent.key })
+    .mockResolvedValueOnce({ ...listed, submitted_key: sent.key });
+  await act(async () => {
+    finishAction!();
+  });
+  await act(async () => {
+    await mailLogin(token);
+  });
+  expect(call.mock.calls.at(-2)![1]).toMatchObject({ local_id: second.local_id, check_key: sent.key });
+  expect(call.mock.calls.at(-1)![1].local_id).toBeUndefined();
+  expect(page.body.textContent).toContain(saved.cc.value);
+  expect(page.body.textContent).toContain(file.path);
+  expect(page.body.textContent).not.toContain(second.preview);
+  await advance();
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(manual).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])(
+  "rechecks a submitted edit after leaving and reopening the thread (named %s)",
+  async (named) => {
+    const initial = named
+      ? retail
+      : { version: "saved", reply: { text: "first", key: "base", revision: "first", files: [] } };
+    call.mockResolvedValueOnce(initial);
+    await show();
+    await act(() => type("corrected"));
+    await click("Send");
+    const submitted_key = manual.mock.calls[0]![1].key;
+    call.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      finishAction!();
+    });
+    await act(async () => {
+      await mailLogin(token);
+    });
+    await act(() => type("follow up"));
+    await act(() => root.render(<Inbox key={token} hidden />));
+    const local_id = named ? second.local_id : undefined;
+    call.mockResolvedValueOnce({ version: "after", local_id, submitted_key });
+    await show();
+    expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ local_id, check_key: submitted_key });
+    expect(page.body.textContent).toContain("follow up");
+    call.mockResolvedValueOnce({ version: "next" });
+    await advance();
+    expect(call.mock.calls.at(-1)?.[1]).toMatchObject({
+      editor: { local_id },
+      version: "after",
+      reply: { text: "follow up" },
+    });
+    expect(manual).toHaveBeenCalledTimes(1);
+  },
+);

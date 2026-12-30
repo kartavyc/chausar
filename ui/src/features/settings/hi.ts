@@ -463,6 +463,18 @@ export const hi = {
   "App updates": "ऐप के अपडेट",
   "Chausar {version}": "Chausar {version}",
   "This build uses manual updates.": "इस संस्करण को आपको ख़ुद अपडेट करना होगा।",
+  "Nix manages this copy. Update Chausar in the Nix profile or system configuration that installed it. Then quit and reopen Chausar to check the version here.":
+    "इस ऐप के अपडेट Nix से मिलते हैं। जिस Nix प्रोफ़ाइल या सिस्टम कॉन्फ़िगरेशन से Chausar इंस्टॉल किया था, वहीं इसे अपडेट करें। फिर Chausar बंद करके दोबारा खोलें और यहाँ संस्करण देखें।",
+  "Check for Chausar in your system’s package manager. After updating, quit and reopen Chausar to check the version here.":
+    "अपने सिस्टम के पैकेज मैनेजर में Chausar खोजें। अपडेट के बाद Chausar बंद करके दोबारा खोलें और यहाँ संस्करण देखें।",
+  "Chausar can’t update this copy in its current location. Get an updated copy from the same source or ask your administrator.":
+    "Chausar को इस जगह पर अपडेट नहीं किया जा सकता। जहाँ से ऐप मिला था, वहीं से नया संस्करण लें या अपने एडमिन से पूछें।",
+  "Get the latest version from the same place you got Chausar. Quit and reopen it to check the version here.":
+    "जहाँ से Chausar मिला था, वहीं से नया संस्करण लें। ऐप बंद करके दोबारा खोलें और यहाँ संस्करण देखें।",
+  "This download stays here until you quit Chausar. If you quit before installing, check for updates again when you reopen it.":
+    "यह डाउनलोड Chausar खुला रहने तक ही रहता है। अगर आप इंस्टॉल करने से पहले ऐप बंद करते हैं, तो उसे दोबारा खोलकर फिर से अपडेट खोजें।",
+  "Chausar could not download or verify the update. Check your connection and check for updates again.":
+    "Chausar अपडेट डाउनलोड नहीं कर पाया या उसकी पुष्टि नहीं हुई। अपना इंटरनेट कनेक्शन जाँचें और फिर से अपडेट खोजें।",
   "Check for updates at launch": "ऐप खोलते समय अपडेट खोजें",
   "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to download and install.":
     "अगली बार Chausar खोलने से यह डिवाइस दिन में एक बार हस्ताक्षरित रिलीज़ चैनल पर अपडेट खोज सकता है। डाउनलोड और इंस्टॉल कब करना है, यह आप तय करते हैं।",
@@ -472,6 +484,8 @@ export const hi = {
   "Downloads signed updates up to 256 MiB during the daily launch check. They stay in memory while Chausar is open. You review and install them yourself. Turn this off to stop a download. Manual downloads remain available.":
     "रोज़ ऐप खोलने की जाँच में 256 MiB तक के हस्ताक्षरित अपडेट डाउनलोड होते हैं। Chausar खुला रहने तक वे मेमोरी में रहते हैं। आप खुद देखकर इंस्टॉल करते हैं। डाउनलोड रोकने के लिए इसे बंद करें। आप खुद भी डाउनलोड कर सकते हैं।",
   "Downloading and verifying the update in the background…": "बैकग्राउंड में अपडेट डाउनलोड करके जाँच रहे हैं…",
+  "The last automatic check failed. Check your connection and try again here.":
+    "पिछली बार अपने आप अपडेट नहीं खोज सके। अपना इंटरनेट कनेक्शन जाँचें और यहाँ फिर से कोशिश करें।",
   "Automatic update checks are on.": "अपडेट की अपने आप जाँच चालू है।",
   "The update preference changed in another window. Review it and try again.":
     "अपडेट की सेटिंग दूसरी विंडो में बदली गई है। उसे देखकर फिर कोशिश करें।",

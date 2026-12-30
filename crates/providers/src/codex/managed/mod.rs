@@ -1,9 +1,10 @@
-//! Optional Chausar-only Codex packages. The selected copy is independent of
+//! Optional Chausar-only Codex and OpenCode packages. The selected copy is independent of
 //! sign-in, workspace settings and every other program on this Mac. A download
 //! never changes the selected program, even when this is the first copy.
 mod checks;
 mod download;
 mod lock;
+pub(crate) mod opencode;
 mod package;
 mod release;
 #[cfg(test)]
@@ -166,7 +167,7 @@ struct Library {
 
 impl Library {
     fn get(&self, sha: &str) -> Result<&CopyRecord> {
-        self.copies.iter().find(|c| c.release.sha256 == sha).ok_or_else(stale)
+        self.copies.iter().find(|c| c.release.digest == sha).ok_or_else(stale)
     }
     fn expect(&self, revision: &str) -> Result<()> {
         if self.revision != revision {
@@ -177,6 +178,7 @@ impl Library {
 }
 
 pub(crate) struct Copies {
+    opencode: Option<opencode::Registry>,
     root: PathBuf,
     job: Mutex<Option<Arc<Progress>>>,
     changing: tokio::sync::Mutex<()>,
@@ -215,7 +217,12 @@ impl Codex {
 
 impl Copies {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
+        Self {
+            opencode: None,
+            root,
+            job: Mutex::default(),
+            changing: tokio::sync::Mutex::new(()),
+        }
     }
 
     fn library(&self) -> Result<Library> {
@@ -233,10 +240,10 @@ impl Copies {
         let lib: Library = serde_json::from_slice(&package::json_bytes(&path)?).map_err(|_| bad())?;
         let mut seen = std::collections::HashSet::new();
         if lib.copies.len() > 5
-            || lib.copies.iter().any(|c| !c.release.valid() || !seen.insert(&c.release.sha256))
+            || lib.copies.iter().any(|c| !self.valid_release(&c.release) || !seen.insert(&c.release.digest))
             || lib.selected.as_ref().is_some_and(|s| lib.get(s).is_err())
-            || lib.reviewed_through.as_ref().is_some_and(|r| !r.valid())
-            || lib.download_attempt.as_ref().is_some_and(|a| !a.valid())
+            || lib.reviewed_through.as_ref().is_some_and(|r| !self.valid_release(r))
+            || lib.download_attempt.as_ref().is_some_and(|a| !a.valid() || !self.valid_release(&a.release))
         {
             return Err(bad());
         }
@@ -282,10 +289,14 @@ impl Copies {
             release_check: checks.status(now, lib.selected.is_some()),
             selected: lib.selected,
             copies: lib.copies.into_iter().map(|c| c.release).collect(),
-            available: checks.offer().cloned(),
+            available: checks.offer().filter(|r| self.valid_release(r)).cloned(),
             download,
             download_recovery,
-            system_found: super::system().is_some(),
+            system_found: if self.opencode.is_some() {
+                crate::paths::find("opencode").is_some()
+            } else {
+                super::system().is_some()
+            },
             switch_busy: None,
             switch_review: None,
             pending_switch: None,
@@ -300,7 +311,11 @@ impl Copies {
             return Ok(None);
         };
         let record = lib.get(id)?;
-        package::present(&self.root.join(id), record).map_err(|_| bad())?;
+        if self.opencode.is_some() {
+            opencode::present(&self.root.join(id), record)?;
+        } else {
+            package::present(&self.root.join(id), record).map_err(|_| bad())?;
+        }
         Ok(Some(record.release.version.clone()))
     }
 
@@ -311,13 +326,16 @@ impl Copies {
         let Some(id) = &lib.selected else {
             return Ok(None);
         };
+        if self.opencode.is_some() {
+            return opencode::verify(self.root.join(id), lib.get(id)?.clone()).await.map(Some);
+        }
         package::verify(self.root.join(id), lib.get(id)?.clone()).await.map(Some)
     }
 
-    fn offer(&self, version: &str, sha256: &str) -> Result<CodexRelease> {
+    fn offer(&self, version: &str, digest: &str) -> Result<CodexRelease> {
         Checks::load(&self.root)?
             .offer()
-            .filter(|r| r.version == version && r.sha256 == sha256)
+            .filter(|r| self.valid_release(r) && r.version == version && r.digest == digest)
             .cloned()
             .ok_or_else(stale)
     }
@@ -335,6 +353,9 @@ impl Copies {
         lib.expect(revision)?;
         let removed = lib.get(sha)?.release.clone();
         if lib.selected.as_deref() == Some(sha) {
+            if self.opencode.is_some() {
+                return Err(opencode::stale());
+            }
             return Err(Error::conflict("Switch to a different Codex copy before removing this one."));
         }
         let folder = self.root.join(sha);
@@ -343,7 +364,7 @@ impl Copies {
             fs::remove_dir_all(folder)?;
         }
         lib.remember(&removed);
-        lib.copies.retain(|c| c.release.sha256 != sha);
+        lib.copies.retain(|c| c.release.digest != sha);
         self.save(&mut lib)
     }
 
@@ -462,11 +483,11 @@ impl Copies {
             CodexAction::Check { hourly: None, preference: None } => {
                 let _library = self.lock_library()?.ok_or_else(busy)?;
                 self.library()?;
-                Checks::check(&self.root, clock, false, release::check).await?;
+                Checks::check(&self.root, clock, false, |d| self.check_release(d)).await?;
             }
             CodexAction::Download { version, sha256 } => {
                 self.fetch(&version, &sha256, |release, path, progress| async move {
-                    release::download(&release, &path, &progress).await
+                    self.download_release(&release, &path, &progress).await
                 })
                 .await?;
             }

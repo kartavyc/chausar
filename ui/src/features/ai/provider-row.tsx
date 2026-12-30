@@ -25,6 +25,7 @@ import {
 import { Plan } from "./plan";
 import { isCodexAccount } from "./plan-credits";
 import { useAsk, useAsking, works } from "./ask";
+import { OpenCodeCopies } from "./opencode-copies";
 import { CodexCopies } from "./codex-copies";
 import { LocalModels, isModelServer } from "./local-models";
 import { ModelList } from "./model-list";
@@ -69,6 +70,7 @@ export function ProviderRow({
   settings,
   usageLabel,
   setupCodex,
+  setupOpenCode,
   onSetup,
   onPick,
   onReady,
@@ -83,6 +85,7 @@ export function ProviderRow({
   settings?: boolean;
   usageLabel?: string;
   setupCodex?: boolean;
+  setupOpenCode?: boolean;
   /** Keep this row in its original settings section while a dialog is open. */
   onSetup?: (p: Provider | null) => void;
   onPick?: (p: Provider) => void;
@@ -479,6 +482,7 @@ export function ProviderRow({
                 <span className="sr-only">{p.name}</span>
               </Button>
             )}
+            {may && openCode && !setupOpenCode && <OpenCodeCopies p={p} />}
             {may && !setupCodex && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
             {may && !status && !access.pending && (p.connected || p.custom) && (
               <Menu
@@ -498,6 +502,11 @@ export function ProviderRow({
         {due && <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">{due}</p>}
         {detect.error && <ErrorNote error={detect.error} />}
         {connectionError && <ErrorNote error={connectionError} />}
+        {may && openCode && setupOpenCode && (
+          <div className="pb-2 pl-11 narrow:pl-0">
+            <OpenCodeCopies p={p} inline />
+          </div>
+        )}
         {may && setupCodex && (
           <div className="pb-3 pl-11 narrow:pl-0">
             <CodexCopies p={p} inline />

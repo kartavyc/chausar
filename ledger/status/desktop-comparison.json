@@ -577,7 +577,7 @@
         "id": "OB-providers-004",
         "status": "partial",
         "file": "ui/tests/e2e/ai-programs.spec.ts",
-        "note": "Installed OpenCode supports free model selection and in-session compaction. The desktop can also test and store a Go key directly in the vault with owner review. Direct Go inference is a separate connection from the installed program. Pinned program installation, automatic upgrades and real provider verification remain open."
+        "note": "On Mac an owner can review a pinned OpenCode copy, download, select, switch back or check for a newer version. Local fixtures cover program changes, no-key model choices, separate Go access and session compaction. Vendor downloads and live sessions remain unverified."
       },
       {
         "id": "OB-providers-005",
@@ -619,7 +619,7 @@
         "id": "OB-providers-011",
         "status": "partial",
         "file": "ui/tests/e2e/codex-update-consent.spec.ts",
-        "note": "Managed Codex on Mac has separate opt-ins for hourly checks and downloads. A newer copy waits for a reviewed switch. Local tests exercise progress, cancellation, restart, sign-in continuity and changed files. Other programs and live vendor downloads remain unverified."
+        "note": "Managed Mac copies of Codex and OpenCode keep hourly checks, downloading and activation separate. Local fixtures cover review, interruption, restart, selection and switching back. Other programs and live vendor downloads remain unverified."
       },
       {
         "id": "OB-providers-012",
@@ -785,9 +785,9 @@
       },
       {
         "id": "OB-browser-013",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/browser/tests/browser/idle.rs",
-        "note": "A local Chromium run proved individual sleep, selective restore and hour expiry. Active runs, uploads, drafts and kept tabs survive. Whole profiles also have a separate idle policy. Actual system memory pressure remains unverified."
+        "note": "Idle tabs sleep after 15 minutes, or five under memory pressure, and close after an hour. Tests exercised local Chromium, selective reopening, crash recovery, uploads, drafts, kept tabs and active work. A Mac supplied the normal reading. The tests simulated warning and critical pressure."
       },
       {
         "id": "OB-browser-014",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-mailbox-draft.spec.ts",
-        "note": "Local checks cover setup, folders, threads, templates, attachments and recovery. On compatible IMAP servers the owner can explicitly save, reopen, replace or discard a plain text reply. Uncertain results stop retries. Multiple drafts per thread, shared attachments and live interoperability remain open."
+        "file": "ui/tests/e2e/inbox-local-drafts.spec.ts",
+        "note": "A thread keeps the original reply and up to 20 named local drafts with independent files and Cc. Local checks cover switches, restart, concurrent edits, lost confirmation and explicit plain-text IMAP save, replace or discard. Files stay local. Live interoperability and mailbox draft attachments remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1609,7 +1609,7 @@
         "id": "OB-onboarding-002",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "The picker explains existing plans, local models and keyless OpenCode choices. An interrupted Mac Codex download keeps its progress. A keyboard recheck on a narrow screen finds an installed app without connecting. Hosted free access, animated guidance and downloads for every program remain unavailable."
+        "note": "The setup guide in English and Hindi separates installation, model choice, testing and saving. A local test restores the chosen model after reload and retries saving without repeating a paid test. Hosted models and live downloads remain unverified."
       },
       {
         "id": "OB-onboarding-003",
@@ -1789,7 +1789,7 @@
         "id": "OB-desktop_shell-007",
         "status": "partial",
         "file": "ui/tests/e2e/desktop-updates.spec.ts",
-        "note": "The sidebar opens a pending desktop update at its review controls in English and Hindi without checking or installing. A local bridge covers automatic download consent, changed releases, a busy engine and install confirmation. Signed live releases, actual restart and Nix remain open."
+        "note": "Separate download consent and reviewed idle restart apply to eligible installs. Managed, read-only and Nix installations give update directions instead. Tests use a simulated update bridge and installation fixtures. Actual signed replacement, restart and package-manager installation remain unverified."
       },
       {
         "id": "OB-desktop_shell-008",
@@ -2726,7 +2726,7 @@
         "name": "Download an update in the background and restart",
         "status": "partial",
         "file": "ui/tests/e2e/desktop-updates.spec.ts",
-        "note": "Separate consent allows a background download. An approved restart waits for idle and rechecks the version. The simulated updater did not install a signed release or restart the installed app.",
+        "note": "Automatic download and restart require separate choices on eligible builds. Managed installations show how to update instead. Local tests use a bridge and a simulated installer. A signed download and process restart remain unverified.",
         "upstream": [
           "apps/desktop/src/main/updates/auto-update.ts",
           "apps/desktop/src/main/windows/app-menu.ts"
@@ -3590,7 +3590,7 @@
         "name": "Keep a public link on the latest page revision",
         "status": "partial",
         "file": "ui/tests/e2e/dashboard-share-update.spec.ts",
-        "note": "An owner can update a protected snapshot at the same URL after reviewing all pages. Concurrent grant or data changes invalidate review. Publication remains explicit rather than automatic.",
+        "note": "A shared copy stays fixed by default. Owners can opt into layout updates at the same protected link and pin or roll back a revision. New text, figures, sources or changed access require review. Automatic updates to arbitrary content remain outside this scope.",
         "upstream": [
           "apps/api/src/content/pages.ts"
         ]

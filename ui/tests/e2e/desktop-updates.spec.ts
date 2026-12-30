@@ -308,3 +308,49 @@ for (const hindi of [false, true]) {
     expect(await page.evaluate(() => sessionStorage.getItem("unexpected-action"))).toBeNull();
   });
 }
+
+for (const hindi of [false, true]) {
+  test(`a Nix install shows the running version offline in ${hindi ? "Hindi" : "English"} without acting on a cached download`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace("Managed installation");
+    await page.addInitScript((hindi) => {
+      if (hindi) localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", sidebar: "rail" }));
+      Object.defineProperty(navigator, "onLine", { value: false });
+      Object.assign(window, {
+        __TAURI__: {
+          core: {
+            invoke: async (name: string, args: { action: string }) => {
+              if (name !== "desktop_update") throw Error("unsupported");
+              if (args.action !== "status") sessionStorage.setItem("unexpected-update", args.action);
+              return {
+                current: sessionStorage.getItem("installed") ?? "1.0.0",
+                enabled: false,
+                external: "nix",
+                available: "1.0.1",
+                prepared: 7,
+                automatic_checks: { on: true, download: true, revision: 8 },
+                restart_later: false,
+              };
+            },
+          },
+        },
+      });
+    }, hindi);
+    await app.open(page, "/settings/this-device", ws);
+    const panel = page.locator("#setting-app-updates");
+    await expect(panel).toContainText("Chausar 1.0.0");
+    await expect(panel).toContainText(hindi ? "Nix प्रोफ़ाइल" : "Nix profile");
+    await expect(panel.getByRole("button")).toHaveCount(0);
+    await expect(panel.getByRole("switch")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: hindi ? "अपडेट तैयार है" : "Update ready", exact: true }),
+    ).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.setItem("installed", "1.0.2"));
+    await page.reload();
+    await expect(panel).toContainText("Chausar 1.0.2");
+    await expect(panel).not.toContainText("1.0.1");
+    expect(await page.evaluate(() => sessionStorage.getItem("unexpected-update"))).toBeNull();
+  });
+}

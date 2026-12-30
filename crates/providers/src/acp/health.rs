@@ -66,7 +66,22 @@ impl Acp {
     fn to_test(&self) -> Fix {
         Fix::new(FixKind::Test, format!("Test {}", self.about.name))
     }
+    fn managed_presence(&self) -> Option<Health> {
+        match self.copies.as_ref()?.selected_version() {
+            Ok(Some(version)) => {
+                let mut h = Health::new(Found::Unproven);
+                h.models = self.known().models;
+                h.version = Some(version);
+                Some(h)
+            }
+            Ok(None) => None,
+            Err(e) => Some(Health::broken(&crate::codex::managed::opencode::explain(e))),
+        }
+    }
     fn presence(&self) -> Health {
+        if let Some(h) = self.managed_presence() {
+            return h;
+        }
         match self.program() {
             Some(_) => {
                 let mut h = Health::new(Found::Unproven);
@@ -169,7 +184,13 @@ impl Acp {
 
 #[async_trait]
 impl Backend for Acp {
+    fn opencode(&self) -> Option<&Acp> {
+        self.copies.as_ref().map(|_| self)
+    }
     async fn glance(&self) -> Health {
+        if let Some(h) = self.managed_presence() {
+            return h;
+        }
         if self.fixed.is_none() && !self.is_antigravity() {
             crate::paths::load().await;
         }
@@ -219,6 +240,12 @@ impl Backend for Acp {
     async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
         if self.is_antigravity() {
             return self.antigravity_login().await;
+        }
+        if self.managed_presence().is_some() {
+            return Err(Error::new(
+                Code::NotAllowedNow,
+                "Choose a no-key OpenCode model or connect OpenCode Go separately.",
+            ));
         }
         if self.launch().await.is_none() {
             return Err(self.missing());

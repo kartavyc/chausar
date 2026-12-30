@@ -4261,6 +4261,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the shared copy",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check the site and profile again before clearing data.",
       "crate": "browser"
     },
@@ -4613,6 +4617,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a different draft name for this conversation.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose a different personal workspace for each member.",
       "crate": "server"
     },
@@ -4627,6 +4635,10 @@
     {
       "text": "Choose a discovered MCP event and check its arguments.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose a draft name of up to 60 characters.",
+      "crate": "connect"
     },
     {
       "text": "Choose a file or folder to move, and where to.",
@@ -4759,6 +4771,10 @@
     {
       "text": "Choose a new task that can start right away.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose a no-key OpenCode model or connect OpenCode Go separately.",
+      "crate": "providers"
     },
     {
       "text": "Choose a one-to-one chat started by the owner.",
@@ -6305,6 +6321,10 @@
       "crate": "server"
     },
     {
+      "text": "Could not reach OpenCode on npm. Check your connection and try again.",
+      "crate": "providers"
+    },
+    {
       "text": "Could not reach Recall.ai.",
       "crate": "connect"
     },
@@ -6653,8 +6673,16 @@
       "crate": "dashboards"
     },
     {
+      "text": "Discard a local draft before creating another one.",
+      "crate": "connect"
+    },
+    {
       "text": "Discard a reply from mailbox Drafts",
       "crate": "connect"
+    },
+    {
+      "text": "Disconnect OpenCode before switching between the system and Chausar copies.",
+      "crate": "providers"
     },
     {
       "text": "Disconnect a company directory",
@@ -9705,6 +9733,10 @@
       "crate": "agents"
     },
     {
+      "text": "Keep the shared copy fixed",
+      "crate": "dashboards"
+    },
+    {
       "text": "Keep the version you have.",
       "crate": "market"
     },
@@ -10882,6 +10914,10 @@
     },
     {
       "text": "Manage Codex copies on this Mac",
+      "crate": "providers"
+    },
+    {
+      "text": "Manage OpenCode copies on this Mac",
       "crate": "providers"
     },
     {
@@ -12769,6 +12805,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the owner on this Mac can manage OpenCode copies.",
+      "crate": "providers"
+    },
+    {
       "text": "Only the owner on this computer can change local script access.",
       "crate": "agents"
     },
@@ -13379,6 +13419,14 @@
     {
       "text": "OpenAI, with the connected account: the sound of the recording, as compressed audio. Not the picture.",
       "crate": "content"
+    },
+    {
+      "text": "OpenCode could not be verified. Check for updates or choose another copy.",
+      "crate": "providers"
+    },
+    {
+      "text": "OpenCode is busy. Finish the current work or check and try again.",
+      "crate": "providers"
     },
     {
       "text": "OpenRouter refused this request because of a credit or spending limit.",
@@ -15189,6 +15237,10 @@
       "crate": "providers"
     },
     {
+      "text": "Remove an unused OpenCode copy before downloading another.",
+      "crate": "providers"
+    },
+    {
       "text": "Remove backgrounds from photos on this computer, with no per-image fee.",
       "crate": "content"
     },
@@ -15991,6 +16043,10 @@
     {
       "text": "Review the current settings again before starting an attempt.",
       "crate": "workflows"
+    },
+    {
+      "text": "Review the current version or keep the shared copy.",
+      "crate": "dashboards"
     },
     {
       "text": "Review the customer’s status before adding an update.",
@@ -17922,6 +17978,10 @@
     },
     {
       "text": "Show Codex copies on this Mac",
+      "crate": "providers"
+    },
+    {
+      "text": "Show OpenCode copies on this Mac",
       "crate": "providers"
     },
     {
@@ -20685,6 +20745,10 @@
       "crate": "server"
     },
     {
+      "text": "The OpenCode choices changed. Refresh the list and try again.",
+      "crate": "providers"
+    },
+    {
       "text": "The PDF cannot be opened; it may be damaged.",
       "crate": "files"
     },
@@ -21483,6 +21547,10 @@
     {
       "text": "The draft, team or lead changed. Review the recipients again.",
       "crate": "agents"
+    },
+    {
+      "text": "The earlier copy cannot be reproduced with the same data.",
+      "crate": "dashboards"
     },
     {
       "text": "The email address {m}.",

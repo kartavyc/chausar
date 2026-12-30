@@ -59,6 +59,7 @@ struct Known {
 }
 pub struct Acp {
     about: Program,
+    pub(crate) copies: Option<crate::codex::managed::Copies>,
     pub(crate) registry_digest: Option<String>,
     /// A fixed start, for tests. Otherwise the program is looked for.
     fixed: Option<Launch>,
@@ -114,6 +115,7 @@ impl Acp {
         Self {
             about,
             registry_digest: None,
+            copies: None,
             fixed,
             bridge: bridge::ours(),
             place,
@@ -204,7 +206,13 @@ impl Acp {
     async fn start(&self, mut errand: Errand) -> Result<Live> {
         let goal_review = errand.goal_review;
         let confined = self.confinement(goal_review, cell::can())?;
-        let mut l = self.launch().await.ok_or_else(|| self.missing())?;
+        let mut l = if let Some(copies) = &self.copies
+            && let Some(path) = copies.selected().await.map_err(crate::codex::managed::opencode::explain)?
+        {
+            crate::codex::managed::opencode::managed_launch(path, &self.place)?
+        } else {
+            self.launch().await.ok_or_else(|| self.missing())?
+        };
         if self.is_antigravity() {
             self.prepare_antigravity(&mut l).await?;
         }

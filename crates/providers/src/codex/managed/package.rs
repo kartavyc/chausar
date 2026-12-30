@@ -50,7 +50,7 @@ pub(super) fn json_bytes(path: &Path) -> Result<Vec<u8>> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct CopyRecord {
     pub release: CodexRelease,
-    hashes: BTreeMap<String, String>,
+    pub(super) hashes: BTreeMap<String, String>,
 }
 
 pub(super) fn unpack(archive: &Path, folder: &Path, release: CodexRelease) -> Result<CopyRecord> {

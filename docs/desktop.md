@@ -70,10 +70,20 @@ installed desktop with its bundled loopback engine and Google Workspace.
 Settings → This device → App updates shows the installed version. Local builds have no
 release key or update address and need manual replacement.
 
-On a signed release, choose **Check for updates** to look for a newer version.
+When the running app resolves into the Nix store, update it through the Nix
+profile or system configuration that supplied it. For a Debian or RPM package,
+check your system’s package manager. If Chausar cannot replace its copy, use
+the original source or ask your administrator. Quit and reopen Chausar after
+updating, then check the version here. The app does not contact a release
+service, stage a download or offer installation on these copies, even with
+saved consent from another build.
+
+On a writable signed app with in-app updates, choose **Check for updates** to look for a newer version.
 **Check for updates at launch** allows a daily check when the app opens.
 **Download updates in the background** is a separate choice. Turning it off can
 stop a background download. A verified download stays in memory while Chausar is open.
+If you quit before installing, check again after reopening. If the launch check
+fails, reconnect and use **Check for updates** to retry without waiting a day.
 
 A shortcut above Settings opens the pending version for review. It reads local
 status only. Opening the shortcut never starts a check, download or restart.

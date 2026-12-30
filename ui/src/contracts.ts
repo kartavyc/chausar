@@ -4569,6 +4569,15 @@ export type Dashboard = {
   updated_at: number;
 };
 
+export type DashboardLinkStatus = {
+  mode: LinkMode;
+  revision: string;
+  published_version?: number | null;
+  published_at?: number | null;
+  previous_version?: number | null;
+  expires_at?: number | null;
+};
+
 export type DashboardRevision = {
   id: string;
   comment_id: string;
@@ -8540,6 +8549,8 @@ export type LinkInput2 = {
   review: string;
 };
 
+export type LinkMode = "fixed" | "following" | "paused";
+
 export type LinkObject = {
   person_id: string;
   object_id: string;
@@ -8562,10 +8573,13 @@ export type LinkProtection = "day" | "week" | "month";
 
 export type LinkUpdatePreview = {
   version: number;
+  current: number;
   created_at: number;
   expires_at?: number | null;
   html: string;
   content: string;
+  /** Separate consent, only for a protected link and the current version. */
+  follow_content?: string | null;
 };
 
 export type LinkedFolder = {
@@ -8841,11 +8855,24 @@ export type MailBlock = {
   spans: MailSpan[];
 };
 
+export type MailChoice = {
+  local_id?: string | null;
+  name?: string | null;
+  version: string;
+  updated_at: number;
+  preview: string;
+  files: number;
+  has_cc: boolean;
+};
+
 export type MailEditor = {
   thread_id: string;
   mail_edit: string;
   reply_revision: string;
   login: string;
+  local_id?: string | null;
+  /** On a fresh visit, open the most recently edited local reply. */
+  resume?: boolean;
   /** Check whether this exact edit reached the outbox before a lost or failed response. */
   check_key?: string | null;
 };
@@ -8879,6 +8906,8 @@ export type MailPdfPage = {
 };
 
 export type MailRecovery = {
+  local_id?: string | null;
+  choices: MailChoice[];
   version: string;
   /** The edit is already in this thread's outbox. This does not confirm delivery. */
   submitted_key?: string | null;
@@ -8887,6 +8916,7 @@ export type MailRecovery = {
 
 export type MailRecoveryVersion = {
   login: string;
+  local_id?: string | null;
   version: string;
 };
 
@@ -8923,6 +8953,8 @@ export type MailboxDraftRequest = {
   source: string;
   from: string;
   to: string;
+  /** If opened from a local editor, compare its version throughout review. */
+  mail_recovery?: MailRecoveryVersion | null;
   /** Omitted to inspect or discard the current copy. */
   reply?: MailboxLetter | null;
 };
@@ -11286,6 +11318,61 @@ export type OpenBrowser2 = {
   authorization?: string | null;
 };
 
+export type OpenCodeAction = {
+  action: "check";
+  hourly?: boolean | null;
+  preference?: string | null;
+} | {
+  action: "automatic_downloads";
+  enabled: boolean;
+  preference: string;
+  revision: string;
+} | {
+  action: "download";
+  version: string;
+  digest: string;
+  bytes: number;
+} | {
+  action: "cancel";
+  id: string;
+} | {
+  action: "use";
+  revision: string;
+  digest: string;
+  reviewed_connection?: string | null;
+} | {
+  action: "use_system";
+  revision: string;
+} | {
+  action: "remove";
+  revision: string;
+  digest: string;
+};
+
+export type OpenCodeProgram = {
+  revision: string;
+  selected?: string | null;
+  copies: OpenCodeRelease[];
+  baseline: OpenCodeRelease;
+  available?: OpenCodeRelease | null;
+  download?: CodexDownload | null;
+  download_recovery?: OpenCodeRecovery | null;
+  release_check: CheckStatus;
+  system_found: boolean;
+  switch_busy: boolean;
+};
+
+export type OpenCodeRecovery = {
+  release: OpenCodeRelease;
+  outcome: DownloadOutcome;
+};
+
+export type OpenCodeRelease = {
+  version: string;
+  bytes: number;
+  digest: string;
+};
+
 export type OpenIn = {
   /** Folder to start in; leave out for the top of the workspace's files. */
   cwd?: string | null;
@@ -12875,6 +12962,11 @@ export type PieceToPost = {
 export type Pin = {
   run_id: string;
   candidate_id: string;
+};
+
+export type PinDashboardLink = {
+  id: string;
+  revision: string;
 };
 
 export type Placed = {
@@ -16232,6 +16324,11 @@ export type ReviewComparison = {
   input_bytes: number;
   agent_micros: number;
   review_micros: number;
+};
+
+export type ReviewDashboardLink = {
+  id: string;
+  rollback?: boolean;
 };
 
 export type ReviewDelegatedAccess = {
@@ -21020,6 +21117,7 @@ export type UnfinishedCc = {
 };
 
 export type UnfinishedReply = {
+  name?: string | null;
   key: string;
   text: string;
   revision: string;
@@ -21094,8 +21192,10 @@ export type UpdateAttention = "silent" | "review";
 
 export type UpdateDashboardLink = {
   id: string;
-  /** The exact link, previous copy and replacement from dashboards.update_link_preview. */
+  /** Use follow_content for following, content for a fixed replacement. */
   content: string;
+  follow?: boolean;
+  rollback?: boolean;
 };
 
 export type UpdateInput = {
@@ -24520,6 +24620,8 @@ export interface Ops {
   "dashboards.get": { input: Id3; output: Dashboard };
   /** Take over or hand back a dashboard (write) */
   "dashboards.hold": { input: Hold2; output: Dashboard };
+  /** Check the shared copy (read) */
+  "dashboards.link_status": { input: Id3; output: DashboardLinkStatus };
   /** Dashboards (read) */
   "dashboards.list": { input: Empty; output: Dashboard[] };
   /** Margins by customer (read) */
@@ -24540,6 +24642,8 @@ export interface Ops {
   "dashboards.page_routines": { input: Id3; output: PageRoutineList[] };
   /** Change a record on a shared page (write) */
   "dashboards.page_update_record": { input: PageRecordChange; output: Done };
+  /** Keep the shared copy fixed (write) */
+  "dashboards.pin_link": { input: PinDashboardLink; output: null };
   /** Publish a snapshot (publish) */
   "dashboards.publish": { input: Publish; output: Published };
   /** See what publishing would share (read) */
@@ -24593,7 +24697,7 @@ export interface Ops {
   /** Update the published snapshot (publish) */
   "dashboards.update_link": { input: UpdateDashboardLink; output: number };
   /** Preview changes to the published snapshot (read) */
-  "dashboards.update_link_preview": { input: Id3; output: LinkUpdatePreview };
+  "dashboards.update_link_preview": { input: ReviewDashboardLink; output: LinkUpdatePreview };
   /** Earlier versions (read) */
   "dashboards.versions": { input: Id3; output: Version[] };
   /** How workflows ended (read) */
@@ -25710,6 +25814,10 @@ export interface Ops {
   "providers.install_acp": { input: InstallAcp; output: Provider };
   /** List AI providers (read) */
   "providers.list": { input: Empty; output: Provider[] };
+  /** Manage OpenCode copies on this Mac (admin) */
+  "providers.opencode_program": { input: OpenCodeAction; output: OpenCodeProgram };
+  /** Show OpenCode copies on this Mac (read) */
+  "providers.opencode_status": { input: Empty; output: OpenCodeProgram | null };
   /** Check for newly installed AI programs (fetch) */
   "providers.recheck": { input: Recheck; output: ProgramPresence[] };
   /** Remove your own AI provider (admin) */

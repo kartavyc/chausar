@@ -302,6 +302,9 @@ it("retries saving an answered model without sending another test", async () => 
   await click("Test and use by default");
   await tick();
   expect(container.textContent).toContain("Could not save the usual model.");
+  expect(container.ownerDocument.activeElement.textContent).toContain(
+    "Save again here without sending another test.",
+  );
   await click("Save as usual model");
   await tick();
   expect(session.call.mock.calls.map(([name]) => name)).toEqual([
@@ -626,4 +629,57 @@ it("retires a save-only retry after the tested program's access changes", async 
   expect(button("Test and use by default")).toBeDefined();
   expect(session.call).toHaveBeenCalledTimes(2);
   expect(ready).not.toHaveBeenCalled();
+});
+
+it("restores only an explicitly chosen Zen model in the same setup window and connection", async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  });
+  const connection = { ...connected, default: true, work_revision: "one", account: "Private fixture" };
+  const show = async (optionsKey = "fixture", program = connection) => {
+    session.list = [program];
+    await act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <TipProvider>
+            <Choices
+              key={optionsKey}
+              firstSetup
+              checkOnOpen={false}
+              welcome={{ optionsKey, resume: true, review: false, local: null, accounts: null }}
+            />
+          </TipProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await click("Choose a modelOpenCode");
+  };
+  const checked = () =>
+    radios()
+      .filter((el) => props(el).checked)
+      .map((el) => props(el).value);
+  await show();
+  expect(checked()).toEqual([]);
+  await select(chosen.id);
+  await click("Cancel");
+  expect([...stored.values()].map((value) => JSON.parse(value))).toEqual([
+    { revision: "one", model: chosen.id },
+  ]);
+  await show("another login");
+  expect(checked()).toEqual([]);
+  await show();
+  expect(checked()).toEqual([chosen.id]);
+  await click("Cancel");
+  await show("fixture", { ...connection, work_revision: "changed" });
+  expect(checked()).toEqual([]);
+  await select(paid.id);
+  await click("Cancel");
+  await show();
+  expect(checked()).toEqual([]);
+  expect(stored.size).toBe(0);
+  expect(session.call).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });

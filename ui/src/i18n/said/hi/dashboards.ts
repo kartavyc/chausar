@@ -6,6 +6,11 @@ export const hi: Words = {
   "Change one-time field access": "एक बार फ़ील्ड बदलने की अनुमति बदलें",
   "Read fields shared with this device": "इस डिवाइस के साथ साझा की गई फ़ील्ड पढ़ें",
   "Save a shared field once": "साझा फ़ील्ड एक बार सहेजें",
+  "Check the shared copy": "साझा कॉपी जाँचें",
+  "Keep the shared copy fixed": "यही साझा कॉपी रखें",
+  "The earlier copy cannot be reproduced with the same data.":
+    "उन्हीं आँकड़ों से पुरानी कॉपी दोबारा नहीं बनाई जा सकती।",
+  "Review the current version or keep the shared copy.": "मौजूदा संस्करण जाँचें या साझा कॉपी वैसी ही रखें।",
   Dashboard: "डैशबोर्ड",
   "This page’s original chat is unavailable.": "इस पेज की मूल चैट उपलब्ध नहीं है।",
   "Check your access and reopen the page.": "अपनी पहुँच जाँचें और पेज फिर से खोलें।",

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Provider } from "@/engine";
 import { CodexCopies } from "@/features/ai/codex-copies";
+import { OpenCodeCopies } from "@/features/ai/opencode-copies";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document } from "./fake-dom";
 
@@ -387,4 +388,56 @@ it("keeps download consent unavailable on a system copy and an older checks-only
   expect(page.body.textContent).toContain("Hourly checks will run when a Chausar copy is selected.");
   expect(page.body.textContent).not.toContain("Turn on automatic downloads");
   expect(mutate).not.toHaveBeenCalled();
+});
+
+it("reviews OpenCode updates separately from switching and binds rollback to the connected account", async () => {
+  const first = { version: "2.4.5", bytes: 117366346, digest: "ab".repeat(32) };
+  const next = { version: "2.901.0", bytes: 120000000, digest: "cd".repeat(64) };
+  const account = {
+    ...profile,
+    id: "opencode",
+    continuity: { revision: "connected", in_use: false, waiting: false, backup: false, expires_soon: false },
+  };
+  program = {
+    ...initial,
+    baseline: first,
+    copies: [first, next],
+    selected: next.digest,
+    available: next,
+    switch_busy: false,
+    release_check: {
+      ...initial.release_check,
+      hourly: true,
+      automatic_downloads: false,
+      preference: "seen",
+      outcome: "succeeded",
+    },
+  };
+  await act(() => root.render(<OpenCodeCopies p={account} />));
+  await click("Manage OpenCode");
+  expect(read).toHaveBeenCalledWith("providers.opencode_status");
+  expect(page.body.textContent).toContain("SHA-512");
+  expect(page.body.textContent).toContain("Disconnect OpenCode");
+  expect(mutate).not.toHaveBeenCalled();
+  confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
+  await click("Turn on automatic downloads");
+  expect(confirm.mock.calls.at(-1)?.[0].about).toContain("from npm");
+  expect(mutate).not.toHaveBeenCalled();
+  await click("Turn on automatic downloads");
+  expect(mutate).toHaveBeenLastCalledWith(
+    { action: "automatic_downloads", enabled: true, preference: "seen", revision: "fixture" },
+    { onError: expect.any(Function) },
+  );
+  await click("Use 2.4.5");
+  expect(mutate).toHaveBeenLastCalledWith(
+    { action: "use", digest: first.digest, revision: "fixture", reviewed_connection: "connected" },
+    { onError: expect.any(Function) },
+  );
+});
+
+it("does not read the OpenCode library on a paired device", async () => {
+  person = { role: "owner", device_id: "fixture-device" };
+  await act(() => root.render(<OpenCodeCopies p={profile} />));
+  expect(read).not.toHaveBeenCalledWith("providers.opencode_status");
+  expect(page.body.textContent).toBe("");
 });

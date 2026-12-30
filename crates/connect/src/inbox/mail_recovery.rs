@@ -11,6 +11,8 @@ use serde_json::json;
 #[serde(deny_unknown_fields)]
 pub struct MailRecoveryVersion {
     login: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    local_id: Option<String>,
     version: String,
 }
 
@@ -21,6 +23,11 @@ struct MailEditor {
     mail_edit: String,
     reply_revision: String,
     login: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    local_id: Option<String>,
+    /// On a fresh visit, open the most recently edited local reply.
+    #[serde(default)]
+    resume: bool,
     /// Check whether this exact edit reached the outbox before a lost or failed response.
     #[serde(default)]
     check_key: Option<String>,
@@ -38,6 +45,8 @@ struct UnfinishedCc {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UnfinishedReply {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     key: String,
     text: String,
     revision: String,
@@ -54,7 +63,24 @@ struct UnfinishedReply {
 }
 
 #[derive(Serialize, JsonSchema)]
+struct MailChoice {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    version: String,
+    updated_at: Ms,
+    preview: String,
+    files: usize,
+    has_cc: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
 struct MailRecovery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    choices: Vec<MailChoice>,
     version: String,
     /// The edit is already in this thread's outbox. This does not confirm delivery.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,6 +130,7 @@ pub(super) fn binding(c: &Ctx, db: &Db, t: &Thread) -> Result<String> {
 }
 
 struct Slot {
+    root: String,
     id: String,
     basis: String,
     generation: Option<String>,
@@ -111,7 +138,11 @@ struct Slot {
 
 impl Slot {
     fn version(&self) -> String {
-        content_hash(&json!([self.basis, self.generation]))
+        self.version_for(&self.id, self.generation.as_deref())
+    }
+
+    fn version_for(&self, id: &str, generation: Option<&str>) -> String {
+        content_hash(&json!([id, self.basis, generation]))
     }
 
     fn name(&self) -> String {
@@ -142,7 +173,16 @@ fn slot(c: &Ctx, db: &Db, t: &Thread, editor: &MailEditor) -> Result<Slot> {
     if person.asked_forgotten || person.opted_out_at.is_some() {
         return Err(nothing_here());
     }
-    let id = content_hash(&json!([t.workspace_id, t.id, account, editor.login]));
+    let root = content_hash(&json!([t.workspace_id, t.id, account, editor.login]));
+    // Keep the original slot and its existing erasure triggers. A name is
+    // private and editable, never a vault key or a route to another login.
+    let id = match &editor.local_id {
+        None => root.clone(),
+        Some(local) if local.len() == 32 && local.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            format!("{root}:{local}")
+        }
+        _ => return Err(assist::changed()),
+    };
     let generation = db
         .query_row(
             "SELECT version FROM inbox_mail_recovery WHERE id=? AND workspace_id=? AND thread_id=?",
@@ -156,8 +196,8 @@ fn slot(c: &Ctx, db: &Db, t: &Thread, editor: &MailEditor) -> Result<Slot> {
     let outbox = q
         .query_map(params![t.id, t.workspace_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let basis = content_hash(&json!([id, revision, outbox]));
-    Ok(Slot { id, basis, generation })
+    let basis = content_hash(&json!([revision, outbox]));
+    Ok(Slot { root, id, basis, generation })
 }
 
 fn read(c: &Ctx, editor: MailEditor) -> Result<MailRecovery> {
@@ -178,20 +218,110 @@ fn read(c: &Ctx, editor: MailEditor) -> Result<MailRecovery> {
         } else {
             None
         };
-        let mut result = MailRecovery { version: s.version(), submitted_key, reply: None };
-        if s.generation.is_some()
-            && let Some((secret, _)) = c.k.vault().versioned_in(&db, &s.name())?
-        {
-            let reply: UnfinishedReply =
-                serde_json::from_str(secret.expose()).map_err(|_| assist::changed())?;
-            // A manual save may have reached an older engine or finished
-            // without a response. A used key is never a new composition.
-            if !submitted(&db, &t, &reply.key)? {
+        let mut result = MailRecovery {
+            local_id: editor.local_id,
+            version: s.version(),
+            submitted_key,
+            reply: None,
+            choices: vec![],
+        };
+        for LocalCopy { id, generation, updated_at, reply } in copies(c, &db, &t, &s)? {
+            if submitted(&db, &t, &reply.key)? {
+                continue;
+            }
+            let local_id = id.strip_prefix(&format!("{}:", s.root)).map(str::to_owned);
+            let version = s.version_for(&id, Some(&generation));
+            let preview = reply.text.chars().take(120).collect::<String>();
+            result.choices.push(MailChoice {
+                local_id: local_id.clone(),
+                name: reply.name.clone(),
+                version: version.clone(),
+                updated_at,
+                preview,
+                files: reply.files.len(),
+                has_cc: reply.cc.is_some(),
+            });
+            let selected = if editor.resume { result.reply.is_none() } else { id == s.id };
+            if selected {
+                result.local_id = local_id;
+                result.version = version;
                 result.reply = Some(reply);
             }
         }
         Ok(result)
     })
+}
+
+struct LocalCopy {
+    id: String,
+    generation: String,
+    updated_at: Ms,
+    reply: UnfinishedReply,
+}
+
+// Only the current login's live copies. Empty generations from discard
+// participate in version checks, never in the list or the limit.
+fn copies(c: &Ctx, db: &Db, t: &Thread, s: &Slot) -> Result<Vec<LocalCopy>> {
+    let mut q = db.prepare_cached(
+        "SELECT r.id,r.version,v.updated_at FROM inbox_mail_recovery r
+         JOIN secrets v ON v.name=?1 || r.id
+         WHERE r.workspace_id=?2 AND r.thread_id=?3 AND (r.id=?4 OR r.id GLOB ?5)
+         ORDER BY v.updated_at DESC,r.version DESC",
+    )?;
+    let prefix = chausar_kernel::vault::MAIL_REPLY_PREFIX;
+    let mut rows = q.query(params![prefix, t.workspace_id, t.id, s.root, format!("{}:*", s.root)])?;
+    let mut items = vec![];
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let (secret, _) =
+            c.k.vault().versioned_in(db, &format!("{prefix}{id}"))?.ok_or_else(assist::changed)?;
+        let reply = serde_json::from_str(secret.expose()).map_err(|_| assist::changed())?;
+        items.push(LocalCopy { id, generation: row.get(1)?, updated_at: row.get(2)?, reply });
+    }
+    Ok(items)
+}
+
+fn check_name(c: &Ctx, db: &Db, t: &Thread, s: &Slot, reply: &UnfinishedReply) -> Result<()> {
+    if let Some(name) = &reply.name {
+        let hidden = |ch: char| {
+            ch.is_control()
+                || matches!(ch, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        };
+        if name.is_empty() || name.trim() != name || name.chars().count() > 60 || name.chars().any(hidden) {
+            return Err(Error::invalid("Choose a draft name of up to 60 characters."));
+        }
+        pairing::leave_out(name)?;
+    } else if s.id != s.root {
+        return Err(assist::changed());
+    }
+    // Body-only autosaves need not decrypt every sibling under the write lock.
+    if let Some((previous, _)) = c.k.vault().versioned_in(db, &s.name())? {
+        let before: UnfinishedReply =
+            serde_json::from_str(previous.expose()).map_err(|_| assist::changed())?;
+        if before.key == reply.key && serde_json::to_vec(&before)? != serde_json::to_vec(reply)? {
+            return Err(assist::changed());
+        }
+        if before.name == reply.name {
+            return Ok(());
+        }
+    }
+    let items = copies(c, db, t, s)?;
+    if s.id != s.root && items.iter().filter(|item| item.id != s.root && item.id != s.id).count() >= 20 {
+        return Err(Error::invalid("Discard a local draft before creating another one."));
+    }
+    for LocalCopy { id, reply: other, .. } in items {
+        if id != s.id {
+            if other.key == reply.key {
+                return Err(assist::changed());
+            }
+            if let (Some(a), Some(b)) = (&reply.name, other.name)
+                && a.to_lowercase() == b.to_lowercase()
+            {
+                return Err(Error::conflict("Choose a different draft name for this conversation."));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn submitted(db: &Db, t: &Thread, key: &str) -> Result<bool> {
@@ -246,7 +376,7 @@ fn keep(c: &Ctx, i: KeepMailReply) -> Result<MailRecovery> {
     c.write(|tx| {
         let t = thread(tx, c.workspace()?, &i.editor.thread_id)?;
         let mut s = slot(c, tx, &t, &i.editor)?;
-        if i.version != s.version() {
+        if i.editor.resume || i.version != s.version() {
             return Err(assist::changed());
         }
         if let Some(reply) = &i.reply {
@@ -257,6 +387,7 @@ fn keep(c: &Ctx, i: KeepMailReply) -> Result<MailRecovery> {
                 ));
             }
             validate(tx, &t, &i.editor, reply)?;
+            check_name(c, tx, &t, &s, reply)?;
             c.k.vault().put(tx, &s.name(), &Secret::new(text))?;
         } else {
             Vault::remove_named(tx, &s.name())?;
@@ -271,7 +402,13 @@ fn keep(c: &Ctx, i: KeepMailReply) -> Result<MailRecovery> {
              source_draft=excluded.source_draft",
             params![s.id, t.workspace_id, t.id, t.connection_id, s.generation, source],
         )?;
-        Ok(MailRecovery { version: s.version(), submitted_key: None, reply: None })
+        Ok(MailRecovery {
+            local_id: i.editor.local_id,
+            choices: vec![],
+            version: s.version(),
+            submitted_key: None,
+            reply: None,
+        })
     })
 }
 
@@ -285,19 +422,33 @@ pub(super) fn consume(
     expected: &MailRecoveryVersion,
 ) -> Result<()> {
     routing::check(tx, t, Some(input.route.as_deref().ok_or_else(assist::changed)?))?;
-    let editor = MailEditor {
-        thread_id: input.thread_id.clone().ok_or_else(assist::changed)?,
-        mail_edit: binding(c, tx, t)?,
-        reply_revision: input.reply_revision.clone().ok_or_else(assist::changed)?,
-        login: expected.login.clone(),
-        check_key: None,
-    };
-    let s = slot(c, tx, t, &editor)?;
-    if s.version() != expected.version {
+    if input.thread_id.as_deref() != Some(t.id.as_str()) {
         return Err(assist::changed());
     }
-    tx.execute("DELETE FROM inbox_mail_recovery WHERE id=?", [s.id])?;
+    let revision = input.reply_revision.as_deref().ok_or_else(assist::changed)?;
+    let id = expected.check(c, tx, t, revision)?;
+    tx.execute("DELETE FROM inbox_mail_recovery WHERE id=?", [id])?;
     Ok(())
+}
+
+impl MailRecoveryVersion {
+    // The mailbox may copy the reviewed words, but it never consumes a local draft.
+    pub(super) fn check(&self, c: &Ctx, db: &Db, t: &Thread, revision: &str) -> Result<String> {
+        let editor = MailEditor {
+            thread_id: t.id.clone(),
+            mail_edit: binding(c, db, t)?,
+            reply_revision: revision.to_owned(),
+            login: self.login.clone(),
+            local_id: self.local_id.clone(),
+            resume: false,
+            check_key: None,
+        };
+        let s = slot(c, db, t, &editor)?;
+        if s.version() != self.version {
+            return Err(assist::changed());
+        }
+        Ok(s.id)
+    }
 }
 
 pub(super) fn register(s: &mut Setup) {

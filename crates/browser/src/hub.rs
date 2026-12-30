@@ -117,6 +117,8 @@ pub struct Frame {
 }
 
 pub struct LiveTab {
+    /// The agent that opened this tab, if any. Used only for idle cleanup.
+    opened_by: Option<String>,
     recent: Mutex<recent::Activity>,
     pub id: String,
     pub workspace_id: String,
@@ -511,6 +513,7 @@ impl Hub {
             checkout
         };
         let t = Arc::new(LiveTab {
+            opened_by: row.as_ref().ok().and_then(|r| r.agent_id.clone()),
             recent: Mutex::default(),
             id: id.into(),
             workspace_id: ws.into(),

@@ -1,9 +1,10 @@
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 import type { MailEditor, MailRecoveryVersion, UnfinishedReply } from "@/contracts";
 import { useCall, useCurrentServer } from "@/engine";
 import { t } from "@/i18n";
 import { Button } from "@/kit";
 import { Composer } from "./composer";
+import type { LocalChoices } from "./local-drafts";
 import type { Draft } from "./drafts";
 
 type Props = ComponentProps<typeof Composer>;
@@ -16,6 +17,7 @@ type State = {
 };
 
 export type Recovery = {
+  choices?: LocalChoices;
   notice: React.ReactNode;
   pending: boolean;
   mustCheck: boolean;
@@ -37,18 +39,30 @@ export async function mailLogin(token: string) {
 }
 
 function contents(draft?: Draft): UnfinishedReply | undefined {
-  if (!draft || (!draft.text && !draft.cc && !draft.files?.length && draft.subject == null && !draft.parent))
+  if (
+    !draft ||
+    (!draft.name &&
+      !draft.text &&
+      !draft.cc &&
+      !draft.files?.length &&
+      draft.subject == null &&
+      !draft.parent)
+  )
     return;
-  const { key, text, files, revision, parent, subject, cc, source_draft } = draft;
-  return { key, text, files: files ?? [], revision: revision ?? "", parent, subject, cc, source_draft };
+  const { name, key, text, files, revision, parent, subject, cc, source_draft } = draft;
+  return { name, key, text, files: files ?? [], revision: revision ?? "", parent, subject, cc, source_draft };
 }
 
-function reopen(reply: UnfinishedReply): Draft {
+function reopen(reply: UnfinishedReply, local_id?: string | null): Draft {
   const files = (reply.files ?? []).map((file) => {
     if (!file.path || !file.version) throw Error();
     return { ...file, path: file.path, version: file.version };
   });
   return {
+    name: reply.name ?? undefined,
+    local_id: local_id ?? undefined,
+    before: undefined,
+    checkingSend: undefined,
     key: reply.key,
     checkpoint: reply.key,
     text: reply.text,
@@ -78,7 +92,9 @@ export function MailComposer(props: Props) {
   const pending = state.status === "checking" || state.status === "writing";
   const conflict = state.status === "conflict" || missingSource;
   const mustCheck =
-    (conflict && !state.separate) || (state.status === "failed" && !state.version && !!draft?.checkpoint);
+    view.draft_block === "delivery_pending" ||
+    (conflict && !state.separate) ||
+    (state.status === "failed" && !state.version && !!draft?.checkpoint);
   const check = () => {
     set({ status: "checking" });
     retry((n) => n + 1);
@@ -86,27 +102,23 @@ export function MailComposer(props: Props) {
 
   // Read outside the query cache. Never let a slow read replace new typing,
   // or adopt somebody else's version as the base of this window's edits.
-  // Remember only the identity of the edit handed off. The owner can type
-  // again while the read runs, or retry this read after a temporary failure.
-  const handoff = useRef<{ scope: string; key: string; checkpoint?: string } | null>(null);
-  const currentEdit = useEffectEvent(() =>
-    handoff.current?.scope === scope ? handoff.current.key : drafts[scope]?.key,
-  );
+  const currentEdit = useEffectEvent(() => drafts[scope]);
   const opened = useEffectEvent(
     (editor: MailEditor, version: string, saved?: UnfinishedReply | null, submitted?: string | null) => {
       const local = drafts[scope];
-      const sent = handoff.current;
-      handoff.current = null;
+      const sent = local?.checkingSend;
+      if (local && sent) put(scope, { ...local, checkingSend: undefined });
       // A failed dispatch can still leave the exact edit in the outbox. Never
       // autosave or resend that edit, and never clear later typing on its behalf.
       if (local && local.key === submitted) {
         clear(scope, local.key);
-        if (saved) put(scope, reopen(saved));
+        if (saved) put(scope, reopen(saved, editor.local_id));
         set({ editor, version, stored: saved?.key, status: saved ? "restored" : "ready" });
       } else if (
         local &&
         !saved &&
-        sent?.scope === scope &&
+        sent &&
+        local.local_id === (editor.local_id ?? undefined) &&
         submitted === sent.key &&
         local.checkpoint === sent.checkpoint
       ) {
@@ -115,12 +127,12 @@ export function MailComposer(props: Props) {
         props.checkpoint?.(scope, local.checkpoint, undefined);
         set({ editor, version, status: "ready" });
       } else if (saved && !local) {
-        put(scope, reopen(saved));
+        put(scope, reopen(saved, editor.local_id));
         set({ editor, version, stored: saved.key, status: "restored" });
       } else if (local && local.key !== saved?.key && local.checkpoint !== saved?.key) {
         if (local.key === local.checkpoint) {
           clear(scope, local.key);
-          if (saved) put(scope, reopen(saved));
+          if (saved) put(scope, reopen(saved, editor.local_id));
           set({ editor, version, stored: saved?.key, status: saved ? "restored" : "ready" });
         } else set({ status: "conflict", separate: true });
       } else {
@@ -149,8 +161,35 @@ export function MailComposer(props: Props) {
               ? editor
               : undefined,
         }));
-        const result = await call("inbox.mail_recovery", { ...editor, check_key: currentEdit() });
-        if (live) opened(editor, result.version, result.reply, result.submitted_key);
+        const local = currentEdit();
+        const request = { ...editor, check_key: local?.checkingSend?.key ?? local?.key };
+        let result = await call("inbox.mail_recovery", {
+          ...request,
+          local_id: local?.local_id,
+          resume: !local && !attempt,
+        });
+        if (!live) return;
+        // Once a named edit has left the vault the empty composer belongs
+        // to the original slot. Never use a removed draft's version there.
+        if (
+          local?.local_id &&
+          !result.reply &&
+          (local.key === result.submitted_key || local.key === local.checkpoint)
+        ) {
+          // While either read was pending the owner could start a follow-up.
+          // Its text must stay in the named slot, never in the original.
+          if (currentEdit()?.key === local.key) {
+            const original = await call("inbox.mail_recovery", request);
+            if (live && currentEdit()?.key === local.key) result = original;
+          }
+        }
+        if (live)
+          opened(
+            { ...editor, local_id: result.local_id },
+            result.version,
+            result.reply,
+            result.submitted_key,
+          );
       } catch {
         if (live) set({ status: "failed" });
       }
@@ -167,7 +206,10 @@ export function MailComposer(props: Props) {
     set(writing);
     try {
       const result = await call("inbox.keep_mail_reply", { editor, version, reply });
-      if (discardKey) clear(scope, discardKey);
+      if (discardKey) {
+        clear(scope, discardKey);
+        if (editor.local_id) return check();
+      }
       props.checkpoint?.(scope, stored, reply?.key);
       set((was) =>
         was === writing ? { editor, version: result.version, stored: reply?.key, status: "ready" } : was,
@@ -199,6 +241,8 @@ export function MailComposer(props: Props) {
 
   const failed = state.status === "failed";
   function notice() {
+    if (view.draft_block === "delivery_pending")
+      return t("Check the earlier send before continuing with local drafts.");
     if (mustCheck) return t("Check again before continuing. Your edits are still here.");
     if (conflict)
       return t(
@@ -215,19 +259,50 @@ export function MailComposer(props: Props) {
     return t("Saved on this computer. Nothing sent.");
   }
   const recovery: Recovery = {
+    choices:
+      state.editor &&
+      state.version &&
+      !conflict &&
+      !failed &&
+      !pending &&
+      !changed &&
+      state.status !== "manual" &&
+      state.editor.reply_revision === revision &&
+      view.draft_block !== "delivery_pending"
+        ? {
+            editor: state.editor,
+            version: state.version,
+            reply: current,
+            stale,
+            select: (editor, version, saved, restored) => {
+              // Replace every field, including empty Cc, file choices and undo.
+              put(scope, reopen(saved, editor.local_id));
+              set({ editor, version, stored: saved.key, status: restored ? "restored" : "ready" });
+            },
+            check,
+            removed: () => {
+              if (draft) clear(scope, draft.key);
+              check();
+            },
+          }
+        : undefined,
     pending,
     mustCheck,
     blockDiscard: mustCheck && !missingSource,
     conflict,
     guard:
       state.editor && state.version && !conflict
-        ? { login: state.editor.login, version: state.version }
+        ? {
+            login: state.editor.login,
+            version: state.version,
+            ...(state.editor.local_id && { local_id: state.editor.local_id }),
+          }
         : undefined,
-    begin: () => set({ ...state, status: "manual" }),
-    settled: () => {
-      handoff.current = draft ? { scope, key: draft.key, checkpoint: draft.checkpoint } : null;
-      check();
+    begin: () => {
+      if (draft) put(scope, { ...draft, checkingSend: { key: draft.key, checkpoint: draft.checkpoint } });
+      set({ ...state, status: "manual" });
     },
+    settled: check,
     discard: (key) => {
       if (key !== draft?.key || pending) return;
       // Even the first write can have committed before its answer was lost.
@@ -237,7 +312,7 @@ export function MailComposer(props: Props) {
         check();
       } else void write(undefined, key);
     },
-    notice: (current || stored || failed || conflict || state.status === "writing") && (
+    notice: (current || stored || failed || conflict || mustCheck || state.status === "writing") && (
       <div className="flex flex-wrap items-center gap-1 text-xs text-mute">
         <span role="status">{notice()}</span>
         {(failed || conflict) && (

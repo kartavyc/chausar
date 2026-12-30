@@ -192,6 +192,10 @@ pub trait Backend: Runtime {
     fn codex(&self) -> Option<&crate::codex::Codex> {
         None
     }
+    /// The built-in OpenCode runtime, when this host can manage its executable.
+    fn opencode(&self) -> Option<&crate::acp::Acp> {
+        None
+    }
     /// Restore the model list learned from a connected program, before passive health checks.
     /// This supplies no new evidence about sign-in, model access or workspace permission.
     fn restore_catalog(&self, _models: Vec<ModelInfo>) {}

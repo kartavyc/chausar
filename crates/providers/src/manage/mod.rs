@@ -7,6 +7,7 @@ mod continuity;
 mod local;
 mod local_servers;
 pub(crate) mod opencode_go;
+mod opencode_program;
 mod ops;
 mod own;
 mod plan;
@@ -103,6 +104,7 @@ impl Module for Providers {
         s.provide(Arc::new(chausar_kernel::kernel::AiSignIn(Box::new(move || hub.signing_in()))));
         let desk = Desk { hub: self.hub.clone(), roster: self.roster.clone() };
         codex_program::register(s, desk.clone());
+        opencode_program::register(s, desk.clone());
         prompt_cache::register(s, desk.clone());
         ops::register(s, desk);
     }
@@ -142,6 +144,7 @@ impl Module for Providers {
                 tokio::spawn(desk.clone().follow(k.clone(), id, news));
             }
         }
+        tokio::spawn(opencode_program::watch(desk.clone(), k.clone()));
         tokio::spawn(codex_program::watch(desk.clone(), k.clone()));
         tokio::spawn(desk.watch(k.clone()));
         Ok(())

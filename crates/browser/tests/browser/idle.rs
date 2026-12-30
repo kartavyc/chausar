@@ -287,9 +287,11 @@ async fn only_an_untouched_sleeping_agent_tab_expires() {
     let busy = open(&active, &url).await;
     let manual = open(&owner, &url).await;
     let kept = agent.call("browser.open", json!({"url":url,"keep":true})).await.unwrap();
-    expire(&k).await;
-    assert!(hub.running_profiles().is_empty());
-    k.clock().advance(48 * MINUTE);
+    k.clock().advance(15 * MINUTE);
+    hub.sweep(&k, 10 * MINUTE).await;
+    assert!(hub.is_live(&busy));
+    assert!(!hub.is_live(&untouched) && !hub.is_live(&used_again));
+    k.clock().advance(44 * MINUTE);
     hub.sweep(&k, 10 * MINUTE).await;
     assert_eq!(agent.call("browser.tab", json!({"tab":untouched})).await.unwrap()["state"], "agent");
     snap(&agent, &used_again).await;

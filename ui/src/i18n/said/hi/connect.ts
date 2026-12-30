@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose a draft name of up to 60 characters.": "ड्राफ़्ट के लिए अधिकतम 60 अक्षरों का नाम चुनें।",
+  "Choose a different draft name for this conversation.": "इस बातचीत में ड्राफ़्ट का कोई दूसरा नाम चुनें।",
+  "Discard a local draft before creating another one.": "नया ड्राफ़्ट बनाने से पहले कोई स्थानीय ड्राफ़्ट हटाएँ।",
   "Review a reply in mailbox Drafts": "मेलबॉक्स के ड्राफ़्ट में जवाब जाँचें",
   "Save a reply in mailbox Drafts": "मेलबॉक्स के ड्राफ़्ट में जवाब सहेजें",
   "Discard a reply from mailbox Drafts": "मेलबॉक्स के ड्राफ़्ट से जवाब हटाएँ",
