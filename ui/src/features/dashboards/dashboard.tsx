@@ -1,7 +1,7 @@
 import { RecordPage, useRecordPage } from "./record-page";
 import { Decisions } from "./decisions";
 import { useSendItem } from "../chat/send-item";
-import { reportOf } from "./report-data";
+import { reportInput, reportOf } from "./report-data";
 import { ReportTabs } from "./report-view";
 import { ReportActions, ReportEditor, type ReportDraft, useReportAccess } from "./report-editor";
 import { SwitchDashboard } from "./library";
@@ -379,7 +379,7 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
               label: t("Download as a page"),
               hint: t("Includes all dashboard reports. The file has no passcode."),
               disabled: exp.isPending,
-              onSelect: () => exp.mutate({ id: d.id }),
+              onSelect: () => exp.mutate(reportInput(d.id)),
             },
           dynamic &&
             can("dashboards.snapshot") && {

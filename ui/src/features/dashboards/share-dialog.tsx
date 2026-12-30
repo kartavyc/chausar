@@ -1,4 +1,4 @@
-import { hasReports } from "./report-data";
+import { hasReports, reportInput } from "./report-data";
 import { liveTables, privateTableNote } from "./records";
 import { useEffect, useState } from "react";
 import { Check, Copy, LockKeyhole } from "lucide-react";
@@ -60,13 +60,15 @@ export function ShareDialog({ d, onClose }: { d: Dashboard; onClose: () => void 
   const [error, setError] = useState<EngineError | null>(null);
   const call = useCall();
   const look = useAction("dashboards.publish_preview", { quiet: true });
+  const preview = (value: Access) =>
+    look.mutate({ ...reportInput(d.id), protection: value === "public" ? null : value });
   const review = (value: Access) => {
     setError(null);
     setAccess(value);
-    look.mutate({ id: d.id, protection: value === "public" ? null : value });
+    preview(value);
   };
   useEffect(() => {
-    look.mutate({ id: d.id, protection: access === "public" ? null : access });
+    preview(access);
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -75,13 +77,12 @@ export function ShareDialog({ d, onClose }: { d: Dashboard; onClose: () => void 
   // Older engines ignored unknown inputs. Never accept a plain-link preview for a protected link.
   const mismatch = seen && (seen.protection ?? "public") !== access;
   const publish = async () => {
-    if (busy || mismatch || !seen) return;
+    if (busy || mismatch || !seen || look.variables?.id !== d.id) return;
     setBusy(true);
     setError(null);
     try {
-      setResult(
-        await call("dashboards.publish", { id: d.id, content: seen.content, protection: seen.protection }),
-      );
+      // A settings change while reviewing cannot change the language or access of this copy.
+      setResult(await call("dashboards.publish", { ...look.variables, content: seen.content }));
     } catch (e) {
       setError(asError(e));
     } finally {

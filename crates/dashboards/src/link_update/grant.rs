@@ -1,7 +1,7 @@
 //! A follow permission is bound to the exact grant, publisher, engine and last
 //! committed copy. Its status is derived, so even a crash before dispatch pauses it.
 use super::{changed, owner};
-use crate::{Id, hash, reviewers, store::Dashboard};
+use crate::{Id, hash, render::ReportLanguage, reviewers, store::Dashboard};
 use chausar_kernel::{Ctx, Error, Ms, NewEvent, Result, base, hold, mark};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -38,6 +38,7 @@ pub(super) struct PinDashboardLink {
 #[derive(PartialEq)]
 pub(crate) struct Link {
     pub(super) token_hash: String,
+    pub(super) language: ReportLanguage,
     pub(super) revision: String,
     pub(super) created_at: Ms,
     pub(super) expires_at: Option<Ms>,
@@ -102,6 +103,7 @@ pub(super) fn link(db: &Connection, ws: &str, d: &Dashboard, now: Ms) -> Result<
     if code.is_some() != expires_at.is_some() {
         return Err(changed());
     }
+    let html: String = row.get(4)?;
     let published_version = row.get(7)?;
     let published_at = row.get(8)?;
     let previous_version = row.get(10)?;
@@ -114,7 +116,7 @@ pub(super) fn link(db: &Connection, ws: &str, d: &Dashboard, now: Ms) -> Result<
         (ws, workspace.name, workspace.timezone, workspace.currency),
         (&d.id, &d.created_by, &d.held_by, &token_hash, created_at, expires_at, &code),
         (
-            hash(&row.get::<_, String>(4)?),
+            hash(&html),
             hash(&row.get::<_, String>(5)?),
             published_version,
             published_at,
@@ -131,6 +133,8 @@ pub(super) fn link(db: &Connection, ws: &str, d: &Dashboard, now: Ms) -> Result<
     let authorized = code.is_some() && confirmed && approved.as_ref() == Some(&guard);
     Ok(Link {
         token_hash,
+        // Replacements and rollbacks keep the language of this grant, including automatic layout updates.
+        language: ReportLanguage::of_snapshot(&html),
         revision,
         created_at,
         expires_at,

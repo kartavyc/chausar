@@ -1,6 +1,8 @@
 import { act, useCallback, useState, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { reportInput } from "@/features/dashboards/report-data";
+import { ShareDialog } from "@/features/dashboards/share-dialog";
 import { ShareUpdate } from "@/features/dashboards/share-update";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
@@ -8,21 +10,29 @@ import { dispatch, Document, type Element } from "./fake-dom";
 const world = vi.hoisted(() => ({
   preview: vi.fn(),
   update: vi.fn(),
+  publish: vi.fn(),
   close: vi.fn(),
   toast: vi.fn(),
 }));
 
 vi.mock("@/engine", () => ({
+  useCall: () => world.publish,
+  useCurrentServer: () => ({ url: "https://dashboard.test" }),
   useAction: (op: string, opts: { onSuccess?: () => void }) => {
     const [data, show] = useState<unknown>();
     const [error, fail] = useState<unknown>();
-    const preview = useCallback((input: unknown) => show(world.preview(input)), []);
+    const [variables, remember] = useState<unknown>();
+    const preview = useCallback((input: unknown) => {
+      remember(input);
+      show(world.preview(input));
+    }, []);
     return {
       data,
+      variables,
       error,
       reset: () => fail(undefined),
       mutate:
-        op === "dashboards.update_link_preview"
+        op === "dashboards.update_link_preview" || op === "dashboards.publish_preview"
           ? preview
           : (input: unknown) => {
               if (op !== "dashboards.update_link") throw Error(op);
@@ -33,9 +43,13 @@ vi.mock("@/engine", () => ({
     };
   },
 }));
+vi.mock("@/shell/role", () => ({ useOwner: () => true }));
+vi.mock("@/features/dashboards/pinned", () => ({ hasPins: () => false }));
 vi.mock("@/features/dashboards/records", () => ({ liveTables: () => false }));
 vi.mock("@/kit", () => ({
   full: String,
+  Field: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Select: () => null,
   useNow: () => 100,
   toast: world.toast,
   Waiting: () => null,
@@ -154,4 +168,45 @@ it("explains unchanged passcode access in Hindi and blocks a stale revision", as
   expect(host.textContent).toContain("डैशबोर्ड या लिंक बदल गया है");
   expect(host.textContent).not.toContain("साझा कॉपी अपडेट करें");
   expect(world.update).not.toHaveBeenCalled();
+});
+
+const draft = {
+  id: "board",
+  title: "Desk",
+  version: 1,
+  published: false,
+  pages: [],
+  created_by: "owner",
+  created_at: 1,
+  updated_at: 1,
+};
+
+it("uses the current language for downloads and keeps the reviewed language and passcode for publishing", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  expect(reportInput(draft.id)).toEqual({ id: "board", language: "hi" });
+  world.preview.mockReturnValue({
+    protection: "week",
+    content: "reviewed",
+    audience: "Private",
+    html: '<html lang="hi"><p>आज</p></html>',
+  });
+  await act(async () => root.render(<ShareDialog d={draft} onClose={world.close} />));
+  expect(world.preview).toHaveBeenCalledWith({ id: "board", language: "hi", protection: "week" });
+  prefs.set((p) => ({ ...p, language: "en" }));
+  expect(reportInput(draft.id)).toEqual({ id: "board", language: "en" });
+  await click("लिंक बनाएँ");
+  expect(world.publish).toHaveBeenCalledWith("dashboards.publish", {
+    id: "board",
+    language: "hi",
+    protection: "week",
+    content: "reviewed",
+  });
+});
+
+it("refuses a plain link when a Hindi preview loses the requested protection", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  world.preview.mockReturnValue({ content: "public", audience: "Anyone", html: "<p>आज</p>" });
+  await act(async () => root.render(<ShareDialog d={draft} onClose={world.close} />));
+  expect(button("लिंक बनाएँ").attributes.has("disabled")).toBe(true);
+  expect(world.publish).not.toHaveBeenCalled();
 });

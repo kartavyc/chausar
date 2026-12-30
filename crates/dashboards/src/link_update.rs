@@ -61,7 +61,12 @@ fn owner(c: &Ctx) -> Result<()> {
 /// Only order within a page, page order and layout may vary. Bind all source
 /// definitions (even private tables) AND the independently rendered output.
 /// A query with identical parameters can still return new people or figures.
-pub(super) fn scope(d: &Dashboard, data: &Map<String, Value>, name: &str) -> Result<String> {
+pub(super) fn scope(
+    d: &Dashboard,
+    data: &Map<String, Value>,
+    name: &str,
+    language: render::ReportLanguage,
+) -> Result<String> {
     let mut doc = Doc { title: d.title.clone(), pages: d.pages.clone() };
     doc.pages.sort_by(|a, b| a.id.cmp(&b.id));
     for page in &mut doc.pages {
@@ -74,7 +79,7 @@ pub(super) fn scope(d: &Dashboard, data: &Map<String, Value>, name: &str) -> Res
     for page in &mut doc.pages {
         page.widgets.retain(|w| w.kind != "records");
     }
-    Ok(hash(&format!("{definitions}:{}", render::report(&doc, data, name, ""))))
+    Ok(hash(&format!("{definitions}:{}", render::report_in(language, &doc, data, name, ""))))
 }
 
 struct Replacement {
@@ -116,7 +121,7 @@ async fn prepare(c: &Ctx, id: &str, rollback: bool) -> Result<Replacement> {
         }
         Ok((d, current, link))
     })?;
-    let rendered = preview(c, &d, None, Stamp::Update).await?;
+    let rendered = preview(c, &d, None, link.language, Stamp::Update).await?;
     let pages = reader_state::targets(&d.pages)?;
     let snapshot = hash(&format!("{}:{pages}", rendered.snapshot));
     if rollback && link.previous_mark.as_ref() != Some(&snapshot) {

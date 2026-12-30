@@ -350,3 +350,30 @@ async fn losing_the_receipt_after_commit_never_automatically_retries_or_renews_c
     assert_eq!(stored(&k, &link), committed);
     enable(&c, id).await;
 }
+
+#[tokio::test]
+async fn protected_link_keeps_its_reviewed_language_through_follow_and_rollback() {
+    let k = testkit::kernel(vec![Box::new(Dashboards)]).await;
+    let c = owner(&k);
+    let d = board(&c).await;
+    let id = &d["id"];
+    let mut input = json!({"id":id,"language":"hi","protection":"day"});
+    input["content"] = ok(&c, "dashboards.publish_preview", input.clone()).await["content"].clone();
+    let mut unprotected = input.clone();
+    unprotected.as_object_mut().unwrap().remove("protection");
+    assert_eq!(c.call("dashboards.publish", unprotected).await.unwrap_err().code, Code::Conflict);
+    let link = ok(&c, "dashboards.publish", input).await;
+    let first = stored(&k, &link);
+    let opening = r#"<!doctype html><html lang="hi">"#;
+    assert!(first.0.starts_with(opening) && first.2.is_some());
+    assert!(ok(&c, REVIEW, json!({"id":id})).await["html"].as_str().unwrap().starts_with(opening));
+    enable(&c, id).await;
+    ok(&c, SAVE, rearrange(&d)).await;
+    let next = stored(&k, &link);
+    assert_eq!(status(&c, id).await["published_version"], 2);
+    assert!(next.0.starts_with(opening));
+    assert_eq!(next.2, first.2);
+    let old = ok(&c, REVIEW, json!({"id":id,"rollback":true})).await;
+    ok(&c, UPDATE, json!({"id":id,"rollback":true,"content":old["content"]})).await;
+    assert_eq!(stored(&k, &link), first);
+}

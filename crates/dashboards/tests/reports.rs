@@ -223,3 +223,106 @@ async fn local_owner_can_read_one_report_revision_without_restoring_the_board() 
     ok(&c, "dashboards.report_remove", json!({"id":id,"version":3,"page":page["id"]})).await;
     assert!(c.call(read, input).await.is_err());
 }
+
+#[tokio::test]
+async fn language_is_part_of_the_reviewed_copy_but_time_is_not() {
+    let (k, c, id) = start().await;
+    let saved = ok(&c, "dashboards.report_save", add(&id)).await;
+    let preview = "dashboards.publish_preview";
+    let publish = "dashboards.publish";
+    let legacy = ok(&c, preview, json!({"id":id})).await;
+    assert_eq!(legacy, ok(&c, preview, json!({"id":id,"language":"en"})).await);
+    assert!(legacy["html"].as_str().unwrap().starts_with(r#"<!doctype html><html lang="en">"#));
+
+    let hi = json!({"id":id,"language":"hi"});
+    let seen = ok(&c, preview, hi.clone()).await;
+    assert_ne!(seen["content"], legacy["content"]);
+    assert_eq!(seen["audience"], legacy["audience"]);
+    let export = ok(&c, "dashboards.export", hi.clone()).await;
+    let html = export["html"].as_str().unwrap();
+    assert!(html.starts_with(r#"<!doctype html><html lang="hi">"#));
+    assert!(html.contains("तक के आँकड़े") && html.contains("सहेजी गई रिपोर्ट।"));
+    assert!(html.contains("Monday") && html.contains("A purple sample."));
+    assert!(!html.contains("Saved report.") && !html.contains("<script") && !html.contains("src="));
+    assert!(seen["html"].as_str().unwrap().starts_with(html.split_once("</body>").unwrap().0));
+
+    k.clock().advance(120_000);
+    let later = ok(&c, preview, hi).await;
+    assert_ne!(seen["html"], later["html"]);
+    assert_eq!(seen["content"], later["content"]);
+    let input = json!({"id":id,"language":"hi","content":seen["content"]});
+    let bot = agent(&k, "writer");
+    let (_, facts) = bot.facts(publish, &input).await.unwrap();
+    assert_eq!(facts.content.as_deref(), seen["content"].as_str());
+    assert!(facts.shown.iter().any(|s| s.label == "On the page"
+        && s.text.contains("सहेजी गई रिपोर्ट।")
+        && s.text.contains("A purple sample.")));
+    for bad in [
+        json!({"id":id,"content":seen["content"]}),
+        json!({"id":id,"language":"hi","content":legacy["content"]}),
+        json!({"id":id,"language":"hi","content":seen["content"],"protection":"week"}),
+    ] {
+        assert_eq!(c.call(publish, bad).await.unwrap_err().code, Code::Conflict);
+    }
+    assert!(c.call("dashboards.export", json!({"id":id,"language":"other"})).await.is_err());
+    ok(&c, "dashboards.report_remove", json!({"id":id,"version":2,"page":saved["pages"][1]["id"]})).await;
+    assert_eq!(c.call(publish, input.clone()).await.unwrap_err().code, Code::Conflict);
+    assert!(bot.facts(publish, &input).await.unwrap().1.unread.is_some());
+}
+
+#[test]
+fn hindi_labels_do_not_translate_or_interpret_the_data() {
+    use chausar_dashboards::render::{ReportLanguage, report_in};
+    let doc = serde_json::from_value(json!({"title":"Title & <Group>", "pages":[{
+        "title":"State", "widgets":[
+            {"id":"groups","kind":"bar","title":"Group"},
+            {"id":"list","kind":"table","title":"Value"},
+            {"id":"missing","kind":"stat","title":"Missing"},
+            {"id":"failed","kind":"stat","title":"Error"},
+            {"id":"bills","kind":"table","title":"Bills","query":{"op":"money.receivables"}},
+            {"id":"chat","kind":"table","title":"Chat","query":{"op":"dashboards.chat_data"}},
+            {"id":"unknown","kind":"stat","title":"Unknown"}
+        ]
+    }]}))
+    .unwrap();
+    let values = json!({
+        "groups":{"groups":[{"key":{"place":null},"measures":{"sum":[]}},{"key":{"place":"None"},"measures":{"sum":10}}],"groups_total":3},
+        "list":{"rows":[{"title":"Title","fields":{"Name":"<script> & Group"},"state":"State"}]},
+        "failed":{"error":"<img>"},
+        "bills":{"invoices":[{"invoice":"hidden"}]},
+        "chat":{"spec":{"columns":[{"key":"col","label":"<Value>"}],"rows":[{"col":"No data."}]}},
+        "unknown":{"private":"hidden"}
+    });
+    let html = report_in(ReportLanguage::Hi, &doc, values.as_object().unwrap(), "A & B", "");
+    for word in [
+        "Title &amp; &lt;Group&gt;",
+        "A &amp; B",
+        "<h3>Group</h3>",
+        "समूह",
+        "मान",
+        "कोई नहीं",
+        ">None<",
+        "कोई मान दर्ज नहीं है",
+        "3 में से 2 समूह",
+        "शीर्षक",
+        "स्थिति",
+        "&lt;script&gt; &amp; Group",
+        "कोई डेटा नहीं है",
+        "डेटा लोड नहीं हुआ",
+        "&lt;img&gt;",
+        "बकाया राशि",
+        "बिना नंबर का बिल",
+        "तारीख नहीं है",
+        "उपलब्ध नहीं",
+        "चैट से लिए गए",
+        "&lt;Value&gt;",
+        ">No data.<",
+        "सारांश",
+    ] {
+        assert!(html.contains(word), "{word}");
+    }
+    for forbidden in ["hidden</td>", "<script>", "<img>", "No recorded value", "तक के आँकड़े", "Fixed figures"]
+    {
+        assert!(!html.contains(forbidden), "{forbidden}");
+    }
+}

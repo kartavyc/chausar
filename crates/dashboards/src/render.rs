@@ -4,7 +4,40 @@
 mod charts;
 
 use crate::doc::{Doc, Widget};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+/// Only the report's own labels change. Saved prose, titles and data are never translated.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportLanguage {
+    #[default]
+    En,
+    Hi,
+}
+
+impl ReportLanguage {
+    fn text(self, en: &'static str, hi: &'static str) -> &'static str {
+        match self {
+            Self::En => en,
+            Self::Hi => hi,
+        }
+    }
+
+    fn note(self, en: &'static str, hi: &'static str) -> String {
+        format!("<p class=muted>{}</p>", self.text(en, hi))
+    }
+
+    fn opening(self) -> &'static str {
+        self.text(r#"<!doctype html><html lang="en">"#, r#"<!doctype html><html lang="hi">"#)
+    }
+
+    // Only inspect our own document opening, never a language tag in a saved report.
+    pub(crate) fn of_snapshot(html: &str) -> Self {
+        if html.starts_with(Self::Hi.opening()) { Self::Hi } else { Self::En }
+    }
+}
 
 pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -38,12 +71,12 @@ fn group(n: i64) -> String {
     }
     if n < 0 { format!("-{out}") } else { out }
 }
-fn label(key: &Map<String, Value>) -> String {
+fn label(lang: ReportLanguage, key: &Map<String, Value>) -> String {
     key.values()
         .map(|v| {
-            v.as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| if v.is_null() { "None".into() } else { v.to_string() })
+            v.as_str().map(str::to_string).unwrap_or_else(|| {
+                if v.is_null() { lang.text("None", "कोई नहीं").into() } else { v.to_string() }
+            })
         })
         .collect::<Vec<_>>()
         .join(" · ")
@@ -59,7 +92,7 @@ struct Series {
     groups: usize,
 }
 
-fn series(data: &Value, measure: Option<&str>) -> Series {
+fn series(lang: ReportLanguage, data: &Value, measure: Option<&str>) -> Series {
     let Some(gs) = data.get("groups").and_then(Value::as_array) else { return Series::default() };
     let mut all = Series { groups: gs.len(), ..Default::default() };
     let mut units = std::collections::BTreeSet::new();
@@ -74,7 +107,7 @@ fn series(data: &Value, measure: Option<&str>) -> Series {
     let count = fields.is_empty();
     let names = if count { vec!["count"] } else { fields.into_iter().collect() };
     for g in gs {
-        let key = g.get("key").and_then(Value::as_object).map(label).unwrap_or_default();
+        let key = g.get("key").and_then(Value::as_object).map(|k| label(lang, k)).unwrap_or_default();
         for &name in &names {
             let label = if names.len() > 1 { format!("{key} · {name}") } else { key.clone() };
             let v = if count { &g["count"] } else { &g["measures"][name] };
@@ -95,7 +128,7 @@ fn series(data: &Value, measure: Option<&str>) -> Series {
             }
             if before == all.rows.len() {
                 all.table_only = true;
-                all.rows.push((label, 0, "No recorded value".into()));
+                all.rows.push((label, 0, lang.text("No recorded value", "कोई मान दर्ज नहीं है").into()));
             }
         }
     }
@@ -104,16 +137,21 @@ fn series(data: &Value, measure: Option<&str>) -> Series {
 }
 
 /// When a query's list of groups was cut, a line that says so; nothing otherwise.
-fn cut(data: &Value, shown: usize) -> String {
+fn cut(lang: ReportLanguage, data: &Value, shown: usize) -> String {
     match data.get("groups_total").and_then(Value::as_u64) {
         Some(n) if n > shown as u64 => {
-            format!("<p class=muted>{} of {} groups shown.</p>", group(shown as i64), group(n as i64))
+            let shown = group(shown as i64);
+            let total = group(n as i64);
+            match lang {
+                ReportLanguage::En => format!("<p class=muted>{shown} of {total} groups shown.</p>"),
+                ReportLanguage::Hi => format!("<p class=muted>{total} में से {shown} समूह दिखाए गए हैं।</p>"),
+            }
         }
         _ => String::new(),
     }
 }
 
-fn bars(rows: &[(String, i64, String)]) -> String {
+fn bars(lang: ReportLanguage, rows: &[(String, i64, String)]) -> String {
     let max = rows.iter().map(|r| r.1.unsigned_abs()).max().unwrap_or(0).max(1);
     let mut s = String::from("<div class=bars aria-hidden=true>");
     for (k, n, t) in rows.iter().take(24) {
@@ -126,23 +164,28 @@ fn bars(rows: &[(String, i64, String)]) -> String {
     }
     s.push_str("</div>");
     if rows.len() > 24 {
-        s.push_str("<p class=muted>First 24 groups charted. See the table for the rest.</p>");
+        s.push_str(lang.text(
+            "<p class=muted>First 24 groups charted. See the table for the rest.</p>",
+            "<p class=muted>चार्ट में पहले 24 समूह हैं। बाकी समूह तालिका में देखें।</p>",
+        ));
     }
     s
 }
 
-fn table(rows: &[Value]) -> String {
-    let Some(first) = rows.first() else { return "<p class=muted>Nothing to show.</p>".into() };
+fn table(lang: ReportLanguage, rows: &[Value]) -> String {
+    let Some(first) = rows.first() else {
+        return lang.note("Nothing to show.", "दिखाने के लिए कुछ नहीं है।");
+    };
     let keys: Vec<String> = first
         .get("fields")
         .and_then(Value::as_object)
         .map(|f| f.keys().take(6).cloned().collect())
         .unwrap_or_default();
-    let mut s = String::from("<table><thead><tr><th>Title</th>");
+    let mut s = format!("<table><thead><tr><th>{}</th>", lang.text("Title", "शीर्षक"));
     for k in &keys {
         s += &format!("<th>{}</th>", esc(&k.replace('_', " ")));
     }
-    s += "<th>State</th></tr></thead><tbody>";
+    s += &format!("<th>{}</th></tr></thead><tbody>", lang.text("State", "स्थिति"));
     for r in rows.iter().take(200) {
         s += &format!("<tr><td>{}</td>", esc(r["title"].as_str().unwrap_or("")));
         for k in &keys {
@@ -161,11 +204,10 @@ fn table(rows: &[Value]) -> String {
 
 /// Human-readable fields only. Internal identifiers, actions, debug details and raw
 /// provider responses are never used as a fallback on a page the client can read.
-fn details(d: &Value, op: &str) -> String {
-    let empty = "<p class=muted>No matching records.</p>";
+fn details(lang: ReportLanguage, d: &Value, op: &str) -> String {
     if op == "insights.list" {
         let Some(items) = d.as_array().filter(|v| !v.is_empty()) else {
-            return "<p class=muted>Nothing needs attention.</p>".into();
+            return lang.note("Nothing needs attention.", "अभी किसी चीज़ पर ध्यान देने की ज़रूरत नहीं है।");
         };
         let mut result = String::new();
         for entry in items.iter().take(50) {
@@ -181,34 +223,40 @@ fn details(d: &Value, op: &str) -> String {
     }
     if op == "money.receivables" {
         let Some(invoices) = d["invoices"].as_array().filter(|v| !v.is_empty()) else {
-            return "<p class=muted>No outstanding invoices.</p>".into();
+            return lang.note("No outstanding invoices.", "कोई बिल बकाया नहीं है।");
         };
-        let mut result = String::from(
-            "<table><thead><tr><th>Invoice</th><th>Due</th><th class=n>Balance</th></tr></thead><tbody>",
+        let mut result = format!(
+            "<table><thead><tr><th>{}</th><th>{}</th><th class=n>{}</th></tr></thead><tbody>",
+            lang.text("Invoice", "बिल"),
+            lang.text("Due", "भुगतान की तारीख"),
+            lang.text("Balance", "बकाया राशि")
         );
         for invoice in invoices.iter().take(200) {
             result += &format!(
                 "<tr><td>{}</td><td>{}</td><td class=n>{}</td></tr>",
-                esc(invoice["number"].as_str().unwrap_or("Unnumbered")),
-                esc(invoice["due_date"].as_str().unwrap_or("No date")),
-                esc(&num(invoice).map_or_else(|| "Unavailable".into(), |v| v.1))
+                esc(invoice["number"].as_str().unwrap_or(lang.text("Unnumbered", "बिना नंबर का बिल"))),
+                esc(invoice["due_date"].as_str().unwrap_or(lang.text("No date", "तारीख नहीं है"))),
+                esc(&num(invoice).map_or_else(|| lang.text("Unavailable", "उपलब्ध नहीं").into(), |v| v.1))
             );
         }
-        if invoices.len() > 200 {
-            result +=
-                &format!("</tbody></table><p class=muted>200 of {} invoices shown.</p>", invoices.len());
-            return result;
+        result += "</tbody></table>";
+        let total = invoices.len();
+        if total > 200 {
+            result += &match lang {
+                ReportLanguage::En => format!("<p class=muted>200 of {total} invoices shown.</p>"),
+                ReportLanguage::Hi => format!("<p class=muted>{total} में से 200 बिल दिखाए गए हैं।</p>"),
+            };
         }
-        return result + "</tbody></table>";
+        return result;
     }
     if d.get("groups").is_some() || d.get("rows").is_some() || d.as_array().is_some_and(Vec::is_empty) {
-        return empty.into();
+        return lang.note("No matching records.", "कोई मेल खाता रिकॉर्ड नहीं मिला।");
     }
-    "<p class=muted>This widget has no printable summary.</p>".into()
+    lang.note("This widget has no printable summary.", "इस विजेट का सारांश प्रिंट के लिए उपलब्ध नहीं है।")
 }
 
 /// A fixed chart or table contains only the visible headings and cells.
-fn fixed_data(w: &Widget, data: &Value) -> String {
+fn fixed_data(lang: ReportLanguage, w: &Widget, data: &Value) -> String {
     let spec = &data["spec"];
     let mut columns = Vec::new();
     let (headers, rows) = if let Some(x) = spec["x"].as_str() {
@@ -224,7 +272,8 @@ fn fixed_data(w: &Widget, data: &Value) -> String {
     }
     let mut html = String::new();
     if crate::chat::pinned(w) {
-        html.push_str("<p class=muted>Fixed figures from chat");
+        html.push_str("<p class=muted>");
+        html.push_str(lang.text("Fixed figures from chat", "चैट से लिए गए आँकड़े अपने आप नहीं बदलते"));
         if let Some(time) = data["created_at"].as_i64().and_then(chrono::DateTime::from_timestamp_millis) {
             html.push_str(&format!(" · {}", time.format("%Y-%m-%d %H:%M UTC")));
         }
@@ -260,13 +309,17 @@ fn fixed_data(w: &Widget, data: &Value) -> String {
     html
 }
 
-fn widget(w: &Widget, data: Option<&Value>) -> String {
+fn widget(lang: ReportLanguage, w: &Widget, data: Option<&Value>) -> String {
     let body = match data {
-        None => "<p class=muted>No data.</p>".to_string(),
+        None => lang.note("No data.", "कोई डेटा नहीं है।"),
         Some(d) if d.get("error").is_some() => {
-            format!("<p class=muted>Could not load: {}</p>", esc(d["error"].as_str().unwrap_or("")))
+            format!(
+                "<p class=muted>{}: {}</p>",
+                lang.text("Could not load", "डेटा लोड नहीं हुआ"),
+                esc(d["error"].as_str().unwrap_or(""))
+            )
         }
-        Some(d) if w.kind == "chart" || crate::chat::pinned(w) => fixed_data(w, d),
+        Some(d) if w.kind == "chart" || crate::chat::pinned(w) => fixed_data(lang, w, d),
         Some(d) if w.kind == "text" => format!("<p>{}</p>", esc(d["text"].as_str().unwrap_or(""))),
         Some(d) => {
             let op = w.query.as_ref().and_then(|q| q["op"].as_str()).unwrap_or_default();
@@ -276,23 +329,23 @@ fn widget(w: &Widget, data: Option<&Value>) -> String {
                 "dashboards.margins" => Some("profit"),
                 _ => None,
             };
-            let Series { rows, table_only, groups, money } = series(d, measure);
+            let Series { rows, table_only, groups, money } = series(lang, d, measure);
             if let (true, Some((_, paid)), Some((_, owed))) =
                 (w.kind == "goal", d.get("paid").and_then(num), d.get("owed").and_then(num))
             {
                 // The goal's own figures; with no list of groups it would otherwise be an empty box.
                 let goal = d.get("goal_minor").and_then(Value::as_i64).filter(|g| *g > 0);
-                let of = goal.map(|g| {
+                let target = goal.and_then(|g| {
                     let cur = d.get("currency").and_then(Value::as_str).unwrap_or("INR");
-                    chausar_kernel::Money::new(g, cur)
-                        .map(|m| format!(" of {}", m.display()))
-                        .unwrap_or_default()
+                    chausar_kernel::Money::new(g, cur).ok().map(|m| m.display())
                 });
-                format!(
-                    "<p class=stat>{}</p><p class=muted>{owed} still owed{}</p>",
-                    esc(&paid),
-                    esc(&of.unwrap_or_default())
-                )
+                let note = match (lang, target) {
+                    (ReportLanguage::En, Some(total)) => format!("{owed} still owed of {total}"),
+                    (ReportLanguage::En, None) => format!("{owed} still owed"),
+                    (ReportLanguage::Hi, Some(total)) => format!("{owed} अभी बकाया है। लक्ष्य {total} है।"),
+                    (ReportLanguage::Hi, None) => format!("{owed} अभी बकाया है।"),
+                };
+                format!("<p class=stat>{}</p><p class=muted>{}</p>", esc(&paid), esc(&note))
             } else if (w.kind == "stat" || w.kind == "goal")
                 && (matches!(
                     op,
@@ -309,27 +362,32 @@ fn widget(w: &Widget, data: Option<&Value>) -> String {
                         if d["groups"].is_array() { None } else { d.get("total").and_then(num).map(|x| x.1) }
                     })
                 };
-                shown.map_or_else(|| details(d, op), |value| format!("<p class=stat>{}</p>", esc(&value)))
+                shown.map_or_else(
+                    || details(lang, d, op),
+                    |value| format!("<p class=stat>{}</p>", esc(&value)),
+                )
             } else if !rows.is_empty() {
+                let group = lang.text("Group", "समूह");
+                let value = lang.text("Value", "मान");
                 let t = rows
                     .iter()
                     .map(|(k, _, v)| format!("<tr><td>{}</td><td class=n>{}</td></tr>", esc(k), esc(v)))
                     .collect::<String>();
                 format!(
-                    "{}<table class=data><thead><tr><th>Group</th><th class=n>Value</th></tr></thead><tbody>{t}</tbody></table>{}",
+                    "{}<table class=data><thead><tr><th>{group}</th><th class=n>{value}</th></tr></thead><tbody>{t}</tbody></table>{}",
                     if w.kind == "table" || table_only {
                         String::new()
                     } else if money {
-                        bars(&rows)
+                        bars(lang, &rows)
                     } else {
-                        charts::groups(&w.kind, &rows).unwrap_or_else(|| bars(&rows))
+                        charts::groups(&w.kind, &rows, [group, value]).unwrap_or_else(|| bars(lang, &rows))
                     },
-                    cut(d, groups)
+                    cut(lang, d, groups)
                 )
             } else if let Some(r) = d.get("rows").and_then(Value::as_array) {
-                table(r)
+                table(lang, r)
             } else {
-                details(d, op)
+                details(lang, d, op)
             }
         }
     };
@@ -338,6 +396,16 @@ fn widget(w: &Widget, data: Option<&Value>) -> String {
 
 /// `data` maps widget id to its data.
 pub fn report(doc: &Doc, data: &Map<String, Value>, workspace: &str, when: &str) -> String {
+    report_in(ReportLanguage::En, doc, data, workspace, when)
+}
+
+pub fn report_in(
+    lang: ReportLanguage,
+    doc: &Doc,
+    data: &Map<String, Value>,
+    workspace: &str,
+    when: &str,
+) -> String {
     let mut pages = String::new();
     for p in &doc.pages {
         if doc.pages.len() > 1 || p.title != doc.title {
@@ -345,22 +413,32 @@ pub fn report(doc: &Doc, data: &Map<String, Value>, workspace: &str, when: &str)
         }
         if crate::reports::is_report(p) {
             // A report is saved prose, even beside widgets read at export time.
-            pages += r#"<p class="muted"><strong>Saved report.</strong> Its figures stay as written. Check them against the latest dashboard totals.</p>"#;
+            pages += lang.text(
+                r#"<p class="muted"><strong>Saved report.</strong> Its figures stay as written. Check them against the latest dashboard totals.</p>"#,
+                r#"<p class="muted"><strong>सहेजी गई रिपोर्ट।</strong> इसके आँकड़े अपने आप नहीं बदलते। इन्हें डैशबोर्ड के ताज़ा कुल आँकड़ों से मिलाएँ।</p>"#,
+            );
             // Rebuild from the reviewed source. The live data map is not a trusted source of markup.
             let fragment = crate::reports::parts(&p.widgets[0])
                 .and_then(|(format, body)| crate::report_html::fragment(format, body));
-            pages += &fragment.unwrap_or_else(|e| format!("<p>{}</p>", esc(&e.message)));
+            pages += &fragment.unwrap_or_else(|e| match lang {
+                ReportLanguage::En => format!("<p>{}</p>", esc(&e.message)),
+                ReportLanguage::Hi => "<p>सहेजी गई रिपोर्ट दिखाई नहीं जा सकी।</p>".into(),
+            });
             continue;
         }
         pages += "<div class=grid>";
         for w in &p.widgets {
-            pages += &widget(w, data.get(&w.id));
+            pages += &widget(lang, w, data.get(&w.id));
         }
         pages += "</div>";
     }
-    let stamp = if when.is_empty() { String::new() } else { format!(" · as of {}", esc(when)) };
+    let stamp = match lang {
+        _ if when.is_empty() => String::new(),
+        ReportLanguage::En => format!(" · as of {}", esc(when)),
+        ReportLanguage::Hi => format!(" · {} तक के आँकड़े", esc(when)),
+    };
     format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex">
+        r#"{opening}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex">
 <title>{title}</title><style>
 :root{{--ink:#16181b;--page:#fbfbfa;--muted:#5d6166;--line:#e4e4e1;--jade:#2fb67c}}
 @media (prefers-color-scheme:dark){{:root{{--ink:#ededeb;--page:#0b0d0e;--muted:#a3a7ab;--line:#26292c}}}}
@@ -377,6 +455,7 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:4px 6
 .data{{font-size:12px}}@media print{{body{{margin:0}}.w{{break-inside:avoid}}}}
 {plot_style}
 </style></head><body><h1>{title}</h1><small>{ws}{stamp}</small>{pages}</body></html>"#,
+        opening = lang.opening(),
         plot_style = charts::STYLE,
         title = esc(&doc.title),
         ws = esc(workspace),
@@ -392,7 +471,7 @@ mod tests {
     fn sample(kind: &str, op: &str, data: Value) -> String {
         let w: Widget =
             serde_json::from_value(json!({"kind":kind,"title":"Test","query":{"op":op}})).unwrap();
-        widget(&w, Some(&data))
+        widget(ReportLanguage::En, &w, Some(&data))
     }
 
     #[test]
@@ -419,7 +498,9 @@ mod tests {
         assert!(sample("stat", "dashboards.ai_usage", groups.clone()).contains(">13</p>"));
         let chart = sample("bar", "dashboards.ai_usage", groups);
         assert!(chart.contains("3,456") && chart.contains("4,321") && !chart.contains("USD"));
-        assert!(bars(&[("Lowest".into(), i64::MIN, "Value".into())]).contains("width:100%"));
+        assert!(
+            bars(ReportLanguage::En, &[("Lowest".into(), i64::MIN, "Value".into())]).contains("width:100%")
+        );
     }
 
     #[test]

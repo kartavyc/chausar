@@ -113,12 +113,12 @@ pub(super) fn figure(spec: &Value, columns: &[(&str, &str)], rows: &[Value]) -> 
 
 /// Grouped integer measures can use the same display as a pinned chart.
 /// Monetary values stay in the parent's formatted bars, never on a minor-unit axis.
-pub(super) fn groups(kind: &str, values: &[(String, i64, String)]) -> Option<String> {
+pub(super) fn groups(kind: &str, values: &[(String, i64, String)], headers: [&str; 2]) -> Option<String> {
     if !matches!(kind, "bar" | "line" | "pie" | "area") || values.len() > 366 {
         return None;
     }
     let frame = Frame {
-        headers: vec!["Group".into(), "Value".into()],
+        headers: headers.into_iter().map(str::to_owned).collect(),
         rows: values.iter().map(|(k, n, _)| vec![k.clone(), n.to_string()]).collect(),
     };
     let figure = match kind {

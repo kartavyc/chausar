@@ -1,4 +1,7 @@
 import type { Dashboard, Page } from "@/contracts";
+import { language } from "@/i18n";
+
+export const reportInput = (id: string) => ({ id, language: language() });
 
 /** Reports occupy one whole page. List responses omit the body but keep kind and ID. */
 export const reportOf = (page?: Page) => page?.widgets?.find((w) => w.kind === "report");

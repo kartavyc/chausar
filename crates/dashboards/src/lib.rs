@@ -35,6 +35,7 @@ use chausar_kernel::{
     Ctx, Effect, Error, JobCtx, JobHandler, Kernel, Migration, Module, NewJob, Op, Outcome, Result, Setup,
 };
 use doc::Doc;
+use render::ReportLanguage;
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -109,6 +110,13 @@ pub struct FromTemplate {
     pub template: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DashboardExport {
+    pub id: String,
+    /// Language for the report labels. Defaults to English.
+    #[serde(default)]
+    pub language: ReportLanguage,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Html {
     pub html: String,
     pub filename: String,
@@ -140,12 +148,18 @@ pub struct PublishPreview {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PreviewRequest {
     pub id: String,
+    /// Use the same report language for preview and publication. Defaults to English.
+    #[serde(default)]
+    pub language: ReportLanguage,
     #[serde(default)]
     pub protection: Option<LinkProtection>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Publish {
     pub id: String,
+    /// Use the same report language for preview and publication. Defaults to English.
+    #[serde(default)]
+    pub language: ReportLanguage,
     /// Omit only for anyone-with-the-link access. Match the preview exactly.
     #[serde(default)]
     pub protection: Option<LinkProtection>,
@@ -188,11 +202,15 @@ async fn check_changes(c: &Ctx, mut d: Doc, prior: &[doc::Page]) -> Result<Doc> 
     Ok(d)
 }
 
-fn when(k: &Kernel, ws: &str) -> String {
+fn when(k: &Kernel, ws: &str, language: ReportLanguage) -> String {
+    let format = match language {
+        ReportLanguage::En => "%-d %b %Y, %H:%M",
+        ReportLanguage::Hi => "%d/%m/%Y, %H:%M",
+    };
     let tz = k.db().read(|c| Ok(chausar_kernel::base::workspace(c, ws)?.timezone)).unwrap_or_default();
     let tz: chrono_tz::Tz = tz.parse().unwrap_or(chrono_tz::UTC);
     chrono::DateTime::from_timestamp_millis(k.now())
-        .map(|t| t.with_timezone(&tz).format("%-d %b %Y, %H:%M").to_string())
+        .map(|t| t.with_timezone(&tz).format(format).to_string())
         .unwrap_or_default()
 }
 
@@ -210,7 +228,7 @@ fn closed(db: &rusqlite::Connection, id: &str, now: i64) -> Result<i64> {
 }
 
 pub async fn page(c: &Ctx, d: &Dashboard) -> Result<(String, String)> {
-    let Rendered { html, content, .. } = preview(c, d, None, Stamp::Include).await?;
+    let Rendered { html, content, .. } = preview(c, d, None, ReportLanguage::En, Stamp::Include).await?;
     Ok((html, content))
 }
 
@@ -234,6 +252,7 @@ async fn preview(
     c: &Ctx,
     d: &Dashboard,
     protection: Option<LinkProtection>,
+    language: ReportLanguage,
     stamp: Stamp,
 ) -> Result<Rendered> {
     let ws = c.workspace()?.to_string();
@@ -255,11 +274,14 @@ async fn preview(
     }
     let name = c.read(|db| Ok(chausar_kernel::base::workspace(db, &ws)?.name))?;
     let doc = Doc { title: d.title.clone(), pages: printable.pages };
-    let mut stable = render::report(&doc, &data, &name, "");
+    let mut stable = render::report_in(language, &doc, &data, &name, "");
     let html_len = stable.len();
     let snapshot = hash(&stable);
-    let scope =
-        if matches!(stamp, Stamp::Update) { Some(link_update::scope(d, &data, &name)?) } else { None };
+    let scope = if matches!(stamp, Stamp::Update) {
+        Some(link_update::scope(d, &data, &name, language)?)
+    } else {
+        None
+    };
     // Preserve the original key for dashboards whose access has never been revoked.
     if generation != 0 {
         stable.push_str(&format!(":closed:{generation}"));
@@ -272,7 +294,9 @@ async fn preview(
         content.truncate(16);
     }
     let html = match stamp {
-        Stamp::Include | Stamp::Update => render::report(&doc, &data, &name, &when(&c.k, &ws)),
+        Stamp::Include | Stamp::Update => {
+            render::report_in(language, &doc, &data, &name, &when(&c.k, &ws, language))
+        }
         Stamp::Omit => {
             stable.truncate(html_len);
             stable
@@ -661,9 +685,9 @@ impl Module for Dashboards {
             Op::read("dashboards.export", "Export as a report")
                 .facts_in(says::of("dashboards.export"))
                 .describe("One self-contained HTML page with the numbers as they are now."),
-            |c: Ctx, i: Id| async move {
+            |c: Ctx, i: DashboardExport| async move {
                 let d = c.read(|db| reviewers::read(&c, db, &i.id))?;
-                let html = report(&c, &d).await?;
+                let Rendered { html, .. } = preview(&c, &d, None, i.language, Stamp::Include).await?;
                 c.read(|db| reviewers::read(&c, db, &i.id))?;
                 Ok(Html {
                     filename: format!(
@@ -681,7 +705,7 @@ impl Module for Dashboards {
                 sharing::check(&c, i.protection)?;
                 let d = c.read(|db| reviewers::read(&c,db,&i.id))?;
                 reviewers::publishable(&d)?;
-                let Rendered { html, content, .. } = preview(&c, &d, i.protection, Stamp::Include).await?;
+                let Rendered { html, content, .. } = preview(&c, &d, i.protection, i.language, Stamp::Include).await?;
                 c.read(|db| reviewers::publishable(&reviewers::read(&c,db,&i.id)?))?;
                 let html = sharing::with_reader(html, &reader_state::targets(&d.pages)?, None);
                 Ok(PublishPreview { protection: i.protection, content, title: d.title, audience: i.protection.map_or(AUDIENCE, LinkProtection::audience).into(), html })
@@ -694,7 +718,7 @@ impl Module for Dashboards {
                 if let Ok(i) = serde_json::from_value::<Publish>(v)
                     && let Ok(d) = c.read(|db| reviewers::read(&c,db,&i.id))
                     && !d.restricted
-                    && let Ok(Rendered { content, .. }) = preview(&c, &d, i.protection, Stamp::Omit).await
+                    && let Ok(Rendered { content, .. }) = preview(&c, &d, i.protection, i.language, Stamp::Omit).await
                 {
                     f.content = Some(content);
                 }
@@ -707,7 +731,7 @@ impl Module for Dashboards {
                 let ws = c.workspace()?.to_string();
                 let d = c.read(|db| reviewers::read(&c,db,&i.id))?;
                 reviewers::publishable(&d)?;
-                let Rendered { html, content, generation, snapshot, .. } = preview(&c, &d, i.protection, Stamp::Include).await?;
+                let Rendered { html, content, generation, snapshot, .. } = preview(&c, &d, i.protection, i.language, Stamp::Include).await?;
                 if content != i.content {
                     return Err(Error::conflict("This dashboard changed since it was shown for sharing, so it was not published.")
                         .recovery("Look at it again, then share what you see.")
