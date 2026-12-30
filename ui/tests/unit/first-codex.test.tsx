@@ -3,7 +3,7 @@ import { act, type ReactNode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CodexAction, CodexProgram, Provider, Workspace } from "@/contracts";
-import { Engine, EngineError, EngineProvider, WorkspaceScope } from "@/engine";
+import { Engine, EngineError, EngineProvider, WorkspaceScope, useOp } from "@/engine";
 import { Choices } from "@/features/start/choices";
 import { TipProvider } from "@/kit";
 import { prefs } from "@/kit/prefs";
@@ -62,6 +62,9 @@ const offer: CodexProgram = {
 const initialPrefs = prefs.get();
 const onReady = vi.fn();
 const action = vi.fn<(input: CodexAction) => Promise<CodexProgram>>();
+const recheck = vi.fn();
+let desktop: boolean;
+let others: Provider[];
 let state: CodexProgram | null;
 let codex: Provider;
 let paired: boolean;
@@ -76,13 +79,18 @@ const rpc = vi.fn(async (name: string, input: unknown): Promise<unknown> => {
         "people.me",
         "providers.list",
         "providers.detect",
+        "providers.recheck",
+        "providers.test",
+        "providers.set_default",
         "providers.codex_status",
         "providers.codex_program",
       ].map((name) => ({ name }));
     case "people.me":
       return { role: "owner", host_owner: !paired, device_id: paired ? "paired-fixture" : null };
     case "providers.list":
-      return [another, codex];
+      return [...others, codex];
+    case "providers.recheck":
+      return recheck(input);
     case "providers.codex_status":
       return state;
     case "providers.codex_program":
@@ -94,6 +102,9 @@ const rpc = vi.fn(async (name: string, input: unknown): Promise<unknown> => {
 
 beforeEach(() => {
   state = initial;
+  others = [another];
+  desktop = false;
+  recheck.mockReset();
   codex = missing;
   paired = false;
   rpc.mockClear();
@@ -132,12 +143,29 @@ afterEach(async () => {
 
 function Setup() {
   const cache = useQueryClient();
+  const list = useOp("providers.list", {});
   useEffect(() => {
     reread = () => cache.invalidateQueries({ queryKey: ["providers.codex_status"] });
   }, [cache]);
+  if (desktop && !list.data) return null;
   return (
     <TipProvider>
-      <Choices firstSetup checkOnOpen={false} onReady={onReady} />
+      <Choices
+        firstSetup
+        checkOnOpen={false}
+        onReady={onReady}
+        welcome={
+          desktop
+            ? {
+                optionsKey: "fixture",
+                resume: false,
+                review: false,
+                accounts: null,
+                local: null,
+              }
+            : undefined
+        }
+      />
     </TipProvider>
   );
 }
@@ -161,7 +189,10 @@ const until = (assertion: () => void) =>
     },
     { interval: 5 },
   );
-const button = (label: string) => host.find((el) => el.tagName === "BUTTON" && el.textContent === label)[0];
+const button = (label: string) =>
+  host.find(
+    (el) => el.tagName === "BUTTON" && (el.textContent === label || el.getAttribute("aria-label") === label),
+  )[0];
 const row = (name: string) => host.find((el) => el.tagName === "LI" && el.textContent.startsWith(name))[0];
 const bars = (within: Element) => within.find((el) => el.getAttribute("role") === "progressbar");
 const click = (label: string) =>
@@ -311,5 +342,95 @@ it.each(["paired owner", "unsupported host"])("keeps manual setup available for 
   await click("Show 1 more to install");
   expect(button("Set upCodex")).toBeDefined();
   expect(rpc.mock.calls.filter(([name]) => name === "providers.codex_status")).toHaveLength(paired ? 0 : 1);
+  expect(action).not.toHaveBeenCalled();
+});
+
+it("checks a missing app without launching it and recovers from an inconclusive scan", async () => {
+  desktop = true;
+  state = null;
+  const pending = Promise.withResolvers<unknown>();
+  recheck
+    .mockReturnValueOnce(pending.promise)
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Check interrupted." }))
+    .mockResolvedValueOnce([{ id: "codex", status: "missing" }])
+    .mockResolvedValueOnce([{ id: "codex", status: "present" }]);
+  await render();
+  const plan = "ChatGPT with Codex";
+  const check = "Check for Codex again";
+  await until(() => expect(button(plan)?.textContent).toContain("Install Codex first"));
+  await click(plan);
+  expect(recheck).not.toHaveBeenCalled();
+  button(check)!.focus();
+  await click(check);
+  await until(() => expect(host.textContent).toContain("Looking for Codex"));
+  await click(check);
+  expect(recheck).toHaveBeenCalledExactlyOnceWith({ id: "codex" });
+  await act(() => pending.resolve([{ id: "codex", status: "unchecked" }]));
+  await until(() => expect(host.textContent).toContain("Couldn’t confirm the installation"));
+  await click(check);
+  await until(() => expect(host.textContent).toContain("Check interrupted."));
+  await click(check);
+  await until(() => expect(host.textContent).toContain("Finish installing Codex"));
+  expect(host.textContent).not.toContain("Check interrupted.");
+  codex = { ...missing, state: "off", fix: null };
+  await click(check);
+  await until(() => expect(host.textContent).toContain("Codex was found. Connect it to continue."));
+  expect(host.ownerDocument.activeElement.textContent).toContain("Codex was found");
+  expect(button("Use itCodex")).toBeDefined();
+  expect(recheck.mock.calls).toEqual(Array(4).fill([{ id: "codex" }]));
+  expect(action).not.toHaveBeenCalled();
+  expect(onReady).not.toHaveBeenCalled();
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain("providers.connect");
+});
+
+it("leads with a reviewed OpenCode check when plans are available and distinguishes a saved download", async () => {
+  desktop = true;
+  state = { ...initial, copies: [release] };
+  others = [
+    {
+      ...another,
+      id: "claude",
+      name: "Claude Code",
+      state: "needs_sign_in",
+      fix: { kind: "sign_in", label: "Sign in" },
+    },
+    { ...another, id: "opencode", name: "OpenCode", before_connect: warning },
+    { ...another, id: "openai", name: "OpenAI", kind: "api" },
+  ];
+  await render();
+  await until(() => expect(button("ChatGPT with Codex")?.textContent).toContain("Choose a downloaded copy"));
+  const labels = host.find((el) => el.tagName === "BUTTON" && !!el.getAttribute("aria-describedby"));
+  expect(labels.map((el) => el.getAttribute("aria-label"))).toEqual([
+    "No AI plan",
+    "Claude with Claude Code",
+    "ChatGPT with Codex",
+  ]);
+  expect(labels[0]?.textContent).toContain("Check OpenCode for models that don’t need a key.");
+  expect(labels[0]?.getAttribute("class")).toContain("bg-accent ");
+  expect(labels[1]?.textContent).toContain("App found. Sign in to continue.");
+  await click("No AI plan");
+  expect(host.ownerDocument.activeElement.textContent).toBe("Without an AI plan");
+  expect(button("Check OpenCode models")).toBeDefined();
+  expect(host.textContent.indexOf("Check OpenCode models")).toBeLessThan(
+    host.textContent.indexOf("Add keyOpenAI"),
+  );
+  await click("Other AI options");
+  await click("Back");
+  expect(host.ownerDocument.activeElement.textContent).toBe("Do you have an AI plan?");
+  expect(button("Other AI options")?.getAttribute("aria-expanded")).toBe("false");
+  expect(recheck).not.toHaveBeenCalled();
+  expect(action).not.toHaveBeenCalled();
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain("providers.connect");
+});
+
+it("lets a returning owner leave interrupted download recovery without retrying it", async () => {
+  desktop = true;
+  state = { ...offer, download_recovery: { release, outcome: "interrupted" } };
+  await render();
+  await until(() => expect(row("Codex")?.textContent).toContain("was interrupted"));
+  await click("Show fewer options");
+  expect(button("ChatGPT with Codex")).toBeDefined();
+  await click("ChatGPT with Codex");
+  expect(row("Codex")?.textContent).toContain("was interrupted");
   expect(action).not.toHaveBeenCalled();
 });

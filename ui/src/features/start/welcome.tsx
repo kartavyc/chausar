@@ -72,9 +72,9 @@ export function DesktopWelcome({
       }}
     >
       <title>Chausar</title>
-      <div className="anim-rise mx-auto flex min-h-full max-w-xl flex-col justify-center px-6 py-10 narrow:px-4 narrow:py-5">
+      <div className="anim-rise mx-auto flex min-h-full max-w-[38rem] flex-col justify-center px-6 py-6 narrow:px-4 narrow:py-5">
         {header}
-        <div className="min-w-0 rounded-xl border border-line bg-surface p-7 narrow:p-4">
+        <div className="min-w-0 wrap-anywhere rounded-xl border border-line bg-surface p-7 narrow:p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="flex min-w-0 items-center gap-2 text-sm text-fg2 wrap-anywhere">
               <Location size={16} className="shrink-0" aria-hidden />
@@ -107,7 +107,7 @@ export function DesktopWelcome({
             <>
               <p className="mb-1 text-sm text-fg2">
                 {local
-                  ? t("Your work is saved here. You can start without an AI.")
+                  ? t("Connect your assistant to draft customer replies and quotes. Your work is saved here.")
                   : t(
                       "Your work and AI sign-ins are saved on this server. Only connect an account you trust it with.",
                     )}
@@ -137,7 +137,11 @@ export function DesktopWelcome({
             )}
             <Example onChoose={() => changeView(false)} />
           </div>
-          <p className="mt-1 text-sm text-fg2">{t("No account or AI charges")}</p>
+          <p className="mt-1 text-sm text-fg2">
+            {online
+              ? t("Explore without charges. You can connect AI later in AI settings.")
+              : t("No account or AI charges")}
+          </p>
         </div>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-1">
           {online && (
@@ -205,10 +209,18 @@ function Connections({
         remote,
         optionsKey: JSON.stringify(["chausar.start.options", scope, server.login?.number]),
         resume: list.some((p) => p.connected || p.default),
-        review: !!(local && attempt),
-        local: local && (
-          <LocalModelOffer onReady={ready} onReview={() => start("/settings/ai?show=default-ai")} />
-        ),
+        review: !!(local && !remote && attempt),
+        local:
+          local && !remote
+            ? (primary) => (
+                <LocalModelOffer
+                  desktop
+                  primary={primary}
+                  onReady={ready}
+                  onReview={() => start("/settings/ai?show=default-ai")}
+                />
+              )
+            : null,
         accounts: hasAdd && mayAdd && accounts,
       }}
     />

@@ -138,7 +138,12 @@ it.each(["en", "hi"] as const)("keeps an expired default above other accounts in
     works_here: true,
     fix: null,
   };
-  session.list = [other, { ...other, id: "private", account: "Personal", works_here: false }, saved];
+  session.list = [
+    other,
+    { ...other, id: "private", account: "Personal", works_here: false },
+    saved,
+    { ...program, id: "unused", name: "Unused" },
+  ];
   const picker = <Choices firstSetup checkOnOpen={false} welcome={welcome} />;
   await render(picker);
   const title = hi ? "सभी वर्कस्पेस का डिफ़ॉल्ट AI" : "Usual AI across workspaces";
@@ -149,6 +154,10 @@ it.each(["en", "hi"] as const)("keeps an expired default above other accounts in
   expect(host.textContent).not.toContain("Other · Personal");
   expect(host.textContent).toContain(hi ? "Studio में अनुमति नहीं है" : "Access is off in Studio");
   expect(host.find((el) => el.getAttribute("role") === "switch")[0]?.getAttribute("disabled")).toBe("");
+  expect(host.textContent).toContain(hi ? "सहेजे गए कनेक्शन" : "Saved connections");
+  const alternatives = hi ? "AI के दूसरे विकल्प" : "Other AI options";
+  expect(button(alternatives)?.getAttribute("aria-expanded")).toBe("false");
+  await click(alternatives);
   await click(hi ? "कम विकल्प दिखाएँ" : "Show fewer options");
   expect(button(hi ? "साइन इन करेंSample" : "Sign inSample")?.getAttribute("class")).toContain("bg-accent ");
   expect(session.call).not.toHaveBeenCalled();
@@ -159,6 +168,34 @@ it.each(["en", "hi"] as const)("keeps an expired default above other accounts in
   await render(<Choices firstSetup checkOnOpen={false} welcome={welcome} />);
   await click(choose);
   expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.set_default", { id: "work" });
+});
+
+it("offers one usable saved account directly and keeps a changed choice in setup", async () => {
+  const ready: Provider = { ...program, connected: true, state: "ready", answered_at: 1, fix: null };
+  session.list = [
+    { ...ready, id: "blocked", name: "Blocked", works_here: false },
+    ready,
+    { ...ready, id: "unproven", name: "Unproven", answered_at: null },
+  ];
+  const response = Promise.withResolvers<unknown>();
+  session.call.mockReturnValueOnce(response.promise);
+  const picker = () => <Choices firstSetup checkOnOpen={false} welcome={welcome} />;
+  await render(picker());
+  const choose = "Use Sample by default";
+  expect(button(choose)?.getAttribute("class")).toContain("bg-accent ");
+  expect(button("Use Unproven by default")).toBeUndefined();
+  expect(button("Use Blocked by default")).toBeUndefined();
+  expect(session.call).not.toHaveBeenCalled();
+  await click(choose);
+  expect(host.textContent).toContain("Saving your usual AI");
+  session.refreshing = true;
+  await render(picker());
+  expect(host.textContent).toContain("Saving your usual AI");
+  await act(() => response.resolve({ default: { provider_id: "other" } }));
+  session.refreshing = false;
+  await render(picker());
+  expect(host.textContent).toContain("The usual AI changed");
+  expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.set_default", { id: ready.id });
 });
 
 it("keeps the same settings dialog when sign-in connects a program before it answers", async () => {

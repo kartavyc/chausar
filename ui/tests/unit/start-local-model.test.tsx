@@ -200,6 +200,7 @@ it("lists existing models on request and tests only the selected address and mod
   expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.find_local_servers", {});
   expect(button("Test and connect")).toBeUndefined();
   expect(find("LABEL").getAttribute("for")).toBe(find("SELECT").getAttribute("id"));
+  expect(container.ownerDocument.activeElement).toBe(find("SELECT"));
   await select(studio);
   expect(container.textContent).toContain("may load the model or send the test online");
   expect(container.textContent).toContain("test may cost money");
@@ -442,3 +443,19 @@ it.each([{ works_here: false }, { models: [model, model] }, { models: [otherMode
     expect(ready).not.toHaveBeenCalled();
   },
 );
+
+it("keeps focus on a different control if the owner moves on during discovery", async () => {
+  const result = Promise.withResolvers<LocalServer[]>();
+  session.call.mockReturnValueOnce(result.promise);
+  await render();
+  button("Check local addresses").focus();
+  await click("Check local addresses");
+  const away = container.ownerDocument.createElement("button");
+  container.ownerDocument.body.appendChild(away);
+  away.focus();
+  await act(() => result.resolve([studio]));
+  await settle();
+  expect(find("SELECT")).toBeDefined();
+  expect(container.ownerDocument.activeElement).toBe(away);
+  expect(session.call).toHaveBeenCalledTimes(1);
+});

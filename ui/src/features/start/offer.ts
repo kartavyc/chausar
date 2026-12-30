@@ -6,6 +6,14 @@ import { isAntigravity, isHermes, isOpenCode, listedModel } from "./opencode";
 
 type Support = { local: boolean; catalogue: boolean };
 
+function localCandidate(p: Provider) {
+  if (!isModelServer(p) || !["use", "test", "model"].includes(nextFor(p) ?? "")) return;
+  return p.models.find(
+    ({ id, hosted }) =>
+      hosted?.revision && hosted.cloud === false && hosted.priced === false && listedModel(p, id),
+  );
+}
+
 /** Recommend a route, never an account or model to use without confirmation. */
 export function firstOffer(list: Provider[], support: Support) {
   const usual = list.filter((p) => p.default);
@@ -16,15 +24,7 @@ export function firstOffer(list: Provider[], support: Support) {
   // Missing price information is not a promise of free service. Only rank a
   // model that can actually be selected in the built-in local model dialog.
   if (support.local) {
-    const local = available.find(
-      (p) =>
-        isModelServer(p) &&
-        ["use", "test", "model"].includes(nextFor(p) ?? "") &&
-        p.models.some(
-          ({ id, hosted }) =>
-            hosted?.revision && hosted.cloud === false && hosted.priced === false && listedModel(p, id),
-        ),
-    );
+    const local = available.find(localCandidate);
     if (local) return local;
   }
   const programs = available.filter(
@@ -43,10 +43,17 @@ export function firstOffer(list: Provider[], support: Support) {
 
 export function offerText(p: Provider) {
   if (p.state === "not_installed") return t("Set up {name} before connecting.", { name: p.name });
-  if (p.kind === "local")
+  if (p.kind === "local") {
+    const model = localCandidate(p);
+    if (model)
+      return t("Try {model} in {name} without a key. Check for cloud use and charges before testing.", {
+        model: model.name || model.id,
+        name: p.name,
+      });
     return t("Choose a model already listed by {name}. Check for cloud use and charges before testing.", {
       name: p.name,
     });
+  }
   if (isOpenCode(p)) return t("Review access first, then check which models OpenCode offers.");
   if (p.id === "hermes" || p.id === "antigravity")
     return t("Use the models available with your existing account.");

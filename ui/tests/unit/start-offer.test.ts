@@ -26,11 +26,13 @@ const local: Provider = { ...key, kind: "local", id: "ollama", name: "Ollama", m
 
 it("prefers an existing selectable local model without promising a price", () => {
   expect(firstOffer([key, plan, local], supported)).toBe(local);
+  expect(offerText(local)).toContain("Try Fixture in Ollama without a key");
   expect(offerText(local)).toContain("charges");
   expect(firstOffer([local, plan], { ...supported, local: false })).toBe(plan);
   for (const change of [{ cloud: true }, { priced: true }, { revision: "" }]) {
     const entry = { ...model, hosted: { ...model.hosted!, ...change } };
     expect(firstOffer([{ ...local, models: [entry] }, plan], supported)).toBe(plan);
+    expect(offerText({ ...local, models: [entry] })).not.toContain("without a key");
   }
   expect(firstOffer([{ ...local, models: [] }, key], supported)).toBe(key);
 });

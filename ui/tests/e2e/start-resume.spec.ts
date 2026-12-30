@@ -228,15 +228,16 @@ test("the selected plan stays with this Mac across reload, Back and a saved host
   await expect(heading("Do you have an AI plan?")).toBeVisible();
   await button("No AI plan").click();
   await expect(heading("Without an AI plan")).toBeVisible();
-  await expect(button("Check local addresses")).toBeHidden();
+  await expect(button("Check this computer")).toBeHidden();
   await switchHost.click();
   await button("This computer").click();
   await expect(heading(claude)).toBeVisible();
   await button("Back").click();
   await button("No AI plan").click();
-  await expect(button("Check local addresses")).toBeVisible();
+  await expect(button("Check this computer")).toBeVisible();
   expect(calls).toEqual([]);
-  await button("Check local addresses").click();
+  await button("Check this computer").press("Enter");
+  await expect(main.getByLabel("Model to test")).toBeFocused();
   await expect(main).toContainText("Download a model in Ollama");
   await main.getByLabel("Model to test").selectOption({ label: "Paper (paper-model)" });
   await expect(main).toContainText("Test paper-model at http://127.0.0.1:1234/v1");
@@ -289,4 +290,75 @@ test("Mac setup shows an existing Codex transfer after reload without starting a
   await expect(row).toContainText("25.0 of 100.0 MB");
   await expect(row.getByRole("button", { name: "Cancel download" })).toBeVisible();
   expect(actions).toEqual([]);
+});
+
+test("desktop checks a newly installed app on request without connecting it", async ({ page, fresh }) => {
+  const ws = await fresh.workspace("River Prints");
+  await desktopComputers(page, fresh, ws, []);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const app = {
+    id: "claude",
+    name: "Claude Code",
+    kind: "program",
+    custom: false,
+    connected: false,
+    default: false,
+    models: [],
+    limits: [],
+  };
+  const calls: string[] = [];
+  let installed = false;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const host = socket.connectToServer();
+    host.onMessage((message) => socket.send(message));
+    socket.onMessage((message) => {
+      const { id, op, input } = JSON.parse(String(message));
+      const reply = (ok: unknown) => socket.send(JSON.stringify({ id, ok }));
+      if (op === "providers.list")
+        return reply([
+          installed
+            ? { ...app, state: "off" }
+            : { ...app, state: "not_installed", fix: { kind: "install", label: "Set up Claude Code" } },
+        ]);
+      if (op === "providers.recheck") {
+        expect(input).toEqual({ id: "claude" });
+        calls.push(op);
+        installed = true;
+        return reply([{ id: "claude", status: "present" }]);
+      }
+      if (op?.startsWith("providers.") && op !== "providers.choices") {
+        calls.push(op);
+        return socket.send(
+          JSON.stringify({ id, error: { code: "denied", message: "Unexpected provider action" } }),
+        );
+      }
+      host.send(message);
+    });
+  });
+  await page.goto("http://tauri.localhost/");
+  const main = page.getByRole("main");
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const plan = button("Claude with Claude Code");
+  await expect(plan).toHaveAccessibleDescription("Install Claude Code first");
+  await expect(button("No AI plan")).toHaveAccessibleDescription(
+    "Look for AI on this computer without signing in.",
+  );
+  await main.getByRole("radio", { name: "हिन्दी" }).click();
+  await expect(button("Claude Code वाला Claude प्लान")).toHaveAccessibleDescription(
+    "पहले Claude Code इंस्टॉल करें",
+  );
+  expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await main.getByRole("radio", { name: "English" }).click();
+  await plan.press("Enter");
+  expect(calls).toEqual([]);
+  await button("Check for Claude Code again").press("Enter");
+  const result = main.getByText("Claude Code was found. Connect it to continue.");
+  await expect(result).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(button("Use it Claude Code")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(plan).toHaveAccessibleDescription("App found. Check your connection next.");
+  await expect(main.getByRole("heading", { name: "Do you have an AI plan?" })).toBeFocused();
+  expect(calls).toEqual(["providers.recheck"]);
 });

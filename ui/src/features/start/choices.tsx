@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import { type Provider, useAction, useHas, useOp } from "@/engine";
+import { type Provider, useHas } from "@/engine";
 import { useAsking, works } from "@/features/ai/ask";
 import { useCodexStatus } from "@/features/ai/codex-copies";
 import { costWords, nextFor } from "@/features/ai/next";
@@ -10,10 +10,10 @@ import { useComputer } from "@/features/ai/where";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
-import { listedModel, offersAcpModels, offersZenFree } from "./opencode";
+import { isOpenCode, offersZenFree } from "./opencode";
 import { firstOffer, offerText } from "./offer";
-import { PlanPicker, planName, usePlanPicker } from "./plan-picker";
-import { hasRoute } from "./route";
+import { CheckInstallation, PlanPicker, planName, usePlanPicker } from "./plan-picker";
+import { FinishChoice } from "./finish-choice";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({
@@ -30,7 +30,7 @@ export function Choices({
     optionsKey?: string;
     resume: boolean;
     review: boolean;
-    local: ReactNode;
+    local: ((primary: boolean) => ReactNode) | null;
     accounts: ReactNode;
   };
 }) {
@@ -67,7 +67,7 @@ export function Choices({
     welcome?.optionsKey,
     list,
     !!(welcome?.resume || welcome?.review),
-    !!managed.query.data,
+    managed.available ? managed.query.data : undefined,
   );
   const [offer] = useState(() => {
     if (!welcome || welcome.review) return;
@@ -77,10 +77,23 @@ export function Choices({
       list.filter((item) => !planName(item) && item.id !== "hermes"),
       support,
     );
-    return { id: p?.id, custom: p?.custom, resume: welcome.resume, without: without?.id };
+    return {
+      id: p?.id,
+      custom: p?.custom,
+      resume: welcome.resume,
+      without: without?.id,
+      saved: list.filter((item) => item.connected && item !== p).map((item) => item.id),
+    };
   });
   const usual = list.find((p) => p.id === offer?.id && p.custom === offer.custom);
   const alternative = list.find((p) => !p.custom && p.id === offer?.without);
+  const openCode =
+    !!alternative &&
+    isOpenCode(alternative) &&
+    alternative.state !== "not_installed" &&
+    !!alternative.before_connect &&
+    test &&
+    save;
   const guided = picker.enabled;
   const featured = !guided
     ? usual
@@ -89,13 +102,11 @@ export function Choices({
   const toggle = useRef<HTMLButtonElement>(null);
   // Resume the list in this window only. Never store a form, key or consent,
   // or start discovery again because the window was reloaded.
-  const [showOptions, expand] = useState(() => {
-    if (welcome?.resume) return true;
-    if (!welcome?.optionsKey) return false;
+  const [showOptions, expand] = useState<boolean | undefined>(() => {
     try {
-      return sessionStorage.getItem(welcome.optionsKey) === "open";
+      if (welcome?.optionsKey && sessionStorage.getItem(welcome.optionsKey) === "open") return true;
     } catch {
-      return false;
+      // Use the current download status until the owner makes a choice.
     }
   });
   const showOptionsList = (open: boolean) => {
@@ -108,11 +119,14 @@ export function Choices({
       // Storage may be unavailable. Keep the current visit usable.
     }
   };
-  const options = featured ? list.filter((p) => p !== featured) : list;
+  // Keep saved accounts together, including a program that needs reinstalling.
+  // Use the initial IDs so a newly connected row keeps its dialog and focus.
+  const saved = list.filter((p) => p.connected && offer?.saved.includes(p.id) && p !== featured);
+  const options = list.filter((p) => p !== featured && !saved.includes(p));
   const ready = (p: Provider) => {
     if (works(p) && (!firstSetup || p.default)) onReady?.();
   };
-  const managedCodex = managed.available && managed.query.data && codex !== featured && codex;
+  const managedCodex = managed.available && managed.query.data && codex && options.includes(codex) && codex;
   // Keep the managed row in place while a release is checked, downloaded and selected.
   const other = managedCodex ? options.filter((p) => p.id !== managedCodex.id) : options;
   const here = other
@@ -120,7 +134,9 @@ export function Choices({
     .sort((a, b) => Number(offersZenFree(b)) - Number(offersZenFree(a)));
   const found = managedCodex && managedCodex.state !== "not_installed" ? [managedCodex, ...here] : here;
   const installed =
-    (featured && featured.kind !== "api" && featured.state !== "not_installed") || found.length > 0;
+    saved.some((p) => p.kind !== "api" && p.state !== "not_installed") ||
+    (featured && featured.kind !== "api" && featured.state !== "not_installed") ||
+    found.length > 0;
   // New rows begin as not_installed with no action. Offer real setup steps as
   // they arrive, even if another provider has yet to answer.
   const keys = options.filter((p) => p.kind === "api" && p.state !== "not_installed");
@@ -132,33 +148,55 @@ export function Choices({
   const offered = installed ? [] : absent.slice(0, 2);
   const rest = absent.slice(offered.length);
   const plans = offered.every((p) => p.kind === "program");
+  // A download started earlier needs its progress and cancellation controls on return.
+  const downloading = !!managedCodex && !!managed.query.data?.download;
+  const interrupted = !!managedCodex && !!managed.query.data?.download_recovery;
+  if (welcome && downloading && !showOptions) expand(true);
+  const checking = !!managedCodex && managed.query.data?.release_check?.outcome === "checking";
+  const localFirst = featured?.kind === "local";
+  const showLocal =
+    !!welcome?.local &&
+    !localFirst &&
+    ((guided && picker.without) || (!guided && !offer?.resume && (!featured || featured.kind === "api")));
+  const pinned =
+    checking ||
+    downloading ||
+    (!!welcome?.review && !showLocal) ||
+    looking ||
+    options.some((p) => asking[p.id]);
+  const expanded = pinned || (showOptions ?? interrupted);
+  const showPicker = guided && (!expanded || !!picker.selected || picker.without);
   const alternatives =
     canCheck ||
     here.length > 0 ||
     !!managedCodex ||
     absent.length > 0 ||
     keys.length > 0 ||
-    !!welcome?.local ||
+    (!!welcome?.local && !showLocal) ||
     !!welcome?.accounts;
-  // A download started earlier needs its progress and cancellation controls on return.
-  const downloading = !!managedCodex && !!managed.query.data?.download;
-  const interrupted = !!managedCodex && !!managed.query.data?.download_recovery;
-  if (welcome && downloading && !showOptions) expand(true);
-  const checking = !!managedCodex && managed.query.data?.release_check?.outcome === "checking";
-  const pinned =
-    checking ||
-    downloading ||
-    interrupted ||
-    !!welcome?.review ||
-    looking ||
-    options.some((p) => asking[p.id]);
-  const expanded = showOptions || pinned;
   const canCollapse = welcome && alternatives && !pinned;
-  const showPicker = guided && (!expanded || !!picker.selected || picker.without);
-  const localFirst = featured?.kind === "local";
-  const showLocal = showPicker && picker.without && !!welcome?.local && !localFirst;
   const pickerBusy =
-    busy || !!welcome?.review || !!(picker.selected?.id === "codex" && managed.query.data?.download);
+    busy ||
+    pinned ||
+    !!welcome?.review ||
+    !!(picker.selected?.id === "codex" && managed.query.data?.download);
+  const hasOffer = !!featured || guided || !!saved.length || showLocal;
+  const getCodex =
+    featured === codex && codex && codex.state === "not_installed" && managed.available && managed.query.data;
+  const planPicker = showPicker && (
+    <PlanPicker
+      picker={picker}
+      back={() => {
+        showOptionsList(false);
+        picker.choose();
+      }}
+      busy={pickerBusy}
+      local={!!welcome?.local || (localFirst && !welcome?.remote)}
+      openCode={openCode}
+      hasKey={alternative?.kind === "api"}
+      featured={!!featured}
+    />
+  );
   const hint = found.length
     ? t("Also found · {names}", {
         names: found
@@ -178,6 +216,7 @@ export function Choices({
           key={p.id}
           p={p}
           plain={plain}
+          setupCodex={firstSetup && p.id === "codex" && !p.custom}
           main={
             !firstSetup && main && !busy && i === 0 && !p.before_connect && !p.note && nextFor(p) !== null
           }
@@ -225,12 +264,6 @@ export function Choices({
           </p>
         )
       )}
-      {!here.length && refresh}
-      {here.length > 0 && (
-        <Section className="mb-0! [&>header]:flex-wrap [&>header]:gap-y-1" title={pc.on} aside={refresh}>
-          {rows(here, { main: true })}
-        </Section>
-      )}
       {managedCodex && (
         <Section className="mb-0!" title={welcome?.remote ? managedCodex.name : t("Codex on this Mac")}>
           {welcome && !managedCodex.connected && (
@@ -241,6 +274,12 @@ export function Choices({
           <List>
             <ProviderRow p={managedCodex} setupCodex onReady={ready} />
           </List>
+        </Section>
+      )}
+      {!here.length && refresh}
+      {here.length > 0 && (
+        <Section className="mb-0! [&>header]:flex-wrap [&>header]:gap-y-1" title={pc.on} aside={refresh}>
+          {rows(here, { main: true })}
         </Section>
       )}
       {offered.length > 0 && (
@@ -309,8 +348,8 @@ export function Choices({
         }
       }}
     >
-      {showPicker && (!localFirst || picker.without) && <PlanPicker picker={picker} busy={pickerBusy} />}
-      {showLocal && welcome.local}
+      {(!localFirst || picker.without) && planPicker}
+      {showLocal && !openCode && welcome.local?.(true)}
       {welcome && featured && (
         <div>
           <p className="text-sm text-fg2 wrap-anywhere">
@@ -320,29 +359,42 @@ export function Choices({
                 : t("Saved connection")
               : offer?.resume
                 ? costWords(featured, pc.here)
-                : offerText(featured)}
+                : getCodex
+                  ? t(
+                      "Open Get Codex to review a download or choose a copy. Set up shows manual instructions.",
+                    )
+                  : offerText(featured)}
           </p>
+          {picker.selected && !welcome.remote && !managed.query.data?.download && (
+            <CheckInstallation key={picker.selected.id} p={picker.selected} />
+          )}
           <List>
             <ProviderRow
               key={JSON.stringify([featured.id, featured.base_url])}
               p={featured}
               plain={!resuming && !offer?.resume}
-              main={!showLocal && (!expanded || !!resuming) && !busy}
+              main={!getCodex && (!showLocal || openCode) && (!expanded || !!resuming) && !busy}
               setupCodex={featured.id === "codex" && !featured.custom}
               onReady={ready}
             />
           </List>
         </div>
       )}
-      {showPicker && localFirst && !picker.without && <PlanPicker picker={picker} busy={pickerBusy} />}
-      {firstSetup && mayConnect && !error && !busy && !looking && !query.isFetching && (
-        <FinishChoice list={list} />
+      {showLocal && openCode && welcome.local?.(false)}
+      {localFirst && !picker.without && planPicker}
+      {firstSetup && mayConnect && !error && !busy && !looking && !welcome?.review && (
+        <FinishChoice list={list} refreshing={query.isFetching} primary={!!welcome && !featured} />
+      )}
+      {saved.length > 0 && (
+        <Section className="mb-0!" title={t("Saved connections")}>
+          {rows(saved)}
+        </Section>
       )}
       {canCollapse && (
         <div>
           <Button
             ref={toggle}
-            kind={featured || guided || expanded ? "ghost" : "primary"}
+            kind={hasOffer || expanded ? "ghost" : "primary"}
             size={featured || expanded ? "md" : "lg"}
             className="h-auto! min-h-10 w-full py-2 whitespace-normal!"
             icon={expanded ? ChevronUp : ChevronDown}
@@ -355,18 +407,14 @@ export function Choices({
               }
             }}
           >
-            {expanded
-              ? t("Show fewer options")
-              : featured || guided
-                ? t("Other AI options")
-                : t("Choose an AI")}
+            {expanded ? t("Show fewer options") : hasOffer ? t("Other AI options") : t("Choose an AI")}
           </Button>
-          {!expanded && !guided && hint && (
+          {!expanded && !guided && !showLocal && hint && (
             <p className="mt-1 text-center text-sm text-fg2 wrap-anywhere">{hint}</p>
           )}
         </div>
       )}
-      {welcome && !alternatives && !error && !featured && !guided && (
+      {welcome && !alternatives && !hasOffer && !error && (
         <p role="status" className="text-sm text-fg2">
           {t("No AI connections are available yet. Check AI settings or look around first.")}
         </p>
@@ -389,72 +437,12 @@ export function Choices({
             }
           }}
         >
-          {welcome.accounts}
-          {!showLocal && welcome.local}
           {remaining}
+          {!showLocal && welcome.local?.(!featured && !saved.length)}
+          {welcome.accounts}
         </div>
       ) : (
         remaining
-      )}
-    </div>
-  );
-}
-
-// A second working account need not be the default. Surface the choice here
-// instead of quietly replacing the first account or repeating a paid test.
-function FinishChoice({ list }: { list: Provider[] }) {
-  const choose = useAction("providers.set_default", { quiet: true });
-  const hasDefault = useHas("providers.set_default");
-  const may = useMay("providers.set_default");
-  const usual = list.find((p) => p.default);
-  const check = usual && usual.connected && usual.state === "ready" && !!usual.answered_at;
-  const choices = useOp("providers.choices", {}, { enabled: !!check });
-  const saved = choices.data?.default;
-  const alternatives = list.filter(
-    (p) => works(p) && !p.default && hasRoute(p) && (p.custom || p.kind !== "local"),
-  );
-  if (!hasDefault || !may) return null;
-  if (check && choices.error)
-    return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
-  const confirmed = check && !choices.isPending && !choices.isFetching;
-  if (check && !confirmed) return <p role="status">{t("Checking the saved model")}</p>;
-  const catalog = confirmed && offersAcpModels(usual);
-  const missing = confirmed && !hasRoute(usual, saved);
-  const model = catalog && !missing && listedModel(usual, saved?.model);
-  if (!missing && !model && !alternatives.length) return null;
-  return (
-    <div className="grid gap-2 text-sm text-fg2">
-      {usual && (model || missing) && (
-        <p role="status" className="wrap-anywhere">
-          {model
-            ? t("Saved choice · {name} · {model}", { name: usual.name, model: model.id })
-            : catalog
-              ? t("Choose a model for {name} before starting a chat.", { name: usual.name })
-              : t("Check the usual model for {name} in AI settings before starting a chat.", {
-                  name: usual.name,
-                })}
-        </p>
-      )}
-      {alternatives.length > 0 && (
-        <>
-          <p>
-            {t("Choose which account agents use by default across workspaces. This won’t send another test.")}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {alternatives.map((p) => (
-              <Button
-                key={p.id}
-                className="h-auto! max-w-full py-1.5 whitespace-normal! wrap-anywhere"
-                disabled={choose.isPending}
-                busy={choose.isPending && choose.variables?.id === p.id}
-                onClick={() => choose.mutate({ id: p.id })}
-              >
-                {t("Use {name} by default", { name: p.account ? [p.name, p.account].join(" · ") : p.name })}
-              </Button>
-            ))}
-          </div>
-          {choose.error && <ErrorNote error={choose.error} />}
-        </>
       )}
     </div>
   );

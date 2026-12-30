@@ -1,4 +1,36 @@
 export const hi = {
+  "No models to try here yet. You can check again or look around first.":
+    "अभी यहाँ आज़माने के लिए कोई मॉडल नहीं मिला। फिर जाँचें या पहले ऐप देख लें।",
+  "Try {model} in {name} without a key. Check for cloud use and charges before testing.":
+    "{name} में {model} बिना कुंजी के आज़माएँ। जाँचने से पहले देख लें कि मॉडल क्लाउड इस्तेमाल करता है या नहीं और कितना शुल्क लगेगा।",
+  "Open Get Codex to review a download or choose a copy. Set up shows manual instructions.":
+    "डाउनलोड की जानकारी देखने या कोई प्रति चुनने के लिए ‘Codex डाउनलोड करें’ खोलें। ख़ुद इंस्टॉल करने के निर्देश ‘सेट अप’ में हैं।",
+  "Choose a downloaded copy of Codex": "पहले से डाउनलोड किया गया Codex चुनें",
+  "Download Codex first": "पहले Codex डाउनलोड करें",
+  "Install {name} first": "पहले {name} इंस्टॉल करें",
+  "Update {name} first": "पहले {name} अपडेट करें",
+  "App found. Sign in to continue.": "ऐप मिल गया। आगे बढ़ने के लिए साइन इन करें।",
+  "App found. Check your connection next.": "ऐप मिल गया। अब कनेक्शन जाँचें।",
+  "Review the connection": "कनेक्शन की जानकारी देखें",
+  "Check OpenCode for models that don’t need a key.": "OpenCode में ऐसे मॉडल खोजें जिनके लिए कुंजी नहीं चाहिए।",
+  "Look for AI on this computer without signing in.": "बिना साइन इन किए इस कंप्यूटर पर AI खोजें।",
+  "Use a separately billed key or explore first.": "पहले ऐप देख लें या कुंजी इस्तेमाल करें। उसका बिल अलग आता है।",
+  "Try an example without signing in.": "बिना साइन इन किए एक उदाहरण आज़माएँ।",
+  "Check for {name} again": "{name} को फिर खोजें",
+  "Looking for {name}…": "{name} को खोज रहे हैं…",
+  "{name} was found. Connect it to continue.": "{name} मिल गया। आगे बढ़ने के लिए इसे जोड़ें।",
+  "Finish installing {name}, then check again.": "{name} का इंस्टॉलेशन पूरा करें और फिर जाँचें।",
+  "Update {name}, then check again.": "{name} अपडेट करें और फिर जाँचें।",
+  "Couldn’t confirm the installation. Check again in a moment.":
+    "ऐप इंस्टॉल हुआ है या नहीं, पता नहीं चला। थोड़ी देर बाद फिर जाँचें।",
+  "Saving your usual AI…": "आपका डिफ़ॉल्ट AI सहेज रहे हैं…",
+  "The usual AI changed. Check the account before choosing again.":
+    "डिफ़ॉल्ट AI बदल गया है। फिर से चुनने से पहले खाता जाँचें।",
+  "Check this computer": "इस कंप्यूटर पर खोजें",
+  "If you use Ollama or LM Studio, open it first. This check only lists models. It sends no messages and downloads nothing.":
+    "अगर आप Ollama या LM Studio इस्तेमाल करते हैं, तो पहले उसे खोलें। यहाँ सिर्फ़ मॉडल की सूची देखी जाएगी। कोई संदेश नहीं जाएगा और कुछ भी डाउनलोड नहीं होगा।",
+  "Explore without charges. You can connect AI later in AI settings.":
+    "ऐप देखना मुफ़्त है। बाद में AI की सेटिंग में जाकर AI जोड़ सकते हैं।",
   "Test {model} at {address}": "{address} पर {model} की जाँच करें",
   "Download a model in {name}, then check again. Chausar won’t download one for you.":
     "{name} में मॉडल डाउनलोड करें और फिर जाँचें। Chausar अपने आप कोई मॉडल डाउनलोड नहीं करेगा।",
@@ -13,8 +45,8 @@ export const hi = {
     "साइन इन करने या जोड़ने पर एक जाँच संदेश जा सकता है। इसमें आपकी चैट या फ़ाइलें शामिल नहीं होंगी। पहला कनेक्शन सभी वर्कस्पेस का डिफ़ॉल्ट AI बन जाएगा।",
   "Have your own Linux server? Open the instructions to set it up yourself. Chausar won’t rent a server for you.":
     "आपके पास अपना Linux सर्वर है? इसे ख़ुद सेट अप करने के निर्देश देखें। Chausar आपके लिए सर्वर किराए पर नहीं लेगा।",
-  "Your work is saved here. You can start without an AI.":
-    "आपका काम यहीं सहेजा जाता है। आप AI के बिना भी शुरू कर सकते हैं।",
+  "Connect your assistant to draft customer replies and quotes. Your work is saved here.":
+    "ग्राहकों के लिए जवाब और कोटेशन का मसौदा बनवाने के लिए अपना सहायक जोड़ें। आपका काम यहीं सहेजा जाता है।",
   "Your work and AI sign-ins are saved on this server. Only connect an account you trust it with.":
     "आपका काम और AI साइन इन इसी सर्वर पर सहेजे जाते हैं। सर्वर पर भरोसा हो तभी अपना खाता जोड़ें।",
   "Use an existing AI plan, or try a model on the computer running Chausar. A key has its own bill.":

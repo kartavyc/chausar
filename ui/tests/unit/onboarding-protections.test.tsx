@@ -190,7 +190,10 @@ const render = (child: ReactNode) =>
     ),
   );
 
-const button = (name: string) => host.find((el) => el.tagName === "BUTTON" && el.textContent === name)[0];
+const button = (name: string) =>
+  host.find(
+    (el) => el.tagName === "BUTTON" && (el.textContent === name || el.getAttribute("aria-label") === name),
+  )[0];
 const dialog = () => host.find((el) => el.getAttribute("role") === "dialog")[0];
 const click = async (name: string) => {
   const control = button(name);
@@ -696,7 +699,7 @@ it("retries only the failed read or transport and resumes with the incomplete ac
   expect(connection.refetch).toHaveBeenCalledOnce();
   connection.error = null;
   await render(<Startup />);
-  expect(button("Show fewer options")?.getAttribute("aria-expanded")).toBe("true");
+  expect(button("Other AI options")?.getAttribute("aria-expanded")).toBe("false");
   expect(host.textContent).toContain("Fixture needs credit");
   connection.online = false;
   await render(<Startup />);

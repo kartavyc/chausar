@@ -12,7 +12,7 @@ import { useMay } from "@/shell/role";
 import { listedModel } from "./opencode";
 import { beginLocalTest, finishLocalTest, useLocalSetup } from "./local-review";
 
-type Next = { onReady: () => void; onReview: () => void };
+type Next = { desktop?: boolean; primary?: boolean; onReady: () => void; onReview: () => void };
 
 export function useLocalSetupAvailable() {
   const discover = useLocalServerDiscovery();
@@ -28,7 +28,14 @@ export function LocalModelOffer(next: Next) {
   return available ? <LocalModelForm key={setup.scope} {...next} {...setup} /> : null;
 }
 
-function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType<typeof useLocalSetup>) {
+function LocalModelForm({
+  desktop,
+  primary = true,
+  onReady,
+  onReview,
+  scope,
+  attempt,
+}: Next & ReturnType<typeof useLocalSetup>) {
   const id = useId();
   const client = useQueryClient();
   const call = useCall();
@@ -36,6 +43,8 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
   const [name, rename] = useState("");
   const inFlight = useRef(false);
   const mounted = useRef(false);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const modelList = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -59,6 +68,11 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
   const duplicate = add.error?.get("need") === "different_name" ? add.error : null;
   const review = attempt && !testing;
   const locked = Boolean(attempt) || add.isSuccess;
+
+  useEffect(() => {
+    // A slow scan must not pull someone back from a different control.
+    if (scan.isSuccess && document.activeElement === checkButton.current) modelList.current?.focus();
+  }, [scan.isSuccess]);
 
   const search = () => {
     if (inFlight.current || locked) return;
@@ -116,18 +130,28 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
           {t("Use a model you already have")}
         </h2>
         <Button
-          kind={scan.isSuccess ? "plain" : "primary"}
+          ref={checkButton}
+          kind={primary && (!available.length || stale) && !review ? "primary" : "plain"}
+          className="h-auto! min-h-9 max-w-full py-1.5 whitespace-normal!"
           busy={scan.isPending}
           disabled={locked}
           onClick={search}
         >
-          {scan.data || scan.error ? t("Check again") : t("Check local addresses")}
+          {scan.data || scan.error
+            ? t("Check again")
+            : desktop
+              ? t("Check this computer")
+              : t("Check local addresses")}
         </Button>
       </div>
       <p className="text-sm text-fg2">
-        {t(
-          "Check Ollama and LM Studio without signing in. This only reads model lists. Online models may still cost money.",
-        )}
+        {desktop
+          ? t(
+              "If you use Ollama or LM Studio, open it first. This check only lists models. It sends no messages and downloads nothing.",
+            )
+          : t(
+              "Check Ollama and LM Studio without signing in. This only reads model lists. Online models may still cost money.",
+            )}
       </p>
       <div role="status" className="text-sm text-fg2 empty:m-0!">
         {scan.isPending && t("Checking local addresses…")}
@@ -138,7 +162,9 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
           !chosen &&
           (available.length
             ? t("Choose a model to test.")
-            : t("No models available to test at the default addresses."))}
+            : desktop
+              ? t("No models to try here yet. You can check again or look around first.")
+              : t("No models available to test at the default addresses."))}
       </div>
       {scan.error && <ErrorNote error={scan.error} />}
       {servers.length > 0 && (
@@ -164,6 +190,7 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
             {t("Model to test")}
           </label>
           <select
+            ref={modelList}
             id={`${id}-model`}
             className="min-h-8 w-full rounded-md border border-field/70 bg-surface px-2 text-fg touch:min-h-11"
             value={selection}
@@ -219,6 +246,7 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
               </p>
               <Button
                 className="self-start"
+                kind={primary && !stale && !review ? "primary" : "plain"}
                 type="submit"
                 busy={testing}
                 disabled={stale || Boolean(duplicate) || locked || !name.trim()}
@@ -242,7 +270,9 @@ function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType
               ? t("The model answered. Review your usual AI in settings before starting work.")
               : t("Chausar could not confirm the connection. Review AI settings before trying again.")}
           </p>
-          <Button onClick={onReview}>{t("Review AI settings")}</Button>
+          <Button kind="primary" onClick={onReview}>
+            {t("Review AI settings")}
+          </Button>
         </div>
       )}
     </section>
