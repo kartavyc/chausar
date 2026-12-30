@@ -24,6 +24,14 @@ export const hi: Words = {
   "Save a team answer as an Inbox draft": "टीम का जवाब इनबॉक्स में ड्राफ़्ट के रूप में सहेजें",
   "Check the latest message and who has access. In a team chat with a member, choose Link messaging apps. Only new messages without files can be shared.":
     "नया संदेश और अनुमति जाँचें। किसी सदस्य वाली टीम चैट में मैसेजिंग ऐप जोड़ें चुनें। सिर्फ़ बिना फ़ाइल वाले नए संदेश साझा कर सकते हैं।",
+  "This review is out of date. Check the latest customer message in Inbox and review the team answer again.":
+    "यह समीक्षा पुरानी हो गई है। इनबॉक्स में ग्राहक का सबसे नया संदेश देखें और टीम का जवाब फिर से जाँचें।",
+  "A team reply is already prepared. Review it in Inbox or discard it there before preparing another answer.":
+    "टीम का एक जवाब पहले से तैयार है। उसे इनबॉक्स में जाँचें या दूसरा जवाब तैयार करने से पहले उसे वहीं हटा दें।",
+  "A reply was already sent. Check the conversation in Inbox before following up.":
+    "जवाब पहले ही भेजा जा चुका है। अगला संदेश भेजने से पहले इनबॉक्स में बातचीत देख लें।",
+  "A reply may still be on its way. Check delivery in Inbox before preparing another answer.":
+    "हो सकता है कि जवाब अभी पहुँच रहा हो। दूसरा जवाब तैयार करने से पहले इनबॉक्स में जाँचें कि जवाब पहुँचा या नहीं।",
   "This Telegram reply would go to the whole group. Reply in the original topic in Telegram.":
     "यह जवाब पूरे Telegram ग्रुप में जाएगा। Telegram में उसी विषय में जवाब दें जहाँ संदेश आया था।",
   "Read formatted email from the original mailbox": "मूल मेल खाते से फ़ॉर्मैट सहित ईमेल पढ़ें",

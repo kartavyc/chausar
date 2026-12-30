@@ -38,7 +38,7 @@ struct TeamReplyReview {
     text: String,
     revision: String,
     #[serde(skip)]
-    source: String,
+    attempt: Attempt,
     #[serde(skip)]
     route: String,
     #[serde(skip)]
@@ -198,8 +198,83 @@ fn ask(c: &Ctx, i: ReviewedHelp) -> Result<ById> {
     })
 }
 
+fn stale() -> Error {
+    Error::conflict(
+        "This review is out of date. Check the latest customer message in Inbox and review the team answer again.",
+    )
+}
+
+fn prepared() -> Error {
+    Error::conflict(
+        "A team reply is already prepared. Review it in Inbox or discard it there before preparing another answer.",
+    )
+}
+
+struct Attempt {
+    key: String,
+    existing: Option<String>,
+}
+
+// Keep the original key and review valid for existing drafts. A discard is
+// final. Bind every later preview and its new outbox key to the discarded IDs,
+// even when two reviews have identical words or the clock hasn't advanced.
+fn attempt(db: &Db, ws: &str, source: &str, revision: &mut String, sending: Option<&str>) -> Result<Attempt> {
+    // Only local message IDs may enter the key pattern.
+    if !source.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(stale());
+    }
+    let mut key = format!("team-help:{source}");
+    let mut query = db.prepare_cached(
+        "SELECT id, key, state FROM inbox_outbox WHERE workspace_id=?1 AND (key=?2 OR key GLOB ?3) ORDER BY id",
+    )?;
+    let mut rows = query.query(params![ws, key, format!("{key}/*")])?;
+    let mut discarded = vec![];
+    let mut existing = None;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get("id")?;
+        if !id.starts_with("msg_team_") {
+            return Err(stale());
+        }
+        match enum_col(row, "state")? {
+            OutboxState::Discarded => {
+                discarded.push(id);
+                continue;
+            }
+            OutboxState::Sent | OutboxState::Delivered | OutboxState::Read => {
+                return Err(Error::conflict(
+                    "A reply was already sent. Check the conversation in Inbox before following up.",
+                ));
+            }
+            OutboxState::Draft => {}
+            OutboxState::Sending | OutboxState::Failed if sending == Some(&id) => {}
+            OutboxState::Failed => return Err(prepared()),
+            OutboxState::Queued | OutboxState::Sending | OutboxState::Uncertain => {
+                return Err(Error::conflict(
+                    "A reply may still be on its way. Check delivery in Inbox before preparing another answer.",
+                ));
+            }
+        }
+        if existing.replace((id, row.get::<_, String>("key")?)).is_some() {
+            return Err(stale());
+        }
+    }
+    if !discarded.is_empty() {
+        key = format!("{key}/{}", content_hash(&json!(discarded)));
+        *revision = content_hash(&json!([revision, key]));
+    }
+    if existing.as_ref().is_some_and(|(_, saved)| saved != &key) {
+        return Err(stale());
+    }
+    let existing = existing.map(|(id, _)| id);
+    if sending.is_some() && existing.as_deref() != sending {
+        return Err(stale());
+    }
+    Ok(Attempt { key, existing })
+}
+
 fn reply(c: &Ctx, db: &Db, id: &str, sending: Option<&str>) -> Result<TeamReplyReview> {
-    let a = (team(c)?.answer)(c, db, id).map_err(|_| changed())?;
+    let mut a = (team(c)?.answer)(c, db, id).map_err(|_| stale())?;
+    let attempt = attempt(db, c.workspace()?, &a.source, &mut a.revision, sending)?;
     let original = message(db, c.workspace()?, &a.source)?;
     let r = review(c, db, &original.thread_id, sending)?;
     let room = r.rooms.into_iter().find(|v| v.id == a.room).ok_or_else(changed)?;
@@ -235,7 +310,7 @@ fn reply(c: &Ctx, db: &Db, id: &str, sending: Option<&str>) -> Result<TeamReplyR
         post: r.post,
         text: a.text,
         revision: a.revision,
-        source: a.source,
+        attempt,
         route: r.route,
         reply_revision: r.reply_revision,
     })
@@ -246,30 +321,24 @@ fn prepare(c: &Ctx, i: ReviewedHelp) -> Result<ById> {
     c.write(|tx| {
         let r = reply(c, tx, &i.id, None)?;
         if r.revision != i.revision {
-            return Err(changed());
+            return Err(stale());
         }
-        let key = format!("team-help:{}", r.source);
-        let prior: Option<String> = tx
-            .query_row(
-                "SELECT id FROM inbox_outbox WHERE workspace_id=? AND key=?",
-                params![ws, key],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(id) = prior {
+        if let Some(id) = r.attempt.existing {
             let m = message(tx, ws, &id)?;
-            if m.delivery != Some(OutboxState::Draft)
-                || m.meta["team_answer"] != i.id
-                || m.meta["team_review"] != i.revision
-                || m.text != r.text
+            if m.meta["team_answer"] != i.id || m.meta["team_review"] != i.revision {
+                return Err(prepared());
+            }
+            if m.text != r.text
                 || m.thread_id != r.thread_id
+                || m.meta["reply_route"] != r.route
+                || m.meta["reply_revision"] != r.reply_revision
             {
-                return Err(changed());
+                return Err(stale());
             }
             return Ok(ById { id: r.thread_id });
         }
         let input: send::SendInput = serde_json::from_value(json!({
-            "key":key,"text":r.text,"thread_id":r.thread_id
+            "key":r.attempt.key,"text":r.text,"thread_id":r.thread_id
         }))?;
         let meta = json!({
             "purpose":"reply","attachments":[],"files":[],"expect":[],
@@ -290,6 +359,9 @@ pub(in crate::inbox) fn keyed(c: &Ctx, i: &send::SendInput, m: &Message) -> Resu
         return Ok(());
     }
     owner(c)?;
+    if m.delivery == Some(OutboxState::Discarded) {
+        return Err(stale());
+    }
     if i.draft_id.as_ref() != Some(&m.id)
         || i.thread_id.as_ref() != Some(&m.thread_id)
         || i.text.as_ref() != Some(&m.text)
@@ -348,7 +420,11 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             c.read(|db| {
                 let tx = db.unchecked_transaction()?;
-                reply(&c, &tx, &i.id, None)
+                let r = reply(&c, &tx, &i.id, None)?;
+                if r.attempt.existing.is_some() {
+                    return Err(prepared());
+                }
+                Ok(r)
             })
         },
     );
