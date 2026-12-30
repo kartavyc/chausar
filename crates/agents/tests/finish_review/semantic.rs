@@ -123,7 +123,9 @@ async fn negative_answer_and_passed_review_are_quiet_and_share_the_daily_limit()
 async fn only_a_comparable_previously_authorized_answer_can_be_a_duplicate() {
     let old = "The first warehouse has ten boxes ready to ship on Monday. ".repeat(4);
     let new = "Ten boxes from warehouse one can be sent on Monday. ".repeat(4);
-    let d = Desk::new(Scripted::new([lookup(), answer(&old)])).await;
+    let progress = "I will look up warehouse one.";
+    let d =
+        Desk::new(Scripted::new([chausar_providers::testkit::say(progress), lookup(), answer(&old)])).await;
     let chat = configured(&d, 5).await;
     d.brain.then([answer("DONE")]);
     ask(&d, &chat, "What is in the first warehouse?").await;
@@ -132,6 +134,7 @@ async fn only_a_comparable_previously_authorized_answer_can_be_a_duplicate() {
     let run = id(&ask(&d, &chat, "What about the second warehouse?").await);
     finished(&d, 2).await;
     assert!(d.heard().contains(&old));
+    assert!(!d.heard().contains(progress));
     assert_eq!(d.run(&run).await["finish_review"], "repeat_reply");
     let other = d.chat().await;
     d.brain.then([lookup(), answer(&new)]).then([answer("DUPLICATE")]);
@@ -222,4 +225,81 @@ async fn losing_the_authenticated_origin_invalidates_an_in_flight_review() {
     assert!(d.run(&run).await.get("finish_review").is_none());
     assert_eq!(notices(&d).await[0]["kind"], "finished");
     assert_eq!(d.brain.seen().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_progress_only_lookup_is_reviewed_as_shown_without_guessing_from_the_words() {
+    use chausar_providers::testkit::say;
+
+    let progress = "दोनों सूचियाँ देख रहा हूँ।";
+    let d = Desk::new(Scripted::new([say(progress), lookup()])).await;
+    let chat = configured(&d, 5).await;
+    d.brain.then([answer("INCOMPLETE")]);
+    let r = ask(&d, &chat, "दोनों सूचियों में कितनी चीज़ें हैं?").await;
+    finished(&d, 1).await;
+    assert_eq!(r["result"], progress);
+    assert_eq!(d.run(&id(&r)).await["finish_review"], "incomplete");
+    let prompt = d.heard();
+    assert!(prompt.contains(&chausar_agents::untrusted("visible text before the first tool", progress)));
+    assert!(prompt.contains("No visible text followed the last tool."));
+    assert!(!prompt.contains("visible answer") && !prompt.contains("private fixture"));
+    // Identical ordering can be legitimate when the answer preceded a confirming check.
+    d.brain.then([say("There are three entries."), lookup()]).then([answer("DONE")]);
+    let complete = ask(&d, &chat, "Confirm the count").await;
+    finished(&d, 2).await;
+    assert!(d.run(&id(&complete)).await.get("finish_review").is_none());
+    assert_eq!(d.brain.seen().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_during_review_cannot_repeat_the_tool_or_the_sample() {
+    use chausar_providers::testkit::say;
+
+    let d = Desk::new(Scripted::new([
+        say("Checking the note."),
+        call("fixture.note", json!({"text":"private note"})),
+        answer("One date is Tuesday."),
+    ]))
+    .await;
+    let chat = configured(&d, 5).await;
+    d.brain.then([Step::Hang]).then([answer("INCOMPLETE")]);
+    let original = ask(&d, &chat, "Save a note and give me two dates.").await;
+    d.turns(2).await;
+    let prompt = d.heard();
+    assert!(prompt.contains(&chausar_agents::untrusted("visible answer", "One date is Tuesday.")));
+    assert!(!prompt.contains("private note"));
+    let d = d.crash().await;
+    d.clock.advance(MINUTE);
+    finished(&d, 1).await;
+    assert_eq!(d.run(&id(&original)).await, original);
+    assert_eq!(d.said(&chat).await.len(), 2);
+    assert_eq!(d.noted(), 1);
+    assert_eq!(d.brain.seen().len(), 2);
+    assert_eq!(counted(&d).await, 10_000);
+    assert!(
+        d.ok("receipts.list", json!({}))
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["tool"] == "agents.finish_review" && r["state"] == "uncertain")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clearing_a_false_match_does_not_start_a_paid_check() {
+    use chausar_providers::testkit::say;
+
+    let progress = "I am checking the stock records for the month selected in the report. ".repeat(4);
+    let d = Desk::new(Scripted::new([say(&progress), lookup(), answer("Zero.")])).await;
+    let chat = configured(&d, 5).await;
+    d.brain.then([answer("DONE")]);
+    ask(&d, &chat, "How many orders were lost?").await;
+    finished(&d, 1).await;
+    d.brain.then([say(&progress), lookup(), answer("Zero.")]);
+    let second = ask(&d, &chat, "How many orders were damaged?").await;
+    assert!(second.get("finish_review").is_none());
+    assert_eq!(jobs(&d, None), 1);
+    assert_eq!(counted(&d).await, 50);
+    assert_eq!(d.brain.seen().len(), 3);
 }

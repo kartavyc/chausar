@@ -21,7 +21,13 @@ pub enum FinishReview {
 
 enum Review {
     Warning(FinishReview),
-    Candidate { reply: Reply, previous: Option<String> },
+    Candidate { reply: Reply, words: VisibleText, previous: Option<Previous> },
+}
+
+struct Previous {
+    run: String,
+    message: String,
+    words: VisibleText,
 }
 
 struct Reply {
@@ -40,8 +46,8 @@ struct Reply {
 pub(super) fn check(db: &Connection, ws: &str, run: &str) -> Result<Option<FinishReview>> {
     match local(db, ws, run)? {
         Some(Review::Warning(reason)) => Ok(Some(reason)),
-        Some(Review::Candidate { reply, previous }) => {
-            semantic::warning(db, ws, run, &reply, previous.as_deref())
+        Some(Review::Candidate { reply, previous, .. }) => {
+            semantic::warning(db, ws, run, &reply, previous.as_ref().map(|p| p.run.as_str()))
         }
         None => Ok(None),
     }
@@ -167,11 +173,16 @@ fn local(db: &Connection, ws: &str, run: &str) -> Result<Option<Review>> {
     if parts.structured || parts.missing || reply.follow_up {
         return Ok(None);
     }
-    let previous = if write { None } else { previous(db, ws, &reply)? };
-    if let Some((_, true)) = previous {
-        return Ok(Some(Review::Warning(FinishReview::RepeatReply)));
-    }
-    Ok(Some(Review::Candidate { reply, previous: previous.map(|(run, _)| run) }))
+    let previous = if write {
+        None
+    } else {
+        match compare(db, ws, &reply, &parts.words)? {
+            Comparison::Repeat => return Ok(Some(Review::Warning(FinishReview::RepeatReply))),
+            Comparison::Skip => return Ok(None),
+            Comparison::Check(previous) => previous,
+        }
+    };
+    Ok(Some(Review::Candidate { reply, words: parts.words, previous }))
 }
 
 // Project only state, never receipt payloads. Like external::Attempt::state,
@@ -213,18 +224,49 @@ fn outcome(
     })
 }
 
+// messages.text joins visible text items with a blank line (types::plain).
+// Locate the first displayed tool without reading its input, output or any
+// thinking. Use byte offsets so a streamed item can contain arbitrary lines.
+#[derive(Default)]
+struct VisibleText {
+    bytes: u32,
+    before_first_tool: Option<u32>,
+    ended_with_tool: bool,
+}
+
+impl VisibleText {
+    fn answer_start(&self) -> u32 {
+        let before = self.before_first_tool.unwrap_or(0);
+        if before > 0 && before < self.bytes { before + 2 } else { before }
+    }
+
+    fn split<'a>(&self, text: &'a str) -> Option<(&'a str, &'a str)> {
+        if text.len() != self.bytes as usize {
+            return None;
+        }
+        Some((
+            text.get(..self.before_first_tool.unwrap_or(0) as usize)?,
+            text.get(self.answer_start() as usize..)?,
+        ))
+    }
+}
+
 #[derive(Default)]
 struct Parts {
     text: bool,
+    words: VisibleText,
     plan: bool,
     missing: bool,
     structured: bool,
 }
 fn parts(db: &Connection, id: &str) -> Result<Option<Parts>> {
     let mut q = db.prepare_cached(
-        "SELECT CASE WHEN length(CAST(body AS BLOB))<=65536 THEN
-             CASE WHEN json_valid(body) THEN CAST(json_extract(body,'$.type') AS TEXT) END END,
-          body=?2 FROM message_parts WHERE message_id=?1 ORDER BY idx LIMIT 97",
+        "SELECT kind, body=?2, CASE WHEN kind='text' THEN length(CAST(body->>'$.text' AS BLOB)) END
+         FROM (
+           SELECT body, CASE WHEN length(CAST(body AS BLOB))<=65536 THEN
+             CASE WHEN json_valid(body) THEN CAST(body->>'$.type' AS TEXT) END END AS kind
+           FROM message_parts WHERE message_id=?1 ORDER BY idx LIMIT 97
+         )",
     )?;
     let marker = serde_json::to_string(&crate::types::Part::note(DELIVERY_WARNING))?;
     let mut rows = q.query(params![id, marker])?;
@@ -235,9 +277,24 @@ fn parts(db: &Connection, id: &str) -> Result<Option<Parts>> {
             break;
         }
         match r.get::<_, Option<String>>(0)?.as_deref() {
-            Some("text") => seen.text = true,
+            Some("text") => {
+                let Some(bytes) = r.get::<_, Option<u32>>(2)? else { return Ok(None) };
+                if seen.text {
+                    seen.words.bytes += 2;
+                }
+                seen.text = true;
+                seen.words.bytes += bytes;
+                if bytes > 0 {
+                    seen.words.ended_with_tool = false;
+                }
+            }
             Some("plan") => seen.plan = true,
-            Some("tool" | "thinking") => {}
+            Some("tool") => {
+                // Count results between tools too, even when the closing words match.
+                seen.words.before_first_tool.get_or_insert(seen.words.bytes);
+                seen.words.ended_with_tool = true;
+            }
+            Some("thinking") => {}
             Some("note") if r.get::<_, bool>(1)? => seen.missing = true,
             None => return Ok(None),
             _ => seen.structured = true,
@@ -246,19 +303,34 @@ fn parts(db: &Connection, id: &str) -> Result<Option<Parts>> {
     Ok(None)
 }
 
-fn previous(db: &Connection, ws: &str, reply: &Reply) -> Result<Option<(String, bool)>> {
-    // Compare just two adjacent exchanges in one chat. No old text leaves
-    // SQLite. Exclude repeated prompts, short stock answers, imports, edits
+enum Comparison {
+    Repeat,
+    Skip,
+    Check(Option<Previous>),
+}
+
+fn compare(db: &Connection, ws: &str, reply: &Reply, words: &VisibleText) -> Result<Comparison> {
+    if words.bytes < 160 {
+        return Ok(Comparison::Check(None));
+    }
+    // Compare just two adjacent exchanges in one chat inside SQLite.
+    // Exclude repeated prompts, short stock answers, imports, edits
     // and replies with distinct files, cards or other structured results.
     let mut q = db.prepare_cached(
         "WITH recent AS MATERIALIZED (
-           SELECT seq,id,sender,agent_id,device_id,run_id,turn,edited_at,state,
+           SELECT seq,id,sender,agent_id,device_id,run_id,turn,edited_at,state,reply_to,
              CASE WHEN length(CAST(text AS BLOB))<=16384
                   THEN trim(text,char(9,10,13,32)) END AS words
            FROM messages WHERE workspace_id=?1 AND conversation_id=?2 AND seq<=?3
            ORDER BY seq DESC LIMIT 4
          ), pair AS (SELECT *,row_number() OVER (ORDER BY seq DESC) AS n FROM recent)
-         SELECT prior.id,prior.run_id,prior.words=a.words FROM pair a,pair h,pair prior,pair before
+         SELECT prior.id,prior.run_id,prior.words=a.words,
+           h.reply_to IS NULL AND before.reply_to IS NULL AND
+           NOT EXISTS(SELECT 1 FROM message_parts WHERE message_id IN (h.id,before.id) AND idx>0)
+           AND (SELECT count(*) FROM message_parts WHERE message_id IN (h.id,before.id) AND idx=0
+                AND CASE WHEN length(CAST(body AS BLOB))<=65536 THEN
+                  CASE WHEN json_valid(body) THEN body->>'$.type'='text' END END)=2
+         FROM pair a,pair h,pair prior,pair before
          JOIN runs prev ON prev.id=prior.run_id AND prev.workspace_id=?1 AND prev.conversation_id=?2
          WHERE a.n=1 AND h.n=2 AND prior.n=3 AND before.n=4
            AND h.id=?4 AND prev.kind='chat' AND prev.state='done' AND prev.parent_run_id IS NULL
@@ -278,9 +350,54 @@ fn previous(db: &Connection, ws: &str, reply: &Reply) -> Result<Option<(String, 
     )?;
     let previous = q
         .query_row(params![ws, reply.chat, reply.seq, reply.request], |r| {
-            Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get::<_, String>(0)?, r.get(1)?, r.get::<_, bool>(2)?, r.get::<_, bool>(3)?))
         })
         .optional()?;
-    let Some((id, run, exact)) = previous else { return Ok(None) };
-    Ok(parts(db, &id)?.is_some_and(|p| p.text && !p.structured && !p.missing).then_some((run, exact)))
+    let Some((id, run, same_message, plain_requests)) = previous else { return Ok(Comparison::Check(None)) };
+    // Keep a whole-message match local even when the evidence is too
+    // ambiguous to flag it. No extra model request for a shared preamble.
+    let inconclusive = if same_message { Comparison::Skip } else { Comparison::Check(None) };
+    if !plain_requests || words.ended_with_tool {
+        return Ok(inconclusive);
+    }
+    let Some(prior) = parts(db, &id)? else { return Ok(inconclusive) };
+    if prior.structured || prior.missing || prior.words.ended_with_tool {
+        return Ok(inconclusive);
+    }
+
+    // A long progress report cannot turn a short acknowledgement into a
+    // duplicate. Compare the whole visible tail, including multiple items.
+    // A literal supplied by the requester may be the exact output they want.
+    let exact = db
+        .prepare_cached(
+            "WITH answers AS (
+               SELECT trim(CAST(substr(CAST(a.text AS BLOB),?4+1) AS TEXT),char(9,10,13,32)) AS current,
+                      trim(CAST(substr(CAST(p.text AS BLOB),?5+1) AS TEXT),char(9,10,13,32)) AS previous,
+                      h.text AS request
+               FROM messages a, messages p, messages h WHERE a.id=?1 AND p.id=?2 AND h.id=?3
+                 AND length(CAST(a.text AS BLOB))=?6 AND length(CAST(p.text AS BLOB))=?7
+             )
+             SELECT current=previous FROM answers
+             WHERE length(current)>=160 AND length(previous)>=160 AND instr(request,current)=0",
+        )?
+        .query_row(
+            params![
+                reply.message,
+                id,
+                reply.request,
+                words.answer_start(),
+                prior.words.answer_start(),
+                words.bytes,
+                prior.words.bytes
+            ],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(match exact {
+        Some(true) => Comparison::Repeat,
+        Some(false) if !same_message => {
+            Comparison::Check(Some(Previous { run, message: id, words: prior.words }))
+        }
+        _ => inconclusive,
+    })
 }

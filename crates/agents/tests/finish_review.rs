@@ -345,3 +345,84 @@ async fn a_settled_receipt_beats_the_lost_call_after_interruption() {
         assert_eq!(d.world.posted.load(Ordering::SeqCst), 1);
     }
 }
+
+#[tokio::test]
+async fn different_progress_cannot_mask_the_same_final_answer_or_erase_either_reply() {
+    use chausar_providers::testkit::say;
+
+    let result = "मंगलवार को पहले गोदाम से दस डिब्बे भेजे जा सकते हैं।\n\n".repeat(4);
+    let d = Desk::new(Scripted::new([say("पहला गोदाम देख रहा हूँ।"), lookup(), answer(&result)])).await;
+    enable(&d).await;
+    let chat = d.chat().await;
+    let first = ask(&d, &chat, "पहले गोदाम में कितना सामान है?").await;
+    d.brain.then([say("मैं अब दूसरा गोदाम देख रहा हूँ।"), lookup(), answer(&result)]);
+    let second = ask(&d, &chat, "दूसरे गोदाम का क्या हाल है?").await;
+    assert_eq!(second["finish_review"], "repeat_reply");
+    assert_eq!(first["result"], result);
+    assert_eq!(second["result"], result);
+    let transcript = d.said(&chat).await;
+    assert_eq!(transcript.len(), 4);
+    assert!(transcript[1].contains(&result) && transcript[3].contains(&result));
+    let d = d.restart().await;
+    for _ in 0..2 {
+        assert_eq!(d.run(&id(&second)).await, second);
+        let revision = format!("{}:{}", id(&second), second["updated_at"]);
+        assert!(
+            notices(&d)
+                .await
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["kind"] == "review" && n["revision"] == revision)
+        );
+    }
+    assert_eq!(d.said(&chat).await, transcript);
+    assert_eq!(d.brain.seen().len(), 2);
+}
+
+#[tokio::test]
+async fn progress_is_not_a_result_and_distinct_text_after_the_tool_counts() {
+    use chausar_providers::testkit::say;
+
+    let repeated = "I am checking the number of boxes at the warehouse and the shipping schedule. ".repeat(4);
+    let d = Desk::new(Scripted::new([say(&repeated), lookup(), answer("None.")])).await;
+    enable(&d).await;
+    let chat = d.chat().await;
+    ask(&d, &chat, "How many are pending?").await;
+    d.brain.then([say(&repeated), lookup(), answer("None.")]);
+    let short = ask(&d, &chat, "How many are missing?").await;
+    assert!(short.get("finish_review").is_none());
+
+    // An identical long closing paragraph must not hide two different results.
+    let closing = "The next collection is at the loading bay at noon. ".repeat(4);
+    for (request, count) in [("Check the east wing", "Three boxes."), ("Check the west wing", "Seven boxes.")]
+    {
+        d.brain.then([lookup(), say(count), lookup(), answer(&closing)]);
+        assert!(ask(&d, &chat, request).await.get("finish_review").is_none());
+    }
+    assert_eq!(d.brain.seen().len(), 4);
+}
+
+#[tokio::test]
+async fn owner_supplied_wording_and_a_reply_to_a_specific_message_are_distinct_requests() {
+    let literal = "This is the exact wording of the reviewed handover for this warehouse. ".repeat(3);
+    let d = Desk::new(Scripted::replying({
+        let literal = literal.clone();
+        move |_| vec![lookup(), answer(&literal)]
+    }))
+    .await;
+    enable(&d).await;
+    let chat = d.chat().await;
+    ask(&d, &chat, "Read the approved note").await;
+    let request = format!("Check the note and quote this wording exactly.\n\n{literal}");
+    let quoted = ask(&d, &chat, &request).await;
+    assert!(quoted.get("finish_review").is_none());
+    let message = id(&d.ok("messages.list", json!({"conversation_id":chat})).await[0]);
+    let sent = d
+        .ok("messages.send", json!({"conversation_id":chat,"text":"Check this version","reply_to":message}))
+        .await;
+    let separate = d.until(&text(&sent, "run_id"), "done").await;
+    assert!(separate.get("finish_review").is_none());
+    assert_eq!(separate["result"], literal);
+    assert_eq!(d.brain.seen().len(), 3);
+}
