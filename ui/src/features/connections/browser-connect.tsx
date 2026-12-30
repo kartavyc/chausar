@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { Button, Status } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { checkedLogin, githubDeviceUrl, type Route } from "./browser-route";
+import { useSignInReturn } from "./sign-in-return";
 import { usesLegacySse } from "./http-transport";
 
 const tab = (href: string) => window.open(href, "_blank", "noopener,noreferrer");
@@ -21,6 +22,7 @@ export function BrowserConnect({
   onLeave?: () => void;
 }) {
   const { dest, via, authorize } = route;
+  const handoff = useSignInReturn(JSON.stringify([dest.url, via]));
   const [waiting, setWaiting] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
@@ -77,12 +79,15 @@ export function BrowserConnect({
             return;
           }
           setWaiting(url);
+          handoff.prepare(s, answer);
+          handoff.open();
           tab(url);
         },
       },
     );
   }
   function begin() {
+    handoff.cancel();
     setInvalid(false);
     setWaiting(null);
     if (server) return connect(server);

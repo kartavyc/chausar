@@ -335,14 +335,18 @@ async fn a_return_with_the_wrong_state_or_a_second_time_does_nothing() {
         .await
         .unwrap();
     let id = s["id"].as_str().unwrap().to_string();
-    let open =
-        ctx.call("mcp.sign_in", json!({ "id": id })).await.unwrap()["open_url"].as_str().unwrap().to_string();
+    let mut signals = k.signals();
+    let reply = ctx.call("mcp.sign_in", json!({ "id": id })).await.unwrap();
+    let request = reply["return_id"].as_str().unwrap();
+    let open = reply["open_url"].as_str().unwrap().to_string();
+    assert!(request.starts_with("return_") && !open.contains(request));
     let u = url::Url::parse(&open).unwrap();
     let q: HashMap<_, _> = u.query_pairs().into_owned().collect();
     let back = &q["redirect_uri"];
     let page = reqwest::get(format!("{back}?code=forged&state=nope")).await.unwrap().text().await.unwrap();
     assert!(page.contains("did not finish"), "{page}");
     assert!(st.lock().unwrap().access.is_empty());
+    assert!(!std::iter::from_fn(|| signals.try_recv().ok()).any(|s| s.kind == "mcp_signed_in"));
     // The real one still works, once.
     let page = browse(&open).await;
     assert!(page.contains("Connected"), "{page}");
@@ -352,6 +356,13 @@ async fn a_return_with_the_wrong_state_or_a_second_time_does_nothing() {
     }
     assert!(ready(&ctx, &id).await);
     assert_eq!(st.lock().unwrap().access.len(), 1);
+    let returns: Vec<_> =
+        std::iter::from_fn(|| signals.try_recv().ok()).filter(|s| s.kind == "mcp_signed_in").collect();
+    assert_eq!(returns.len(), 1);
+    assert_eq!(returns[0].channel, id);
+    assert_eq!(returns[0].workspace_id.as_deref(), Some(ctx.workspace().unwrap()));
+    let list = ctx.call("mcp.list", json!({})).await.unwrap();
+    assert_eq!(returns[0].data, json!({"return_id":request, "updated_at":list[0]["updated_at"]}));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -464,6 +475,7 @@ async fn late_sign_in_cannot_reconnect_a_server_after_it_was_switched_off_and_on
     let start = Arc::new(Notify::new());
     let resume = Arc::new(Notify::new());
     st.lock().unwrap().pause = Some((start.clone(), resume.clone()));
+    let mut signals = k.signals();
     let open = ctx.call("mcp.sign_in", json!({"id":id})).await.unwrap();
     let browser = tokio::spawn(async move { browse(open["open_url"].as_str().unwrap()).await });
     tokio::time::timeout(std::time::Duration::from_secs(5), start.notified()).await.unwrap();
@@ -472,6 +484,7 @@ async fn late_sign_in_cannot_reconnect_a_server_after_it_was_switched_off_and_on
     }
     resume.notify_one();
     assert!(!browser.await.unwrap().contains("Connected"));
+    assert!(!std::iter::from_fn(|| signals.try_recv().ok()).any(|s| s.kind == "mcp_signed_in"));
     assert_eq!(ctx.call("mcp.list", json!({})).await.unwrap()[0]["signed_in"], false);
     assert!(testkit::agent(&k, "agent_n").tool("mcp.notes.lookup").await.is_err());
     k.shutdown().await;

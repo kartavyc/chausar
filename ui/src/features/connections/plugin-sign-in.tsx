@@ -5,6 +5,7 @@ import { useCall, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Waiting } from "@/kit";
 import { browserRoute, checkedLogin, githubMcp } from "./browser-route";
+import type { useSignInReturn } from "./sign-in-return";
 import { preset } from "./plugin-folder";
 import type { PluginPlan } from "./plugin-file";
 
@@ -40,7 +41,7 @@ export function mayStart(s: McpServer | undefined, plan: PluginPlan, ws: string)
 
 // Only the owner's click requests an authorization. Never start one on render,
 // when polling, or from fields in the chosen file. Discard late responses.
-export function usePluginSignIn(plan: PluginPlan) {
+export function usePluginSignIn(plan: PluginPlan, handoff: ReturnType<typeof useSignInReturn>) {
   const [pending, set] = useState<Pending>();
   const ws = useWorkspace().id;
   const call = useCall();
@@ -80,6 +81,7 @@ export function usePluginSignIn(plan: PluginPlan) {
 
   async function start(id: string, reopen?: URL) {
     if (working.current || !live.current) return;
+    if (!reopen) handoff.cancel();
     const deadline = reopen ? current.current?.expires : undefined;
     working.current = true;
     update({ id, busy: true });
@@ -88,7 +90,8 @@ export function usePluginSignIn(plan: PluginPlan) {
       const server = await read();
       if (!live.current || !mayStart(server, plan, ws) || server.signed_in) return;
       if (githubMcp(plan.url)) return; // Review the device code in this account’s panel.
-      const url = reopen ?? destination(await call("mcp.sign_in", { id }));
+      const reply = reopen ? undefined : await call("mcp.sign_in", { id });
+      const url = reopen ?? destination(reply);
       if (!live.current || !url) return;
       const latest = await read();
       if (!live.current || !mayStart(latest, plan, ws) || latest.signed_in) return;
@@ -101,7 +104,11 @@ export function usePluginSignIn(plan: PluginPlan) {
       const opened = !!reopen || automatic;
       if (reopen && (!deadline || deadline <= Date.now())) return;
       update({ id, link: url, opened, expires: deadline ?? Date.now() + 600000 });
-      if (opened) window.open(url.href, "_blank", "noopener,noreferrer");
+      if (!reopen) handoff.prepare(latest, reply);
+      if (opened) {
+        handoff.open();
+        window.open(url.href, "_blank", "noopener,noreferrer");
+      }
     } catch {
       // An account was already added. Never resubmit it or echo provider errors.
     } finally {

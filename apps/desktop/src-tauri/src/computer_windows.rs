@@ -3,6 +3,7 @@
 use crate::{account_passkey, badge, permissions};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, atomic::Ordering};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow};
 
 #[derive(Clone, PartialEq, Eq, serde::Deserialize)]
@@ -65,12 +66,62 @@ impl Desks {
 
 pub fn clear(app: &AppHandle, label: &str, navigating: bool) {
     app.state::<Desks>().clear(label, navigating);
+    app.state::<Returns>().forget(label);
 }
 
 fn desk(window: &WebviewWindow) -> bool {
     window
         .url()
         .is_ok_and(|url| permissions::main_local(window.label(), window.as_ref().window().label(), &url))
+}
+
+// One outstanding browser handoff per full desk. A browser or a link never
+// chooses a window. Hiding the primary desk also ends its request.
+#[derive(Default)]
+pub struct Returns(Mutex<BTreeMap<String, (String, Instant)>>);
+
+impl Returns {
+    pub fn forget(&self, label: &str) {
+        self.0.lock().unwrap().remove(label);
+    }
+
+    fn update(&self, label: &str, action: &str, request: String, now: Instant) -> bool {
+        let mut pending = self.0.lock().unwrap();
+        match action {
+            "arm"
+                if request
+                    .strip_prefix("return_")
+                    .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())) =>
+            {
+                pending.insert(label.into(), (request, now));
+            }
+            "cancel" | "finish" if pending.get(label).is_some_and(|(id, _)| *id == request) => {
+                let (_, start) = pending.remove(label).unwrap();
+                return action == "finish" && now.duration_since(start) < Duration::from_secs(600);
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
+#[tauri::command]
+pub fn mcp_return(window: WebviewWindow, action: String, request: String) {
+    if !desk(&window) {
+        return;
+    }
+    let pending = window.state::<Returns>();
+    if !window.is_visible().unwrap_or(false) {
+        pending.forget(window.label());
+        return;
+    }
+    if pending.update(window.label(), &action, request, Instant::now())
+        && matches!(window.is_minimized(), Ok(false))
+        // The owner may already be working in a different Chausar window.
+        && !window.app_handle().webview_windows().values().any(|view| view.is_focused().unwrap_or(false))
+    {
+        let _ = window.set_focus();
+    }
 }
 
 #[tauri::command]
@@ -146,6 +197,32 @@ pub async fn show_computer(window: WebviewWindow, computer: Computer) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_returns_are_local_to_one_desk_and_consumed_once() {
+        let pending = Returns::default();
+        let a = format!("return_{}", "a".repeat(32));
+        let b = format!("return_{}", "b".repeat(32));
+        let now = Instant::now();
+        let update = |label, action, request: &str| pending.update(label, action, request.to_owned(), now);
+        assert!(!update("main", "arm", &a));
+        assert!(!update("main-2", "arm", &b));
+        assert!(!update("main", "finish", &b));
+        assert!(update("main-2", "finish", &b));
+        assert!(!update("main-2", "finish", &b));
+        assert!(update("main", "finish", &a));
+
+        update("main", "arm", &a);
+        update("main", "arm", &b);
+        assert!(!update("main", "finish", &a));
+        update("main", "cancel", &b);
+        assert!(!update("main", "finish", &b));
+        update("main", "arm", &a);
+        pending.forget("main");
+        assert!(!update("main", "finish", &a));
+        update("main", "arm", &a);
+        assert!(!pending.update("main", "finish", a, now + Duration::from_secs(600)));
+    }
 
     fn computer() -> Computer {
         Computer { key: "a".repeat(64), access: "b".repeat(64) }

@@ -24,6 +24,7 @@ vi.mock("@/kit", async (original) => ({
   Switch: () => null,
 }));
 
+const request = "return_" + "a".repeat(32);
 const timeout = "The tool server did not answer the MCP startup request within 30 seconds.";
 const failed: McpServer = {
   id: "mcp_fixture",
@@ -79,7 +80,7 @@ const command = vi.fn(async (op: string): Promise<unknown> => {
       current = { ...current, selection: { version: "chosen", tools: [] } };
       return current;
     case "mcp.sign_in":
-      return { open_url: "https://login.orchard.example/consent?state=private" };
+      return { open_url: "https://login.orchard.example/consent?state=private", return_id: request };
     case "mcp.output":
       return ["The program reported a permission problem.", "raw private fixture output"];
     case "people.me":
@@ -308,6 +309,52 @@ for (const language of ["en", "hi"] as const) {
     expect(inputs("mcp.test")).toHaveLength(0);
   });
 }
+
+it("keeps a requested return through the account panel refresh, without focusing from the refresh itself", async () => {
+  current = {
+    ...failed,
+    state: "added",
+    last_error: null,
+    transport: { kind: "http", url: "https://notes.orchard.example/mcp" },
+  };
+  const invoke = vi.fn(async () => {});
+  Object.assign(window, {
+    open: vi.fn(),
+    __CHAUSAR_NATIVE__: true,
+    __TAURI__: { webview: { getCurrentWebview: () => ({ label: "main-2" }) }, core: { invoke } },
+  });
+  const events = vi.spyOn(Engine.prototype, "onEvent");
+  const signals = vi.spyOn(Engine.prototype, "onSignal");
+  vi.spyOn(Engine.prototype, "confirmSubscriptions").mockResolvedValue(true);
+  await render();
+  await click("Sign in");
+  await until(() => expect(button("Open sign-in")).toBeDefined());
+  expect(invoke).not.toHaveBeenCalled();
+  await click("Open sign-in");
+  current = { ...current, state: "ready", signed_in: true, updated_at: 3 };
+  events.mock.calls[0]![0]({
+    seq: 1,
+    topic: "mcp_servers",
+    kind: "state",
+    entity_id: current.id,
+    workspace_id: workspace.id,
+    actor: "owner",
+    at: 3,
+    data: {},
+  });
+  await until(() => expect(button("Sign out")).toBeDefined());
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("mcp_return", { action: "arm", request });
+  const receive = signals.mock.calls.find(([channel]) => channel === current.id)![1];
+  await act(async () =>
+    receive({
+      workspace_id: workspace.id,
+      channel: current.id,
+      kind: "mcp_signed_in",
+      data: { return_id: request, updated_at: current.updated_at },
+    }),
+  );
+  expect(invoke).toHaveBeenLastCalledWith("mcp_return", { action: "finish", request });
+});
 
 it("takes removal to the exact package, keeping its dependency checks in the way", async () => {
   current = { ...failed, origin: "market:mcp/fixture" };

@@ -5,6 +5,7 @@ import { ToolSelection } from "@/features/connections/tool-selection";
 import { cleanText } from "@/features/agents/names";
 import type { Destination } from "@/features/connections/catalog";
 import { usesLegacySse } from "@/features/connections/http-transport";
+import { useSignInReturn } from "@/features/connections/sign-in-return";
 import { mayStart, PluginSignIn, usePluginSignIn } from "@/features/connections/plugin-sign-in";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
@@ -57,6 +58,7 @@ export function AppReview({
   );
   const server = matches.find((s) => s.id === chosen);
 
+  const handoff = useSignInReturn(JSON.stringify([open, unavailable, chosen, server?.enabled, url]));
   const host = new URL(url).hostname;
   const show = (id: string) => {
     if (onManage) return onManage(id);
@@ -145,6 +147,7 @@ export function AppReview({
         ) : server ? (
           <FollowThrough
             key={JSON.stringify([server.id, server.signed_in, server.enabled])}
+            handoff={handoff}
             actions={actions}
             refreshing={refreshing}
             server={server}
@@ -173,6 +176,7 @@ export function AppReview({
 }
 
 function FollowThrough({
+  handoff,
   actions,
   refreshing,
   server,
@@ -180,6 +184,7 @@ function FollowThrough({
   refresh,
   show,
 }: {
+  handoff: ReturnType<typeof useSignInReturn>;
   actions: AccountActions;
   refreshing: boolean;
   server: WebAccount;
@@ -190,7 +195,7 @@ function FollowThrough({
   const ws = useWorkspace();
   const url = server.transport.url;
   const plan = { url, host: new URL(url).hostname, login: !!guide?.login, fields: [] };
-  const login = usePluginSignIn(plan);
+  const login = usePluginSignIn(plan, handoff);
   const failed = actions.outcome?.id === server.id && actions.outcome.kind === "failed";
   const busy = !!actions.busy || refreshing;
   const headers = Object.keys(server.transport.headers ?? {}).map((key) => key.toLowerCase());

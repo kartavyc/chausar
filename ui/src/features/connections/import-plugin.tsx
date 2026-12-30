@@ -2,6 +2,7 @@ import { FileJson, FolderOpen, Globe2, LockKeyhole, Upload } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react";
 import { previous, scanPlugins, type Scan } from "./plugin-folder";
 import { PluginSignIn, usePluginSignIn } from "./plugin-sign-in";
+import { useSignInReturn } from "./sign-in-return";
 import { PluginBrowser } from "./plugin-browser";
 import { useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -215,7 +216,7 @@ function Review({
   reset: () => void;
 }) {
   const ws = useWorkspace();
-  const login = usePluginSignIn(plan);
+  const login = usePluginSignIn(plan, useSignInReturn(plan.url));
   const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
   const call = useCall();
   const [key, setKey] = useState(!plan.login && plan.fields.length > 0);

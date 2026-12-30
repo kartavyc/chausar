@@ -272,6 +272,9 @@ struct Back {
 
 struct Flow {
     ctx: Ctx,
+    // A local display request, independent of everything sent to the browser.
+    return_id: Option<String>,
+    started: std::time::Instant,
     server_id: String,
     live: Live,
     server: Url,
@@ -288,6 +291,15 @@ struct Flow {
 /// Start a sign-in. Returns the address the owner opens in their browser; the server becomes
 /// ready by itself when they come back.
 pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
+    begin_with_return(ctx, hub, id, None).await
+}
+
+pub(crate) async fn begin_with_return(
+    ctx: &Ctx,
+    hub: &Arc<Hub>,
+    id: &str,
+    return_id: Option<String>,
+) -> Result<String> {
     let ws = ctx.workspace()?.to_string();
     let s = ctx.read(|db| mcp::get(db, &ws, id))?;
     s.ensure_enabled()?;
@@ -360,6 +372,8 @@ pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
     let stop = device::Login::replace(hub, id);
     let flow = Arc::new(Flow {
         ctx: ctx.clone(),
+        return_id,
+        started: std::time::Instant::now(),
         server_id: id.to_string(),
         live,
         server,
@@ -444,7 +458,21 @@ async fn exchange(f: &Flow, hub: &Arc<Hub>, code: &str) -> Result<()> {
     // Start from a clean connection, then see what it offers: that is what makes it ready.
     hub.mcp.stop(&f.server_id).await;
     hub.mcp.retry_now(&f.server_id);
-    mcp::refresh(&f.ctx, hub, &f.server_id).await?;
+    let ready = mcp::refresh(&f.ctx, hub, &f.server_id).await?;
+    // Only a completed browser request may bring its waiting desk forward.
+    // A later check, reconnect or replay of the event history must never do so.
+    if let Some(request) = &f.return_id
+        && ready.signed_in
+        && !f.stop.is_cancelled()
+        && f.started.elapsed() < WINDOW
+    {
+        f.ctx.k.signal(
+            Some(&ready.workspace_id),
+            &ready.id,
+            "mcp_signed_in",
+            json!({ "return_id": request, "updated_at": ready.updated_at }),
+        );
+    }
     Ok(())
 }
 

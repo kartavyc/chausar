@@ -602,6 +602,7 @@ pub fn run() {
         .manage(LaunchLink::default())
         .manage(page_apps::Windows::default())
         .manage(computer_windows::Desks::default())
+        .manage(computer_windows::Returns::default())
         .manage(QuitPrompt::default())
         .manage(joined_notices::Notices::default())
         .manage(badge::Badge::default())
@@ -623,6 +624,7 @@ pub fn run() {
             palettes::show_palettes,
             updates::desktop_update,
             computer_windows::computer_window,
+            computer_windows::mcp_return,
             computer_windows::show_computer,
             dock::agent_dock,
             element_picker::pick_element,
@@ -840,6 +842,7 @@ pub fn run() {
             }
             // Closing the main window hides it: work carries on and the menu bar item stays.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                window.state::<computer_windows::Returns>().forget(window.label());
                 account_passkey::close_window(window);
                 organization_sign_in::close_window(window.app_handle(), window.label());
                 #[cfg(target_os = "macos")]

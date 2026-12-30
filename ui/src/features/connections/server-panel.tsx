@@ -24,6 +24,7 @@ import { closePanel, Panel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
 import { Note } from "./belongs";
 import { githubMcp } from "./browser-route";
+import { useSignInReturn } from "./sign-in-return";
 import { GitHubDevice } from "./github-device";
 import { serverState, serverWords } from "./servers";
 import { effectWords } from "./words";
@@ -63,6 +64,7 @@ export function ServerDetails({
   reviewAccess?: ReviewAccess;
 }) {
   const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
+  const handoff = useSignInReturn(id);
   return (
     <Load query={list}>
       {(v) => {
@@ -91,6 +93,7 @@ export function ServerDetails({
               s.transport.kind === "http" ? s.transport.url : s.transport.command,
             ])}
             s={s}
+            handoff={handoff}
             addAccount={intent === "account"}
             reconnect={intent === "reconnect"}
             servers={v}
@@ -108,6 +111,7 @@ export function ServerDetails({
 
 function Detail({
   s,
+  handoff,
   addAccount,
   reconnect,
   servers,
@@ -116,6 +120,7 @@ function Detail({
   onRemoved,
 }: {
   s: McpServer;
+  handoff: ReturnType<typeof useSignInReturn>;
   addAccount: boolean;
   reconnect: boolean;
   servers: McpServer[];
@@ -144,6 +149,7 @@ function Detail({
   const remove = useAction("mcp.remove", { onSuccess: onRemoved });
   const signIn = useAction("mcp.sign_in", { quiet: true });
   const beginSignIn = () => {
+    handoff.cancel();
     setSignin(null);
     // A response arriving after the panel closes must not open a browser.
     signIn.mutate(
@@ -168,6 +174,7 @@ function Detail({
             setSignin("invalid");
             return;
           }
+          handoff.prepare(s, r);
           setSignin(url);
         },
       },
@@ -388,7 +395,10 @@ function Detail({
               <Button
                 size="sm"
                 disabled={!available}
-                onClick={() => window.open(signin.href, "_blank", "noopener,noreferrer")}
+                onClick={() => {
+                  handoff.open();
+                  window.open(signin.href, "_blank", "noopener,noreferrer");
+                }}
               >
                 {t("Open sign-in")}
               </Button>

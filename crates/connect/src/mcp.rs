@@ -1475,8 +1475,10 @@ pub fn register(s: &mut Setup) {
             .describe("Start signing in to a remote MCP server in the owner's browser. Returns the address to open; the server becomes ready by itself when they come back.")
             .ui_only(),
         |c: Ctx, i: ById| async move {
-            let url = crate::mcp_oauth::begin(&c, &hub(&c)?, &i.id).await?;
-            Ok::<Value, Error>(json!({ "open_url": url }))
+            let return_id = new_id("return");
+            let url =
+                crate::mcp_oauth::begin_with_return(&c, &hub(&c)?, &i.id, Some(return_id.clone())).await?;
+            Ok::<Value, Error>(json!({ "open_url": url, "return_id": return_id }))
         },
     );
     o.add(

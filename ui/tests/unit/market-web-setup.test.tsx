@@ -21,6 +21,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
   useWorkspace: () => ({ id: "here", name: "Sample studio" }),
+  useEngine: () => ({}),
   useOp: (op: string) => (op === "devices.team_integration_policy" ? fixture.policy : {}),
   useHas: () => true,
   useCall: () => fixture.call,
