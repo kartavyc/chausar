@@ -1161,6 +1161,10 @@
       "crate": "server"
     },
     {
+      "text": "Account usage limit",
+      "crate": "workflows"
+    },
+    {
       "text": "Active requests have reached OpenRouter's temporary spending limit.",
       "crate": "providers"
     },
@@ -8735,6 +8739,10 @@
     {
       "text": "Icon colour",
       "crate": "agents"
+    },
+    {
+      "text": "If the account reaches its usage limit, skip this run and keep the next scheduled time.",
+      "crate": "workflows"
     },
     {
       "text": "If they belong to {name}, allow them in Settings, AI.",
@@ -25291,6 +25299,10 @@
     {
       "text": "This run is working for a different candidate, so it cannot see this one.",
       "crate": "careers"
+    },
+    {
+      "text": "This run was left out. The next scheduled time stays the same.",
+      "crate": "workflows"
     },
     {
       "text": "This saved reply will be removed for your team. Nothing is sent.",

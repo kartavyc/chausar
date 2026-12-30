@@ -580,6 +580,11 @@ fn trouble(now: Ms, w: &Work, repeatable: bool, e: Error) -> Verdict {
         }
         _ => {}
     }
+    // A routine that opted out of waiting must not start a fresh attempt
+    // through the workflow's transient-error retry either.
+    if crate::routines::limits::skips_limits(&w.run) && crate::routines::limits::temporary_limit(&e, now) {
+        return Verdict::Fail(e);
+    }
     let asked_for = w.node.retry.is_some();
     let tries = w.node.retry.map_or(3, |r| r.attempts.clamp(1, 10));
     let worth_it = e.code.is_transient() || (asked_for && matches!(e.code, Code::Internal | Code::Conflict));

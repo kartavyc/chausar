@@ -1,7 +1,7 @@
 //! Real ticks and end jobs with a manual clock and the local agent fixture.
 mod common;
 
-use chausar_kernel::{Code, Ctx, DAY, Empty, Error, MINUTE, Module, NewEvent, Op, Setup, testkit};
+use chausar_kernel::{Code, Ctx, DAY, Empty, Error, HOUR, MINUTE, Module, NewEvent, Op, Setup, testkit};
 use common::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -245,5 +245,98 @@ async fn a_retried_check_in_is_one_occurrence_and_a_success_clears_the_streak() 
     due(&b, &input).await;
     let row = fail(&b, &input, unavailable).await;
     assert_eq!(row["failures"], 1);
+    assert_eq!(row["next_at"], b.k.now() + 5 * MINUTE);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn skipping_a_temporary_limit_keeps_the_timer_across_restart_and_edits() {
+    let mut b = Bench::new().await;
+    let input = recurring(&b).await;
+    let old = b.op("routines.get", input.clone()).await;
+    let mut edit = json!({"id":input["id"],"expected":old["revision"],"title":old["title"],
+        "schedule":old["schedule"],"do":old["do"],"limit_policy":"skip","catch_up":"once"});
+    let saved = b.op("routines.save", edit.clone()).await;
+    assert_ne!(saved["hash"], old["hash"]);
+    assert_eq!(saved["next_at"], old["next_at"]);
+    assert_eq!(saved["limit_policy"], "skip");
+    let mut reset = credit("orchard");
+    reset["data"]["retry_at"] = json!(testkit::START + HOUR);
+    for i in 1..=3 {
+        due(&b, &input).await;
+        let row = fail(&b, &input, reset.clone()).await;
+        assert_eq!(row["last"]["outcome"], "failed");
+        assert!(row["last"]["run_id"].is_string());
+        assert_eq!(row["state"], "active");
+        assert_eq!(row["failures"], 0);
+        assert_eq!(row["next_at"], testkit::START + (i + 1) * MINUTE);
+        if i == 1 {
+            b.k = crash(&b.k, &b.w).await;
+            let list = b.op("routines.list", json!({})).await;
+            assert_eq!(list[0]["limit_policy"], "skip");
+            assert_eq!(list[0]["catch_up"], "once");
+            assert!(list[0]["reads"].to_string().contains("usage limit"));
+        }
+    }
+    assert_eq!(b.sql("SELECT count(DISTINCT run_id) FROM routine_log"), ["3"]);
+    let latest = b.op("routines.get", input.clone()).await;
+    edit["expected"] = latest["revision"].clone();
+    edit["limit_policy"] = json!("wait");
+    let wait = b.op("routines.save", edit).await;
+    assert_eq!(wait["hash"], old["hash"]);
+    assert_eq!(wait["next_at"], latest["next_at"]);
+    due(&b, &input).await;
+    let row = fail(&b, &input, reset).await;
+    assert_eq!(row["next_at"], testkit::START + HOUR);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_limited_check_is_a_failed_read_and_the_next_slot_still_checks_sign_in() {
+    let w = Arc::new(World::default());
+    let mut all = modules(&w, 0);
+    all.push(Box::new(Account));
+    let b = Bench { k: testkit::kernel(all).await, w };
+    let saved = b
+        .op(
+            "routines.save",
+            json!({
+                "title":"Check access","schedule":{"every":"1m"},"check":{"op":"fixture.account"},
+                "limit_policy":"skip","catch_up":"skip","do":{"prompt":"Count the crates"}
+            }),
+        )
+        .await;
+    let input = json!({"id":saved["id"]});
+    b.k.clock().advance(MINUTE);
+    testkit::eventually("failed check", || b.sql("SELECT outcome FROM routine_log") == ["failed"]).await;
+    let row = b.op("routines.get", input.clone()).await;
+    assert!(row["last"]["run_id"].is_null());
+    assert!(row["last"]["note"].as_str().unwrap().contains("Looking first did not work"));
+    assert!(row["last"]["recovery"].as_str().unwrap().contains("next scheduled time"));
+    assert_eq!(row["state"], "active");
+    assert_eq!(row["next_at"], testkit::START + 2 * MINUTE);
+    b.k.clock().advance(MINUTE);
+    testkit::eventually("sign-in required", || b.sql("SELECT state FROM routines") == ["paused"]).await;
+    assert_eq!(b.sql("SELECT count(*) FROM workflow_runs"), ["0"]);
+    assert_eq!(b.sql("SELECT count(*) FROM events WHERE topic='routines' AND kind='finished'"), ["0"]);
+    assert!(b.w.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_only_the_limit_requires_a_fresh_review_and_does_not_mask_missing_credit() {
+    let b = Bench::new().await;
+    let input = recurring(&b).await;
+    let paused = b.op("routines.pause", input.clone()).await;
+    let mut edit = json!({"id":input["id"],"title":paused["title"],"schedule":paused["schedule"],
+        "do":paused["do"],"limit_policy":"later"});
+    assert!(b.owner().call("routines.save", edit.clone()).await.is_err());
+    edit["limit_policy"] = json!("skip");
+    let changed = b.op("routines.save", edit).await;
+    assert_eq!(changed["state"], "paused");
+    assert!(changed["next_at"].is_null());
+    let stale = b.owner().call("routines.resume", json!({"id":input["id"],"hash":paused["hash"]})).await;
+    assert_eq!(stale.unwrap_err().code, Code::Conflict);
+    b.op("routines.resume", json!({"id":input["id"],"hash":changed["hash"]})).await;
+    due(&b, &input).await;
+    let row = fail(&b, &input, credit("orchard")).await;
+    assert_eq!(row["state"], "failing");
     assert_eq!(row["next_at"], b.k.now() + 5 * MINUTE);
 }

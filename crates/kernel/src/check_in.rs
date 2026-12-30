@@ -66,6 +66,9 @@ pub struct StepAiRevision(pub fn(&Kernel, &Connection, &str, &CheckInChoice) -> 
 /// Workflows identifies the actual routine run and verifies the work still matches.
 pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result<Option<CheckInModel>>);
 
+/// Workflows confirms whether this scheduled occurrence should end on a provider limit.
+pub struct SkipRoutineLimit(pub fn(&Connection, &str, &str) -> Result<bool>);
+
 /// The preliminary check returns only readiness. The agent reads the work at dispatch.
 pub const TASK_REVIEW_CHECK: &str = "tasks.check_in_ready";
 

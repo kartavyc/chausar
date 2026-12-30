@@ -191,6 +191,17 @@ pub(super) fn failed(
                 wait(e.message.clone(), None)
             }
             Code::RateLimited => {
+                // Uncertain tool work and permitted fallback were handled above.
+                // Only the scheduler can release this occurrence instead of waiting.
+                if now.kind == RunKind::Ask
+                    && let Some(id) = crate::ask::routine_run(&now.actor)
+                    && let Some(policy) = k.ext::<chausar_kernel::check_in::SkipRoutineLimit>()
+                    && policy.0(tx, &now.workspace_id, id)?
+                {
+                    let mut data = e.data.as_ref().and_then(|d| d.as_object()).cloned().unwrap_or_default();
+                    data.insert("provider".into(), provider.into());
+                    return drive::fail(tx, &now, &e.clone().data(data.into()));
+                }
                 let at = reset_at.unwrap_or(tx.now + flow::patience(failures));
                 if failures == 1 {
                     message::note(

@@ -11,6 +11,7 @@ pub(crate) mod deadline;
 mod file_watch;
 mod handoffs;
 mod history;
+pub(crate) mod limits;
 pub(crate) mod mcp_events;
 pub(crate) mod page;
 mod reply;
@@ -25,6 +26,7 @@ pub mod week;
 
 pub use history::{Log, LogOutcome, RoutineScriptStart, history};
 pub(crate) use history::{Provenance, active, continuing, for_run};
+pub use limits::RoutineLimitPolicy;
 pub use tick::{definition, ended, run_now};
 pub(crate) use tick::{for_source, request_run};
 
@@ -36,6 +38,7 @@ pub fn register(s: &mut chausar_kernel::Setup) {
     s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveTaskReview(task_review::resolve)));
+    s.provide(std::sync::Arc::new(chausar_kernel::check_in::SkipRoutineLimit(limits::skip_agent_wait)));
     s.provide(std::sync::Arc::new(ai::SCHEDULED));
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
     s.provide(std::sync::Arc::new(watch::WATCH));
@@ -75,6 +78,9 @@ pub struct RoutineBody {
     /// What to do about times that passed while Chausar was not running.
     #[serde(default)]
     pub catch_up: CatchUp,
+    /// On a repeating schedule, wait for an account limit to reset (default) or skip this occurrence.
+    #[serde(default, skip_serializing_if = "RoutineLimitPolicy::is_wait")]
+    pub limit_policy: RoutineLimitPolicy,
 }
 /// Exactly one of these three.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -201,6 +207,7 @@ impl RoutineBody {
         [
             Some(format!("{}.", self.schedule.review())),
             self.deadline_line().map(|line| line.text),
+            self.limit_line().map(|line| line.text),
             look,
             self.check.as_ref().and_then(RoutineCheck::script_line).map(|line| line.text),
             self.date_review().map(|line| line.text),

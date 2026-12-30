@@ -170,6 +170,9 @@ fn begin(
     {
         input.insert("routine_hash".into(), json!(r.hash));
     }
+    if start.source() == Source::Schedule && r.body.skips_limits() {
+        input.insert("limit_policy".into(), json!(r.body.limit_policy));
+    }
     if r.body.is_check_in() {
         // Only the choice can change while a scheduled check waits for a model slot.
         let hash = if start.schedule.is_some() { r.body.work_hash()? } else { r.hash.clone() };
@@ -399,6 +402,7 @@ impl JobHandler for TickJob {
                         match trouble(tx, &r, log, failures, &e, true, None)? {
                             Recovery::Paused => return Outcome::done(),
                             Recovery::Wait(until) => hold = Some(until),
+                            Recovery::Skip => failures = 0,
                             Recovery::Normal => {}
                         }
                         if r.body.file_watch().is_some()
@@ -648,6 +652,13 @@ fn trouble(
     scheduled: bool,
     reported_run: Option<&str>,
 ) -> Result<Recovery> {
+    if scheduled && r.body.skips_limits() && super::limits::temporary_limit(e, tx.now) {
+        // Keep the failed check or run and its reason. Never replay its work,
+        // count it as a delivery, or back off the next independent slot.
+        let advice = e.clone().recovery("This run was left out. The next scheduled time stays the same.");
+        tx.execute("UPDATE routine_log SET recovery=? WHERE id=?", params![advice.recovery, log])?;
+        return Ok(Recovery::Skip);
+    }
     tx.execute("UPDATE routines SET failures=? WHERE id=?", params![failures, r.id])?;
     if r.state == RoutineState::Active {
         tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Trouble, Some(&e.message))?;
@@ -683,6 +694,7 @@ fn tell_trouble(tx: &Tx, r: &Routine, e: &Error, reported_run: Option<&str>) -> 
 
 enum Recovery {
     Normal,
+    Skip,
     Wait(Ms),
     Paused,
 }
@@ -870,7 +882,7 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
             let recovery = trouble(tx, &r, log, failures, &e, scheduled, reported_run)?;
             let tz = base::workspace(tx, &r.workspace_id)?.timezone;
             let next = match recovery {
-                Recovery::Paused => return Ok(()),
+                Recovery::Paused | Recovery::Skip => return Ok(()),
                 Recovery::Wait(until) => after_hold(&r, &tz, tx.now, until)?,
                 Recovery::Normal => next_time(&r, &tz, failures, tx.now)?,
             };

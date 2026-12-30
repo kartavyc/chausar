@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Account usage limit": "खाते के इस्तेमाल की सीमा",
+  "If the account reaches its usage limit, skip this run and keep the next scheduled time.":
+    "अगर खाते के इस्तेमाल की सीमा पूरी हो जाए, तो इस बार छोड़ दें और अगली बार तय समय पर चलाएँ।",
+  "This run was left out. The next scheduled time stays the same.":
+    "इस बार काम छोड़ दिया गया। अगली बार का तय समय वही रहेगा।",
   "A separate conversation for each run": "हर बार एक अलग बातचीत",
   "Check webhook filters": "वेबहुक फ़िल्टर जाँचें",
   "Only the owner can change the AI for a workflow step.": "सिर्फ़ मालिक वर्कफ़्लो के किसी कदम का AI बदल सकते हैं।",

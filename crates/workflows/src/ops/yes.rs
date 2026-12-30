@@ -43,6 +43,7 @@ fn still_asks() -> Shown {
 async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> {
     let mut out = vec![Shown::new("Routine", title.trim()), Shown::new("When", b.schedule.review())];
     out.extend(b.deadline_line());
+    out.extend(b.limit_line());
     out.push(match b.catch_up {
         CatchUp::Once | CatchUp::Each => {
             Shown::new("Missed times", "If times pass while Chausar is closed, it runs once when it opens.")
@@ -179,7 +180,7 @@ pub async fn resume(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
 pub async fn run_now(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let r = found(&ctx, &v).await?;
     let mut out = routine(&ctx, &r.title, &r.body).await?;
-    out.retain(|s| !matches!(s.label.as_str(), "When" | "Missed times"));
+    out.retain(|s| !matches!(s.label.as_str(), "When" | "Missed times" | "Account usage limit"));
     out.push(Shown::new(
         "After your yes",
         "It runs once, now, whatever it finds first. Its next time stays the same.",

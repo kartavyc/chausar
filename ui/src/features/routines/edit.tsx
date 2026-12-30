@@ -102,10 +102,15 @@ export function EditRoutine({
   const [late, setLate] = useState<CatchUp>(
     r ? (r.catch_up === "skip" ? "skip" : "once") : assignment ? "skip" : "once",
   );
+  const [limit, setLimit] = useState<"wait" | "skip">(
+    r && "limit_policy" in r && r.limit_policy === "skip" ? "skip" : "wait",
+  );
   const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id, x) });
   const what = whatOf(act);
   const owner = useOwner();
   const operations = useOperations();
+  const routineSchema = operations.data?.get("routines.save")?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
   const watchOp = operations.data?.get(fileWatchOp);
   const schema = watchOp?.input_schema as { properties?: Record<string, unknown> } | undefined;
   const supportsReplacements = !!schema?.properties?.include_replacements;
@@ -234,6 +239,7 @@ export function EditRoutine({
         quiet,
         telegram_reply: reply.destination,
         catch_up: late,
+        ...(schedule.at == null && limit === "skip" && { limit_policy: limit }),
         only_if_new: assignment ? true : undefined,
       });
     } catch (e) {
@@ -504,6 +510,21 @@ export function EditRoutine({
               options={[
                 { value: "once", label: t("Do it once when it is back") },
                 { value: "skip", label: t("Leave it out") },
+              ]}
+            />
+          </Field>
+        )}
+        {owner && !event && schedule.at == null && !!routineSchema?.properties?.limit_policy && (
+          <Field
+            label={t("If the account reaches its usage limit")}
+            hint={limit === "skip" && t("The next scheduled time stays the same.")}
+          >
+            <Select<"wait" | "skip">
+              value={limit}
+              onChange={setLimit}
+              options={[
+                { value: "wait", label: t("Wait until the account is ready") },
+                { value: "skip", label: t("Skip this run") },
               ]}
             />
           </Field>
