@@ -37,6 +37,8 @@ import { mediaKind } from "../workflow-media/request";
 import { t, tn } from "@/i18n";
 import { said as translated } from "@/i18n/said";
 import type { StateWords, Tone } from "@/kit";
+import { money } from "@/kit/format";
+import { isMoney } from "@/kit/view/spec";
 import { type Config, type Step, find } from "./model";
 import type { Def } from "./model";
 
@@ -265,7 +267,9 @@ export const plain = (v: unknown, def?: Def): string =>
       : typeof v === "object"
         ? Array.isArray(v)
           ? tn(v.length, "1 item", "{n} items")
-          : Object.keys(v).map(title).join(", ")
+          : isMoney(v) && Object.keys(v).length === 2
+            ? money(v, { exact: true }) + " " + v.currency
+            : Object.keys(v).map(title).join(", ")
         : typeof v === "boolean"
           ? v
             ? t("yes")

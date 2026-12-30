@@ -13,7 +13,7 @@ import {
   remove,
 } from "@/features/workflows/model";
 import { partsOf, scheduleOf } from "@/features/workflows/schedule";
-import { detail, needsYou, runState, stepState } from "@/features/workflows/words";
+import { detail, needsYou, plain, runState, stepState } from "@/features/workflows/words";
 
 const lines = (text: string) =>
   text.split(",").map((l) => {
@@ -112,6 +112,13 @@ describe("editing steps", () => {
 });
 
 describe("words", () => {
+  it("shows signed amounts in their own currency without hiding unrelated fields", () => {
+    expect(plain({ minor: 1, currency: "USD" })).toMatch(/0\.01 USD$/);
+    expect(plain({ minor: -123, currency: "INR" })).toMatch(/-.*1\.23 INR$/);
+    expect(plain({ minor: 0, currency: "JPY" })).toMatch(/0 JPY$/);
+    expect(plain({ minor: 30, currency: "USD", balance: 5 })).toContain("Balance");
+    expect(plain({ minor: 0.5, currency: "INR" })).not.toContain("INR");
+  });
   it("counts a waiting agent as needing the person only when it does", () => {
     expect(needsYou({ kind: "agent" })).toBe(false);
     expect(needsYou({ kind: "agent", asks: "Codex is signed out." })).toBe(true);
