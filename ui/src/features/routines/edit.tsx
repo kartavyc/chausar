@@ -5,6 +5,7 @@ import type {
   Routine,
   RoutineAction,
   RoutineCheck,
+  RoutineLimitPolicy,
   RoutinePreview,
   RoutineRow,
   WorkflowSchedule,
@@ -102,9 +103,7 @@ export function EditRoutine({
   const [late, setLate] = useState<CatchUp>(
     r ? (r.catch_up === "skip" ? "skip" : "once") : assignment ? "skip" : "once",
   );
-  const [limit, setLimit] = useState<"wait" | "skip">(
-    r && "limit_policy" in r && r.limit_policy === "skip" ? "skip" : "wait",
-  );
+  const [limit, setLimit] = useState<RoutineLimitPolicy>(r?.limit_policy ?? "wait");
   const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id, x) });
   const what = whatOf(act);
   const owner = useOwner();
@@ -519,7 +518,7 @@ export function EditRoutine({
             label={t("If the account reaches its usage limit")}
             hint={limit === "skip" && t("The next scheduled time stays the same.")}
           >
-            <Select<"wait" | "skip">
+            <Select<RoutineLimitPolicy>
               value={limit}
               onChange={setLimit}
               options={[

@@ -5,7 +5,7 @@ for (const hi of [false, true]) {
   test(`account limits and missed times stay independent after restart (${hi ? "Hindi" : "English"})`, async ({
     app,
     page,
-  }) => {
+  }, info) => {
     const ws = await app.workspace("Nursery");
     const original = (await app.call(
       "routines.save",
@@ -38,6 +38,15 @@ for (const hi of [false, true]) {
     await expect(limit).toHaveText(wait);
     await limit.click();
     await page.getByRole("option", { name: skip }).click();
+    await expect(limit).toHaveText(skip);
+    await limit.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(page.viewportSize()!.width);
+    await page.screenshot({
+      path: info.outputPath(hi ? "limits-hi.png" : "limits-en.png"),
+      animations: "disabled",
+    });
     await save.click();
     await expect(editor).toBeHidden();
     const timing = { state: "active", next_at: original.next_at, catch_up: "skip" };

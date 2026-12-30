@@ -16328,6 +16328,8 @@ export type Routine = {
   do: RoutineAction;
   /** What to do about times that passed while Chausar was not running. */
   catch_up?: CatchUp;
+  /** On a repeating schedule, wait for an account limit to reset (default) or skip this occurrence. */
+  limit_policy?: RoutineLimitPolicy;
   /** When it runs, in words. */
   when: string;
   /** What it does and when, as a fingerprint. Send it back when switching it on. */
@@ -16448,6 +16450,8 @@ export type RoutineHistoryQuery = {
   days?: number | null;
   limit?: number | null;
 };
+
+export type RoutineLimitPolicy = "wait" | "skip";
 
 export type RoutineLog = {
   id: number;
@@ -16580,6 +16584,8 @@ export type RoutineRow = {
   do: RoutineAction;
   /** What to do about times that passed while Chausar was not running. */
   catch_up?: CatchUp;
+  /** On a repeating schedule, wait for an account limit to reset (default) or skip this occurrence. */
+  limit_policy?: RoutineLimitPolicy;
   /** When it runs, in words. */
   when: string;
   /** What it does and when, as a fingerprint. Send it back when switching it on. */
@@ -16631,6 +16637,8 @@ export type RoutineSave = {
   do: RoutineAction;
   /** What to do about times that passed while Chausar was not running. */
   catch_up?: CatchUp;
+  /** On a repeating schedule, wait for an account limit to reset (default) or skip this occurrence. */
+  limit_policy?: RoutineLimitPolicy;
   /** Save it switched off. One that is on is switched off with the change. */
   paused?: boolean;
   /** Where it came from, such as `playbook:...`. Only the owner and Chausar itself can say so. */
