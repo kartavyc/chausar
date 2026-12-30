@@ -439,7 +439,16 @@ pub fn report_in(
     };
     format!(
         r#"{opening}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex">
-<title>{title}</title><style>
+<title>{title}</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Chausar">
+<meta property="og:locale" content="{locale}">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{description}">
+<style>
 :root{{--ink:#16181b;--page:#fbfbfa;--muted:#5d6166;--line:#e4e4e1;--jade:#2fb67c}}
 @media (prefers-color-scheme:dark){{:root{{--ink:#ededeb;--page:#0b0d0e;--muted:#a3a7ab;--line:#26292c}}}}
 .report-body{{max-width:100%;overflow-wrap:anywhere;line-height:1.65}}.report-body>*{{max-width:74ch}}.report-body .report-scroll{{max-width:none;overflow:auto}}.report-body pre{{white-space:pre-wrap}}.report-body blockquote{{border-left:3px solid var(--jade);margin-left:0;padding-left:1em}}
@@ -456,6 +465,9 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:4px 6
 {plot_style}
 </style></head><body><h1>{title}</h1><small>{ws}{stamp}</small>{pages}</body></html>"#,
         opening = lang.opening(),
+        locale = lang.text("en_IN", "hi_IN"),
+        description =
+            lang.text("View the shared dashboard snapshot.", "शेयर किए गए डैशबोर्ड की सहेजी हुई रिपोर्ट देखें।"),
         plot_style = charts::STYLE,
         title = esc(&doc.title),
         ws = esc(workspace),
@@ -467,6 +479,19 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:4px 6
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn preview_only_uses_the_escaped_reviewed_title_and_localized_static_text() {
+        let doc = Doc { title: r#"May & June "<img>""#.into(), pages: vec![] };
+        for (language, locale) in [(ReportLanguage::En, "en_IN"), (ReportLanguage::Hi, "hi_IN")] {
+            let html = report_in(language, &doc, &Map::new(), "private workspace", "private date");
+            let (head, _) = html.split_once("</head>").unwrap();
+            assert!(head.contains(&format!(r#"property="og:locale" content="{locale}""#)));
+            assert!(head.contains(r#"property="og:title" content="May &amp; June &quot;&lt;img&gt;&quot;""#));
+            assert!(head.contains("twitter:card"));
+            assert!(!head.contains("private") && !head.contains("<img>"));
+        }
+    }
 
     fn sample(kind: &str, op: &str, data: Value) -> String {
         let w: Widget =

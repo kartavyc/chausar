@@ -75,6 +75,15 @@ async fn republishing_the_same_figures_after_revocation_issues_a_working_new_lin
     let input = json!({"id":id, "content":preview["content"]});
     let new = ok(&me, "dashboards.publish", input.clone()).await;
     assert_eq!(shares(&k), 2);
+    let frozen: String = k
+        .db()
+        .read(|db| {
+            Ok(db.query_row("SELECT html FROM dashboard_shares WHERE revoked_at IS NULL", [], |row| {
+                row.get(0)
+            })?)
+        })
+        .unwrap();
+    assert!(frozen.contains("og:title") && frozen.contains("twitter:card"));
     let live =
         |p: &Value| {
             let hash = chausar_dashboards::hash(p["token"].as_str().unwrap());
@@ -91,6 +100,15 @@ async fn republishing_the_same_figures_after_revocation_issues_a_working_new_lin
     let repeated = me.call("dashboards.publish", input).await.unwrap_err();
     assert_eq!(repeated.code, Code::Conflict);
     assert_eq!(shares(&k), 2);
+    let frozen: String = k
+        .db()
+        .read(|db| {
+            Ok(db.query_row("SELECT html FROM dashboard_shares WHERE revoked_at IS NULL", [], |row| {
+                row.get(0)
+            })?)
+        })
+        .unwrap();
+    assert!(frozen.contains("og:title") && frozen.contains("twitter:card"));
 }
 
 #[tokio::test]
@@ -182,6 +200,7 @@ async fn passcode_is_bound_to_the_page_and_duration_and_checked_on_every_read() 
     assert_eq!(response.headers()["referrer-policy"], "no-referrer");
     let locked = response.text().await.unwrap();
     assert!(locked.contains("Private dashboard"));
+    assert!(!locked.contains("og:title") && !locked.contains("twitter:title"));
     assert!(!locked.contains("By city") && !locked.contains(key));
     assert_eq!(check(&url, "wrong").await.unwrap().status(), 403);
     let opened = check(&url, &key.to_lowercase()).await.unwrap();
