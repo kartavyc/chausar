@@ -43,10 +43,18 @@ static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
         (r(r"(?i)([?&](?:token|key|code|sig|signature|access_token|auth)=)[^&\s]+"), "${1}[redacted]"),
         (r(r"\b(sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}"), GONE),
-        (r(r"\b[A-Fa-f0-9]{48,}\b"), GONE),
         (r(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), GONE),
     ]
 });
+// An unlabeled digest is normal in a package manifest. Hide it in
+// diagnostics, but use only credential patterns to stop publication.
+static LONG_DIGEST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[A-Fa-f0-9]{48,}\b").expect("digest pattern"));
+
+pub fn contains_credential(t: &str) -> bool {
+    PATTERNS.iter().any(|(pattern, _)| pattern.is_match(t))
+}
+
 pub fn text(t: &str) -> String {
     let mut out = Cow::Borrowed(t);
     for (re, with) in PATTERNS.iter() {
@@ -54,7 +62,11 @@ pub fn text(t: &str) -> String {
             out = Cow::Owned(re.replace_all(&out, *with).into_owned());
         }
     }
-    out.into_owned()
+    if LONG_DIGEST.is_match(&out) {
+        LONG_DIGEST.replace_all(&out, GONE).into_owned()
+    } else {
+        out.into_owned()
+    }
 }
 
 #[cfg(test)]

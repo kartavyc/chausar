@@ -47,7 +47,7 @@ fn scan(text: &str, rule: Rule, re: &Regex, out: &mut Vec<Hit>) {
             // Never include even the first characters of a suspected key in
             // a finding or its derived Debug representation. Check comments
             // and template expressions too, including hidden URL parameters.
-            if re.is_match(line) || chausar_kernel::redact::text(line) != line {
+            if re.is_match(line) || chausar_kernel::redact::contains_credential(line) {
                 out.push(Hit { rule, line: i + 1, found: "[redacted]".into() });
             }
             continue;
@@ -134,6 +134,9 @@ mod t {
             assert_eq!(found.len(), 1);
             assert!(!format!("{found:?} {}", explain(&found[0])).contains("marker_123"));
         }
+        let digest = "a".repeat(64);
+        assert!(secrets(&format!("sha256: {digest}")).is_empty());
+        assert_eq!(secrets(&format!("token: {digest}")).len(), 1);
         assert!(secrets("Use {{ params.order_number }} for the invoice").is_empty());
     }
 
