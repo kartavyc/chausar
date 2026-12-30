@@ -4,7 +4,7 @@ import { type OpName, useHasAll, useOp, useWorkspace } from "@/engine";
 import { FigureLink } from "@/features/money/figures";
 import { taskWords } from "@/features/work/words";
 import { t } from "@/i18n";
-import { Button, ErrorNote, SearchField, StateLabel, Waiting, full, money } from "@/kit";
+import { Button, ErrorNote, Field, Input, SearchField, StateLabel, Waiting, full, money } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
 import { type Citation, type Topic, workspaceDay } from "./report-starters";
@@ -52,13 +52,86 @@ export function moneyCopy(s: Summary) {
   return [period(s), "", ...lines].join("\n");
 }
 
-export function MoneySources({ insert }: { insert?: (text: string) => void }) {
-  const allowed = useAvailable(["money.summary", ...records]);
-  const q = useOp("money.summary", {}, { ...refresh, enabled: allowed });
+// Keep the contributing record sets in memory only for the life of this draft.
+// The same total and count can belong to entirely different transactions.
+export function moneyEvidence(s: Summary) {
+  const proof = metrics(s).map(({ figures }) =>
+    Object.keys(figures)
+      .sort()
+      .map((key) => {
+        const f = figures[key]!;
+        return [key, f.currency, f.minor, [...f.ids].sort()];
+      }),
+  );
+  return { from: s.from, to: s.to, text: moneyCopy(s), proof: JSON.stringify(proof) };
+}
+
+export type MoneyEvidence = ReturnType<typeof moneyEvidence>;
+export const useMoneyAccess = () => useAvailable(["money.summary", ...records]);
+
+export function MoneySources({
+  insert,
+  replace,
+}: {
+  insert?: (evidence: MoneyEvidence) => void;
+  replace?: boolean;
+}) {
+  const allowed = useMoneyAccess();
+  const [from, start] = useState("");
+  const [to, end] = useState("");
+  const custom = !!from || !!to;
+  const valid = !custom || (!!from && !!to && from <= to);
+  const q = useOp("money.summary", custom ? { from, to } : {}, { ...refresh, enabled: allowed && valid });
   if (!allowed) return unavailable();
-  if (q.error) return <ErrorNote error={q.error} onRetry={() => void q.refetch()} />;
-  const s = q.data;
-  if (!s) return <Waiting rows={2} />;
+  return (
+    <div className="space-y-2 text-sm">
+      {insert && (
+        <details>
+          <summary className="cursor-pointer font-medium text-link">{t("Choose report dates")}</summary>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label={t("First day")}>
+              <Input type="date" value={from} onChange={(e) => start(e.target.value)} />
+            </Field>
+            <Field label={t("Last day")}>
+              <Input type="date" value={to} onChange={(e) => end(e.target.value)} />
+            </Field>
+            <Button
+              size="sm"
+              onClick={() => {
+                start("");
+                end("");
+              }}
+            >
+              {t("Month to date")}
+            </Button>
+          </div>
+          <p>{t("The outstanding balance always covers all open invoices today.")}</p>
+        </details>
+      )}
+      {!valid ? (
+        <p role="status">{t("Choose both dates in order.")}</p>
+      ) : q.error ? (
+        <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+      ) : !q.data ? (
+        <Waiting rows={2} />
+      ) : (
+        <MoneyFigures s={q.data} insert={insert} replace={replace} busy={q.isFetching} />
+      )}
+    </div>
+  );
+}
+
+function MoneyFigures({
+  s,
+  insert,
+  replace,
+  busy,
+}: {
+  s: Summary;
+  insert?: (evidence: MoneyEvidence) => void;
+  replace?: boolean;
+  busy: boolean;
+}) {
   return (
     <div className="space-y-2 text-sm">
       <h3 className="font-medium">{period(s)}</h3>
@@ -85,10 +158,10 @@ export function MoneySources({ insert }: { insert?: (text: string) => void }) {
         <Button
           className="h-auto! min-h-8 max-w-full whitespace-normal! py-1"
           size="sm"
-          disabled={q.isFetching}
-          onClick={() => insert(moneyCopy(s))}
+          disabled={busy}
+          onClick={() => insert(moneyEvidence(s))}
         >
-          {t("Insert these figures in the report")}
+          {replace ? t("Replace the figures shown above") : t("Insert these figures in the report")}
         </Button>
       )}
     </div>

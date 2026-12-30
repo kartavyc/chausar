@@ -1,5 +1,9 @@
 use super::*;
 
+fn document(format: &str, body: &str) -> Result<String> {
+    Ok(preview(format, body)?.html)
+}
+
 #[test]
 fn only_the_body_is_rebuilt_with_checked_attributes() {
     let page = r#"<!DOCTYPE html><html lang="en"><head>

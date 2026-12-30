@@ -1,6 +1,6 @@
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Dashboard, Page } from "@/contracts";
+import type { Dashboard, Page, ReportPreview } from "@/contracts";
 import {
   type EngineError,
   asError,
@@ -28,12 +28,15 @@ import { useOwner } from "@/shell/role";
 import { reportOf } from "./report-data";
 import { StarterChoices } from "./report-requests";
 import { ReportInbox, useReportInbox, withInbox } from "./report-inbox";
+import { ReviewMoney, useMoneyCheck } from "./report-money";
 import { ReportBuilder } from "./report-builder";
 import { outlineFor, workspaceDay, type Notes, type Topic } from "./report-starters";
+import { ReportHistory, SourceChanges, sourceOf, type ReportCopy } from "./report-history";
+import { PreviewNote, staticNote } from "./report-reading";
 import { ReportFrame } from "./report-view";
 
 type Format = "markdown" | "html";
-export type ReportDraft = { base: Dashboard; page?: Page; topic?: Topic };
+export type ReportDraft = { base: Dashboard; page?: Page; copy?: ReportCopy; topic?: Topic };
 
 export function useReportAccess() {
   const owner = useOwner();
@@ -51,11 +54,13 @@ export function ReportActions({
   d,
   page,
   edit,
+  copy,
   done,
 }: {
   d: Dashboard;
   page: Page;
   edit: () => void;
+  copy?: (source: ReportCopy) => void;
   done: (id: string) => void;
 }) {
   const rights = useReportAccess();
@@ -73,6 +78,12 @@ export function ReportActions({
       >
         {t("Edit report")}
       </Button>
+      {copy && sourceOf(page) && (
+        <Button size="sm" disabled={remove.isPending} onClick={() => copy({ page, version: d.version })}>
+          {t("Make a copy")}
+        </Button>
+      )}
+      <ReportHistory d={d} page={page} copy={copy} />
       {rights.remove && (
         <IconButton
           label={t("Remove report")}
@@ -118,19 +129,24 @@ export function ReportEditor({
   close: () => void;
   done: (id: string) => void;
 }) {
-  const { base, page } = draft;
-  const original = reportOf(page)?.options;
-  const initial = typeof original?.body === "string" ? original.body : "";
+  const { base, page, copy } = draft;
+  const original = sourceOf(page ?? copy?.page);
+  const initial = original?.body ?? "";
   const kind = original?.format === "html" ? "html" : "markdown";
   const { timezone } = useWorkspace();
   const [outline, pick] = useState(() =>
     draft.topic && !page ? startOutline(draft.topic, timezone) : undefined,
   );
-  const [title, rename] = useState(page?.title ?? outline?.title ?? "");
+  const [title, rename] = useState(() =>
+    copy
+      ? [...t("Copy of {name}", { name: copy.page.title })].slice(0, 120).join("")
+      : (page?.title ?? outline?.title ?? ""),
+  );
   const [format, choose] = useState<Format>(kind);
   const [manual, write] = useState(initial);
   // Keep the exact text reviewed, even if the workspace time zone changes while the preview is open.
   const inbox = useReportInbox();
+  const money = useMoneyCheck();
   const body = withInbox(outline?.body ?? manual, inbox.selected);
   // The first entry locks the choice so a new outline can't erase the owner's answers.
   const started = !!(
@@ -139,7 +155,7 @@ export function ReportEditor({
     outline?.notes.records?.length ||
     Object.values(outline?.notes.answers ?? {}).some(Boolean)
   );
-  const [preview, review] = useState<string>();
+  const [preview, review] = useState<ReportPreview>();
   const [error, fail] = useState<EngineError>();
   const [busy, setBusy] = useState(false);
   const call = useCall();
@@ -148,7 +164,7 @@ export function ReportEditor({
   useEffect(() => () => pending.current?.abort(), []);
   const [conflict, blocked] = useState(false);
   const stale = current.version !== base.version || conflict;
-  const dirty = title !== (page?.title ?? "") || format !== kind || body !== initial;
+  const dirty = !!copy || title !== (page?.title ?? "") || format !== kind || body !== initial;
   const long = new TextEncoder().encode(body).length > 65536;
   const invalid = !title.trim() || [...title.trim()].length > 120 || long || !body.trim();
   const closeDraft = async () => {
@@ -170,16 +186,16 @@ export function ReportEditor({
     setBusy(true);
     fail(undefined);
     try {
-      if (!(await inbox.verify())) {
+      if (!(await inbox.verify()) || guard.signal.aborted || !(await money.verify(guard.signal))) {
         if (!guard.signal.aborted) review(undefined);
         return;
       }
       if (guard.signal.aborted) return;
       if (preview === undefined) {
         const result = await call("dashboards.report_preview", { format, body }, guard.signal);
-        if (!guard.signal.aborted) review(result.html);
+        if (!guard.signal.aborted) review(result);
       } else {
-        if (!dirty || !preview) return;
+        if (!dirty || !preview?.html) return;
         const board = await call(
           "dashboards.report_save",
           { id: base.id, version: base.version, page: page?.id, title: title.trim(), format, body },
@@ -210,7 +226,7 @@ export function ReportEditor({
       onOpenChange={(o) => {
         if (!o) void closeDraft();
       }}
-      title={page ? t("Edit report") : t("Add report")}
+      title={copy ? t("Make a copy") : page ? t("Edit report") : t("Add report")}
       about={t(
         "Anyone who can open this dashboard can read the report. New downloads and shared snapshots include it.",
       )}
@@ -229,7 +245,12 @@ export function ReportEditor({
             busy={busy}
             onClick={() => void next()}
             disabled={
-              !connected || stale || inbox.stale || invalid || (preview !== undefined && (!dirty || !preview))
+              !connected ||
+              stale ||
+              inbox.stale ||
+              money.stale ||
+              invalid ||
+              (preview !== undefined && (!dirty || !preview?.html))
             }
           >
             {preview !== undefined ? t("Save report") : t("Preview report")}
@@ -238,6 +259,14 @@ export function ReportEditor({
       }
     >
       <div className="flex min-w-0 flex-col gap-3">
+        {copy && (
+          <p className="text-sm wrap-anywhere">
+            {t(
+              "New page from {name} · version {n}. Check the dates and figures. The original stays unchanged.",
+              { name: copy.page.title, n: copy.version },
+            )}
+          </p>
+        )}
         {draft.topic && (
           <p className="text-sm font-medium wrap-anywhere">
             {t("Dashboard · {name}", { name: t(base.title) })}
@@ -252,6 +281,41 @@ export function ReportEditor({
         ) : !connected ? (
           <p role="status">{t("Reconnect to preview or save.")}</p>
         ) : null}
+        {money.item && (
+          <p
+            role={money.stale ? "alert" : undefined}
+            className={money.stale ? "rounded-md bg-wait-soft p-3 text-sm" : "text-sm text-fg2"}
+          >
+            {money.stale
+              ? t(
+                  "Money figures or source records changed or are unavailable. Review the figures again before saving.",
+                )
+              : t(
+                  "We check the inserted totals and source records before preview and save. Editing these figures turns them into plain text.",
+                )}
+          </p>
+        )}
+        {money.item && !busy && !preview && !stale && !inbox.selected.length && (
+          <div>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (outline) {
+                  const notes = { ...outline.notes, amounts: undefined };
+                  pick({
+                    ...outline,
+                    notes,
+                    body: outlineFor(outline.topic, outline.day, notes, outline.zone).body,
+                  });
+                } else write(manual.replace(money.item!.text, ""));
+                money.track();
+                fail(undefined);
+              }}
+            >
+              {t("Remove inserted figures")}
+            </Button>
+          </div>
+        )}
         {inbox.stale && (
           <p role="alert" className="rounded-md bg-wait-soft p-3 text-sm">
             {t("Check your Inbox choices before continuing. The report text hasn’t changed.")}
@@ -260,9 +324,24 @@ export function ReportEditor({
         {preview !== undefined ? (
           <>
             <h3 className="text-lg font-semibold wrap-anywhere">{title.trim()}</h3>
+            <p className="text-sm text-fg2">{staticNote()}</p>
+            <PreviewNote result={preview} />
+            {original && (
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-link">
+                  {t("Review source changes")}
+                </summary>
+                <SourceChanges
+                  before={original}
+                  after={{ title: title.trim(), format, body }}
+                  from={t("Version {n}", { n: copy?.version ?? base.version })}
+                  to={t("Your draft")}
+                />
+              </details>
+            )}
             <ReportFrame
               title={t("Report preview")}
-              html={preview}
+              html={preview.html}
               className="h-[46dvh] w-full rounded-lg border border-line"
             />
             {base.published && (
@@ -288,6 +367,7 @@ export function ReportEditor({
             {outline && format === "markdown" && !busy && connected && !stale && (
               <ReportBuilder
                 key={outline.topic}
+                track={money.track}
                 topic={outline.topic}
                 notes={outline.notes}
                 change={(notes) => {
@@ -300,6 +380,23 @@ export function ReportEditor({
                 }}
               />
             )}
+            {format === "markdown" &&
+              connected &&
+              !stale &&
+              !busy &&
+              (!outline || !!outline.notes.amounts) && (
+                <ReviewMoney
+                  source={outline?.body ?? manual}
+                  tracked={money.item?.text}
+                  insert={(item, text) => {
+                    money.track(item);
+                    fail(undefined);
+                    if (outline)
+                      pick({ ...outline, notes: { ...outline.notes, amounts: item.text }, body: text });
+                    else write(text);
+                  }}
+                />
+              )}
             {format === "markdown" && connected && !stale && !busy && (
               <ReportInbox inbox={inbox} original={outline ? undefined : manual} />
             )}
@@ -319,10 +416,10 @@ export function ReportEditor({
                 value={format}
                 options={[
                   { value: "markdown", label: "Markdown" },
-                  { value: "html", label: "HTML", disabled: !!inbox.selected.length },
+                  { value: "html", label: "HTML", disabled: !!inbox.selected.length || !!money.item },
                 ]}
                 onChange={(value) => {
-                  if (!busy && !inbox.selected.length) {
+                  if (!busy && !inbox.selected.length && !money.item) {
                     fail(undefined);
                     choose(value);
                   }
@@ -357,6 +454,7 @@ export function ReportEditor({
                   pick(undefined);
                   inbox.set([]);
                   inbox.show(false);
+                  if (money.item && e.target.value.split(money.item.text).length !== 2) money.track();
                   write(e.target.value);
                 }}
                 spellCheck={false}

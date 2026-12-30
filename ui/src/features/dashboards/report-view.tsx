@@ -4,6 +4,8 @@ import type { Dashboard, Page } from "@/contracts";
 import { useHas, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Waiting } from "@/kit";
+import { useMay } from "@/shell/role";
+import { ReadReport, PreviewNote, staticNote } from "./report-reading";
 import { ReportTables } from "./report-tables";
 import { renderedReport, reportOf } from "./report-data";
 
@@ -65,8 +67,12 @@ export function ReportView({
   embedded = false,
 }: ReportProps & { active?: boolean; embedded?: boolean }) {
   const status = useStatus();
+  const hasExport = useHas("dashboards.export");
+  const mayExport = useMay("dashboards.export");
+  const allowDownload = hasExport && mayExport;
   const widget = reportOf(page);
-  const response = renderedReport(data?.[widget?.id ?? ""]);
+  const slot = data?.[widget?.id ?? ""];
+  const response = renderedReport(slot);
   const html = response?.version === d.version ? response.html : undefined;
   // The board and its rendered data refresh independently. If data arrives
   // first, keep only an already displayed, byte-identical document until
@@ -109,8 +115,19 @@ export function ReportView({
           </p>
         )}
       </div>
-      {!presenting && rendered && <ReportTables key={rendered} html={rendered} />}
+      {!presenting && html && online && (
+        <div key={d.version} className="flex flex-wrap gap-2">
+          <ReadReport html={html} title={page.title} version={d.version} allowDownload={allowDownload} />
+          <ReportTables html={html} title={page.title} version={d.version} allowDownload={allowDownload} />
+        </div>
+      )}
       {children}
+      {!presenting && html && online && (
+        <div className="w-full space-y-1 text-sm">
+          <p className="text-mute">{staticNote()}</p>
+          <PreviewNote result={slot} />
+        </div>
+      )}
     </div>
   );
   const visible = active && !!rendered;

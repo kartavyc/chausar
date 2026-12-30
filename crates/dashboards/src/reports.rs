@@ -17,10 +17,6 @@ struct ReportPreviewIn {
     body: String,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
-struct ReportPreview {
-    html: String,
-}
-#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReportSave {
     id: String,
@@ -193,7 +189,7 @@ pub fn register(o: &mut Registry) {
         .describe("Check up to 64 KiB of static html or markdown. Use headings, paragraphs, lists and tables. No scripts, links, images, forms or remote content. Nothing is saved."),
         |c:Ctx,i:ReportPreviewIn| async move {
             c.workspace()?;
-            Ok(ReportPreview{html:report_html::document(&i.format,&i.body)?})
+            report_html::preview(&i.format,&i.body)
         });
     o.add(Op::write("dashboards.report_save","Save a report page")
         .describe("Add a workspace-visible report to an existing dashboard, or update your own report by page ID. Use dashboards.get for the latest version and dashboards.report_preview to check the exact body. Format is html or markdown. Shared snapshots include reports.")

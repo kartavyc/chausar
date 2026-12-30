@@ -204,7 +204,7 @@ fn fit(taken: &[Layout], from: u32, w: u32, h: u32) -> Layout {
 pub async fn run(c: &Ctx, w: &Widget) -> Result<Value> {
     if w.kind == "report" {
         let (format, body) = crate::reports::parts(w)?;
-        return Ok(json!({"html":crate::report_html::document(format,body)?}));
+        return Ok(json!(crate::report_html::preview(format, body)?));
     }
     if w.kind == "records" {
         return crate::records::read(c, w).await;

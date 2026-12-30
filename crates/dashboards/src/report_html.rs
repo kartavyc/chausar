@@ -14,19 +14,29 @@ const MAX_NODES: usize = 4096;
 const MAX_DEPTH: usize = 32;
 const CSS: &str = include_str!("report_html/report.css");
 
+// Diagnostics stay outside the document. A source-only change must not reload
+// a reader's frame, or echo discarded code or addresses into a download.
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub(crate) struct ReportPreview {
+    html: String,
+    omitted_styles: usize,
+    omitted_actions: usize,
+}
+
 /// The enclosing iframe must also have an empty sandbox attribute.
-pub(crate) fn document(format: &str, body: &str) -> Result<String> {
+pub(crate) fn preview(format: &str, body: &str) -> Result<ReportPreview> {
     let report = render(format, body, true)?;
     let content = report.out;
     let styles = report.styles;
     let attributes = report.body;
     let lang = report.lang;
-    Ok(format!(
+    let html = format!(
         r#"<!doctype html><html{lang}><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>{CSS}</style><style>{styles}</style></head><body{attributes}>{content}</body></html>"#
-    ))
+    );
+    Ok(ReportPreview { html, omitted_styles: report.omitted_styles, omitted_actions: report.omitted_actions })
 }
 
 fn complex() -> Error {
@@ -76,6 +86,8 @@ fn render(format: &str, body: &str, frame: bool) -> Result<Report> {
     }
     let mut report = Report {
         frame,
+        omitted_styles: 0,
+        omitted_actions: 0,
         text: false,
         out: String::from("<article class=\"report-body\" dir=\"auto\">"),
         styles: String::new(),
@@ -99,6 +111,8 @@ fn render(format: &str, body: &str, frame: bool) -> Result<Report> {
 
 struct Report {
     frame: bool,
+    omitted_styles: usize,
+    omitted_actions: usize,
     styles: String,
     body: String,
     lang: String,
@@ -106,7 +120,7 @@ struct Report {
     out: String,
 }
 
-fn attributes(node: ElementRef<'_>, styled: bool) -> Result<String> {
+fn attributes(node: ElementRef<'_>, styled: bool, omitted: &mut usize) -> Result<String> {
     let mut out = String::new();
     if styled {
         let mut classes: Vec<_> =
@@ -119,7 +133,8 @@ fn attributes(node: ElementRef<'_>, styled: bool) -> Result<String> {
         }
     }
     if let Some(raw) = node.attr("style") {
-        let css = style::declarations(raw, false)?;
+        let (css, skipped) = style::declarations(raw, false)?;
+        *omitted += skipped;
         if !css.is_empty() {
             out.push_str(&format!(" style=\"{}\"", esc(&css)));
         }
@@ -142,6 +157,7 @@ impl Report {
         if &*elem.name.ns != "http://www.w3.org/1999/xhtml" {
             return Err(unsupported());
         }
+        self.omitted_actions += elem.attrs().filter(|(name, _)| name.starts_with("on")).count();
         let tag = match elem.name() {
             "html" => {
                 if let Some(lang) = node.attr("lang").filter(|v| style::name(v)) {
@@ -152,7 +168,7 @@ impl Report {
             "head" => "",
             "body" => {
                 if self.frame {
-                    self.body = attributes(node, !self.styles.is_empty())?;
+                    self.body = attributes(node, !self.styles.is_empty(), &mut self.omitted_styles)?;
                 }
                 ""
             }
@@ -208,7 +224,7 @@ impl Report {
             self.out.push('<');
             self.out.push_str(tag);
             if self.frame {
-                self.out.push_str(&attributes(node, !self.styles.is_empty())?);
+                self.out.push_str(&attributes(node, !self.styles.is_empty(), &mut self.omitted_styles)?);
             }
             if matches!(tag, "th" | "td") {
                 for key in ["rowspan", "colspan"] {

@@ -184,7 +184,8 @@ fn allowed(key: &str, s: &str) -> bool {
 
 // Old reports may contain inline styles that were previously discarded.
 // Continue discarding unsupported inline declarations on those documents.
-pub(super) fn declarations(raw: &str, strict: bool) -> Result<String> {
+pub(super) fn declarations(raw: &str, strict: bool) -> Result<(String, usize)> {
+    let mut skipped = 0;
     let mut out = String::new();
     for part in raw.split(';').map(str::trim).filter(|p| !p.is_empty()) {
         let (key, val) = part.split_once(':').unwrap_or_default();
@@ -201,9 +202,11 @@ pub(super) fn declarations(raw: &str, strict: bool) -> Result<String> {
             out.push(';');
         } else if strict {
             return Err(invalid());
+        } else {
+            skipped += 1;
         }
     }
-    Ok(out)
+    Ok((out, skipped))
 }
 
 pub(super) fn stylesheet(raw: &str) -> Result<String> {
@@ -259,10 +262,11 @@ pub(super) fn stylesheet(raw: &str) -> Result<String> {
             css.push_str(&selector(s.trim())?);
         }
         css.push('{');
-        css.push_str(&declarations(block, true).map_err(|e| {
+        let (properties, _) = declarations(block, true).map_err(|e| {
             Error::invalid(format!("Check style rule {rule}. It uses a setting we cannot show."))
                 .recovery(e.recovery.unwrap_or_default())
-        })?);
+        })?;
+        css.push_str(&properties);
         css.push('}');
         rest = tail.trim_start();
     }

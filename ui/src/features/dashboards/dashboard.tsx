@@ -260,7 +260,13 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
       {page?.id && <PageRoutines key={page.id} d={d} page={page.id} />}
       {page && !data.error && (
         <ReportTabs d={d} page={page} data={data.data}>
-          <ReportActions d={d} page={page} edit={() => edit({ base: d, page })} done={saved} />
+          <ReportActions
+            d={d}
+            page={page}
+            edit={() => edit({ base: d, page })}
+            copy={add ? (copy) => edit({ base: d, copy }) : undefined}
+            done={saved}
+          />
         </ReportTabs>
       )}
       {!report && (
@@ -371,6 +377,7 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
           canReport &&
             can("dashboards.export") && {
               label: t("Download as a page"),
+              hint: t("Includes all dashboard reports. The file has no passcode."),
               disabled: exp.isPending,
               onSelect: () => exp.mutate({ id: d.id }),
             },

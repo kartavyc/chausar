@@ -5,7 +5,8 @@ import type { Dashboard, Query, Summary, ThreadRow } from "@/contracts";
 import { ReportEditor } from "@/features/dashboards/report-editor";
 import { candidates, inboxLines, withInbox } from "@/features/dashboards/report-inbox";
 import { ReportRequests } from "@/features/dashboards/report-requests";
-import { moneyCopy } from "@/features/dashboards/report-sources";
+import { moneyBlock } from "@/features/dashboards/report-money";
+import { moneyCopy, moneyEvidence } from "@/features/dashboards/report-sources";
 import { outlineFor, requestFor, starter, topics, workspaceDay } from "@/features/dashboards/report-starters";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
@@ -250,10 +251,14 @@ it("switches new outlines until edited, and only saves a dated copy after owner 
     updated_at: 2,
   } satisfies Dashboard;
   const done = vi.fn();
-  state.call.mockResolvedValueOnce({ html: "<p>Report text</p>" }).mockResolvedValueOnce({
-    ...base,
-    pages: [...base.pages, { id: "report", widgets: [{ kind: "report" }] }],
-  });
+  state.call
+    .mockResolvedValueOnce(summary)
+    .mockResolvedValueOnce({ html: "<p>Report text</p>" })
+    .mockResolvedValueOnce(summary)
+    .mockResolvedValueOnce({
+      ...base,
+      pages: [...base.pages, { id: "report", widgets: [{ kind: "report" }] }],
+    });
   await act(async () =>
     root.render(<ReportEditor draft={{ base }} current={base} close={vi.fn()} done={done} />),
   );
@@ -267,7 +272,14 @@ it("switches new outlines until edited, and only saves a dated copy after owner 
   expect(host.textContent).not.toMatch(/payment-a|Insert these figures|Start with an outline/);
   expect(state.call).not.toHaveBeenCalled();
   await click("Preview report");
-  expect(state.call).toHaveBeenCalledExactlyOnceWith(
+  expect(state.call).toHaveBeenNthCalledWith(
+    1,
+    "money.summary",
+    { from: summary.from, to: summary.to },
+    expect.any(AbortSignal),
+  );
+  expect(state.call).toHaveBeenNthCalledWith(
+    2,
     "dashboards.report_preview",
     {
       format: "markdown",
@@ -276,6 +288,12 @@ it("switches new outlines until edited, and only saves a dated copy after owner 
     expect.any(AbortSignal),
   );
   await click("Save report");
+  expect(state.call).toHaveBeenNthCalledWith(
+    3,
+    "money.summary",
+    { from: summary.from, to: summary.to },
+    expect.any(AbortSignal),
+  );
   expect(state.call).toHaveBeenLastCalledWith(
     "dashboards.report_save",
     {
@@ -283,7 +301,7 @@ it("switches new outlines until edited, and only saves a dated copy after owner 
       version: 2,
       title: "Workshop accounts",
       format: "markdown",
-      body: state.call.mock.calls[0]![1].body,
+      body: state.call.mock.calls[1]![1].body,
       page: undefined,
     },
     expect.any(AbortSignal),
@@ -431,4 +449,126 @@ it("offers old Inbox lines in either language without guessing from the subject"
     ]);
     expect(inboxLines()).toEqual([]);
   }
+});
+
+it.each(["hi", "en"] as const)(
+  "identifies one complete dated Money block and keeps evidence out of the %s text",
+  (language) => {
+    prefs.set((p) => ({ ...p, language }));
+    const item = moneyEvidence(summary);
+    expect(moneyBlock("# Shop\n\n" + item.text + "\n\nAfter")).toBe(item.text);
+    expect(moneyBlock(item.text + "\n\n" + item.text)).toBeUndefined();
+    expect(moneyBlock(item.text.split("\n").slice(0, -1).join("\n"))).toBeUndefined();
+    expect(item.text).not.toContain("payment-a");
+    const shuffled = {
+      ...summary,
+      received: { ...summary.received, INR: { ...summary.received.INR, ids: ["payment-b", "payment-a"] } },
+    };
+    expect(moneyEvidence(shuffled).proof).toBe(item.proof);
+  },
+);
+
+it("rejects replacement transactions with the same amounts and count and preserves the draft for review", async () => {
+  const base = {
+    id: "shop",
+    title: "Shop",
+    pages: [],
+    version: 1,
+    created_at: 1,
+    updated_at: 1,
+    created_by: "owner",
+    published: false,
+  } satisfies Dashboard;
+  const changed = {
+    ...summary,
+    received: { ...summary.received, INR: { ...summary.received.INR, ids: ["other", "payment-b"] } },
+  };
+  expect(moneyCopy(changed)).toBe(moneyCopy(summary));
+  state.call
+    .mockResolvedValueOnce(summary)
+    .mockResolvedValueOnce({ html: "<p>Preview</p>" })
+    .mockResolvedValueOnce(changed);
+  await act(async () =>
+    root.render(
+      <ReportEditor draft={{ base, topic: "figures" }} current={base} close={vi.fn()} done={vi.fn()} />,
+    ),
+  );
+  await click("Insert these figures");
+  await click("Preview report");
+  await click("Save report");
+  expect(host.textContent).toContain("source records changed");
+  expect(host.textContent).toContain("₹2,550.75");
+  expect(state.call.mock.calls.map(([op]) => op)).toEqual([
+    "money.summary",
+    "dashboards.report_preview",
+    "money.summary",
+  ]);
+  state.read.mockReturnValue({ data: changed });
+  await click("Check Money figures");
+  await click("Replace the figures");
+  expect(host.textContent).not.toContain("source records changed");
+  state.denied.add("money.summary");
+  await act(async () =>
+    root.render(
+      <ReportEditor draft={{ base, topic: "figures" }} current={base} close={vi.fn()} done={vi.fn()} />,
+    ),
+  );
+  await click("Preview report");
+  expect(state.call).toHaveBeenCalledTimes(3);
+});
+
+it("reviews a historical copy as new owner text without copying the original agent, page or hidden data", async () => {
+  const base = {
+    id: "shop",
+    title: "Shop",
+    pages: [],
+    version: 7,
+    created_at: 1,
+    updated_at: 1,
+    created_by: "owner",
+    published: false,
+  } satisfies Dashboard;
+  const page = {
+    id: "old",
+    title: "Stock",
+    widgets: [
+      {
+        kind: "report",
+        title: "Stock",
+        options: { author: "agent:old", body: "<p>₹85</p>", format: "html" },
+      },
+    ],
+  };
+  const done = vi.fn();
+  state.call
+    .mockResolvedValueOnce({ html: "<article>₹90</article>", omitted_actions: 1, omitted_styles: 2 })
+    .mockResolvedValueOnce({ ...base, pages: [{ ...page, id: "new" }] });
+  await act(async () =>
+    root.render(
+      <ReportEditor
+        draft={{ base, copy: { page, version: 3 } }}
+        current={base}
+        close={vi.fn()}
+        done={done}
+      />,
+    ),
+  );
+  expect(host.textContent).toContain("Copy of Stock");
+  expect(host.textContent).toContain("version 3");
+  expect(state.read).not.toHaveBeenCalled();
+  await act(async () => state.change.get(3)!("<p>₹90</p>"));
+  await click("Preview report");
+  expect(host.textContent).toContain("Style settings (2)");
+  expect(host.textContent).toContain("₹85");
+  expect(host.textContent).toContain("₹90");
+  await click("Save report");
+  expect(state.call.mock.calls[1]![1]).toEqual({
+    id: "shop",
+    version: 7,
+    page: undefined,
+    title: "Copy of Stock",
+    body: "<p>₹90</p>",
+    format: "html",
+  });
+  expect(done).toHaveBeenCalledWith("new");
 });

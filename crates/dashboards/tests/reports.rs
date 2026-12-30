@@ -168,3 +168,58 @@ async fn agent_can_correct_a_rejected_shop_report_and_save_two_tabs_without_rewr
     let result = ok(&c, "dashboards.data", json!({"id":id,"page":report["id"]})).await;
     assert_eq!(result[widget["id"].as_str().unwrap()]["html"], preview["html"]);
 }
+
+#[tokio::test]
+async fn omissions_are_counts_outside_the_frame_and_follow_the_exact_revision() {
+    let (_, c, id) = start().await;
+    let body =
+        r#"<p style="display:none; background:url(private); color:green" onclick="private()">₹१,२०,०००</p>"#;
+    let first = ok(&c, "dashboards.report_preview", json!({"format":"html","body":body})).await;
+    assert_eq!(first["omitted_styles"], 2);
+    assert_eq!(first["omitted_actions"], 1);
+    assert!(!first.to_string().contains("private"));
+    assert!(first["html"].as_str().unwrap().contains("color:green;"));
+    let saved = ok(
+        &c,
+        "dashboards.report_save",
+        json!({"id":id,"version":1,"title":"बिक्री","format":"html","body":body}),
+    )
+    .await;
+    let page = &saved["pages"][1];
+    let widget = page["widgets"][0]["id"].as_str().unwrap();
+    let target = json!({"id":id,"page":page["id"]});
+    let data = ok(&c, "dashboards.data", target.clone()).await;
+    assert_eq!(data[widget]["omitted_styles"], 2);
+    assert_eq!(data[widget]["omitted_actions"], 1);
+    ok(&c, "dashboards.report_save", json!({"id":id,"page":page["id"],"version":2,"title":"बिक्री","format":"html","body":"<p style='color:green'>₹१,२०,०००</p>"})).await;
+    let next = ok(&c, "dashboards.data", target).await;
+    assert_eq!(next[widget]["version"], 3);
+    assert_eq!(next[widget]["html"], first["html"]);
+    assert_eq!(next[widget]["omitted_styles"], 0);
+    assert_eq!(next[widget]["omitted_actions"], 0);
+}
+
+#[tokio::test]
+async fn local_owner_can_read_one_report_revision_without_restoring_the_board() {
+    let (k, c, id) = start().await;
+    let saved = ok(&c, "dashboards.report_save", add(&id)).await;
+    let page = &saved["pages"][1];
+    let input = json!({"id":id,"page":page["id"],"version":2});
+    let read = "dashboards.page_review";
+    let newer = ok(&c, "dashboards.report_save", json!({"id":id,"page":page["id"],"version":2,"title":"Revised","format":"markdown","body":"New figures"})).await;
+    let old = ok(&c, read, input.clone()).await;
+    assert_eq!(old["page"], *page);
+    assert_eq!(old["first_version"], 2);
+    assert_eq!(old["current"], 3);
+    assert!(!old.to_string().contains("Monday"));
+    for caller in [agent(&k, "writer"), c.clone().with_remote_origin(true), c.clone().with_local_script()] {
+        assert!(caller.call(read, input.clone()).await.is_err());
+    }
+    for v in [1, 4] {
+        assert!(c.call(read, json!({"id":id,"page":page["id"],"version":v})).await.is_err());
+    }
+    assert!(c.call(read, json!({"id":id,"page":saved["pages"][0]["id"],"version":2})).await.is_err());
+    assert_eq!(ok(&c, "dashboards.get", json!({"id":id})).await, newer);
+    ok(&c, "dashboards.report_remove", json!({"id":id,"version":3,"page":page["id"]})).await;
+    assert!(c.call(read, input).await.is_err());
+}

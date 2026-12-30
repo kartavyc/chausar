@@ -1,3 +1,4 @@
+import { chartWords } from "./report-reading";
 import { createElement, type ReactNode } from "react";
 import type { Column } from "@/kit/table";
 
@@ -55,11 +56,7 @@ function reportNode(node: Node, key: number): ReactNode {
   // Paper leaves the frame. Use the chart description as plain text and
   // keep SVG elements and styling out of the host document.
   if (el.namespaceURI === "http://www.w3.org/2000/svg" && el.localName === "svg") {
-    return (
-      el.getAttribute("aria-label") ||
-      el.querySelector("title")?.textContent ||
-      Array.from(el.querySelectorAll("text"), (label) => label.textContent).join(" ")
-    );
+    return chartWords(el);
   }
   if (el.namespaceURI !== "http://www.w3.org/1999/xhtml") return null;
   if (el.localName === "main") return createElement("div", { key }, Array.from(el.childNodes, reportNode));

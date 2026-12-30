@@ -349,7 +349,16 @@ pub(super) fn get(c: &Ctx, id: &str) -> Result<Dashboard> {
 fn review(c: &Ctx, db: &Connection, i: PageReviewIn) -> Result<PageReview> {
     let ws = c.workspace()?;
     let d = store::get(db, c.k.now(), ws, &i.id)?;
-    if !d.restricted || !d.pages.iter().any(|p| p.id == i.page) {
+    let current_page = d.pages.iter().find(|p| p.id == i.page).ok_or_else(nothing_here)?;
+    // The local owner can inspect a single saved report without restoring
+    // the board or running its other pages. Do not extend any device grant.
+    if !d.restricted
+        && (!crate::reports::is_report(current_page)
+            || !c.is_host_owner()
+            || c.is_local_script()
+            || c.model_request().is_some()
+            || c.approval().is_some())
+    {
         return Err(nothing_here());
     }
     let first_version = if matches!(c.actor, Actor::Owner) {
@@ -364,7 +373,10 @@ fn review(c: &Ctx, db: &Connection, i: PageReviewIn) -> Result<PageReview> {
     let mut pages = store::version_doc(db, ws, &i.id, version)?.pages;
     doc::page_ids(&mut pages);
     let page = pages.into_iter().find(|p| p.id == i.page).ok_or_else(nothing_here)?;
-    let edit = if version == d.version && d.pages.contains(&page) {
+    if !d.restricted && !crate::reports::is_report(&page) {
+        return Err(nothing_here());
+    }
+    let edit = if d.restricted && version == d.version && d.pages.contains(&page) {
         edits::current(c, db, &d, &page.id)?
     } else {
         None

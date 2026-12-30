@@ -1,20 +1,23 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Table2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { locale, t } from "@/i18n";
+import { t } from "@/i18n";
 import { Button, Dialog, SearchField, Select, count } from "@/kit";
-
-type DataTable = { caption: string; columns: string[]; rows: string[][] };
+import { csv } from "@/kit/view/cells";
+import { reportRows, type DataTable, type Sort } from "./report-rows";
+import { chartWords, downloadReport } from "./report-reading";
 
 // Read only the engine's rendered report. Template contents have no browsing
 // context and are never attached. Only strings reach the app, never elements,
 // attributes, links or instructions from the document.
-function tables(html: string): DataTable[] {
-  if (!html.includes("<table")) return [];
+function tables(html: string) {
+  if (!html.includes("<table")) return { all: [], omitted: 0 };
   const template = document.createElement("template");
   template.innerHTML = html;
+  for (const svg of template.content.querySelectorAll("svg")) svg.replaceWith(chartWords(svg));
   // Keep adjacent lines distinct, especially when two numbers share a cell.
   for (const line of template.content.querySelectorAll("br, p, div, li, pre, blockquote")) line.after("\n");
-  return Array.from(template.content.querySelectorAll("table")).flatMap((table) => {
+  const raw = Array.from(template.content.querySelectorAll("table"));
+  const all = raw.flatMap((table) => {
     // A merged cell cannot be sorted independently of the rows it spans.
     if (table.querySelector("table, [colspan], [rowspan]") || table.parentElement?.closest("table"))
       return [];
@@ -35,14 +38,30 @@ function tables(html: string): DataTable[] {
       { caption: table.caption?.textContent.trim() ?? "", columns: cells(head), rows: body.map(cells) },
     ];
   });
+  return { all, omitted: raw.length - all.length };
 }
 
-export function ReportTables({ html }: { html: string }) {
-  const all = useMemo(() => tables(html), [html]);
+export function ReportTables({
+  html,
+  title,
+  version,
+  allowDownload,
+}: {
+  html: string;
+  title: string;
+  version: number;
+  allowDownload: boolean;
+}) {
+  const { all, omitted } = useMemo(() => tables(html), [html]);
   const [open, show] = useState(false);
   const [index, select] = useState(0);
   const table = all[index] ?? all[0];
-  if (!table) return null;
+  const note = omitted > 0 && (
+    <p className="max-w-sm text-sm text-mute">
+      {t("Tables left in the report · {n}. Sorting needs one header row and separate cells.", { n: omitted })}
+    </p>
+  );
+  if (!table) return note;
   return (
     <>
       <Button icon={Table2} size="sm" onClick={() => show(true)}>
@@ -59,6 +78,7 @@ export function ReportTables({ html }: { html: string }) {
           )}
         >
           <div className="min-w-0 space-y-3">
+            {note}
             {all.length > 1 && (
               <Select
                 label={t("Report table")}
@@ -70,7 +90,16 @@ export function ReportTables({ html }: { html: string }) {
                 }))}
               />
             )}
-            <Explore key={index} table={table} />
+            <Explore
+              key={index}
+              table={table}
+              save={
+                allowDownload
+                  ? (rows) =>
+                      downloadReport(title + " " + (index + 1), version, csv(table.columns, rows), "csv")
+                  : undefined
+              }
+            />
           </div>
         </Dialog>
       )}
@@ -78,16 +107,10 @@ export function ReportTables({ html }: { html: string }) {
   );
 }
 
-function Explore({ table }: { table: DataTable }) {
+function Explore({ table, save }: { table: DataTable; save?: (rows: string[][]) => void }) {
   const [query, search] = useState("");
-  const [sort, order] = useState<{ column: number; desc: boolean }>();
-  const fold = (v: string) => v.normalize("NFKC").toLowerCase();
-  const term = fold(query.trim());
-  const rows = table.rows.filter((row) => !term || row.some((cell) => fold(cell).includes(term)));
-  if (sort) {
-    const collator = new Intl.Collator(locale(), { numeric: true });
-    rows.sort((a, b) => collator.compare(a[sort.column]!, b[sort.column]!) * (sort.desc ? -1 : 1));
-  }
+  const [sort, order] = useState<Sort>();
+  const rows = reportRows(table, query, sort);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -100,7 +123,13 @@ function Explore({ table }: { table: DataTable }) {
         <span role="status" className="text-sm text-fg2">
           {t("{shown} of {total} rows", { shown: count(rows.length), total: count(table.rows.length) })}
         </span>
+        {save && (
+          <Button size="sm" disabled={!rows.length} onClick={() => save(rows)}>
+            {t("Download shown rows as CSV")}
+          </Button>
+        )}
       </div>
+      {save && <p className="text-sm text-fg2">{t("The CSV keeps the shown order and has no passcode.")}</p>}
       <div className="max-h-[45dvh] overflow-auto rounded-lg border border-line">
         <table
           className="w-full border-collapse text-left text-sm"

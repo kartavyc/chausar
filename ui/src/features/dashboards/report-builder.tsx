@@ -1,22 +1,31 @@
 import { t } from "@/i18n";
 import { Field, Input } from "@/kit";
-import { MoneySources, ReportSources } from "./report-sources";
+import { MoneySources, ReportSources, type MoneyEvidence } from "./report-sources";
 import { type Notes, type Topic, promptsFor } from "./report-starters";
 
 export function ReportBuilder({
   topic,
   notes,
   change,
+  track,
 }: {
   topic: Topic;
   notes: Notes;
   change: (next: Notes) => void;
+  track: (item: MoneyEvidence) => void;
 }) {
   const { records = [], answers = {}, amounts } = notes;
   return (
     <div className="space-y-3 border-y border-line py-3 text-sm">
       {topic === "figures" ? (
-        !amounts && <MoneySources insert={(text) => change({ ...notes, amounts: text })} />
+        !amounts && (
+          <MoneySources
+            insert={(item) => {
+              track(item);
+              change({ ...notes, amounts: item.text });
+            }}
+          />
+        )
       ) : (
         <>
           <p className="text-fg2">

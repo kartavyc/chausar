@@ -6,6 +6,7 @@ import { Button, Dialog, SearchField, Time, cx, full, useNow } from "@/kit";
 import { useNarrow } from "@/shell/layout";
 import { Link } from "@/shell/router";
 import { DashboardMark } from "./mark";
+import { reportOf } from "./report-data";
 import { useOwner } from "@/shell/role";
 
 function normalize(value: string) {
@@ -23,15 +24,29 @@ export function Library({
   close?: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [reportsOnly, showReports] = useState(false);
   const [expanded, expand] = useState(false);
   const owner = useOwner();
   const narrow = useNarrow();
   const now = useNow();
   const terms = normalize(query.trim()).split(/\s+/);
-  const matches = boards.filter((d) => {
-    const words = normalize(d.title + " " + t(d.title));
-    return terms.every((word) => words.includes(word));
-  });
+  const reports = boards.flatMap((d) =>
+    d.pages.flatMap((page) => (page.id && reportOf(page) ? [{ d, page, id: page.id }] : [])),
+  );
+  const only = reports.length > 0 && reportsOnly;
+  const found =
+    only || query.trim()
+      ? reports.filter(({ d, page }) => {
+          const labels = normalize([d.title, t(d.title), page.title].join(" "));
+          return terms.every((word) => labels.includes(word));
+        })
+      : [];
+  const matches = only
+    ? []
+    : boards.filter((d) => {
+        const words = normalize(d.title + " " + t(d.title));
+        return terms.every((word) => words.includes(word));
+      });
   const shown = current || expanded || query.trim() ? matches : matches.slice(0, 6);
   return (
     <section className={cx("@container", !current && "mb-6")} aria-label={t("Saved dashboards")}>
@@ -42,17 +57,39 @@ export function Library({
             <span className="ml-1 text-sm font-medium text-mute">{boards.length}</span>
           </h2>
         )}
+        {!!reports.length && (
+          <Button size="sm" aria-pressed={only} onClick={() => showReports(!only)}>
+            {t("Reports only · {n}", { n: reports.length })}
+          </Button>
+        )}
         <SearchField
           autoFocus={!!current && !narrow}
-          placeholder={t("Search dashboard titles")}
+          placeholder={reports.length ? t("Search dashboards and reports") : t("Search dashboard titles")}
           value={query}
           onChange={setQuery}
           className={current ? "w-full" : "w-full @md:w-64"}
         />
       </div>
-      {!matches.length && (
+      {!!found.length && (
+        <div className="mb-3 grid gap-2 @xl:grid-cols-2">
+          {found.map(({ d, id, page }) => (
+            <Link
+              key={JSON.stringify([d.id, id])}
+              to={"/dashboards/" + encodeURIComponent(d.id) + "?page=" + encodeURIComponent(id)}
+              onClick={() => close?.()}
+              className="min-w-0 rounded-lg border border-line bg-surface px-3 py-2 wrap-anywhere hover:border-accent hover:bg-hover"
+            >
+              <span className="block font-medium">{page.title}</span>
+              <span className="text-sm text-mute">
+                {t("Dashboard · {name}", { name: t(d.title) })} · {t("Version {n}", { n: d.version })}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+      {!matches.length && !found.length && (
         <p className="py-4 text-fg2" role="status">
-          {t("No dashboards match this title.")}
+          {reports.length ? t("No matching titles") : t("No dashboards match this title.")}
         </p>
       )}
       <div className={cx("grid gap-3", !current && "@xl:grid-cols-2 @4xl:grid-cols-3")}>

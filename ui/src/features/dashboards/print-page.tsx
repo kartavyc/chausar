@@ -4,6 +4,7 @@ import { createPortal, flushSync } from "react-dom";
 import type { Dashboard, Page } from "@/contracts";
 import { t } from "@/i18n";
 import { IconButton, toast } from "@/kit";
+import { staticNote } from "./report-reading";
 import { printReport } from "./print-content";
 import { renderedReport, reportOf } from "./report-data";
 import { Widget } from "./widget";
@@ -90,6 +91,11 @@ export function PrintPage({
             <header>
               {dashboard.title !== page.title && <p className="text-fg2">{t(dashboard.title)}</p>}
               <h1>{t(page.title)}</h1>
+              {paper.report && (
+                <p className="text-mute">
+                  {t("Dashboard version {n}", { n: dashboard.version })} · {staticNote()}
+                </p>
+              )}
               {omitted && <p className="text-mute">{t("Live tables stay in the workspace.")}</p>}
             </header>
             {paper.report ??
