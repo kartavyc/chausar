@@ -23,7 +23,11 @@ vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useHas: (op: string) => op !== session.missing,
   useStatus: () => ({ state: session.online ? "online" : "connecting" }),
-  useOp: (op: string) => ({ data: op === "providers.list" ? session.list : { host_owner: session.host } }),
+  useOp: (op: string) => {
+    if (op === "workspaces.list") return { data: [{ id: session.workspace, name: "Fixture workspace" }] };
+    if (op === "providers.list") return { data: session.list };
+    return { data: { host_owner: session.host } };
+  },
   useCall: () => session.call,
   useWorkspace: () => ({ id: session.workspace, name: "Fixture workspace" }),
   useCurrentServer: () => ({ url: session.url }),
@@ -203,6 +207,7 @@ it("lists existing models on request and tests only the selected address and mod
   expect(container.ownerDocument.activeElement).toBe(find("SELECT"));
   await select(studio);
   expect(container.textContent).toContain("may load the model or send the test online");
+  expect(container.textContent).toContain("Only Fixture workspace can use this connection");
   expect(container.textContent).toContain("test may cost money");
   expect(button("Test and connect").getAttribute("type")).toBe("submit");
   expect(session.call).toHaveBeenCalledTimes(1);
