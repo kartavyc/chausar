@@ -31,7 +31,8 @@ import { ReportInbox, useReportInbox, withInbox } from "./report-inbox";
 import { ReviewMoney, useMoneyCheck } from "./report-money";
 import { ReportBuilder } from "./report-builder";
 import { outlineFor, workspaceDay, type Notes, type Topic } from "./report-starters";
-import { ReportHistory, SourceChanges, sourceOf, type ReportCopy } from "./report-history";
+import { ReportDetails, SourceChanges } from "./report-changes";
+import { ReportHistory, sourceOf, type ReportCopy } from "./report-history";
 import { PreviewNote, staticNote } from "./report-reading";
 import { ReportFrame } from "./report-view";
 
@@ -327,17 +328,15 @@ export function ReportEditor({
             <p className="text-sm text-fg2">{staticNote()}</p>
             <PreviewNote result={preview} />
             {original && (
-              <details>
-                <summary className="cursor-pointer text-sm font-medium text-link">
-                  {t("Review source changes")}
-                </summary>
+              <ReportDetails label={t("Review changes")}>
                 <SourceChanges
                   before={original}
                   after={{ title: title.trim(), format, body }}
-                  from={t("Version {n}", { n: copy?.version ?? base.version })}
+                  preview={preview}
+                  from={t("Saved · Version {n}", { n: copy?.version ?? base.version })}
                   to={t("Your draft")}
                 />
-              </details>
+              </ReportDetails>
             )}
             <ReportFrame
               title={t("Report preview")}

@@ -559,8 +559,9 @@ it("reviews a historical copy as new owner text without copying the original age
   await act(async () => state.change.get(3)!("<p>₹90</p>"));
   await click("Preview report");
   expect(host.textContent).toContain("Style settings (2)");
-  expect(host.textContent).toContain("₹85");
-  expect(host.textContent).toContain("₹90");
+  expect(host.textContent).toContain("Review changes");
+  expect(host.textContent).not.toMatch(/₹85|₹90|<p>/);
+  expect(state.call).toHaveBeenCalledOnce();
   await click("Save report");
   expect(state.call.mock.calls[1]![1]).toEqual({
     id: "shop",

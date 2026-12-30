@@ -7,7 +7,7 @@ for (const hi of [false, true]) {
   test(`open, check and reuse one shop report in ${hi ? "Hindi" : "English"} on desktop`, async ({
     app,
     page,
-  }) => {
+  }, info) => {
     const ws = await app.workspace("Tara Paper Shop");
     const board = (await app.call(
       "dashboards.save",
@@ -28,7 +28,7 @@ for (const hi of [false, true]) {
     const first = (await app.call("dashboards.report_save", target, ws)) as Dashboard;
     const tab = first.pages[1]!.id!;
     const body =
-      '<h2>दिसंबर</h2>\n<p style="display:none; background:url(/api/report-trap)" onclick="discard()">₹90</p>' +
+      '<h2>दिसंबर</h2>\n<p style="display:none; background:url(/api/report-trap)" onclick="document.body.dataset.executed=1">₹90</p>' +
       '<svg viewBox="0 0 10 10"><title>Tea orders</title><rect width="2" height="4"/></svg>' +
       "<table><tr><th>Item</th><th>रकम</th></tr><tr><td>=Tea</td><td>₹1,20,000</td></tr><tr><td>Tea</td><td>₹99,000</td></tr><tr><td>Paper</td><td>₹90</td></tr></table>";
     const latest = (await app.call(
@@ -75,7 +75,7 @@ for (const hi of [false, true]) {
     const text = await readFile(await (await textFile).path(), "utf8");
     expect(text).toContain("₹90");
     expect(text).toContain("Tea orders");
-    expect(text).not.toMatch(/stocktake|onclick|discard|report-trap|<svg/);
+    expect(text).not.toMatch(/stocktake|onclick|executed|report-trap|<svg/);
     await page.keyboard.press("Escape");
     await viewer.getByRole("button", { name: hi ? "तालिकाएँ देखें" : "Explore tables" }).click();
     await dialog.getByRole("searchbox").fill("Tea");
@@ -87,10 +87,31 @@ for (const hi of [false, true]) {
     expect(csv).not.toContain("Paper");
     await page.keyboard.press("Escape");
     await viewer.getByRole("button", { name: hi ? "संस्करणों की तुलना करें" : "Compare versions" }).click();
-    await dialog.getByRole("button", { name: hi ? "पिछला संस्करण" : "Previous version" }).click();
-    await expect(dialog).toContainText("₹85");
-    await expect(dialog).toContainText("₹90");
+    const earlier = dialog.getByRole("region", { name: hi ? "पहले · संस्करण 2" : "Earlier · Version 2" });
+    const savedVersion = dialog.getByRole("region", {
+      name: hi ? "सहेजा गया · संस्करण 3" : "Saved · Version 3",
+    });
+    await expect(earlier).toContainText("₹85");
+    await expect(savedVersion).toContainText("₹90");
+    await expect(savedVersion).toContainText("Tea orders");
+    await expect(savedVersion).toContainText("Paper | ₹90");
+    await expect(dialog).not.toContainText(/onclick|report-trap|<p|<svg|stocktake|dataset/);
+    await page.screenshot({ path: info.outputPath("compare-" + (hi ? "hi" : "en") + ".png") });
+    await savedVersion.getByText(/₹90/).click();
+    const changes = dialog.getByText(hi ? "मूल पाठ में बदलाव देखें" : "Show source changes");
+    await changes.focus();
+    await page.keyboard.press("Enter");
+    const exact = dialog.locator("pre").last();
+    await expect(exact).toBeVisible();
+    expect(await exact.textContent()).toBe(body.split("\n")[1]!);
+    await exact.click();
+    await expect(page.locator("body")).not.toHaveAttribute("data-executed");
     await expect(dialog.locator("iframe,svg[viewBox='0 0 10 10'],[onclick]")).toHaveCount(0);
+    await dialog.getByRole("button", { name: hi ? "अगला संस्करण" : "Next version" }).click();
+    await expect(dialog.locator("pre")).toHaveCount(0);
+    await dialog.getByRole("button", { name: hi ? "पिछला संस्करण" : "Previous version" }).click();
+    await expect(earlier).toContainText("₹85");
+    await expect(dialog).not.toContainText(/onclick|report-trap/);
     await dialog
       .getByRole("button", { name: hi ? "संस्करण 2 की प्रति बनाएँ" : "Start a copy of version 2" })
       .click();
@@ -103,6 +124,102 @@ for (const hi of [false, true]) {
     expect(saved.pages.slice(0, 2)).toEqual(latest.pages);
     expect(saved.pages[2]?.widgets?.[0]?.options).toMatchObject({ body: old, author: "owner" });
     expect(attempts).toEqual([]);
+  });
+
+  test(`compare Markdown revisions and return to an unsaved draft in ${hi ? "Hindi" : "English"}`, async ({
+    app,
+    page,
+  }, info) => {
+    const ws = await app.workspace("Chai shop");
+    const board = (await app.call("dashboards.from_template", { template: "money" }, ws)) as Dashboard;
+    const title = hi ? "दिसंबर की बिक्री" : "December sales";
+    const tea = hi ? "चाय" : "Tea";
+    const save = (version: number, body: string, page?: string) =>
+      app.call(
+        "dashboards.report_save",
+        { id: board.id, version, title, format: "markdown", page, body },
+        ws,
+      ) as Promise<Dashboard>;
+    const first = await save(board.version, "## " + title + "\n\n" + tea + " **₹85**");
+    const tab = first.pages.at(-1)!.id!;
+    const plain = "## " + title + "\n\n" + tea + " ₹90";
+    const second = await save(first.version, plain, tab);
+    const latest = await save(second.version, plain.replace("₹90", "**₹90**"), tab);
+    await desktopComputers(page, app, ws, []);
+    if (hi)
+      await page.addInitScript(() =>
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
+      );
+
+    // Hold a real preview past a version switch. Then exercise recovery when
+    // a preview lacks the engine's report body, without showing other text.
+    const held: (() => void)[] = [];
+    const previews: string[] = [];
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const server = socket.connectToServer();
+      const ids = new Map<number, number>();
+      socket.onMessage((raw) => {
+        const req = JSON.parse(String(raw));
+        if (req.op === "dashboards.report_preview") {
+          previews.push(req.input.body);
+          if (req.input.body === plain) ids.set(req.id, previews.filter((body) => body === plain).length);
+        }
+        server.send(raw);
+      });
+      server.onMessage((raw) => {
+        const reply = JSON.parse(String(raw));
+        const attempt = ids.get(reply.id);
+        if (attempt === 1) held.push(() => socket.send(raw));
+        else if (attempt === 2)
+          socket.send(JSON.stringify({ ...reply, ok: { html: "<p>Outside the report</p>" } }));
+        else socket.send(raw);
+      });
+    });
+    await page.goto("http://tauri.localhost/dashboards/" + board.id + "?page=" + tab);
+    const viewer = page.getByRole("region", { name: hi ? "रिपोर्ट पेज" : "Report page" });
+    await viewer.getByRole("button", { name: hi ? "संस्करणों की तुलना करें" : "Compare versions" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.poll(() => held.length).toBe(1);
+    await expect(dialog).toContainText(hi ? "तुलना हो रही है" : "Comparing report text");
+    await expect(dialog).not.toContainText(/\*\*|##|₹/);
+    await dialog.getByRole("button", { name: hi ? "पिछला संस्करण" : "Previous version" }).click();
+    await expect(dialog).toContainText(tea + " ₹85");
+    held[0]!();
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect(dialog).toContainText(tea + " ₹90");
+    await expect(dialog).toContainText(tea + " ₹85");
+    await expect(dialog).not.toContainText(/\*\*|##/);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("narrow-" + (hi ? "hi" : "en") + ".png") });
+    await dialog.getByRole("button", { name: hi ? "अगला संस्करण" : "Next version" }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog).not.toContainText(/Outside the report|₹85|\*\*|##/);
+    await dialog.getByRole("button", { name: hi ? "फिर से कोशिश करें" : "Try again" }).click();
+    await expect(dialog).toContainText(hi ? "शब्द और आँकड़े वही हैं" : "The words and figures match");
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await viewer.getByRole("button", { name: hi ? "रिपोर्ट बदलें" : "Edit report" }).click();
+    const source = dialog.getByLabel(hi ? "रिपोर्ट का मूल पाठ" : "Report source");
+    const draft = plain.replace("₹90", "**₹105**");
+    const newTitle = title + " (2)";
+    await source.fill(draft);
+    await dialog.getByLabel(hi ? "रिपोर्ट का शीर्षक" : "Report title").fill(newTitle);
+    await dialog.getByRole("button", { name: hi ? "रिपोर्ट का पूर्वावलोकन देखें" : "Preview report" }).click();
+    await dialog.getByText(hi ? "बदलाव जाँचें" : "Review changes", { exact: true }).click();
+    await expect(dialog).toContainText(hi ? "शीर्षक बदला है" : "The title changed");
+    const next = dialog.getByRole("region", { name: hi ? "आपका मसौदा" : "Your draft" });
+    await expect(next).toContainText(newTitle);
+    await expect(next).toContainText(tea + " ₹105");
+    await expect(next.locator("strong")).toHaveText("₹105");
+    await expect(dialog).toContainText(tea + " ₹90");
+    await expect(dialog).not.toContainText(/\*\*|##/);
+    await page.screenshot({ path: info.outputPath("draft-" + (hi ? "hi" : "en") + ".png") });
+    expect(previews.filter((body) => body === draft)).toHaveLength(1);
+    await dialog.getByRole("button", { name: hi ? "स्रोत" : "Source", exact: true }).click();
+    await expect(source).toHaveValue(draft);
+    await expect(dialog.getByLabel(hi ? "रिपोर्ट का शीर्षक" : "Report title")).toHaveValue(newTitle);
+    expect(await app.call("dashboards.get", { id: board.id }, ws)).toEqual(latest);
   });
 }
 

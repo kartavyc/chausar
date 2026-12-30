@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import { changedSpan, SourceChanges, sourceOf } from "@/features/dashboards/report-history";
+import { changedSpan, ReportComparison, SourceLines } from "@/features/dashboards/report-changes";
+import { sourceOf } from "@/features/dashboards/report-history";
 import { PreviewNote, chartWords, downloadReport } from "@/features/dashboards/report-reading";
 import { reportRows } from "@/features/dashboards/report-rows";
 import { csv } from "@/kit/view/cells";
@@ -64,14 +65,20 @@ it("checks source-only edits, empty insertions and title changes as literal text
   expect(changedSpan("A\nC\nB", "A\nB")).toEqual({ line: 2, before: ["C"], after: [] });
   const before = { title: "Shop", body: "<h2>रकम</h2>", format: "html" };
   const after = { ...before, title: "New", body: "<h2 onclick='outside()'>रकम</h2>" };
-  const result = renderToStaticMarkup(<SourceChanges before={before} after={after} from="Old" to="New" />);
+  const pair = { before, after, from: "Old", to: "New" };
+  const reading = { before: "रकम", after: "रकम", samePreview: true };
+  const summary = renderToStaticMarkup(<ReportComparison {...pair} reading={reading} />);
+  expect(summary).toContain("The title changed.");
+  expect(summary).toContain("The preview is unchanged.");
+  expect(summary).not.toMatch(/onclick|outside|<pre/);
+  const result = renderToStaticMarkup(<SourceLines {...pair} />);
   expect(result).toContain("&lt;h2 onclick=");
   expect(result).not.toContain("<h2");
   expect(
     sourceOf({ title: "List", widgets: [{ kind: "report", title: "List", options: { format: "html" } }] }),
   ).toBeUndefined();
   expect(
-    renderToStaticMarkup(<SourceChanges before={before} after={before} from="Old" to="New" />),
+    renderToStaticMarkup(<ReportComparison before={before} after={before} from="Old" to="New" />),
   ).toContain("unchanged");
 });
 
@@ -92,4 +99,69 @@ it("keeps discarded content out of warnings and supplies a Hindi fallback for ch
       querySelectorAll: () => [{ textContent: "12 packs" }],
     } as unknown as Element),
   ).toBe("Tea · 12 packs");
+});
+
+it("keeps title, format and readable changes distinct, including a format switch on the same source", () => {
+  const before = { title: "Shop", format: "markdown", body: "**Tea**" };
+  const pair = { from: "Version 2", to: "Version 4", before, after: before };
+  const rename = renderToStaticMarkup(<ReportComparison {...pair} after={{ ...before, title: "<Tea>" }} />);
+  expect(rename).toContain("Only the title changed.");
+  expect(rename).toContain("&lt;Tea&gt;");
+  expect(rename).not.toMatch(/source changes|Comparing|Tea\*\*/);
+  const changed = renderToStaticMarkup(
+    <ReportComparison
+      {...pair}
+      after={{ ...before, format: "html" }}
+      reading={{ before: "Tea", after: "**Tea**", samePreview: false }}
+    />,
+  );
+  expect(changed).toContain("The report format changed.");
+  expect(changed).toContain("Changed wording or figures");
+  expect(changed).toContain("**Tea**");
+  expect(changed).not.toContain("Show source changes");
+});
+
+it("never falls back to raw source while comparing, on failure, or for styling alone", () => {
+  const pair = {
+    before: { title: "Shop", format: "html", body: "<p>Sales ₹90</p>" },
+    after: { title: "Shop", format: "html", body: "<p onclick='outside()'><b>Sales</b> ₹90</p>" },
+    from: "Earlier",
+    to: "Saved",
+  };
+  const waiting = renderToStaticMarkup(<ReportComparison {...pair} />);
+  const failed = renderToStaticMarkup(<ReportComparison {...pair} reading={null} onRetry={() => {}} />);
+  const styled = renderToStaticMarkup(
+    <ReportComparison {...pair} reading={{ before: "Sales ₹90", after: "Sales\n₹90", samePreview: false }} />,
+  );
+  expect(waiting).toContain("Comparing report text");
+  expect(failed).toContain("Try again");
+  expect(styled).toContain("The words and figures match.");
+  expect(waiting + failed + styled).not.toMatch(/<pre|outside|onclick|Changed wording/);
+});
+
+it("identifies added and removed lines without dropping duplicate amounts or showing unchanged edges", () => {
+  const pair = {
+    before: { title: "Tea", format: "markdown", body: "A\n₹10\nB" },
+    after: { title: "Tea", format: "markdown", body: "A\n₹10\n₹10\nB" },
+    from: "Earlier",
+    to: "Saved",
+  };
+  const a = "Start\n₹10\nFinish";
+  const b = "Start\n₹10\n₹10\nFinish";
+  const added = renderToStaticMarkup(
+    <ReportComparison {...pair} reading={{ before: a, after: b, samePreview: false }} />,
+  );
+  expect(added).toContain("Text added");
+  expect(added).not.toMatch(/Start|Finish/);
+  expect(added.match(/₹10/g)).toHaveLength(1);
+  const removed = renderToStaticMarkup(
+    <ReportComparison
+      {...pair}
+      before={pair.after}
+      after={pair.before}
+      reading={{ before: b, after: a, samePreview: false }}
+    />,
+  );
+  expect(removed).toContain("Text removed");
+  expect(removed).toContain("No text here");
 });
