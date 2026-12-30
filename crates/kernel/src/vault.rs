@@ -8,6 +8,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// This namespace is local to the managed browser on this engine.
 pub const BROWSER_SAVED_SIGNIN_PREFIX: &str = "browser-saved-signin:";
 
+/// Working copies are local to one owner login and one version of their Inbox.
+pub const MAIL_REPLY_PREFIX: &str = "mail-reply:";
+
 pub(crate) fn browser_saved_signin_glob() -> String {
     format!("{BROWSER_SAVED_SIGNIN_PREFIX}*")
 }

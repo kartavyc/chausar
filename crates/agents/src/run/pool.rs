@@ -234,7 +234,7 @@ pub(super) fn bind(tx: &Tx, hub: &ProviderHub, run: &Run, a: &Agent) -> Result<O
     if !available(tx, a)? || !fresh(tx, run)? {
         return Ok(None);
     }
-    let Some(g) = grant(tx, ws, &a.id)? else { return Ok(None) };
+    let g = grant(tx, ws, &a.id)?.ok_or_else(changed)?;
     if *generation != g.generation {
         return Err(changed());
     }

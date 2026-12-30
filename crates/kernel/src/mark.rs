@@ -34,7 +34,9 @@
 
 use crate::db::Tx;
 use crate::policy::spending;
-use crate::vault::{BROWSER_SAVED_SIGNIN_PREFIX, browser_saved_signin_glob, clear_browser_saved_signins};
+use crate::vault::{
+    BROWSER_SAVED_SIGNIN_PREFIX, MAIL_REPLY_PREFIX, browser_saved_signin_glob, clear_browser_saved_signins,
+};
 use crate::{Kernel, Ms, Result, hold};
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -282,7 +284,10 @@ fn now_mark(c: &Connection, at: Ms) -> Result<Mark> {
         }
         let cols = columns(c, t)?;
         let (filter, args) = if *t == "secrets" {
-            (" WHERE name NOT GLOB ?", vec![browser_saved_signin_glob()])
+            (
+                " WHERE name NOT GLOB ? AND name NOT GLOB ?",
+                vec![browser_saved_signin_glob(), format!("{MAIL_REPLY_PREFIX}*")],
+            )
         } else {
             ("", vec![])
         };
@@ -445,6 +450,17 @@ fn put_back(
 ) -> Result<()> {
     k.db().write(|tx| {
         clear_browser_saved_signins(tx)?;
+        // A working copy may already have been sent or discarded. Its version
+        // and vault value must come from the same uninterrupted editor history.
+        if has(tx, "inbox_mail_recovery")? {
+            tx.execute("DELETE FROM inbox_mail_recovery", [])?;
+        }
+        if has(tx, "secrets")? {
+            tx.execute("DELETE FROM secrets WHERE name GLOB ?", [format!("{MAIL_REPLY_PREFIX}*")])?;
+        }
+        // A previous account pool may have been turned off since the backup.
+        // Requiring a fresh review also invalidates waiting offers.
+        tx.execute("DELETE FROM settings WHERE key GLOB 'account:primary-pool:*'", [])?;
         // A copy cannot prove uninterrupted permission to draft from a Slack
         // thread. Keep the conversation and routing preferences, but require
         // a fresh grant. Old queued jobs are tied to the previous grant ID.
@@ -603,14 +619,16 @@ pub const ONLY_GROWS: &[&str] = &["consent_records", "forgotten_addresses", "pol
 pub const RESTORE_TRIGGERS: &[(&str, &str)] = &[
     // NEWEST writes the profile, so the archive trigger cannot run.
     ("agents", "channel_folders_agent_archived"),
-    // STILL only deletes removed connections. Both triggers run on updates.
+    // STILL only deletes removed connections. These triggers only run on updates.
     ("connections", "slack_review_account_changed"),
     ("connections", "business_notes_account_changed"),
+    ("connections", "mail_recovery_account_changed"),
     // CARRIED keeps the resulting revision after the trigger runs on an update.
     ("devices", "device_handoff_revision"),
-    // NEWEST restores opt-outs. The trigger can only revoke draft permissions,
-    // which were already cleared before replaying the mark.
+    // NEWEST restores opt-outs. Both the permission and the private
+    // working copy have already been cleared before replaying the mark.
     ("inbox_people", "slack_review_contact_stopped"),
+    ("inbox_people", "mail_recovery_contact_stopped"),
 ];
 /// NEWEST updates columns in place, preserving an agent's portrait when its
 /// permissions change. A retained device is also updated in place. Deleting a device
@@ -680,11 +698,13 @@ fn table(tx: &Tx, t: &str, rows: &[Row], only_grows: bool) -> Result<(usize, usi
     let (mut n, mut misfit) = (0, 0);
     let mut marked = std::collections::BTreeSet::new();
     for row in rows {
-        // A mark from an earlier build may still contain host-only sign-ins.
+        // An older mark can contain host-only sign-ins or working copies.
         if t == "secrets"
             && row.iter().any(|(col, value)| {
                 col == "name"
-                    && value["t"].as_str().is_some_and(|v| v.starts_with(BROWSER_SAVED_SIGNIN_PREFIX))
+                    && value["t"].as_str().is_some_and(|v| {
+                        v.starts_with(BROWSER_SAVED_SIGNIN_PREFIX) || v.starts_with(MAIL_REPLY_PREFIX)
+                    })
             })
         {
             continue;

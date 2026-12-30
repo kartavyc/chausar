@@ -109,7 +109,7 @@ impl Slot {
     }
 
     fn name(&self) -> String {
-        format!("mail-reply:{}", self.id)
+        format!("{}{}", chausar_kernel::vault::MAIL_REPLY_PREFIX, self.id)
     }
 }
 

@@ -48,3 +48,5 @@ chats. Long chats may reach context limits sooner. If access changes, check
 the account or explicitly choose an AI. Automatic selection never migrates
 history or resumes another login’s session. Changing the AI manually follows
 the existing chat switch rules.
+
+After a detected backup restore, review the accounts again. A restored list cannot prove that the owner still allows each account to receive new chats. Opening requests waiting on that approval stop when the approval is missing.

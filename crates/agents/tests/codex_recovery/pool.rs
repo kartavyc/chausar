@@ -235,3 +235,27 @@ async fn a_paused_first_message_keeps_the_original_login_ahead_of_a_scheduled_sw
     assert_eq!(calls(&c, &other, "turn/start"), 1);
     c.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restored_request_with_no_remaining_grant_does_not_use_the_default() {
+    let (c, other, id) = setup().await;
+    enable(&c, &id).await;
+    let chat = chat(&c, &id).await;
+    c.call("conversations.pause", json!({"id":chat})).await.unwrap();
+    let sent =
+        c.call("messages.send", json!({"conversation_id":chat,"text":"Review this order"})).await.unwrap();
+    let run_id = sent["run_id"].as_str().unwrap();
+    c.write(|tx| {
+        assert_eq!(tx.execute("DELETE FROM settings WHERE key GLOB 'account:primary-pool:*'", [])?, 1);
+        Ok(())
+    })
+    .unwrap();
+    c.call("conversations.resume", json!({"id":chat})).await.unwrap();
+    let read = || c.read(|db| run::get(db, run_id)).unwrap();
+    testkit::eventually("missing grant", || !read().state.is_open()).await;
+    assert_eq!(read().state, RunState::Failed);
+    for login in [MAIN, &other] {
+        assert_eq!(calls(&c, login, "turn/start"), 1);
+    }
+    c.k.shutdown().await;
+}

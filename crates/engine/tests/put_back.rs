@@ -399,3 +399,62 @@ async fn guarded_tables_and_parents_are_handled_on_purpose() {
     );
     k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restoring_an_older_copy_drops_unfinished_mail_and_unreviewed_account_selection() {
+    let home = testkit::temp_home().root().to_path_buf();
+    let k = open(&home);
+    k.start().await.unwrap();
+    let ws = testkit::first_workspace(&k);
+    let pool = format!("account:primary-pool:{ws}:desk");
+    let counts = |k: &Kernel| {
+        k.db()
+            .read(|db| {
+                let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0));
+                Ok((
+                    count("SELECT count(*) FROM inbox_mail_recovery")?,
+                    count("SELECT count(*) FROM secrets WHERE name GLOB 'mail-reply:*'")?,
+                    count("SELECT count(*) FROM settings WHERE key GLOB 'account:primary-pool:*'")?,
+                    count("SELECT count(*) FROM secrets WHERE name='mail-reply-settings'")?,
+                ))
+            })
+            .unwrap()
+    };
+    k.db().write(|tx| {
+        tx.execute("INSERT INTO connections(id,workspace_id,connector,label,method,state,scopes,config,created_at,updated_at)
+          VALUES('desk',?,'mail','Desk','none','ready','[]','{}',0,0)", [&ws])?;
+        tx.execute("INSERT INTO inbox_threads(id,workspace_id,channel,connection_id,external_thread,group_chat,state,last_message_at,unread,created_at,updated_at)
+          VALUES('order',?,'mail','desk','order',0,'open',0,0,0,0)", [&ws])?;
+        tx.execute("INSERT INTO inbox_mail_recovery(id,workspace_id,thread_id,connection_id,version)
+          VALUES('letter',?,'order','desk','v1')", [&ws])?;
+        tx.execute("INSERT INTO settings(key,value,updated_at) VALUES(?, ?, 0)", [&pool, r#"{"generation":"old","reviewed":["first","second"]}"#])?;
+        for name in ["mail-reply:letter", "mail-reply-settings"] {
+            k.vault().put(tx,name,&chausar_kernel::Secret::new("synthetic"))?;
+        }
+        Ok(())
+    }).unwrap();
+    assert_eq!(counts(&k), (1, 1, 1, 1));
+    mark::write(&k).unwrap();
+    let back = testkit::temp_home().root().to_path_buf();
+    std::fs::create_dir_all(&back).unwrap();
+    let copy = back.join("chausar.sqlite");
+    k.db().backup_to(&copy).unwrap();
+    k.db()
+        .write(|tx| {
+            tx.execute("DELETE FROM settings WHERE key=?", [&pool])?;
+            // A more recent value from a different editing session must not
+            // be paired with the old version or survive as a detached vault row.
+            k.vault().put(tx, "mail-reply:letter", &chausar_kernel::Secret::new("another edit"))?;
+            tx.emit(chausar_kernel::NewEvent::new(&ws, "agents", "updated", "desk", json!({})))?;
+            Ok(())
+        })
+        .unwrap();
+    mark::write(&k).unwrap();
+    k.shutdown().await;
+    drop(k);
+    copy_home(&home, &back);
+    let restored = open(&back);
+    assert!(restored.is_held(&ws));
+    assert_eq!(counts(&restored), (0, 0, 0, 1));
+    restored.shutdown().await;
+}

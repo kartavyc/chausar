@@ -23,3 +23,5 @@ The host owner's `inbox.thread` response supplies a mailbox and route fingerprin
 - `inbox.draft` and `inbox.send` accept an optional `mail_recovery` version. The engine checks it and removes that working copy in the same transaction that creates the outbox entry. Ordinary routing, approval, file, Cc and delivery checks still apply.
 
 The synthetic kernel tests are in `crates/connect/tests/mail_recovery.rs`. The editor tests are in `ui/tests/unit/inbox-mail-recovery.test.tsx`. Neither needs a live mailbox.
+
+If Chausar detects a restored backup, it discards unfinished working copies before reopening the workspace. An older copy might describe a reply that was already sent or discarded. Use **Save as draft** for work you plan to keep. An ordinary restart still recovers confirmed edits.
