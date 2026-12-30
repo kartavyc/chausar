@@ -126,6 +126,12 @@ export type Account = {
   account_id: string;
 };
 
+export type AccountOption = {
+  label: string;
+  added_at: number;
+  choice: string;
+};
+
 export type AccountReplyFacts = {
   account: string;
   revision: string;
@@ -3270,6 +3276,18 @@ export type ClickIn = {
   y?: number | null;
 };
 
+export type ClientActivityQuery = {
+  before?: string | null;
+};
+
+export type ClientActivityReport = {
+  clients: LinkedClient[];
+  before?: string | null;
+  checked_at: number;
+};
+
+export type ClientFileState = "requested" | "submitted" | "declined" | "expired" | "closed";
+
 export type ClientKeyGroup = {
   endpoint?: string | null;
   keys: Listed[];
@@ -3295,6 +3313,15 @@ export type ClientKeySettings = {
   model: ClientKeyGroup;
   readers: ClientKeyReader[];
 };
+
+export type ClientWork = {
+  agent_id: string;
+  state: ClientWorkState;
+  file?: ClientFileState | null;
+  updated_at: number;
+};
+
+export type ClientWorkState = "queued" | "active" | "waiting" | "stale" | "ended" | "stopped" | "failed" | "over_budget";
 
 export type Clip = {
   id?: string;
@@ -3825,6 +3852,7 @@ export type ConnectionAvailability = {
   needs_account: boolean;
   /** An empty list for tools that do not require a sign-in. Never guess between accounts. */
   ready_accounts: string[];
+  waiting_for_owner?: boolean | null;
 };
 
 export type ConnectionBrief = {
@@ -8656,6 +8684,14 @@ export type LinkUpdatePreview = {
   follow_content?: string | null;
 };
 
+export type LinkedClient = {
+  device_id: string;
+  invitation?: string | null;
+  connected: boolean;
+  work: ClientWork[];
+  more: boolean;
+};
+
 export type LinkedFolder = {
   name: string;
   /** Shown as `Linked/<name>`. */
@@ -9030,6 +9066,8 @@ export type MailboxAttachment = {
   pin?: ExpectFile | null;
 };
 
+export type MailboxComparison = "same" | "local_newer" | "unknown";
+
 export type MailboxDraftChange = {
   request: MailboxDraftRequest;
   review: string;
@@ -9059,6 +9097,7 @@ export type MailboxDraftReview = {
   folder: string;
   previous?: MailboxLetter | null;
   previous_files: MailboxAttachment[];
+  comparison?: MailboxComparison | null;
   review: string;
 };
 
@@ -16204,6 +16243,8 @@ export type Request3 = {
 /** Deliberately has no place for a password, credential, sign-in URL or user-supplied description. The person sees the capabilities and cost from the installed connector. */
 export type RequestConnection = {
   connector: string;
+  /** Ask the host owner to choose an existing saved account in a direct chat. Do not include connection_id. End the turn and wait for their choice or refusal. */
+  choose_saved?: boolean;
   /** Keep repair of a specific account tied to that account, even if others work. */
   connection_id?: string | null;
 };
@@ -17528,6 +17569,25 @@ export type Saved = {
   because: string;
   /** Open shortlist roles that no longer fit and were taken off. */
   removed_roles: number;
+};
+
+export type SavedAccountAnswer = {
+  request: SavedAccountRequest;
+  /** Omit to decline. Only a choice from this exact request is valid. */
+  choice?: string | null;
+};
+
+export type SavedAccountRequest = {
+  id: string;
+  conversation_id: string;
+  message_id: string;
+};
+
+export type SavedAccountReview = {
+  agent: string;
+  expires_at: number;
+  remaining_ms: number;
+  accounts: AccountOption[];
 };
 
 export type SavedConnection = {
@@ -24301,6 +24361,8 @@ export interface Ops {
   "computer.ask_region": { input: RegionIn; output: unknown };
   /** Click in an app (act) */
   "computer.click": { input: ActIn; output: Done3 };
+  /** Review work from linked devices (read) */
+  "computer.client_activity": { input: ClientActivityQuery; output: ClientActivityReport };
   /** Delete something in an app (delete) */
   "computer.delete": { input: SendIn; output: Done3 };
   /** Hand the computer back (write) */
@@ -25467,6 +25529,8 @@ export interface Ops {
   "messages.answer": { input: MessageAnswer; output: Done };
   /** Answer a local file request (write) */
   "messages.answer_local_file": { input: Answer3; output: Done };
+  /** Answer a saved account request (write) */
+  "messages.answer_saved_account": { input: SavedAccountAnswer; output: Done };
   /** Answer a teammate's question (write) */
   "messages.answer_teammate": { input: MessageAnswer; output: Done };
   /** Ask the owner a question (read) */
@@ -25537,6 +25601,8 @@ export interface Ops {
   "messages.request_side_work": { input: Request; output: Started };
   /** Ask the lead's AI to choose recipients (spend) */
   "messages.review_channel_route": { input: Draft; output: Review2 };
+  /** Review a saved account request (read) */
+  "messages.saved_account_request": { input: SavedAccountRequest; output: SavedAccountReview };
   /** Search conversations (read) */
   "messages.search": { input: MessagesSearch; output: MessageHit[] };
   /** Send a message (write) */
