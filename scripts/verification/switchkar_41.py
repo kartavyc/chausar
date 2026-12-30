@@ -150,10 +150,7 @@ def recruiter(w, who, roles, inbox):
         return w.ok("outreach.get", id=seq["id"])
 
     for n, step in enumerate(read()["steps"], 1):
-        review = dict(sequence_id=seq["id"], step=n, fingerprint=step["fingerprint"])
-        q = w.ok("careers.approach_question", **review, direct=True)
-        w.ok("careers.approach_approve", **review, question_id=q["id"],
-             **words(w, who, "Yes " + q["code"]))
+        w.approve_direct(who, sequence_id=seq["id"], step=n, fingerprint=step["fingerprint"])
     mail = w.until("one approved email", w.mail, 25)
     w.until("first sent and second approved",
             lambda: [s["state"] for s in read()["steps"]] == ["sent", "approved"], 12)

@@ -230,10 +230,7 @@ def email(w, a, gmail, oa, other):
             emails.extend([dict(text="Is the role still open?"), dict(text="May I follow up?")])
         seq = ok("careers.approach_start", opportunity_id=oa, email=recipient, connection_id=gmail,
                  emails=emails, style=style)
-        target = dict(sequence_id=seq["id"], fingerprint=seq["fingerprint"])
-        q = ok("careers.approach_question", **target, direct=True)
-        s = ok("careers.statement_add", candidate_id=a["id"], kind="chat", text="Yes " + q["code"])
-        ok("careers.approach_approve", **target, question_id=q["id"], statement_id=s["id"], quote=s["text"])
+        w.approve_direct(a["id"], sequence_id=seq["id"], fingerprint=seq["fingerprint"])
         return seq["id"]
 
     recipient = "ravi@orbitlabs.example"

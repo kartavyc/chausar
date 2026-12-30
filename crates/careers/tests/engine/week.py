@@ -246,10 +246,7 @@ try:
     w.check("nothing goes before the owner's yes", not [m for m in w.mail() if m["to"] == "hiring@orbitlabs.example"])
     v = w.ok("outreach.get", id=seq["id"])
     for n in (1, 2):
-        target = dict(sequence_id=seq["id"], step=n, fingerprint=v["steps"][n - 1]["fingerprint"])
-        question = w.ok("careers.approach_question", **target, direct=True)
-        reply = w.ok("careers.statement_add", candidate_id=c["id"], kind="chat", text=f"Yes {question['code']}")
-        w.ok("careers.approach_approve", **target, question_id=question["id"], statement_id=reply["id"], quote=reply["text"])
+        w.approve_direct(c["id"], sequence_id=seq["id"], step=n, fingerprint=v["steps"][n - 1]["fingerprint"])
     w.until("the email to leave", lambda: [m for m in w.mail() if m["to"] == "hiring@orbitlabs.example"], 90)
     sent = [m for m in w.mail() if m["to"] == "hiring@orbitlabs.example"]
     w.check("the approved email goes once", len(sent) == 1, sent)

@@ -239,6 +239,8 @@ test("AC-024 • joining an employer stops a previously approved email before de
     const first = (await sequence()).steps[0]!;
     const draft = { sequence_id: id, step: first.n, fingerprint: first.fingerprint };
     const question = await call("careers.approach_question", { ...draft, direct: true });
+    const shown = Date.now();
+    await expect.poll(() => Date.now()).toBeGreaterThan(shown);
     await call("careers.approach_approve", {
       ...draft,
       question_id: question.id,

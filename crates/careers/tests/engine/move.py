@@ -72,10 +72,7 @@ def approach(con, ref, to, text):
     w.assign_mailbox(con, ref)
     s = w.ok("careers.approach_start", opportunity_id=role(ref), email=to, connection_id=con, emails=[{"subject": "Product Manager role", "text": f"Hello, I would like to talk about the Product Manager role.\n\n{text}"}, {"text": f"Hello, did you have a moment to look at my note?\n\n{text}"}])
     v = w.ok("outreach.get", id=s["id"])
-    target = dict(sequence_id=s["id"], step=1, fingerprint=v["steps"][0]["fingerprint"])
-    question = w.ok("careers.approach_question", **target, direct=True)
-    reply = w.ok("careers.statement_add", candidate_id=who(ref), kind="chat", text=f"Yes {question['code']}")
-    w.ok("careers.approach_approve", **target, question_id=question["id"], statement_id=reply["id"], quote=reply["text"])
+    w.approve_direct(who(ref), sequence_id=s["id"], step=1, fingerprint=v["steps"][0]["fingerprint"])
     return s["id"]
 
 

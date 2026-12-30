@@ -182,6 +182,21 @@ class Walk:
     def now(self):
         return int(time.time() * 1000) + self.shift
 
+    def approve_direct(self, candidate_id, **target):
+        question = self.ok("careers.approach_question", **target, direct=True)
+        # The debug engine shares this shifted clock. Its question was recorded
+        # no later than this response, and a same-millisecond yes cannot count.
+        shown = self.now()
+        deadline = time.monotonic() + 1
+        while self.now() <= shown:
+            if time.monotonic() >= deadline:
+                raise SystemExit("The clock did not advance after the employer email question.")
+            time.sleep(0.001)
+        quote = "Yes " + question["code"]
+        reply = self.ok("careers.statement_add", candidate_id=candidate_id, kind="chat", text=quote)
+        self.ok("careers.approach_approve", **target, question_id=question["id"],
+                statement_id=reply["id"], quote=quote)
+
     def end(self):
         # For tests/cases/results.py, which writes the ledger from what was really seen.
         if os.environ.get("WALK_OUT"):
