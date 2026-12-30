@@ -342,13 +342,79 @@ it.each([false, true])("checks the exact outbox edit after a failed send, prior 
   expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "outbox", reply: { text: "a new reply" } });
 });
 
-it("keeps later typing when an earlier send reaches the outbox during a recheck", async () => {
+it.each(["new", "saved", "updated"])(
+  "keeps later typing during an outbox check (%s reply)",
+  async (stage) => {
+    call.mockResolvedValueOnce({ version: "empty" });
+    await show();
+    if (stage !== "new") {
+      call.mockResolvedValueOnce({ version: "autosaved" });
+      await act(() => type("first"));
+      await advance();
+    }
+    if (stage !== "saved") await act(() => type("first updated"));
+    await click("Send");
+    const submitted_key = manual.mock.calls[0]![1].key;
+    const response = Promise.withResolvers<{ version: string; submitted_key: string }>();
+    call.mockReturnValueOnce(response.promise);
+    await act(async () => {
+      finishAction!();
+    });
+    await act(async () => {
+      await mailLogin(token);
+    });
+    await act(() => type("second"));
+    await act(async () => {
+      response.resolve({ version: "outbox", submitted_key });
+    });
+    expect(page.body.textContent).toContain("second");
+    call.mockResolvedValueOnce({ version: "second" });
+    await advance();
+    expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "outbox", reply: { text: "second" } });
+    expect(manual).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("checks the submitted key again when the first read failed and typing has continued", async () => {
   call.mockResolvedValueOnce({ version: "empty" });
   await show();
+  call.mockResolvedValueOnce({ version: "saved" });
   await act(() => type("first"));
+  await advance();
+  await act(() => type("corrected"));
   await click("Send");
   const submitted_key = manual.mock.calls[0]![1].key;
-  const response = Promise.withResolvers<{ version: string; submitted_key: string }>();
+  call.mockRejectedValueOnce(new Error("temporarily offline"));
+  await act(async () => {
+    finishAction!();
+  });
+  await act(async () => {
+    await mailLogin(token);
+  });
+  await act(() => type("follow up"));
+  call.mockResolvedValueOnce({ version: "confirmed", submitted_key });
+  await click("Check again");
+  await act(async () => {
+    await mailLogin(token);
+  });
+  expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ check_key: submitted_key });
+  expect(page.body.textContent).not.toContain("Check again");
+  expect(page.body.textContent).toContain("follow up");
+  call.mockResolvedValueOnce({ version: "next" });
+  await advance();
+  expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "confirmed", reply: { text: "follow up" } });
+  expect(manual).toHaveBeenCalledTimes(1);
+});
+
+it("does not write over a different window's new reply after the previous send", async () => {
+  call.mockResolvedValueOnce({ version: "empty" });
+  await show();
+  call.mockResolvedValueOnce({ version: "saved" });
+  await act(() => type("first"));
+  await advance();
+  await click("Send");
+  const submitted_key = manual.mock.calls[0]![1].key;
+  const response = Promise.withResolvers<{ version: string; submitted_key: string; reply: typeof saved }>();
   call.mockReturnValueOnce(response.promise);
   await act(async () => {
     finishAction!();
@@ -356,13 +422,14 @@ it("keeps later typing when an earlier send reaches the outbox during a recheck"
   await act(async () => {
     await mailLogin(token);
   });
-  await act(() => type("second"));
+  await act(() => type("other price"));
   await act(async () => {
-    response.resolve({ version: "outbox", submitted_key });
+    response.resolve({ version: "different", submitted_key, reply: saved });
   });
-  expect(page.body.textContent).toContain("second");
-  call.mockResolvedValueOnce({ version: "second" });
+  const reads = call.mock.calls.length;
   await advance();
-  expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "outbox", reply: { text: "second" } });
+  expect(call).toHaveBeenCalledTimes(reads);
+  expect(page.body.textContent).toContain("other price");
+  expect(page.body.textContent).toContain("Save a separate draft");
   expect(manual).toHaveBeenCalledTimes(1);
 });

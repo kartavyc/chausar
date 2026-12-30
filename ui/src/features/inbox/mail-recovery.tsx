@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import type { MailEditor, MailRecoveryVersion, UnfinishedReply } from "@/contracts";
 import { useCall, useCurrentServer } from "@/engine";
 import { t } from "@/i18n";
@@ -86,16 +86,34 @@ export function MailComposer(props: Props) {
 
   // Read outside the query cache. Never let a slow read replace new typing,
   // or adopt somebody else's version as the base of this window's edits.
-  const currentEdit = useEffectEvent(() => drafts[scope]?.key);
+  // Remember only the identity of the edit handed off. The owner can type
+  // again while the read runs, or retry this read after a temporary failure.
+  const handoff = useRef<{ scope: string; key: string; checkpoint?: string } | null>(null);
+  const currentEdit = useEffectEvent(() =>
+    handoff.current?.scope === scope ? handoff.current.key : drafts[scope]?.key,
+  );
   const opened = useEffectEvent(
     (editor: MailEditor, version: string, saved?: UnfinishedReply | null, submitted?: string | null) => {
       const local = drafts[scope];
+      const sent = handoff.current;
+      handoff.current = null;
       // A failed dispatch can still leave the exact edit in the outbox. Never
       // autosave or resend that edit, and never clear later typing on its behalf.
       if (local && local.key === submitted) {
         clear(scope, local.key);
         if (saved) put(scope, reopen(saved));
         set({ editor, version, stored: saved?.key, status: saved ? "restored" : "ready" });
+      } else if (
+        local &&
+        !saved &&
+        sent?.scope === scope &&
+        submitted === sent.key &&
+        local.checkpoint === sent.checkpoint
+      ) {
+        // The outbox consumed this edit's previous save. Keep the newer
+        // words and use the confirmed empty slot for their first autosave.
+        props.checkpoint?.(scope, local.checkpoint, undefined);
+        set({ editor, version, status: "ready" });
       } else if (saved && !local) {
         put(scope, reopen(saved));
         set({ editor, version, stored: saved.key, status: "restored" });
@@ -206,7 +224,10 @@ export function MailComposer(props: Props) {
         ? { login: state.editor.login, version: state.version }
         : undefined,
     begin: () => set({ ...state, status: "manual" }),
-    settled: check,
+    settled: () => {
+      handoff.current = draft ? { scope, key: draft.key, checkpoint: draft.checkpoint } : null;
+      check();
+    },
     discard: (key) => {
       if (key !== draft?.key || pending) return;
       // Even the first write can have committed before its answer was lost.
