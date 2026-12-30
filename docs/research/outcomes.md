@@ -13,10 +13,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → AI limits in the sidebar | Show only the selected login’s recent usage in English and Hindi. Check the reset time and refresh the account. | rail-plan | 2 | rail.png |
 | Settings → Usage by account | Open the right account usage from a wide and narrow sidebar. | sidebar-limits | 2 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
+| Settings → Automatic downloads | Turn on update checks without downloading. Review a separate download choice, reload and turn it off without switching copies. | codex-update-consent | 1 | download-consent.png |
 | Settings → Another Codex account | Cancel setup, resolve duplicate names, confirm a plan and model, then switch back after a restart. Use two fictional accounts in English and Hindi. | named-codex | 2 | |
 | Start → Choose an AI | Choose where to work and explore one server without dismissing another’s welcome. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 7 | start.png explore.png resumed.png |
 | Start → Try an example | Resolve a scheduling conflict and preview a reply before connecting an AI. Keep any existing draft in the chosen workspace. | try-example | 2 | schedule.png schedule-mobile.png choose-mobile.png schedule-draft.png |
-| Setup → Resume | Keep each computer’s plan choice across reloads. Return to the requested document, resume a download and separate testing from saving. | start-resume | 5 | |
+| Setup → Resume | Keep each computer’s plan choice across reloads. Return to the requested document, resume a download and separate testing from saving. | start-resume | 6 | plans.png |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
 | Settings → AI cache and summaries | Keep account and workspace choices separate after restart. Refuse stale changes and paired writes. Restore the default for one AI in English and Hindi. | provider-cache | 4 | |
@@ -311,6 +312,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Select screen area | Check selection privacy before sending, cancel a draft and resolve shortcut conflicts with a local desktop bridge fixture. | chat-screen | 6 | |
 | Dashboard → Lists | Place two agent lists on one page and change only the intended record and columns. | dashboard-list-bindings | 1 | |
 | Dashboard → Revision | Retry a failed edit requested from a comment, choose the change to publish and inspect the revised page. | dashboard-page-revisions | 1 | |
+| Dashboard → Installed pages | Review questions and notifications separately with a keyboard on a narrow screen. Refuse an update if the selected version changes. | desktop-launcher-upgrade | 1 | |
 | Dashboard → Routine | Run the approved routine from its page, retry a lost response once and reject stale page actions. | dashboard-page-routine | 1 | |
 | Inbox → Pair a sender | Issue and cancel a code for a direct sender and check that other senders and group chats stay separate. | inbox-sender-pairing | 3 | |
 | Inbox → Voice note | Receive a synthetic Telegram voice note, transcribe it locally and retain the original when transcription fails. | inbox-voice | 1 | |
@@ -396,7 +398,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Permissions → Shared spending | Check precise currency amounts in two workspaces. Refuse stale changes and keep limits away from paired devices. | spending-limit | 2 | |
 | Permissions → Concurrent spending reviews | Settle a pending receipt between reviews. Remove a paired owner and archive an open workspace. | spending-limit-change | 2 | |
 | Settings → Local scripts | Turn off local scripts, enable one agent, restart and return to the server setting in Hindi. | script-defaults | 1 | |
-| Team → Delegate access | Give a member admin access to a shared workspace. End it while the Hindi history view is open and verify it stays closed after reload. | team-admin | 1 | team-history-hi.png |
+| Team → Delegate access | Give a member admin access to a shared workspace. End it while the Hindi history view is open and verify it stays closed after reload. Check that a manager can reduce access only on the selected devices. | team-admin | 2 | team-history-hi.png |
 | Team → Owner devices | Review paired owners, cancel, handle a changed list and end only the selected access from the host. | team-owner-access | 1 | |
 | Mail → Member review | Grant and remove one device’s ability to review waiting mail without sending it. | member-mail-permission | 1 | |
 | Chat → Teach a task | Keep the existing draft, discard a lesson safely or save an unpublished manual workflow after review. | teach-task | 7 | |
@@ -447,6 +449,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Tools → Installed apps | Change an installation from another window and check who can assign or remove each copy. | market-workspace | 6 | |
 | Mail → Setup and attachments | Recover from an empty lookup without submitting and search an invoice without opening a link. | mail-owner-proof | 2 | |
 | Mail → Read an attachment and resume a reply | Inspect a spreadsheet, switch mailboxes and return to the correct unsaved text, copies and file. | inbox-mail-inspection | 1 | |
+| Inbox → Mailbox drafts | Keep autosave local. Review the mailbox copy, reopen it after restart and refuse to replace or discard a changed draft. Treat lost confirmation as unresolved. | inbox-mailbox-draft | 4 | first-review.png saved.png after-restart.png replace-review.png discard-review.png lost-confirmation.png unconfirmed-after-restart.png stale-discard.png |
 | Mail → Find settings | Check the domain disclosure in both languages. Ignore late results and preserve manual settings after a failed lookup. | mail-lookup | 2 | |
 | Work → Publish changes | Save narrower filters from another window before a delayed switch takes effect. | webhook-publish | 1 | |
 | Workflows → Schedule | Change the start time with a review open, check clock changes and look up a skipped run. | workflow-schedule | 4 | clock.png |

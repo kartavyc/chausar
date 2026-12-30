@@ -235,8 +235,13 @@ async fn a_fresh_opt_in_does_not_authorize_the_previous_download_or_its_redirect
     toggle(true);
     let old = Checks::load(root).unwrap().downloads(root).unwrap();
     let (finish, dns) = oneshot::channel();
-    let mut request =
-        Box::pin(old.clone().send(async { Ok(dns.await.unwrap()) }, |()| async { panic!("stale transfer") }));
+    let mut request = Box::pin(old.clone().send(
+        async {
+            dns.await.unwrap();
+            Ok(())
+        },
+        |()| async { panic!("stale transfer") },
+    ));
     assert!(futures::poll!(&mut request).is_pending());
     toggle(false);
     toggle(true);
