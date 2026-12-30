@@ -78,7 +78,11 @@ test("Hindi desktop separates a personal program check from business access acro
   const grant = page.getByRole("dialog").filter({ hasText: "मीरा प्रिंट" });
   const prompts = () => log("events").filter((e) => e === "work" || e === "test");
   const picker = page.getByRole("dialog", { name: "Hermes से मॉडल चुनें" });
-  const testModel = picker.getByRole("button", { name: "जाँचें और डिफ़ॉल्ट बनाएँ" });
+  const testModel = async () => {
+    await picker.getByRole("button", { name: "परखें", exact: true }).click();
+    await expect(picker.getByRole("button", { name: "पहुँच की समीक्षा करें" })).toBeVisible();
+    await picker.getByRole("button", { name: "रद्द करें", exact: true }).click();
+  };
   const connect = async () => {
     await check.press("Enter");
     await expect(review).toContainText("आपसे पहले पूछे बिना");
@@ -114,7 +118,7 @@ test("Hindi desktop separates a personal program check from business access acro
   expect(log("starts").length).toBeGreaterThan(0);
   expect(log("events")).toContain("auth/status");
   expect(prompts()).toEqual([]);
-  await testModel.click();
+  await testModel();
   await expect(picker).toBeHidden();
   await expect(allow).not.toBeChecked();
   expect(prompts()).toEqual(["test"]);
@@ -172,7 +176,7 @@ test("Hindi desktop separates a personal program check from business access acro
   expect(log("starts")).toEqual(starts);
   await connect();
   expect(prompts()).toEqual(["test", "work"]);
-  await testModel.click();
+  await testModel();
   await expect(picker).toBeHidden();
   await expect(allow).not.toBeChecked();
   await expect(call("providers.allow_work", reviewForMeera, ws)).rejects.toThrow("The program changed");

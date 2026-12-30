@@ -9,7 +9,7 @@ import { draftStore, useDraftText } from "@/features/chat/drafts";
 import { DraftOffer } from "@/features/chat/draft-offer";
 import { First, useFirstStart } from "@/features/start/first";
 import { beginLocalTest, finishLocalTest } from "@/features/start/local-review";
-import { prefs, TipProvider } from "@/kit";
+import { type MenuItem, prefs, TipProvider } from "@/kit";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const route = vi.hoisted(() => ({ path: "/", go: vi.fn() }));
@@ -25,7 +25,17 @@ vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   Avatar: () => null,
   Switch: () => null,
-  Menu: () => null,
+  Menu: ({ items }: { items: MenuItem[] }) =>
+    items.map((item) =>
+      item &&
+      typeof item === "object" &&
+      "label" in item &&
+      item.label === "Use it unless an agent says otherwise" ? (
+        <button key={item.label} onClick={item.onSelect}>
+          {item.label}
+        </button>
+      ) : null,
+    ),
   Segmented: () => null,
   Select: ({
     options,
@@ -78,7 +88,10 @@ let operations: string[];
 const rpc = vi.fn(async (op: string, input: unknown): Promise<unknown> => {
   switch (op) {
     case "system.operations":
-      return operations.map((name) => ({ name }));
+      return operations.map((name) => ({
+        name,
+        input_schema: name === "providers.set_default" ? { properties: { reviewed: {} } } : {},
+      }));
     case "people.me":
       return { role: "owner", host_owner: true };
     case "providers.list":
@@ -257,11 +270,48 @@ it("lets a shop repair a retired model, discards a changed account and retries j
   expect(writes()).toEqual(
     Array(2).fill([
       "providers.set_default",
-      { id: "studio", model: "shop-text" },
+      { id: "studio", model: "shop-text", reviewed: "changed" },
       { workspace: workspace.id },
     ]),
   );
 });
+
+it.each(["model", "account", "menu"])(
+  "rejects a delayed %s pick when the account is replaced",
+  async (pick) => {
+    const repair = pick === "model";
+    list = [{ ...saved, default: repair, models: [{ ...entry, is_default: !repair }] }];
+    choice.mockResolvedValue({ default: { provider_id: saved.id, model: "gone" }, fallback: [] });
+    const release = Promise.withResolvers<void>();
+    save.mockImplementationOnce(async (input) => {
+      await release.promise;
+      if ((input as { reviewed?: string }).reviewed === "first")
+        throw new EngineError({ code: "conflict", message: "The account changed." });
+      return chosen;
+    });
+    await render();
+    if (repair) await click("Shop text");
+    await click(
+      repair
+        ? "Save as usual model"
+        : pick === "menu"
+          ? "Use it unless an agent says otherwise"
+          : "Use Studio · Print shop by default",
+    );
+    expect(host.textContent).toContain("Saving your usual AI");
+    list = [{ ...list[0]!, account: "New shop", backup_revision: "replacement" }];
+    await act(() => release.resolve());
+    expect(host.textContent).toContain("The account changed.");
+    expect(host.textContent).toContain("New shop");
+    expect(button("Save as usual model")).toBeUndefined();
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      id: saved.id,
+      reviewed: "first",
+      ...(repair ? { model: entry.id } : {}),
+    });
+    expect(prefs.get().lookedAround).toEqual([]);
+  },
+);
 
 it("resumes a Hindi owner after an interrupted local test without rediscovery or another test", async () => {
   prefs.set((p) => ({ ...p, language: "hi" }));
@@ -333,7 +383,7 @@ it("offers only an explicit model on a second local server even if it lists a pa
   await click("Shop text");
   expect(writes()).toEqual([]);
   await click("Save as usual model");
-  expect(save).toHaveBeenCalledExactlyOnceWith({ id: "other", model: entry.id });
+  expect(save).toHaveBeenCalledExactlyOnceWith({ id: "other", model: entry.id, reviewed: "first" });
   expect(prefs.get().lookedAround).toEqual([]);
 });
 

@@ -128,10 +128,9 @@ for (const language of ["en", "hi"] as const)
           await dialog.getByRole("radio", { name: "second:shared" }).check();
           expect((await one("hermes")).state).toBe("unhealthy");
           expect(existsSync(join(log, "hermes.prompts"))).toBe(false);
-          await dialog
-            .getByRole("button", { name: words ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ" })
-            .click();
+          await dialog.getByRole("button", { name: words ? "Test it" : "परखें", exact: true }).click();
           await expect.poll(async () => (await one("hermes")).state, { timeout: 30_000 }).toBe("ready");
+          await dialog.getByRole("button", { name: words ? "Cancel" : "रद्द करें", exact: true }).click();
           await expect(dialog).toBeHidden();
           expect(readFileSync(join(log, "hermes.prompts"), "utf8").trim()).toBe("second:shared");
           expect(starts("hermes")).toBe(true);
@@ -552,29 +551,27 @@ for (const language of ["en", "hi"] as const)
       const model = "opencode/beam-free";
       await group.getByRole("radio", { name: model }).check();
       expect(existsSync(prompts)).toBe(false);
-      await page
-        .getByRole("button", { name: english ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ" })
-        .click();
+      await page.getByRole("button", { name: english ? "Test it" : "परखें", exact: true }).click();
       const choice = () => app.call("providers.choices", {}, ws);
       const expected = { default: { provider_id: "opencode", model } };
+      await dialog.getByRole("button", { name: english ? "Review access" : "पहुँच की समीक्षा करें" }).click();
+      const providers = (await app.call("providers.list", {}, ws)) as P[];
+      expect(providers.find((p) => p.id === "opencode")).toMatchObject({ state: "ready", works_here: false });
+      expect(await choice()).not.toMatchObject(expected);
+      await expect(page.getByRole("dialog").filter({ hasText: "Studio" })).toBeVisible();
+      await page
+        .getByRole("button", { name: english ? "Allow for this business" : "इस कारोबार के लिए अनुमति दें" })
+        .click();
+      const save = dialog.getByRole("button", {
+        name: english ? "Save as usual model" : "डिफ़ॉल्ट मॉडल के रूप में सहेजें",
+      });
+      await expect(save).toBeEnabled();
+      expect(await choice()).not.toMatchObject(expected);
+      await save.click();
       await expect.poll(choice).toMatchObject(expected);
       await app.kill();
       await app.restart();
       await page.reload();
-      await expect(page.locator("main").first()).toBeVisible();
-      expect(await choice()).toMatchObject(expected);
-      const providers = (await app.call("providers.list", {}, ws)) as P[];
-      expect(providers.find((p) => p.id === "opencode")).toMatchObject({ state: "ready", works_here: false });
-      await expect(
-        page.getByText((english ? "Saved choice" : "सहेजा गया चुनाव") + " · OpenCode · " + model),
-      ).toBeVisible();
-      const access = page.getByRole("listitem").filter({ hasText: "OpenCode" }).getByRole("switch");
-      await expect(access).not.toBeChecked();
-      await access.click();
-      await expect(dialog).toContainText("Studio");
-      await dialog
-        .getByRole("button", { name: english ? "Allow for this business" : "इस कारोबार के लिए अनुमति दें" })
-        .click();
       await expect(page.locator("textarea[data-message]").first()).toBeVisible();
       await page.reload();
       await expect(page.locator("textarea[data-message]").first()).toBeVisible();
@@ -695,11 +692,13 @@ for (const language of ["en", "hi"] as const)
 
         // Selecting the newly advertised Go model tests only that model and keeps business access off.
         await otherGroup.getByRole("radio", { name: addedModel }).check();
-        await models
-          .getByRole("button", { name: english ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ" })
-          .click();
+        await models.getByRole("button", { name: english ? "Test it" : "परखें", exact: true }).click();
         const choice = () => app.call("providers.choices", {}, ws);
-        await expect.poll(choice).toMatchObject({ default: { provider_id: "opencode", model: addedModel } });
+        await expect(
+          models.getByRole("button", { name: english ? "Review access" : "पहुँच की समीक्षा करें" }),
+        ).toBeVisible();
+        expect(await choice()).not.toMatchObject({ default: { provider_id: "opencode", model: addedModel } });
+        await models.getByRole("button", { name: cancelLabel, exact: true }).click();
         expect(readFileSync(prompts, "utf8").trim().split("\n")).toEqual([addedModel]);
         const providers = (await app.call("providers.list", {}, ws)) as P[];
         expect(providers.find((p) => p.id === "opencode")).toMatchObject({
@@ -711,7 +710,7 @@ for (const language of ["en", "hi"] as const)
         await expect(models).toBeHidden();
         await page.getByRole("button", { name: english ? "AI settings" : "AI सेटिंग", exact: true }).click();
         await expect(row.getByRole("switch")).not.toBeChecked();
-        await expect(page.getByRole("combobox").filter({ hasText: addedModel })).toBeVisible();
+        await expect(page.getByRole("combobox").filter({ hasText: addedModel })).toHaveCount(0);
         rmSync(goKey);
         await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
         await models.getByRole("button", { name: checkLabel, exact: true }).click();

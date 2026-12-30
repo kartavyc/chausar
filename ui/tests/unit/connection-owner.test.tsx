@@ -18,6 +18,7 @@ const session = vi.hoisted(() => ({
   workspace: "Studio",
   refreshing: false,
   detect: false,
+  guarded: false,
   error: null as EngineError | null,
 }));
 vi.mock("@/engine", async (original) => ({
@@ -25,7 +26,11 @@ vi.mock("@/engine", async (original) => ({
   useCurrentServer: () => ({ id: "sample", url: "http://127.0.0.1:43119" }),
   useWorkspace: () => ({ id: session.workspace, name: session.workspace }),
   useStatus: () => ({ state: "online" }),
-  useOperations: () => ({}),
+  useOperations: () => ({
+    data: new Map(
+      session.guarded ? [["providers.set_default", { input_schema: { properties: { reviewed: {} } } }]] : [],
+    ),
+  }),
   useHas: (op: string) =>
     (session.detect && ["providers.detect", "usage.summary"].includes(op)) ||
     ["providers.list", "providers.test", "providers.set_default"].includes(op),
@@ -47,6 +52,9 @@ vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   Avatar: () => null,
   Menu: () => null,
+  Select: ({ onChange }: { onChange: (value: string) => void }) => (
+    <button onClick={() => onChange("id/print")}>Print model</button>
+  ),
   Switch: ({ disabled, checked }: { disabled: boolean; checked: boolean }) => (
     <button role="switch" aria-checked={checked} disabled={disabled} />
   ),
@@ -78,7 +86,12 @@ let client: QueryClient;
 beforeEach(() => {
   prefs.set({ ...initial, language: "en" });
   const doc = new Document();
-  doc.defaultView = { document: doc, HTMLIFrameElement: class {}, setTimeout, clearTimeout };
+  doc.defaultView = Object.assign(new EventTarget(), {
+    document: doc,
+    HTMLIFrameElement: class {},
+    setTimeout,
+    clearTimeout,
+  });
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -92,6 +105,7 @@ beforeEach(() => {
   client = new QueryClient();
   session.call.mockReset();
   session.detect = false;
+  session.guarded = false;
   session.list = [program];
   session.workspace = "Studio";
   session.refreshing = false;
@@ -194,8 +208,55 @@ it("offers one usable saved account directly and keeps a changed choice in setup
   await act(() => response.resolve({ default: { provider_id: "other" } }));
   session.refreshing = false;
   await render(picker());
-  expect(host.textContent).toContain("The usual AI changed");
+  expect(host.textContent).toContain("The list or your usual AI changed");
   expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.set_default", { id: ready.id });
+});
+
+it("keeps a model repair open until the guarded save finishes", async () => {
+  session.guarded = true;
+  const p: Provider = {
+    ...program,
+    kind: "api",
+    connected: true,
+    default: true,
+    state: "unhealthy",
+    fix: { kind: "choose_model", label: "Choose a model" },
+    models: [
+      {
+        id: "print",
+        name: "Print",
+        is_default: false,
+        capabilities: { tools: false, images: false, steer: false, reasoning: false },
+      },
+    ],
+  };
+  const ready = vi.fn();
+  const pending = Promise.withResolvers();
+  session.list = [p];
+  session.call
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({
+      ok: true,
+      provider: { ...p, state: "ready", answered_at: 1, backup_revision: "tested" },
+    })
+    .mockResolvedValueOnce({})
+    .mockReturnValueOnce(pending.promise);
+  await render(<ProviderRow p={p} onReady={ready} />);
+  await click("Choose a modelSample");
+  await click("Print model");
+  await click("Use it");
+  expect(session.call).toHaveBeenLastCalledWith(
+    "providers.set_default",
+    { id: p.id, model: "print", reviewed: "tested" },
+    undefined,
+  );
+  expect(ready).not.toHaveBeenCalled();
+  await act(async () =>
+    pending.reject(new EngineError({ code: "conflict", message: "The default changed." })),
+  );
+  await render(<ProviderRow p={p} onReady={ready} />);
+  expect(dialog()?.textContent).toContain("The default changed.");
+  expect(ready).not.toHaveBeenCalled();
 });
 
 it("keeps the same settings dialog when sign-in connects a program before it answers", async () => {

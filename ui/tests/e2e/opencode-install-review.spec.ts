@@ -253,7 +253,7 @@ test("saving and selecting a Mac copy each stop before the next OpenCode consent
   await page.keyboard.press("Enter");
   const models = page.getByRole("dialog", { name: "Choose a model from OpenCode" });
   await expect(models).toContainText("A test sends one short message to OpenCode. It may cost money");
-  const send = button("Test and use by default");
+  const send = button("Test it");
   await expect(send).toBeDisabled();
   const beam = models.getByRole("radio", { name: /Beam/ });
   await beam.press("Space");

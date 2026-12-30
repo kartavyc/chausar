@@ -2,6 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, createContext, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { asError, EngineError, type Provider, useCall, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
+import { useModelDefault } from "@/features/ai/default-review";
+import { useMay } from "@/shell/role";
+import { useProviderAccess } from "@/features/ai/access-review";
 import { antigravityWarning, hermesWarning } from "@/features/ai/said";
 import { Button, Dialog, ErrorNote, SearchField, store, useStore } from "@/kit";
 import { OpenCodeGoKey } from "./opencode-key";
@@ -107,6 +110,7 @@ function catalogue(p: Provider) {
     p.kind,
     p.custom,
     p.account,
+    p.continuity?.account_revision,
     p.version,
     p.before_connect,
     p.note,
@@ -128,7 +132,16 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
   const [selected, select] = useModelDraft(p, setup?.key);
   const [tested, rememberTest] = useState<{ model: string; provider: Provider }>();
   const [query, search] = useState("");
-  const proof = tested?.provider.work_revision === p.work_revision ? tested : undefined;
+  const { guarded, review } = useModelDefault();
+  const mayAllow = useMay("providers.allow_work") && !!p.work_revision && !!(p.note || p.before_connect);
+  const access = useProviderAccess(p, mayAllow);
+  const needsAccess = guarded && p.works_here === false;
+  const proof =
+    tested?.provider.work_revision === p.work_revision &&
+    tested?.provider.backup_revision === p.backup_revision
+      ? tested
+      : undefined;
+  const allow = needsAccess && proof?.model === selected;
   const listed = advertised(p);
   const filter = query.trim().toLowerCase();
   const models = filter
@@ -165,6 +178,29 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
       if (!signal || signal.aborted || !listedModel(p, model)) return;
       try {
         let verified = proof?.model === model ? proof : undefined;
+        if (allow) {
+          // Granting workspace access is a separate decision. Only offer to
+          // save after the owner sees that the model can now be used here.
+          const granted = await access.attempt(p, "allow", (_, signal) =>
+            call("providers.allow_work", { id: p.id, allowed: true, reviewed: p.work_revision }, signal),
+          );
+          if (!granted) return;
+          if (
+            !granted.works_here ||
+            !granted.backup_revision ||
+            granted.answered_at !== p.answered_at ||
+            catalogue(granted) !== catalogue(p)
+          ) {
+            throw new EngineError({
+              code: "conflict",
+              message: t("The list or your usual AI changed. Choose again."),
+            });
+          }
+          rememberTest({ model, provider: granted });
+          return;
+        }
+        const save = !needsAccess && (await review(p, signal));
+        signal.throwIfAborted();
         if (!verified) {
           rememberTest(undefined);
           const result = await call("providers.test", { id: p.id, model }, signal);
@@ -186,13 +222,8 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
           verified = { model, provider: result.provider };
           rememberTest(verified);
         }
-        const saved = await call("providers.set_default", { id: p.id, model }, signal);
-        if (saved.default?.provider_id !== p.id || saved.default.model !== model) {
-          throw new EngineError({
-            code: "conflict",
-            message: t("The model answered. Review your usual AI in settings before starting work."),
-          });
-        }
+        if (!save) return;
+        await save(verified.provider, model);
         if (!signal.aborted) {
           select("");
           ready({ ...verified.provider, default: true });
@@ -258,9 +289,11 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
         <>
           {choose.isPending ? (
             <p role="status" className="max-h-20 w-full overflow-y-auto text-sm text-fg2 wrap-anywhere">
-              {tested?.model === selected
-                ? t("Saving {model} as your usual model…", { model: selected })
-                : t("Testing {model} with one short message…", { model: selected })}
+              {access.pending || (needsAccess && tested?.model === selected)
+                ? t("Review access")
+                : tested?.model === selected
+                  ? t("Saving {model} as your usual model…", { model: selected })
+                  : t("Testing {model} with one short message…", { model: selected })}
             </p>
           ) : (
             proof?.model !== selected && (
@@ -286,10 +319,16 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
             kind="primary"
             busy={choose.isPending}
             className="h-auto! min-h-8 max-w-full py-1.5 whitespace-normal!"
-            disabled={!found}
+            disabled={!found || (allow && !mayAllow)}
             onClick={() => choose.mutate(selected)}
           >
-            {proof?.model === selected ? t("Save as usual model") : t("Test and use by default")}
+            {allow
+              ? t("Review access")
+              : proof?.model === selected
+                ? t("Save as usual model")
+                : needsAccess
+                  ? t("Test it")
+                  : t("Test and use by default")}
           </Button>
         </>
       }
@@ -333,12 +372,19 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
           <p className="text-sm text-mute">{t("Other models may need a sign-in or incur charges.")}</p>
         )}
 
-        {p.works_here === false && (
-          <p className="text-sm text-fg2">
-            {t(
-              "After the test, you can allow this program to work for this business. Access stays off until you agree.",
-            )}
+        {access.dialog}
+        {allow ? (
+          <p role="status">
+            {t("The model answered. Review access for this business before saving it as your usual model.")}
           </p>
+        ) : (
+          p.works_here === false && (
+            <p className="text-sm text-fg2">
+              {t(
+                "After the test, you can allow this program to work for this business. Access stays off until you agree.",
+              )}
+            </p>
+          )
         )}
         {!openCode ? (
           <Button disabled={choose.isPending} onClick={check} aria-haspopup="dialog">
@@ -350,15 +396,16 @@ function ModelDialog({ p, close, check, ready, scope }: ModelPicker & { scope: s
         {choose.error && (
           <div tabIndex={-1} ref={errorNote} className="text-sm wrap-anywhere">
             <ErrorNote error={asError(choose.error)} />
-            {proof?.model === selected ? (
-              <p>{t("The model answered. Save again here without sending another test.")}</p>
-            ) : (
-              openCode && (
-                <p>
-                  {t("Check your usage before testing again. You can also cancel and choose another AI.")}
-                </p>
-              )
-            )}
+            {!allow &&
+              (proof?.model === selected ? (
+                <p>{t("The model answered. Save again here without sending another test.")}</p>
+              ) : (
+                openCode && (
+                  <p>
+                    {t("Check your usage before testing again. You can also cancel and choose another AI.")}
+                  </p>
+                )
+              ))}
           </div>
         )}
       </div>

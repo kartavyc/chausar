@@ -52,7 +52,18 @@ export function useAsk() {
     connect: (input: Input<"providers.connect">) =>
       run(input.id, "connect", () => call("providers.connect", input)),
     /** Ask again. `message` says what went wrong, also when the AI itself is not to blame. */
-    ask: (id: string, model?: string) => run(id, "test", () => call("providers.test", { id, model })),
+    ask: (id: string, model?: string, save?: (p: Provider) => Promise<void>) =>
+      run(id, "test", async () => {
+        const result = await call("providers.test", { id, model });
+        if (result.ok && save) {
+          try {
+            await save(result.provider);
+          } finally {
+            await client.invalidateQueries({ queryKey: ["providers.choices"] });
+          }
+        }
+        return result;
+      }),
     /** Let a shut-in program reach these addresses as well; it is then asked again if it had failed. */
     allow: (input: Input<"providers.set_hosts">) =>
       run(input.id, "allow", () => call("providers.set_hosts", input)),

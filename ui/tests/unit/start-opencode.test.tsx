@@ -19,10 +19,16 @@ const session = vi.hoisted(() => ({
   saved: {} as { default?: Choice },
   refreshing: false,
   hasChoices: true,
+  guarded: false,
   detection: "unknown" as "unknown" | "pending" | "ready",
 }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
+  useOperations: () => ({
+    data: new Map(
+      session.guarded ? [["providers.set_default", { input_schema: { properties: { reviewed: {} } } }]] : [],
+    ),
+  }),
   useHas: (op: string) => op !== "providers.choices" || session.hasChoices,
   useStatus: () => ({ state: "online" }),
   useOp: (name: string) => {
@@ -139,6 +145,7 @@ beforeEach(() => {
   session.refreshing = false;
   session.detection = "unknown";
   session.hasChoices = true;
+  session.guarded = false;
   session.list = [installed];
   session.call.mockReset().mockImplementation(async (name: string) => {
     if (name === "providers.list") return session.list;
@@ -640,6 +647,115 @@ it("drops a pending model test when its workspace changes", async () => {
   await tick();
   expect(session.call).toHaveBeenCalledTimes(1);
   expect(session.call.mock.calls[0]?.[2].aborted).toBe(true);
+  expect(ready).not.toHaveBeenCalled();
+});
+
+it("keeps the tested model through access review and refuses a delayed save over a newer default", async () => {
+  session.guarded = true;
+  session.list = [connected];
+  const tested = { ...answered, work_revision: "answered" };
+  const granted = { ...tested, works_here: true, work_revision: "allowed", backup_revision: "original" };
+  const release = Promise.withResolvers<void>();
+  session.call.mockImplementation(async (name, input) => {
+    if (name === "providers.test") return { ok: true, provider: tested };
+    if (name === "providers.list") return session.list;
+    if (name === "providers.allow_work") return granted;
+    if (name === "providers.set_default") {
+      await release.promise;
+      if (input.reviewed === "original")
+        throw new EngineError({ code: "conflict", message: "The usual AI changed." });
+      session.saved = { default: { provider_id: input.id, model: input.model } };
+      return session.saved;
+    }
+    throw new Error("Unexpected " + name);
+  });
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  await click("Test it");
+  await tick();
+  session.list = [tested];
+  await render();
+  expect(session.call).toHaveBeenCalledOnce();
+  await click("Review access");
+  expect(session.call).toHaveBeenCalledOnce();
+  await click("Allow for this business");
+  await tick();
+  session.list = [granted];
+  await render();
+  expect(session.call.mock.calls.map(([op]) => op)).toEqual([
+    "providers.test",
+    "providers.list",
+    "providers.allow_work",
+  ]);
+  await click("Save as usual model");
+  await tick();
+  expect(session.call).toHaveBeenLastCalledWith(
+    "providers.set_default",
+    {
+      id: "opencode",
+      model: chosen.id,
+      reviewed: "original",
+    },
+    expect.any(AbortSignal),
+  );
+  session.saved = { default: { provider_id: "studio" } };
+  session.list = [{ ...granted, backup_revision: "newer" }];
+  await render();
+  await act(() => release.resolve());
+  await tick();
+  expect(container.textContent).toContain("The usual AI changed.");
+  expect(session.saved.default?.provider_id).toBe("studio");
+  expect(ready).not.toHaveBeenCalled();
+  expect(button("Save as usual model")).toBeUndefined();
+});
+
+it("saves an already allowed model in one step with the revision from its first answer", async () => {
+  session.guarded = true;
+  session.list = [{ ...connected, works_here: true }];
+  const result = { ...answered, works_here: true, backup_revision: "first-answer" };
+  session.call
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ ok: true, provider: result })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ default: { provider_id: result.id, model: chosen.id } });
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  await click("Test and use by default");
+  await tick();
+  expect(session.call).toHaveBeenLastCalledWith(
+    "providers.set_default",
+    {
+      id: result.id,
+      model: chosen.id,
+      reviewed: "first-answer",
+    },
+    expect.any(AbortSignal),
+  );
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+it("checks the previous default across a first test before using the new revision", async () => {
+  session.guarded = true;
+  session.list = [{ ...connected, works_here: true }];
+  const result = { ...answered, works_here: true, backup_revision: "after" };
+  const changed = { default: { provider_id: "studio", model: "newer" } };
+  session.call
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ ok: true, provider: result })
+    .mockResolvedValueOnce(changed);
+  await render();
+  await click("Choose a modelOpenCode");
+  await select(chosen.id);
+  await click("Test and use by default");
+  await tick();
+  expect(session.call.mock.calls.map(([op]) => op)).toEqual([
+    "providers.choices",
+    "providers.test",
+    "providers.choices",
+  ]);
+  expect(container.textContent).toContain("The list or your usual AI changed");
   expect(ready).not.toHaveBeenCalled();
 });
 

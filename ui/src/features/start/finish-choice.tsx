@@ -1,6 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { type Provider, useAction, useHas } from "@/engine";
+import { type Provider, useHas } from "@/engine";
+import { useDefaultChoice } from "@/features/ai/default-account";
 import { works } from "@/features/ai/ask";
 import { modelOptions } from "@/features/ai/catalogue";
 import { useModelList } from "@/features/ai/model-list";
@@ -27,13 +27,7 @@ export function FinishChoice({
   desktop?: boolean;
   resume?: () => void;
 }) {
-  const client = useQueryClient();
-  const refresh = async () => {
-    await Promise.all(
-      ["providers.list", "providers.choices"].map((name) => client.invalidateQueries({ queryKey: [name] })),
-    );
-  };
-  const choose = useAction("providers.set_default", { quiet: true, onSuccess: refresh });
+  const choose = useDefaultChoice();
   const hasDefault = useHas("providers.set_default");
   const hasChoices = useHas("providers.choices");
   const may = useMay("providers.set_default");
@@ -47,11 +41,12 @@ export function FinishChoice({
     (p) => works(p) && !p.default && hasRoute(p) && (p.custom || p.kind !== "local") && !explicitServer(p),
   );
   if (!resume && (!hasDefault || !may)) return null;
-  if (refreshing && !check && !choose.isPending) return null;
-  if (refreshing || (check && (choices.isPending || choices.isFetching)))
-    return (
-      <p role="status">{choose.isPending ? t("Saving your usual AI…") : t("Checking the saved model")}</p>
-    );
+  if (refreshing && !check && !choose.pending) return null;
+  const checking = refreshing || (!!check && (choices.isPending || choices.isFetching));
+  const disabled = (p: Provider) => checking || choose.pending || (choose.guarded && !p.backup_revision);
+  // Keep an unchanged selection mounted through a failed save's refresh.
+  if (checking && !choose.error)
+    return <p role="status">{choose.pending ? t("Saving your usual AI…") : t("Checking the saved model")}</p>;
   if (check && choices.error)
     return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
   const confirmed = check && !!choices.data;
@@ -59,13 +54,13 @@ export function FinishChoice({
     return (
       <div className="space-y-2 text-sm text-fg2">
         <p role="alert">{t("The usual AI changed. Check the account before choosing again.")}</p>
-        <Button onClick={() => void refresh()}>{t("Check again")}</Button>
+        <Button onClick={() => void choose.refresh()}>{t("Check again")}</Button>
       </div>
     );
   const catalog = confirmed && offersAcpModels(usual);
   const missing = confirmed && !hasRoute(usual, saved);
   const model = catalog && !missing && listedModel(usual, saved?.model);
-  if (resume && confirmed && works(usual) && !missing) {
+  if (resume && !checking && confirmed && works(usual) && !missing) {
     return (
       <Button
         kind="primary"
@@ -120,8 +115,8 @@ export function FinishChoice({
                 saved,
               ])}
               p={p}
-              disabled={choose.isPending}
-              save={(model) => choose.mutate({ id: p.id, model })}
+              disabled={disabled(p)}
+              save={(model) => choose.submit(p, { provider_id: p.id, model })}
             />
           ))}
           <div className="flex flex-wrap gap-2">
@@ -130,21 +125,16 @@ export function FinishChoice({
                 key={p.id}
                 kind={primary && alternatives.length === 1 && !repair.length ? "primary" : "plain"}
                 className="h-auto! max-w-full py-1.5 whitespace-normal! wrap-anywhere"
-                disabled={choose.isPending}
-                busy={choose.isPending && choose.variables?.id === p.id}
-                onClick={() => choose.mutate({ id: p.id })}
+                disabled={disabled(p)}
+                busy={choose.pending && choose.id === p.id}
+                onClick={() => choose.submit(p, { provider_id: p.id })}
               >
                 {t("Use {name} by default", { name: account(p) })}
               </Button>
             ))}
           </div>
-          {choose.isPending && <p role="status">{t("Saving your usual AI…")}</p>}
-          {choose.isSuccess &&
-            (choose.data?.default?.provider_id !== choose.variables.id ||
-              (choose.variables.model && choose.data?.default?.model !== choose.variables.model)) && (
-              <p role="alert">{t("The usual AI changed. Check the account before choosing again.")}</p>
-            )}
-          {choose.error && <ErrorNote error={choose.error} />}
+          {choose.pending && <p role="status">{t("Saving your usual AI…")}</p>}
+          {choose.error}
         </>
       )}
     </div>

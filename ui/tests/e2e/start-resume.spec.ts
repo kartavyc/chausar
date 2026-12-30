@@ -88,7 +88,7 @@ test("an installed OpenCode offers a reviewed check before a key and reports tes
     name: "OpenCode",
     kind: "program",
     before_connect: warning,
-    works_here: false,
+    works_here: true,
   };
   const connected = {
     ...installed,
@@ -97,7 +97,7 @@ test("an installed OpenCode offers a reviewed check before a key and reports tes
     state: "unhealthy",
     models: [{ id: model, name: model }],
   };
-  const answered = { ...connected, state: "ready", answered_at: 1 };
+  const answered = { ...connected, state: "ready", answered_at: 1, backup_revision: "tested" };
   let current: object = installed;
   const calls: string[] = [];
   const answer = Promise.withResolvers<void>();
@@ -126,7 +126,7 @@ test("an installed OpenCode offers a reviewed check before a key and reports tes
       }
       if (op === "providers.set_default") {
         calls.push(op);
-        expect(input).toEqual({ id: "opencode", model });
+        expect(input).toEqual({ id: "opencode", model, reviewed: "tested" });
         await save.promise;
         return reply({ default: { provider_id: "opencode", model } });
       }
@@ -443,8 +443,13 @@ test("a shop owner installs OpenCode, resumes the chosen model and retries only 
         current = { ...listed, state: "ready", answered_at: 1, work_revision: "answered" };
         return reply({ ok: true, provider: current });
       }
+      if (op === "providers.allow_work") {
+        expect(input).toEqual({ id: "opencode", allowed: true, reviewed: "answered" });
+        current = { ...current, works_here: true, work_revision: "allowed", backup_revision: "reviewed" };
+        return reply(current);
+      }
       if (op === "providers.set_default") {
-        expect(input).toEqual({ id: "opencode", model });
+        expect(input).toEqual({ id: "opencode", model, reviewed: "reviewed" });
         if (calls.filter((name) => name === op).length === 1)
           return fail("The fixture could not save the model.");
         saved = true;
@@ -488,7 +493,7 @@ test("a shop owner installs OpenCode, resumes the chosen model and retries only 
   await button("Agree and connect").press("Enter");
   const dialog = page.getByRole("dialog", { name: "Choose a model from OpenCode" });
   const beam = dialog.getByRole("radio", { name: /Beam/ });
-  await expect(button("Test and use by default")).toBeDisabled();
+  await expect(button("Test it")).toBeDisabled();
   await beam.press("Space");
   await expect(beam).toBeChecked();
   await page.keyboard.press("Escape");
@@ -502,11 +507,21 @@ test("a shop owner installs OpenCode, resumes the chosen model and retries only 
   await expect(dialog.getByRole("radio", { name: /Paid account/ })).not.toBeChecked();
   await expect(dialog).toContainText("It may cost money");
   expect(calls).toEqual(["providers.recheck", "providers.recheck", "providers.connect"]);
-  await button("Test and use by default").press("Enter");
+  await button("Test it").press("Enter");
+  await expect(button("Review access")).toBeEnabled();
+  await button("Review access").press("Enter");
+  await button("Allow for this business").press("Enter");
+  await expect(button("Save as usual model")).toBeEnabled();
+  await button("Save as usual model").press("Enter");
   await expect(dialog).toContainText("Save again here without sending another test.");
   await button("Save as usual model").press("Enter");
-  await expect(main).toContainText("Saved choice · OpenCode · " + model);
-  await expect(main.getByRole("switch", { name: "Let it work for this business" })).not.toBeChecked();
+  await expect(dialog).toBeHidden();
+  expect(saved).toBe(true);
   await expect(page).toHaveURL(address);
-  expect(calls.slice(3)).toEqual(["providers.test", "providers.set_default", "providers.set_default"]);
+  expect(calls.slice(3)).toEqual([
+    "providers.test",
+    "providers.allow_work",
+    "providers.set_default",
+    "providers.set_default",
+  ]);
 });

@@ -1,4 +1,6 @@
 export const hi = {
+  "The model answered. Review access for this business before saving it as your usual model.":
+    "मॉडल से जवाब मिला। इसे डिफ़ॉल्ट मॉडल बनाने से पहले इस कारोबार के लिए इसकी पहुँच की समीक्षा करें।",
   "You can write a draft without AI. To get an answer, choose an AI on Home, then review and send your request.":
     "बिना AI के भी मसौदा लिख सकते हैं। जवाब पाने के लिए होम पर AI चुनें, फिर अपना अनुरोध पढ़कर भेजें।",
   "Open a sample request on Home": "होम पर एक नमूना अनुरोध खोलें",

@@ -14,6 +14,7 @@ import {
 import type { SignIn } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Code, CopyButton, Dialog, ErrorNote, Field, Input, Select, Spinner } from "@/kit";
+import { useModelDefault } from "./default-review";
 import { isModelServer } from "./local-models";
 import { ManualModel, useAccountSetup } from "./accounts";
 import { useAsk, useAsking } from "./ask";
@@ -62,7 +63,7 @@ export function ConnectDialog({
   const [before] = useState(() => there(given));
   const ready = step !== "key" && there(p) && !before;
   useEffect(() => {
-    if (step !== "sign_in" && ready) done();
+    if (step !== "sign_in" && step !== "model" && ready) done();
   }, [ready, step]);
   if (step === "key")
     return <KeyDialog p={p} label={label} business={business} onSettled={onSettled} onClose={onClose} />;
@@ -315,27 +316,29 @@ function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" |
   const options = modelOptions(p, models);
   const selected = models.find((m) => m.id === model);
   const talk = useAsk();
-  const choose = useAction("providers.set_default");
+  const { review } = useModelDefault();
   const ask = useMutation<Output<"providers.test">, EngineError, string>({
-    mutationFn: (m) => talk.ask(p.id, m),
-    onSuccess: (r, m) => {
-      if (!r.ok) return;
-      // Where it is the usual AI, the model that replied becomes the usual model with it.
-      if (p.default) choose.mutate({ id: p.id, model: m });
-      onSettled(r.provider);
+    mutationFn: async (m) => {
+      const save = p.default && (await review(p));
+      return talk.ask(p.id, m, save ? (answered) => save(answered, m) : undefined);
+    },
+    onSuccess: (r) => {
+      if (r.ok) onSettled(r.provider);
     },
   });
   const wrong = ask.error?.message ?? (ask.data?.ok === false && ask.data.message);
   return (
     <Dialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !ask.isPending && onClose()}
       title={t("Choose a model")}
       about={p.reason && said(p.name, p.reason)}
       width="sm"
       actions={
         <>
-          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button disabled={ask.isPending} onClick={onClose}>
+            {t("Cancel")}
+          </Button>
           <Button
             kind="primary"
             busy={ask.isPending}

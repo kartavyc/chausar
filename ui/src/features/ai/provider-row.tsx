@@ -24,6 +24,7 @@ import {
   toast,
   toastError,
 } from "@/kit";
+import { useDefaultChoice } from "./default-account";
 import { Plan } from "./plan";
 import { accountCheck } from "./plan-window";
 import { hasRoute } from "@/features/start/route";
@@ -155,7 +156,7 @@ export function ProviderRow({
     quiet: true,
     onSuccess: () => refreshAccount(),
   });
-  const choose = useAction("providers.set_default");
+  const choose = useDefaultChoice();
   const cache = useQueryClient();
   const refreshAccount = () => cache.invalidateQueries({ queryKey: ["providers.list"] });
   const expiry = due ? p.continuity?.expires_at : undefined;
@@ -292,11 +293,14 @@ export function ProviderRow({
     listed && { label: t("Organise models"), onSelect: () => showModels(true) },
     works(p) &&
       !onPick &&
+      hasDefault &&
+      (catalog || local || !choose.guarded || !!p.backup_revision) &&
       !restricted &&
       (!catalog || catalogModels) &&
       !p.default && {
         label: t("Use it unless an agent says otherwise"),
-        onSelect: () => (catalog ? selectAcp(true) : local ? select(true) : choose.mutate({ id: p.id })),
+        onSelect: () =>
+          catalog ? selectAcp(true) : local ? select(true) : choose.submit(p, { provider_id: p.id }),
       },
     p.connected &&
       !restricted &&
@@ -387,9 +391,11 @@ export function ProviderRow({
         ? t("Updating allowed addresses")
         : progress || detect.isPending
           ? t("Checking the connection to {name}", { name: label })
-          : allow.isPending
-            ? t("Updating access for {workspace}", { workspace: business ?? workspace.name })
-            : null;
+          : choose.pending
+            ? t("Saving your usual AI…")
+            : allow.isPending
+              ? t("Updating access for {workspace}", { workspace: business ?? workspace.name })
+              : null;
   const wrong = !status && p.connected && p.state !== "ready" && !unfinished && why;
   const sub =
     status ??
@@ -539,6 +545,7 @@ export function ProviderRow({
         {settings && !status && works(p) && <LastReply at={p.answered_at} />}
         {due && <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">{due}</p>}
         {detect.error && <ErrorNote error={detect.error} onRetry={() => detect.mutate({ id: p.id })} />}
+        {choose.error}
         {connectionError && <ErrorNote error={connectionError} />}
         {may && openCode && setupOpenCode && (
           <div className="pb-2 pl-11 narrow:pl-0">

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type Provider, useAction, useOperations } from "@/engine";
+import { type Provider, useAction } from "@/engine";
 import type { Choice } from "@/contracts";
 import { useBusinessName } from "./where";
 import { t } from "@/i18n";
@@ -8,15 +8,14 @@ import { Button, Dialog, ErrorNote } from "@/kit";
 import { hasRoute } from "@/features/start/route";
 import { works } from "./ask";
 import { ModelPick } from "./model-pick";
+import { useDefaultGuard } from "./default-review";
 import { sameAi } from "./required";
 
 // Share the same account review for changing a model in place and switching
 // accounts. Older servers do not understand the optional transaction guard.
 export function useDefaultChoice(done?: () => void) {
   const client = useQueryClient();
-  const schema = useOperations().data?.get("providers.set_default")?.input_schema as
-    { properties?: Record<string, unknown> } | undefined;
-  const guarded = !!schema?.properties?.reviewed;
+  const guarded = useDefaultGuard();
   const [mismatch, setMismatch] = useState(false);
   const refresh = async () => {
     await Promise.all(
@@ -56,7 +55,7 @@ export function useDefaultChoice(done?: () => void) {
   ) : (
     save.error && <ErrorNote error={save.error} />
   );
-  return { refresh, submit, pending: save.isPending, guarded, error };
+  return { refresh, submit, pending: save.isPending, id: save.variables?.id, guarded, error };
 }
 
 // Changing a sign-in affects every workspace. Keep the old account and model
