@@ -34,9 +34,7 @@
 
 use crate::db::Tx;
 use crate::policy::spending;
-use crate::vault::{
-    BROWSER_SAVED_SIGNIN_PREFIX, MAIL_REPLY_PREFIX, browser_saved_signin_glob, clear_browser_saved_signins,
-};
+use crate::vault::{BROWSER_SAVED_SIGNIN_PREFIX, MAIL_REPLY_PREFIX, browser_saved_signin_glob};
 use crate::{Kernel, Ms, Result, hold};
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -449,18 +447,7 @@ fn put_back(
     elsewhere: bool,
 ) -> Result<()> {
     k.db().write(|tx| {
-        clear_browser_saved_signins(tx)?;
-        // A working copy may already have been sent or discarded. Its version
-        // and vault value must come from the same uninterrupted editor history.
-        if has(tx, "inbox_mail_recovery")? {
-            tx.execute("DELETE FROM inbox_mail_recovery", [])?;
-        }
-        if has(tx, "secrets")? {
-            tx.execute("DELETE FROM secrets WHERE name GLOB ?", [format!("{MAIL_REPLY_PREFIX}*")])?;
-        }
-        // A previous account pool may have been turned off since the backup.
-        // Requiring a fresh review also invalidates waiting offers.
-        tx.execute("DELETE FROM settings WHERE key GLOB 'account:primary-pool:*'", [])?;
+        crate::db::clear_local_snapshot_state(tx)?;
         // A copy cannot prove uninterrupted permission to draft from a Slack
         // thread. Keep the conversation and routing preferences, but require
         // a fresh grant. Old queued jobs are tied to the previous grant ID.

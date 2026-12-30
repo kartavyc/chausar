@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::broadcast;
 
 mod snapshot;
-pub use snapshot::snapshot_to;
+pub use snapshot::{clear_local_snapshot_state, snapshot_to};
 
 /// One forward-only schema step. Never edit one that has shipped: add another.
 #[derive(Debug, Clone, Copy)]

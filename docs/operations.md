@@ -102,9 +102,14 @@ chausar restore --latest            # or: chausar restore <backup folder>
 chausar start
 ```
 
+An unfinished Inbox reply survives a normal restart on the same computer. Backups omit these
+temporary copies and the permission to choose an AI account automatically. Restoring even an
+older backup clears both. Save a reply as a draft to include it in a backup. After restoring, review
+the accounts again before enabling automatic selection.
+
 What was there before (the database and the file folders) moves to `<home>/replaced/<ms>/` and is
-kept for recovery. Chausar clears saved browser sign-ins from the database it replaces when it can
-read that database. The step is written down first. If the computer stops part way, the next start
+kept for recovery. When the old database is readable, Chausar removes its saved browser sign-ins,
+unfinished reply copies and automatic account selections. The step is written down first. If the computer stops part way, the next start
 finishes it or puts everything back as it was.
 
 A backup made before files were part of backups brings back the database only; the app and the

@@ -354,7 +354,7 @@ fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> 
     if until == 6 {
         return Ok(kept);
     }
-    clear_replaced_browser_signins(&kept.join(DB))?;
+    clear_replaced_local_state(&kept.join(DB))?;
     finish(home);
     std::fs::remove_file(home.join(RESTORING))?;
     Ok(kept)
@@ -364,23 +364,23 @@ fn clear_restored_credentials(path: &Path) -> anyhow::Result<()> {
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     chausar_server::clear_restored_account_credentials(&mut db)
         .context("could not clear account credentials from the restored database")?;
-    clear_browser_signins(&db).context("could not clear browser sign-ins from the restored database")
+    clear_local_state(&db).context("could not clear device-local state from the restored database")
 }
 
-fn clear_browser_signins(db: &Connection) -> rusqlite::Result<()> {
-    if chausar_kernel::vault::clear_browser_saved_signins(db)? > 0 {
+fn clear_local_state(db: &Connection) -> rusqlite::Result<()> {
+    if chausar_kernel::db::clear_local_snapshot_state(db)? > 0 {
         // These are offline copies. Rebuild to clear earlier freed pages and fold away the WAL.
         db.execute_batch("PRAGMA journal_mode=DELETE; VACUUM;")?;
     }
     Ok(())
 }
 
-fn clear_replaced_browser_signins(path: &Path) -> anyhow::Result<()> {
+fn clear_replaced_local_state(path: &Path) -> anyhow::Result<()> {
     if !path.exists() {
         return Ok(());
     }
     let result = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
-        .and_then(|db| clear_browser_signins(&db));
+        .and_then(|db| clear_local_state(&db));
     match result {
         // A restore can replace a damaged file. Keep it available for database recovery.
         Err(rusqlite::Error::SqliteFailure(e, _))
@@ -388,7 +388,7 @@ fn clear_replaced_browser_signins(path: &Path) -> anyhow::Result<()> {
         {
             Ok(())
         }
-        result => result.context("could not clear browser sign-ins from the replaced database"),
+        result => result.context("could not clear device-local state from the replaced database"),
     }
 }
 
@@ -590,7 +590,7 @@ pub fn recover(home: &Path) -> anyhow::Result<Option<bool>> {
     } else {
         // An earlier engine may have installed the copy before it knew to clear credentials.
         clear_restored_credentials(&home.join(DB))?;
-        clear_replaced_browser_signins(&j.kept.join(DB))?;
+        clear_replaced_local_state(&j.kept.join(DB))?;
         finish(home);
         tracing::info!(from = %j.from.display(), "a restore stopped at its last step was finished");
     }
