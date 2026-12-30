@@ -68,3 +68,48 @@ for (const hi of [true, false])
       expect(errors).toEqual([]);
     },
   );
+
+test("the installed web share handler keeps untrusted text local until the member chooses a draft", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Stationery");
+  const chat = (await app.call("conversations.create", { title: "Supplies" }, ws)) as Conversation;
+  const { code } = (await app.call("devices.pair_start", {
+    name: "Paper",
+    role: "member",
+    workspaces: [ws],
+  })) as Pairing;
+  const input = 'Pens <img src="x" onerror="alert(1)"> & $&';
+  const sent: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("/api/") && req.postData()?.includes("Pens"))
+      sent.push(new URL(req.url()).pathname);
+  });
+  await page.goto(app.url + "/phone/");
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await page.goto("about:blank");
+  await page.setContent(
+    `<form action="${app.url}/phone/share" method="POST"><input name="text"><button>Share</button></form>`,
+  );
+  await page.getByRole("textbox").fill(input);
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect(page.getByText("Shared text · not sent")).toBeVisible();
+  expect(page.url()).toBe(app.url + "/phone/");
+  await page.locator("#pair-code").fill(code);
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Review access");
+  await click("Join");
+  await click("Stationery");
+  await click("Supplies");
+  await page.getByRole("textbox").fill("Existing draft");
+  await page.getByText("Review text").click();
+  await expect(page.getByText(input, { exact: true })).toBeVisible();
+  await expect(page.locator("aside img")).toHaveCount(0);
+  await click("Add to this draft");
+  await expect(page.getByRole("textbox")).toHaveValue("Existing draft\n" + input);
+  expect(sent).toEqual([]);
+  expect(await app.call("messages.list", { conversation_id: chat.id }, ws)).toEqual([]);
+  await click("Hide");
+  await expect(page.getByText(input)).toHaveCount(0);
+});

@@ -24,6 +24,16 @@ writeFileSync(
     start_url: "./",
     scope: "./",
     display: "standalone",
+    share_target: {
+      action: "./share",
+      method: "POST",
+      enctype: "application/x-www-form-urlencoded",
+      params: { title: "title", text: "text", url: "url" },
+    },
+    shortcuts: [
+      { name: "Member chat · सदस्य चैट", url: "./" },
+      { name: "Join a business · कारोबार से जुड़ें", url: "./#join" },
+    ],
     background_color: "#fbfbfa",
     theme_color: "#16181b",
     icons: [{ src: "icon.svg", type: "image/svg+xml", sizes: "any" }],

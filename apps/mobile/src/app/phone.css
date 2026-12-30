@@ -141,3 +141,19 @@ nav {
   padding: 1rem;
   border-left: 3px solid #cc741c;
 }
+aside {
+  border: 1px solid var(--line);
+  padding: 1rem;
+  border-radius: 0.8rem;
+  margin-block: 1rem;
+}
+aside summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+aside details p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 30svh;
+  overflow-y: auto;
+}

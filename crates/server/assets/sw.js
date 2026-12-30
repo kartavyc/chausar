@@ -12,8 +12,13 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET" || req.mode !== "navigate") return;
+  if (req.mode !== "navigate") return;
   const url = new URL(req.url);
+  if (req.method === "POST" && url.origin === self.location.origin && url.pathname === "/phone/share") {
+    event.respondWith(receiveShare(req));
+    return;
+  }
+  if (req.method !== "GET") return;
   if (url.origin !== self.location.origin || /^\/(api|rpc|health|assets|icons)(\/|$)/.test(url.pathname)) return;
   // Never substitute content for an error returned by the engine, especially a denial.
   event.respondWith(fetch(req).catch(() => offlinePage()));
@@ -108,3 +113,40 @@ self.addEventListener("notificationclick", (e) => {
     }),
   );
 });
+
+// A PWA share is a navigation into a fresh page. Only request the public
+// shell from the server. Never forward the form, cache it or put it in a URL.
+async function receiveShare(req) {
+  const reject = () => new Response("Could not open this text. / यह टेक्स्ट नहीं खुला।", {
+    status: 400, headers: {"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"}
+  });
+  try {
+    if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get("content-type") || "") ||
+        !req.body || Number(req.headers.get("content-length")) > 65536) return reject();
+    const reader = req.body.getReader();
+    const decoder = new TextDecoder();
+    let size = 0, data = "";
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 65536) { await reader.cancel(); return reject(); }
+      data += decoder.decode(value,{stream:true});
+    }
+    const form = new URLSearchParams(data + decoder.decode());
+    const incoming = [...new Set(["title","text","url"].map(key => form.get(key)?.trim()).filter(Boolean))].join("\n");
+    if (!incoming || incoming.length > 8000) return reject();
+    const response = await fetch("/phone/", {credentials:"omit",cache:"no-store",redirect:"error"});
+    if (!response.ok) return response;
+    const shell = await response.text();
+    const mark = '<main id="app"></main>';
+    if (!shell.includes(mark)) return reject();
+    const text = incoming.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+    const headers = new Headers(response.headers);
+    for (const key of ["content-length","content-encoding","etag","last-modified"]) headers.delete(key);
+    headers.set("cache-control","no-store");
+    return new Response(shell.replace(mark, () => '<div hidden id="incoming-share">'+text+'</div>'+mark),{headers});
+  } catch {
+    return reject();
+  }
+}

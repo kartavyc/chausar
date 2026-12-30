@@ -1,5 +1,13 @@
 import { MobileSessionController } from "./session-controller.mjs";
 const session = new MobileSessionController({ baseUrl: location.origin });
+const incoming = document.getElementById("incoming-share");
+let shared = incoming?.textContent || "";
+if (incoming) {
+  incoming.replaceChildren();
+  incoming.remove();
+  history.replaceState(null, "", "/phone/");
+}
+const focusCode = location.hash === "#join";
 let codeHint =
   /^#code=([a-z0-9]{4}-?[a-z0-9]{4})$/i.exec(location.hash)?.[1] || "";
 if (location.hash) history.replaceState(null, "", location.pathname);
@@ -29,6 +37,7 @@ function teardown() {
   epoch++;
   codeHint = "";
   offer = null;
+  shared = "";
   session.disconnectLocal();
   root.replaceChildren();
   busy = false;
@@ -36,6 +45,7 @@ function teardown() {
   notice = "";
 }
 function hide() {
+  shared = "";
   if (!session.hasSession) {
     teardown();
     return;
@@ -144,6 +154,36 @@ function render() {
   if (session.hasSession && !session.locked)
     button(head, say("Hide", "छिपाएँ"), hide).id = "hide";
   if (notice) tag(root, "p", notice).setAttribute("role", "alert");
+  if (shared) {
+    const panel = tag(root, "aside");
+    tag(
+      panel,
+      "strong",
+      say("Shared text · not sent", "साझा टेक्स्ट · भेजा नहीं गया"),
+    );
+    tag(
+      panel,
+      "p",
+      say(
+        "Check the source and the recipient. This text is cleared if you switch apps.",
+        "स्रोत और प्राप्तकर्ता जाँचें। ऐप बदलने पर यह टेक्स्ट मिट जाएगा।",
+      ),
+    );
+    const details = tag(panel, "details");
+    tag(details, "summary", say("Review text", "टेक्स्ट जाँचें"));
+    tag(details, "p", shared);
+    if (session.activeConversationId) {
+      button(details, say("Add to this draft", "इस ड्राफ़्ट में जोड़ें"), () => {
+        draft = [draft, shared].filter(Boolean).join("\n");
+        shared = "";
+        render();
+      });
+    }
+    button(panel, say("Discard text", "टेक्स्ट हटाएँ"), () => {
+      shared = "";
+      render();
+    });
+  }
   if (!session.hasSession) {
     draft = "";
     tag(root, "h1", say("Join a business", "कारोबार से जुड़ें"));
@@ -206,6 +246,7 @@ function render() {
     code.type = "password";
     code.autocomplete = "off";
     code.required = true;
+    if (focusCode) code.focus();
     const name = tag(
       tag(form, "label", say("Phone name", "फ़ोन का नाम")),
       "input",
