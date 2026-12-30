@@ -145,7 +145,7 @@
         "id": "OB-agents-024",
         "status": "partial",
         "file": "ui/tests/e2e/agent-tables.spec.ts",
-        "note": "Agents can own the structure of new record tables. Workspace owners can install live dashboard views. Access is through Chausar’s record operations. Arbitrary SQL is unavailable."
+        "note": "An owner can open live records from an agent’s settings, review visibility and share or revoke a shortcut for an eligible teammate. Existing access still governs reads and changes. English and Hindi checks cover restart, stale reviews and loss of access. Direct SQL and table deletion are unavailable."
       },
       {
         "id": "OB-agents-025",

@@ -645,6 +645,12 @@ export type AgentStartedChats = {
 
 export type AgentState = "active" | "paused" | "archived";
 
+export type AgentTableLinks = {
+  workspace_id: string;
+  tables: Record<string, TableLinks>;
+  eligible: string[];
+};
+
 export type AgentTemplate = {
   id: string;
   /** What it is good for, for the owner. */
@@ -18478,6 +18484,18 @@ export type SetSuggestions = {
   local_only?: boolean;
 };
 
+export type SetTableLink = {
+  workspace_id: string;
+  table: string;
+  version: number;
+  revision: string;
+  creator_id: string;
+  creator_name?: string | null;
+  recipient_id: string;
+  recipient_name?: string | null;
+  share: boolean;
+};
+
 export type SetTeamAdmin = {
   revision: string;
   /** Omit to withdraw the current delegation. */
@@ -20102,6 +20120,11 @@ export type TableIn = {
   all?: boolean;
 };
 
+export type TableLinks = {
+  revision?: string;
+  recipients?: string[];
+};
+
 export type TableOut = {
   /** What the file was called, when it is known. */
   name?: string | null;
@@ -21317,6 +21340,8 @@ export type TypeDef = {
   origin?: string | null;
   /** The creating agent, if only that agent and the workspace owner may change the columns. This never gives access to a record or to the operation itself. */
   schema_agent_id?: string | null;
+  /** Highlighted for the calling agent in objects.types. This is not a permission. */
+  shared_with_me?: boolean | null;
   /** Built into Chausar. Its own fields cannot be removed or changed in kind. */
   builtin?: boolean;
   /** A money document: change it with `money.*`, never with `objects.update`. */
@@ -25790,6 +25815,10 @@ export interface Ops {
   "objects.related": { input: Related; output: RecordLink[] };
   /** Bring back an archived record (write) */
   "objects.restore": { input: ById; output: Object };
+  /** Change an agent table link (write) */
+  "objects.set_table_link": { input: SetTableLink; output: Done };
+  /** Review agent table links (read) */
+  "objects.table_links": { input: Empty; output: AgentTableLinks };
   /** Look at one record type (read) */
   "objects.type_get": { input: TypeName; output: TypeDef };
   /** Create or change a record type (write) */
