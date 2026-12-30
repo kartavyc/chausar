@@ -5,6 +5,27 @@ use crate::{Money, Result, Tx, rusqlite::Connection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GenKind {
+    #[default]
+    Image,
+    Video,
+    /// Speech from text.
+    Voice,
+    /// A 3D model.
+    #[serde(rename = "3d")]
+    ThreeD,
+}
+
+/// Only content supplies this check, from the validated request or stored order.
+/// Read the current workspace selection inside the same transaction as policy.
+#[derive(Debug, Clone, Copy)]
+pub struct MediaReview {
+    pub kind: GenKind,
+    pub asks: fn(&Connection, &str, GenKind) -> Result<bool>,
+}
+
 /// Where an order stood when this was written down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

@@ -55,6 +55,11 @@ export const hi = {
   "Reuse only when retrying the same paid order.":
     "सिर्फ़ उसी पैसे वाले ऑर्डर की दोबारा कोशिश करते समय फिर से इस्तेमाल करें।",
   "With no prior spending permission": "अगर खर्च की अनुमति पहले से नहीं दी गई है",
+  "A saved permission cannot cover an unknown price.": "दाम पता न होने पर पहले से दी गई अनुमति लागू नहीं होती।",
+  "This workspace requires owner approval even with a saved permission.":
+    "इस कार्यक्षेत्र में पहले से अनुमति होने पर भी मालिक की मंज़ूरी चाहिए।",
+  "1 step needs owner approval": "1 कदम के लिए मालिक की मंज़ूरी चाहिए",
+  "{n} steps need owner approval": "{n} कदमों के लिए मालिक की मंज़ूरी चाहिए",
   "1 step may need cost approval": "1 कदम के खर्च के लिए मंज़ूरी लग सकती है",
   "{n} steps may need cost approval": "{n} कदमों के खर्च के लिए मंज़ूरी लग सकती है",
   "Known estimates only · {amount}": "सिर्फ़ उपलब्ध अनुमानों का जोड़ · {amount}",

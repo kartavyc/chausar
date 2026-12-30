@@ -8,7 +8,7 @@ use chausar_kernel::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -151,7 +151,9 @@ pub struct PaidGenerationLimit {
     pub open_limit: Option<OpenMediaLimit>,
     /// Omit to preserve the workspace approval rule.
     pub always_ask: Option<bool>,
-    /// Required with always_ask or open_limit. Use the revision shown by content.spend.
+    /// Extra approval for selected paid media. Omit to preserve, [] to clear.
+    pub ask_kinds: Option<BTreeSet<GenKind>>,
+    /// Required with ask_kinds, always_ask or open_limit. Use the revision shown by content.spend.
     pub revision: Option<String>,
 }
 
@@ -248,7 +250,7 @@ fn change_limit(c: &Ctx, i: PaidGenerationLimit) -> Result<PaidGenerationLimit> 
     }
     c.write(|tx| {
         let current = limits(tx, ws)?;
-        if i.always_ask.is_some() || i.open_limit.is_some() || i.revision.is_some() {
+        if i.ask_kinds.is_some() || i.always_ask.is_some() || i.open_limit.is_some() || i.revision.is_some() {
             review::change(tx, ws, current, i.always_ask, i.revision.as_deref())?;
         }
         let open = match i.open_limit {
@@ -261,12 +263,19 @@ fn change_limit(c: &Ctx, i: PaidGenerationLimit) -> Result<PaidGenerationLimit> 
              ON CONFLICT(workspace_id) DO UPDATE SET units=excluded.units,open_limit=excluded.open_limit",
             params![ws, i.units, open],
         )?;
+        if let Some(kinds) = &i.ask_kinds {
+            tx.execute(
+                "UPDATE content_paid_limits SET ask_kinds=? WHERE workspace_id=?",
+                params![serde_json::to_string(kinds)?, ws],
+            )?;
+        }
         tx.emit(NewEvent::new(ws, "content", "paid_limit", ws, json!({"units":i.units,"open_limit":open})))?;
-        let (always_ask, revision) = review::current(tx, ws, (i.units, open))?;
+        let (always_ask, ask_kinds, revision) = review::current(tx, ws, (i.units, open))?;
         Ok(PaidGenerationLimit {
             units: i.units,
             open_limit: Some(open.map_or(OpenMediaLimit::Off, OpenMediaLimit::Units)),
             always_ask: Some(always_ask),
+            ask_kinds: Some(ask_kinds),
             revision: Some(revision),
         })
     })
@@ -290,6 +299,8 @@ pub struct GenerationSpend {
     pub limit: u32,
     /// Extra owner review of all paid generation by agents and workflows.
     pub always_ask: bool,
+    /// Kept even while the broader all-media rule is on.
+    pub ask_kinds: BTreeSet<GenKind>,
     pub revision: String,
 }
 
@@ -353,7 +364,7 @@ fn report(c: &Ctx) -> Result<GenerationSpend> {
             }
         }
         let (limit, open_limit) = limits(db, ws)?;
-        let (always_ask, revision) = review::current(db, ws, (limit, open_limit))?;
+        let (always_ask, ask_kinds, revision) = review::current(db, ws, (limit, open_limit))?;
         Ok(GenerationSpend {
             actual: actual.into_values().collect(),
             estimates: estimates.into_values().collect(),
@@ -365,6 +376,7 @@ fn report(c: &Ctx) -> Result<GenerationSpend> {
             open_units: open_units(db, ws, None)?,
             limit,
             always_ask,
+            ask_kinds,
             revision,
         })
     })

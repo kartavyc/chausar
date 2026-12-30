@@ -206,7 +206,9 @@ test("a real correction updates the open preview, prices only the known order an
   await expect(costs).toContainText("Known estimates only · $0.01");
   await expect(costs).toContainText("1 step has no fixed cost yet.");
   await expect(costs).toContainText("fictional/unlisted-model");
-  await expect(costs).toContainText("2 steps may need cost approval");
+  await expect(costs).toContainText("1 step needs owner approval");
+  await expect(costs).toContainText("1 step may need cost approval");
+  await expect(costs).toContainText("A saved permission cannot cover an unknown price.");
   await button("Review Cover proof").click();
   await expect(preview.getByRole("combobox", { name: "Show the step" })).toContainText("Cover proof");
   await preview.getByRole("button", { name: "Close", exact: true }).click();

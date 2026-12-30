@@ -1,10 +1,12 @@
 import { useQueries } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import type { GenerateInput, Quote } from "@/contracts";
+import type { GenerateInput, GenerationSpend, Quote } from "@/contracts";
 import { asError, type EngineError, opQuery, useEngine, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { money } from "@/kit";
-import { estimate, type Order } from "./orders";
+import { needsReview } from "../content/media-approval";
+import { mediaKind } from "./request";
+import { decision, estimate, type Order } from "./orders";
 
 export type Price = { data?: Quote; error: EngineError | null; refetch: () => unknown };
 type Display = (read: (row: Order) => Price | undefined) => ReactNode;
@@ -37,18 +39,44 @@ function Several({ asks, children }: { asks: GenerateInput[]; children: Display 
   });
 }
 
-export function Summary({ rows, read }: { rows: Order[]; read: Parameters<Display>[0] }) {
-  const { totals, unknown, approvals } = estimate(rows, (row) => {
+// Missing step inputs do not establish a provider's price. Only an actual
+// unpriced quote, or a rule on a known paid type, establishes mandatory review.
+export function approvalReason(row: Order, quote?: Quote, report?: GenerationSpend) {
+  if (row.captions || row.step.paused || decision(row.input) !== "approval" || quote?.paid === false) return;
+  if (quote?.paid && !quote.amount) return "price";
+  const kind = mediaKind((row.input as GenerateInput | undefined)?.kind);
+  if (kind && (quote?.paid || row.request?.provider?.paid) && needsReview(report, kind)) return "rule";
+}
+
+export function Summary({
+  rows,
+  read,
+  report,
+}: {
+  rows: Order[];
+  read: Parameters<Display>[0];
+  report?: GenerationSpend;
+}) {
+  const priceOf = (row: Order) => {
     const price = read(row);
     return price?.error ? undefined : price?.data;
-  });
+  };
+  const { totals, unknown, approvals } = estimate(rows, priceOf);
+  const required = rows.filter((row) => approvalReason(row, priceOf(row), report)).length;
   if (!approvals) return null;
   const amount = totals.map((m) => money(m, { exact: true })).join(" · ");
   return (
     <div className="space-y-1 border-l-2 border-field pl-3">
-      <p className="font-medium">
-        {tn(approvals, "1 step may need cost approval", "{n} steps may need cost approval")}
-      </p>
+      {required > 0 && (
+        <p className="font-medium">
+          {tn(required, "1 step needs owner approval", "{n} steps need owner approval")}
+        </p>
+      )}
+      {approvals > required && (
+        <p className="font-medium">
+          {tn(approvals - required, "1 step may need cost approval", "{n} steps may need cost approval")}
+        </p>
+      )}
       {amount && approvals > 1 && (
         <p className="nums">
           {unknown

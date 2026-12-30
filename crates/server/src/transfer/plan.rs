@@ -243,6 +243,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("content_collection_items", Data),
     ("content_collections", Data),
     ("content_generations", Data),
+    // Run and open-order caps and per-type approval requirements only restrict spending.
     ("content_paid_limits", Data),
     ("content_project_versions", Data),
     ("content_projects", Data),

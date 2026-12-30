@@ -26,7 +26,9 @@ async fn only_the_owner_can_change_the_reviewed_workspace_settings() {
         let c = owner(&k);
         let first = report(&c).await;
         assert_eq!(first["always_ask"], false);
-        let change = update(&first, true, 4);
+        assert_eq!(first["ask_kinds"], json!([]));
+        let mut change = update(&first, true, 4);
+        change["ask_kinds"] = json!(["3d", "voice"]);
         let member = c.clone().with_actor(Actor::Person { device_id: "dev".into(), role: Role::Member });
         for caller in [agent(&k, "agt_artist"), member] {
             assert_eq!(
@@ -42,6 +44,7 @@ async fn only_the_owner_can_change_the_reviewed_workspace_settings() {
         );
         c.call("content.paid_limit", change).await.unwrap();
         assert_eq!(report(&elsewhere).await["always_ask"], false);
+        assert_eq!(report(&elsewhere).await["ask_kinds"], json!([]));
         // A legacy client cannot accidentally turn off the stricter rule.
         c.call("content.paid_limit", json!({"units":2})).await.unwrap();
         assert_eq!(
@@ -54,6 +57,7 @@ async fn only_the_owner_can_change_the_reviewed_workspace_settings() {
     let saved = report(&c).await;
     assert_eq!(saved["always_ask"], true);
     assert_eq!(saved["limit"], 2);
+    assert_eq!(saved["ask_kinds"], json!(["voice", "3d"]));
     assert_eq!(
         c.call("content.paid_limit", update(&saved, false, 101)).await.unwrap_err().code,
         Code::InvalidInput
@@ -123,4 +127,29 @@ async fn review_overrides_an_allowance_even_for_a_queued_order_and_preserves_the
     assert_eq!(artist.call(TOOL, order.clone()).await.unwrap_err().code, Code::Denied);
     c.call("content.paid_limit", update(&report(&c).await, false, 8)).await.unwrap();
     assert_eq!(artist.call(TOOL, order).await.unwrap_err().code, Code::Denied);
+}
+
+#[tokio::test]
+async fn category_edits_alone_invalidate_stale_settings_and_do_not_relax_the_global_rule() {
+    let k = open(testkit::temp_home());
+    let c = owner(&k);
+    let old = report(&c).await;
+    let change = |kinds: Value| json!({"units":8,"ask_kinds":kinds,"revision":old["revision"]});
+    assert_eq!(
+        c.call("content.paid_limit", change(json!(["unknown"]))).await.unwrap_err().code,
+        Code::InvalidInput
+    );
+    assert_eq!(
+        c.call("content.paid_limit", json!({"units":8,"ask_kinds":["video"]})).await.unwrap_err().code,
+        Code::Conflict
+    );
+    let saved = c.call("content.paid_limit", change(json!(["video"]))).await.unwrap();
+    assert_eq!(saved["ask_kinds"], json!(["video"]));
+    assert_eq!(c.call("content.paid_limit", change(json!([]))).await.unwrap_err().code, Code::Conflict);
+    let all = c.call("content.paid_limit", update(&saved, true, 8)).await.unwrap();
+    assert_eq!(all["ask_kinds"], json!(["video"]));
+    let clear = json!({"units":8,"ask_kinds":[],"revision":all["revision"]});
+    let cleared = c.call("content.paid_limit", clear).await.unwrap();
+    assert_eq!(cleared["ask_kinds"], json!([]));
+    assert_eq!(cleared["always_ask"], true);
 }

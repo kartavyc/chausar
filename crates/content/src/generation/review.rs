@@ -1,12 +1,14 @@
-//! The workspace's extra approval is a real ask rule. It uses the normal approval
-//! inbox, sees the full quote and never substitutes an allowance for an owner's yes.
-use super::{Quote, pin, provider};
+//! The all-media ask rule and per-kind checks both use the approval inbox.
+//! Neither can be satisfied by a standing allowance.
+use super::{GenKind, Quote, pin, provider};
 use chausar_kernel::approval::{self, ApprovalState};
+use chausar_kernel::paid_media::MediaReview;
 use chausar_kernel::policy::{self, Limits, PolicyInput, Question, Rule, Scope};
-use chausar_kernel::rusqlite::Connection;
+use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{Autonomy, Code, Ctx, Effect, Error, Facts, NewEvent, Result, Tx, base, json_col};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 const ORIGIN: &str = "owner:paid-media";
 const TOOL: &str = "content.generate";
@@ -33,11 +35,34 @@ fn rules(db: &Connection, ws: &str) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-pub(super) fn current(db: &Connection, ws: &str, limits: (u32, Option<u32>)) -> Result<(bool, String)> {
+fn selection(db: &Connection, ws: &str) -> Result<BTreeSet<GenKind>> {
+    Ok(db
+        .query_row("SELECT ask_kinds FROM content_paid_limits WHERE workspace_id=?", [ws], |r| {
+            json_col(r, "ask_kinds")
+        })
+        .optional()?
+        .unwrap_or_default())
+}
+
+pub(super) fn media(kind: GenKind) -> MediaReview {
+    MediaReview { kind, asks: |db, ws, kind| Ok(selection(db, ws)?.contains(&kind)) }
+}
+
+pub(super) fn current(
+    db: &Connection,
+    ws: &str,
+    limits: (u32, Option<u32>),
+) -> Result<(bool, BTreeSet<GenKind>, String)> {
+    let kinds = selection(db, ws)?;
     let ids = rules(db, ws)?;
-    let revision =
-        pin::digest(&[ws.into(), limits.0.to_string(), serde_json::to_string(&limits.1)?, ids.join(",")]);
-    Ok((!ids.is_empty(), revision))
+    let revision = pin::digest(&[
+        ws.into(),
+        limits.0.to_string(),
+        serde_json::to_string(&limits.1)?,
+        ids.join(","),
+        serde_json::to_string(&kinds)?,
+    ]);
+    Ok((!ids.is_empty(), kinds, revision))
 }
 
 pub(super) fn change(
@@ -47,7 +72,7 @@ pub(super) fn change(
     ask: Option<bool>,
     revision: Option<&str>,
 ) -> Result<()> {
-    let (active, expected) = current(tx, ws, limits)?;
+    let (active, _, expected) = current(tx, ws, limits)?;
     if revision != Some(&expected) {
         return Err(Error::conflict(
             "Paid media settings changed. Check the current settings and try again.",
@@ -103,8 +128,9 @@ fn changed() -> Error {
 
 /// The original decision counted any allowance. Never spend a second allowance
 /// at dispatch, or let an explicit approval override a later denial.
-fn check(tx: &Tx, ws: &str, quote: &Quote, review: &Review) -> Result<Option<String>> {
+fn check(tx: &Tx, ws: &str, quote: &Quote, kind: GenKind, review: &Review) -> Result<Option<String>> {
     let facts = Facts {
+        media_review: Some(media(kind)),
         amount: quote.amount.clone(),
         connector: provider(&quote.provider)?.connector.map(str::to_owned),
         effect: Some(Effect::Spend),
@@ -133,7 +159,14 @@ fn check(tx: &Tx, ws: &str, quote: &Quote, review: &Review) -> Result<Option<Str
     }
 }
 
-pub(super) fn bind(c: &Ctx, tx: &Tx, ws: &str, quote: &Quote, input: &mut Value) -> Result<()> {
+pub(super) fn bind(
+    c: &Ctx,
+    tx: &Tx,
+    ws: &str,
+    quote: &Quote,
+    kind: GenKind,
+    input: &mut Value,
+) -> Result<()> {
     if c.actor.run_id().is_none() {
         return Ok(());
     }
@@ -161,28 +194,32 @@ pub(super) fn bind(c: &Ctx, tx: &Tx, ws: &str, quote: &Quote, input: &mut Value)
             }
         }
     }
-    review.allowance = check(tx, ws, quote, &review)?;
+    review.allowance = check(tx, ws, quote, kind, &review)?;
     input["_review"] = serde_json::to_value(review)?;
     Ok(())
 }
 
 /// Only before the first submission. A changed rule cannot interrupt receipt recovery.
 pub(super) fn before_dispatch(tx: &Tx, ws: &str, id: &str) -> Result<()> {
-    let (automated, saved, quote): (bool, Option<String>, Quote) = tx.query_row(
-        "SELECT paid_run IS NOT NULL, json_extract(input,'$._review'), quote
+    let (automated, saved, quote, kind): (bool, Option<String>, Quote, GenKind) = tx.query_row(
+        "SELECT paid_run IS NOT NULL, json_extract(input,'$._review'), quote, kind
          FROM content_generations WHERE workspace_id=? AND id=?",
         [ws, id],
-        |r| Ok((r.get(0)?, r.get(1)?, json_col(r, "quote")?)),
+        |r| Ok((r.get(0)?, r.get(1)?, json_col(r, "quote")?, chausar_kernel::enum_col(r, "kind")?)),
     )?;
     if !automated {
         return Ok(());
     }
     let Some(saved) = saved else {
         // Pre-upgrade orders have no proof of individual review.
-        return if rules(tx, ws)?.is_empty() { Ok(()) } else { Err(changed()) };
+        return if rules(tx, ws)?.is_empty() && !selection(tx, ws)?.contains(&kind) {
+            Ok(())
+        } else {
+            Err(changed())
+        };
     };
     let review: Review = serde_json::from_str(&saved)?;
-    if check(tx, ws, &quote, &review)? != review.allowance {
+    if check(tx, ws, &quote, kind, &review)? != review.allowance {
         return Err(changed());
     }
     Ok(())

@@ -32,3 +32,25 @@ export function OrderLimits({ report, automated }: { report: GenerationSpend; au
     </div>
   );
 }
+
+// A preview is for one new request. A retry can still recover its original receipt.
+export function OrderWarning({
+  report,
+  count,
+  automated,
+}: {
+  report: GenerationSpend;
+  count: number;
+  automated?: boolean;
+}) {
+  if (automated && count > report.limit)
+    return <p>{t("This order exceeds the limit for one run, even with approval.")}</p>;
+  const orders = openOrders(report);
+  if (orders?.open_limit != null && count > orders.open_limit - orders.open_units)
+    return (
+      <p>
+        {t("There is no room for this new order at the current workspace limit. Check open orders first.")}
+      </p>
+    );
+  return null;
+}

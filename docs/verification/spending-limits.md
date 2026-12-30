@@ -17,6 +17,12 @@ Content counts paid pictures and videos per automated run and across open orders
 - A missing provider job ID leaves one image uncertain. Repeating the order returns the existing generation. A second agent, a workflow and the owner cannot use the occupied slot. Another workspace has no open units and cannot record this bill.
 - Recording USD 0.09 in the original workspace replaces the pending estimate and releases the slot. The workflow, second agent and owner can each order an image in turn. Both agents and the workflow remain at their individual one-image limits even after all slots are free. The account limit set in the other workspace still has its full USD 0.01 available.
 
+## Approval by media type
+
+In Spending limit, choose **Edit media approvals and limits**. The same settings appear in Content under Generations. Select pictures, videos, speech or 3D models. The all-media switch takes priority and keeps your selection for later. Clearing a selection grants no permission. An automated order without a price always needs approval. Free speech on the computer and price checks do not spend money.
+
+Workflow previews separate required approval from possible approval. Totals use each known estimate once per step, with currencies kept separate. Confirming a direct order covers only that order. Tightening a rule stops unapproved work before submission. Check any order already sent with the provider, even if its status is uncertain.
+
 ## Reproduce locally
 
 From the repository root with cached dependencies, run the three integration suites together.

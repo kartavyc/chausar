@@ -45,10 +45,24 @@ export const spendHi = {
     "स्वचालित ऑर्डर रोकने के लिए 0 चुनें या 100 तक कोई संख्या दें। मंज़ूरी देने पर भी यह सीमा लागू रहेगी।",
   "Always ask before agents or workflows order paid media":
     "एजेंट या कार्यप्रवाह के शुल्क वाला मीडिया बनवाने से पहले हर बार पूछें",
-  "This includes pictures, video, speech and 3D models in this workspace. Queued orders without approval will stop. Orders already sent may still cost money.":
-    "इसमें इस कार्यक्षेत्र की तस्वीरें, वीडियो, आवाज़ और 3D मॉडल शामिल हैं। कतार में बिना मंज़ूरी वाले अनुरोध रुक जाएँगे। पहले से भेजे अनुरोधों पर शुल्क लग सकता है।",
-  "Turning this off restores your usual rules. It grants no new permission to spend.":
-    "इसे बंद करने पर आपके सामान्य नियम फिर लागू होंगे। इससे ख़र्च करने की कोई नई अनुमति नहीं मिलती।",
+  "Choose which paid orders always need approval.": "चुनें कि किन शुल्क वाले ऑर्डरों को हर बार मंज़ूरी चाहिए।",
+  "This order exceeds the limit for one run, even with approval.":
+    "यह ऑर्डर मंज़ूरी मिलने पर भी एक रन की सीमा से ज़्यादा है।",
+  "There is no room for this new order at the current workspace limit. Check open orders first.":
+    "इस कार्यक्षेत्र की मौजूदा सीमा में इस नए ऑर्डर की जगह नहीं है। पहले लंबित ऑर्डर जाँचें।",
+  Speech: "आवाज़",
+  "3D models": "3D मॉडल",
+  "Edit media approvals and limits": "मीडिया की मंज़ूरी और सीमाएँ बदलें",
+  "These orders need approval even with a saved permission. Unapproved orders still in the queue will stop. Orders already sent may still cost money.":
+    "पहले से अनुमति होने पर भी इन ऑर्डरों के लिए मंज़ूरी चाहिए। कतार में बिना मंज़ूरी वाले ऐसे ऑर्डर रुक जाएँगे। पहले भेजे गए ऑर्डरों का शुल्क लग सकता है।",
+  "Other rules and limits still apply. Without a price, agents and workflows always need approval. You confirm your own orders directly.":
+    "बाकी नियम और सीमाएँ लागू रहेंगी। दाम पता न होने पर एजेंट और कार्यप्रवाह को हमेशा मंज़ूरी चाहिए। अपने ऑर्डर की पुष्टि आप ख़ुद करते हैं।",
+  "Agents and workflows always need owner approval for these paid orders · {types}":
+    "इन शुल्क वाले ऑर्डरों के लिए एजेंट और कार्यप्रवाह को हर बार मालिक की मंज़ूरी चाहिए · {types}",
+  "Agents and workflows need your approval for this type of order. Your confirmation here covers this order only.":
+    "ऐसे ऑर्डर के लिए एजेंट और कार्यप्रवाह को आपकी मंज़ूरी चाहिए। यहाँ आपकी पुष्टि सिर्फ़ इस ऑर्डर के लिए है।",
+  "If you agree, the provider can charge your account without an estimate.":
+    "आपकी सहमति पर सेवा देने वाली कंपनी बिना अनुमान बताए आपके खाते से शुल्क ले सकती है।",
   "Close and reopen this window to check the latest settings.": "ताज़ा सेटिंग देखने के लिए यह विंडो बंद करके फिर खोलें।",
   "Edit charge": "शुल्क बदलें",
   "Record charge": "शुल्क दर्ज करें",

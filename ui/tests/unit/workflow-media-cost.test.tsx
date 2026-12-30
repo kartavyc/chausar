@@ -87,8 +87,8 @@ it("shows the engine's estimate, its basis and what happens before spending", ()
   // Only reads: nothing that makes or sends media is called.
   expect(env.read.mock.calls.map(([op]) => op)).toEqual([
     "content.providers",
-    "content.generate_quote",
     "content.spend",
+    "content.generate_quote",
   ]);
   expect(html({ kind: "image", provider: "fal" })).toContain("Confirm cost is off");
 });
@@ -227,9 +227,56 @@ it("reviews each media order without quoting paused steps or adding different pa
   expect(html).not.toContain("Unrelated");
   expect(asked()).toHaveLength(1);
   expect(
-    env.read.mock.calls.every(([op]) => ["content.providers", "content.generate_quote"].includes(op)),
+    env.read.mock.calls.every(([op]) =>
+      ["content.providers", "content.generate_quote", "content.spend"].includes(op),
+    ),
   ).toBe(true);
   prefs.set({ ...prefsBefore, language: "hi" });
   expect(read()).toContain("मीडिया का खर्च");
   expect(renderToStaticMarkup(<MediaPrices steps={[]} />)).toBe("");
+});
+
+it("separates mandatory approval from possible approval, including fixed settings and unpriced models", () => {
+  const rules = { always_ask: false, ask_kinds: ["video"], limit: 4 };
+  env.read.mockImplementation((op: string) => ({
+    data: op === "content.providers" ? providers : op === "content.spend" ? rules : quote,
+  }));
+  const order = { kind: "image", provider: "fal", confirm_cost: true };
+  expect(html(order)).toContain("With no prior spending permission");
+  rules.limit = 0;
+  expect(html(order)).toContain("exceeds the limit for one run");
+  expect(html({ ...order, confirm_cost: false })).not.toContain("exceeds the limit for one run");
+  rules.limit = 4;
+  expect(html({ ...order, kind: "video" })).toContain("requires owner approval even with a saved permission");
+  expect(html({ ...order, kind: "video", confirm_cost: false })).not.toContain("requires owner approval");
+  const read = () =>
+    renderToStaticMarkup(
+      <MediaPrices
+        settings={{ values: { type: "image" } }}
+        steps={[
+          {
+            id: "a",
+            kind: "media",
+            config: { tool: "content.generate", input: { ...order, kind: "{{ settings.type }}" } },
+          },
+          {
+            id: "b",
+            kind: "media",
+            config: { tool: "content.generate", input: { ...order, confirm_cost: false } },
+          },
+          { id: "c", kind: "media", paused: true, config: { tool: "content.generate", input: order } },
+        ]}
+      />,
+    );
+  expect(read()).toContain("1 step may need cost approval");
+  rules.always_ask = true;
+  expect(read()).toContain("1 step needs owner approval");
+  expect(read()).not.toContain("may need cost approval");
+  rules.always_ask = false;
+  quote = { ...priced, amount: null };
+  expect(read()).toContain("A saved permission cannot cover an unknown price");
+  expect(read()).toContain("1 step needs owner approval");
+  prefs.set({ ...prefsBefore, language: "hi" });
+  expect(read()).toContain("1 कदम के लिए मालिक की मंज़ूरी चाहिए");
+  expect(read()).toContain("दाम पता न होने पर");
 });

@@ -70,7 +70,7 @@ pub(super) fn place(
             let account =
                 recovery::account(tx, &c.k, ws, p)?.ok_or_else(|| not_connected(i.kind, Some(p)))?;
             input["_account"] = json!(account.binding);
-            review::bind(c, tx, ws, q, &mut input)?;
+            review::bind(c, tx, ws, q, i.kind, &mut input)?;
             if let Some(key) = &key
                 && let Some(g) = existing(tx, ws, key, &i, &input["_account"], q)?
             {

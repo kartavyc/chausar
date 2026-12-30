@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Load, minorDigits, money, parseMoney } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
+import { ApprovalChoices, approvalSummary } from "./media-approval";
 import { openOrders, OrderLimits } from "./order-limits";
 
 function exact(value: Money) {
@@ -100,10 +101,7 @@ export function Spend() {
           </div>
           <p className="mt-1 text-sm text-fg2">
             {t("Each provider charges its connected account directly.")}{" "}
-            {current &&
-              (current.always_ask
-                ? t("The owner must approve each paid media request from an agent or workflow.")
-                : t("The workspace’s usual approval rules apply to paid media."))}
+            {current && approvalSummary(current.always_ask, report.ask_kinds)}
           </p>
           <p className="mt-1 text-sm text-mute">
             {t("Estimates exclude recorded charges. Pending jobs may still cost money.")}{" "}
@@ -112,7 +110,7 @@ export function Spend() {
           </p>
           {report.outstanding > 0 && <Pending report={report} />}
           {owner && edit && (
-            <Limit
+            <MediaLimitEditor
               original={edit}
               stale={
                 !!data.error || edit.limit !== report.limit || review(edit)?.revision !== current?.revision
@@ -144,13 +142,22 @@ function Pending({ report }: { report: GenerationSpend }) {
   );
 }
 
-function Limit({ original, stale, close }: { original: GenerationSpend; stale: boolean; close: () => void }) {
+export function MediaLimitEditor({
+  original,
+  stale,
+  close,
+}: {
+  original: GenerationSpend;
+  stale: boolean;
+  close: () => void;
+}) {
   const previous = review(original);
   const orders = previous && openOrders(original);
   const [enabled, enable] = useState(orders?.open_limit != null);
   const [open, setOpen] = useState(String(orders?.open_limit ?? ""));
   const [units, set] = useState(String(original.limit));
   const [ask, setAsk] = useState(previous?.always_ask ?? false);
+  const [selected, setSelected] = useState(original.ask_kinds);
   const save = useAction("content.paid_limit", { onSuccess: close });
   const changed = stale || save.error?.code === "conflict";
   const valid =
@@ -160,6 +167,7 @@ function Limit({ original, stale, close }: { original: GenerationSpend; stale: b
   const update = {
     units: Number(units),
     ...(previous && { always_ask: ask, revision: previous.revision }),
+    ...(previous && selected && { ask_kinds: selected }),
     ...(orders && { open_limit: enabled ? { units: Number(open) } : ("off" as const) }),
   };
   return (
@@ -228,22 +236,13 @@ function Limit({ original, stale, close }: { original: GenerationSpend; stale: b
         </div>
       )}
       {previous && (
-        <div className="mt-4 space-y-1 border-t border-line pt-4">
-          <Checkbox
-            checked={ask}
-            onChange={setAsk}
-            disabled={changed || save.isPending}
-            label={t("Always ask before agents or workflows order paid media")}
-          />
-          <p className="text-sm text-fg2">
-            {t(
-              "This includes pictures, video, speech and 3D models in this workspace. Queued orders without approval will stop. Orders already sent may still cost money.",
-            )}
-          </p>
-          <p className="text-sm text-fg2">
-            {t("Turning this off restores your usual rules. It grants no new permission to spend.")}
-          </p>
-        </div>
+        <ApprovalChoices
+          all={ask}
+          setAll={setAsk}
+          selected={selected}
+          setSelected={setSelected}
+          disabled={changed || save.isPending}
+        />
       )}
       {changed && (
         <p role="alert" className="mt-3 text-sm">

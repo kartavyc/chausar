@@ -666,6 +666,13 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
             return Ok(say(Rule::Ask, Some(p), why));
         }
     }
+    // Like checkout, an explicit media review must be decided before counting an allowance.
+    if q.effect == Effect::Spend
+        && let Some(media) = q.facts.media_review
+        && (media.asks)(c, q.workspace_id, media.kind)?
+    {
+        return Ok(say(Rule::Ask, None, "The approval setting for this workspace asks first.".into()));
+    }
     let asks = |p: &Policy| format!("\"{}\" asks first.", p.title);
     let (mut over, mut closer) = (None, None);
     for p in rules.iter().copied().filter(|p| p.rule == Rule::Allow) {

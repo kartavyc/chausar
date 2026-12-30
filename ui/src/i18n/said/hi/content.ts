@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose a model that makes this type of media.": "इस तरह का मीडिया बनाने वाला मॉडल चुनें।",
   "Use a UUID for the order key.": "ऑर्डर की पहचान के लिए UUID दें।",
   "This order key was already used for a different request, price or account.":
     "इस ऑर्डर की पहचान का इस्तेमाल पहले किसी अलग अनुरोध, कीमत या खाते के लिए हुआ था।",

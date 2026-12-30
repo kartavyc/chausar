@@ -50,18 +50,7 @@ chausar_kernel::machine! {
     Failed: Retry => Queued;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GenKind {
-    #[default]
-    Image,
-    Video,
-    /// Speech from text.
-    Voice,
-    /// A 3D model.
-    #[serde(rename = "3d")]
-    ThreeD,
-}
+pub use chausar_kernel::paid_media::GenKind;
 
 #[derive(Debug, Clone, Default)]
 pub struct GenRequest {
@@ -476,6 +465,7 @@ async fn facts(c: Ctx, v: Value) -> Facts {
         parts.push(format!("ref={r}:{}", pin::asset_file(&c, r).await));
     }
     Facts {
+        media_review: (q.paid && i.confirm_cost).then(|| review::media(i.kind)),
         amount: q.amount.clone(),
         connector: provider(&q.provider).ok().and_then(|p| p.connector.map(str::to_string)),
         content: Some(pin::digest(&parts)),

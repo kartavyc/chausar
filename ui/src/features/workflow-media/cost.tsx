@@ -5,6 +5,7 @@
  */
 import type {
   GenerationProvider,
+  GenerationSpend,
   Quote,
   WorkflowDefinition,
   WorkflowNode,
@@ -14,12 +15,12 @@ import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { ErrorNote, money } from "@/kit";
-import { OrderLimits } from "../content/order-limits";
+import { OrderLimits, OrderWarning } from "../content/order-limits";
 import { kindNames } from "../workflows/words";
 import { Part } from "../workflows/rows";
 import { mediaRequest, type MediaRequest } from "./request";
 import { type Order, decision, localCaptions, mediaTool, orderOf, orders } from "./orders";
-import { Prices, type Price, Summary } from "./review";
+import { Prices, type Price, Summary, approvalReason } from "./review";
 
 export function MediaCost({
   tool,
@@ -78,6 +79,16 @@ function PriceList({
       topics: ["connections"],
     },
   );
+  const supported = useHas("content.spend");
+  const spending = useOp(
+    "content.spend",
+    {},
+    {
+      enabled: supported && items.some(({ step, captions }) => !step.paused && !captions),
+      topics: ["content", "content_generations", "policies"],
+    },
+  );
+  const report = supported && !spending.error ? spending.data : undefined;
   const rows = items.map((row) => {
     if (row.step.paused || row.captions || providers.error || !providers.data) return row;
     return { ...row, request: mediaRequest(row.input, providers.data) };
@@ -112,11 +123,25 @@ function PriceList({
           ) : price?.error ? (
             <ErrorNote error={price.error} onRetry={() => void price.refetch()} />
           ) : price?.data ? (
-            <Priced summary={!single} request={request} q={price.data} />
+            <Priced report={report} summary={!single} request={request} q={price.data} />
           ) : (
             <p className="text-mute">{t("Working out the price")}</p>
           )}
-          {(price?.error || !price?.data || price.data.paid) && <Decision input={row.input} />}
+          {report &&
+            !price?.error &&
+            price?.data?.paid &&
+            request?.ask &&
+            decision(row.input) === "approval" &&
+            (request.ask.kind === "image" || request.ask.kind === "video") && (
+              <OrderWarning report={report} count={request.ask.count ?? 1} automated />
+            )}
+          {(price?.error || !price?.data || price.data.paid) && (
+            <Decision
+              input={row.input}
+              reason={approvalReason(row, price?.error ? undefined : price?.data, report)}
+              unavailable={!report}
+            />
+          )}
         </div>
       </Part>
     );
@@ -132,7 +157,7 @@ function PriceList({
             <p className="text-fg2">
               {t("Prices are for one use of each step. A run can skip or repeat steps.")}
             </p>
-            <Summary rows={rows} read={read} />
+            <Summary rows={rows} read={read} report={report} />
             <ul className="divide-y divide-line">
               {rows.map((row) => {
                 const { step } = row;
@@ -160,13 +185,28 @@ function PriceList({
   );
 }
 
-function Decision({ input }: { input: unknown }) {
+function Decision({
+  input,
+  reason,
+  unavailable,
+}: {
+  input: unknown;
+  reason?: ReturnType<typeof approvalReason>;
+  unavailable?: boolean;
+}) {
   const mode = decision(input);
   return (
     <p className="text-sm text-fg2">
-      {mode === "approval" ? (
+      {mode === "approval" && unavailable && !reason ? (
+        t("Paid media approval settings are unavailable.")
+      ) : mode === "approval" ? (
         <>
-          {t("With no prior spending permission")} · {t("You are asked to approve before it is sent.")}
+          {reason === "price"
+            ? t("A saved permission cannot cover an unknown price.")
+            : reason === "rule"
+              ? t("This workspace requires owner approval even with a saved permission.")
+              : t("With no prior spending permission")}{" "}
+          · {t("You are asked to approve before it is sent.")}
         </>
       ) : mode === "quote" ? (
         t("Confirm cost is off, so this step only checks the price and makes nothing.")
@@ -201,7 +241,9 @@ function Priced({
   request: { ask, provider, picked },
   q,
   summary,
+  report,
 }: {
+  report?: GenerationSpend;
   summary: boolean;
   request: Extract<MediaRequest, { ask: object }>;
   q: Quote;
@@ -209,7 +251,9 @@ function Priced({
   return (
     <>
       <Figure q={q} />
-      {!summary && q.paid && (ask.kind === "image" || ask.kind === "video") && <RunLimits />}
+      {report && q.paid && (ask.kind === "image" || ask.kind === "video") && !summary && (
+        <OrderLimits report={report} automated />
+      )}
       <p className="text-sm text-mute wrap-anywhere">
         {said(provider.title)} · {q.model}
       </p>
@@ -282,15 +326,4 @@ function reason(r: Extract<MediaRequest, { ask?: undefined }>): string {
     case "filled_later":
       return t("An earlier step fills in {setting}, so there is no price yet.", { setting: t(r.setting) });
   }
-}
-
-function RunLimits() {
-  const supported = useHas("content.spend");
-  const report = useOp(
-    "content.spend",
-    {},
-    { enabled: supported, topics: ["content", "content_generations", "policies"] },
-  );
-  if (!supported || !report.data) return null;
-  return <OrderLimits report={report.data} automated />;
 }

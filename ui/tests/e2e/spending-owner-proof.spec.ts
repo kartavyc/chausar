@@ -50,5 +50,15 @@ test("the owner can check what counts and see independent media limits change wi
   await expect(area.getByText(/Agents and workflows cannot order/)).toBeVisible();
   await expect(area.getByText(/owner must approve each paid media request/)).toBeVisible();
   expect(await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await area.getByRole("button", { name: "Edit media approvals and limits" }).click();
+  const dialog = page.getByRole("dialog", { name: "Limit paid generations" });
+  await dialog.getByRole("checkbox", { name: /Always ask before agents/ }).click();
+  await dialog.getByRole("checkbox", { name: "Videos", exact: true }).click();
+  await expect(dialog).toContainText("paid orders · Videos");
+  expect((await media()).always_ask).toBe(true);
+  await dialog.getByRole("button", { name: "Save limit" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(area).toContainText("paid orders · Videos");
+  expect(await media()).toMatchObject({ always_ask: false, ask_kinds: ["video"], limit: 0, open_limit: 0 });
   expect(await read()).toEqual(saved);
 });

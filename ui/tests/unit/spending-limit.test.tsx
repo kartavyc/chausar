@@ -86,6 +86,7 @@ beforeEach(() => {
     open_limit: 9,
     open_units: 7,
     always_ask: true,
+    ask_kinds: [],
     revision: "reviewed",
   };
   fixture.hostOwner = true;
@@ -306,4 +307,15 @@ it.each([
   ["USD", ""],
 ])("rejects %s amount %s without rounding or guessing", (currency, text) => {
   expect(parseSpendingAmount(text, currency)).toBeNull();
+});
+
+it("shows the saved categories in spending and keeps the broader rule in force", () => {
+  fixture.report = { ...fixture.report, always_ask: false, ask_kinds: ["video", "3d"] };
+  expect(view()).toContain("Edit media approvals and limits");
+  expect(view()).toContain("paid orders · Videos, 3D models");
+  prefs.set((old) => ({ ...old, language: "hi" }));
+  expect(view()).toContain("वीडियो, 3D मॉडल");
+  fixture.report.always_ask = true;
+  expect(view()).toContain("हर बार मालिक की मंज़ूरी चाहिए");
+  expect(view()).not.toContain("वीडियो, 3D मॉडल");
 });

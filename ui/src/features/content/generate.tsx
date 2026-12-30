@@ -13,7 +13,8 @@ import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, money, toas
 import { openPanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
 import { Pick, Thumb, TOPICS } from "./common";
-import { openOrders, OrderLimits } from "./order-limits";
+import { needsReview } from "./media-approval";
+import { openOrders, OrderLimits, OrderWarning } from "./order-limits";
 
 const KIND: Record<GenKind, string> = {
   image: "Picture",
@@ -473,10 +474,23 @@ export function Form({
             {quote.paid && (kind === "image" || kind === "video") && spending.data && (
               <>
                 <OrderLimits report={spending.data} />
+                <OrderWarning report={spending.data} count={input.count ?? 1} />
                 <p className="text-fg2">
                   {t("The automated run limit does not apply to this direct order.")}
                 </p>
               </>
+            )}
+            {quote.paid && !spending.error && needsReview(spending.data, kind) && (
+              <p className="text-fg2">
+                {t(
+                  "Agents and workflows need your approval for this type of order. Your confirmation here covers this order only.",
+                )}
+              </p>
+            )}
+            {quote.paid && !quote.amount && (
+              <p className="text-fg2">
+                {t("If you agree, the provider can charge your account without an estimate.")}
+              </p>
             )}
             {quote.paid && hasSpend && spending.error && (
               <ErrorNote error={spending.error} onRetry={() => void spending.refetch()} />

@@ -101,6 +101,7 @@ async fn upgrade_counts_existing_direct_orders_without_turning_on_a_workspace_li
     let c = owner(&k);
     let view = spend(&c).await;
     assert_eq!(view["limit"], 0);
+    assert_eq!(view["ask_kinds"], json!([]));
     assert!(view["open_limit"].is_null());
     assert_eq!(view["open_units"], 4);
     assert_eq!(view["pending_unpriced"], 1);
@@ -417,3 +418,6 @@ async fn lowering_the_run_limit_before_dispatch_stops_automated_orders_but_keeps
     assert_eq!(report["actual"], json!([]));
     k.shutdown().await;
 }
+
+#[path = "categories.rs"]
+mod categories;

@@ -72,6 +72,10 @@ pub struct Facts {
     /// asked every time, because only a person can tell what the page costs (safety finding 81).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quoted: bool,
+    /// Never accepted from input or a stored approval. Rebuilt from the actual paid order.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub media_review: Option<crate::paid_media::MediaReview>,
     /// A checkout or paid connector can trigger a stricter account check.
     /// Never saved as a price that a standing permission can cover.
     #[serde(skip)]

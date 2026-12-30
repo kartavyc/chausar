@@ -14,6 +14,7 @@ const fixture = {
     open_units?: number;
     pending_estimates?: { currency: string; minor: number }[];
     pending_unpriced?: number;
+    ask_kinds?: string[];
     always_ask?: boolean;
     revision?: string;
   },
@@ -219,7 +220,7 @@ it("preserves a workspace zero and blocks a stale disable across screens", async
 });
 
 it("retains a direct confirmation key when the reply is lost and starts fresh for a new order", async () => {
-  fixture.data = { ...fixture.data, open_units: 1, open_limit: 3 };
+  fixture.data = { ...fixture.data, open_units: 1, open_limit: 3, ask_kinds: ["image"] };
   const show = (key: number) =>
     act(async () =>
       root.render(<Form key={key} fixedKind="image" initialPrompt="Woven cloth" onClose={vi.fn()} />),
@@ -229,8 +230,13 @@ it("retains a direct confirmation key when the reply is lost and starts fresh fo
   expect(container.textContent).toContain("1 of 3");
   expect(container.textContent).toContain("automated run limit does not apply");
   expect(container.textContent).toContain("The price is not known");
+  expect(container.textContent).toContain("charge your account without an estimate");
+  expect(container.textContent).toContain("Your confirmation here covers this order only");
   expect(fixture.write).toHaveBeenCalledTimes(1);
   await click(button("Agree and make it"));
+  fixture.data.open_units = 3;
+  await show(1);
+  expect(container.textContent).toContain("no room for this new order");
   await click(button("Agree and make it"));
   const first = fixture.write.mock.calls[1]!;
   expect(first).toMatchObject([
@@ -251,4 +257,42 @@ it("omits new order fields when connected to a per-run-only engine", async () =>
   await click(button("See the price"));
   await click(button("Agree and make it"));
   expect(fixture.write.mock.calls[1]![1]).not.toHaveProperty("order_key");
+});
+
+it("previews selected types, retains them under the global rule and clears them explicitly", async () => {
+  fixture.data = { ...fixture.data, ask_kinds: ["image"] };
+  const boxes = () => container.find((e) => e.getAttribute("role") === "checkbox");
+  await render();
+  await click(button("Edit limit"));
+  expect(boxes()).toHaveLength(5);
+  expect(boxes()[1]?.getAttribute("aria-checked")).toBe("true");
+  await click(boxes()[2]);
+  await click(boxes()[4]);
+  expect(container.textContent).toContain("paid orders · Pictures, Videos, 3D models");
+  await click(boxes()[0]);
+  expect(boxes()).toHaveLength(1);
+  expect(container.textContent).toContain("owner must approve each paid media request");
+  await click(boxes()[0]);
+  expect(boxes()[4]?.getAttribute("aria-checked")).toBe("true");
+  expect(fixture.write).not.toHaveBeenCalled();
+  await click(button("Save limit"));
+  expect(fixture.write).toHaveBeenCalledWith("content.paid_limit", {
+    units: 0,
+    always_ask: false,
+    ask_kinds: ["image", "video", "3d"],
+    revision: "one",
+  });
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  await render();
+  await click(button("सीमा बदलें"));
+  expect(container.textContent).toContain("तस्वीरें");
+  expect(container.textContent).toContain("आवाज़");
+  await click(boxes()[1]);
+  await click(button("सीमा सहेजें"));
+  expect(fixture.write).toHaveBeenLastCalledWith("content.paid_limit", {
+    units: 0,
+    always_ask: false,
+    ask_kinds: [],
+    revision: "one",
+  });
 });

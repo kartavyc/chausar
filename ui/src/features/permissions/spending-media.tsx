@@ -1,20 +1,39 @@
+import { useState } from "react";
+import { approvalSummary } from "../content/media-approval";
+import { MediaLimitEditor } from "../content/spend";
 import type { GenerationSpend, Money } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
-import { ErrorNote, Load } from "@/kit";
+import { Button, ErrorNote, Load } from "@/kit";
 import { Link } from "@/shell/router";
 import { formatSpendingAmount } from "./spending-limit-money";
 
 export function MediaLimits({ workspace }: { workspace: string }) {
+  const [edit, setEdit] = useState<GenerationSpend>();
   const query = useOp("content.spend", {}, { topics: ["content", "content_generations", "policies"] });
   return (
     <div className="space-y-2 border-t border-line pt-3 text-sm text-fg2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 className="font-semibold text-fg">{t("Paid media · {workspace}", { workspace })}</h3>
+        {query.data?.revision && Array.isArray(query.data.ask_kinds) && (
+          <Button size="sm" disabled={!!query.error || query.isFetching} onClick={() => setEdit(query.data)}>
+            {t("Edit media approvals and limits")}
+          </Button>
+        )}
         <Link to="/content?view=generations" className="underline underline-offset-2">
           {t("Review media limits")}
         </Link>
       </div>
+      {edit && (
+        <MediaLimitEditor
+          original={edit}
+          stale={!!query.error || edit.revision !== query.data?.revision}
+          close={() => {
+            setEdit(undefined);
+            void query.refetch();
+          }}
+        />
+      )}
       {query.error ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
       ) : (
@@ -35,11 +54,7 @@ function MediaSummary({ report }: { report: GenerationSpend }) {
       <p>
         {!revision || typeof always_ask !== "boolean"
           ? t("Paid media approval settings are unavailable.")
-          : always_ask
-            ? t("The owner must approve each paid media request from an agent or workflow.")
-            : t(
-                "The usual approval rules apply. Agents and workflows need approval unless a saved permission covers the request.",
-              )}
+          : approvalSummary(always_ask, report.ask_kinds)}
       </p>
       <div className="space-y-1 border-l-2 border-line pl-3 nums">
         <p className="font-medium text-fg">

@@ -69,6 +69,17 @@ impl Provider {
         {
             return Err(Error::invalid("Enter a model name, not a web address."));
         }
+        // Shared provider endpoints accept a model path. A known model must never
+        // get another category's price, approval rule or output cap.
+        if let Some(model) = &i.model
+            && let Some((_, unit)) = super::list_price(self.id, model)
+            && !matches!(
+                (unit, i.kind),
+                ("picture", GenKind::Image) | ("second", GenKind::Video) | ("character", GenKind::Voice)
+            )
+        {
+            return Err(Error::invalid("Choose a model that makes this type of media."));
+        }
         if options.needs_voice
             && i.voice.as_ref().is_none_or(|v| {
                 v.is_empty() || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
