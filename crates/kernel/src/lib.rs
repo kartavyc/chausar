@@ -27,6 +27,7 @@ pub mod people;
 pub mod policy;
 pub mod provisioning;
 pub mod quotation;
+pub mod redact;
 pub mod review;
 pub mod saved_signins;
 pub mod schema_ts;

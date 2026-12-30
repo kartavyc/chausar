@@ -244,9 +244,12 @@ fn name_words(key: &str) -> Vec<String> {
 /// A field that holds a secret: never shown, and only hashed with the installation's key. Decided
 /// by the words of its name, so "secretary notes" is not one and "refreshToken" is.
 pub fn secret_field(key: &str) -> bool {
-    const ENDS: [&str; 9] = [
+    const ENDS: [&str; 12] = [
         "password",
         "passwd",
+        "passcode",
+        "pwd",
+        "cvv",
         "secret",
         "token",
         "apikey",
@@ -263,6 +266,8 @@ pub fn secret_field(key: &str) -> bool {
     header
         || w.iter().any(|x| ENDS.iter().any(|e| x.ends_with(e)) || x == "otp" || x == "pin")
         || pair("api", "key")
+        || pair("card", "number")
+        || pair("verification", "code")
         || pair("private", "key")
         || pair("access", "key")
         || pair("secret", "key")

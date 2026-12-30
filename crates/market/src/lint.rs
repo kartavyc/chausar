@@ -43,6 +43,15 @@ fn scan(text: &str, rule: Rule, re: &Regex, out: &mut Vec<Hit>) {
     for (i, line) in text.lines().enumerate() {
         // Template expressions are data, not stated text.
         let plain = strip_tags(line);
+        if rule == Rule::Secret {
+            // Never include even the first characters of a suspected key in
+            // a finding or its derived Debug representation. Check comments
+            // and template expressions too, including hidden URL parameters.
+            if re.is_match(line) || chausar_kernel::redact::text(line) != line {
+                out.push(Hit { rule, line: i + 1, found: "[redacted]".into() });
+            }
+            continue;
+        }
         for m in re.find_iter(&plain) {
             out.push(Hit { rule, line: i + 1, found: m.as_str().trim().to_string() });
         }
@@ -105,16 +114,28 @@ pub fn explain(h: &Hit) -> String {
         Rule::Promise => {
             format!("\"{}\" makes a promise. Describe the work and how it is measured instead.", h.found)
         }
-        Rule::Secret => format!(
-            "\"{}…\" looks like a credential. Remove it.",
-            h.found.chars().take(6).collect::<String>()
-        ),
+        Rule::Secret => "This line may contain a credential. Remove it before sharing.".into(),
     }
 }
 
 #[cfg(test)]
 mod t {
     use super::*;
+
+    #[test]
+    fn hidden_credentials_are_blocked_without_copying_them_into_findings() {
+        for value in [
+            "{{ secret=marker_123 }}",
+            "https://shop.test/?X-Amz-Signature=marker_123",
+            "https://user:marker_123@shop.test/",
+            "API_KEY: marker_123",
+        ] {
+            let found = secrets(value);
+            assert_eq!(found.len(), 1);
+            assert!(!format!("{found:?} {}", explain(&found[0])).contains("marker_123"));
+        }
+        assert!(secrets("Use {{ params.order_number }} for the invoice").is_empty());
+    }
 
     #[test]
     fn finds_prices_promises_and_secrets() {

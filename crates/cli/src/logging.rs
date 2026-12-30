@@ -1,43 +1,15 @@
 //! Log files: `<home>/logs/engine.log`, rotated by size, with secrets redacted before anything
 //! reaches the disk or the terminal. Rotation keeps `engine.log.1` (newest) to `engine.log.N`.
 
-use regex::Regex;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 pub const MAX_BYTES: u64 = 10 * 1024 * 1024;
 pub const KEEP: usize = 5;
 
-/// Patterns for things that must never be written down: bearer tokens, API keys, passwords and
-/// secrets in key=value or JSON form, signed URL parameters, and long opaque tokens.
-static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
-    let r = |p: &str| Regex::new(p).expect("valid redaction pattern");
-    vec![
-        (r(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), "$1 [redacted]"),
-        (
-            r(
-                r#"(?i)("?(?:[a-z_]*token|secret|password|passwd|pwd|api[_-]?key|authorization|cookie|private[_-]?key|client[_-]?secret)"?\s*[:=]\s*"?)[^\s",}&]+"#,
-            ),
-            "${1}[redacted]",
-        ),
-        (r(r"(?i)([?&](?:token|key|code|sig|signature|access_token|auth)=)[^&\s]+"), "${1}[redacted]"),
-        (r(r"\b(sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}"), "[redacted]"),
-        (r(r"\b[A-Fa-f0-9]{48,}\b"), "[redacted]"),
-        (r(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "[redacted]"),
-    ]
-});
-
-pub fn redact(text: &str) -> String {
-    let mut out = std::borrow::Cow::Borrowed(text);
-    for (re, with) in PATTERNS.iter() {
-        if re.is_match(&out) {
-            out = std::borrow::Cow::Owned(re.replace_all(&out, *with).into_owned());
-        }
-    }
-    out.into_owned()
-}
+pub use chausar_kernel::redact::text as redact;
 
 struct Inner {
     path: PathBuf,

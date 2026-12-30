@@ -3,31 +3,10 @@
 
 use regex::Regex;
 use serde_json::Value;
-use std::borrow::Cow;
 use std::sync::LazyLock;
 
 const GONE: &str = "[redacted]";
 
-static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
-    let r = |p: &str| Regex::new(p).expect("valid redaction pattern");
-    vec![
-        (r(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), "$1 [redacted]"),
-        (
-            r(
-                r#"(?i)("?(?:[a-z_]*token|secret|password|passwd|pwd|api[_-]?key|authorization|cookie|private[_-]?key|client[_-]?secret)"?\s*[:=]\s*"?)[^\s",}&]+"#,
-            ),
-            "${1}[redacted]",
-        ),
-        (
-            r(r"(?i)(--?(?:[a-z]+-)*(?:token|secret|password|passwd|pwd|api-?key)\s+)[^\s-]\S*"),
-            "${1}[redacted]",
-        ),
-        (r(r"(?i)([?&](?:token|key|code|sig|signature|access_token|auth)=)[^&\s]+"), "${1}[redacted]"),
-        (r(r"\b(sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}"), GONE),
-        (r(r"\b[A-Fa-f0-9]{48,}\b"), GONE),
-        (r(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), GONE),
-    ]
-});
 static FIELD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)(token|secret|password|passwd|pwd|passcode|api[_-]?key|authorization|cookie|private[_-]?key)$",
@@ -45,15 +24,8 @@ pub(crate) fn safe_to_share(text: &str) -> bool {
         && crate::redact::text(text) == text
 }
 
-pub fn text(t: &str) -> String {
-    let mut out = Cow::Borrowed(t);
-    for (re, with) in PATTERNS.iter() {
-        if re.is_match(&out) {
-            out = Cow::Owned(re.replace_all(&out, *with).into_owned());
-        }
-    }
-    out.into_owned()
-}
+pub use chausar_kernel::redact::text;
+
 pub fn value(v: &Value) -> Value {
     match v {
         Value::String(s) => Value::String(text(s)),
@@ -61,7 +33,8 @@ pub fn value(v: &Value) -> Value {
         Value::Object(o) => Value::Object(
             o.iter()
                 .map(|(k, v)| {
-                    let hide = FIELD.is_match(k) && matches!(v, Value::String(_) | Value::Number(_));
+                    let hide = (FIELD.is_match(k) || chausar_kernel::shown::secret_field(k))
+                        && !matches!(v, Value::Null | Value::Bool(_));
                     (k.clone(), if hide { Value::String(GONE.into()) } else { value(v) })
                 })
                 .collect(),
@@ -74,6 +47,16 @@ pub fn value(v: &Value) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn nested_private_fields_cannot_show_up_in_a_saved_step() {
+        let masked = value(&json!({"credentials": [{"label":"private-marker"}],
+            "verificationCode": "private-marker", "card_number":"private-marker",
+            "passcode": 1234, "card_title":"public label"}));
+        assert!(!masked.to_string().contains("private-marker"));
+        assert_eq!(masked["card_title"], "public label");
+        assert_eq!(masked["passcode"], GONE);
+    }
 
     #[test]
     fn secrets_go_and_ordinary_words_stay() {

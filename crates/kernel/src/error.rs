@@ -66,7 +66,7 @@ impl Error {
         self
     }
     pub fn detail(mut self, detail: impl std::fmt::Display) -> Self {
-        self.detail = Some(detail.to_string());
+        self.detail = Some(crate::redact::text(&detail.to_string()));
         self
     }
     pub fn invalid(message: impl Into<String>) -> Self {
