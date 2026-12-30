@@ -1,151 +1,158 @@
-/**
- * Local bounded interaction test panel for App Studio.
- * Runs time- and step-limited pointer/keyboard checks against a specific build version and hash,
- * and reports unsupported external runtimes clearly without faking results.
- */
-import { Play, Plus } from "lucide-react";
+/** Local interaction checks always start from a fresh copy of one saved version. */
+import { Play } from "lucide-react";
 import { useState } from "react";
-import { t, tn } from "@/i18n";
-import { Button, Empty, Field, Input, Section, Select, Status, Tag } from "@/kit";
-import {
-  type AppBlueprint,
-  type InteractionCheck,
-  type ProjectMeta,
-  type TestStep,
-  MAX_CHECK_STEPS,
-} from "./model";
+import { useOp } from "@/engine";
+import { language, t, tn } from "@/i18n";
+import { Button, Empty, Section, Status } from "@/kit";
+import { CustomSteps } from "./custom-steps";
+import { type AppBlueprint, type ProjectMeta, computeMetricValue } from "./model";
 import { type CheckRunResult, checkRuntimeSupport, runInteractionCheck } from "./runner";
+import { type Source, sameFile } from "./sharing";
 
-type QuickStepKind = "increment" | "decrement" | "toggle" | "press_action" | "add_item";
-
-export function TestsPanel({
-  blueprint,
-  meta,
-  build,
-}: {
+type PanelProps = {
   blueprint: AppBlueprint;
   meta: Pick<ProjectMeta, "runtime" | "runtimeName">;
-  build: { slug: string; version: number; sha256: string };
-}) {
-  const support = checkRuntimeSupport(meta);
-  const [results, setResults] = useState<Record<string, CheckRunResult>>({});
-  const [customResult, setCustomResult] = useState<CheckRunResult | null>(null);
-  const [stepKind, setStepKind] = useState<QuickStepKind>("increment");
-  const [targetBlock, setTargetBlock] = useState<string>(() => blueprint.blocks[0]?.id ?? "");
-  const [stepText, setStepText] = useState("");
-  const [customSteps, setCustomSteps] = useState<TestStep[]>([]);
+  build: CheckRunResult["build"];
+  onExitHistorical?: () => void;
+};
 
-  if (!support.supported) {
+// The editor can deliberately stay pinned to an earlier revision while someone
+// else saves. Watch both files here without replacing anyone's draft.
+export function SavedTests({
+  app,
+  metadata,
+  reload,
+  ...props
+}: PanelProps & Source & { reload: () => Promise<void> }) {
+  const current = useOp("files.get", { path: app.path });
+  const project = useOp("files.get", { path: metadata.path });
+  const [busy, setBusy] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const matches = (a: typeof current, m: typeof project) =>
+    !!a.data &&
+    !!m.data &&
+    !a.error &&
+    !m.error &&
+    sameFile(a.data, app) &&
+    sameFile(m.data, metadata) &&
+    a.data.path === app.path &&
+    m.data.path === metadata.path;
+  if (props.meta.runtime !== "declarative") return <TestsPanel {...props} />;
+  if (current.isLoading || project.isLoading)
     return (
-      <div className="flex flex-col gap-3 p-4">
-        <div className="rounded-lg border border-line bg-surface p-4" role="status">
-          <div className="mb-2 flex items-center gap-2">
-            <Status tone="needs">{t("Testing not supported here")}</Status>
-            <Tag>{support.runtime}</Tag>
-          </div>
-          <p className="font-medium">
+      <p role="status" className="p-4">
+        {t("Checking the saved version…")}
+      </p>
+    );
+  if (changed || !matches(current, project))
+    return (
+      <div className="space-y-2 p-4">
+        <p role="status">{t("The saved app changed or could not be verified. Reload it before testing.")}</p>
+        <Button
+          busy={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await Promise.all([current.refetch(), project.refetch(), reload()]);
+              setChanged(false);
+            } catch {
+              setChanged(true);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {t("Reload latest")}
+        </Button>
+      </div>
+    );
+  async function verify(run: () => void) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const [a, m] = await Promise.all([current.refetch(), project.refetch()]);
+      if (matches(a, m)) run();
+      else setChanged(true);
+    } catch {
+      setChanged(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <TestsPanel {...props} busy={busy} verify={verify} />;
+}
+
+type RunProps = PanelProps & { busy?: boolean; verify?: (run: () => void) => void };
+export function TestsPanel(props: RunProps) {
+  const support = checkRuntimeSupport(props.meta);
+  if (!support.supported)
+    return (
+      <div className="p-4">
+        <div className="wrap-anywhere rounded-lg border border-line bg-surface p-4" role="status">
+          <Status tone="needs">{t("Testing not supported here")}</Status>
+          <p className="mt-2 font-medium">
             {t("Cannot run simulated input tests for {runtime} on this computer.", {
               runtime: support.runtime,
             })}
           </p>
-          <p className="mt-1 text-sm text-fg2">
-            {t("Install or open {runtime} directly to test this project, or use a declarative mini app.", {
-              runtime: support.runtime,
-            })}
-          </p>
+          <p className="mt-1 text-sm text-fg2">{support.recovery}</p>
         </div>
       </div>
     );
-  }
-
-  const runCheck = (check: InteractionCheck) => {
-    const res = runInteractionCheck(blueprint, check, build);
-    setResults((prev) => ({ ...prev, [check.id]: res }));
-  };
-
-  const runAll = () => {
-    const next: Record<string, CheckRunResult> = {};
-    for (const c of blueprint.checks) {
-      next[c.id] = runInteractionCheck(blueprint, c, build);
-    }
-    setResults(next);
-  };
-
-  const interactiveBlocks = blueprint.blocks.filter((b) => {
-    switch (stepKind) {
-      case "increment":
-      case "decrement":
-        return b.type === "counter";
-      case "toggle":
-        return b.type === "toggle";
-      case "press_action":
-        return b.type === "action_button";
-      case "add_item":
-        return b.type === "text_input" && !!b.addToListKey;
-    }
-  });
-  const effectiveTarget = interactiveBlocks.some((b) => b.id === targetBlock)
-    ? targetBlock
-    : (interactiveBlocks[0]?.id ?? "");
-
-  const addCustomStep = () => {
-    if (!effectiveTarget || customSteps.length >= MAX_CHECK_STEPS) return;
-    setCustomResult(null);
-    let step: TestStep;
-    if (stepKind === "add_item") {
-      step = { kind: "add_item", blockId: effectiveTarget, label: stepText.trim() || t("Sample item") };
-    } else {
-      step = { kind: stepKind, blockId: effectiveTarget };
-    }
-    setCustomSteps((prev) => [...prev, step]);
-    setStepText("");
-  };
-
-  const runCustom = () => {
-    if (customSteps.length === 0) return;
-    const check: InteractionCheck = {
-      id: "custom_run",
-      name: t("Custom interaction sequence"),
-      steps: customSteps,
-      assertions: [],
-    };
-    setCustomResult(runInteractionCheck(blueprint, check, build));
-  };
-
+  const { slug, version, sha256 } = props.build;
   return (
-    <div className="flex flex-col gap-6 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-inner px-3 py-2 text-xs text-fg2">
-        <span>
-          {t("Testing build version {n}", { n: build.version })}
-          {build.sha256 ? ` · ${build.sha256.slice(0, 10)}` : ""}
-        </span>
-        <span>{t("Bounded local simulation, no external actions")}</span>
-      </div>
+    <LocalChecks
+      key={JSON.stringify([slug, version, sha256, !!props.onExitHistorical, language()])}
+      {...props}
+    />
+  );
+}
 
-      <Section
-        title={t("Saved interaction checks")}
-        className="mb-0"
-        aside={
-          blueprint.checks.length > 0 && (
-            <Button size="sm" icon={Play} onClick={runAll}>
-              {t("Run all checks")}
-            </Button>
-          )
-        }
-      >
+function LocalChecks({ blueprint, build, onExitHistorical, busy, verify = (run) => run() }: RunProps) {
+  const [results, setResults] = useState<Record<string, CheckRunResult>>({});
+  const [customResult, setCustomResult] = useState<CheckRunResult | null>(null);
+  const runAll = () =>
+    verify(() => {
+      const next: Record<string, CheckRunResult> = {};
+      for (const check of blueprint.checks) next[check.id] = runInteractionCheck(blueprint, check, build);
+      setResults(next);
+    });
+  return (
+    <fieldset disabled={busy} aria-busy={busy} className="flex min-w-0 flex-col gap-6 wrap-anywhere p-4">
+      <legend className="sr-only">{t("Tests")}</legend>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-inner px-3 py-2 text-sm text-fg2">
+        <span className="font-medium">
+          {onExitHistorical
+            ? t("Testing a version from history ({n})", { n: build.version })
+            : t("Testing build version {n}", { n: build.version })}
+          {build.sha256 && ` · ${build.sha256.slice(0, 10)}`}
+        </span>
+        {onExitHistorical && (
+          <Button size="sm" onClick={onExitHistorical}>
+            {t("Back to current")}
+          </Button>
+        )}
+        <span>
+          {t("Each check starts with the saved values. It leaves your preview and files unchanged.")}
+        </span>
+      </div>
+      <Section title={t("Saved interaction checks")} className="mb-0">
         {blueprint.checks.length === 0 ? (
           <Empty title={t("No saved checks in this app")}>
             {t("Run a custom step sequence below to verify your controls locally.")}
           </Empty>
         ) : (
           <div className="flex flex-col gap-3">
+            <Button className="self-start" size="sm" icon={Play} onClick={runAll}>
+              {t("Run all checks")}
+            </Button>
             {blueprint.checks.map((check) => {
               const res = results[check.id];
-              const isStale =
-                res && (res.build.version !== build.version || res.build.sha256 !== build.sha256);
               return (
                 <div
                   key={check.id}
+                  role="group"
+                  aria-label={check.name}
                   className="flex flex-col gap-2 rounded-md border border-line bg-surface p-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,149 +160,122 @@ export function TestsPanel({
                       <p className="font-medium">{check.name}</p>
                       <p className="text-xs text-fg2">
                         {tn(check.steps.length, "1 step", "{n} steps")} ·{" "}
-                        {tn(check.assertions.length, "1 assertion", "{n} assertions")}
+                        {tn(check.assertions.length, "1 expected result", "{n} expected results")}
                       </p>
                     </div>
-                    <Button size="sm" icon={Play} onClick={() => runCheck(check)}>
+                    <Button
+                      size="sm"
+                      icon={Play}
+                      aria-label={t("Run check · {name}", { name: check.name })}
+                      onClick={() =>
+                        verify(() => {
+                          const result = runInteractionCheck(blueprint, check, build);
+                          setResults((prev) => ({ ...prev, [check.id]: result }));
+                        })
+                      }
+                    >
                       {t("Run check")}
                     </Button>
                   </div>
-                  {res && <ResultSummary result={res} stale={Boolean(isStale)} />}
+                  <div aria-live="polite">
+                    {res && !busy && (
+                      <ResultSummary result={res} blueprint={blueprint} historical={!!onExitHistorical} />
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </Section>
-
       <Section title={t("Custom local steps")} className="mb-0">
         <div className="flex flex-col gap-3 rounded-md border border-line bg-surface p-3">
-          <div className="grid grid-cols-2 gap-2 narrow:grid-cols-1">
-            <Field label={t("Step action")}>
-              <Select
-                value={stepKind}
-                onChange={setStepKind}
-                options={[
-                  { value: "increment", label: t("Increase counter") },
-                  { value: "decrement", label: t("Decrease counter") },
-                  { value: "toggle", label: t("Toggle switch") },
-                  { value: "add_item", label: t("Add list item") },
-                  { value: "press_action", label: t("Press action button") },
-                ]}
-              />
-            </Field>
-            {effectiveTarget ? (
-              <Field label={t("Target control")}>
-                <Select
-                  value={effectiveTarget}
-                  onChange={setTargetBlock}
-                  options={interactiveBlocks.map((b) => ({
-                    value: b.id,
-                    label: "label" in b && b.label ? `${b.label} (${b.id})` : b.id,
-                  }))}
-                />
-              </Field>
-            ) : (
-              <p className="self-center text-sm text-fg2" role="status">
-                {t("This app has no matching control. Choose another step.")}
-              </p>
+          <CustomSteps
+            blueprint={blueprint}
+            onEdit={() => setCustomResult(null)}
+            onRun={(steps) =>
+              verify(() => {
+                setCustomResult(
+                  runInteractionCheck(
+                    blueprint,
+                    { id: "custom_run", name: t("Custom interaction sequence"), steps, assertions: [] },
+                    build,
+                  ),
+                );
+              })
+            }
+          />
+          <div aria-live="polite">
+            {customResult && !busy && (
+              <ResultSummary result={customResult} blueprint={blueprint} historical={!!onExitHistorical} />
             )}
           </div>
-
-          {stepKind === "add_item" && (
-            <Field label={t("Item text")}>
-              <Input
-                value={stepText}
-                maxLength={200}
-                placeholder={t("Sample item")}
-                onChange={(e) => setStepText(e.target.value)}
-              />
-            </Field>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              icon={Plus}
-              disabled={!effectiveTarget}
-              why={customSteps.length >= MAX_CHECK_STEPS ? t("Reached step limit") : null}
-              onClick={addCustomStep}
-            >
-              {t("Add step")}
-            </Button>
-            <Button size="sm" icon={Play} disabled={customSteps.length === 0} onClick={runCustom}>
-              {t("Run sequence")}
-            </Button>
-            {customSteps.length > 0 && (
-              <Button
-                size="sm"
-                kind="ghost"
-                onClick={() => {
-                  setCustomSteps([]);
-                  setCustomResult(null);
-                }}
-              >
-                {t("Clear steps")}
-              </Button>
-            )}
-          </div>
-
-          {customSteps.length > 0 && (
-            <ol className="list-decimal space-y-1 pl-5 text-sm text-fg2">
-              {customSteps.map((s, i) => (
-                <li key={i}>
-                  {s.kind} · <span className="font-mono text-xs">{s.blockId}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          {customResult && (
-            <ResultSummary
-              result={customResult}
-              stale={
-                customResult.build.version !== build.version || customResult.build.sha256 !== build.sha256
-              }
-            />
-          )}
         </div>
       </Section>
-    </div>
+    </fieldset>
   );
 }
 
-function ResultSummary({ result, stale }: { result: CheckRunResult; stale: boolean }) {
+function ResultSummary({
+  result,
+  blueprint,
+  historical,
+}: {
+  result: CheckRunResult;
+  blueprint: AppBlueprint;
+  historical: boolean;
+}) {
+  const tried = !result.limit && !result.assertions.length && result.steps.every((s) => s.ok);
+  const status = result.passed
+    ? t("Passed")
+    : result.limit === "time"
+      ? t("Time limit reached")
+      : result.limit === "steps"
+        ? t("Reached step limit")
+        : tried
+          ? result.steps.length
+            ? t("Steps completed")
+            : t("Nothing to check")
+          : t("Failed");
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line bg-bg p-2.5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Status tone={result.passed ? "done" : "trouble"}>
-          {result.passed ? t("Passed") : result.timedOut ? t("Reached step limit") : t("Failed")}
-        </Status>
-        <div className="flex items-center gap-2 text-xs text-fg2">
-          <span>{t("Version {n}", { n: result.build.version })}</span>
-          {stale && <Tag>{t("Older build")}</Tag>}
-        </div>
+        <Status tone={result.passed ? "done" : tried ? "quiet" : "trouble"}>{status}</Status>
+        <span className="text-xs text-fg2">
+          {historical
+            ? t("Version {n} from history", { n: result.build.version })
+            : t("Version {n}", { n: result.build.version })}
+        </span>
       </div>
-
+      {result.limit && <p>{t("Try fewer steps and run again.")}</p>}
+      {tried && <p>{t("No expected result was set. Review what happened below.")}</p>}
       {result.steps.length > 0 && (
-        <ul className="space-y-1 text-xs">
+        <ol className="list-decimal space-y-1 pl-5">
           {result.steps.map((s) => (
             <li key={s.index} className={s.ok ? "text-fg2" : "text-fail"}>
-              {s.index + 1}. {s.summary}
+              {s.summary}
             </li>
           ))}
-        </ul>
+        </ol>
       )}
-
       {result.assertions.length > 0 && (
-        <ul className="space-y-1 border-t border-line pt-2 text-xs">
+        <ul className="space-y-1 border-t border-line pt-2">
           {result.assertions.map((a, i) => (
             <li key={i} className={a.passed ? "text-fg" : "text-fail"}>
-              {a.label}: {a.actual} {a.passed ? "" : `(${t("expected {value}", { value: a.expected })})`}
+              {a.label} · {a.actual} {!a.passed && t("(expected {value})", { value: a.expected })}
             </li>
           ))}
         </ul>
       )}
+      {tried &&
+        blueprint.blocks.map(
+          (b) =>
+            b.type === "metric" && (
+              <p key={b.id}>
+                {b.label} · {computeMetricValue(b, result.finalState)}
+              </p>
+            ),
+        )}
     </div>
   );
 }

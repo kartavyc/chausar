@@ -412,3 +412,75 @@ test("a project keeps its AI after reload and refuses a conversation copied from
   expect(await read("morning-lake")).toEqual(morning);
   expect(fresh.ai.asked).toEqual([]);
 });
+
+test("matches a tea shop's keyboard and pointer inputs, then retires results after an outside save", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Fictional packing desk");
+  await app.open(page, "/app-studio", ws);
+  await page.getByRole("button", { name: "New app project" }).first().click();
+  await page.getByLabel("Project name").fill("Mint Tea Orders");
+  await page.getByRole("button", { name: "Create project" }).click();
+
+  const preview = page.getByRole("region", { name: "App preview" });
+  const item = preview.getByLabel("Add item to pack");
+  await item.fill("   ");
+  await item.press("Enter");
+  await expect(preview.getByRole("button", { name: "Add item" })).toBeDisabled();
+  await item.fill("Nilgiri tea");
+  await item.press("Enter");
+  await preview.getByRole("radio", { name: "Open", exact: true }).click();
+  await preview.getByRole("checkbox", { name: "Nilgiri tea" }).click();
+  await expect(preview.locator("[data-metric-id=metric_open]")).toHaveText("1");
+  await preview.getByRole("spinbutton", { name: "Order boxes" }).press("ArrowUp");
+  await expect(preview.locator("[data-metric-id=metric_boxes]")).toHaveText("3");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "Tests", exact: true }).click();
+  const custom = page.getByRole("region", { name: "Custom local steps" });
+  const choose = async (label: string, option: string) => {
+    await custom.getByRole("combobox", { name: label }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  const add = custom.getByRole("button", { name: "Add step" });
+  await choose("Step action", "Add list item");
+  await custom.getByLabel("Item text").fill("   ");
+  await expect(add).toBeDisabled();
+  await choose("Step action", "Type text");
+  await custom.getByLabel("Text to type").fill("Nilgiri tea");
+  await add.click();
+  await choose("Step action", "Press Enter");
+  await add.click();
+  await choose("Step action", "Choose an option");
+  await choose("Target control", "Show items");
+  await choose("Choose an option", "Open");
+  await add.click();
+  await choose("Step action", "Check or uncheck a row");
+  await custom.getByLabel("Visible row number").fill("2");
+  await add.click();
+  await choose("Step action", "Press up arrow");
+  await add.click();
+  await custom.getByRole("button", { name: "Run sequence" }).click();
+  await expect(custom.getByText("Steps completed")).toBeVisible();
+  await expect(custom.getByText("Items left to pack · 1", { exact: true })).toBeVisible();
+  await expect(custom.getByText("Boxes · 3", { exact: true })).toBeVisible();
+  await expect(custom.getByText("Passed")).toHaveCount(0);
+  await page.getByRole("button", { name: "Run all checks" }).click();
+  await expect(page.getByText("Passed", { exact: true })).toHaveCount(2);
+  await checkA11y(page, "app-studio-input-narrow");
+  expect(await custom.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+  const path = "App Studio/mint-tea-orders/app.json";
+  const saved = (await app.call("files.read", { path }, ws)) as { text: string; file: { version: number } };
+  expect(saved.text).not.toContain("Nilgiri tea");
+  const bp = JSON.parse(saved.text);
+  bp.initialState.boxes = 50;
+  await app.call("files.write", { path, text: JSON.stringify(bp), expect_version: saved.file.version }, ws);
+  await page.getByRole("button", { name: "Reload latest" }).click();
+  await expect(page.getByText("Passed", { exact: true })).toHaveCount(0);
+  await expect(custom.getByRole("button", { name: "Run sequence" })).toBeDisabled();
+  await page.getByRole("button", { name: "Run all checks" }).click();
+  await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/is at its limit/)).toBeVisible();
+});

@@ -7,20 +7,18 @@ import { useId, useState } from "react";
 import { t } from "@/i18n";
 import { Button, Checkbox, IconButton, Input, Segmented, Status, Switch, Tag, cx } from "@/kit";
 import {
-  type ActionButtonBlock,
   type AppAccent,
   type AppBlock,
   type AppBlueprint,
   type AppState,
-  type ChecklistItem,
   type LocalPreviewAction,
-  MAX_ITEMS,
   type ProjectMeta,
   applyPreviewAction,
   computeMetricValue,
   createInitialState,
   interpolateText,
 } from "./model";
+import { buttonAction, counterAction, inputLimit, listInput, selectedOption, visibleItems } from "./controls";
 import { checkRuntimeSupport } from "./runner";
 
 const ACCENT_BORDER: Record<AppAccent, string> = {
@@ -52,17 +50,10 @@ export function AppPreview({
   if (!support.supported) {
     return (
       <section aria-label={t("App preview")} className="flex flex-col gap-3 p-4">
-        <div className="rounded-lg border border-line bg-surface p-4">
-          <div className="mb-2 flex items-center gap-2">
-            <Status tone="needs">{t("Preview unavailable")}</Status>
-            <Tag>{support.runtime}</Tag>
-          </div>
-          <p className="font-medium">
-            {t("This project uses {runtime}, which is not installed here.", { runtime: support.runtime })}
-          </p>
-          <p className="mt-1 text-sm text-fg2">
-            {t("Local App Studio previews run declarative mini apps without external engines.")}
-          </p>
+        <div role="status" className="wrap-anywhere rounded-lg border border-line bg-surface p-4">
+          <Status tone="needs">{t("Preview unavailable")}</Status>
+          <p className="mt-2 font-medium">{support.reason}</p>
+          <p className="mt-1 text-sm text-fg2">{support.recovery}</p>
         </div>
       </section>
     );
@@ -175,9 +166,8 @@ function BlockView({
       return null;
     case "counter": {
       const value = typeof state[block.stateKey] === "number" ? (state[block.stateKey] as number) : 0;
-      const step = block.step ?? 1;
-      const atMin = block.min !== undefined && value <= block.min;
-      const atMax = block.max !== undefined && value >= block.max;
+      const decrease = counterAction(block, state, -1);
+      const increase = counterAction(block, state, 1);
       return (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-bg px-3 py-2">
           <span className="font-medium">{block.label}</span>
@@ -186,16 +176,8 @@ function BlockView({
               size="sm"
               icon={Minus}
               label={t("Decrease {label}", { label: block.label })}
-              disabled={atMin}
-              onClick={() =>
-                dispatch({
-                  type: "increment",
-                  key: block.stateKey,
-                  delta: -step,
-                  min: block.min,
-                  max: block.max,
-                })
-              }
+              disabled={!decrease}
+              onClick={() => decrease && dispatch(decrease)}
             />
             <span
               className="nums min-w-10 text-center font-semibold"
@@ -209,13 +191,8 @@ function BlockView({
               onKeyDown={(e) => {
                 if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
                 e.preventDefault();
-                dispatch({
-                  type: "increment",
-                  key: block.stateKey,
-                  delta: e.key === "ArrowUp" ? step : -step,
-                  min: block.min,
-                  max: block.max,
-                });
+                const action = e.key === "ArrowUp" ? increase : decrease;
+                if (action) dispatch(action);
               }}
             >
               {value}
@@ -224,33 +201,17 @@ function BlockView({
               size="sm"
               icon={Plus}
               label={t("Increase {label}", { label: block.label })}
-              disabled={atMax}
-              onClick={() =>
-                dispatch({
-                  type: "increment",
-                  key: block.stateKey,
-                  delta: step,
-                  min: block.min,
-                  max: block.max,
-                })
-              }
+              disabled={!increase}
+              onClick={() => increase && dispatch(increase)}
             />
           </div>
         </div>
       );
     }
     case "text_input": {
-      const text = typeof state[block.stateKey] === "string" ? (state[block.stateKey] as string) : "";
-      const list = block.addToListKey && state[block.addToListKey];
-      const full = Array.isArray(list) && list.length >= MAX_ITEMS;
+      const { text, full, invalid, action } = listInput(block, state);
       const addItem = () => {
-        if (full || !block.addToListKey || !text.trim()) return;
-        dispatch({
-          type: "add_item",
-          listKey: block.addToListKey,
-          label: text,
-          clearTextKey: block.stateKey,
-        });
+        if (action) dispatch(action);
       };
       return (
         <div className="flex flex-col gap-1.5">
@@ -260,7 +221,9 @@ function BlockView({
           <div className="flex gap-2 narrow:flex-col">
             <Input
               id={inputId}
-              maxLength={block.addToListKey ? 200 : 2048}
+              maxLength={inputLimit(block)}
+              aria-invalid={invalid || undefined}
+              aria-describedby={full || invalid ? inputId + "-notice" : undefined}
               autoComplete="off"
               value={text}
               placeholder={block.placeholder}
@@ -273,14 +236,20 @@ function BlockView({
               }}
             />
             {block.addToListKey && (
-              <Button className="shrink-0" disabled={full || !text.trim()} onClick={addItem}>
+              <Button
+                className="h-auto! min-h-8 max-w-full whitespace-normal!"
+                disabled={!action}
+                onClick={addItem}
+              >
                 {block.addLabel || t("Add")}
               </Button>
             )}
           </div>
-          {full && (
-            <p className="text-sm text-fg2" role="status">
-              {t("This list has reached its limit of 100 items.")}
+          {(full || invalid) && (
+            <p id={inputId + "-notice"} className="text-sm text-fg2" role="status">
+              {full
+                ? t("This list has reached its limit of 100 items.")
+                : t("Use one line of up to {n} characters.", { n: inputLimit(block) })}
             </p>
           )}
         </div>
@@ -298,10 +267,7 @@ function BlockView({
       );
     }
     case "choice": {
-      const value =
-        typeof state[block.stateKey] === "string"
-          ? (state[block.stateKey] as string)
-          : (block.options[0]?.value ?? "");
+      const value = selectedOption(block, state);
       return (
         <div className="flex flex-col gap-1.5">
           <span className="font-medium">{block.label}</span>
@@ -315,11 +281,7 @@ function BlockView({
       );
     }
     case "checklist": {
-      const all = Array.isArray(state[block.stateKey]) ? (state[block.stateKey] as ChecklistItem[]) : [];
-      const filter = block.filterKey ? String(state[block.filterKey] ?? "all") : "all";
-      const visible = all.filter((item) =>
-        filter === "open" ? !item.done : filter === "done" ? item.done : true,
-      );
+      const visible = visibleItems(block, state);
       return (
         <div className="flex flex-col gap-2">
           <span className="font-medium">{block.label}</span>
@@ -346,8 +308,21 @@ function BlockView({
         </div>
       );
     }
-    case "action_button":
-      return <ActionButtonView block={block} dispatch={dispatch} />;
+    case "action_button": {
+      const action = buttonAction(block);
+      return (
+        <div>
+          <Button
+            className="h-auto! min-h-7 max-w-full whitespace-normal!"
+            size="sm"
+            disabled={!action}
+            onClick={() => action && dispatch(action)}
+          >
+            {block.label}
+          </Button>
+        </div>
+      );
+    }
     case "note": {
       const rendered = interpolateText(block.text, state);
       return (
@@ -358,31 +333,4 @@ function BlockView({
       );
     }
   }
-}
-
-function ActionButtonView({
-  block,
-  dispatch,
-}: {
-  block: ActionButtonBlock;
-  dispatch: (a: LocalPreviewAction) => void;
-}) {
-  const run = () => {
-    if (block.action === "reset_state") {
-      dispatch({ type: "reset" });
-    } else if (block.action === "clear_done" && block.stateKey) {
-      dispatch({ type: "clear_done", listKey: block.stateKey });
-    } else if (block.action === "set_state" && block.stateKey && block.value !== undefined) {
-      dispatch({ type: "set", key: block.stateKey, value: block.value });
-    } else if (block.action === "increment" && block.stateKey) {
-      dispatch({ type: "increment", key: block.stateKey, delta: block.delta ?? 1 });
-    }
-  };
-  return (
-    <div>
-      <Button size="sm" onClick={run}>
-        {block.label}
-      </Button>
-    </div>
-  );
 }

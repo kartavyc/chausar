@@ -43,8 +43,9 @@ import { appChangeError, changeApp, projectCall } from "./operations";
 import { AppPreview } from "./preview";
 import { createProjectChat } from "./projects";
 import { ProjectVersionsPanel } from "./project-versions";
+import { checkRuntimeSupport } from "./runner";
 import { SharePanel } from "./share-panel";
-import { TestsPanel } from "./tests-panel";
+import { SavedTests } from "./tests-panel";
 import { type HistoricalPreview, VersionsPanel } from "./versions";
 
 type PaneTab = "preview" | "edit" | "chat" | "versions" | "tests" | "share";
@@ -108,9 +109,18 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
       // Checked before anything is written: a copied folder still names the project it came from.
       if (meta.slug !== slug) throw new Error(t("This folder holds a copy of another app project."));
 
-      const appRead = await engine.call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws });
+      // An imported project may have no App Studio blueprint at all.
+      const support = checkRuntimeSupport(meta);
+      const appRead = await engine
+        .call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws })
+        .catch((error: unknown) => {
+          if (!support.supported && (error as { code?: string })?.code === "not_found")
+            throw new Error(support.reason + " " + support.recovery);
+          throw error;
+        });
       const parsedApp = parseAppBlueprint(appRead.text ?? "");
-      if (!parsedApp.ok) throw new Error(parsedApp.error);
+      if (!parsedApp.ok)
+        throw new Error(support.supported ? t(parsedApp.error) : support.reason + " " + support.recovery);
 
       return {
         meta,
@@ -407,7 +417,9 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
             <AppPreview
               key={JSON.stringify([
                 loaded.appFile.id,
+                historical?.version,
                 historical?.sha256,
+                loaded.appFile.sha256,
                 loaded.appFile.version,
                 shownBlueprint.initialState,
               ])}
@@ -515,12 +527,40 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
             )}
 
             {activeTab === "tests" &&
-              (!historical && hasUnsavedChanges ? (
-                <p className="p-4 text-sm text-fg2">{t("Save your edits to test this version.")}</p>
+              (hasUnsavedChanges ? (
+                <div className="space-y-2 p-4 text-sm text-fg2">
+                  <p role="status">{t("Save your edits to test this version.")}</p>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setHistorical(null);
+                      setTab("edit");
+                    }}
+                  >
+                    {t("Edit")}
+                  </Button>
+                </div>
+              ) : saving || generating ? (
+                <p role="status" className="p-4">
+                  {t("Wait for the current app change to finish.")}
+                </p>
               ) : (
-                <TestsPanel
-                  key={shownSha}
-                  blueprint={shownBlueprint}
+                <SavedTests
+                  key={JSON.stringify([
+                    loaded.appFile.id,
+                    loaded.appFile.version,
+                    loaded.appFile.sha256,
+                    loaded.metaFile.id,
+                    loaded.metaFile.version,
+                    loaded.metaFile.sha256,
+                    shownVersion,
+                    shownSha,
+                  ])}
+                  app={loaded.appFile}
+                  metadata={loaded.metaFile}
+                  reload={reloadProject}
+                  onExitHistorical={historical ? () => setHistorical(null) : undefined}
+                  blueprint={historical?.blueprint ?? loaded.blueprint}
                   meta={loaded.meta}
                   build={{ slug, version: shownVersion, sha256: shownSha }}
                 />

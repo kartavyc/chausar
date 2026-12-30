@@ -5,10 +5,20 @@
  */
 import { t } from "@/i18n";
 import {
+  acceptsText,
+  buttonAction,
+  counterAction,
+  inputLimit,
+  listInput,
+  selectedOption,
+  visibleItems,
+} from "./controls";
+import { validStep } from "./validation";
+import {
   type AppBlock,
   type AppBlueprint,
   type AppState,
-  type ChecklistItem,
+  type MetricBlock,
   type InteractionCheck,
   MAX_CHECK_STEPS,
   type ProjectMeta,
@@ -26,20 +36,15 @@ export type RuntimeSupport =
 
 export function checkRuntimeSupport(meta: Pick<ProjectMeta, "runtime" | "runtimeName">): RuntimeSupport {
   if (meta.runtime === "declarative") return { supported: true };
-  if (meta.runtime === "godot") {
-    return {
-      supported: false,
-      runtime: meta.runtimeName || "Godot",
-      reason: "This computer does not have a Godot runtime connected for local App Studio testing.",
-      recovery:
-        "Open the project in Godot on this computer, or use a declarative mini app for in-app testing.",
-    };
-  }
+  const runtime = meta.runtimeName?.trim() || (meta.runtime === "godot" ? "Godot" : t("External runtime"));
   return {
     supported: false,
-    runtime: meta.runtimeName || "External runtime",
-    reason: "This project uses an external runtime that App Studio cannot run locally.",
-    recovery: "Edit or test it with its own tool, or switch to a declarative mini app.",
+    runtime,
+    reason: t("App Studio cannot preview projects that use {runtime}.", { runtime }),
+    recovery:
+      meta.runtime === "godot"
+        ? t("Open this project in Godot to try it.")
+        : t("Open this project in its own app to try it."),
   };
 }
 
@@ -63,6 +68,7 @@ export type CheckRunResult = {
   checkName: string;
   passed: boolean;
   timedOut: boolean;
+  limit: "steps" | "time" | null;
   durationMs: number;
   build: {
     slug: string;
@@ -84,389 +90,240 @@ function runOneStep(
   step: TestStep,
   index: number,
 ): { state: AppState; log: StepLog } {
+  const result = (ok: boolean, summary: string) => ({
+    state,
+    log: { index, kind: step.kind, blockId: step.blockId, ok, summary },
+  });
+  if (!validStep(step)) return result(false, t("Check the input for this step."));
   const block = findBlock(bp, step.blockId);
-  if (!block) {
-    return {
-      state,
-      log: {
-        index,
-        kind: step.kind,
-        blockId: step.blockId,
-        ok: false,
-        summary: `Control "${step.blockId}" was not found in this build.`,
-      },
-    };
-  }
+  if (!block)
+    return result(false, t("Control “{id}” is missing. Choose a different control.", { id: step.blockId }));
+  const label = block.label || block.id;
+  const wrongControl = () =>
+    result(false, t("This step is unavailable for “{label}”. Choose a different control.", { label }));
 
   switch (step.kind) {
     case "increment":
-    case "decrement": {
-      if (block.type !== "counter") {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" is not a counter.`,
-          },
-        };
+    case "decrement":
+    case "press_key": {
+      if (step.kind === "press_key" && step.key === "Enter") {
+        if (block.type !== "text_input" || !block.addToListKey) return wrongControl();
+        break;
       }
-      const times = Math.max(1, Math.min(20, Math.floor(step.times ?? 1)));
-      const dir = step.kind === "increment" ? 1 : -1;
-      let next = state;
+      if (block.type !== "counter") return wrongControl();
+      const up = step.kind === "press_key" ? step.key === "ArrowUp" : step.kind === "increment";
+      const times = step.kind === "press_key" ? 1 : (step.times ?? 1);
       for (let i = 0; i < times; i++) {
-        next = applyPreviewAction(bp, next, {
-          type: "increment",
-          key: block.stateKey,
-          delta: (block.step ?? 1) * dir,
-          min: block.min,
-          max: block.max,
-        });
+        const action = counterAction(block, state, up ? 1 : -1);
+        if (!action)
+          return result(
+            false,
+            t("“{label}” is at its limit ({value}). Try the other direction.", {
+              label,
+              value: String(state[block.stateKey] ?? 0),
+            }),
+          );
+        state = applyPreviewAction(bp, state, action);
       }
-      return {
-        state: next,
-        log: {
-          index,
-          kind: step.kind,
-          blockId: step.blockId,
-          ok: true,
-          summary: `${block.label} -> ${String(next[block.stateKey])}`,
-        },
-      };
+      const control =
+        step.kind === "press_key"
+          ? up
+            ? t("Up arrow")
+            : t("Down arrow")
+          : up
+            ? t("Increase counter")
+            : t("Decrease counter");
+      return result(
+        true,
+        t("{action} · {label} is now {value}", {
+          action: control,
+          label,
+          value: String(state[block.stateKey]),
+        }),
+      );
     }
-    case "type": {
-      if (block.type !== "text_input") {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" is not a text field.`,
-          },
-        };
-      }
-      const next = applyPreviewAction(bp, state, { type: "set", key: block.stateKey, value: step.text });
-      return {
-        state: next,
-        log: {
-          index,
-          kind: step.kind,
-          blockId: step.blockId,
-          ok: true,
-          summary: `Typed into ${block.label}`,
-        },
-      };
+    case "type":
+    case "add_item": {
+      if (block.type !== "text_input" || (step.kind === "add_item" && !block.addToListKey))
+        return wrongControl();
+      const text = step.kind === "type" ? step.text : step.label;
+      if (!acceptsText(block, text))
+        return result(false, t("Use one line of up to {n} characters.", { n: inputLimit(block) }));
+      state = applyPreviewAction(bp, state, { type: "set", key: block.stateKey, value: text });
+      if (step.kind === "type")
+        return result(true, text ? t("Typed in “{label}”", { label }) : t("Cleared “{label}”", { label }));
+      break;
     }
     case "toggle": {
-      if (block.type !== "toggle") {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" is not a toggle.`,
-          },
-        };
-      }
-      const next = applyPreviewAction(bp, state, { type: "toggle", key: block.stateKey });
-      return {
-        state: next,
-        log: {
-          index,
-          kind: step.kind,
-          blockId: step.blockId,
-          ok: true,
-          summary: `${block.label} -> ${next[block.stateKey] ? "on" : "off"}`,
-        },
-      };
+      if (block.type !== "toggle") return wrongControl();
+      state = applyPreviewAction(bp, state, { type: "toggle", key: block.stateKey });
+      return result(
+        true,
+        state[block.stateKey] ? t("Turned on “{label}”", { label }) : t("Turned off “{label}”", { label }),
+      );
     }
     case "choose": {
-      if (block.type !== "choice") {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" is not a choice control.`,
-          },
-        };
-      }
-      if (!block.options.some((o) => o.value === step.value)) {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `Option "${step.value}" is not available in ${block.label}.`,
-          },
-        };
-      }
-      const next = applyPreviewAction(bp, state, { type: "set", key: block.stateKey, value: step.value });
-      return {
-        state: next,
-        log: {
-          index,
-          kind: step.kind,
-          blockId: step.blockId,
-          ok: true,
-          summary: `${block.label} -> ${step.value}`,
-        },
-      };
-    }
-    case "add_item": {
-      if (block.type !== "text_input" || !block.addToListKey) {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" cannot add items to a list.`,
-          },
-        };
-      }
-      const next = applyPreviewAction(bp, state, {
-        type: "add_item",
-        listKey: block.addToListKey,
-        label: step.label,
-        clearTextKey: block.stateKey,
-      });
-      return {
-        state: next,
-        log: {
-          index,
-          kind: step.kind,
-          blockId: step.blockId,
-          ok: next !== state,
-          summary:
-            next === state
-              ? t("Nothing was added. Check the item text and list limit.")
-              : t("Added {item}", { item: step.label }),
-        },
-      };
+      if (block.type !== "choice") return wrongControl();
+      const option = block.options.find((o) => o.value === step.value);
+      if (!option) return result(false, t("Choose an available option in “{label}”.", { label }));
+      // The preview radio group only emits a change when a different option is picked.
+      if (selectedOption(block, state) !== option.value)
+        state = applyPreviewAction(bp, state, { type: "set", key: block.stateKey, value: option.value });
+      return result(true, t("Selected “{option}” in “{label}”", { option: option.label, label }));
     }
     case "toggle_item": {
-      if (block.type !== "checklist") {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" is not a checklist.`,
-          },
-        };
-      }
-      const list = Array.isArray(state[block.stateKey]) ? (state[block.stateKey] as ChecklistItem[]) : [];
-      const filter = block.filterKey && state[block.filterKey];
-      const item = list.filter((row) =>
-        filter === "open" ? !row.done : filter === "done" ? row.done : true,
-      )[step.index];
-      if (!item) {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `Item ${step.index + 1} was not found in ${block.label}.`,
-          },
-        };
-      }
-      const next = applyPreviewAction(bp, state, {
-        type: "toggle_item",
-        listKey: block.stateKey,
-        id: item.id,
-      });
-      return {
-        state: next,
-        log: { index, kind: step.kind, blockId: step.blockId, ok: true, summary: `Toggled "${item.label}"` },
-      };
+      if (block.type !== "checklist") return wrongControl();
+      const item = visibleItems(block, state)[step.index];
+      if (!item)
+        return result(
+          false,
+          t("Item {n} is not visible in “{label}”. Check the filter and row number.", {
+            n: step.index + 1,
+            label,
+          }),
+        );
+      state = applyPreviewAction(bp, state, { type: "toggle_item", listKey: block.stateKey, id: item.id });
+      return result(
+        true,
+        item.done
+          ? t("Unchecked “{item}”", { item: item.label })
+          : t("Checked “{item}”", { item: item.label }),
+      );
     }
     case "press_action": {
-      if (block.type !== "action_button") {
-        return {
-          state,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: false,
-            summary: `"${block.label}" is not an action button.`,
-          },
-        };
-      }
-      let next = state;
-      if (block.action === "reset_state") {
-        next = applyPreviewAction(bp, state, { type: "reset" });
-      } else if (block.action === "clear_done" && block.stateKey) {
-        next = applyPreviewAction(bp, state, { type: "clear_done", listKey: block.stateKey });
-      } else if (block.action === "set_state" && block.stateKey && block.value !== undefined) {
-        next = applyPreviewAction(bp, state, { type: "set", key: block.stateKey, value: block.value });
-      } else if (block.action === "increment" && block.stateKey) {
-        next = applyPreviewAction(bp, state, {
-          type: "increment",
-          key: block.stateKey,
-          delta: block.delta ?? 1,
-        });
-      }
-      return {
-        state: next,
-        log: { index, kind: step.kind, blockId: step.blockId, ok: true, summary: `Pressed "${block.label}"` },
-      };
+      if (block.type !== "action_button") return wrongControl();
+      const action = buttonAction(block);
+      if (!action) return wrongControl();
+      state = applyPreviewAction(bp, state, action);
+      return result(true, t("Pressed “{label}”", { label }));
     }
-    case "press_key": {
-      if (block.type === "text_input" && step.key === "Enter" && block.addToListKey) {
-        const draft = typeof state[block.stateKey] === "string" ? (state[block.stateKey] as string) : "";
-        const next = applyPreviewAction(bp, state, {
-          type: "add_item",
-          listKey: block.addToListKey,
-          label: draft,
-          clearTextKey: block.stateKey,
-        });
-        return {
-          state: next,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: next !== state,
-            summary:
-              next === state
-                ? t("Nothing was added. Check the item text and list limit.")
-                : t("Pressed Enter in {field}", { field: block.label }),
-          },
-        };
-      }
-      if (block.type === "counter" && (step.key === "ArrowUp" || step.key === "ArrowDown")) {
-        const dir = step.key === "ArrowUp" ? 1 : -1;
-        const next = applyPreviewAction(bp, state, {
-          type: "increment",
-          key: block.stateKey,
-          delta: (block.step ?? 1) * dir,
-          min: block.min,
-          max: block.max,
-        });
-        return {
-          state: next,
-          log: {
-            index,
-            kind: step.kind,
-            blockId: step.blockId,
-            ok: true,
-            summary: `Pressed ${step.key} on ${block.label} -> ${String(next[block.stateKey])}`,
-          },
-        };
-      }
-      return {
-        state,
-        log: {
-          index,
-          kind: step.kind,
-          blockId: step.blockId,
-          ok: false,
-          summary: `Key "${step.key}" has no action on ${block.label}.`,
-        },
-      };
-    }
+  }
+
+  // Both Enter and typing followed by a click submit the visible draft.
+  const { action, full, invalid, text } = listInput(block, state);
+  if (full) return result(false, t("This list has reached its limit of 100 items."));
+  if (invalid) return result(false, t("Use one line of up to {n} characters.", { n: inputLimit(block) }));
+  if (!action) return result(false, t("Type an item in “{label}” before adding it.", { label }));
+  state = applyPreviewAction(bp, state, action);
+  return result(
+    true,
+    step.kind === "press_key"
+      ? t("Pressed Enter in {field}", { field: label })
+      : t("Added {item}", { item: text.trim() }),
+  );
+}
+
+// A display fallback (zero or a blank) is not evidence that a calculation worked.
+function hasMetricInputs(block: MetricBlock, state: AppState) {
+  const value = state[block.stateKey];
+  switch (block.aggregation) {
+    case "list_total":
+    case "list_done":
+    case "list_open":
+      return Array.isArray(value);
+    case "multiply":
+    case "quote_total":
+      return (
+        typeof value === "number" &&
+        (block.factorKey ? typeof state[block.factorKey] === "number" : block.aggregation === "multiply") &&
+        (!block.rushKey || typeof state[block.rushKey] === "boolean") &&
+        (!block.discountKey || typeof state[block.discountKey] === "string")
+      );
+    default:
+      return value !== undefined;
   }
 }
 
+function describeValue(value: string | number | boolean) {
+  if (typeof value === "boolean") return value ? t("Yes") : t("No");
+  if (typeof value === "string") return value === "" ? t("(Empty)") : `“${value}”`;
+  return String(value);
+}
+
 function evaluateAssertion(bp: AppBlueprint, state: AppState, a: TestAssertion): AssertionResult {
-  switch (a.kind) {
-    case "state_equals": {
-      const actual = state[a.stateKey];
-      return {
-        label: `State ${a.stateKey}`,
-        expected: String(a.expected),
-        actual: actual === undefined ? "unset" : String(actual),
-        passed: actual === a.expected,
-      };
-    }
-    case "list_length": {
-      const list = Array.isArray(state[a.stateKey]) ? (state[a.stateKey] as ChecklistItem[]) : [];
-      return {
-        label: `Items in ${a.stateKey}`,
-        expected: String(a.expected),
-        actual: String(list.length),
-        passed: list.length === a.expected,
-      };
-    }
-    case "list_done_count": {
-      const list = Array.isArray(state[a.stateKey]) ? (state[a.stateKey] as ChecklistItem[]) : [];
-      const done = list.filter((i) => i.done).length;
-      return {
-        label: `Done in ${a.stateKey}`,
-        expected: String(a.expected),
-        actual: String(done),
-        passed: done === a.expected,
-      };
-    }
-    case "metric_equals": {
-      const block = findBlock(bp, a.blockId);
-      const actual = block && block.type === "metric" ? computeMetricValue(block, state) : "missing";
-      return {
-        label: block && block.type === "metric" ? block.label : a.blockId,
-        expected: a.expected,
-        actual,
-        passed: actual === a.expected,
-      };
-    }
+  const unavailable = (label: string) => ({
+    label,
+    expected: a.kind === "state_equals" ? describeValue(a.expected) : String(a.expected),
+    actual: t("Unavailable. Check the field and its starting value."),
+    passed: false,
+  });
+  if (a.kind === "metric_equals") {
+    const block = findBlock(bp, a.blockId);
+    if (block?.type !== "metric" || !hasMetricInputs(block, state))
+      return unavailable(block?.label || a.blockId);
+    const actual = computeMetricValue(block, state);
+    return { label: block.label, expected: a.expected, actual, passed: actual === a.expected };
   }
+  const field = bp.blocks.find(
+    (b) =>
+      b.type !== "metric" && b.type !== "action_button" && b.type !== "note" && b.stateKey === a.stateKey,
+  );
+  const label = field?.label || a.stateKey;
+  const value = state[a.stateKey];
+  if (a.kind === "state_equals") {
+    if (value === undefined || Array.isArray(value)) return unavailable(label);
+    return {
+      label,
+      expected: describeValue(a.expected),
+      actual: describeValue(value),
+      passed: value === a.expected,
+    };
+  }
+  if (!Array.isArray(value)) return unavailable(label);
+  const total = a.kind === "list_length";
+  const count = total ? value.length : value.filter((item) => item.done).length;
+  return {
+    label: total ? t("Items in {label}", { label }) : t("Completed in {label}", { label }),
+    expected: String(a.expected),
+    actual: String(count),
+    passed: count === a.expected,
+  };
 }
 
 export function runInteractionCheck(
   bp: AppBlueprint,
   check: InteractionCheck,
-  build: { slug: string; version: number; sha256: string },
+  build: CheckRunResult["build"],
   opts?: { maxSteps?: number; maxDurationMs?: number; now?: () => number },
 ): CheckRunResult {
-  const now = opts?.now ?? (() => Date.now());
+  const now = opts?.now ?? (() => performance.now());
   const start = now();
   const maxSteps = Math.min(MAX_CHECK_STEPS, opts?.maxSteps ?? MAX_CHECK_STEPS);
   const maxDurationMs = Math.min(MAX_TEST_DURATION_MS, opts?.maxDurationMs ?? MAX_TEST_DURATION_MS);
-
   let state = createInitialState(bp);
   const steps: StepLog[] = [];
-  let timedOut = false;
-
-  const bounded = check.steps.slice(0, maxSteps);
-  for (let i = 0; i < bounded.length; i++) {
-    if (now() - start > maxDurationMs) {
-      timedOut = true;
+  const assertions: AssertionResult[] = [];
+  let limit: CheckRunResult["limit"] =
+    check.steps.length > maxSteps || check.assertions.length > MAX_CHECK_STEPS ? "steps" : null;
+  for (const step of check.steps.slice(0, maxSteps)) {
+    if (now() - start >= maxDurationMs) {
+      limit = "time";
       break;
     }
-    const res = runOneStep(bp, state, bounded[i]!, i);
+    const res = runOneStep(bp, state, step, steps.length);
     state = res.state;
     steps.push(res.log);
+    if (!res.log.ok) break;
   }
-  if (check.steps.length > maxSteps) {
-    timedOut = true;
+  for (const assertion of check.assertions.slice(0, MAX_CHECK_STEPS)) {
+    if (now() - start >= maxDurationMs) {
+      limit = "time";
+      break;
+    }
+    assertions.push(evaluateAssertion(bp, state, assertion));
   }
-
-  const assertions = check.assertions.map((a) => evaluateAssertion(bp, state, a));
-  const passed = !timedOut && steps.every((s) => s.ok) && assertions.every((a) => a.passed);
-
+  const durationMs = Math.max(0, now() - start);
+  if (durationMs >= maxDurationMs) limit = "time";
+  const passed =
+    !limit && steps.every((s) => s.ok) && assertions.length > 0 && assertions.every((a) => a.passed);
   return {
     checkId: check.id,
     checkName: check.name,
     passed,
-    timedOut,
-    durationMs: Math.max(0, now() - start),
-    build,
+    timedOut: !!limit,
+    limit,
+    durationMs,
+    build: { ...build },
     steps,
     assertions,
     finalState: state,

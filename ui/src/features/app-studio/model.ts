@@ -421,20 +421,23 @@ function parseBlock(
 function parseChecks(raw: unknown): { ok: true; checks: InteractionCheck[] } | { ok: false; error: string } {
   if (raw === undefined) return { ok: true, checks: [] };
   if (!Array.isArray(raw) || raw.length > MAX_CHECKS) {
-    return { ok: false, error: "Checks must be a list of up to 20 scenarios." };
+    return { ok: false, error: t("Use a list of up to 20 checks.") };
   }
   const checks: InteractionCheck[] = [];
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i];
-    if (!isRecord(item)) return { ok: false, error: `Check ${i + 1} must be an object.` };
+    if (!isRecord(item)) return { ok: false, error: t("Check {n} must be an object.", { n: i + 1 }) };
     const id = asString(item.id).trim() || `check_${i + 1}`;
     const name = asString(item.name).trim();
-    if (!name) return { ok: false, error: `Check ${i + 1} needs a name.` };
+    if (!name) return { ok: false, error: t("Give check {n} a name.", { n: i + 1 }) };
     if (!Array.isArray(item.steps) || item.steps.length > MAX_CHECK_STEPS) {
-      return { ok: false, error: `Check "${name}" must have between 0 and ${MAX_CHECK_STEPS} steps.` };
+      return {
+        ok: false,
+        error: t("Give “{name}” a list of up to {n} steps.", { name, n: MAX_CHECK_STEPS }),
+      };
     }
     if (!Array.isArray(item.assertions)) {
-      return { ok: false, error: `Check "${name}" needs an assertions list.` };
+      return { ok: false, error: t("Add a list of expected results to “{name}”.", { name }) };
     }
     if (
       checks.some((c) => c.id === id) ||
@@ -443,7 +446,7 @@ function parseChecks(raw: unknown): { ok: true; checks: InteractionCheck[] } | {
       item.assertions.length > MAX_CHECK_STEPS ||
       !item.assertions.every(validAssertion)
     ) {
-      return { ok: false, error: "Check the test steps, assertions and unique check IDs." };
+      return { ok: false, error: t("Check the test steps, assertions and unique check IDs.") };
     }
     checks.push({
       id,
@@ -494,6 +497,11 @@ export function validateBlueprint(
       if (field !== undefined && !validStateKey(field))
         return { ok: false, error: "Use a simple field name for each control." };
     }
+    if (b.type === "text_input" && b.addToListKey === b.stateKey)
+      return {
+        ok: false,
+        error: t("Use separate fields for the text and the list in “{label}”.", { label: b.label }),
+      };
     if (b.type === "counter" && ((b.step ?? 1) <= 0 || (b.min ?? -Infinity) > (b.max ?? Infinity))) {
       return { ok: false, error: "Use a positive step and check the counter limits." };
     }
@@ -545,12 +553,19 @@ export function parseProjectMeta(
 ): { ok: true; meta: ProjectMeta } | { ok: false; error: string } {
   try {
     const raw: unknown = JSON.parse(text);
-    if (!isRecord(raw)) return { ok: false, error: "Project metadata must be an object." };
+    if (!isRecord(raw)) return { ok: false, error: t("Project metadata must be an object.") };
     const slug = asString(raw.slug).trim();
     const name = asString(raw.name).trim();
-    if (!isValidSlug(slug) || !name) return { ok: false, error: "Project metadata is missing a valid name." };
-    const runtime = (asString(raw.runtime) || "declarative") as ProjectRuntime;
-    if (!VALID_RUNTIMES.has(runtime)) return { ok: false, error: "Unsupported project runtime." };
+    if (!isValidSlug(slug) || !name)
+      return { ok: false, error: t("Project metadata is missing a valid name.") };
+    if (raw.schemaVersion !== PROJECT_SCHEMA_VERSION)
+      return { ok: false, error: t("Use version 1 of the project format.") };
+    const runtime = asString(raw.runtime) as ProjectRuntime;
+    if (!VALID_RUNTIMES.has(runtime))
+      return {
+        ok: false,
+        error: t("The project type is missing or unsupported. Check project.json in Files."),
+      };
     return {
       ok: true,
       meta: {
@@ -567,7 +582,7 @@ export function parseProjectMeta(
       },
     };
   } catch {
-    return { ok: false, error: "Project metadata is not valid JSON." };
+    return { ok: false, error: t("Project metadata is not valid JSON.") };
   }
 }
 
