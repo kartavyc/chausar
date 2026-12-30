@@ -1,0 +1,285 @@
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ThreadView } from "@/contracts";
+import { useReplyDrafts } from "@/features/inbox/drafts";
+import { MailComposer, mailLogin } from "@/features/inbox/mail-recovery";
+import { prefs } from "@/kit/prefs";
+import { t } from "@/i18n";
+import { dispatch, Document } from "./fake-dom";
+
+const call = vi.fn(),
+  manual = vi.fn();
+const original = prefs.get();
+let token = "one",
+  page: Document,
+  root: Root;
+let type: (next: string) => void;
+const file = { id: "f", name: "price.csv", path: "old/price.csv", sha256: "a".repeat(64), version: 2 };
+const saved = {
+  key: "edited",
+  text: "चाय ₹250",
+  revision: "first",
+  files: [file],
+  subject: "Quote",
+  cc: { value: "clerk@example.test", source: "arrival", added: [], updated: 1 },
+};
+vi.mock("@/engine", () => ({
+  useCurrentServer: () => ({ token }),
+  useCall: () => call,
+  useAction: (name: string) => ({ mutate: (input: unknown) => manual(name, input) }),
+}));
+vi.mock("@/shell/role", () => ({ useMay: () => true }));
+vi.mock("@/shell/panel", () => ({ canOpen: () => false }));
+vi.mock("@/features/chat/talk", () => ({}));
+vi.mock("@/features/inbox/dictation", () => ({ useDraftVoice: () => ({}) }));
+vi.mock("@/features/inbox/files", () => ({
+  useSelection: (files: unknown[]) => ({ files }),
+  selections: () => ({}),
+  FileList: ({ selection }: { selection: { files: unknown[] } }) => <p>{JSON.stringify(selection.files)}</p>,
+  Attach: () => null,
+}));
+vi.mock("@/features/inbox/suggest", () => ({ Suggest: () => null }));
+vi.mock("@/features/inbox/library", () => ({ SavedReplies: () => null }));
+vi.mock("@/kit", () => ({
+  confirm: async () => true,
+  Button: ({ children, onClick, disabled, why }: ComponentProps<"button"> & { why?: string }) => (
+    <button disabled={disabled || !!why} onClick={onClick}>
+      {children}
+    </button>
+  ),
+  Textarea: ({ value, onChange }: ComponentProps<"textarea">) => {
+    type = (next) => onChange!({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
+    return <output>{value}</output>;
+  },
+  Field: ({ children }: { children: ReactNode }) => children,
+  Input: ({ value }: ComponentProps<"input">) => <output>{value}</output>,
+}));
+
+function Inbox({ revision = "first" }: { revision?: string }) {
+  const editor = useReplyDrafts();
+  const view = {
+    thread: { id: "order", connection_id: "desk", channel: "mail" },
+    messages: [],
+    mail_edit: "bound",
+    reply_revision: revision,
+    reply_copies: { sender: "desk@example.test", source: "arrival", addresses: [], mailbox_updated_at: 1 },
+  } as unknown as ThreadView;
+  return (
+    <MailComposer
+      {...editor}
+      view={view}
+      scope="one"
+      thread="order"
+      sender="desk@example.test"
+      recipient="buyer@example.test"
+      route="route"
+      saved={[]}
+      refresh={vi.fn()}
+    />
+  );
+}
+const button = (text: string) =>
+  page.body.find((el) => el.tagName === "BUTTON" && el.textContent === t(text))[0]!;
+const click = (text: string) =>
+  act(async () => {
+    const target = button(text);
+    expect(target.getAttribute("disabled")).toBeNull();
+    dispatch(page.body, target, "click");
+  });
+const show = async (revision = "first") => {
+  await act(async () => {
+    root.render(<Inbox key={token} revision={revision} />);
+  });
+  await act(async () => {
+    await mailLogin(token);
+  });
+};
+const advance = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(700);
+  });
+beforeEach(() => {
+  token = "one";
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  page = new Document();
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
+  page.defaultView = window;
+  root = createRoot(page.body as unknown as HTMLElement);
+});
+afterEach(async () => {
+  await act(() => root.unmount());
+  prefs.set(original);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+it("coalesces edits, preserves typing in flight and reopens the most recent confirmed version", async () => {
+  const response = Promise.withResolvers<{ version: string }>();
+  call
+    .mockResolvedValueOnce({ version: "empty" })
+    .mockReturnValueOnce(response.promise)
+    .mockResolvedValueOnce({ version: "v2" });
+  await show();
+  await act(() => type("one"));
+  await act(() => type("two"));
+  await advance();
+  expect(call).toHaveBeenCalledTimes(2);
+  expect(call.mock.calls[1]?.[1].reply.text).toBe("two");
+  await act(() => type("three"));
+  await advance();
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    response.resolve({ version: "v1" });
+  });
+  await advance();
+  const last = call.mock.calls[2]?.[1];
+  expect(last).toMatchObject({ version: "v1", reply: { text: "three", revision: "first" } });
+  expect(page.body.textContent).toContain("Saved on this computer");
+  await act(() => root.render(null));
+  call.mockResolvedValueOnce({ version: "v2", reply: last.reply });
+  await show();
+  expect(page.body.textContent).toContain("three");
+  expect(page.body.textContent).toContain("Unfinished reply restored");
+  await advance();
+  expect(call).toHaveBeenCalledTimes(4);
+  expect(manual).not.toHaveBeenCalled();
+  await click("Save as draft");
+  expect(manual).toHaveBeenCalledWith(
+    "inbox.draft",
+    expect.objectContaining({
+      text: "three",
+      mail_recovery: { version: "v2", login: await mailLogin(token) },
+    }),
+  );
+});
+
+it("keeps an earlier message stale in Hindi, including its Cc and file, until reviewed or discarded", async () => {
+  prefs.set({ ...original, language: "hi" });
+  call.mockResolvedValueOnce({ version: "v1", reply: saved }).mockResolvedValueOnce({ version: "empty" });
+  await show("new");
+  expect(page.body.textContent).toContain(saved.text);
+  expect(page.body.textContent).toContain(saved.cc.value);
+  expect(page.body.textContent).toContain(file.path);
+  expect(button("Review email with Cc").getAttribute("disabled")).toBe("");
+  expect(button("Save as draft").getAttribute("disabled")).toBe("");
+  await advance();
+  expect(call).toHaveBeenCalledTimes(1);
+  await click("Discard unsaved reply");
+  expect(call).toHaveBeenLastCalledWith(
+    "inbox.keep_mail_reply",
+    expect.objectContaining({ version: "v1", reply: undefined }),
+  );
+  expect(page.body.textContent).not.toContain(saved.text);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("does not replace typing on a delayed read or save over a different reply", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  call.mockReturnValueOnce(pending.promise);
+  await show();
+  await act(() => type("my new words"));
+  await act(async () => {
+    pending.resolve({ version: "other", reply: saved });
+  });
+  await advance();
+  expect(page.body.textContent).toContain("my new words");
+  expect(page.body.textContent).not.toContain(saved.text);
+  expect(page.body.textContent).toContain("Save a separate draft");
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(button("Send").getAttribute("disabled")).toBe("");
+  await click("Save as draft");
+  expect(manual.mock.calls[0]?.[1].mail_recovery).toBeUndefined();
+});
+
+it("keeps failed writes editable, checks before retry, and rejects a stale version", async () => {
+  call
+    .mockResolvedValueOnce({ version: "first" })
+    .mockRejectedValueOnce(new Error("private diagnostic"))
+    .mockResolvedValueOnce({ version: "first" })
+    .mockRejectedValueOnce({ code: "conflict" });
+  await show();
+  await act(() => type("quote"));
+  await advance();
+  expect(page.body.textContent).toContain("Could not keep this reply");
+  expect(page.body.textContent).not.toContain("private diagnostic");
+  await act(() => type("new quote"));
+  await click("Check again");
+  await act(async () => {
+    await mailLogin(token);
+  });
+  await advance();
+  expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "first", reply: { text: "new quote" } });
+  expect(page.body.textContent).toContain("Check again before continuing");
+  expect(page.body.textContent).toContain("new quote");
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("drops a late restoration on sign out and never passes the credential to the operation", async () => {
+  const old = Promise.withResolvers<unknown>();
+  call.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ version: "empty" });
+  await show();
+  token = "two";
+  await show();
+  await act(async () => {
+    old.resolve({ version: "first", reply: saved });
+  });
+  expect(page.body.textContent).not.toContain(saved.text);
+  expect(call.mock.calls.map(([, e]) => e.login)).toEqual([await mailLogin("one"), await mailLogin("two")]);
+  await advance();
+  expect(call).toHaveBeenCalledTimes(2);
+});
+
+it("finishes a debounced edit on leaving Inbox and never repeats it when the timer expires", async () => {
+  call.mockResolvedValueOnce({ version: "v1" }).mockResolvedValueOnce({ version: "v2" });
+  await show();
+  await act(() => type("saved before leaving"));
+  await act(() => root.render(null));
+  await advance();
+  expect(call).toHaveBeenCalledTimes(2);
+  expect(call.mock.calls[1]?.[1]).toMatchObject({ version: "v1", reply: { text: "saved before leaving" } });
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("keeps the text visible when removal fails and waits for a fresh version before trying again", async () => {
+  call
+    .mockResolvedValueOnce({ version: "v1", reply: saved })
+    .mockRejectedValueOnce({ code: "conflict" })
+    .mockResolvedValueOnce({ version: "v2", reply: saved })
+    .mockResolvedValueOnce({ version: "gone" });
+  await show();
+  await click("Discard unsaved reply");
+  expect(page.body.textContent).toContain(saved.text);
+  expect(button("Discard unsaved reply").getAttribute("disabled")).toBe("");
+  await click("Check again");
+  await act(async () => {
+    await mailLogin(token);
+  });
+  await click("Discard unsaved reply");
+  expect(call).toHaveBeenLastCalledWith(
+    "inbox.keep_mail_reply",
+    expect.objectContaining({ version: "v2", reply: undefined }),
+  );
+  expect(page.body.textContent).not.toContain(saved.text);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("compares the empty version before discarding when the first save answer was lost", async () => {
+  call
+    .mockResolvedValueOnce({ version: "empty" })
+    .mockRejectedValueOnce({ code: "unavailable" })
+    .mockRejectedValueOnce({ code: "conflict" });
+  await show();
+  await act(() => type("possibly saved"));
+  await advance();
+  await click("Discard unsaved reply");
+  expect(call).toHaveBeenLastCalledWith(
+    "inbox.keep_mail_reply",
+    expect.objectContaining({ version: "empty", reply: undefined }),
+  );
+  expect(page.body.textContent).toContain("possibly saved");
+  expect(page.body.textContent).toContain("Check again before continuing");
+});

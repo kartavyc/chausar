@@ -163,6 +163,7 @@ impl JobHandler for FollowUpTimer {
             return Ok(Outcome::Wait { key: format!("followup:{}", f.id), until: Some(until) });
         }
         let input = SendInput {
+            mail_recovery: None,
             owner_cc: None,
             reply_revision: None,
             from: None,

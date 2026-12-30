@@ -53,6 +53,11 @@ test("inspect a workbook and return to the unsaved reply with its original mailb
     await picker.getByRole("button", { name: /Offer.txt/ }).click();
     await button("Attach this version").press("Enter");
     const localPreview = button("Preview Offer.txt, version 1");
+    await expect(page.getByText("Saved on this computer. Nothing sent.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Unfinished reply restored. Check it before sending.")).toBeVisible();
+    await expect(reply).toHaveValue(edits);
+    await expect(cc).toHaveValue(copy);
     await localPreview.press("Enter");
     await expect(page.getByRole("dialog", { name: path })).toContainText("120 packets");
     await page.keyboard.press("Escape");
@@ -83,6 +88,7 @@ test("inspect a workbook and return to the unsaved reply with its original mailb
     await expect(cc).toHaveValue("");
     await expect(localPreview).toHaveCount(0);
     await reply.fill("Separate question");
+    await expect(page.getByText("Saved on this computer. Nothing sent.")).toBeVisible();
     await choose(desk.address);
     await expect(reply).toHaveValue(edits);
     await expect(cc).toHaveValue(copy);
@@ -111,6 +117,7 @@ test("inspect a workbook and return to the unsaved reply with its original mailb
     await button("Save as draft").click();
     await expect(reply).toHaveValue("");
     await page.reload();
+    await expect(reply).toHaveValue("");
     await button("Review draft").click();
     const review = page.getByRole("dialog", { name: "Review draft" });
     for (const value of [desk.address, copy, edits, "orders@sender.example.invalid"])
@@ -122,7 +129,7 @@ test("inspect a workbook and return to the unsaved reply with its original mailb
     });
     await page.setViewportSize({ width: 390, height: 780 });
     await page.goto(app.url + "/inbox?t=" + second.thread.id);
-    await expect(page.getByRole("textbox", { name: "जवाब दें", exact: true })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "जवाब दें", exact: true })).toHaveValue("Separate question");
     await button("डाउनलोड के लिए संलग्न फ़ाइलें खोजें").press("Enter");
     await button("list.txt का MIME भाग 2 देखें").press("Enter");
     const text = page.getByRole("dialog", { name: "list.txt" });

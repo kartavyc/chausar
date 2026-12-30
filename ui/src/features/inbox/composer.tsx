@@ -7,6 +7,7 @@ import { useMay } from "@/shell/role";
 import { Button, List, Textarea, ErrorNote, Field, Input, confirm } from "@/kit";
 import { VoiceButtons, VoiceLine } from "@/features/chat/talk";
 import { MailDictation, useDraftVoice } from "./dictation";
+import type { Recovery } from "./mail-recovery";
 import type { EditorProps } from "./drafts";
 import { Suggest } from "./suggest";
 import { SavedDraft } from "./saved-draft";
@@ -23,6 +24,7 @@ function replySubject({ subject, last_inbound_at }: ThreadView["thread"]) {
 
 export function Composer({
   append,
+  recovery,
   voicePaused,
   view,
   route,
@@ -36,6 +38,7 @@ export function Composer({
   put,
   clear,
 }: EditorProps & {
+  recovery?: Recovery;
   voicePaused?: boolean;
   view: ThreadView;
   route: string;
@@ -94,6 +97,7 @@ export function Composer({
     });
   const linq = view.thread.channel === "linq";
   const reply = {
+    ...(recovery?.guard && { mail_recovery: recovery.guard }),
     route,
     thread_id: thread,
     reply_to_message_id: parent,
@@ -148,7 +152,7 @@ export function Composer({
   const busy = send.isPending || draft.isPending || discard.isPending;
   const stale =
     (!!revision && revision !== view.reply_revision) ||
-    (!!cc && !!offer && (cc.source !== offer.source || cc.updated !== offer.mailbox_updated_at));
+    (!!cc && (!offer || cc.source !== offer.source || cc.updated !== offer.mailbox_updated_at));
   return (
     <div className="flex min-w-0 flex-col gap-2 border-t border-line pt-3">
       {missing && (
@@ -216,6 +220,7 @@ export function Composer({
                 put(scope, {
                   key: crypto.randomUUID(),
                   text: d.text,
+                  source_draft: d.id,
                   revision: rev,
                   files: picked,
                   cc: addresses && offer ? editCc(undefined, addresses, offer) : undefined,
@@ -349,18 +354,22 @@ export function Composer({
         disabled={busy || listening}
         remove={(p) => pick(files.filter((f) => f.id !== p.id))}
       />
+      {recovery?.notice}
       {email && occupied && (
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <p className="text-xs text-mute">
-            {mayDraft
-              ? t("Save as draft to keep this reply after a reload.")
-              : t("Reloading closes this unsaved reply.")}
-          </p>
+          {!recovery && (
+            <p className="text-xs text-mute">
+              {mayDraft
+                ? t("Save as draft to keep this reply after a reload.")
+                : t("Reloading closes this unsaved reply.")}
+            </p>
+          )}
           <Button
             size="sm"
             kind="ghost"
-            disabled={busy || listening}
+            disabled={busy || listening || recovery?.pending || recovery?.blockDiscard}
             onClick={async () => {
+              recovery?.begin();
               if (
                 await confirm({
                   title: t("Discard this reply?"),
@@ -368,9 +377,10 @@ export function Composer({
                   danger: true,
                 })
               ) {
-                clear(scope, key);
+                if (recovery) recovery.discard(key);
+                else clear(scope, key);
                 editor.current?.focus();
-              }
+              } else recovery?.settled();
             }}
           >
             {t("Discard unsaved reply")}
@@ -382,18 +392,44 @@ export function Composer({
         <Button
           kind={uncertain || (saved.length && !occupied) ? "plain" : "primary"}
           busy={busy}
-          disabled={listening || stale || repeated || !account}
-          why={why}
-          onClick={() =>
-            copying
-              ? draft.mutate(reply, { onSuccess: (out) => setOpenDraft(out.id), onSettled: refresh })
-              : send.mutate(reply, { onSettled: refresh })
+          disabled={
+            listening ||
+            stale ||
+            repeated ||
+            !account ||
+            recovery?.pending ||
+            recovery?.conflict ||
+            recovery?.mustCheck
           }
+          why={why}
+          onClick={() => {
+            recovery?.begin();
+            const onSettled = () => {
+              refresh();
+              recovery?.settled();
+            };
+            if (copying) draft.mutate(reply, { onSuccess: (out) => setOpenDraft(out.id), onSettled });
+            else send.mutate(reply, { onSettled });
+          }}
         >
           {copying ? t("Review email with Cc") : uncertain ? t("Send new reply") : t("Send")}
         </Button>
         {mayDraft && (
-          <Button busy={busy} disabled={listening || stale} why={why} onClick={() => draft.mutate(reply)}>
+          <Button
+            busy={busy}
+            disabled={listening || stale || recovery?.pending || recovery?.mustCheck}
+            why={why}
+            onClick={() => {
+              if (!recovery) return draft.mutate(reply);
+              recovery.begin();
+              draft.mutate(reply, {
+                onSettled: () => {
+                  refresh();
+                  recovery.settled();
+                },
+              });
+            }}
+          >
             {t("Save as draft")}
           </Button>
         )}

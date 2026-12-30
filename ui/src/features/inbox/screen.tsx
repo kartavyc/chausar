@@ -45,6 +45,7 @@ import { InboxSettings } from "./settings";
 import { History } from "./history";
 import { mailChannel } from "./check-sent";
 import { Composer } from "./composer";
+import { MailComposer } from "./mail-recovery";
 import { replySender, useReplyDrafts, type EditorProps } from "./drafts";
 import { channelName } from "./channel";
 
@@ -339,6 +340,7 @@ function Conversation({
   const engine = useEngine();
   const emailDrafts = useReplyDrafts(owner ? engine : undefined);
   const email = !!view.data && mailChannel(view.data.thread.channel);
+  const ReplyEditor = owner && email && view.data?.mail_edit ? MailComposer : Composer;
   const sender =
     email && view.data ? replySender(view.data, accounts) : account(view.data?.thread.connection_id);
   const unread = view.data?.messages.some((m) => m.direction === "in") && view.data.thread.unread > 0;
@@ -455,8 +457,8 @@ function Conversation({
               v.person?.opted_out_at == null &&
               !v.person?.asked_forgotten &&
               (v.reply_to && v.route && (!email || sender) ? (
-                <Composer
-                  key={email ? JSON.stringify([v.route, sender, v.reply_to]) : v.route}
+                <ReplyEditor
+                  key={email ? JSON.stringify([v.route, sender, v.reply_to, v.mail_edit]) : v.route}
                   refresh={() => void view.refetch()}
                   view={v}
                   route={v.route}
@@ -471,7 +473,7 @@ function Conversation({
                     v.thread.person_id,
                     v.route,
                     id,
-                    ...(email ? [sender, v.reply_to] : []),
+                    ...(email ? [sender, v.reply_to, v.mail_edit] : []),
                   ])}
                   saved={v.messages.filter((m) => m.delivery === "draft").reverse()}
                 />

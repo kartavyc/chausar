@@ -315,6 +315,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("inbox_business_notes", THIS_COMPUTER),
     ("inbox_followups", Power("due_at, approval_id: a message that sends itself later", Asleep)),
     ("inbox_identities", Data),
+    ("inbox_mail_recovery", THIS_COMPUTER),
     ("inbox_messages", Data),
     ("inbox_outbox", Power("state: messages waiting to be sent", Asleep)),
     ("inbox_people", Data),

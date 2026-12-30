@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Find an unfinished email reply": "अधूरा ईमेल जवाब ढूँढें",
+  "Keep or discard an unfinished email reply": "अधूरा ईमेल जवाब सहेजें या हटाएँ",
+  "This reply is too long to save automatically. Save it as a draft.":
+    "यह जवाब अपने आप सहेजने के लिए बहुत लंबा है। इसे ड्राफ़्ट के रूप में सहेजें।",
   "Suggested business note": "कारोबार के लिए सुझाया गया नोट",
   "Only a suggestion is saved. Review it in Shared business notes before sharing it.":
     "सिर्फ़ सुझाव सहेजा जाएगा। साझा करने से पहले इसे कारोबार के साझा नोट में जाँचें।",

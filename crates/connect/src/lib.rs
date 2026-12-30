@@ -85,6 +85,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "connect", version: 28, sql: include_str!("sql/028_slack_reviews.sql") },
     Migration { module: "connect", version: 29, sql: include_str!("sql/029_mail_filing_rules.sql") },
     Migration { module: "connect", version: 30, sql: include_str!("sql/030_business_notes.sql") },
+    Migration { module: "connect", version: 31, sql: include_str!("sql/031_mail_recovery.sql") },
 ];
 
 pub struct Connect {

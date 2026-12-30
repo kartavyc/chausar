@@ -80,6 +80,9 @@ impl From {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SendInput {
+    /// Compare and consume only this owner's unfinished reply with the new outbox row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mail_recovery: Option<super::mail_recovery::MailRecoveryVersion>,
     /// Host owner only. Save visible copies on an IMAP draft, then echo its review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_cc: Option<OwnerCc>,
@@ -589,6 +592,9 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
         }
         meta["reply_route"] = json!(route);
         cc::stamp(tx, &current, &id, i, &mut meta)?;
+        if let Some(expected) = &i.mail_recovery {
+            super::mail_recovery::consume(ctx, tx, &current, i, expected)?;
+        }
         save_draft(tx, &ws, &t.id, &id, i, subject, &meta)
     })?;
     ctx.read(|c| super::message(c, &ws, &id))

@@ -20,6 +20,7 @@ pub mod ingest;
 mod lark;
 mod library;
 mod mail_output;
+mod mail_recovery;
 pub(crate) mod member_mail;
 mod messaging;
 pub mod ops;
@@ -357,6 +358,7 @@ pub fn register(s: &mut Setup) {
     slack::register(s);
     messaging::register(s);
     business_notes::register(s);
+    mail_recovery::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::inbox_files::InboxFiles(workflow_files::read)));
     whatsapp::register(s);
     teams::register(s);

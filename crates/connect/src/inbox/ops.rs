@@ -63,6 +63,9 @@ pub struct ThreadRow {
 }
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ThreadView {
+    /// Host-only identity of the mailbox, conversation and reply address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mail_edit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_copies: Option<send::cc::ReplyCopies>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -400,6 +403,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         watch_offer,
         slack_review,
         slack_channel,
+        mail_edit,
     ) = ctx.read(|c| {
         let t = super::thread(c, &ws, id)?;
         if t.channel == crate::adapters::linq::ID && !ctx.is_host_owner() {
@@ -461,6 +465,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         let channel = if ctx.is_host_owner() { slack::channel::view(c, &t)? } else { None };
         let copies =
             if ctx.is_host_owner() && t.channel == "mail" { send::cc::offer(c, &t).ok() } else { None };
+        let mail_edit = mail_recovery::binding(ctx, c, &t).ok();
         Ok((
             t,
             p,
@@ -476,6 +481,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             offer,
             review,
             channel,
+            mail_edit,
         ))
     })?;
     let mut customer = None;
@@ -486,6 +492,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         customer = sys.call("objects.get", json!({ "id": oid, "links": true })).await.ok();
     }
     Ok(ThreadView {
+        mail_edit,
         slack_channel,
         slack_review,
         reply_watches,
@@ -870,6 +877,7 @@ pub fn register(s: &mut Setup) {
                 }
                 let thread_id = v.get("thread_id").and_then(Value::as_str).map(str::to_string);
                 let i = SendInput {
+                    mail_recovery: None,
                     owner_cc: None,
                     reply_revision: None,
                     route: None,

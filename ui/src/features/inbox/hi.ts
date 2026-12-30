@@ -9,6 +9,17 @@ import { voiceNoteHi } from "./voice-note-hi";
 
 export const hi = {
   ...businessNotesHi,
+  "Could not check for an unfinished reply.": "अधूरा जवाब ढूँढ नहीं पाए।",
+  "Check again before continuing. Your edits are still here.": "आगे बढ़ने से पहले फिर जाँचें। आपके बदलाव यहीं हैं।",
+  "Another reply or draft changed. Your edits are still here. Save a separate draft or check again.":
+    "दूसरा जवाब या ड्राफ़्ट बदल गया है। आपके बदलाव यहीं हैं। अलग ड्राफ़्ट सहेजें या फिर जाँचें।",
+  "Could not keep this reply. Keep this window open and try again.":
+    "यह जवाब सहेजा नहीं जा सका। यह विंडो खुली रखें और फिर कोशिश करें।",
+  "Checking for an unfinished reply…": "अधूरा जवाब ढूँढ रहे हैं…",
+  "Review the latest messages to keep your changes.": "बदलाव सहेजने के लिए नए संदेश पढ़ लें।",
+  "Saving on this computer…": "इस कंप्यूटर पर सहेज रहे हैं…",
+  "Unfinished reply restored. Check it before sending.": "अधूरा जवाब वापस मिल गया। भेजने से पहले जाँच लें।",
+  "Saved on this computer. Nothing sent.": "इस कंप्यूटर पर सहेजा गया। कुछ भी नहीं भेजा गया।",
   ...discordAccessHi,
   "This team reply is out of date. Check the conversation and the team link.":
     "टीम का यह जवाब पुराना हो गया है। बातचीत और टीम का लिंक जाँचें।",

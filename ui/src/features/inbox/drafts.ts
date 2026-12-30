@@ -5,7 +5,9 @@ import { store, useStore, type Store } from "@/kit/store";
 import { appendWords } from "./dictation";
 import type { Picked } from "./files";
 
-type Draft = {
+export type Draft = {
+  source_draft?: string;
+  checkpoint?: string;
   cc?: ReplyCc;
   files?: Picked[];
   subject?: string;
@@ -16,7 +18,8 @@ type Draft = {
   before?: { text: string; revision?: string; saved?: boolean };
 };
 
-export type EditorProps = ReturnType<typeof useReplyDrafts>;
+export type EditorProps = Omit<ReturnType<typeof useReplyDrafts>, "checkpoint"> &
+  Partial<Pick<ReturnType<typeof useReplyDrafts>, "checkpoint">>;
 
 // A label or an internal connection id is not a sending address. When the two
 // reads disagree, wait for the current account before reopening private words.
@@ -62,8 +65,8 @@ export function useReplyDrafts(session?: object) {
   const put = (id: string, draft: Draft) =>
     setDrafts((was) => {
       const { [id]: previous, ...rest } = was;
-      const { files, subject, parent, cc } = previous ?? {};
-      const next = { files, subject, parent, cc, ...draft };
+      const { files, subject, parent, cc, source_draft, checkpoint } = previous ?? {};
+      const next = { files, subject, parent, cc, source_draft, checkpoint, ...draft };
       if (
         !next.text &&
         !next.files?.length &&
@@ -98,5 +101,11 @@ export function useReplyDrafts(session?: object) {
       delete next[id];
       return next;
     });
-  return { drafts, put, append, clear };
+  const checkpoint = (id: string, previous?: string, key?: string) =>
+    setDrafts((was) => {
+      const draft = was[id];
+      if (!draft || draft.checkpoint !== previous) return was;
+      return { ...was, [id]: { ...draft, checkpoint: key } };
+    });
+  return { drafts, put, append, clear, checkpoint };
 }
