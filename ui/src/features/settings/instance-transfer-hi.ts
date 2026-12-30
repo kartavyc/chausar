@@ -7,10 +7,10 @@ export const instanceTransferHi = {
   "The ZIP includes custom agents from all active workspaces and their assigned text skills. Archived agents stay behind.":
     "ZIP में सभी सक्रिय कार्यक्षेत्रों के कस्टम एजेंट और उन्हें सौंपे गए टेक्स्ट कौशल शामिल हैं। संग्रह में रखे एजेंट यहीं रहते हैं।",
   "What stays behind": "इस सर्वर पर क्या रहेगा",
-  "The built-in lead, chat history, memories, workspace files, automation, permissions, accounts and model settings stay on this server.":
-    "बिल्ट-इन मुख्य एजेंट, चैट इतिहास, यादें, कार्यक्षेत्र की फ़ाइलें, ऑटोमेशन, अनुमतियाँ, खाते और मॉडल की सेटिंग इसी सर्वर पर रहती हैं।",
-  "Check agent profiles, instructions and skill text for private information before sharing the ZIP.":
-    "ZIP साझा करने से पहले एजेंट की प्रोफ़ाइल, निर्देश और कौशल के टेक्स्ट में निजी जानकारी की जाँच करें।",
+  "The built-in lead, chat history, memories, workspace files, active schedules, permissions, accounts and model settings stay on this server.":
+    "बिल्ट-इन मुख्य एजेंट, चैट इतिहास, यादें, कार्यक्षेत्र की फ़ाइलें, चालू समय-सारिणियाँ, अनुमतियाँ, खाते और मॉडल की सेटिंग इसी सर्वर पर रहती हैं।",
+  "Check business names, agent profiles, instructions and skill text for private information before sharing the ZIP.":
+    "ZIP साझा करने से पहले व्यवसाय के नाम, एजेंट की प्रोफ़ाइल, निर्देश और कौशल के टेक्स्ट में निजी जानकारी की जाँच करें।",
   "Include the server’s browser language": "सर्वर के ब्राउज़र की भाषा शामिल करें",
   "Include server instructions and reply style": "सर्वर के निर्देश और जवाब देने की शैली शामिल करें",
   "Anyone with the ZIP can read this text. Check it for private details before downloading.":
@@ -22,6 +22,26 @@ export const instanceTransferHi = {
   "Import instructions and reply style for the whole server": "पूरे सर्वर के लिए निर्देश और जवाब देने की शैली आयात करें",
   "This server already has instructions or a reply style. Its text will stay unchanged.":
     "इस सर्वर पर निर्देश या जवाब देने की शैली पहले से तय है। यहाँ का पाठ नहीं बदलेगा।",
+  "Include recurring agent routines": "एजेंट के नियमित काम शामिल करें",
+  "Anyone with the ZIP can read the schedules and prompts. Review them before downloading.":
+    "जिसके पास भी ZIP होगी, वह काम का समय और निर्देश पढ़ सकेगा। डाउनलोड करने से पहले इन्हें जाँचें।",
+  "Ask {name} · {when} · {zone}": "{name} से पूछें · {when} · {zone}",
+  "Only report when there is an update.": "कुछ नया होने पर ही बताएं।",
+  "1 routine was left out.": "1 नियमित काम छोड़ दिया गया।",
+  "{n} routines were left out.": "{n} नियमित काम छोड़ दिए गए।",
+  "The ZIP can hold up to 500 recurring prompts written by the owner for these agents. It skips suspected secrets, checks, scripts, one-time tasks, custom policies, linked chats, accounts and other actions.":
+    "ZIP में इन एजेंटों के लिए मालिक के लिखे अधिकतम 500 नियमित निर्देश आ सकते हैं। संभावित गोपनीय जानकारी, जाँच, स्क्रिप्ट, एक बार के काम, खास नियम, जुड़ी हुई चैट, खाते और दूसरी कार्रवाइयाँ छोड़ दी जाती हैं।",
+  "Choose routines separately with their agents. They arrive paused and run only after you switch them on.":
+    "एजेंट के साथ उनके नियमित काम अलग से चुनें। ये रुके हुए आते हैं और आपके चालू करने पर ही चलते हैं।",
+  "No routines were included.": "कोई नियमित काम शामिल नहीं हुआ।",
+  "Source business · {name}": "मूल व्यवसाय · {name}",
+  "Source business unavailable": "मूल व्यवसाय का नाम उपलब्ध नहीं है",
+  "{name} · {business}": "{name} · {business}",
+  "Agent description": "एजेंट का विवरण",
+  "Agent instructions": "एजेंट के निर्देश",
+  "Agent reply style": "एजेंट की जवाब देने की शैली",
+  "Import paused routine · {title}": "रुका हुआ नियमित काम आयात करें · {title}",
+  "Paused routines added": "रुके हुए नियमित काम जोड़े गए",
   "Prepare ZIP": "ZIP तैयार करें",
   "The download failed. Prepare a new ZIP and try again.": "डाउनलोड नहीं हुआ। नई ZIP तैयार करें और फिर कोशिश करें।",
   "Downloading ZIP…": "ZIP डाउनलोड हो रही है…",

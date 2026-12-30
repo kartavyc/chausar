@@ -1,8 +1,8 @@
 //! Deliberately project fields instead of serializing full agent profiles or engine settings.
 //! The same name can mean a different skill in each workspace.
 
-use super::archive::{FORMAT, LANGUAGE, MAX_BYTES, Manifest, Profile, Skill, too_large};
-use super::{InstanceAgents, InstanceExport, guidance};
+use super::archive::{FORMAT, LANGUAGE, MAX_BYTES, Manifest, Profile, Skill, too_large, valid_business};
+use super::{InstanceAgents, InstanceExport, InstanceRoutines, guidance, routines};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{Result, base};
 use std::collections::BTreeMap;
@@ -26,12 +26,20 @@ fn current(db: &Connection, ws: &str, id: &str) -> Result<Option<Skill>> {
         .optional()?)
 }
 
-pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, input: &InstanceExport) -> Result<Manifest> {
+pub(super) fn collect(
+    db: &Connection,
+    bridge: &InstanceAgents,
+    input: &InstanceExport,
+    workflows: Option<&InstanceRoutines>,
+    now: chausar_kernel::Ms,
+) -> Result<Manifest> {
     let mut doc = Manifest {
         format: FORMAT.into(),
         version: 1,
         agents: vec![],
         skills: vec![],
+        routines: vec![],
+        skipped_routines: None,
         browser_language: None,
         server_guidance: None,
         skipped: 0,
@@ -49,7 +57,6 @@ pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, input: &Instance
         && let Some(saved) = guidance::read(db)?
     {
         if saved.shared.valid(bridge) {
-            // Keep the original wire format for every ZIP without the new preference.
             doc.version = 2;
             doc.server_guidance = Some(saved.shared);
         } else if !saved.shared.blank() {
@@ -59,7 +66,8 @@ pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, input: &Instance
     let mut query = db.prepare(
         "SELECT a.workspace_id, a.name, a.profile->>'role', a.profile->>'description',
                 a.profile->>'instructions', a.profile->>'personality', a.profile->>'$.avatar.icon',
-                a.profile->>'$.avatar.color', a.profile->>'chat_color', a.profile->'skills' AS assigned
+                a.profile->>'$.avatar.color', a.profile->>'chat_color', a.profile->'skills' AS assigned,
+                a.id, CASE WHEN length(CAST(w.name AS BLOB))<=512 THEN w.name END
          FROM agents a JOIN workspaces w ON a.workspace_id=w.id
          WHERE a.lead=0 AND a.state IN ('active','paused') AND w.state='active'
            AND NOT EXISTS(SELECT 1 FROM holds WHERE workspace_id=w.id)
@@ -67,10 +75,13 @@ pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, input: &Instance
     )?;
     let mut rows = query.query([])?;
     let mut skills = BTreeMap::new();
+    let mut agents = BTreeMap::new();
     let mut bytes = 0;
     while let Some(row) = rows.next()? {
         let ws: String = row.get(0)?;
+        let business = row.get::<_, Option<String>>(11)?.filter(|name| valid_business(name, bridge));
         let mut agent = Profile {
+            business,
             name: row.get(1)?,
             role: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
             description: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
@@ -122,7 +133,19 @@ pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, input: &Instance
         if doc.agents.len() >= 500 || bytes > MAX_BYTES {
             return Err(too_large());
         }
+        if agent.business.is_none() {
+            doc.skipped += 1;
+        }
+        agents.insert((ws, row.get(10)?), doc.agents.len() as u16);
+        doc.version = 3;
         doc.agents.push(agent);
+    }
+    if input.include_routines {
+        let workflows = workflows.ok_or_else(super::bad_file)?;
+        let (items, skipped) = routines::collect(db, &agents, bridge, workflows, now)?;
+        doc.version = 3;
+        doc.routines = items;
+        doc.skipped_routines = Some(skipped);
     }
     Ok(doc)
 }

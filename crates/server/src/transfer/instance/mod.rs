@@ -4,6 +4,10 @@
 mod archive;
 mod collect;
 mod guidance;
+mod routines;
+
+use routines::InstanceRoutine;
+pub use routines::{InstanceRoutines, InstanceSchedule, PortableRoutine};
 
 use archive::{LANGUAGE, MAX_BYTES, Manifest};
 pub use archive::{Profile, Skill, TextFile};
@@ -21,13 +25,17 @@ use std::sync::Arc;
 /// Supplied by agents, which depends on server. Everything here runs inside the caller's transaction.
 pub struct InstanceAgents {
     pub safe: fn(&str) -> bool,
-    pub add_agent: fn(&Tx, &str, &Profile, Vec<String>) -> Result<String>,
+    /// The fresh local ID and the collision-free display name, respectively.
+    pub add_agent: fn(&Tx, &str, &Profile, Vec<String>) -> Result<(String, String)>,
     pub add_skill: fn(&Tx, &str, &Skill) -> Result<(String, String)>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct InstanceExport {
+    /// Include eligible repeating prompts for review. Off by default.
+    #[serde(default)]
+    include_routines: bool,
     /// Browser language only, including for older clients.
     include_settings: bool,
     /// Separately opt in to server instructions and reply style.
@@ -46,10 +54,18 @@ struct InstanceExported {
     #[serde(skip_serializing_if = "Option::is_none")]
     server_guidance: Option<InstanceGuidance>,
     skipped: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    routines: Vec<InstanceRoutine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skipped_routines: Option<u32>,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct InstanceAgent {
+    business: Option<String>,
+    description: String,
+    instructions: String,
+    personality: String,
     key: String,
     name: String,
     role: String,
@@ -66,6 +82,10 @@ struct InstancePreview {
     #[serde(skip_serializing_if = "Option::is_none")]
     server_guidance: Option<InstanceGuidance>,
     skipped: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    routines: Vec<InstanceRoutine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skipped_routines: Option<u32>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -74,6 +94,9 @@ struct InstanceApply {
     file_id: String,
     seen: String,
     keys: Vec<String>,
+    /// Select each routine separately, together with the agent it will ask.
+    #[serde(default)]
+    routine_keys: Vec<String>,
     /// Browser language only, including for older clients.
     include_settings: bool,
     /// Separately opt in to server instructions and reply style.
@@ -83,6 +106,8 @@ struct InstanceApply {
 
 #[derive(Serialize, JsonSchema, Default)]
 struct InstanceApplied {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    routines: Vec<String>,
     agents: Vec<String>,
     skills: Vec<String>,
     settings: Vec<String>,
@@ -130,7 +155,7 @@ fn export(c: Ctx, input: InstanceExport) -> Result<InstanceExported> {
     let manifest = c.read(|db| {
         let snapshot = db.unchecked_transaction()?;
         owner(&c, &snapshot)?;
-        collect::collect(&snapshot, &bridge, &input)
+        collect::collect(&snapshot, &bridge, &input, c.k.ext::<InstanceRoutines>().as_deref(), c.k.now())
     })?;
     let bytes = manifest.encode()?;
     let id = new_id("xfr");
@@ -168,6 +193,8 @@ fn export(c: Ctx, input: InstanceExport) -> Result<InstanceExported> {
         agents: manifest.agents.len(),
         skills: manifest.skills.len(),
         settings: manifest.settings(),
+        routines: manifest.review_routines(),
+        skipped_routines: manifest.skipped_routines,
         server_guidance: manifest.server_guidance,
         skipped: manifest.skipped,
     })
@@ -213,7 +240,7 @@ impl Received {
         if bytes.len() != size {
             return Err(stale());
         }
-        let doc = Manifest::decode(&bytes, bridge)?;
+        let doc = Manifest::decode(&bytes, bridge, c.k.ext::<InstanceRoutines>().as_deref(), c.k.now())?;
         let hash = hex::encode(Sha256::digest(&bytes));
         Ok(Self { doc, hash, size })
     }
@@ -243,6 +270,10 @@ impl Received {
             .enumerate()
             .map(|(i, a)| InstanceAgent {
                 key: i.to_string(),
+                business: a.business.clone(),
+                description: a.description.clone(),
+                instructions: a.instructions.clone(),
+                personality: a.personality.clone(),
                 name: a.name.clone(),
                 role: a.role.clone(),
                 skills: a.skills.iter().map(|&j| self.doc.skills[usize::from(j)].name.clone()).collect(),
@@ -253,6 +284,8 @@ impl Received {
             agents,
             skills: self.doc.skills.iter().map(|s| s.name.clone()).collect(),
             settings: if skip { vec![] } else { self.doc.settings() },
+            routines: self.doc.review_routines(),
+            skipped_routines: self.doc.skipped_routines,
             server_guidance: self.doc.server_guidance.clone(),
             guidance_blocked,
             skipped: self.doc.skipped + u32::from(skip) + u32::from(guidance_blocked),
@@ -265,16 +298,29 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
     let ws = c.workspace()?;
     let id = &input.file_id;
     let received = Received::load(&c, &bridge, id)?;
-    if input.keys.len() > received.doc.agents.len() {
+    if input.keys.len() > received.doc.agents.len() || input.routine_keys.len() > received.doc.routines.len()
+    {
         return Err(stale());
     }
     let keys: BTreeSet<_> = input.keys.iter().collect();
-    if keys.len() != input.keys.len() {
+    let routines: BTreeSet<_> = input.routine_keys.iter().collect();
+    if keys.len() != input.keys.len() || routines.len() != input.routine_keys.len() {
         return Err(stale());
     }
     let result = c.write(|tx| {
         let preview = received.review(&c, tx, id)?;
         if input.seen != preview.seen || keys.iter().any(|k| !preview.agents.iter().any(|a| &a.key == *k)) {
+            return Err(stale());
+        }
+        let selected = preview
+            .routines
+            .iter()
+            .zip(&received.doc.routines)
+            .filter(|(item, _)| routines.contains(&item.key))
+            .collect::<Vec<_>>();
+        if selected.len() != routines.len()
+            || selected.iter().any(|(item, _)| !keys.contains(&item.agent_key))
+        {
             return Err(stale());
         }
         let mut result = InstanceApplied::default();
@@ -285,6 +331,7 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
             result.settings.push(base::SERVER_GUIDANCE.into());
         }
         let mut made = BTreeMap::new();
+        let mut imported = BTreeMap::new();
         for (agent, item) in received.doc.agents.iter().zip(&preview.agents) {
             if !keys.contains(&item.key) {
                 continue;
@@ -301,7 +348,15 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
                 };
                 assigned.push(skill.clone());
             }
-            result.agents.push((bridge.add_agent)(tx, ws, agent, assigned)?);
+            let (local, name) = (bridge.add_agent)(tx, ws, agent, assigned)?;
+            imported.insert(&item.key, local);
+            result.agents.push(name);
+        }
+        for (item, routine) in selected {
+            let local = imported.get(&item.agent_key).ok_or_else(stale)?;
+            let workflows = c.k.ext::<InstanceRoutines>().ok_or_else(stale)?;
+            (workflows.add_paused)(tx, ws, local, routine)?;
+            result.routines.push(item.title.clone());
         }
         if input.include_settings && !preview.settings.is_empty() {
             base::set_setting(tx, LANGUAGE, &json!(received.doc.browser_language))?;

@@ -11,7 +11,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(InstanceAgents { safe: crate::redact::safe_to_share, add_agent, add_skill }));
 }
 
-fn add_agent(tx: &Tx, ws: &str, profile: &Profile, mut skills: Vec<String>) -> Result<String> {
+fn add_agent(tx: &Tx, ws: &str, profile: &Profile, mut skills: Vec<String>) -> Result<(String, String)> {
     if skills.is_empty() {
         skills.push(agent::NO_SKILLS.into());
     }
@@ -39,7 +39,7 @@ fn add_agent(tx: &Tx, ws: &str, profile: &Profile, mut skills: Vec<String>) -> R
     };
     let agent = agent::create(tx, ws, create, false)?;
     tx.advance::<AgentMachine>(&agent.id, AgentEvent::Pause, None)?;
-    Ok(agent.name)
+    Ok((agent.id, agent.name))
 }
 
 fn add_skill(tx: &Tx, ws: &str, s: &Skill) -> Result<(String, String)> {

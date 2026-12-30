@@ -1,8 +1,8 @@
 //! One stored JSON entry. No archive path, directory, script or file is ever unpacked.
 //! Skill attachments are small text records in the database. The same checks run both ways.
 
-use super::{InstanceAgents, bad_file, guidance::InstanceGuidance};
-use chausar_kernel::{Error, Result};
+use super::{InstanceAgents, InstanceRoutines, PortableRoutine, bad_file, guidance::InstanceGuidance};
+use chausar_kernel::{Error, Ms, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read, Write};
@@ -20,6 +20,10 @@ pub(super) struct Manifest {
     pub version: u32,
     pub agents: Vec<Profile>,
     pub skills: Vec<Skill>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routines: Vec<PortableRoutine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped_routines: Option<u32>,
     pub browser_language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_guidance: Option<InstanceGuidance>,
@@ -29,6 +33,8 @@ pub(super) struct Manifest {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub business: Option<String>,
     pub name: String,
     pub role: String,
     pub description: String,
@@ -73,9 +79,34 @@ pub(super) fn shareable(text: &str, bridge: &InstanceAgents) -> bool {
         })
 }
 
+// A new label or prompt should never introduce a contact address, local path or
+// opaque credential into an otherwise portable profile.
+pub(super) fn public_text(text: &str, bridge: &InstanceAgents) -> bool {
+    shareable(text, bridge)
+        && !text.contains(['@', '\\'])
+        && !text.split_whitespace().any(|word| {
+            word.starts_with('/')
+                || word.starts_with("~/")
+                || word.starts_with("../")
+                || word.starts_with("cmk_")
+                || word.starts_with("cmcp_")
+                || (word.len() >= 32
+                    && word.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')))
+        })
+}
+
+pub(super) fn valid_business(name: &str, bridge: &InstanceAgents) -> bool {
+    !name.is_empty()
+        && name.len() <= 512
+        && name == name.trim()
+        && !name.contains(['\n', '\r', '\t'])
+        && public_text(name, bridge)
+}
+
 impl Profile {
     pub(super) fn valid(&self, bridge: &InstanceAgents) -> bool {
-        !self.name.is_empty()
+        self.business.as_deref().is_none_or(|name| valid_business(name, bridge))
+            && !self.name.is_empty()
             && self.name == self.name.trim()
             && self.name.chars().count() <= 60
             && !self.name.contains(['/', '\\', ':', '\n', '\r', '\t'])
@@ -129,9 +160,18 @@ impl Skill {
 }
 
 impl Manifest {
-    fn valid(&self, bridge: &InstanceAgents) -> bool {
+    fn valid(&self, bridge: &InstanceAgents, workflows: Option<&InstanceRoutines>, now: Ms) -> bool {
         if self.format != FORMAT
-            || self.version != if self.server_guidance.is_some() { 2 } else { 1 }
+            || match self.version {
+                1 | 2 => {
+                    self.version != if self.server_guidance.is_some() { 2 } else { 1 }
+                        || self.agents.iter().any(|a| a.business.is_some())
+                        || !self.routines.is_empty()
+                        || self.skipped_routines.is_some()
+                }
+                3 => !self.routines.is_empty() && self.skipped_routines.is_none(),
+                _ => true,
+            }
             || self.server_guidance.as_ref().is_some_and(|g| !g.valid(bridge))
             || self.skipped > 1_000_000
             || self.agents.len() > 500
@@ -151,7 +191,9 @@ impl Manifest {
             }
             used.extend(unique);
         }
-        used.len() == self.skills.len() && self.skills.iter().all(|s| s.valid(bridge))
+        used.len() == self.skills.len()
+            && self.skills.iter().all(|s| s.valid(bridge))
+            && (self.routines.is_empty() || workflows.is_some_and(|w| self.valid_routines(bridge, w, now)))
     }
 
     pub(super) fn settings(&self) -> Vec<String> {
@@ -175,7 +217,12 @@ impl Manifest {
         Ok(data)
     }
 
-    pub(super) fn decode(data: &[u8], bridge: &InstanceAgents) -> Result<Self> {
+    pub(super) fn decode(
+        data: &[u8],
+        bridge: &InstanceAgents,
+        workflows: Option<&InstanceRoutines>,
+        now: Ms,
+    ) -> Result<Self> {
         // Refuse ZIP64, extra entries and comments before indexing any untrusted directory.
         if data.len() > MAX_BYTES || data.len() < 22 {
             return Err(bad_file());
@@ -206,7 +253,7 @@ impl Manifest {
             return Err(bad_file());
         }
         let manifest: Self = serde_json::from_slice(&raw).map_err(|_| bad_file())?;
-        if !manifest.valid(bridge) {
+        if !manifest.valid(bridge, workflows, now) {
             return Err(bad_file());
         }
         Ok(manifest)
@@ -240,7 +287,8 @@ mod tests {
             "format":FORMAT,"version":2,"agents":[],"skills":[],"skipped":0,
             "server_guidance":{"instructions":"गिनें।","personality":"Keep it short."}
         });
-        let decode = |v: &Value| Manifest::decode(&zip(ENTRY, v, CompressionMethod::Stored), &bridge);
+        let decode =
+            |v: &Value| Manifest::decode(&zip(ENTRY, v, CompressionMethod::Stored), &bridge, None, 0);
         decode(&valid).unwrap();
         for field in ["revision", "account", "user_id", "access", "history", "network", "credentials"] {
             let mut forged = valid.clone();
@@ -267,6 +315,62 @@ mod tests {
     }
 
     #[test]
+    fn routine_archives_reject_unreviewed_fields_private_text_and_foreign_references() {
+        let agents = InstanceAgents {
+            safe: |text| !text.contains("password="),
+            add_agent: |_, _, _, _| unreachable!(),
+            add_skill: |_, _, _| unreachable!(),
+        };
+        let workflows = InstanceRoutines {
+            valid: |s, _| s.every.as_deref() == Some("1w") && s.timezone == "UTC",
+            add_paused: |_, _, _, _| unreachable!(),
+        };
+        let valid = json!({
+            "format":FORMAT, "version":3, "skipped":0, "skipped_routines":0, "skills":[],
+            "agents":[{"business":"Studio","name":"Reva","role":"","description":"","instructions":"","personality":"","skills":[]}],
+            "routines":[{"agent":0,"title":"Pages","prompt":"Count.","schedule":{"every":"1w","timezone":"UTC"},"quiet":false}]
+        });
+        let decode = |v: &Value| {
+            Manifest::decode(&zip(ENTRY, v, CompressionMethod::Stored), &agents, Some(&workflows), 0)
+        };
+        decode(&valid).unwrap();
+        for field in [
+            "check",
+            "op",
+            "agent_id",
+            "choice",
+            "state",
+            "history",
+            "hands",
+            "account",
+            "next_at",
+            "do",
+            "conversation_id",
+        ] {
+            let mut forged = valid.clone();
+            forged["routines"][0][field] = json!("fixture");
+            assert!(decode(&forged).is_err(), "{field}");
+        }
+        for (pointer, value) in [
+            ("/version", json!(1)),
+            ("/version", json!(4)),
+            ("/agents/0/business", json!("password=fixture")),
+            ("/routines/0/agent", json!(1)),
+            ("/routines/0/title", json!("https://example.invalid")),
+            ("/routines/0/prompt", json!("{{ trigger.input }}")),
+            ("/routines/0/prompt", json!("a@example.invalid")),
+            ("/routines/0/prompt", json!("a".repeat(16385))),
+            ("/routines/0/schedule", json!({"every":"1w","timezone":"UTC","script":"oops"})),
+            ("/routines/0/schedule/every", json!("1s")),
+            ("/routines", json!(vec![valid["routines"][0].clone(); 501])),
+        ] {
+            let mut forged = valid.clone();
+            *forged.pointer_mut(pointer).unwrap() = value;
+            assert!(decode(&forged).is_err(), "{pointer}");
+        }
+    }
+
+    #[test]
     fn only_one_stored_manifest_with_safe_records_and_local_references_is_accepted() {
         let bridge = InstanceAgents {
             safe: |_| true,
@@ -281,8 +385,8 @@ mod tests {
             "browser_language":"hi"
         });
         let encoded = |v: &Value| zip(ENTRY, v, CompressionMethod::Stored);
-        let doc = Manifest::decode(&encoded(&valid), &bridge).unwrap();
-        Manifest::decode(&doc.encode().unwrap(), &bridge).unwrap();
+        let doc = Manifest::decode(&encoded(&valid), &bridge, None, 0).unwrap();
+        Manifest::decode(&doc.encode().unwrap(), &bridge, None, 0).unwrap();
         for (pointer, attack) in [
             ("/version", json!(2)),
             ("/browser_language", json!("other")),
@@ -300,20 +404,22 @@ mod tests {
         ] {
             let mut v = valid.clone();
             *v.pointer_mut(pointer).unwrap() = attack;
-            assert!(Manifest::decode(&encoded(&v), &bridge).is_err(), "{pointer}");
+            assert!(Manifest::decode(&encoded(&v), &bridge, None, 0).is_err(), "{pointer}");
         }
         let mut forged = valid.clone();
         forged["agents"][0]["network"] = json!(true);
-        assert!(Manifest::decode(&encoded(&forged), &bridge).is_err());
+        assert!(Manifest::decode(&encoded(&forged), &bridge, None, 0).is_err());
         for name in ["../chausar-transfer.json", "/chausar-transfer.json", "C:\\chausar-transfer.json"] {
-            assert!(Manifest::decode(&zip(name, &valid, CompressionMethod::Stored), &bridge).is_err());
+            assert!(
+                Manifest::decode(&zip(name, &valid, CompressionMethod::Stored), &bridge, None, 0).is_err()
+            );
         }
         let compressed = zip(ENTRY, &json!("a".repeat(MAX_BYTES + 1)), CompressionMethod::Deflated);
-        assert!(Manifest::decode(&compressed, &bridge).is_err());
+        assert!(Manifest::decode(&compressed, &bridge, None, 0).is_err());
         let mut corrupt = encoded(&valid);
         let index = corrupt.windows(4).position(|w| w == b"Reva").unwrap();
         corrupt[index] = b'D';
-        assert!(Manifest::decode(&corrupt, &bridge).is_err());
-        assert!(Manifest::decode(&vec![0; MAX_BYTES + 1], &bridge).is_err());
+        assert!(Manifest::decode(&corrupt, &bridge, None, 0).is_err());
+        assert!(Manifest::decode(&vec![0; MAX_BYTES + 1], &bridge, None, 0).is_err());
     }
 }

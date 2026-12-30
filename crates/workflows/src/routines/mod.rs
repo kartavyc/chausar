@@ -11,6 +11,7 @@ pub(crate) mod deadline;
 mod file_watch;
 mod handoffs;
 mod history;
+mod instance;
 pub(crate) mod limits;
 pub(crate) mod mcp_events;
 pub(crate) mod page;
@@ -32,6 +33,7 @@ pub(crate) use tick::{for_source, request_run};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
+    s.provide(std::sync::Arc::new(instance::TRANSFER));
     s.provide(std::sync::Arc::new(chausar_server::script_access::RoutineBinding(script_access::queued)));
     reply::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::mcp_events::ResolveWatch(mcp_events::resolve)));

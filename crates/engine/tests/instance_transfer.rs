@@ -10,13 +10,18 @@ const PREVIEW: &str = "transfer.instance_preview";
 const APPLY: &str = "transfer.instance_apply";
 
 fn engine() -> Kernel {
+    open(testkit::temp_home())
+}
+
+fn open(home: chausar_kernel::Home) -> Kernel {
     testkit::open(
-        testkit::temp_home(),
+        home,
         Clock::manual(testkit::START),
         vec![
             Box::new(chausar_server::ServerModule::default()),
             Box::new(chausar_providers::manage::Providers::known(&[])),
             Box::new(chausar_agents::Agents),
+            Box::new(chausar_workflows::Workflows),
         ],
     )
 }
@@ -353,3 +358,6 @@ async fn a_private_link_in_one_field_excludes_the_whole_preference() {
     assert_eq!(dest.call(APPLY, input).await.unwrap_err().code, Code::Conflict);
     assert!(ok(&dest, "settings.get", json!({"key":"browser.language"})).await.is_null());
 }
+
+#[path = "instance_transfer/routines.rs"]
+mod routines;

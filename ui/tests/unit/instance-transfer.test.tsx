@@ -20,7 +20,11 @@ vi.mock("@/engine", async (original) => ({
       [
         "transfer.instance_export",
         {
-          input_schema: { properties: access.guidance ? { include_guidance: { type: "boolean" } } : {} },
+          input_schema: {
+            properties: access.guidance
+              ? { include_guidance: { type: "boolean" }, include_routines: { type: "boolean" } }
+              : {},
+          },
         },
       ],
     ]),
@@ -43,13 +47,15 @@ vi.mock("@/kit", async (original) => ({
   Checkbox: ({
     label,
     checked,
+    disabled,
     onChange,
   }: {
     label: string;
     checked: boolean;
+    disabled?: boolean;
     onChange: (checked: boolean) => void;
   }) => (
-    <button role="checkbox" aria-checked={checked} onClick={() => onChange(!checked)}>
+    <button role="checkbox" disabled={disabled} aria-checked={checked} onClick={() => onChange(!checked)}>
       {label}
     </button>
   ),
@@ -68,12 +74,13 @@ const archive: InstanceExported = {
   settings: ["browser.language = hi"],
   skipped: 1,
 };
+const plain = { business: null, description: "", instructions: "", personality: "" };
 const review: InstancePreview = {
   guidance_blocked: false,
   seen: "checked-zip",
   agents: [
-    { key: "first", name: "Proofreader", role: "Checks proofs", skills: ["check-trim"] },
-    { key: "second", name: "Binder", role: "", skills: ["check-binding"] },
+    { ...plain, key: "first", name: "Proofreader", role: "Checks proofs", skills: ["check-trim"] },
+    { ...plain, key: "second", name: "Binder", role: "", skills: ["check-binding"] },
   ],
   skills: ["check-trim", "check-binding"],
   settings: ["browser.language = hi"],
@@ -140,6 +147,7 @@ it("keeps language-only exports compatible with older servers", async () => {
   call.mockResolvedValue(archive);
   await render();
   expect(button(exportChoice)).toBeUndefined();
+  expect(button("Include recurring agent routines")).toBeUndefined();
   await click("Prepare ZIP");
   expect(call.mock.calls[0]?.[1]).toEqual({ include_settings: false });
   await click("Include the server’s browser language");
@@ -351,4 +359,120 @@ it("drops an outstanding import result when owner access ends", async () => {
   access.owner = true;
   await render();
   expect(host.textContent).not.toContain("Agents added");
+});
+
+const weekly = {
+  key: "routine-0",
+  agent_key: "linen",
+  agent_name: "Finisher",
+  business: "Kavya textiles",
+  title: "Thursday trim",
+  prompt: "Measure <linen>.\nकपड़ा मापें।",
+  schedule: { cron: "15 9 * * 4", timezone: "Asia/Kolkata" },
+  quiet: true,
+};
+const twins: InstancePreview = {
+  ...review,
+  agents: [
+    {
+      ...plain,
+      key: "linen",
+      name: "Finisher",
+      role: "Textile lead",
+      business: "Kavya textiles",
+      instructions: "Measure linen.",
+      skills: ["stock-count"],
+    },
+    {
+      ...plain,
+      key: "uniform",
+      name: "Finisher",
+      role: "Textile lead",
+      business: "Kavya uniforms",
+      instructions: "Count uniforms.",
+      skills: ["stock-count"],
+    },
+  ],
+  skipped_routines: 1,
+  routines: [
+    weekly,
+    { ...weekly, key: "routine-1", title: "Second review", schedule: { every: "1w", timezone: "UTC" } },
+  ],
+};
+
+it("opts in at export, reviews the actual prompts and discards the ZIP when the choice changes", async () => {
+  call.mockResolvedValueOnce({ ...archive, skipped_routines: 1, routines: [weekly] });
+  await render();
+  const include = "Include recurring agent routines";
+  expect(button(include)?.getAttribute("aria-checked")).toBe("false");
+  await click(include);
+  await click("Prepare ZIP");
+  expect(call.mock.calls[0]?.[1]).toEqual({ include_settings: false, include_routines: true });
+  for (const text of [
+    "1 routine was left out.",
+    "Kavya textiles",
+    "Thursday trim",
+    "Ask Finisher",
+    "Thursday at 09:15",
+    "Asia/Kolkata",
+    weekly.prompt,
+    "Only report when there is an update.",
+  ]) {
+    expect(host.textContent).toContain(text);
+  }
+  await click(include);
+  expect(host.textContent).not.toContain(weekly.prompt);
+  expect(button("Download ZIP")).toBeUndefined();
+});
+
+it("shows both source businesses and instructions and imports only separately selected routines", async () => {
+  call
+    .mockResolvedValueOnce(twins)
+    .mockResolvedValueOnce({ agents: ["Finisher 2"], skills: [], settings: [], routines: ["Thursday trim"] });
+  await render();
+  await choose();
+  const agent = "Finisher · Textile lead · Kavya textiles";
+  const routine = "Import paused routine · Thursday trim";
+  expect(button(agent)?.getAttribute("aria-checked")).toBe("false");
+  expect(button("Finisher · Textile lead · Kavya uniforms")).toBeDefined();
+  expect(button(routine)?.getAttribute("disabled")).not.toBeNull();
+  for (const text of ["Measure linen.", "Count uniforms.", weekly.prompt, "15 9 * * 4", "Every week", "UTC"])
+    expect(host.textContent).toContain(text);
+  await click(agent);
+  expect(button(routine)?.getAttribute("aria-checked")).toBe("false");
+  expect(button(routine)?.getAttribute("disabled")).toBeNull();
+  await click(routine);
+  await click(agent);
+  await click(agent);
+  expect(button(routine)?.getAttribute("aria-checked")).toBe("false");
+  await click(routine);
+  await click("Import selection");
+  expect(call.mock.calls[1]?.[1]).toEqual({
+    file_id: "uploaded-zip",
+    seen: "checked-zip",
+    keys: ["linen"],
+    routine_keys: ["routine-0"],
+    include_settings: false,
+  });
+  expect(host.textContent).toContain("Paused routines added · Thursday trim");
+  expect(host.textContent).not.toContain(weekly.prompt);
+});
+
+it("explains skipped, paused and optional work in Hindi and resets every choice on a new file", async () => {
+  prefs.set({ ...originalPrefs, language: "hi" });
+  call.mockResolvedValue(twins);
+  await render();
+  await choose();
+  expect(host.textContent).toContain("मूल व्यवसाय · Kavya textiles");
+  expect(host.textContent).toContain("एजेंट के निर्देश");
+  expect(host.textContent).toContain("1 नियमित काम छोड़ दिया गया।");
+  expect(host.textContent).toContain("आपके चालू करने पर ही चलते हैं");
+  expect(host.textContent).toContain(weekly.prompt);
+  const label = "रुका हुआ नियमित काम आयात करें · Thursday trim";
+  await click("Finisher · Textile lead · Kavya textiles");
+  await click(label);
+  expect(button(label)?.getAttribute("aria-checked")).toBe("true");
+  await choose();
+  expect(button(label)?.getAttribute("aria-checked")).toBe("false");
+  expect(button(label)?.getAttribute("disabled")).not.toBeNull();
 });
