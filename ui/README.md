@@ -131,3 +131,7 @@ Ordinary, well-made parts, mostly ink, white and grey, with generous space. The 
 - Motion under 200 ms, only to show where something came from or went.
 
 The first colour names (`peacock`, `ink-2`, ...) still work from `old-names.css` and go at integration.
+
+### Standalone sample workspace
+
+Run `npm run demo` in this folder to build the English and Hindi interview planner under `../target/demo/` and exercise it with Playwright. Serve that directory as static files from a separate origin. The app and sample use the same schedule calculation. The standalone page has no engine, account, cookies, provider calls or message delivery. Its content policy blocks network connections and form submissions. The test intercepts asset requests and rejects external traffic.

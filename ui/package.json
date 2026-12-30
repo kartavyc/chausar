@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "vite",
+    "demo": "vite build demo --base ./ --config vite.config.ts --outDir ../../target/demo --emptyOutDir && node demo/check.mjs",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit && oxlint src tests && prettier --check src tests && vitest run",
     "format": "prettier --write src tests",
