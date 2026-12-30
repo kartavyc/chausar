@@ -86,7 +86,7 @@ mod tests {
         assert!(flags.contains(StateFlags::SIZE));
         assert!(!flags.contains(StateFlags::POSITION));
         assert_eq!(detect("KDE", false, false, "wayland", false), Placement::Wayland);
-        assert_eq!(detect("KDE", false, false, "x11", true).restore(), StateFlags::all());
+        assert_eq!(detect("KDE", false, false, "x11", true).restore().bits(), StateFlags::all().bits());
         assert_eq!(detect("not-i3", false, false, "", false), Placement::Desktop);
     }
 }
