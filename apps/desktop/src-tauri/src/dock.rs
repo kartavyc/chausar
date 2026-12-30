@@ -123,6 +123,7 @@ fn place(w: &WebviewWindow, side: &str, size: &str) -> tauri::Result<()> {
         ((value * scale) as u32).min(available.saturating_sub(2 * margin).max(1))
     };
     w.set_size(PhysicalSize::new(fit(width, bounds.size.width), fit(height, bounds.size.height)))?;
+    #[cfg(any(target_os = "linux", test))]
     if placement == Placement::Wayland {
         return Ok(());
     }

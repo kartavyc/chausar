@@ -165,7 +165,8 @@ pub fn language(app: &AppHandle, hindi: bool) {
     let _ = menu.refresh.set_text(text(hindi, "Refresh sessions", "सत्र फिर से जाँचें"));
     menu.heading(&state);
     if let (Some(snapshot), Ok(items)) = (&state.snapshot, menu.list.items()) {
-        for (index, (row, pair)) in snapshot.reading.sessions.iter().zip(items.chunks_exact(2)).enumerate() {
+        let (pairs, _) = items.as_chunks::<2>();
+        for (index, (row, pair)) in snapshot.reading.sessions.iter().zip(pairs).enumerate() {
             if let Some(item) = pair[0].as_menuitem() {
                 let _ = item.set_text(row.label(index, hindi));
             }

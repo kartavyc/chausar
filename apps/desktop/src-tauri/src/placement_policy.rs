@@ -6,6 +6,7 @@ use tauri_plugin_window_state::StateFlags;
 pub(crate) enum Placement {
     #[default]
     Desktop,
+    #[cfg(any(target_os = "linux", test))]
     Wayland,
     Tiled,
 }
