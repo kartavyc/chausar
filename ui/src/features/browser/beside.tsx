@@ -13,6 +13,7 @@ import { tabSite } from "./words";
 import { NewTab } from "./new-tab";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { RecentUseHint } from "./recent-use";
+import { privateEntry } from "./stream";
 
 const needs = [
   "browser.tabs",
@@ -76,7 +77,7 @@ export function BrowserBeside({
         )}
       </MoreAction>
       {choosing && status.state === "online" && (
-        <Picker
+        <BrowserTabPicker
           chat={chat === "new" ? undefined : chat}
           mention={mention}
           current={current}
@@ -91,12 +92,14 @@ export function BrowserBeside({
 }
 
 type Mention = (tab: Tab, profile?: Profile) => (() => void) | undefined;
-function Picker({
+export function BrowserTabPicker({
   done,
   current,
   mention,
   chat,
+  teaching,
 }: {
+  teaching?: boolean;
   chat?: string;
   done: (id?: string) => void;
   current: string | null;
@@ -135,6 +138,7 @@ function Picker({
           if (
             !same?.live ||
             same.state === "closed" ||
+            (teaching && (privateEntry(same) || same.checkout)) ||
             same.profile_id !== tab.profile_id ||
             tabSite(same) !== tabSite(tab)
           ) {
@@ -151,6 +155,7 @@ function Picker({
     return (
       <NewTab
         initial=""
+        teaching={teaching}
         profiles={profiles}
         done={(id) => {
           if (id) done(id);
@@ -159,7 +164,7 @@ function Picker({
       />
     );
   const rows = (tabs.data ?? [])
-    .filter((x) => x.state !== "closed" && x.live)
+    .filter((x) => x.state !== "closed" && x.live && !(teaching && (privateEntry(x) || x.checkout)))
     .map((x, i) => ({
       tab: x,
       number: i + 1,
@@ -176,8 +181,14 @@ function Picker({
       onOpenChange={(o) => {
         if (!o) done();
       }}
-      title={t("Browse beside chat")}
-      about={t("Choose a live tab in this workspace. Watching a page doesn’t add it to the chat.")}
+      title={teaching ? t("Show a task in the browser") : t("Browse beside chat")}
+      about={
+        teaching
+          ? t(
+              "Choose a tab or open a new one. Take over, then choose Teach this task. Private pages are excluded.",
+            )
+          : t("Choose a live tab in this workspace. Watching a page doesn’t add it to the chat.")
+      }
       actions={
         <>
           <Button onClick={() => done()}>{t("Cancel")}</Button>

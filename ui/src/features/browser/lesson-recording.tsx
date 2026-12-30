@@ -9,7 +9,9 @@ export type RecordingLesson = { steps: LessonStep[]; more: boolean };
 export function LessonRecording({
   choose,
   sample,
+  show,
 }: {
+  show?: () => void;
   choose: (lesson: RecordingLesson) => void;
   sample?: (page: "record" | "saved") => void;
 }) {
@@ -17,6 +19,11 @@ export function LessonRecording({
   const [open, setOpen] = useState(false);
   return (
     <>
+      {show && (
+        <Button className="justify-self-start" onClick={show}>
+          {t("Show a task in the browser")}
+        </Button>
+      )}
       <div className="grid gap-2 rounded-lg border border-line p-3">
         <h3 className="font-semibold">{t("Show a stock check")}</h3>
         {sample ? (

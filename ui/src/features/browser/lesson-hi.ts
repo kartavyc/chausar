@@ -1,4 +1,13 @@
 export const lessonHi = {
+  "Show a task in the browser": "ब्राउज़र में काम करके दिखाएँ",
+  "Choose a tab or open a new one. Take over, then choose Teach this task. Private pages are excluded.":
+    "कोई टैब चुनें या नया टैब खोलें। नियंत्रण लेकर ‘यह काम सिखाएँ’ चुनें। निजी पेज शामिल नहीं हैं।",
+  "Actions on this page are real. Use sample data and stop before submitting anything. Only the types of steps go into your lesson.":
+    "यहाँ किए गए काम सच में होंगे। नमूना डेटा इस्तेमाल करें और कुछ भी जमा करने से पहले रुकें। पाठ में सिर्फ़ कदमों के प्रकार शामिल होंगे।",
+  "This tab is unavailable for teaching. Choose a regular tab on the host computer.":
+    "इस टैब से नहीं सिखा सकते। मुख्य कंप्यूटर पर कोई सामान्य टैब चुनें।",
+  "Choose another tab": "दूसरा टैब चुनें",
+  "Task interrupted": "काम बीच में रुक गया",
   "Open the site": "साइट खोलें",
   "Fill a field": "फ़ील्ड भरें",
   "Choose an option": "विकल्प चुनें",

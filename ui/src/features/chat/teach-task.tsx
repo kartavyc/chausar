@@ -1,8 +1,8 @@
 /**
- * Teach from a typed example, a sample page or the categories in a saved recording.
+ * Teach from examples or reviewed action types on a live or recorded browser tab.
  */
-import { type RefObject, useState } from "react";
-import { useHasAll, useWorkspace } from "@/engine";
+import { lazy, type RefObject, useState } from "react";
+import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { StockDemo } from "@/features/browser/stock-demo";
 import { SavedChecks } from "@/features/browser/stock-rehearsal";
 import { LessonDialog } from "@/features/browser/lesson-dialog";
@@ -12,6 +12,8 @@ import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, Textarea } from "@/kit";
 import { useOwner, useMay } from "@/shell/role";
 import { stepLines, taskLesson, taskStepLimit } from "./teach-task-lesson";
+
+const ShowTask = lazy(() => import("@/features/browser/show-task"));
 
 export function TeachTask({
   adapt,
@@ -24,11 +26,26 @@ export function TeachTask({
 }) {
   const owner = useOwner();
   const ws = useWorkspace();
+  const scope = JSON.stringify([useCurrentServer().id, ws.id]);
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const live = useHasAll([
+    "browser.tabs",
+    "browser.tab",
+    "browser.watch",
+    "browser.profiles",
+    "browser.take",
+    "browser.hand_back",
+    "browser.input",
+    "browser.select_tab",
+  ]);
+  const canShow = owner && !me.error && me.data?.host_owner && live;
+  const [showing, show] = useState<string>();
+  const [interrupted, interrupt] = useState(false);
   const available = useHasAll(["skills.propose_lesson", "skills.list", "skills.get"]);
   const mayPropose = useMay("skills.propose_lesson");
   const supported = owner && available && mayPropose;
   const [demo, setDemo] = useState<{ workspace: string; page: "record" | "saved" | "interrupted" }>();
-  const [recording, setRecording] = useState<RecordingLesson>();
+  const [recording, setRecording] = useState<RecordingLesson & { scope: string; live: boolean }>();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [example, setExample] = useState("");
@@ -36,6 +53,44 @@ export function TeachTask({
   const [result, setResult] = useState("");
   const steps = stepLines(typed);
   const tooMany = steps.length > taskStepLimit;
+  if (showing || recording || interrupted) {
+    if (
+      interrupted ||
+      !owner ||
+      (showing ?? recording?.scope) !== scope ||
+      ((showing || recording?.live) && !canShow)
+    ) {
+      if (!interrupted) {
+        interrupt(true);
+        setRecording(undefined);
+        show(undefined);
+      }
+      return (
+        <Dialog
+          open
+          title={t("Task interrupted")}
+          about={t(
+            "Unsaved steps were discarded. Check the workspace and owner access before starting again.",
+          )}
+          onOpenChange={(open) => {
+            if (!open) close();
+          }}
+          returnTo={returnTo}
+          actions={<Button onClick={close}>{t("Back to chat")}</Button>}
+        />
+      );
+    }
+    if (showing)
+      return (
+        <ShowTask
+          back={() => show(undefined)}
+          choose={(lesson) => {
+            setRecording({ ...lesson, scope, live: true });
+            show(undefined);
+          }}
+        />
+      );
+  }
   if (demo) {
     const back = () => setDemo(undefined);
     if (!supported || demo.workspace !== ws.id || demo.page === "interrupted") {
@@ -92,7 +147,8 @@ export function TeachTask({
     >
       {owner && (
         <LessonRecording
-          choose={setRecording}
+          choose={(lesson) => setRecording({ ...lesson, scope, live: false })}
+          show={canShow ? () => show(scope) : undefined}
           sample={supported ? (page) => setDemo({ workspace: ws.id, page }) : undefined}
         />
       )}

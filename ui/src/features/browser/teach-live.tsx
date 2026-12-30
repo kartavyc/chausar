@@ -5,17 +5,23 @@ import { Button } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { limit, site, type Action, type LessonStep } from "./lesson";
 import { Lesson } from "./teach";
+import type { RecordingLesson } from "./lesson-recording";
 
 type Capture = { steps: LessonStep[]; pending: number; missed: boolean; more: boolean };
 
 // Keep just the action category. No callback closes over an input event.
 // Successful operations retain the order in which the owner performed them.
-export function useTeaching(url: string) {
+export function useTeaching(url: string, inChat?: (lesson: RecordingLesson) => void) {
   const owner = useOwner();
   const [record, set] = useState<Capture>();
   const [review, open] = useState(false);
   const start = () =>
-    set({ steps: [{ action: "open", site: site(url) }], pending: 0, missed: false, more: false });
+    set({
+      steps: [{ action: "open", site: inChat ? undefined : site(url) }],
+      pending: 0,
+      missed: false,
+      more: false,
+    });
   const note = (kind: Action, action: Promise<unknown>) => {
     if (!record || review || record.steps.length >= limit) {
       // The page still receives the owner's action after collection ends.
@@ -48,7 +54,14 @@ export function useTeaching(url: string) {
   const controls =
     owner &&
     (record ? (
-      <Button kind="primary" disabled={record.pending > 0} onClick={() => open(true)}>
+      <Button
+        kind="primary"
+        disabled={record.pending > 0}
+        onClick={() => {
+          if (inChat) inChat({ steps: record.steps, more: record.more });
+          else open(true);
+        }}
+      >
         {tn(record.steps.length, "Review one step", "Review {n} steps")}
       </Button>
     ) : (

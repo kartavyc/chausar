@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Tab, WorkflowView } from "../../src/contracts";
+import type { Skill, Tab, WorkflowView } from "../../src/contracts";
 import { expect, test } from "./fixtures";
 
 const site = createServer((_, res) => {
@@ -14,6 +14,58 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => site.close());
 const url = () => "http://127.0.0.1:" + (site.address() as AddressInfo).port + "/PrivatePath?ticket=NoShare";
+test("teach from chat on a regular tab and keep only reviewed steps in the original draft", async ({
+  app,
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const ws = await app.workspace("Fictional workshop");
+  const { id: hidden } = (await app.call("browser.open", { url: url() }, ws)) as Tab;
+  await app.call("browser.ask_person", { tab: hidden, reason: "Private entry" }, ws);
+  const { id: tab } = (await app.call("browser.open", { url: url() }, ws)) as Tab;
+  await app.open(page, "/chat/new", ws);
+  const box = page.getByRole("textbox", { name: /Message Chausar/ });
+  await box.fill("Check before replying");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Teach a task", exact: true }).click();
+  const show = "Show a task in the browser";
+  await page.getByRole("button", { name: show }).click();
+  const picker = page.getByRole("dialog", { name: show });
+  const tabButton = picker.getByRole("button", { name: /127\.0\.0\.1/ });
+  await expect(tabButton).toHaveCount(1);
+  await tabButton.click();
+  await picker.getByRole("button", { name: "Take over" }).click();
+  const image = picker.getByRole("img", { name: /Live view of/ });
+  await expect(image).toBeVisible({ timeout: 20000 });
+  await picker.getByRole("button", { name: "Teach this task" }).click();
+  await image.click({ position: { x: 35, y: 28 } });
+  await page.keyboard.type("Sensitive");
+  await picker.getByRole("button", { name: "Review 3 steps" }).click();
+  const dialog = page.getByRole("dialog", { name: "Teach this task" });
+  await expect(dialog.getByLabel("Step 1 instructions")).toHaveValue("");
+  await dialog.getByLabel("Lesson name").fill("Check a listing");
+  await dialog.getByLabel("What should the agent achieve?").fill("Find open roles");
+  await dialog.getByLabel("Step 1 instructions").fill("Open the jobs board");
+  await dialog.getByLabel("Step 2 instructions").fill("Choose search");
+  await dialog.getByLabel("Step 3 instructions").fill("Enter the role");
+  await dialog.getByRole("button", { name: "Review lesson" }).click();
+  const review = page.getByRole("dialog", { name: "Review browser lesson" });
+  const omitted = /127\.0\.0\.1|Sensitive|PrivatePath|Hidden job seeker|Private candidate|NoShare/;
+  await expect(review).not.toContainText(omitted);
+  await page.screenshot({ path: info.outputPath("chat-live-review.png") });
+  await review.getByRole("button", { name: "Propose a skill" }).click();
+  await expect(review.getByRole("button", { name: "Review skill" })).toBeVisible();
+  const skill = (await app.call("skills.get", { id: "check-a-listing" }, ws)) as Skill;
+  expect(skill.state).toBe("draft");
+  expect(skill.proposed?.body).toContain("Fill a field — Enter the role");
+  expect(JSON.stringify(skill)).not.toMatch(omitted);
+  await review.getByRole("button", { name: "Adapt in chat" }).click();
+  await expect(box).toHaveValue(/Check before replying[\s\S]*Enter the role/);
+  await expect(box).not.toHaveValue(omitted);
+  await expect(page.getByRole("article", { name: "You said" })).toHaveCount(0);
+  expect(await app.call("browser.tab", { tab }, ws)).toMatchObject({ state: "person" });
+  expect(await app.call("browser.tab", { tab: hidden }, ws)).toMatchObject({ state: "asked" });
+});
 test("owner teaching uses action types only, retains the previous draft and never sends", async ({
   app,
   page,

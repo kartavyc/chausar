@@ -13,6 +13,7 @@ import { tabSite } from "./words";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { EditProfile } from "./profiles";
 import { useTeaching } from "./teach-live";
+import type { RecordingLesson } from "./lesson-recording";
 import type { Action } from "./lesson";
 import { PictureButton } from "./picture";
 import { ElementButton } from "./elements";
@@ -29,7 +30,8 @@ const words: StateWords = {
 };
 
 /** A tab as it looks right now, with the controls to drive it yourself. */
-export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
+type LessonReview = (lesson: RecordingLesson) => void;
+export function LiveTab({ id, compact, inChat }: { id: string; compact?: boolean; inChat?: LessonReview }) {
   const tab = useOp("browser.tab", { tab: id }, { topics: ["browser_tabs", "browser_profiles"] });
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const status = useStatus();
@@ -41,7 +43,18 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   return (
     <Load query={tab}>
       {(x) =>
-        privateEntry(x) && (me.error || !me.data?.host_owner) ? (
+        inChat &&
+        (x.id !== id ||
+          !x.live ||
+          x.state === "closed" ||
+          privateEntry(x) ||
+          x.checkout ||
+          me.error ||
+          !me.data?.host_owner) ? (
+          <p role="status" className="p-4 text-sm">
+            {t("This tab is unavailable for teaching. Choose a regular tab on the host computer.")}
+          </p>
+        ) : privateEntry(x) && (me.error || !me.data?.host_owner) ? (
           <div role="status" className="p-4 text-sm">
             {t("Continue on the computer hosting Chausar. This page is private.")}
           </div>
@@ -57,6 +70,7 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
               status.state,
             ])}
             tab={x}
+            inChat={inChat}
             mayShowPrivate={consent === status}
             reveal={() => allow(status)}
             hostOwner={!!me.data?.host_owner && !me.error}
@@ -70,12 +84,14 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
 
 function Live({
   tab,
+  inChat,
   compact,
   hostOwner,
   mayShowPrivate,
   reveal,
 }: {
   tab: Tab;
+  inChat?: LessonReview;
   compact?: boolean;
   hostOwner: boolean;
   mayShowPrivate: boolean;
@@ -108,7 +124,7 @@ function Live({
   );
   const input = useDirectInput(tab.id, frame, mine, wake);
   const interactive = mine || foreground.available;
-  const teaching = useTeaching(tab.url);
+  const teaching = useTeaching(tab.url, inChat);
   const live = tab.state !== "closed";
   const img = useRef<HTMLImageElement>(null);
   const changeControl = (action: () => Promise<unknown>) => {
@@ -170,13 +186,17 @@ function Live({
         {live && !personal && (
           <>
             {mine && teaching.controls}
-            <ReaderButton tab={tab.id} compact={compact} pause={pause} />
-            <PictureButton tab={tab} ready={!!frame} />
-            <ElementButton tab={tab} frame={frame} compact={compact} />
-            <AskPage image={img} ready={!!frame} compact={compact} />
+            {!inChat && (
+              <>
+                <ReaderButton tab={tab.id} compact={compact} pause={pause} />
+                <PictureButton tab={tab} ready={!!frame} />
+                <ElementButton tab={tab} frame={frame} compact={compact} />
+                <AskPage image={img} ready={!!frame} compact={compact} />
+              </>
+            )}
           </>
         )}
-        {tab.state === "agent" && hostOwner && !foreground.active && (
+        {tab.state === "agent" && hostOwner && !inChat && !foreground.active && (
           <Button
             size="sm"
             busy={request.isPending}

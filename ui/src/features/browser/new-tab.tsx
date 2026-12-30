@@ -12,7 +12,9 @@ export function NewTab({
   initial,
   profiles,
   done,
+  teaching,
 }: {
+  teaching?: boolean;
   initial: string;
   profiles: ReturnType<typeof useTabProfiles>;
   done: (id?: string) => void;
@@ -107,7 +109,7 @@ export function NewTab({
             }}
           />
         </Field>
-        {privateTab.available && (
+        {!teaching && privateTab.available && (
           <Switch
             checked={temporary}
             disabled={busy}

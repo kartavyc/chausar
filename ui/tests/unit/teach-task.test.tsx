@@ -12,6 +12,9 @@ const fixture = vi.hoisted(() => ({
   ask: vi.fn(),
   fail: false,
   owner: true,
+  host: true,
+  workspace: "ws",
+  server: "local",
   browser: true,
   reads: vi.fn(),
   retry: vi.fn(),
@@ -22,9 +25,11 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("@/engine", () => ({
-  useWorkspace: () => ({ id: "ws", name: "Sample studio" }),
+  useCurrentServer: () => ({ id: fixture.server }),
+  useWorkspace: () => ({ id: fixture.workspace, name: "Sample studio" }),
   useHasAll: () => fixture.browser,
   useOp: (op: string, input: unknown) => {
+    if (op === "people.me") return { data: { host_owner: fixture.host && fixture.owner } };
     fixture.reads(op, input);
     return { data: fixture.recordings, refetch: fixture.retry };
   },
@@ -133,6 +138,9 @@ beforeEach(async () => {
   fixture.fields.clear();
   fixture.fail = false;
   fixture.owner = true;
+  fixture.host = true;
+  fixture.workspace = "ws";
+  fixture.server = "local";
   fixture.browser = true;
   fixture.reads.mockReset();
   fixture.retry.mockReset();
@@ -328,6 +336,23 @@ it("refreshes a stale recording selection and keeps the typed lesson when return
   expect(fixture.writes).not.toHaveBeenCalled();
 });
 
+it.each(["server", "workspace", "access"])("drops a reviewed lesson after a change of %s", async (what) => {
+  await reviewRecording();
+  if (what === "access") fixture.owner = false;
+  else if (what === "server") fixture.server = "other";
+  else fixture.workspace = "other";
+  await render();
+  fixture.server = "local";
+  fixture.workspace = "ws";
+  fixture.owner = true;
+  await render();
+  expect(host.textContent).toContain("Task interrupted");
+  expect(host.textContent).not.toContain("Find illustration roles");
+  expect(button("Adapt in chat")).toBeUndefined();
+  expect(fixture.writes).not.toHaveBeenCalled();
+  expect(adapt).not.toHaveBeenCalled();
+});
+
 it("shows the picker in Hindi only for an owner with recording support", async () => {
   prefs.set((p) => ({ ...p, language: "hi" }));
   fixture.owner = false;
@@ -338,7 +363,12 @@ it("shows the picker in Hindi only for an owner with recording support", async (
   await render();
   expect(button("ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें")).toBeUndefined();
   fixture.browser = true;
+  fixture.host = false;
   await render();
+  expect(button("ब्राउज़र में काम करके दिखाएँ")).toBeUndefined();
+  fixture.host = true;
+  await render();
+  expect(button("ब्राउज़र में काम करके दिखाएँ")).toBeDefined();
   await click("ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें");
   expect(host.textContent).toContain("इस वर्कस्पेस में ब्राउज़र की कोई रिकॉर्डिंग नहीं है।");
 });
