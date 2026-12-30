@@ -2228,6 +2228,23 @@ export type Business = {
   logo?: string | null;
 };
 
+export type BusinessNote = {
+  id: string;
+  text: string;
+  proposed_by?: string | null;
+  shared: boolean;
+};
+
+export type BusinessNotes = {
+  connection_id: string;
+  channel: string;
+  account: string;
+  business?: string | null;
+  revision: string;
+  available: boolean;
+  notes: BusinessNote[];
+};
+
 export type By = "agent" | "provider" | "model" | "workspace" | "day";
 
 export type ByHand = {
@@ -3304,10 +3321,18 @@ export type CodexAction = {
   action: "use";
   revision: string;
   reviewed_connection?: string | null;
+  switch_review?: string | null;
   sha256: string;
 } | {
   action: "use_system";
   revision: string;
+  reviewed_connection?: string | null;
+  switch_review?: string | null;
+} | {
+  action: "cancel_switch";
+  id: string;
+  revision: string;
+  switch_review: string;
   reviewed_connection?: string | null;
 } | {
   action: "remove";
@@ -3332,6 +3357,8 @@ export type CodexProgram = {
   release_check: CheckStatus;
   system_found: boolean;
   switch_busy?: boolean | null;
+  switch_review?: string | null;
+  pending_switch?: PendingSwitch | null;
 };
 
 export type CodexRelease = {
@@ -4688,6 +4715,8 @@ export type Detail = {
 export type Detect = {
   /** Only this provider. All of them if left out. */
   id?: string | null;
+  /** Only check the named, authorized plan. Never scan other providers. */
+  plan?: PlanCheck | null;
 };
 
 export type Device = {
@@ -6377,6 +6406,12 @@ export type Forget = {
   names?: string[];
   /** Copies published about them through `objects.project`. */
   copies?: Copy[];
+};
+
+export type ForgetBusinessNote = {
+  connection_id: string;
+  revision: string;
+  note_id: string;
 };
 
 export type ForgetChannelMemory = {
@@ -12224,6 +12259,12 @@ export type PendingPairing = {
   expires_at: number;
 };
 
+export type PendingSwitch = {
+  id: string;
+  sha256?: string | null;
+  needs_review: boolean;
+};
+
 export type PerUnit = {
   customers: number;
   orders: number;
@@ -12839,6 +12880,12 @@ export type PlanChangesAsk = {
   /** The version before the current one when left out. */
   from?: number | null;
   to?: number | null;
+};
+
+export type PlanCheck = {
+  account_revision: string;
+  checked_at?: number | null;
+  automatic: boolean;
 };
 
 /** Something said about the world, and where it stands. */
@@ -14421,6 +14468,13 @@ export type Propose2 = {
   /** Times the employer suggested. */
   slots: InterviewSlot[];
   round?: number | null;
+};
+
+export type ProposeBusinessNote = {
+  /** The connection the owner named, from inbox.threads. */
+  connection_id: string;
+  /** Quote the public fact from the owner's current request exactly. */
+  text: string;
 };
 
 export type ProposeIn = {
@@ -17962,6 +18016,14 @@ export type Share = {
   token: string;
   proof?: string | null;
   page: string;
+};
+
+export type ShareBusinessNote = {
+  connection_id: string;
+  revision: string;
+  note_id?: string | null;
+  text: string;
+  share_with_all_approved_chats: boolean;
 };
 
 export type ShareState = "queued" | "sent" | "stopped" | "uncertain" | "purging" | "purged" | "purge_uncertain";
@@ -24235,7 +24297,7 @@ export interface Ops {
   "devices.rename": { input: Rename; output: Done };
   /** Review who has owner access (read) */
   "devices.review_owner_access": { input: Empty; output: OwnerAccessReview };
-  /** List paired devices (read) */
+  /** Review who can manage this team (read) */
   "devices.review_team_admin": { input: Empty; output: TeamAdminReview | null };
   /** Review a teammate's agent access (read) */
   "devices.review_team_agents": { input: ReviewTeamAgents; output: TeamAgentReview };
@@ -24251,7 +24313,7 @@ export interface Ops {
   "devices.set_client_request_limit": { input: SetClientRequestLimit; output: Done };
   /** Change what a device may do (admin) */
   "devices.set_role": { input: SetRole; output: Done };
-  /** Change what a device may do (admin) */
+  /** Change team admin access (admin) */
   "devices.set_team_admin": { input: SetTeamAdmin; output: Done };
   /** Change team integration settings (admin) */
   "devices.set_team_integration_policy": { input: SetTeamIntegrationPolicy; output: TeamIntegrationPolicy };
@@ -24383,6 +24445,8 @@ export interface Ops {
   "inbox.assign": { input: Assign; output: Thread };
   /** Check sender verification for agent mail (read) */
   "inbox.bot_mail_status": { input: BotMailMailbox; output: BotMailStatus };
+  /** Review shared business notes (read) */
+  "inbox.business_notes": { input: ById; output: BusinessNotes };
   /** Check the original Gmail Sent folder (fetch) */
   "inbox.check_gmail": { input: CheckSent; output: InboxMessage };
   /** Check whether an unclear message was sent (fetch) */
@@ -24405,6 +24469,8 @@ export interface Ops {
   "inbox.follow_up": { input: FollowUpInput; output: FollowUp };
   /** Cancel a follow-up (write) */
   "inbox.follow_up_cancel": { input: ById; output: Done };
+  /** Forget a business note (delete) */
+  "inbox.forget_business_note": { input: ForgetBusinessNote; output: BusinessNotes };
   /** Remove conversations (delete) */
   "inbox.forget_threads": { input: ForgetThreads; output: unknown };
   /** Read formatted email from the original mailbox (fetch) */
@@ -24431,6 +24497,8 @@ export interface Ops {
   "inbox.pairing": { input: SenderPairingThread; output: SenderPairingStatus };
   /** Look at a person and their channels (read) */
   "inbox.person": { input: ById; output: Person };
+  /** Suggest a business note for owner review (write) */
+  "inbox.propose_business_note": { input: ProposeBusinessNote; output: Done };
   /** Review a shared email reply or signature (write) */
   "inbox.propose_reply_change": { input: ReplyChange; output: Done };
   /** Set a reply reminder (write) */
@@ -24455,6 +24523,8 @@ export interface Ops {
   "inbox.settings_save": { input: SettingsSave; output: Settings };
   /** Record the outcome of an imported reply (write) */
   "inbox.settle_imported_reply": { input: SettleImportedReply; output: InboxMessage };
+  /** Share a business note with all approved chats (admin) */
+  "inbox.share_business_note": { input: ShareBusinessNote; output: BusinessNotes };
   /** Change Slack channel settings (admin) */
   "inbox.slack_channel_save": { input: SlackChannelSave; output: Done };
   /** Stop watching and remove this reminder (write) */
@@ -25623,11 +25693,11 @@ export interface Ops {
   "tasks.track_chat_follow_up": { input: ById; output: Done };
   /** Change a task (write) */
   "tasks.update": { input: TaskUpdate; output: Task };
-  /** Review changes to device access (read) */
+  /** Review changes to team access (read) */
   "team_access.history": { input: Empty; output: AccessChange[] };
-  /** Limit a teammate's agent access (admin) */
+  /** Reduce a teammate’s access to shared agents (admin) */
   "team_access.limit": { input: LimitDelegatedAccess; output: Done };
-  /** Review a teammate's agent access (read) */
+  /** Review a teammate’s access to shared agents (read) */
   "team_access.review": { input: ReviewDelegatedAccess; output: DelegatedAgentReview };
   /** Accept shared workspace naming (write) */
   "team_names.accept": { input: AcceptTeamNameOffer; output: Done };

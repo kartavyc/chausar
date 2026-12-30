@@ -2681,6 +2681,10 @@
       "crate": "connect"
     },
     {
+      "text": "Business notes and suggestions that mention you",
+      "crate": "connect"
+    },
+    {
       "text": "Button",
       "crate": "business"
     },
@@ -7849,6 +7853,14 @@
       "crate": "browser"
     },
     {
+      "text": "Forget a business note",
+      "crate": "connect"
+    },
+    {
+      "text": "Forget a business note before sharing another.",
+      "crate": "connect"
+    },
+    {
       "text": "Forget a fact about you",
       "crate": "plans"
     },
@@ -11997,6 +12009,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only a suggestion is saved. Review it in Shared business notes before sharing it.",
+      "crate": "connect"
+    },
+    {
       "text": "Only a workflow or routine can post an automated update.",
       "crate": "agents"
     },
@@ -15805,6 +15821,10 @@
       "crate": "server"
     },
     {
+      "text": "Review shared business notes",
+      "crate": "connect"
+    },
+    {
       "text": "Review sharing history",
       "crate": "market"
     },
@@ -15907,6 +15927,10 @@
     {
       "text": "Review the skill {title}",
       "crate": "market"
+    },
+    {
+      "text": "Review the suggested business notes first.",
+      "crate": "connect"
     },
     {
       "text": "Review the teaching proposal before changing this skill.",
@@ -17689,6 +17713,10 @@
       "crate": "content"
     },
     {
+      "text": "Share a business note with all approved chats",
+      "crate": "connect"
+    },
+    {
       "text": "Share a marketplace preview with anyone with the link for one hour",
       "crate": "market"
     },
@@ -18673,6 +18701,10 @@
       "crate": "content"
     },
     {
+      "text": "Suggest a business note for owner review",
+      "crate": "connect"
+    },
+    {
       "text": "Suggest a follow-up question",
       "crate": "agents"
     },
@@ -18703,6 +18735,10 @@
     {
       "text": "Suggested because",
       "crate": "business"
+    },
+    {
+      "text": "Suggested business note",
+      "crate": "connect"
     },
     {
       "text": "Summarise an idle chat",
@@ -23622,6 +23658,10 @@
     },
     {
       "text": "These are business notes. If you are forgotten, your name and addresses are taken out of them.",
+      "crate": "connect"
+    },
+    {
+      "text": "These are internal business notes. If you are forgotten, matching notes are deleted.",
       "crate": "connect"
     },
     {
@@ -30151,6 +30191,11 @@
     {
       "text": "{cmd} failed.",
       "crate": "computer",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{connector} · {label} ({id})",
+      "crate": "connect",
       "why": "too little fixed text"
     },
     {

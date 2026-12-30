@@ -251,9 +251,9 @@
       },
       {
         "id": "OB-messaging-007",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-progress-queue.spec.ts",
-        "note": "The queue explains channel capacity, edits, sign-in and retry timing. In English and Hindi, changing the AI during a reply shows when the new session will take over. Queued messages run once with the selected model. Switching the Codex program itself still requires a manual retry after active work ends."
+        "status": "tested",
+        "file": "crates/agents/tests/codex_program_queue.rs",
+        "note": "Queued messages explain the wait for another task, an account or a program change. A reviewed Codex switch waits for active work, survives restart and releases messages once. A changed sign-in or lost access stops dispatch. The owner can withdraw the switch. Local tests use scripted Mac programs."
       },
       {
         "id": "OB-messaging-008",
@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "ui/tests/e2e/decision-card-recovery.spec.ts",
-        "note": "Free text and multiple choices survive reopening a card within a session. After a lost response the card checks the saved answer before offering retry. Command and file cards show targets. A permanent file grant needs a separate review of its workspace scope. Local checks also cover private browser hand-back and Mac alerts. Phone pushes and expiry across devices remain unverified."
+        "file": "ui/tests/e2e/decision-paired.spec.ts",
+        "note": "Paired screens can answer a question once and review a file or command across reconnects. The host clock sets the deadline. A private browser handoff opens the related conversation while control stays on the host. Tests use local notices. Physical push delivery and native phone notifications remain unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -636,8 +636,8 @@
       {
         "id": "OB-providers-014",
         "status": "partial",
-        "file": "ui/tests/e2e/usage-plans.spec.ts",
-        "note": "Five-hour and weekly rings open on demand. Usage rereads saved limits every five minutes and hides stale or expired balances. Owners can refresh an individual Codex login. Waiting work rechecks quota and access. Persistent rail rings and paced requests to each provider remain unverified."
+        "file": "ui/tests/e2e/rail-plan.spec.ts",
+        "note": "The sidebar shows recent short and weekly readings for the selected account and gives the reset time. Tests cover separate logins, offline and stale data, timed refresh and rechecks before waiting work resumes. Automatic readings cover supported Codex accounts only. Other plans and live usage remain unverified."
       },
       {
         "id": "OB-providers-015",
@@ -1583,9 +1583,9 @@
       },
       {
         "id": "OB-memory-005",
-        "status": "partial",
-        "file": "crates/engine/tests/messaging_memory.rs",
-        "note": "The local owner can share selected team notes with Slack drafts and Discord or Telegram reviews for one business. Tests exclude unrelated senders, threads and accounts and recheck queued work after revocation. Forgetting a note stops future recall. A connection-wide list that agents can update and recall in every conversation is absent."
+        "status": "tested",
+        "file": "crates/engine/tests/messaging_memory/business_notes.rs",
+        "note": "Owners can review, edit or forget shared business notes for a Slack or Discord account or a Telegram bot. Suggestions stay private until approved. Only future reviews for approved conversations can use them. Local checks cover restart, changes to the account, revocation and separation of private chats. No live messaging service was used."
       },
       {
         "id": "OB-memory-006",

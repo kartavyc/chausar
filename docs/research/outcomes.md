@@ -8,6 +8,10 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → AI backups | Give three accounts the same model. Exhaust two in order and verify that a pinned selection waits and a refusal stops. | ai-backup-order | 2 | |
 | Settings → AI usage | Run a model and an agent in one workflow, restart and compare the daily breakdown with the exported costs. | ai-usage | 3 | |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
+| Chat → Waiting for a program change | Keep current work going, review the new copy and withdraw the choice after reopening settings. | codex-busy-switch | 1 | waiting.png |
+| Chat → Approval on another screen | Settle one answer, expire old reviews by the server clock and keep private browser control on the host. | decision-paired | 6 | |
+| Settings → AI limits in the sidebar | Show only the selected login’s recent usage in English and Hindi. Check the reset time and refresh the account. | rail-plan | 2 | rail.png |
+| Settings → Usage by account | Open the right account usage from a wide and narrow sidebar. | sidebar-limits | 2 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
 | Settings → Another Codex account | Cancel setup, resolve duplicate names, confirm a plan and model, then switch back after a restart. Use two fictional accounts in English and Hindi. | named-codex | 2 | |
 | Start → Choose an AI | Choose where to work and explore one server without dismissing another’s welcome. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 7 | start.png explore.png resumed.png |

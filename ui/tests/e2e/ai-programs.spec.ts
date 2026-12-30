@@ -442,7 +442,12 @@ async function signInWarning(page: Page, language: "en" | "hi") {
       name: hindi ? /फिर साइन इन करें.*Hermes/ : /Sign in again.*Hermes/,
     });
     await expect(renew).toBeVisible();
-    await expect(row).not.toContainText(/Refresh limits|सीमाएँ फिर जाँचें|Buy credits|क्रेडिट/);
+    // A separate summary preference can mention cost. Renewal itself must never suggest buying credits.
+    const warningText = row.getByText(/आगे बढ़ने से पहले खाता जाँच लें|Check the account before continuing\./);
+    await expect(warningText).toBeVisible();
+    await expect(warningText).not.toContainText(/credits|क्रेडिट/i);
+    await expect(row).not.toContainText(/Refresh limits|सीमाएँ फिर जाँचें|Buy credits|क्रेडिट खरीदें/);
+    await expect(row.getByRole("button", { name: /credits|क्रेडिट/i })).toHaveCount(0);
     expect(await row.evaluate((e) => e.getBoundingClientRect().left + e.scrollWidth <= innerWidth)).toBe(
       true,
     );

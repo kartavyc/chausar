@@ -9,12 +9,6 @@ import { CodexReleaseChecks, releaseCheck } from "./codex-copies-check";
 import { continuity, impact, reviewedConnection, savedAccount } from "./continuity";
 import { CodexDownloadRecovery } from "./codex-copies-recovery";
 
-// Older hosts only report that a switch is busy.
-type HostProgram = CodexProgram & {
-  switch_review?: string | null;
-  pending_switch?: { id: string; sha256?: string | null; needs_review: boolean } | null;
-};
-
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
 /** The destination is the host itself. A paired device may be an owner too. */
@@ -46,7 +40,7 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   };
   const change = useAction("providers.codex_program", {
     quiet: true,
-    onSuccess: async (out: HostProgram, input) => {
+    onSuccess: async (out: CodexProgram, input) => {
       const refreshed = refresh();
       if (input.action === "use" || input.action === "use_system") {
         // An accepted switch may still be waiting for active work.
@@ -61,7 +55,7 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   });
   const cancel = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
   const schedule = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
-  const data: HostProgram | null | undefined = q.data;
+  const data = q.data;
   const checks = data && releaseCheck(data);
   const queued = data?.pending_switch;
   const busyNow = data?.switch_busy === true;
@@ -150,6 +144,7 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   const keep = async () => {
     if (
       !queued ||
+      !data.switch_review ||
       !(await confirm({
         title: t("Keep the current Codex copy?"),
         about: [
@@ -163,14 +158,14 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
       }))
     )
       return;
-    const request = {
+    const request: CodexAction = {
       action: "cancel_switch",
       id: queued.id,
       revision: data.revision,
       switch_review: data.switch_review,
       ...reviewedConnection(p),
     };
-    change.mutate(request as CodexAction, { onError: refresh });
+    change.mutate(request, { onError: refresh });
   };
   const verifying = progress && progress.received === progress.total;
   const stage = checking

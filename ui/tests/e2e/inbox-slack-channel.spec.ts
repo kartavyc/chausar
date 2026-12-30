@@ -47,6 +47,14 @@ test("Slack channel guidance follows the channel while only followers change bot
   const account = "Default bot for this Slack account";
   await app.open(page, "/inbox?t=" + follower, ws);
   await page.getByRole("button", { name: "Conversation details" }).click();
+  // This fixture has a known workspace but no connected Slack login. Old channel rows
+  // still open, but they must not offer to share new notes with a replacement account.
+  await page.getByRole("button", { name: "Shared business notes", exact: true }).click();
+  const notes = page.getByRole("dialog", { name: "Shared business notes" });
+  await expect(notes).toContainText("Sharing is paused.");
+  await expect(notes.getByRole("button", { name: "Add business note" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(notes).toBeHidden();
   await settings.click();
   await choose(account, "Workshop");
   await choose("Listen to", "Mentions only");
