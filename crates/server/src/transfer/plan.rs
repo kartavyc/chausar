@@ -307,6 +307,12 @@ pub const FATES: &[(&str, Fate)] = &[
         Dropped { why: "Links to folders on this computer never go to another one.", moves: false },
     ),
     ("file_quotas", Data),
+    ("file_shared_folders", Data),
+    (
+        "file_shared_grants",
+        Dropped { why: "Choose who can use shared folders again after a move.", moves: false },
+    ),
+    ("file_shared_versions", Data),
     ("file_snapshots", Data),
     ("file_versions", Data),
     ("files", Data),

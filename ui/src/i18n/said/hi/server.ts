@@ -413,6 +413,8 @@ export const hi: Words = {
     "यह यहाँ वैसा ही रहता है जैसा था। दूसरे इंजन पर इसकी सूची देखें और वहाँ इसे चालू करें, या फिर ले जाएँ।",
   "Keys and passwords never leave this engine. Sign in again there.":
     "कुंजियाँ और पासवर्ड इस इंजन से कभी बाहर नहीं जाते। वहाँ फिर साइन इन करें।",
+  "Choose who can use shared folders again after a move.":
+    "दूसरे कंप्यूटर पर ले जाने के बाद फिर से चुनें कि कौन साझा फ़ोल्डर इस्तेमाल कर सकता है।",
   "Links to folders on this computer never go to another one.":
     "इस कंप्यूटर के फ़ोल्डर के लिंक कभी किसी दूसरे कंप्यूटर पर नहीं जाते।",
   "List other engines": "दूसरे इंजन की सूची",

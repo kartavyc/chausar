@@ -101,7 +101,7 @@ async fn upgrade_keeps_the_index_and_fixes_hindi_words() {
     // The same home with the current module.
     let k = testkit::open(home, clock, vec![Box::new(FilesModule::default())]);
     k.start().await.unwrap();
-    assert_eq!(version(&k), 5);
+    assert_eq!(version(&k), 6);
     let store = Store::new(k.clone());
     let ws = testkit::first_workspace(&k);
     for (id, path, body) in files {

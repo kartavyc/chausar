@@ -61,8 +61,30 @@ export const hi = {
   "Agent files": "एजेंट की फ़ाइलें",
   "Agent files are unavailable here.": "यहाँ एजेंट की फ़ाइलें उपलब्ध नहीं हैं।",
   "Own folder": "अपना फ़ोल्डर",
-  "Shared folders appear here when the same folder is linked in Files and allowed in Details.":
-    "साझा फ़ोल्डर यहाँ तब दिखते हैं जब वही फ़ोल्डर फ़ाइलों में जोड़ा गया हो और विवरण में उसकी अनुमति दी गई हो।",
+  "Shared folders": "साझा फ़ोल्डर",
+  "Linked folders also appear here when allowed in Details.":
+    "विवरण में अनुमति देने पर लिंक किए गए फ़ोल्डर भी यहाँ दिखते हैं।",
+  "Only you and the agents you choose in {workspace} can open these folders.":
+    "{workspace} में सिर्फ़ आप और आपके चुने हुए एजेंट ये फ़ोल्डर खोल सकते हैं।",
+  "New shared folder": "नया साझा फ़ोल्डर",
+  "All shared folders": "सभी साझा फ़ोल्डर",
+  "Change access": "अनुमति बदलें",
+  "Create a folder for files such as price lists or orders.": "रेट लिस्ट या ऑर्डर जैसी फ़ाइलों के लिए फ़ोल्डर बनाएँ।",
+  "Read and edit": "पढ़ें और बदलें",
+  "Only you": "सिर्फ़ आप",
+  "(inactive)": "(अभी बंद है)",
+  "Folder access changed. Review it again.": "फ़ोल्डर की अनुमति बदल गई है। फिर से जाँचें।",
+  "Access includes existing files, earlier versions and new files. Removing access keeps the files.":
+    "अनुमति मौजूदा फ़ाइलों, उनके पुराने संस्करणों और नई फ़ाइलों पर लागू होती है। अनुमति हटाने से फ़ाइलें नहीं मिटतीं।",
+  "Choose who can read files or add and change them. Each agent’s usual tool permissions still apply.":
+    "चुनें कि कौन फ़ाइलें पढ़ सकता है और कौन उन्हें जोड़ या बदल सकता है। हर एजेंट के टूल की पुरानी अनुमतियाँ लागू रहेंगी।",
+  "Remove all agent access": "सभी एजेंटों की अनुमति हटाएँ",
+  "Folder access saved": "फ़ोल्डर की अनुमति सहेज ली गई",
+  "Save access": "अनुमति सहेजें",
+  "Create shared folder": "साझा फ़ोल्डर बनाएँ",
+  "Choose a file up to 4 MB.": "4 MB तक की फ़ाइल चुनें।",
+  "Add a file": "फ़ाइल जोड़ें",
+  "Up to 4 MB. Existing files are kept.": "4 MB तक। मौजूदा फ़ाइलें बनी रहेंगी।",
   "This shared folder is no longer available. Choose another folder.":
     "यह साझा फ़ोल्डर अब उपलब्ध नहीं है। दूसरा फ़ोल्डर चुनें।",
   "The file or its access changed. Return to the folder and check again.":

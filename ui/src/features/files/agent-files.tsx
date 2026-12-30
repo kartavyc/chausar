@@ -1,6 +1,6 @@
 import { FavouriteButton } from "./favourite-controls";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, Folder, RefreshCw } from "lucide-react";
+import { ArrowUp, Folder, FolderUsers, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { Agent, Entry, File, LinkedFolder, Me } from "@/contracts";
 import { EngineError, useCall, useHas, useOp, useWorkspace } from "@/engine";
@@ -20,6 +20,9 @@ import {
   useFolderAction,
 } from "./agent-scope";
 import { parentOf, visitedFolder, type Location } from "./library";
+import { SharedFoldersButton, Access } from "./shared-folders";
+import { SharedFiles } from "./shared-files";
+import { foldersFor } from "./shared-access";
 import { FileRow } from "./entry-row";
 
 function sameLink(a: LinkedFolder, b: LinkedFolder) {
@@ -27,7 +30,7 @@ function sameLink(a: LinkedFolder, b: LinkedFolder) {
 }
 
 export function AgentFiles({ agent, dir, readOnly }: { agent: Agent; dir: string; readOnly?: boolean }) {
-  const [chosen, choose] = useState<LinkedFolder>();
+  const [chosen, choose] = useState<LinkedFolder | string>();
   const ws = useWorkspace().id;
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const allowed =
@@ -39,7 +42,14 @@ export function AgentFiles({ agent, dir, readOnly }: { agent: Agent; dir: string
     useHas("files.linked") && allowed && mayBrowse(me.data, ws, "files.linked") && !!agent.extra_dirs?.length;
   const links = useOp("files.linked", {}, { enabled: canListLinks });
   const shared = canListLinks && !links.error ? sharedFolders(agent, links.data ?? []) : [];
-  const link = chosen && shared.find((l) => sameLink(l, chosen));
+  const link = chosen && typeof chosen !== "string" ? shared.find((l) => sameLink(l, chosen)) : undefined;
+  const review = useOp(
+    "files.shared_folders",
+    {},
+    { enabled: allowed, topics: ["agents", "devices", "workspaces"] },
+  );
+  const managed = foldersFor(review.error ? undefined : review.data, ws, agent.id);
+  const folder = managed.find((f) => f.path === chosen);
   const others = useOp(
     "agents.list",
     {},
@@ -62,6 +72,18 @@ export function AgentFiles({ agent, dir, readOnly }: { agent: Agent; dir: string
         >
           {t("Own folder")}
         </Button>
+        {managed.map((f) => (
+          <Button
+            key={f.path}
+            className="max-w-full"
+            icon={FolderUsers}
+            aria-pressed={chosen === f.path}
+            kind={chosen === f.path ? "primary" : "plain"}
+            onClick={() => choose(f.path)}
+          >
+            <bdi className="truncate">{f.name}</bdi>
+          </Button>
+        ))}
         {shared.map((l) => (
           <Button
             className="max-w-full"
@@ -74,10 +96,14 @@ export function AgentFiles({ agent, dir, readOnly }: { agent: Agent; dir: string
             <bdi className="truncate">{l.name}</bdi>
           </Button>
         ))}
+        {!readOnly && <SharedFoldersButton initial={folder?.path} />}
       </div>
-      <p className="my-3 text-sm text-fg2">
-        {t("Shared folders appear here when the same folder is linked in Files and allowed in Details.")}
-      </p>
+      {review.error && <ErrorNote error={review.error} onRetry={() => void review.refetch()} />}
+      {shared.length > 0 && (
+        <p className="my-3 text-sm text-fg2">
+          {t("Linked folders also appear here when allowed in Details.")}
+        </p>
+      )}
       {teammates.length > 0 && (
         <p className="mb-2 text-sm wrap-anywhere">
           {t("Other agents with access include {names}.", {
@@ -86,7 +112,16 @@ export function AgentFiles({ agent, dir, readOnly }: { agent: Agent; dir: string
         </p>
       )}
       {canListLinks && links.error && <ErrorNote error={links.error} onRetry={() => void links.refetch()} />}
-      {chosen && !link ? (
+      {folder && review.data ? (
+        review.isFetching ? (
+          <Waiting />
+        ) : (
+          <div className="space-y-3 pt-3">
+            <Access review={review.data} grants={folder.grants} />
+            <SharedFiles key={folder.path} folder={folder} agent={agent.id} />
+          </div>
+        )
+      ) : chosen && !link ? (
         <p role="alert">{t("This shared folder is no longer available. Choose another folder.")}</p>
       ) : (
         <Browse

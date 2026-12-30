@@ -18,6 +18,7 @@ pub mod ops;
 pub mod paths;
 pub mod preview;
 mod revision;
+mod shared;
 pub mod sharing;
 pub mod snapshot;
 pub mod store;
@@ -76,6 +77,7 @@ impl Module for FilesModule {
             Migration { module: "files", version: 3, sql: include_str!("schema_3.sql") },
             Migration { module: "files", version: 4, sql: include_str!("schema_4.sql") },
             Migration { module: "files", version: 5, sql: include_str!("schema_5.sql") },
+            Migration { module: "files", version: 6, sql: include_str!("schema_6.sql") },
         ]
     }
     fn forget(
@@ -96,6 +98,7 @@ impl Module for FilesModule {
         s.job(cleanup::JOB, cleanup::Cleanup);
         ops::register(s);
         sharing::register(s);
+        shared::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         let db = k.db().clone();

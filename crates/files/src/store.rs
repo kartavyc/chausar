@@ -1052,18 +1052,39 @@ impl Store {
         let quota_bytes = self.quota(ws)?;
         self.k.db().read(|c| {
             let (files, live): (i64, i64) = c.query_row(
-                "SELECT count(*), coalesce(sum(size),0) FROM files WHERE workspace_id=? AND state='live'",
+                "SELECT count(*), coalesce(sum(size),0) FROM (
+                   SELECT size FROM files WHERE workspace_id=?1 AND state='live'
+                   UNION ALL SELECT length(body) FROM file_shared_versions AS f WHERE workspace_id=?1
+                   AND version=(SELECT max(version) FROM file_shared_versions WHERE workspace_id=f.workspace_id AND id=f.id))",
                 [ws],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
-            let trashed: i64 = c.query_row("SELECT count(*) FROM files WHERE workspace_id=? AND state='trashed'", [ws], |r| r.get(0))?;
-            let stored: i64 = c.query_row(
-                "SELECT coalesce(sum(size),0) FROM (SELECT DISTINCT v.sha256, v.size FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=?)",
+            let trashed: i64 = c.query_row(
+                "SELECT count(*) FROM files WHERE workspace_id=? AND state='trashed'",
                 [ws],
                 |r| r.get(0),
             )?;
-            Ok(Usage { live_bytes: live as u64, stored_bytes: stored as u64, quota_bytes, files: files as u64, trashed: trashed as u64 })
+            let stored = Self::stored_bytes(c, ws)?;
+            Ok(Usage {
+                live_bytes: live as u64,
+                stored_bytes: stored,
+                quota_bytes,
+                files: files as u64,
+                trashed: trashed as u64,
+            })
         })
+    }
+    fn stored_bytes(db: &rusqlite::Connection, ws: &str) -> Result<u64> {
+        // Regular blobs are deduplicated. Shared versions each keep their own bytes.
+        let used: i64 = db.query_row(
+            "SELECT coalesce(sum(size),0) +
+                (SELECT coalesce(sum(length(body)),0) FROM file_shared_versions WHERE workspace_id=?1)
+             FROM (SELECT DISTINCT v.sha256, v.size FROM file_versions v
+                   JOIN files f ON f.id=v.file_id WHERE f.workspace_id=?1)",
+            [ws],
+            |r| r.get(0),
+        )?;
+        Ok(used.max(0) as u64)
     }
     // Check inside the transaction that adds the revision. Concurrent uploads
     // without a version precondition must not both spend the last available bytes.
@@ -1073,15 +1094,14 @@ impl Store {
         )?.exists(params![ws, sha])? {
             return Ok(());
         }
+        Self::check_space(tx, ws, size)
+    }
+    pub(crate) fn check_space(tx: &Tx, ws: &str, size: u64) -> Result<()> {
         let quota = tx
             .query_row("SELECT bytes FROM file_quotas WHERE workspace_id=?", [ws], |r| r.get::<_, i64>(0))
             .optional()?
             .map_or(DEFAULT_QUOTA, |n| n.max(0) as u64);
-        let used: i64 = tx.query_row(
-            "SELECT coalesce(sum(size),0) FROM (SELECT DISTINCT v.sha256, v.size FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=?)",
-            [ws], |r| r.get::<_, i64>(0),
-        )?;
-        let used = used.max(0) as u64;
+        let used = Self::stored_bytes(tx, ws)?;
         if size > quota.saturating_sub(used) || used > quota {
             return Err(Error::new(
                 Code::BudgetExceeded,

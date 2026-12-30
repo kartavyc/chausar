@@ -2,6 +2,7 @@ import { FavouriteButton, LibraryPreferences } from "./favourite-controls";
 import { useQueryClient } from "@tanstack/react-query";
 import { mayBrowse } from "./agent-scope";
 import { NewFolder } from "./new-folder";
+import { SharedFoldersButton } from "./shared-folders";
 import { ServerLibrary } from "./server-library";
 import { RecentFiles } from "./recent";
 import { MoveEntry } from "./move-entry";
@@ -199,6 +200,7 @@ function Library({ reader }: { reader: Me }) {
             ].filter((o) => o !== false)}
           />
           <ServerLibrary reader={reader} />
+          {reader.role === "owner" && <SharedFoldersButton />}
           <RecentFiles
             folderId={!replaced && browsing && list.isSuccess ? current : undefined}
             fileId={mayPreview && !history && !changes ? open : null}

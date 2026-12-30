@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review shared folders": "साझा फ़ोल्डर जाँचें",
+  "Set shared folder access": "साझा फ़ोल्डर की अनुमति तय करें",
+  "This shared folder is unavailable.": "यह साझा फ़ोल्डर उपलब्ध नहीं है।",
+  "Use a simple name without a folder path.": "सिर्फ़ नाम दें, फ़ोल्डर का पथ नहीं।",
+  "Folder access changed. Review it again.": "फ़ोल्डर की अनुमति बदल गई है। फिर से जाँचें।",
+  "This folder name is already in use.": "इस नाम का फ़ोल्डर पहले से है।",
+  "Save shared files without a reply attachment or version note.":
+    "साझा फ़ाइलें जवाब में अटैच किए बिना और संस्करण की टिप्पणी के बिना सहेजें।",
+  "Choose a file up to 4 MB.": "4 MB तक की फ़ाइल चुनें।",
+  "Check the current file version before replacing it.": "फ़ाइल बदलने से पहले उसका मौजूदा संस्करण जाँचें।",
+  "Shared folder access": "साझा फ़ोल्डर की अनुमति",
+  "Previous version": "पिछला संस्करण",
   "These files are too large for one reply. Attach fewer or smaller files.":
     "ये फ़ाइलें एक जवाब के लिए बहुत बड़ी हैं। कम या छोटी फ़ाइलें अटैच करें।",
   "It was changed since you looked at it.": "आपके देखने के बाद इसे बदल दिया गया।",

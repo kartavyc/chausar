@@ -5,7 +5,6 @@ pub mod staged_read;
 mod watch_paths;
 
 use crate::archive::Imported;
-use crate::blocking;
 use crate::documents::{self, Made, MakeInput, text::Text};
 use crate::git::{GitCommit, GitStatus};
 use crate::index::{self, Hit};
@@ -15,6 +14,7 @@ use crate::preview::{self, Preview};
 use crate::snapshot::{SnapshotCompared, SnapshotRestored};
 use crate::store::{Store, WriteOpts};
 use crate::terminals::{Attached, Spawn, Terminal, TerminalKind, Terminals, reach};
+use crate::{blocking, shared};
 use base64::Engine;
 use chausar_kernel::{
     Actor, Code, Ctx, DONE, Done, Effect, Empty, Error, Facts, NewEvent, Op, Result, Setup,
@@ -49,6 +49,9 @@ async fn write_shown(c: Ctx, v: Value) -> Result<Vec<chausar_kernel::shown::Show
         (Some(_), Some(_)) => return Err(Error::invalid("Give text or base64, not both.")),
     };
     let (s, ws) = (store(&c), c.workspace()?.to_string());
+    if i.path.starts_with(shared::ROOT) {
+        return blocking(move || shared::shown(&c, &i, &bytes)).await;
+    }
     let path = i.path.clone();
     let (rel, mut was, old) = blocking(move || {
         let loc = s.locate(&ws, &path)?;
@@ -537,13 +540,30 @@ pub fn register(s: &mut Setup) {
     watch_paths::register(s);
     let o = &mut s.ops;
 
-    o.add(Op::read("files.list", "List files").describe("Files and folders in one workspace folder, folders first. Paths are relative to the workspace's files; folders the owner linked appear under Linked/."), |c: Ctx, i: ListIn| async move {
+    o.add(Op::read("files.list", "List files").describe("Files and folders in one workspace folder, folders first. Paths are relative to the workspace's files; folders the owner linked appear under Linked/. Use Shared:/ to list shared folders granted to you."), |c: Ctx, i: ListIn| async move {
         let (s, ws) = (store(&c), c.workspace()?.to_string());
-        blocking(move || s.list(&ws, &RelPath::parse(i.path.as_deref().unwrap_or(""))?)).await
+        blocking(move || {
+            let path = i.path.as_deref().unwrap_or("");
+            if path.starts_with(shared::ROOT) {
+                return shared::list(&c, path);
+            }
+            let rel = RelPath::parse(path)?;
+            let mut entries = s.list(&ws, &rel)?;
+            if rel.is_root() && matches!(c.actor, Actor::Agent { .. }) {
+                entries.extend(shared::list(&c, shared::ROOT)?);
+            }
+            Ok(entries)
+        }).await
     });
     o.add(Op::read("files.get", "Look at a file's details"), |c: Ctx, i: Which| async move {
         let (s, ws) = (store(&c), c.workspace()?.to_string());
-        blocking(move || s.find(&ws, i.id.as_deref(), i.path.as_deref())).await
+        blocking(move || {
+            if shared::matches(i.id.as_deref(), i.path.as_deref()) {
+                return shared::get(&c, i.id.as_deref(), i.path.as_deref(), None).map(|(f, _)| f);
+            }
+            s.find(&ws, i.id.as_deref(), i.path.as_deref())
+        })
+        .await
     });
     o.add(
         Op::write("files.mark", "Mark a file as not to be sent")
@@ -575,22 +595,27 @@ pub fn register(s: &mut Setup) {
                 }
                 return reference::read(&s, &ws, i.id.as_deref(), i.path.as_deref(), api);
             }
-            let (f, staged) = match s.find(&ws, i.id.as_deref(), i.path.as_deref()) {
-                Ok(mut f) => {
-                    if i.encoding != Some(Encoding::Base64) {
-                        s.k.db().read(|db| crate::kept::allow_extraction(db, &f))?;
+            let (f, staged) = if shared::matches(i.id.as_deref(), i.path.as_deref()) {
+                let (f, bytes) = shared::get(&c, i.id.as_deref(), i.path.as_deref(), i.version)?;
+                (f, Some(bytes))
+            } else {
+                match s.find(&ws, i.id.as_deref(), i.path.as_deref()) {
+                    Ok(mut f) => {
+                        if i.encoding != Some(Encoding::Base64) {
+                            s.k.db().read(|db| crate::kept::allow_extraction(db, &f))?;
+                        }
+                        if let Some(version) = i.version {
+                            f = s.as_of(&ws, f, version)?;
+                        }
+                        (f, None)
                     }
-                    if let Some(version) = i.version {
-                        f = s.as_of(&ws, f, version)?;
+                    Err(e) if e.code == Code::NotFound => {
+                        let Some(reader) = reader else { return Err(e) };
+                        let Some((f, bytes)) = reader.lookup(&c, &i)? else { return Err(e) };
+                        (f, Some(bytes))
                     }
-                    (f, None)
+                    Err(e) => return Err(e),
                 }
-                Err(e) if e.code == Code::NotFound => {
-                    let Some(reader) = reader else { return Err(e) };
-                    let Some((f, bytes)) = reader.lookup(&c, &i)? else { return Err(e) };
-                    (f, Some(bytes))
-                }
-                Err(e) => return Err(e),
             };
             // Everything below, the choice of encoding too, goes by the revision asked for.
             let enc = i.encoding.unwrap_or(if crate::mime::is_text(&f.mime) { Encoding::Text } else { Encoding::Base64 });
@@ -619,15 +644,19 @@ pub fn register(s: &mut Setup) {
         })
         .await
     });
-    o.add(quiet(Op::write("files.write", "Write a file")).model_review(chausar_kernel::review::Work::FileWrite).describe("Create or replace a file with text or base64 bytes. Folders are created as needed and the previous version is kept. Pass expect_version to avoid overwriting someone else's change.").facts(path_summary("Write")).shows_or(write_shown), |c: Ctx, i: WriteIn| async move {
+    o.add(quiet(Op::write("files.write", "Write a file")).model_review(chausar_kernel::review::Work::FileWrite).describe("Create or replace a file with text or base64 bytes. Folders are created as needed and the previous version is kept. Pass expect_version to avoid overwriting someone else's change. Shared:/folder/name requires write access, files up to 4 MB, expect_version for replacements, no note or reply attachment.").facts(path_summary("Write")).shows_or(write_shown), |c: Ctx, i: WriteIn| async move {
         let s = store(&c);
-        let bytes = match (i.text, i.base64) {
+        let mut i = i;
+        let bytes = match (i.text.take(), i.base64.take()) {
             (Some(t), None) => t.into_bytes(),
             (None, Some(b)) => base64::engine::general_purpose::STANDARD.decode(b.trim()).map_err(|_| Error::invalid("The base64 content is not valid."))?,
             (None, None) => Vec::new(),
             (Some(_), Some(_)) => return Err(Error::invalid("Give text or base64, not both.")),
         };
         blocking(move || {
+            if i.path.starts_with(shared::ROOT) {
+                return shared::write(&c, &i, &bytes);
+            }
             let opts = WriteOpts { expect_version: i.expect_version, note: i.note };
             if i.attach_to_reply && let Actor::Agent { run_id, .. } = &c.actor {
                 let private = match c.tool_call() {
