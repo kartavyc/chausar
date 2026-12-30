@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { Agent, Skill } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useOp, useOperations } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Load, Row, Section, confirm, toast } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { newChatArea } from "@/features/chat/new-draft";
 import { selectedSkill } from "@/features/chat/use-here";
 import { Draft } from "../market/launch-draft";
+import { SkillCopies } from "./skill-folders";
 import { agentName } from "./names";
 import { Face, useAgents } from "./use-agents";
 
@@ -100,6 +101,7 @@ export function SkillAccess({ skill }: { skill: Skill }) {
   const { team, query } = useAgents();
   const can = useCan();
   const { list, edit, busy, toggle } = useSkillAccess();
+  const operations = useOperations().data;
   const chat = can("messages.send") && can("conversations.create");
   return (
     <Section title={t("Who can use this skill?")}>
@@ -108,6 +110,13 @@ export function SkillAccess({ skill }: { skill: Skill }) {
           ? t("Changing a default switches that agent to a fixed list. Its tools stay the same.")
           : t("Only the owner can change this.")}
       </p>
+      {edit && operations && !operations.has("skills.folders") && (
+        <p className="mb-2 text-sm text-fg2">
+          {t(
+            "Separate skill folders are unavailable on this computer. Agents can still ask Chausar for the saved steps.",
+          )}
+        </p>
+      )}
       {list.error && <ErrorNote error={list.error} onRetry={() => void list.refetch()} />}
       <Load query={query}>
         {() => (
@@ -131,6 +140,7 @@ export function SkillAccess({ skill }: { skill: Skill }) {
                           skill={selectedSkill(skill, a)}
                         />
                       )}
+                      {edit && has && <SkillCopies agent={a} skill={skill} />}
                       {edit && (
                         <Button
                           size="sm"

@@ -243,3 +243,26 @@ async fn a_substituted_item_with_the_same_package_version_cannot_trigger_even_th
     skill(&d, &copy).await;
     skill(&d, &other).await;
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn local_skill_folders_follow_the_reviewed_installation_and_not_its_public_name() {
+    let d = Desk::new().await;
+    let first = d.install("skill", "weekly-summary", Some("chausar"), json!({})).await;
+    let agent = d.ok("agents.create", json!({"name":"Reva"})).await;
+    let target = json!({"agent_id":agent["id"],"skill_id":first["items"][0]["id"]});
+    let before = d.ok("skills.folders", target.clone()).await;
+    assert!(before["receipt"].is_null());
+    let install = json!({"target":target,"review":before["review"],"install":true});
+    let saved = d.ok("skills.set_folders", install.clone()).await;
+    assert_eq!(saved["intact"], true);
+    assert_eq!(d.ok("agents.get", json!({"id":agent["id"]})).await["tools"], agent["tools"]);
+    let reviewed = d.ok("market.installation", id(&first)).await;
+    d.ok("market.remove", confirmed(&reviewed)).await;
+    assert!(d.c.call("skills.folders", target).await.is_err());
+    let again = d.install("skill", "weekly-summary", Some("chausar"), json!({})).await;
+    assert_ne!(again["items"][0]["id"], first["items"][0]["id"]);
+    assert!(d.c.call("skills.set_folders", install).await.is_err());
+    let fresh = json!({"agent_id":agent["id"],"skill_id":again["items"][0]["id"]});
+    assert!(d.ok("skills.folders", fresh).await["receipt"].is_null());
+}

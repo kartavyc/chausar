@@ -88,6 +88,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     for id in remove {
         tx.execute("DELETE FROM agent_instruction_versions WHERE id=?", [id])?;
     }
+    crate::skill::folders::forget(tx, ws, who)?;
     words(tx, ws, who)?;
     still_there(tx, ws, who, names)
 }

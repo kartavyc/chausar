@@ -4,6 +4,13 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check local skill copies": "इस कंप्यूटर पर हुनर की प्रतियाँ जाँचें",
+  "Manage local skill copies": "इस कंप्यूटर पर हुनर की प्रतियाँ सँभालें",
+  "Only the owner on this computer can manage skill copies.":
+    "इस कंप्यूटर पर सिर्फ़ मालिक हुनर की प्रतियाँ सँभाल सकते हैं।",
+  "This skill or its access changed. Review it again.": "यह हुनर या इसकी पहुँच बदल गई है। दोबारा जाँचें।",
+  "The skill copies are incomplete. Check them and choose Repair copies.":
+    "हुनर की प्रतियाँ अधूरी हैं। इन्हें जाँचकर प्रतियाँ ठीक करें चुनें।",
   "Review local script access": "स्थानीय स्क्रिप्ट की पहुँच देखें",
   "Change local script access": "स्थानीय स्क्रिप्ट की पहुँच बदलें",
   "Only the owner on this computer can change local script access.":

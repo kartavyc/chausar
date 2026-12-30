@@ -157,6 +157,7 @@ impl Module for Agents {
                 sql: include_str!("conversation/channel_memory/sources.sql"),
             },
             Migration { module: "agents", version: 43, sql: include_str!("queue/openai/member_threads.sql") },
+            Migration { module: "agents", version: 44, sql: include_str!("skill/folders.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

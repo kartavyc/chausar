@@ -7,6 +7,7 @@ import { Button, ErrorNote, confirm, toast } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
+import { SkillCopies } from "../agents/skill-folders";
 import { useAgents } from "../agents/use-agents";
 import { fileSkillOrigin, sameSkillRevision } from "./skill-pack";
 
@@ -56,14 +57,15 @@ export function SkillControls({ s, close, refresh }: { s: Skill; close: () => vo
     workspace.id !== s.workspace_id ||
     !s.current ||
     s.proposed ||
-    (!localSkill(s) && !s.origin.startsWith("market:skill/"))
+    (!localSkill(s) &&
+      !s.origin.startsWith("market:skill/") &&
+      !s.origin.startsWith("playbook:market:skill/"))
   )
     return null;
   const enabled = s.state === "active";
   const action = enabled ? t("Turn off skill") : t("Turn on skill");
-  const names = team
-    .filter((a) => hasSkill(a, { ...s, state: "active" }))
-    .map((a) => agentName(a, { always: true }));
+  const assigned = team.filter((a) => hasSkill(a, { ...s, state: "active" }));
+  const names = assigned.map((a) => agentName(a, { always: true }));
   const access = names.length ? t("Agents with access · {names}", { names: names.join(", ") }) : "";
   async function change(remove: boolean) {
     const ticket = scope.current;
@@ -118,6 +120,7 @@ export function SkillControls({ s, close, refresh }: { s: Skill; close: () => vo
             {action}
           </Button>
         )}
+        {!enabled && !query.error && assigned.map((a) => <SkillCopies key={a.id} agent={a} skill={s} />)}
         {mayRemove && (
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => void change(true)}>
             {t("Remove skill")}

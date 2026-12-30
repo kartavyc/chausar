@@ -505,6 +505,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ),
     ("sites_texts", Data),
     ("sites_versions", Data),
+    ("skill_folders", THIS_COMPUTER),
     ("skill_uses", Data),
     ("skill_versions", Data),
     ("skills", Data),

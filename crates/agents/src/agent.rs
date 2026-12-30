@@ -628,6 +628,9 @@ fn apply_update(tx: &Tx, old: Agent, i: AgentUpdate, device: Option<&str>, resto
             crate::run::model_route::detach_idle_sessions(tx, &i.id)?;
         }
     }
+    if p.skills != old.profile.skills {
+        crate::skill::folders::revoke(tx, &get(tx, &i.id)?)?;
+    }
     if p.plan_first != was_plan_first {
         crate::plan::switched(tx, ws)?;
     }

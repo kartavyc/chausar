@@ -14,6 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) mod folders;
 mod lesson;
 mod ops;
 mod resource;
@@ -391,6 +392,7 @@ pub fn save(tx: &Tx, ws: &str, mut i: SkillSave, accept: bool) -> Result<Skill> 
 fn put_to_use(tx: &Tx, ws: &str, id: &str, version: &str, e: VersionEvent) -> Result<()> {
     let s = get(tx, ws, id)?;
     if let Some(v) = &s.current {
+        folders::remove(tx, ws, None, Some(id))?;
         tx.advance::<SkillVersionMachine>(&v.id, VersionEvent::Retire, None)?;
     }
     tx.advance::<SkillVersionMachine>(version, e, None)?;

@@ -73,6 +73,7 @@ pub(super) fn reject_proposal(tx: &Tx, s: &Skill, reason: Option<&str>) -> Resul
 
 pub(crate) fn register(s: &mut Setup) {
     super::lesson::register(s);
+    super::folders::register(s);
     super::session::register(s);
     super::teach::register(s);
     s.machine::<SkillMachine>();
@@ -197,7 +198,10 @@ pub(crate) fn register(s: &mut Setup) {
                             file.text.clone()
                         }
                     }
-                    None => v.body,
+                    None => match &run {
+                        Some(r) => super::folders::read(&c, tx, r, &s, &v)?.unwrap_or(v.body),
+                        None => v.body,
+                    },
                 };
                 Ok(SkillText { name: s.name, text, files })
             })
@@ -330,6 +334,7 @@ pub(crate) fn register(s: &mut Setup) {
                         }
                     }
                 }
+                super::folders::remove(tx, &ws, None, Some(&s.id))?;
                 tx.execute("DELETE FROM skills WHERE id=?", [&s.id])?;
                 tx.emit(NewEvent::new(&ws, "skills", "deleted", &s.id, json!({})))?;
                 Ok(DONE)

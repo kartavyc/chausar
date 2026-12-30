@@ -15,6 +15,29 @@ import { requiredAiHi } from "./required-ai-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
 import { chatLinkHi } from "./chat-link-hi";
 export const hi = {
+  "This skill is off. No copies are saved for this agent.":
+    "यह हुनर बंद है। इस एजेंट के लिए कोई प्रति नहीं सहेजी गई है।",
+  "Separate skill folders are unavailable on this computer. Agents can still ask Chausar for the saved steps.":
+    "इस कंप्यूटर पर हुनर के लिए अलग फ़ोल्डर उपलब्ध नहीं हैं। एजेंट अभी भी चौसर से सहेजे गए चरण माँग सकते हैं।",
+  "Skill copies": "हुनर की प्रतियाँ",
+  "Skill copies for {name}": "{name} के लिए हुनर की प्रतियाँ",
+  "Codex and Claude Code can ask Chausar for these steps. Chausar checks access each time. Other AI uses the saved skill directly.":
+    "Codex और Claude Code ये चरण चौसर से माँग सकते हैं। चौसर हर बार अनुमति जाँचता है। दूसरे AI सहेजे गए हुनर का सीधे इस्तेमाल करते हैं।",
+  "This skill is off. Saved copies cannot be used.": "यह हुनर बंद है। सहेजी हुई प्रतियों का इस्तेमाल नहीं हो सकता।",
+  "Both copies match the approved steps.": "दोनों प्रतियाँ मंज़ूर किए गए चरणों से मेल खाती हैं।",
+  "A copy changed or is missing. Chausar uses the saved skill until you repair the copies.":
+    "एक प्रति बदल गई है या नहीं मिल रही। जब तक आप प्रतियाँ ठीक नहीं करते, चौसर सहेजे गए हुनर का इस्तेमाल करेगा।",
+  "No local copies. This agent can still use the saved skill.":
+    "इस कंप्यूटर पर प्रतियाँ नहीं हैं। यह एजेंट अभी भी सहेजे गए हुनर का इस्तेमाल कर सकता है।",
+  "Only this text is copied. No extra files or permissions are included.":
+    "सिर्फ़ इस पाठ की प्रतियाँ बनती हैं। कोई और फ़ाइल या अनुमति शामिल नहीं है।",
+  "Copy receipt": "प्रतियों की रसीद",
+  "Text fingerprint · {hash}": "पाठ की पहचान · {hash}",
+  "Removing copies keeps the skill and its access. Changed files are left alone.":
+    "प्रतियाँ हटाने पर भी हुनर और उसकी पहुँच बनी रहती है। बदली हुई फ़ाइलें वैसी ही रहेंगी।",
+  "Install copies": "प्रतियाँ बनाएँ",
+  "Repair copies": "प्रतियाँ ठीक करें",
+  "Remove copies": "प्रतियाँ हटाएँ",
   "Read skill": "हुनर पढ़ें",
   "Tool calls": "टूल के इस्तेमाल",
   "tool calls": "टूल के इस्तेमाल",

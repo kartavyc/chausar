@@ -74,7 +74,7 @@ pub(super) fn may_have_acted(tx: &Tx, run: &Run) -> Result<bool> {
     Ok(run.turn_open && (prompt_may_have_run(tx, run)? || action_may_have_run(tx, run)?))
 }
 
-pub(super) fn opened_provider(tx: &Tx, run: &Run) -> Result<Option<String>> {
+pub(crate) fn opened_provider(tx: &Tx, run: &Run) -> Result<Option<String>> {
     provider_for(tx, run, true)
 }
 

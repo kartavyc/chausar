@@ -19,6 +19,7 @@ mod history;
 pub mod live;
 pub(crate) mod model_route;
 mod native;
+pub(crate) use native::opened_provider;
 pub(crate) mod notices;
 pub(crate) mod outside;
 mod paid_media;

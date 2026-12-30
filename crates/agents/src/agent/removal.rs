@@ -196,6 +196,7 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
             crate::memory::erase(tx, &id)?;
         }
         tx.execute("UPDATE tasks SET agent_id=NULL WHERE agent_id=? AND workspace_id=?", params![a.id, ws])?;
+        crate::skill::folders::remove(tx, ws, Some(&a.id), None)?;
         tx.execute("DELETE FROM agents WHERE id=?", [&a.id])?;
         // A lease can outlive its run row when the private chat is removed. A retry still waits for it.
         let _deletion = tx.emit(NewEvent::new(
