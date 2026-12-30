@@ -158,6 +158,32 @@ async fn manual_save_is_atomic_a_competing_draft_survives_and_discard_cannot_rev
 }
 
 #[tokio::test]
+async fn a_lost_response_can_only_confirm_the_submitted_edit_in_its_own_thread() {
+    let (k, c, account, id, v) = fixture(Autonomy::Suggest).await;
+    let mut e = editor(&v);
+    e["check_key"] = json!("one-edit");
+    let before = read(&c, &e).await;
+    assert!(before.get("submitted_key").is_none());
+    let input = json!({"thread_id":id,"route":v["route"],"reply_revision":v["reply_revision"],
+        "text":"A new quote","key":"one-edit","mail_recovery":{"version":before["version"],"login":e["login"]}});
+    // Sending first commits an ordinary draft. Dispatch may still fail afterwards.
+    let draft = c.call("inbox.draft", input).await.unwrap();
+    assert_eq!(draft["delivery"], "draft");
+    let current = read(&c, &e).await;
+    assert_eq!(current["submitted_key"], "one-edit");
+    assert!(current.get("reply").is_none());
+    let second = arrive(&k, &account, "return", "second");
+    let mut other = editor(&view(&c, &second).await);
+    other["check_key"] = json!("one-edit");
+    assert!(read(&c, &other).await.get("submitted_key").is_none());
+    c.call("inbox.discard", json!({"id":draft["id"]})).await.unwrap();
+    assert_eq!(read(&c, &e).await["submitted_key"], "one-edit");
+    e["check_key"] = json!("new-edit");
+    assert!(read(&c, &e).await.get("submitted_key").is_none());
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn login_account_workspace_thread_and_arrival_boundaries() {
     let (k, c, account, id, v) = fixture(Autonomy::Prepare).await;
     let e = editor(&v);

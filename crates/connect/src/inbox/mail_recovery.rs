@@ -21,6 +21,9 @@ struct MailEditor {
     mail_edit: String,
     reply_revision: String,
     login: String,
+    /// Check whether this exact edit reached the outbox before a lost or failed response.
+    #[serde(default)]
+    check_key: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -53,6 +56,9 @@ struct UnfinishedReply {
 #[derive(Serialize, JsonSchema)]
 struct MailRecovery {
     version: String,
+    /// The edit is already in this thread's outbox. This does not confirm delivery.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    submitted_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply: Option<UnfinishedReply>,
 }
@@ -159,7 +165,20 @@ fn read(c: &Ctx, editor: MailEditor) -> Result<MailRecovery> {
         let db = db.unchecked_transaction()?;
         let t = thread(&db, c.workspace()?, &editor.thread_id)?;
         let s = slot(c, &db, &t, &editor)?;
-        let mut result = MailRecovery { version: s.version(), reply: None };
+        let submitted_key = if let Some(key) = editor.check_key {
+            if key.is_empty() || key.len() > 128 {
+                return Err(assist::changed());
+            }
+            db.query_row(
+                "SELECT key FROM inbox_outbox WHERE workspace_id=? AND thread_id=? AND key=?",
+                params![t.workspace_id, t.id, key],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
+        let mut result = MailRecovery { version: s.version(), submitted_key, reply: None };
         if s.generation.is_some()
             && let Some((secret, _)) = c.k.vault().versioned_in(&db, &s.name())?
         {
@@ -252,7 +271,7 @@ fn keep(c: &Ctx, i: KeepMailReply) -> Result<MailRecovery> {
              source_draft=excluded.source_draft",
             params![s.id, t.workspace_id, t.id, t.connection_id, s.generation, source],
         )?;
-        Ok(MailRecovery { version: s.version(), reply: None })
+        Ok(MailRecovery { version: s.version(), submitted_key: None, reply: None })
     })
 }
 
@@ -271,6 +290,7 @@ pub(super) fn consume(
         mail_edit: binding(c, tx, t)?,
         reply_revision: input.reply_revision.clone().ok_or_else(assist::changed)?,
         login: expected.login.clone(),
+        check_key: None,
     };
     let s = slot(c, tx, t, &editor)?;
     if s.version() != expected.version {
