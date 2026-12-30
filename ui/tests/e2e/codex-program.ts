@@ -46,6 +46,11 @@ process.stdin.on("data", (d) => {
       ok({ status: "canceled" });
     }
     else if (m.method === "account/rateLimits/read") {
+      fs.appendFileSync(file("limit-reads"), "x");
+      if (settings().rateLimits) {
+        ok({ rateLimits: settings().rateLimits });
+        continue;
+      }
       const usedPercent = settings().used;
       ok({ rateLimits: usedPercent == null ? {} : { primary: { usedPercent, windowDurationMins: 300, resetsAt: Math.floor(Date.now()/1000)+3600 } } });
     }

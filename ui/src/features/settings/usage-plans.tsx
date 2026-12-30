@@ -5,7 +5,8 @@ import { PlanRefresh } from "@/features/ai/plan";
 import { isCodexAccount } from "@/features/ai/plan-credits";
 import { accountCheck, planWindow, windowReading } from "@/features/ai/plan-window";
 import { locale, t } from "@/i18n";
-import { percent, useNow } from "@/kit";
+import { PlanRing, remainingAmount } from "@/features/ai/plan-ring";
+import { useNow } from "@/kit";
 import type { usageAccounts } from "./usage-accounts";
 
 type Accounts = ReturnType<typeof usageAccounts>;
@@ -33,6 +34,7 @@ export function UsagePlans({
         year: "numeric",
         hour: "numeric",
         minute: "2-digit",
+        second: "2-digit",
         timeZoneName: "short",
       }),
     [language, ws.timezone],
@@ -84,7 +86,13 @@ export function UsagePlans({
                   {p.limits.length ? (
                     <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
                       {p.limits.map((limit, i) => (
-                        <WindowReading key={i} limit={limit} now={now} recent={recent} date={date} />
+                        <WindowReading
+                          key={i}
+                          limit={limit}
+                          now={now}
+                          recent={recent && p.state === "ready"}
+                          date={date}
+                        />
                       ))}
                     </div>
                   ) : (
@@ -124,43 +132,10 @@ function WindowReading({
     );
   }
   const left = valid && recent ? 100 - limit.used_percent : null;
-  const amount =
-    left == null
-      ? valid
-        ? t("Out of date")
-        : t("Usage not reported")
-      : left > 0 && left < 0.01
-        ? t("Less than 0.01% left")
-        : left > 99.99 && left < 100
-          ? t("Over 99.99% left")
-          : t("{percent} left", { percent: percent(left / 100, 2) });
+  const amount = left == null ? (valid ? t("Out of date") : t("Usage not reported")) : remainingAmount(left);
   return (
     <div className="flex items-center gap-2 nums">
-      {left != null && (
-        <svg
-          role="meter"
-          aria-label={t("{limit} remaining", { limit: name })}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={left}
-          aria-valuetext={amount}
-          className="size-8 shrink-0"
-          viewBox="0 0 36 36"
-          fill="none"
-          strokeWidth="4"
-        >
-          <circle cx="18" cy="18" r="14" className="stroke-line" />
-          <circle
-            cx="18"
-            cy="18"
-            r="14"
-            className="stroke-accent"
-            transform="rotate(-90 18 18)"
-            pathLength="100"
-            strokeDasharray={left + " 100"}
-          />
-        </svg>
-      )}
+      {left != null && <PlanRing name={name} left={left} />}
       <div className="min-w-0">
         <p>
           <bdi>{name}</bdi> · <strong className="font-medium">{amount}</strong>

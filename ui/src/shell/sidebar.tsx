@@ -30,6 +30,7 @@ import { goToSetting } from "@/features/settings/target";
 import { WindowNavigation } from "./window-navigation";
 import { ActivityButton } from "./activity-switcher";
 import { WorkspaceSwitcher } from "./workspace-switcher";
+import { RailPlan } from "./rail-plan";
 import { SidebarAgents } from "./sidebar-agents";
 
 export function Sidebar({ rail, width }: { rail: boolean; width: number }) {
@@ -124,6 +125,9 @@ export function NavContent({
         )}
       </div>
       <div className="shrink-0 border-t border-line px-2 py-2 [@media(max-height:780px)]:py-1.5">
+        {settings.limits && settings.visible.some((s) => s.to === "/settings/usage") && (
+          <RailPlan rail={rail} />
+        )}
         <Connection rail={rail} />
         {desktop && !sheet && <ComputerSwitcher rail={rail} />}
         {update && (

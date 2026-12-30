@@ -317,6 +317,33 @@ struct Timer;
 impl JobHandler for Timer {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let id = job.payload::<TimerOf>()?.id;
+        // Read outside the write transaction. A stop, replacement or grant
+        // change during this check still wins in the normal timer path below.
+        if let Some(hub) = job.k.ext::<chausar_providers::ProviderHub>() {
+            let workspace = job.workspace()?;
+            let pending = job.k.db().read(|db| {
+                let row: Option<(String, String, Ms)> = db
+                    .query_row(
+                        "SELECT run_id, key, until FROM run_waits WHERE id=? AND workspace_id=?
+                     AND kind='provider' AND state='open' AND until<=?",
+                        params![id, workspace, job.k.now()],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()?;
+                let Some((run, key, due)) = row else { return Ok(None) };
+                let r = get(db, &run)?;
+                let (Some(client), Some(provider)) = (r.limited, r.choice.provider_id) else {
+                    return Ok(None);
+                };
+                Ok((r.workspace_id == workspace
+                    && r.state == RunState::Waiting
+                    && key == format!("provider:{provider}"))
+                .then_some((provider, client, due)))
+            })?;
+            if let Some((provider, client, due)) = pending {
+                hub.refresh_due_plan(&job.k, workspace, &provider, &client, due).await;
+            }
+        }
         let mut local_file = false;
         let outcome = job.k.db().write(|tx| {
             let row: Option<(String, String, String, String, Ms, String)> = tx

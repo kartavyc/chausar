@@ -9,6 +9,7 @@ mod local_servers;
 pub(crate) mod opencode_go;
 mod ops;
 mod own;
+mod plan;
 pub(crate) mod prompt_cache;
 mod rediscover;
 pub(crate) mod registry;
@@ -197,18 +198,7 @@ async fn look(hub: &ProviderHub, k: &Kernel, id: &str, how: Look) -> Result<Prov
     // global login status cannot describe access to an individual free model.
     // Installation metadata cannot reverse a sign-out or prove a model.
     let how = if matches!(id, crate::acp::antigravity::ID | "opencode") { Look::Glance } else { how };
-    let work = async {
-        match how {
-            Look::Glance => backend.glance().await,
-            Look::Check => backend.check().await,
-        }
-    };
-    // One broken provider must not take the others with it.
-    let h = match tokio::time::timeout(PATIENCE, std::panic::AssertUnwindSafe(work).catch_unwind()).await {
-        Ok(Ok(h)) => h,
-        Ok(Err(_)) => Health::broken(&Error::internal(format!("{} could not be checked.", e.name))),
-        Err(_) => Health::broken(&Error::unavailable(format!("{} did not answer in time.", e.name))),
-    };
+    let h = health(&*backend, &e.name, how).await;
     k.db().write(|tx| {
         let current = store::get(tx, id)?;
         if current.reach.client_id != e.client_id {
@@ -216,6 +206,21 @@ async fn look(hub: &ProviderHub, k: &Kernel, id: &str, how: Look) -> Result<Prov
         }
         store::apply(tx, id, &h, how)
     })
+}
+
+async fn health(backend: &dyn Backend, name: &str, how: Look) -> Health {
+    let work = async {
+        match how {
+            Look::Glance => backend.glance().await,
+            Look::Check => backend.check().await,
+        }
+    };
+    // One broken provider must not take the others with it.
+    match tokio::time::timeout(PATIENCE, std::panic::AssertUnwindSafe(work).catch_unwind()).await {
+        Ok(Ok(h)) => h,
+        Ok(Err(_)) => Health::broken(&Error::internal(format!("{name} could not be checked."))),
+        Err(_) => Health::broken(&Error::unavailable(format!("{name} did not answer in time."))),
+    }
 }
 
 #[derive(Clone)]

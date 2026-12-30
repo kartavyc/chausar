@@ -460,7 +460,11 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     } else {
         &h.models
     };
-    let keep_limits = !other && h.limits.is_empty() && h.found == Found::Unproven;
+    // A full Codex check without a subscription must retire the old balance.
+    let keep_limits = !other
+        && h.limits.is_empty()
+        && h.found == Found::Unproven
+        && (how == Look::Glance || (id != crate::codex::ID && before.codex_account.is_none()));
     let limits = if keep_limits { &before.limits } else { &h.limits };
     // Keep the existing limits for ordinary provider health. A full check
     // without plan usage cannot refresh that evidence for background reviews.

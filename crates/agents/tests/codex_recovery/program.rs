@@ -84,11 +84,18 @@ pub(super) fn run() {
                     json!({"method":"account/login/completed","params":{"loginId":"fixture","success":true}})
                 );
             }
+            "account/rateLimits/read" if file("window").exists() => {
+                ok(serde_json::from_str(&read("window")).unwrap())
+            }
             "account/rateLimits/read" => ok(json!({"rateLimits":{"primary":{
                 "usedPercent": if account == MAIN {85} else {20}, "windowDurationMins":300,
                 "resetsAt":testkit::START/1000+3600
             }}})),
             "model/list" => ok(json!({"data":[{"id":"model-a","model":"model-a","isDefault":true}]})),
+            "thread/resume" if mode == "recovered" => ok(json!({
+                "thread":{"id":thread}, "activePermissionProfile":{"id":p["config"]["default_permissions"]}, "model":"model-a"
+            })),
+            "thread/inject_items" if mode == "recovered" => ok(json!({})),
             "thread/start" => {
                 let cwd = p["cwd"].as_str().unwrap();
                 probe = !cwd.contains("/Agents/") && !cwd.contains("\\Agents\\");
@@ -111,6 +118,18 @@ pub(super) fn run() {
             "turn/start" => {
                 fs::write(saved("input"), p["input"][0]["text"].as_str().unwrap()).unwrap();
                 ok(json!({"turn":{"id":turn,"status":"inProgress"}}));
+                if matches!(mode.as_str(), "limited" | "recovered") {
+                    let result = if mode == "limited" {
+                        json!({"id":turn,"status":"failed","error":{"message":"limit","codexErrorInfo":"usageLimitExceeded"}})
+                    } else {
+                        json!({"id":turn,"status":"completed","items":[{"id":"ok","type":"agentMessage","text":"Recovered"}]})
+                    };
+                    println!(
+                        "{}",
+                        json!({"method":"turn/completed","params":{"threadId":thread,"turn":result}})
+                    );
+                    continue;
+                }
                 if mode == "lost" {
                     std::io::stdout().flush().unwrap();
                     std::process::exit(0);

@@ -362,7 +362,7 @@ impl ProviderHub {
         Ok(e.resolve(id, workspace, want))
     }
     /// One with tools Chausar cannot control works for a business only where the owner allowed it.
-    fn may_work(&self, db: &Connection, p: &Provider, workspace: &str) -> Result<bool> {
+    pub(crate) fn may_work(&self, db: &Connection, p: &Provider, workspace: &str) -> Result<bool> {
         let id = &p.id;
         if p.reach.scoped {
             return store::granted(db, id, workspace);

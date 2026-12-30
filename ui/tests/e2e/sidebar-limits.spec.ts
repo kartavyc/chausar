@@ -12,6 +12,7 @@ for (const width of [1280, 390]) {
     const narrow = width === 390;
     const ws = await app.workspace("Paper studio");
     const other = await app.workspace("Private studio");
+    await app.call("workspaces.update", { id: ws, timezone: "America/New_York" }, ws);
     const add = (name: string, workspace: string) =>
       app.call(
         "providers.add",
@@ -88,6 +89,9 @@ for (const width of [1280, 390]) {
     const firstReset = await page.evaluate(
       ({ narrow, reset }) =>
         new Intl.DateTimeFormat(narrow ? "hi-IN-u-nu-latn" : "en-IN", {
+          timeZone: "America/New_York",
+          year: "numeric",
+          second: "2-digit",
           day: "numeric",
           month: "short",
           hour: "numeric",
@@ -113,11 +117,14 @@ for (const width of [1280, 390]) {
     await expect(main).not.toContainText("Private work");
     expect(app.ai.seen).toHaveLength(requests);
     if (!narrow) {
+      await expect(nav.getByRole("meter")).toHaveCount(2);
+      await expect(nav).toContainText("76% left");
       await trigger.click();
       await otherRow.getByRole("link").click();
       await expect(main.getByRole("heading", { name: "Studio orders · Meera", exact: true })).toBeVisible();
       await expect(main.getByText("$3.50", { exact: true }).first()).toBeVisible();
       await expect(main).not.toContainText("Proofs");
+      await expect(nav.getByRole("meter")).toHaveCount(0);
       await app.call("providers.allow_work", { id: second.id, allowed: false }, ws);
       await expect(main.getByRole("alert")).toContainText(
         "This AI account is unavailable in this workspace.",

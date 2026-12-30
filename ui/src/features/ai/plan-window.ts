@@ -14,12 +14,15 @@ export function windowReading(l: Limit, now: number) {
   return {
     reset: timed ? reset : null,
     elapsed: timed && reset <= now,
-    valid: Number.isFinite(used) && used >= 0 && used <= 100,
+    valid: (reset == null || timed) && Number.isFinite(used) && used >= 0 && used <= 100,
   };
 }
 
-export const resetTime = (ms: number) =>
+export const resetTime = (ms: number, timeZone?: string) =>
   new Intl.DateTimeFormat(locale(), {
+    timeZone,
+    year: timeZone ? "numeric" : undefined,
+    second: timeZone ? "2-digit" : undefined,
     day: "numeric",
     month: "short",
     hour: "numeric",

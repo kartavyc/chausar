@@ -19,6 +19,9 @@ struct Detect {
     /// Only this provider. All of them if left out.
     #[serde(default)]
     id: Option<String>,
+    /// Only check the named, authorized plan. Never scan other providers.
+    #[serde(default)]
+    plan: Option<super::plan::PlanCheck>,
 }
 #[derive(Deserialize, JsonSchema)]
 pub struct Connect {
@@ -511,7 +514,12 @@ pub fn register(s: &mut Setup, desk: Desk) {
             .ui_only()
             .timeout(120),
         |d, c, i: Detect| {
-            d.detect(&c.k, i.id.as_deref()).await?;
+            if let Some(plan) = i.plan {
+                let id = i.id.as_deref().ok_or_else(|| fault::no_access("codex"))?;
+                d.check_plan(&c, id, plan).await?;
+            } else {
+                d.detect(&c.k, i.id.as_deref()).await?;
+            }
             d.list(&c)
         }
     );

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type Provider, useAction, useHas } from "@/engine";
+import { type Provider, useAction, useHas, useOperations } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, percent, when, useNow } from "@/kit";
 import { CreditNotice, isCodexAccount } from "./plan-credits";
@@ -104,7 +104,24 @@ function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; ref
   );
 }
 
+// Older engines can still handle the owner's explicit check, but must
+// never receive an automatic request that they could treat as discovery.
+export function usePlanSupport() {
+  const ops = useOperations();
+  const schema = ops.data?.get("providers.detect")?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
+  return !ops.error && !!schema?.properties?.plan;
+}
+
+export function planRequest(p: Provider, revision: string, automatic: boolean) {
+  return {
+    id: p.id,
+    plan: { account_revision: revision, checked_at: p.checked_at ?? null, automatic },
+  };
+}
+
 export function PlanRefresh({ p }: { p: Provider }) {
+  const scoped = usePlanSupport();
   const may = useMayConnectAI();
   const supported = useHas("providers.detect");
   const client = useQueryClient();
@@ -114,13 +131,18 @@ export function PlanRefresh({ p }: { p: Provider }) {
     // Re-read the current login instead of installing a possibly late scan.
     onSuccess: () => client.invalidateQueries({ queryKey: ["providers.list"] }),
   });
-  const refresh = may && supported && isCodexAccount(p);
+  const revision = p.continuity?.account_revision;
+  const refresh = may && supported && isCodexAccount(p) && p.works_here !== false && (!scoped || !!revision);
   return (
     <>
       {(!refresh || (!detect.isPending && !detect.error)) && <CreditNotice p={p} />}
       {refresh && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Button size="sm" busy={detect.isPending} onClick={() => detect.mutate({ id: p.id })}>
+          <Button
+            size="sm"
+            busy={detect.isPending}
+            onClick={() => detect.mutate(scoped && revision ? planRequest(p, revision, false) : { id: p.id })}
+          >
             {detect.error ? t("Try again") : t("Refresh limits")}
           </Button>
           {detect.error && <ErrorNote error={detect.error} />}

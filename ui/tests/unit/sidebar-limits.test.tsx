@@ -64,7 +64,7 @@ it("reads on demand without starting detection or a polling interval", () => {
   expect(html).toContain("87.5% left");
   for (const limit of [short, week]) {
     expect(html).toContain('aria-label="' + limit.name + ' remaining"');
-    expect(html).toContain("Starts again " + resetTime(limit.resets_at));
+    expect(html).toContain("Starts again " + resetTime(limit.resets_at, "Asia/Kolkata"));
   }
 });
 
@@ -122,7 +122,7 @@ it("translates the window and remaining amount in Hindi while preserving named l
   expect(html).toContain("Studio Plus, हफ़्ते भर");
   expect(html).toContain("34% बाकी");
   expect(html).toContain("87.5% बाकी");
-  expect(html).toContain(resetTime(week.resets_at));
+  expect(html).toContain(resetTime(week.resets_at, "Asia/Kolkata"));
 });
 
 it("scopes every usage read to the linked sign-in in the open workspace", () => {

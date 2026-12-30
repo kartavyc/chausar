@@ -1,4 +1,7 @@
 export const usageHi = {
+  "{n}d": "{n}दि",
+  "{n}h": "{n}घं",
+  "{n}m": "{n}मि",
   "No AI accounts are connected for this workspace.": "इस वर्कस्पेस से कोई एआई खाता नहीं जुड़ा है।",
   "View usage for {account}": "{account} का इस्तेमाल देखें",
   "Account checked {when}": "खाते की जाँच {when} हुई",

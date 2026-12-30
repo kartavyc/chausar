@@ -1,32 +1,49 @@
 import { ChevronRight, Gauge } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Limit } from "@/contracts";
-import { useOp } from "@/engine";
-import { planWindow, resetTime } from "@/features/ai/plan-window";
+import { useOp, useWorkspace } from "@/engine";
+import { PlanRefresh } from "@/features/ai/plan";
+import { isCodexAccount } from "@/features/ai/plan-credits";
+import { remainingAmount } from "@/features/ai/plan-ring";
+import { accountCheck, planWindow, resetTime, windowReading } from "@/features/ai/plan-window";
 import { usageAccounts } from "@/features/settings/usage-accounts";
 import { t } from "@/i18n";
 import { IconButton } from "@/kit/button";
-import { percent, when } from "@/kit/format";
-import { Dialog } from "@/kit/overlay";
+import { when } from "@/kit/format";
+import { Dialog, Tip } from "@/kit/overlay";
 import { ErrorNote, Waiting } from "@/kit/states";
 import { useNow } from "@/kit/time";
 import { ui } from "./layout";
 import { Link } from "./router";
 
-export function SidebarLimits() {
+export function SidebarLimits({ summary, selected }: { summary?: string; selected?: string }) {
   const [open, show] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const title = t("Plan limits");
   return (
     <>
-      <IconButton
-        ref={trigger}
-        icon={Gauge}
-        label={title}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => show(true)}
-      />
+      {summary ? (
+        <Tip side="right" text={<span className="whitespace-pre-line wrap-anywhere">{summary}</span>}>
+          <button
+            type="button"
+            className="absolute inset-0 rounded-lg"
+            ref={trigger}
+            aria-label={[t("Account usage"), summary].join(" · ")}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={() => show(true)}
+          />
+        </Tip>
+      ) : (
+        <IconButton
+          ref={trigger}
+          icon={Gauge}
+          label={title}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => show(true)}
+        />
+      )}
       {open && (
         <Dialog
           open
@@ -39,6 +56,7 @@ export function SidebarLimits() {
           )}
         >
           <AccountLimits
+            selected={selected}
             onOpenUsage={() => {
               show(false);
               ui.set((v) => ({ ...v, nav: false }));
@@ -50,21 +68,20 @@ export function SidebarLimits() {
   );
 }
 
-export function AccountLimits({ onOpenUsage }: { onOpenUsage: () => void }) {
+export function AccountLimits({ onOpenUsage, selected }: { onOpenUsage: () => void; selected?: string }) {
   const query = useOp("providers.list", {});
-  const now = useNow();
+  const now = useNow(true);
   if (query.error) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} />;
   if (!query.data) return <Waiting rows={2} />;
   const accounts = usageAccounts(query.data);
+  if (selected)
+    accounts.sort((a, b) => Number(b.provider.id === selected) - Number(a.provider.id === selected));
   if (!accounts.length)
     return <p className="text-fg2">{t("No AI accounts are connected for this workspace.")}</p>;
   return (
     <ul className="divide-y divide-line text-sm wrap-anywhere" aria-label={t("Account usage")}>
       {accounts.map(({ provider: p, label }) => {
-        const checked = p.checked_at;
-        const dated = checked != null && checked > 0 && checked <= now;
-        // A general health check may retain earlier windows. Never claim a live balance.
-        const recent = dated && now - checked < 3_600_000;
+        const { checked, recent } = accountCheck(p.checked_at, now);
         return (
           <li key={p.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
             <Link
@@ -76,17 +93,18 @@ export function AccountLimits({ onOpenUsage }: { onOpenUsage: () => void }) {
               <bdi className="min-w-0">{label}</bdi>
               <ChevronRight size={15} aria-hidden className="shrink-0" />
             </Link>
-            {(dated || p.limits.length > 0) && (
+            {(checked != null || p.limits.length > 0) && (
               <p className="text-xs text-fg2">
-                {dated
+                {checked != null
                   ? t("Account checked {when}", { when: when(checked, now) })
                   : t("Account check time unknown")}
               </p>
             )}
             {p.limits.map((limit, i) => (
-              <Remaining key={i} limit={limit} now={now} recent={recent} />
+              <Remaining key={i} limit={limit} now={now} recent={recent && p.state === "ready"} />
             ))}
             {!p.limits.length && <p className="text-fg2">{t("Usage not reported")}</p>}
+            {isCodexAccount(p) && <PlanRefresh p={p} key={p.continuity?.account_revision ?? p.account} />}
           </li>
         );
       })}
@@ -95,22 +113,17 @@ export function AccountLimits({ onOpenUsage }: { onOpenUsage: () => void }) {
 }
 
 function Remaining({ limit, now, recent }: { limit: Limit; now: number; recent: boolean }) {
+  const { timezone } = useWorkspace();
   const name = planWindow(limit);
-  const { resets_at: reset, used_percent: used } = limit;
-  const timed = reset != null && Number.isSafeInteger(reset) && Math.abs(reset) <= 8.64e15;
-  if (timed && reset <= now)
+  const { reset, elapsed, valid } = windowReading(limit, now);
+  if (elapsed)
     return (
       <p className="text-fg2">
         {t("{limit} reset time has passed. Check again for current usage.", { limit: name })}
       </p>
     );
-  const left = Number.isFinite(used) && used >= 0 && used <= 100 ? 100 - used : null;
-  const amount =
-    left == null || !recent
-      ? null
-      : left > 0 && left < 0.01
-        ? t("Less than 0.01% left")
-        : t("{percent} left", { percent: percent(left / 100, 2) });
+  const left = valid ? 100 - limit.used_percent : null;
+  const amount = left == null || !recent ? null : remainingAmount(left);
   return (
     <div className="space-y-1 nums">
       <div className="flex flex-wrap justify-between gap-x-3">
@@ -133,7 +146,9 @@ function Remaining({ limit, now, recent }: { limit: Limit; now: number; recent: 
         </div>
       )}
       <p className="text-xs text-fg2">
-        {timed ? t("Starts again {when}", { when: resetTime(reset) }) : t("Reset time not reported")}
+        {reset != null
+          ? t("Starts again {when}", { when: resetTime(reset, timezone) })
+          : t("Reset time not reported")}
       </p>
     </div>
   );
