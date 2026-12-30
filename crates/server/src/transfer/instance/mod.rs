@@ -22,11 +22,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::sync::Arc;
 
+type AddAgent = fn(&Tx, &str, &Profile, Vec<String>) -> Result<(String, String)>;
+
 /// Supplied by agents, which depends on server. Everything here runs inside the caller's transaction.
 pub struct InstanceAgents {
     pub safe: fn(&str) -> bool,
     /// The fresh local ID and the collision-free display name, respectively.
-    pub add_agent: fn(&Tx, &str, &Profile, Vec<String>) -> Result<(String, String)>,
+    pub add_agent: AddAgent,
     pub add_skill: fn(&Tx, &str, &Skill) -> Result<(String, String)>,
 }
 

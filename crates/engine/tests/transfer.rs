@@ -1,5 +1,5 @@
 //! A workspace file and a move on the whole engine: what travels is decided for every table, a
-//! workspace filled through every module's own operations goes there and back unchanged, and what
+//! filled workspace keeps its data on both legs of a move, and what
 //! a stranger's file may not bring in is refused, one attack for each table that belongs to a
 //! workspace through its parent. The first attacks are from the second safety review
 //! (`docs/reviews/safety/proofs/engine-review.rs.txt`, u1 to u3).
@@ -98,6 +98,26 @@ struct Snapshot {
     bytes: BTreeSet<String>,
     files: BTreeMap<String, String>,
 }
+
+/// The fixture has an identity but no local OAuth grant on either engine. Only the
+/// connection state and its recovery instruction should differ on both arrivals.
+fn expect_mailbox_reconnect(k: &Kernel, expected: &mut Snapshot) {
+    let plan = k.db().read(Plan::of).unwrap();
+    let table = plan.arriving(true).find(|t| t.table == "connections").unwrap();
+    let column = |name: &str| {
+        table.columns.iter().filter(|c| !table.renumber.contains(c)).position(|c| c == name).unwrap()
+    };
+    let rows = expected.rows.get_mut("connections").unwrap();
+    assert_eq!(rows.len(), 1);
+    let mut row: Vec<Value> = serde_json::from_str(&rows[0]).unwrap();
+    assert_eq!(row[column("connector")], "gmail");
+    assert_eq!(row[column("state")], "ready");
+    assert!(row[column("problem")].is_null());
+    row[column("state")] = json!("expired");
+    row[column("problem")] = json!("Open Connections and sign in again.");
+    rows[0] = serde_json::to_string(&row).unwrap();
+}
+
 fn snapshot(k: &Kernel, ws: &str, skip: &[&str]) -> Snapshot {
     let rows = k
         .db()
@@ -320,6 +340,7 @@ async fn a_filled_workspace_moves_there_and_back_unchanged() {
     assert!(a.0.is_held(&ws) && !b.0.is_held(&ws));
     assert_eq!(count(&b.0, "SELECT count(*) FROM cal_events WHERE title='Check transfer'"), 1);
     assert_eq!(count(&b.0, "SELECT count(*) FROM cal_booking_checks"), 0);
+    expect_mailbox_reconnect(&a.0, &mut before);
     let there = snapshot(&b.0, &ws, &skip);
     let d = differences(&before, &there);
     assert!(d.is_empty(), "A to B changed:\n{}", d.join("\n"));
