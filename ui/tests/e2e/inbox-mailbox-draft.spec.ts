@@ -1,0 +1,295 @@
+import type { Page, TestInfo } from "@playwright/test";
+import type { ThreadView } from "../../src/contracts";
+import { expect, test, type Stage } from "./fixtures";
+import { filedEmail } from "./mail-organization-fixture";
+import { draftMailbox } from "./mailbox-draft-fixture";
+
+const subject = "School diaries";
+const root = "<order@school.test>";
+const parent = "<quantity@school.test>";
+const cc = "printing@stationery.test";
+const append = 'APPEND "Work Drafts" (\\Draft \\Seen)';
+const retire = (uid: number) => [`UID STORE ${uid} +FLAGS.SILENT (\\Deleted)`, `UID EXPUNGE ${uid}`];
+
+async function orders(app: Stage, mailbox: Awaited<ReturnType<typeof draftMailbox>>) {
+  const ws = await app.workspace("Saffron Stationery");
+  const connection = await mailbox.connect(app, ws);
+  mailbox.receive(subject, parent, "Can you deliver 120 diaries by Friday?", root);
+  // Another conversation with the same sender on the same account.
+  const other = "Art supplies";
+  mailbox.receive(other, "<paint@school.test>", "Do you stock watercolours?");
+  const { thread } = await filedEmail(app, ws, connection, subject);
+  const second = await filedEmail(app, ws, connection, other);
+  expect(second.thread.id).not.toBe(thread.id);
+  return {
+    ws,
+    path: "/inbox?t=" + thread.id,
+    otherPath: "/inbox?t=" + second.thread.id,
+    async nothingSent() {
+      for (const { id } of [thread, second.thread]) {
+        const view = (await app.call("inbox.thread", { id }, ws)) as ThreadView;
+        expect(view.messages.filter((m) => m.direction === "out")).toEqual([]);
+      }
+      expect(mailbox.sent).toEqual([]);
+    },
+  };
+}
+
+async function openReply(app: Stage, page: Page, ws: string, path: string, hi = false) {
+  await page.setViewportSize(hi ? { width: 410, height: 830 } : { width: 1360, height: 860 });
+  if (hi)
+    await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await app.open(page, path, ws);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  const editor = page.getByRole("textbox", { name: hi ? "जवाब दें" : "Reply", exact: true });
+  const inspect = () => button(hi ? "मेलबॉक्स का ड्राफ़्ट" : "Mailbox draft").click();
+  return {
+    button,
+    dialog,
+    editor,
+    copies: page.getByPlaceholder(hi ? "किसी और को भी भेजें (वैकल्पिक)" : "Copy someone else (optional)"),
+    inspect,
+    empty: dialog.getByText(
+      hi
+        ? "चौसर ने इस बातचीत का कोई ड्राफ़्ट मेलबॉक्स में नहीं सहेजा है।"
+        : "No mailbox draft saved by Chausar for this conversation.",
+    ),
+    async type(text: string) {
+      await editor.fill(text);
+      await expect(
+        page.getByText(
+          hi ? "इस कंप्यूटर पर सहेजा गया। कुछ भी नहीं भेजा गया।" : "Saved on this computer. Nothing sent.",
+          { exact: true },
+        ),
+      ).toBeVisible();
+    },
+    async review(text: string) {
+      await inspect();
+      await button(hi ? "मेलबॉक्स में सहेजने से पहले जाँचें" : "Review mailbox save").click();
+      await expect(dialog.getByText(hi ? "सहेजने वाला जवाब" : "Reply to save", { exact: true })).toBeVisible();
+      await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+    },
+    async save(replace = false) {
+      await button(
+        replace
+          ? hi
+            ? "मेलबॉक्स का ड्राफ़्ट बदलें"
+            : "Replace mailbox draft"
+          : hi
+            ? "मेलबॉक्स में सहेजें"
+            : "Save to mailbox",
+      ).click();
+      await expect(dialog.getByRole("status")).toContainText(
+        hi ? "मेलबॉक्स के ड्राफ़्ट में सहेजा गया। कुछ भेजा नहीं गया।" : "Saved in mailbox Drafts. Nothing sent.",
+      );
+    },
+    async close() {
+      await dialog
+        .locator("footer")
+        .getByRole("button", { name: hi ? "बंद करें" : "Close", exact: true })
+        .click();
+      await expect(dialog).toBeHidden();
+    },
+    async screenshot(info: TestInfo, name: string) {
+      expect(
+        await dialog.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });
+    },
+  };
+}
+
+function checkLetter(raw: string) {
+  const headers = raw.split("\r\n\r\n")[0]!.replace(/\r\n[ \t]+/g, " ");
+  for (const header of [
+    "From: <desk@stationery.test>",
+    "To: <office@school.test>",
+    "Cc: <" + cc + ">",
+    "Subject: Re: " + subject,
+    "In-Reply-To: " + parent,
+    "References: " + root + " " + parent,
+  ])
+    expect(headers.split("\r\n")).toContain(header);
+  expect(headers).toMatch(/^Content-Type: text\/plain/im);
+  expect(headers).not.toMatch(/^Bcc:|paint@school.test/im);
+  const id = headers.match(/^Message-ID: (<[^>]+>)/im)?.[1];
+  expect(id).toBeTruthy();
+  return id;
+}
+
+for (const language of ["en", "hi"]) {
+  test(
+    "the owner saves, reopens, replaces and discards a mailbox reply in " + language,
+    async ({ app, page, browser }, info) => {
+      test.setTimeout(60_000);
+      const hi = language === "hi";
+      const mailbox = await draftMailbox();
+      try {
+        const { ws, path, otherPath, nothingSent } = await orders(app, mailbox);
+        const first = hi ? "शुक्रवार तक 120 डायरियाँ तैयार हो जाएँगी।" : "We can deliver 120 diaries on Friday.";
+        const updated = hi
+          ? "120 डायरियाँ गुरुवार दोपहर तक पहुँच जाएँगी।"
+          : "We can deliver all 120 by Thursday afternoon.";
+        const local = await openReply(app, page, ws, path, hi);
+        await local.copies.fill(cc);
+        await local.type(first);
+        expect(mailbox.writes()).toEqual([]);
+        await local.review(first);
+        for (const label of [mailbox.address, "office@school.test", "Work Drafts", cc, "Re: " + subject])
+          await expect(local.dialog).toContainText(label);
+        await expect(local.empty).toBeVisible();
+        await local.screenshot(info, "first-review");
+        await local.close();
+        await expect(local.editor).toHaveValue(first);
+        expect(mailbox.writes()).toEqual([]);
+        await local.review(first);
+        expect(mailbox.writes()).toEqual([]);
+        await local.save();
+        await local.screenshot(info, "saved");
+        await local.close();
+        await expect(local.editor).toHaveValue(first);
+        expect(mailbox.writes()).toEqual([append]);
+        const id = checkLetter(mailbox.drafts.get(11)!);
+
+        // Remove the local recovery copy, then start with a new engine process
+        // and a fresh browser context. Only IMAP can supply the words and Cc.
+        const discard = hi ? "जवाब हटाएँ" : "Discard reply";
+        await local.button(discard).click();
+        await local.dialog.getByRole("button", { name: discard, exact: true }).click();
+        await expect(local.editor).toHaveValue("");
+        await page.close();
+        await app.kill();
+        await app.restart();
+        const reopened = await browser.newPage();
+        try {
+          const reply = await openReply(app, reopened, ws, otherPath, hi);
+          await reply.inspect();
+          await expect(reply.empty).toBeVisible();
+          await expect(reply.dialog).not.toContainText(first);
+          await reply.close();
+          await reopened.goto(app.url + path);
+          await expect(reply.editor).toHaveValue("");
+          await reply.inspect();
+          await expect(reply.dialog.getByText(first, { exact: true })).toBeVisible();
+          await reply.screenshot(info, "after-restart");
+          await reply.button(hi ? "जवाब में कॉपी करें" : "Copy to reply").click();
+          await expect(reply.editor).toHaveValue(first);
+          await expect(reply.copies).toHaveValue(cc);
+          await reply.type(updated);
+          await reply.review(updated);
+          await expect(reply.dialog.getByText(first, { exact: true })).toBeVisible();
+          await expect(
+            reply.dialog.getByText(hi ? "मेलबॉक्स में मौजूदा ड्राफ़्ट" : "Current mailbox draft"),
+          ).toBeVisible();
+          await reply.screenshot(info, "replace-review");
+          expect(mailbox.writes()).toEqual([append]);
+          await reply.save(true);
+          await reply.close();
+          expect(mailbox.writes()).toEqual([append, append, ...retire(11)]);
+          expect([...mailbox.drafts.keys()]).toEqual([9, 12]);
+          expect(checkLetter(mailbox.drafts.get(12)!)).toBe(id);
+
+          await reply.inspect();
+          await reply.button(hi ? "मेलबॉक्स से हटाएँ" : "Discard from mailbox").click();
+          await expect(reply.dialog.getByText(updated, { exact: true })).toBeVisible();
+          await expect(reply.dialog).not.toContainText(first);
+          expect(mailbox.writes()).toEqual([append, append, ...retire(11)]);
+          await reply.screenshot(info, "discard-review");
+          await reply.button(hi ? "मेलबॉक्स का ड्राफ़्ट हटाएँ" : "Discard mailbox draft").click();
+          await expect(reply.dialog.getByRole("status")).toHaveText(
+            hi
+              ? "मेलबॉक्स का ड्राफ़्ट हटा दिया गया। इस कंप्यूटर पर आपका जवाब वैसा ही है।"
+              : "Mailbox draft discarded. Your local reply is unchanged.",
+          );
+          await reply.close();
+          await expect(reply.editor).toHaveValue(updated);
+          await expect(reply.copies).toHaveValue(cc);
+          await reply.inspect();
+          await expect(reply.empty).toBeVisible();
+          expect([...mailbox.drafts]).toEqual([[9, "Unrelated draft"]]);
+          expect(mailbox.writes()).toEqual([append, append, ...retire(11), ...retire(12)]);
+          await nothingSent();
+        } finally {
+          await reopened.close();
+        }
+      } finally {
+        await mailbox.stop();
+      }
+    },
+  );
+}
+
+test("a lost replacement confirmation leaves both drafts alone even after restart", async ({
+  app,
+  page,
+}, info) => {
+  test.setTimeout(60_000);
+  const mailbox = await draftMailbox();
+  try {
+    const { ws, path, nothingSent } = await orders(app, mailbox);
+    const reply = await openReply(app, page, ws, path);
+    const first = "We are checking the paper stock.";
+    const update = "The paper is available in blue.";
+    await reply.type(first);
+    await reply.review(first);
+    await reply.save();
+    await reply.close();
+    await reply.type(update);
+    await reply.review(update);
+    mailbox.loseNextAppendReply();
+    await reply.button("Replace mailbox draft").click();
+    await expect(reply.dialog).toContainText("Check Drafts in your email app before making another change.");
+    await expect(reply.dialog).toContainText("We can't confirm whether this happened");
+    await reply.screenshot(info, "lost-confirmation");
+    await reply.close();
+    await app.kill();
+    await app.restart();
+    await page.reload();
+    await expect(reply.editor).toHaveValue(update);
+    await reply.inspect();
+    await expect(reply.dialog).toContainText("A mailbox draft change is unconfirmed.");
+    await reply.screenshot(info, "unconfirmed-after-restart");
+    await expect(reply.button("Review mailbox save")).toHaveCount(0);
+    await expect(reply.button("Discard from mailbox")).toHaveCount(0);
+    expect(mailbox.writes()).toEqual([append, append]);
+    expect([...mailbox.drafts.keys()]).toEqual([9, 11, 12]);
+    await nothingSent();
+  } finally {
+    await mailbox.stop();
+  }
+});
+
+test("a discard review cannot remove a draft replaced by another client", async ({ app, page }, info) => {
+  test.setTimeout(60_000);
+  const mailbox = await draftMailbox();
+  try {
+    const { ws, path, nothingSent } = await orders(app, mailbox);
+    const reply = await openReply(app, page, ws, path);
+    const first = "We can print the school logo.";
+    await reply.type(first);
+    await reply.review(first);
+    await reply.save();
+    await reply.close();
+    await reply.inspect();
+    await reply.button("Discard from mailbox").click();
+    await expect(reply.dialog.getByText(first, { exact: true })).toBeVisible();
+    // A mail app replaces the same Message-ID under a new UID during review.
+    const external = mailbox.drafts.get(11)! + "\r\nPlease confirm the colours.";
+    mailbox.replaceElsewhere(11, external);
+    await reply.button("Discard mailbox draft").click();
+    await expect(reply.dialog).toContainText("The mailbox or draft changed.");
+    await expect(reply.button("Discard mailbox draft")).toHaveCount(0);
+    await reply.screenshot(info, "stale-discard");
+    await reply.close();
+    await expect(reply.editor).toHaveValue(first);
+    expect(mailbox.writes()).toEqual([append]);
+    expect(mailbox.drafts.get(12)).toBe(external);
+    await nothingSent();
+  } finally {
+    await mailbox.stop();
+  }
+});
