@@ -165,3 +165,9 @@ against their plan allowance.
 The separate notice checkbox allows private in-app notices when a follow-up
 suggestion is ready. Suggestions stay in the originating chat. Home's daily
 update count continues to control how many source items appear.
+
+### Nix and tiled Linux desktops
+
+On an x86-64 or ARM64 Linux machine with Nixpkgs, use a trusted Chausar Debian bundle built for this release and architecture. Run `nix-build deploy/nix --arg deb /absolute/path/to/chausar.deb`, then `./result/bin/chausar-desktop`. The derivation checks the architecture and version and keeps the engine, web UI and playbooks together. Update through the same Nix profile or derivation. Verify the bundle’s provenance before installation. A version check alone cannot establish it.
+
+On Wayland the compositor chooses where the desk and chat dock appear. On Hyprland, Sway, i3, bspwm, niri and river it also chooses their size. Use compositor rules for floating placement. On ordinary X11 desktops Chausar still restores saved positions. The portable staging test is `sh deploy/nix/test-stage.sh`. Native startup, desktop links and compositor placement need a Linux session.

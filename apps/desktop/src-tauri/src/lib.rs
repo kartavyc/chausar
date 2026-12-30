@@ -26,6 +26,7 @@ mod page_apps;
 mod palettes;
 mod permissions;
 mod picture;
+mod placement_policy;
 #[cfg(target_os = "macos")]
 mod quit_guard;
 mod recovery;
@@ -615,7 +616,11 @@ pub fn run() {
     let builder = app_menu::native::install(builder);
     let builder = recovery::install(builder);
     builder
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(placement_policy::current().restore())
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())

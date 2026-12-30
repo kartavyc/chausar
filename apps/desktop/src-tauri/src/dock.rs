@@ -104,7 +104,12 @@ mod placement;
 
 #[cfg(not(target_os = "macos"))]
 fn place(w: &WebviewWindow, side: &str, size: &str) -> tauri::Result<()> {
+    use crate::placement_policy::{Placement, current};
     use tauri::{PhysicalPosition, PhysicalSize};
+    let placement = current();
+    if placement == Placement::Tiled {
+        return Ok(());
+    }
     let Some(m) = w.current_monitor()?.or(w.primary_monitor()?) else { return Ok(()) };
     let bounds = m.work_area();
     let scale = m.scale_factor();
@@ -118,6 +123,9 @@ fn place(w: &WebviewWindow, side: &str, size: &str) -> tauri::Result<()> {
         ((value * scale) as u32).min(available.saturating_sub(2 * margin).max(1))
     };
     w.set_size(PhysicalSize::new(fit(width, bounds.size.width), fit(height, bounds.size.height)))?;
+    if placement == Placement::Wayland {
+        return Ok(());
+    }
     let outer = w.outer_size()?;
     let offset = |length: u32, extent: u32, far: bool| {
         let spare = length.saturating_sub(extent);
