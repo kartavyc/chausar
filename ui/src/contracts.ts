@@ -4674,6 +4674,14 @@ export type DeclineIn = {
   id: string;
 };
 
+export type DefaultPick = {
+  id: string;
+  model?: string | null;
+  effort?: Effort | null;
+  /** The account's backup_revision from providers.list in the reviewing workspace. */
+  reviewed?: string | null;
+};
+
 export type DefaultsTarget = {
   id: string;
   current: NewAgentDefaults;
@@ -25915,7 +25923,7 @@ export interface Ops {
   /** Remove your own AI provider (admin) */
   "providers.remove": { input: SavedConnection; output: Done };
   /** Choose the default AI provider (admin) */
-  "providers.set_default": { input: Pick; output: Choices };
+  "providers.set_default": { input: DefaultPick; output: Choices };
   /** Choose what to use when the default fails (admin) */
   "providers.set_fallback": { input: Fallback; output: Choices };
   /** Allow an AI program more addresses (admin) */
