@@ -442,3 +442,6 @@ async fn identical_copies_have_separate_abilities_and_revoking_one_preserves_the
     host_login(&k, "second-owner", "third-session");
     assert!(permissions().await.unwrap().get("permissions").is_none());
 }
+
+#[path = "desktop_page/upgrade.rs"]
+mod upgrade;

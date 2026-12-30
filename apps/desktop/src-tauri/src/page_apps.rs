@@ -4,6 +4,8 @@ mod launch;
 mod launcher;
 mod questions;
 mod registry;
+mod upgrade;
+mod window;
 
 use crate::engine::{Conn, Engine};
 use crate::startup::{Milestone, Startup};
@@ -51,6 +53,7 @@ pub struct Windows(Mutex<BTreeMap<String, Arc<Mutex<Session>>>>);
 struct Session {
     origin: Option<String>,
     deferred: BTreeSet<Ability>,
+    shown: Option<Value>,
 }
 
 impl Session {
@@ -216,6 +219,8 @@ pub enum Management {
     Supported,
     List { workspace: Option<String>, target: Option<Target> },
     Install { workspace: String, target: Target, hindi: bool },
+    Review { workspace: String, target: Target, id: String },
+    Update { workspace: String, target: Target, id: String, choices: upgrade::Choices },
     Open { workspace: String, target: Target, id: String },
     Revoke { workspace: Option<String>, target: Option<Target>, id: String },
 }
@@ -292,6 +297,8 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                     workspace: workspace.clone(),
                     hindi: *hindi,
                     approved: Default::default(),
+                    revision: None,
+                    ask_epoch: None,
                     owner: None,
                     shortcut: None,
                 };
@@ -306,6 +313,23 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                     return Err(err);
                 }
                 Ok(json!({"id": grant.id}))
+            }
+            Management::Review { workspace, target, id } | Management::Update { workspace, target, id, .. } => {
+                let choices = match &request {
+                    Management::Update { choices, .. } => Some(choices),
+                    _ => None,
+                };
+                let result = upgrade::review(&registry, workspace, target, id, choices, |input| {
+                    call(&engine, &conn, workspace, "dashboards.desktop_page", input)
+                })?;
+                if choices.is_some() {
+                    app.state::<Windows>().0.lock().map_err(|_| FAILED)?.remove(id);
+                    drop(access);
+                    if let Some(page) = app.get_webview_window(&label(id)) {
+                        let _ = page.close();
+                    }
+                }
+                Ok(result)
             }
             Management::Open { workspace, target, id } => {
                 let grant = registry.read_in(id, Some(workspace), Some(target))?;
@@ -386,97 +410,19 @@ pub async fn desktop_page_window(
         let mut grant = registry.read(id)?;
         if matches!(request, WindowRequest::View)
             && grant.needs_owner()
-            && let Ok(access) = launcher_access(&engine, &conn, &grant.workspace, std::slice::from_ref(&grant))
+            && let Ok(access) =
+                launcher_access(&engine, &conn, &grant.workspace, std::slice::from_ref(&grant))
         {
             registry.remember_owner(&mut grant, &access.account, access.current[0]);
         }
-        let check = |grant: &Grant, render| {
-            call(
-                &engine,
-                &conn,
-                &grant.workspace,
-                "dashboards.desktop_page",
-                json!({ "target": grant.input(), "render": render }),
-            )
-        };
-        let view = check(&grant, matches!(request, WindowRequest::View))?;
-        match request {
-            WindowRequest::Decide { ability, allow } => {
-                if session.state(&grant.approved, ability) != "undecided" {
-                    return Err(FAILED);
-                }
-                if allow {
-                    grant.approved.insert(ability);
-                    registry.save(&grant)?;
-                } else {
-                    session.deferred.insert(ability);
-                }
-            }
-            WindowRequest::Ask { question, request_id } => {
-                if !grant.approved.contains(&Ability::Ask)
-                    || request_id.len() != 32
-                    || !request_id.bytes().all(|c| c.is_ascii_hexdigit())
-                {
-                    return Err(FAILED);
-                }
-                call(
-                    &engine,
-                    &conn,
-                    &grant.workspace,
-                    "dashboards.desktop_ask",
-                    json!({"target": grant.input(), "question": question, "key": format!("{id}:{request_id}")}),
-                )
-                .map_err(|_| FAILED)?;
-            }
-            WindowRequest::View | WindowRequest::Status => {}
-        }
-        let mut answer = Value::Null;
-        let mut pending = false;
-        let mut waiting = false;
-        if grant.approved.contains(&Ability::Ask) {
-            let result = call(
-                &engine,
-                &conn,
-                &grant.workspace,
-                "dashboards.desktop_question",
-                json!({"target": grant.input(), "launcher": id}),
-            )?;
-            if !result.is_null() {
-                check(&grant, false)?;
-                let current = registry.read(id)?;
-                if current.scope != grant.scope || !current.approved.contains(&Ability::Ask) {
-                    return Err(UNAVAILABLE);
-                }
-                match result["state"].as_str() {
-                    Some("done") => {
-                        answer = json!({"text": result["text"].as_str().unwrap_or_default()});
-                        let first_seen = result["run_id"].as_str().is_some_and(|run| {
-                            questions::claim_notice(&registry, run).unwrap_or(false)
-                        });
-                        if first_seen && current.approved.contains(&Ability::Notify) {
-                            let notice = if grant.hindi {
-                                "आपके सवाल का जवाब तैयार है।"
-                            } else {
-                                "The answer to your question is ready."
-                            };
-                            crate::notify::page_answer(app, notice);
-                        }
-                    }
-                    Some("stopped" | "failed" | "over_budget") => answer = json!({"failed": true}),
-                    Some("waiting" | "blocked") => {
-                        pending = true;
-                        waiting = true;
-                    }
-                    _ => pending = true,
-                }
-            }
-        }
-        Ok(json!({
-            "title": grant.title, "hindi": grant.hindi, "html": view["html"],
-            "ask": session.state(&grant.approved, Ability::Ask),
-            "notify": session.state(&grant.approved, Ability::Notify),
-            "answer": answer, "pending": pending, "waiting": waiting, "recordsOmitted": view["records_omitted"]
-        }))
+        window::respond(
+            &registry,
+            &mut session,
+            &mut grant,
+            request,
+            |ws, op, input| call(&engine, &conn, ws, op, input),
+            |message| crate::notify::page_answer(app, message),
+        )
     })
     .await
     .map_err(|_| FAILED)?

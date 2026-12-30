@@ -2,8 +2,10 @@
 const words = {
   en: {
     refresh: "Refresh", page: "Dashboard page", loading: "Opening your page…",
-    unavailable: "This page is unavailable. If the page or account changed, install it again from the dashboard.",
+    unavailable: "This page is unavailable. If the page or account changed, review the launcher in the dashboard.",
     failed: "That action could not be completed.", permissions: "Page permissions",
+    group: (agent, chat) => `Everyone in the group chat “${chat}” may see your question and ${agent}’s answer.`,
+    direct: (agent, chat) => `${agent} will answer in the private chat “${chat}”.`,
     ask: "Ask Chausar’s AI. It receives your question and the page title.",
     notify: "Show a desktop notification when an answer is ready.",
     allowAsk: "Allow AI questions", allowNotify: "Allow notifications",
@@ -14,8 +16,10 @@ const words = {
   },
   hi: {
     refresh: "रीफ़्रेश करें", page: "डैशबोर्ड का पेज", loading: "आपका पेज खुल रहा है…",
-    unavailable: "यह पेज उपलब्ध नहीं है। अगर पेज या खाता बदल गया है, तो इसे डैशबोर्ड से फिर इंस्टॉल करें।",
+    unavailable: "यह पेज उपलब्ध नहीं है। अगर पेज या खाता बदल गया है, तो डैशबोर्ड में शॉर्टकट की समीक्षा करें।",
     failed: "यह काम पूरा नहीं हो सका।", permissions: "पेज की अनुमतियाँ",
+    group: (agent, chat) => `ग्रुप चैट “${chat}” में सभी लोग आपका सवाल और ${agent} का जवाब देख सकते हैं।`,
+    direct: (agent, chat) => `${agent} निजी चैट “${chat}” में जवाब देगा।`,
     ask: "Chausar के AI से पूछें। उसे आपका सवाल और पेज का शीर्षक मिलेगा।",
     notify: "जवाब तैयार होने पर डेस्कटॉप सूचना दिखाएँ।",
     allowAsk: "AI से सवाल पूछने दें", allowNotify: "सूचनाएँ दिखाने दें",
@@ -76,6 +80,10 @@ function show(result) {
     el("page").srcdoc = result.html;
     available = true;
   }
+  const audience = result.audience;
+  const showChat = audience && (result.ask === "undecided" || result.ask === "allowed");
+  text("audience", showChat ? (audience.group ? t.group : t.direct)(audience.agent, audience.chat) : "");
+  el("audience").hidden = !showChat;
   showPermission("ask", result.ask);
   showPermission("notify", result.notify);
   el("permissions").hidden = result.ask !== "undecided" && result.notify !== "undecided";
@@ -97,6 +105,7 @@ function clear() {
   available = false;
   shownAnswer = "";
   text("title", "Chausar");
+  text("audience", "");
   text("answer", "");
   el("question").value = "";
   attempt = undefined;

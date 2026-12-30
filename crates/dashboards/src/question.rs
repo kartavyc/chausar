@@ -51,14 +51,14 @@ fn unavailable() -> Error {
         .recovery("Check your access and reopen the page.")
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 pub(super) struct Source {
     run: String,
     agent_id: String,
-    agent: String,
+    pub(super) agent: String,
     conversation_id: String,
-    chat: String,
-    group: bool,
+    pub(super) chat: String,
+    pub(super) group: bool,
     channel: Option<String>,
     revision: String,
 }

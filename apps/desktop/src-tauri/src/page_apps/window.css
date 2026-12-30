@@ -16,6 +16,7 @@ h2 { font-size: .95rem; }
 #status, #records { padding: .8rem 1rem; }
 #status:empty { display: none; }
 #people { padding: .7rem 1rem; border-bottom: 1px solid var(--line); max-height: 45dvh; overflow: auto; }
+#audience { overflow-wrap: anywhere; margin-bottom: .5rem; }
 #permissions { display: grid; gap: .6rem; }
 .ability { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
 .ability p { flex: 1 1 13rem; }

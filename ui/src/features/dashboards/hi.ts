@@ -463,6 +463,35 @@ export const hi = {
   Checking: "जाँच में",
   "Not linked": "जुड़ा नहीं",
   "{shown} of {n} groups shown": "{n} में से {shown} समूह दिखाए गए",
+  "To change a shortcut’s permissions, open its page in Dashboards and choose Desktop page launchers.":
+    "शॉर्टकट की अनुमतियाँ बदलने के लिए डैशबोर्ड में उसका पेज खोलें और पेज के डेस्कटॉप शॉर्टकट चुनें।",
+  "Review update": "अपडेट की समीक्षा करें",
+  "Review launcher access": "शॉर्टकट की पहुँच की समीक्षा करें",
+  "Update launcher": "शॉर्टकट अपडेट करें",
+  "Open “{title}” with this shortcut.": "इस शॉर्टकट से “{title}” खोलें।",
+  "From version {old} to version {next}": "संस्करण {old} से संस्करण {next} पर",
+  "Already allowed · AI questions": "पहले से अनुमति है · एआई से सवाल",
+  "New access · AI questions": "नई अनुमति · एआई से सवाल",
+  "When you ask, the AI receives your question and the page title.":
+    "पूछने पर एआई को आपका सवाल और पेज का शीर्षक मिलेगा।",
+  "The lead AI in this workspace will answer.": "इस कार्यस्थान का मुख्य एआई जवाब देगा।",
+  "AI questions": "एआई से सवाल",
+  "Allow questions": "सवाल पूछने दें",
+  "Block questions": "सवाल पूछने से रोकें",
+  "Already allowed · Answer notifications": "पहले से अनुमति है · जवाब की सूचनाएँ",
+  "New access · Answer notifications": "नई अनुमति · जवाब की सूचनाएँ",
+  "Show a desktop notification when an answer is ready. It won’t show the answer or allow questions.":
+    "जवाब तैयार होने पर डेस्कटॉप पर सूचना दिखाएँ। इसमें जवाब नहीं दिखेगा और इससे सवाल पूछने की अनुमति नहीं मिलेगी।",
+  "Answer notifications": "जवाब की सूचनाएँ",
+  "Allow notifications": "सूचनाएँ दिखाने दें",
+  "Block notifications": "सूचनाएँ रोकें",
+  "The original chat is unavailable. This shortcut can only show the page. Questions and notifications will be off.":
+    "मूल चैट उपलब्ध नहीं है। इस शॉर्टकट से सिर्फ़ पेज दिखेगा। सवाल और सूचनाएँ बंद रहेंगे।",
+  "Updating closes this launcher and applies your choices immediately. Other shortcuts stay the same.":
+    "अपडेट करने पर यह शॉर्टकट बंद हो जाएगा और आपकी पसंद तुरंत लागू होगी। दूसरे शॉर्टकट नहीं बदलेंगे।",
+  "Launcher updated. Reopen it to use your choices.": "शॉर्टकट अपडेट हो गया। अपनी पसंद के साथ इसे फिर खोलें।",
+  "Check the latest page and permissions, then review the launcher again.":
+    "पेज का ताज़ा संस्करण और अनुमतियाँ जाँचें, फिर शॉर्टकट की दोबारा समीक्षा करें।",
   "Desktop page launchers": "पेज के डेस्कटॉप शॉर्टकट",
   "Desktop launchers could not be listed.": "डेस्कटॉप शॉर्टकट की सूची नहीं खुल सकी।",
   "No desktop launchers to manage.": "प्रबंधित करने के लिए कोई डेस्कटॉप शॉर्टकट नहीं है।",

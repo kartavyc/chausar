@@ -5,12 +5,17 @@ import { useCurrentServer, useEngine, useEvents, useOp } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { language, t } from "@/i18n";
 import { Button, Dialog, IconButton, Waiting } from "@/kit";
+import { DesktopUpgrade, type LauncherChoices, type LauncherReview } from "./desktop-upgrade";
 
 type Call = <T>(command: string, args: { request: unknown }) => Promise<T>;
 type Copy = { id: string; title: string; workspace: string; current: boolean };
 type Target = { id: string; page: string; version: number };
 type Selection = { target: Target; title: string };
-type Change = { kind: "install"; hindi: boolean } | { kind: "open" | "revoke"; id: string };
+type Change =
+  | { kind: "review"; copy: Copy }
+  | { kind: "update"; id: string; choices: LauncherChoices }
+  | { kind: "install"; hindi: boolean }
+  | { kind: "open" | "revoke"; id: string };
 
 function native() {
   return (window.__TAURI__ as { core?: { invoke?: Call } } | undefined)?.core?.invoke;
@@ -140,6 +145,7 @@ function Launchers({
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [picked, pick] = useState<Copy>();
+  const [upgrade, setUpgrade] = useState<{ copy: Copy; review: LauncherReview }>();
   const { id, page, version } = selection?.target ?? {};
   const audience = useOp(
     "dashboards.page_question",
@@ -151,7 +157,7 @@ function Launchers({
   );
   const review = !audience.error && audience.data;
   const request = useCallback(
-    <T,>(fields: { kind: "list" } | Change) =>
+    <T,>(fields: { kind: "list" } | { kind: "review"; id: string } | Exclude<Change, { kind: "review" }>) =>
       native()!<T>("desktop_page_manage", {
         request: { workspace, ...(id === undefined ? {} : { target: { id, page, version } }), ...fields },
       }),
@@ -174,6 +180,12 @@ function Launchers({
     setError("");
     setNote("");
     try {
+      if (input.kind === "review") {
+        const review = await request<LauncherReview>({ kind: "review", id: input.copy.id });
+        if (!review?.seen) throw Error();
+        setUpgrade({ copy: input.copy, review });
+        return;
+      }
       const result = await request<{ removed?: boolean } | null>(input);
       if (input.kind === "open") {
         close();
@@ -186,8 +198,22 @@ function Launchers({
         setCopies((items) => items?.filter((copy) => copy.id !== input.id));
         return;
       }
-      setCopies(await request<Copy[]>({ kind: "list" }));
+      if (input.kind === "update") {
+        setUpgrade(undefined);
+        setNote(t("Launcher updated. Reopen it to use your choices."));
+      }
+      try {
+        setCopies(await request<Copy[]>({ kind: "list" }));
+      } catch {
+        setCopies(undefined);
+        setError(t("Desktop launchers could not be listed."));
+      }
     } catch {
+      setUpgrade(undefined);
+      if (input.kind === "update" || input.kind === "review") {
+        setError(t("Check the latest page and permissions, then review the launcher again."));
+        return;
+      }
       setError(
         input.kind === "revoke"
           ? t("The launcher could not be revoked. Try again.")
@@ -197,6 +223,19 @@ function Launchers({
       setBusy(false);
     }
   };
+
+  if (upgrade && selection) {
+    return (
+      <DesktopUpgrade
+        copy={upgrade.copy.title}
+        review={upgrade.review}
+        version={selection.target.version}
+        busy={busy}
+        cancel={() => setUpgrade(undefined)}
+        save={(choices) => void change({ kind: "update", id: upgrade.copy.id, choices })}
+      />
+    );
+  }
 
   return (
     <Dialog
@@ -242,6 +281,13 @@ function Launchers({
         )
       }
     >
+      {!selection && !picked && !!copies?.length && (
+        <p className="text-sm text-fg2">
+          {t(
+            "To change a shortcut’s permissions, open its page in Dashboards and choose Desktop page launchers.",
+          )}
+        </p>
+      )}
       {selection && !picked && (
         <p className="text-sm text-fg2">
           {t(
@@ -292,7 +338,7 @@ function Launchers({
             const space = workspaces?.find((w) => w.id === copy.workspace);
             return (
               <li key={copy.id} className="flex flex-wrap items-center gap-2 py-2">
-                <div className="min-w-0 flex-1 wrap-anywhere">
+                <div className="min-w-0 flex-[1_1_12rem] wrap-anywhere">
                   {copy.title}
                   {space && (
                     <p className="text-sm text-fg2">
@@ -305,10 +351,12 @@ function Launchers({
                   <CopyDetails copy={copy} />
                 </div>
                 {selection && (
-                  <Button
-                    disabled={busy || !copy.current}
-                    onClick={() => void change({ kind: "open", id: copy.id })}
-                  >
+                  <Button disabled={busy} onClick={() => void change({ kind: "review", copy })}>
+                    {copy.current ? t("Review access") : t("Review update")}
+                  </Button>
+                )}
+                {selection && copy.current && (
+                  <Button disabled={busy} onClick={() => void change({ kind: "open", id: copy.id })}>
                     {t("Open launcher")}
                   </Button>
                 )}

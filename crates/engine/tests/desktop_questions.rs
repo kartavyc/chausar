@@ -261,3 +261,74 @@ async fn revocation_stops_an_active_question_with_no_window_polling() {
     assert_eq!(launch.status(&c).await.unwrap_err().code, Code::NotFound);
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn withdrawing_and_later_restoring_questions_does_not_resurrect_a_queued_request() {
+    let home = testkit::temp_home();
+    let provider = Scripted::new([answer("Only the new question.")]);
+    let k = open(home.clone(), provider.clone());
+    let c = testkit::owner(&k);
+    let mut launch = Launch::install(&c).await;
+    launch.approve(&c, &["ask"]);
+    let first = launch.ask(&c, REQUEST).await.unwrap();
+    let old = launch.target.clone();
+    let file = launch.file(&k);
+    let mut grant: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let review = |id: &str| {
+        c.call(
+            "dashboards.desktop_page",
+            json!({
+                "target":grant["target"],"render":false,"review_launcher":id
+            }),
+        )
+    };
+    let denied = review(&launch.id).await.unwrap();
+    grant["approved"] = json!(["notify"]);
+    grant["revision"] = denied["upgrade"]["revision"].clone();
+    std::fs::write(&file, grant.to_string()).unwrap();
+    assert!(launch.ask(&c, REQUEST).await.is_err());
+    assert!(launch.status(&c).await.is_err());
+    launch.target["launcher"] = json!(launch.id);
+    launch.target["revision"] = grant["revision"].clone();
+    assert!(launch.status(&c).await.is_err());
+    assert!(launch.ask(&c, REQUEST).await.is_err());
+    let stale = launch.target.clone();
+    let allowed = c
+        .call(
+            "dashboards.desktop_page",
+            json!({
+                "target":grant["target"],"render":false,"review_launcher":launch.id
+            }),
+        )
+        .await
+        .unwrap();
+    assert_ne!(allowed["upgrade"]["seen"], denied["upgrade"]["seen"]);
+    grant["approved"] = json!(["ask"]);
+    grant["revision"] = allowed["upgrade"]["revision"].clone();
+    grant["ask_epoch"] = grant["revision"].clone();
+    std::fs::write(&file, grant.to_string()).unwrap();
+    launch.target["revision"] = grant["revision"].clone();
+    assert!(c.call("dashboards.desktop_page", json!({"target":stale,"render":true})).await.is_err());
+    let copies =
+        c.call("dashboards.desktop_launcher_access", json!({"targets":[stale,launch.target]})).await.unwrap();
+    assert_eq!(copies["current"], json!([false, true]));
+    assert!(c.call("dashboards.desktop_question", json!({"target":old,"launcher":launch.id})).await.is_err());
+    assert!(launch.status(&c).await.unwrap().is_null());
+    k.shutdown().await;
+
+    let k = open(home, provider.clone());
+    let c = testkit::owner(&k);
+    k.start().await.unwrap();
+    assert_eq!(state(&k, &first["run_id"]), chausar_agents::run::RunState::Stopped);
+    assert!(provider.seen().is_empty());
+    let next = launch.ask(&c, REQUEST).await.unwrap();
+    assert_ne!(next["run_id"], first["run_id"]);
+    assert_eq!(launch.ask(&c, REQUEST).await.unwrap()["run_id"], next["run_id"]);
+    until(|| state(&k, &next["run_id"]) == chausar_agents::run::RunState::Done).await;
+    assert_eq!(launch.status(&c).await.unwrap()["text"], "Only the new question.");
+    assert_eq!(provider.seen().len(), 1);
+    std::fs::remove_file(file).unwrap();
+    assert!(c.call("dashboards.desktop_page", json!({"target":launch.target,"render":true})).await.is_err());
+    assert!(launch.status(&c).await.is_err());
+    k.shutdown().await;
+}

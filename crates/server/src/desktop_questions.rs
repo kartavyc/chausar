@@ -64,6 +64,8 @@ pub struct Grant {
     pub workspace: String,
     pub scope: String,
     approved: Vec<Ability>,
+    pub revision: Option<String>,
+    pub ask_epoch: Option<String>,
     #[serde(default)]
     pub owner: Option<String>,
 }
@@ -82,6 +84,14 @@ impl Grant {
             return Err(unavailable());
         }
         Ok(grant)
+    }
+
+    /// A later yes on the same version must not resume an earlier, withdrawn question.
+    pub fn question_scope(&self) -> String {
+        match &self.ask_epoch {
+            Some(epoch) => format!("{}-{epoch}", self.scope),
+            None => self.scope.clone(),
+        }
     }
 
     pub fn can_ask(&self) -> bool {

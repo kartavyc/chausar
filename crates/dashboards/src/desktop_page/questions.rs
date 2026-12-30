@@ -25,7 +25,19 @@ pub(super) fn target(grant: &Grant) -> Page {
         page: grant.target.page.clone(),
         version: grant.target.version,
         scope: Some(grant.scope.clone()),
+        launcher: Some(grant.id.clone()),
+        revision: grant.revision.clone(),
     }
+}
+
+pub(super) fn matches(grant: &Grant, ws: &str, page: &Page) -> bool {
+    grant.workspace == ws
+        && grant.target.id == page.id
+        && grant.target.page == page.page
+        && grant.target.version == page.version
+        && page.scope.as_deref() == Some(grant.scope.as_str())
+        && page.launcher.as_ref().is_none_or(|id| id == &grant.id)
+        && page.revision == grant.revision
 }
 
 pub(super) fn authorized(
@@ -34,24 +46,19 @@ pub(super) fn authorized(
     ws: &str,
     launcher: &str,
     page: &Page,
-) -> Result<(crate::doc::Page, Option<crate::question::Source>)> {
+) -> Result<(crate::doc::Page, Option<crate::question::Source>, String)> {
     let grant = Grant::read(k, launcher)?;
-    if grant.workspace != ws
-        || grant.target.id != page.id
-        || grant.target.page != page.page
-        || grant.target.version != page.version
-        || page.scope.as_deref() != Some(grant.scope.as_str())
-    {
+    if !matches(&grant, ws, page) {
         return Err(unavailable());
     }
-    let current = checked(k, db, ws, page)?;
-    Ok((current.page, current.source?))
+    let current = checked(k, db, ws, &target(&grant))?;
+    Ok((current.page, current.source?, grant.question_scope()))
 }
 
 pub(super) fn check_run(k: &Kernel, db: &Connection, ws: &str, key: &str) -> Result<()> {
     let (launcher, scope) = desktop::bound_scope(key).ok_or_else(unavailable)?;
     let grant = Grant::read(k, launcher)?;
-    if grant.workspace != ws || grant.scope != scope {
+    if grant.workspace != ws || grant.question_scope() != scope {
         return Err(unavailable());
     }
     checked(k, db, ws, &target(&grant))?.source.map(drop)
@@ -61,9 +68,8 @@ pub(super) async fn status(c: Ctx, i: QuestionStatus) -> Result<Option<DesktopQu
     let ws = host(&c)?;
     c.read(|db| {
         let db = db.unchecked_transaction()?;
-        authorized(&c.k, &db, ws, &i.launcher, &i.target)?;
-        let (first, last) =
-            desktop::key_range(&i.launcher, i.target.scope.as_deref().ok_or_else(unavailable)?);
+        let (_, _, scope) = authorized(&c.k, &db, ws, &i.launcher, &i.target)?;
+        let (first, last) = desktop::key_range(&i.launcher, &scope);
         Ok(db
             .query_row(
                 "SELECT id,state,CASE WHEN state='done' THEN result END FROM runs

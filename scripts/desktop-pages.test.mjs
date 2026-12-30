@@ -193,3 +193,27 @@ test("a reopened window follows its existing question without asking again", asy
   assert.equal(el("answer").textContent, "");
   assert.equal(el("answer").hidden, true);
 });
+
+test("reviewed refusals stay quiet on reopen and a chat audience is text only", async () => {
+  const refused = windowFixture({ ask: "denied", notify: "denied" });
+  await settle();
+  assert.equal(refused.el("permissions").hidden, true);
+  assert.equal(refused.el("ask").hidden, true);
+  assert.equal(refused.el("ask-permission").children.length, 0);
+  assert.equal(refused.el("notify-permission").children.length, 0);
+  assert.deepEqual(refused.calls.map(({ request }) => request.kind), ["view"]);
+
+  const { el, replies, tick } = windowFixture({
+    hindi: true, ask: "allowed", notify: "denied",
+    audience: { agent: "Ira", group: true, chat: "<script>Orders</script>" },
+  });
+  await settle();
+  assert.match(el("audience").textContent, /सभी लोग/);
+  assert.match(el("audience").textContent, /<script>Orders<\/script>/);
+  assert.equal(el("audience").children.length, 0);
+  replies.push("unavailable");
+  tick();
+  await settle();
+  assert.equal(el("audience").textContent, "");
+  assert.equal(el("page").srcdoc, undefined);
+});

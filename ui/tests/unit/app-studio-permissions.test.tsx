@@ -64,6 +64,20 @@ vi.mock("@/kit", () => ({
       {children}
     </button>
   ),
+  Choices: ({
+    value,
+    options,
+    onChange,
+  }: {
+    value?: string;
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }) =>
+    options.map((item) => (
+      <button key={item.value} aria-pressed={value === item.value} onClick={() => onChange(item.value)}>
+        {item.label}
+      </button>
+    )),
   Checkbox: ({
     label,
     checked,
@@ -193,4 +207,102 @@ it("shows separate saved decisions in Hindi and revokes just the selected instal
   });
   expect(host.textContent).toContain("Orders 1");
   expect(host.textContent).not.toContain("Orders 2");
+});
+
+it("reviews both new abilities, drops cancelled and stale choices, then saves one permission", async () => {
+  const target = { id: "d", page: "orders", version: 3 };
+  const copy = { id: "first", workspace: "shop", current: false, title: "Orders 1" };
+  const review = {
+    title: "<b>Orders</b>",
+    from: 2,
+    seen: "old",
+    available: true,
+    ask: false,
+    notify: false,
+    audience: { agent: "Ira", chat: "Packing", group: true },
+  };
+  state.invoke
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce([copy])
+    .mockResolvedValueOnce(review)
+    .mockResolvedValueOnce(review)
+    .mockRejectedValueOnce("stale")
+    .mockResolvedValueOnce({ ...review, seen: "fresh" })
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce([{ ...copy, current: true }]);
+  await act(async () =>
+    root.render(<DesktopPages workspace="shop" selection={{ title: "Orders", target }} labeled />),
+  );
+  await click("Desktop page launchers");
+  await click("Review update");
+  expect(host.textContent).toContain("From version 2 to version 3");
+  expect(host.textContent).toContain("Everyone there may see");
+  expect(host.textContent).toContain("<b>Orders</b>");
+  const disabled = () => button("Update launcher").attributes.has("disabled");
+  expect(disabled()).toBe(true);
+  await click("Allow questions");
+  expect(disabled()).toBe(true);
+  await click("Cancel");
+  await click("Review update");
+  await click("Block notifications");
+  expect(disabled()).toBe(true);
+  await click("Allow questions");
+  expect(disabled()).toBe(false);
+  await click("Update launcher");
+  expect(host.textContent).toContain("review the launcher again");
+  await click("Review update");
+  expect(disabled()).toBe(true);
+  await click("Block questions");
+  await click("Allow notifications");
+  await click("Update launcher");
+  expect(state.invoke).toHaveBeenNthCalledWith(7, "desktop_page_manage", {
+    request: {
+      workspace: "shop",
+      target,
+      kind: "update",
+      id: "first",
+      choices: { seen: "fresh", ask: false, notify: true },
+    },
+  });
+  expect(host.textContent).toContain("Launcher updated");
+  expect(host.textContent).toContain("Open launcher");
+});
+
+it("lets a Hindi reader withdraw existing questions without agreeing to new notifications", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  const target = { id: "d", page: "orders", version: 2 };
+  const copy = { id: "first", workspace: "shop", current: true, title: "Orders 1" };
+  state.invoke
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce([copy])
+    .mockResolvedValueOnce({
+      title: "Orders",
+      from: 2,
+      seen: "current",
+      ask: true,
+      notify: false,
+      available: true,
+    })
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce([copy]);
+  await act(async () =>
+    root.render(<DesktopPages workspace="shop" selection={{ title: "Orders", target }} labeled />),
+  );
+  await click("पेज के डेस्कटॉप शॉर्टकट");
+  await click(t("Review access"));
+  expect(host.textContent).toContain("पहले से अनुमति है · एआई से सवाल");
+  expect(button("सवाल पूछने दें").getAttribute("aria-pressed")).toBe("true");
+  await click("सवाल पूछने से रोकें");
+  expect(button("शॉर्टकट अपडेट करें").attributes.has("disabled")).toBe(true);
+  await click("सूचनाएँ रोकें");
+  await click("शॉर्टकट अपडेट करें");
+  expect(state.invoke).toHaveBeenNthCalledWith(4, "desktop_page_manage", {
+    request: {
+      workspace: "shop",
+      target,
+      kind: "update",
+      id: "first",
+      choices: { seen: "current", ask: false, notify: false },
+    },
+  });
 });

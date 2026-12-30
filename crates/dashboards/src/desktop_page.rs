@@ -1,6 +1,7 @@
 //! The packaged shell asks for one page, under the host owner's authority. Its
 //! launcher and isolated window hold neither an engine credential nor a general API.
 mod questions;
+mod upgrade;
 
 use crate::{data, doc::Doc, hash, question, render, store};
 use chausar_kernel::{Code, Ctx, Error, Kernel, Ms, Op, Result, Setup, base, new_id};
@@ -19,6 +20,9 @@ struct Page {
     version: u32,
     /// The native installation's saved scope. Omitted only when reviewing an installation.
     scope: Option<String>,
+    /// Native windows bind even a render to their own saved copy.
+    launcher: Option<String>,
+    revision: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -26,6 +30,7 @@ struct Page {
 struct View {
     target: Page,
     render: bool,
+    review_launcher: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -33,6 +38,11 @@ struct ViewResult {
     title: String,
     scope: String,
     records_omitted: bool,
+    ask_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audience: Option<upgrade::DesktopAudience>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upgrade: Option<upgrade::DesktopUpgrade>,
     #[serde(skip_serializing_if = "Option::is_none")]
     launcher: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,7 +101,20 @@ struct CheckedPage {
     source: Result<Option<question::Source>>,
 }
 
+fn check_copy(k: &Kernel, ws: &str, target: &Page) -> Result<()> {
+    if let Some(id) = &target.launcher {
+        let grant = desktop::Grant::installed(k, id)?;
+        if !questions::matches(&grant, ws, target) {
+            return Err(unavailable());
+        }
+    } else if target.revision.is_some() {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
 fn checked(k: &Kernel, db: &Connection, ws: &str, target: &Page) -> Result<CheckedPage> {
+    check_copy(k, ws, target)?;
     PageAccess::read(db, k.now())?.check(db, ws, target)
 }
 
@@ -108,8 +131,20 @@ impl PageAccess {
     }
 
     fn check(&self, db: &Connection, ws: &str, target: &Page) -> Result<CheckedPage> {
+        self.resolve(db, ws, target, false)
+    }
+
+    // Historical documents are used only to prove continuity of a grant, never to render or ask.
+    fn resolve(&self, db: &Connection, ws: &str, target: &Page, historical: bool) -> Result<CheckedPage> {
         let workspace = base::workspace(db, ws).map_err(|_| unavailable())?;
         let mut dashboard = store::get(db, self.now, ws, &target.id).map_err(|_| unavailable())?;
+        if historical && target.version < dashboard.version {
+            let mut doc = store::version_doc(db, ws, &target.id, target.version)?;
+            crate::doc::page_ids(&mut doc.pages);
+            dashboard.pages = doc.pages;
+            dashboard.title = doc.title;
+            dashboard.version = target.version;
+        }
         if workspace.state != base::WorkspaceState::Active
             || dashboard.version != target.version
             || chausar_kernel::hold::is_held(db, ws)?
@@ -168,7 +203,7 @@ async fn launcher_access(c: Ctx, i: LauncherAccess) -> Result<LauncherAccessResu
         let mut current = Vec::with_capacity(i.targets.len());
         for target in i.targets {
             // A current page only proves access to an installation when its saved scope matches.
-            let available = if target.scope.is_some() {
+            let available = if target.scope.is_some() && check_copy(&c.k, ws, &target).is_ok() {
                 match access.check(&snapshot, ws, &target) {
                     Ok(_) => true,
                     Err(e) if e.code == Code::NotFound => false,
@@ -208,7 +243,19 @@ async fn view(c: Ctx, i: View) -> Result<ViewResult> {
             checked(&c.k, &snapshot, ws, &i.target)
         })
     };
-    let CheckedPage { scope, workspace, mut page, .. } = read()?;
+    let (shown, upgrade) = if let Some(id) = &i.review_launcher {
+        if i.render || i.target.scope.is_some() || i.target.launcher.is_some() || i.target.revision.is_some()
+        {
+            return Err(unavailable());
+        }
+        let (shown, review) = upgrade::review(&c, ws, id, &i.target)?;
+        (shown, Some(review))
+    } else {
+        (read()?, None)
+    };
+    let CheckedPage { scope, workspace, mut page, source } = shown;
+    let ask_available = source.is_ok();
+    let audience = source.ok().flatten().map(upgrade::DesktopAudience::from);
     if i.render && i.target.scope.is_none() {
         return Err(unavailable());
     }
@@ -238,7 +285,10 @@ async fn view(c: Ctx, i: View) -> Result<ViewResult> {
     Ok(ViewResult {
         title,
         scope,
-        launcher: i.target.scope.is_none().then(|| new_id("pageapp")),
+        launcher: (i.target.scope.is_none() && upgrade.is_none()).then(|| new_id("pageapp")),
+        ask_available,
+        audience,
+        upgrade,
         html,
         records_omitted,
     })
@@ -267,10 +317,9 @@ pub(super) fn register(s: &mut Setup) {
                 return Err(unavailable());
             }
             let (launcher, request) = desktop::request_parts(&i.key).ok_or_else(unavailable)?;
-            let scope = i.target.scope.as_deref().ok_or_else(unavailable)?;
-            let mut input = c.read(|db| {
+            let (mut input, scope) = c.read(|db| {
                 let snapshot = db.unchecked_transaction()?;
-                let (page, source) = questions::authorized(&c.k, &snapshot, &ws, launcher, &i.target)?;
+                let (page, source, scope) = questions::authorized(&c.k, &snapshot, &ws, launcher, &i.target)?;
                 let mut input = json!({
                     "prompt": question,
                     "context": {"page": page.title},
@@ -278,9 +327,9 @@ pub(super) fn register(s: &mut Setup) {
                     "background": true,
                 });
                 question::address_launcher(&mut input, &i.target.id, source.as_ref());
-                Ok(input)
+                Ok((input, scope))
             })?;
-            let key = desktop::key(launcher, scope, request);
+            let key = desktop::key(launcher, &scope, request);
             let k = c.k.clone();
             input["key"] = json!(key);
             c.with_desktop_question(key.clone())

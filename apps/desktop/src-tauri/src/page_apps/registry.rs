@@ -16,6 +16,11 @@ pub(super) struct Grant {
     pub scope: String,
     pub hindi: bool,
     pub approved: BTreeSet<Ability>,
+    // A reviewed copy has explicit decisions for both abilities, including refusals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_epoch: Option<String>,
     // A legacy page scope stays intact for existing questions. Its account is recorded separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -25,7 +30,7 @@ pub(super) struct Grant {
 
 impl Grant {
     pub fn input(&self) -> Value {
-        json!({"id": self.target.id, "page": self.target.page, "version": self.target.version, "scope": self.scope})
+        json!({"id": self.target.id, "page": self.target.page, "version": self.target.version, "scope": self.scope, "launcher":self.id, "revision":self.revision})
     }
 
     pub fn manageable(&self, account: &str, current: bool) -> bool {
@@ -197,6 +202,8 @@ mod tests {
             scope: "first-account:page-version-one".into(),
             hindi: false,
             approved: BTreeSet::new(),
+            revision: None,
+            ask_epoch: None,
             owner: None,
             shortcut: None,
         };
