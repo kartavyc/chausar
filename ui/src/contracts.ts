@@ -3624,6 +3624,7 @@ export type ComputerTaskStarted = {
 
 export type ComputerUse = {
   workspace_id: string;
+  /** A native menu action can be bound to the session the owner saw. */
   revision?: number;
   reading_window?: boolean;
   workspace: string;
