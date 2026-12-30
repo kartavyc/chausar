@@ -59,13 +59,17 @@ pub(crate) fn discord_mode_changed(ctx: &Ctx, tx: &Tx, c: &Connection) -> Result
 
 /// After a restart, make sure every working connection is being polled.
 pub fn schedule_all(k: &Kernel) -> Result<()> {
+    let hub = k.ext::<Hub>().ok_or_else(|| Error::internal("connect hub missing"))?;
     k.db().write(|tx| {
         let rows: Vec<Connection> = {
             let mut q = tx.prepare("SELECT * FROM connections WHERE state IN ('ready','needs_attention')")?;
             q.query_map([], connection::load)?.collect::<chausar_kernel::rusqlite::Result<_>>()?
         };
         for c in &rows {
-            enqueue(tx, c)?;
+            // Older moves may have woken before the missing sign-in was recorded.
+            if connection::works(c) && !connection::expire_if_missing(tx, &hub, c)? {
+                enqueue(tx, c)?;
+            }
         }
         Ok(())
     })

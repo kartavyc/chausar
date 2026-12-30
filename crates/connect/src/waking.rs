@@ -25,7 +25,7 @@ fn w(
 pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
     let mut out = vec![];
     let mut q = c.prepare(
-        "SELECT id, label, connector, coalesce(account,'') FROM connections WHERE workspace_id=? AND state<>'removed' ORDER BY label",
+        "SELECT id, label, connector, coalesce(account,'') FROM connections WHERE workspace_id=? AND state<>'removed' AND method<>'none' ORDER BY label",
     )?;
     for r in q.query_map([ws], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))

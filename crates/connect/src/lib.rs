@@ -179,6 +179,9 @@ impl Module for Connect {
         waking::waking(c, ws).map(Some)
     }
     fn wake(&self, tx: &chausar_kernel::Tx, ws: &str, keep: &chausar_kernel::hold::Keep) -> Result<()> {
+        for account in connection::list(tx, ws, None)? {
+            connection::expire_if_missing(tx, &self.hub, &account)?;
+        }
         waking::wake(tx, ws, keep)
     }
     async fn start(&self, k: &Kernel) -> Result<()> {

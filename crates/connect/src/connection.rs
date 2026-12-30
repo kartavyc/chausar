@@ -261,6 +261,42 @@ pub fn works(c: &Connection) -> bool {
     matches!(c.state, ConnectionState::Ready | ConnectionState::NeedsAttention) && c.account.is_some()
 }
 
+/// Workspace transfers carry the account, but the vault stays on its engine.
+/// Check only names, in the same transaction as expiry, so a local repair wins.
+fn missing_sign_in(tx: &Tx, hub: &crate::Hub, c: &Connection) -> Result<bool> {
+    if !works(c) || c.method == SignInKind::None {
+        return Ok(false);
+    }
+    // An unavailable adapter is not evidence that the owner lost their sign-in.
+    let Ok((_, manifest)) = hub.connector(&c.connector) else { return Ok(false) };
+    let Some(method) = manifest.sign_in.iter().find(|s| s.kind == c.method) else { return Ok(false) };
+    let mut names = tx.prepare_cached("SELECT 1 FROM secrets WHERE name=?")?;
+    let mut saved = |field: &str| names.exists([secret_name(&c.id, field)]);
+    if matches!(c.method, SignInKind::Oauth | SignInKind::DeviceCode) {
+        // The app's client secret or a pending device code alone is not an account grant.
+        return Ok(!saved("access_token")? && !saved("refresh_token")?);
+    }
+    for field in method.fields.iter().filter(|f| f.secret && f.required) {
+        if !saved(&field.name)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn expire_if_missing(tx: &Tx, hub: &crate::Hub, c: &Connection) -> Result<bool> {
+    if !missing_sign_in(tx, hub, c)? {
+        return Ok(false);
+    }
+    let problem = if c.connector == crate::adapters::whatsapp_device::ID {
+        crate::adapters::whatsapp_device::expired().message
+    } else {
+        "Open Connections and sign in again.".into()
+    };
+    record_problem(tx, c, &problem, true)?;
+    Ok(true)
+}
+
 pub fn mark_problem(ctx: &Ctx, id: &str, why: &str, auth: bool) {
     let r = ctx.write(|tx| {
         let c = get_any(tx, id)?;
