@@ -15166,7 +15166,7 @@ export type ReadIn = {
   version?: number | null;
   /** `text` for text files (the default when the file is text), `base64` for exact bytes. */
   encoding?: Encoding | null;
-  /** For a local package.json only. Look up a TypeScript symbol in this exact release. */
+  /** Look up a TypeScript symbol in this exact release. Without a path or id, use node_modules/<package>/package.json in this workspace. */
   api?: ApiQuery | null;
 };
 
@@ -20215,6 +20215,8 @@ export type TeamAdminReview = {
   candidates: AdminCandidate[];
   current?: string | null;
   targets: AdminTarget[];
+  /** Selectable target device IDs keyed by candidate device ID. */
+  eligible_target_ids: Record<string, string[]>;
   current_targets?: AdminTarget[] | null;
 };
 

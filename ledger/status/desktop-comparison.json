@@ -312,8 +312,8 @@
       {
         "id": "OB-messaging-017",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-generated-ui.spec.ts",
-        "note": "Chat supports validated multi-field forms and sortable tables. Review selected rows or edited fields before quoting them. Stale data requires a reload. Only supported field types and reviewed controls are available."
+        "file": "ui/tests/e2e/chat-structured-answers.spec.ts",
+        "note": "English and Hindi owner tests cover a form, list and private account request returning to one conversation, duplicate prevention, dismissal, stale review, reload and resumption. Private inputs stay outside chat and model input. Generic Vault item selection remains open."
       },
       {
         "id": "OB-messaging-018",
@@ -1182,8 +1182,8 @@
       {
         "id": "OB-remote-008",
         "status": "partial",
-        "file": "ui/tests/e2e/team-admin.spec.ts",
-        "note": "The owner can review the exact agents and devices a confirmed manager may change. Local checks cover larger teams, cancellation, stale changes and closing affected sessions. Managers can only reduce access. Changing the host owner and broader delegated administration remain open."
+        "file": "crates/engine/tests/teammates/team_admin_scope.rs",
+        "note": "The owner can delegate reductions for reviewed agents and devices. The server supplies eligible devices for each manager even when names coincide. Tests cover stale selections, cancellation and revoked sessions. Host ownership transfer and wider administration remain open."
       },
       {
         "id": "OB-remote-009",
@@ -1314,8 +1314,8 @@
       {
         "id": "OB-workflows-012",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-proposals.spec.ts",
-        "note": "The preview totals known estimates by currency and shows which paid orders need approval, which may need it and which have no price. English and Hindi checks cover free steps and reopening a proposal without placing an order. Shared credits and conversion remain open."
+        "file": "ui/tests/e2e/workflow-credit-review.spec.ts",
+        "note": "The owner can record advisory credit estimates independently of per-currency quotes. Repeated steps and changed prices are visible. A refusal stops subsequent steps in the local order test. Provider credit rates, shared credits and conversion remain unavailable."
       },
       {
         "id": "OB-workflows-013",
@@ -1362,8 +1362,8 @@
       {
         "id": "OB-dashboards-007",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-report-starters.spec.ts",
-        "note": "Owners can prepare and revise five kinds of reports from saved records and dated evidence. The local starters distinguish estimates from facts. They do not establish the third-party templates’ scheduled research or collection of evidence from a connected calendar, email and public sources."
+        "file": "ui/tests/e2e/dashboard-report-inbox.spec.ts",
+        "note": "Five report starters distinguish evidence and estimates. Owners can add up to five dated Inbox citations, check them again before saving and replace them. Local copies do not update automatically. Calendar, web research and scheduled evidence collection remain open."
       },
       {
         "id": "OB-files-001",
@@ -1763,9 +1763,9 @@
       },
       {
         "id": "OB-desktop_shell-003",
-        "status": "partial",
-        "file": "apps/desktop/src-tauri/tests/quit_monitor.rs",
-        "note": "Two Cmd-Q presses within two seconds open the quit choice. A held key cannot confirm. Synthetic events exercise the Mac monitor, timing, focus changes and dialogs. Window closure and background work still need checking together in an installed app."
+        "status": "tested",
+        "file": "apps/desktop/src-tauri/tests/packaged_quit.py",
+        "note": "On Mac, a second Cmd-Q opens the quit decision. A held key cannot confirm. Local tests exercise the AppKit quit request and a packaged window closing during work, reopening on the same engine, cancelling, keeping work running and stopping the engine. The first packaged check loaded the updated native callback in a temporary copy."
       },
       {
         "id": "OB-desktop_shell-004",
@@ -1776,8 +1776,8 @@
       {
         "id": "OB-desktop_shell-005",
         "status": "partial",
-        "file": "ui/tests/e2e/dock.spec.ts",
-        "note": "The dock pins agents, separates drafts and keeps a reviewed screen question and reply with the selected agent. It offers side and size choices on the current display. Choosing another display directly and native placement remain open."
+        "file": "ui/tests/unit/dock-display.test.tsx",
+        "note": "The dock keeps pinned agents, separate drafts and reviewed screen replies. Owners can choose a display, side and size. A Mac fixture and UI checks cover positioning, temporary disconnection and return. Physical multi-display checks remain open."
       },
       {
         "id": "OB-desktop_shell-006",
@@ -1985,9 +1985,9 @@
       },
       {
         "id": "OB-developer-005",
-        "status": "partial",
-        "file": "crates/files/tests/api_reference.rs",
-        "note": "An agent can request a bounded section of TypeScript declarations from an installed package. Coverage is limited to local sources."
+        "status": "tested",
+        "file": "crates/agents/tests/sdk_reference.rs",
+        "note": "Eligible direct coding requests receive bounded, untrusted declarations from the installed JavaScript or TypeScript package, with version, symbol, path and lines. Local tests cover conflicts and missing or changed declarations. Nested projects need a manifest path. There is no network lookup."
       },
       {
         "id": "OB-developer-006",

@@ -121,6 +121,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Reports → Inventory | Correct a weekly stock report, read both tabs on a phone and reopen the saved result. | dashboard-shop-report | 1 | stock-desktop.png stock-phone.png |
 | Reports → Switch tabs | Correct invalid report content, keep the reading position across edits and discard a restricted report after revocation. | dashboard-report-tabs | 2 | |
 | Reports → Start with a question | Check figures and sources for five reports. Revise a saved report, preserve estimates and keep a chat request unsent. | dashboard-report-starters | 8 | meeting-brief.png research-hi.png |
+| Reports → Cite an Inbox message | Add dated evidence to a report. Review changed messages before saving and remove sources that no longer open. Check five sources on a narrow Hindi screen. | dashboard-report-inbox | 3 | |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 5 | team-post.png team-change.png team-post-hi.png |
 | Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
@@ -154,6 +155,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Home → Use computer | Start from Home, preserve the main draft and check the permission settings. | computer-home | 10 | computer-start.png computer-settings.png computer-narrow.png |
 | Content → Provider options | Change the provider, check its supported inputs and request a quote without placing an order. | content-provider-options | 2 | video-quote.png |
 | Chat → Forms and tables | Validate edits, filter rows, change a selection and quote the result without sending it. Reject stale, malformed and sensitive requests. | chat-generated-ui | 5 | form-beside.png table-selected.png hindi-narrow-form.png |
+| Chat → Answer in one conversation | Submit a form, choose an option, dismiss and return to a private connection request. Reopen the conversation and check that the answer appears once and private values stay out of history. | chat-structured-answers | 3 | completed.png private-review.png |
 | Chat → Interactive replies | Explore the data in a chart, inspect its source and render a diagram without loading remote content. | generated-replies | 13 | generated.png flow.png |
 | Voice → Address an agent by name | Pause or resume a reply by voice and reject a renamed recipient. Check Hindi commands, muted input, background speech and failed playback. | voice-turns | 4 | |
 | Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
@@ -415,6 +417,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Apps → Open a desktop link | Inspect a package, recover from a withdrawn preview and verify that opening a link installs nothing. | market-desktop-link | 4 | |
 | Workflows → Choose AI for one step | Review and publish a scheduled step without changing the agent or sending a prompt. | workflow-step-ai | 1 | |
 | Workflows → Media cost before a run | Compare known, free and unknown estimates after reopening in English and Hindi. No generation, approval or charge. | workflow-media-cost | 2 | |
+| Workflows → Decline a media order | Review repeated steps, estimated credits and charges separately. Decline the first order and check that the later steps stay stopped. | workflow-credit-review | 1 | |
 | Chat → Review multiple exports | Review one export at a time. Skip unreadable files, cancel, reload and reject duplicates in English and Hindi. | history-import-queue | 3 | |
 | Privacy → Daily machine usage | Inspect seven days of checks after restart. Deny a viewer and exclude the data from the support export. | resource-days | 1 | |
 | Workflows → Agent edits | Review changed steps and recover a draft after someone else saves first. | workflow-agent-edits | 2 | |
