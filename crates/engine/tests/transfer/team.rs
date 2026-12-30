@@ -39,6 +39,19 @@ async fn task(owner: &Ctx, writer: &Ctx, title: &str) -> Value {
     .await
 }
 
+async fn post(writer: &Ctx, chat: &Value, agents: &Value, text: &str, request: &str) -> Value {
+    let audience = op(writer, "people.audiences", json!({"for_post":true})).await;
+    op(
+        writer,
+        "messages.post_to_team",
+        json!({
+            "conversation_id":chat["id"], "text":text, "request_id":request,
+            "expected_agents":agents, "expected_access":audience[0]["review"]["revision"]
+        }),
+    )
+    .await
+}
+
 fn choose(review: &Value, author: &Value, target: &Value) -> Value {
     json!({"seen":review["seen"],"author":author["key"],"choice":{"action":"match","key":target["key"]}})
 }
@@ -60,10 +73,7 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     let chat =
         op(&shop, "conversations.create", json!({"kind":"group","title":"Shop notes","agent_ids":agents}))
             .await;
-    let revision =
-        op(&shop, "people.audiences", json!({"for_post":true})).await[0]["review"]["revision"].clone();
-    let message=op(&red,"messages.post_to_team",json!({"conversation_id":chat["id"],"text":"Red proof ready",
-        "request_id":"1aa3542a-18cb-48bb-ac74-fb0633fdbf1a","expected_agents":agents,"expected_access":revision})).await;
+    let message = post(&red, &chat, &agents, "Red proof ready", "1aa3542a-18cb-48bb-ac74-fb0633fdbf1a").await;
     let server = knows(&from.0, &to).await;
     let wake = op(&shop, "transfer.waking", json!({"workspace_id":ws})).await;
     let moved = op(
@@ -126,8 +136,10 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     );
     assert_eq!(op(&first_lee, "tasks.assigned", json!({})).await, json!([]));
     assert_eq!(op(&second_lee, "tasks.assigned", json!({})).await.as_array().unwrap().len(), 1);
-    assert_eq!(op(&owner, "messages.get", get).await["sender"], original["sender"]);
+    assert_eq!(op(&owner, "messages.get", get.clone()).await["sender"], original["sender"]);
     assert!(second_lee.call("messages.remove", json!({"id":message["id"]})).await.is_err());
+    let reply =
+        post(&second_lee, &chat, &agents, "Proof received", "55ad81d0-8b13-47d8-8d5f-c2ad97b96bbf").await;
     // A task that the receiving owner assigned and then cleared stays cleared,
     // including after a subsequent export to another host.
     let blue = op(&owner, "tasks.get", json!({"id":blue_task["id"]})).await;
@@ -149,14 +161,49 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     );
     let next = engine().await;
     let file = exported(&to.0, ws).await;
-    bring(&next, &file).await.unwrap();
-    let further = op(&next.ctx(Actor::Owner, Some(ws)), REVIEW, json!({})).await;
-    assert_eq!(further["authors"].as_array().unwrap().len(), 3);
-    assert!(!further.to_string().contains("Blue print"));
-    assert!(further["authors"].as_array().unwrap().iter().any(|a| a["key"] == red_ref["key"]
-        && a["messages"] == 1
-        && a["tasks"] == json!(["Red proof revised"])));
+    let archive = std::fs::read(&file).unwrap();
+    let contents = String::from_utf8_lossy(&archive);
+    for private in [
+        message["sender"]["device_id"].as_str().unwrap(),
+        device_id.as_str(),
+        picked["key"].as_str().unwrap(),
+        "Outside shop",
+    ] {
+        assert!(!contents.contains(private));
+    }
+    let imported = bring(&next, &file).await.unwrap();
+    let dest = next.ctx(Actor::Owner, Some(ws));
+    let further = op(&dest, REVIEW, json!({})).await;
+    assert_eq!(further["candidates"], json!([]));
     assert_eq!(count(&next, "SELECT count(*) FROM task_people"), 0);
+    let authors = further["authors"].as_array().unwrap();
+    // Two current members and only the historical author who still has a message.
+    assert_eq!(authors.len(), 3);
+    assert!(!further.to_string().contains("Blue print"));
+    assert_eq!(op(&dest, "messages.get", get).await["sender"], original["sender"]);
+    let received = op(&dest, "messages.get", json!({"id":reply["id"]})).await;
+    let writer = &received["sender"]["device_id"];
+    assert_ne!(writer, &red_ref["key"]);
+    let source = authors.iter().find(|a| a["key"] == red_ref["key"]).unwrap();
+    assert_eq!(source["messages"], 1);
+    assert_eq!(source["tasks"], json!([]));
+    let recipient = authors.iter().find(|a| &a["key"] == writer).unwrap();
+    assert_eq!(recipient["name"], "Lee");
+    assert_eq!(recipient["messages"], 1);
+    assert_eq!(recipient["tasks"], json!(["Red proof revised"]));
+    assert!(authors.iter().all(|a| a["matched"].is_null() && a["assigned"] == 0));
+
+    op(&dest, "transfer.wake", json!({"workspace_id":ws,"seen":imported["waking"]["content"]})).await;
+    let local = member(&dest, "Lee");
+    let review = op(&dest, REVIEW, json!({})).await;
+    op(&dest, MATCH, choose(&review, recipient, &review["candidates"][0])).await;
+    let alerts = op(&local, "tasks.assigned", json!({})).await;
+    assert_eq!(alerts.as_array().unwrap().len(), 1);
+    let task = op(&dest, "tasks.get", json!({"id":red_task["id"]})).await;
+    assert_eq!(task["responsibility"]["revision"], alerts[0]["revision"]);
+    for id in [&message["id"], &reply["id"]] {
+        assert!(local.call("messages.remove", json!({"id":id})).await.is_err());
+    }
     op(&owner, "devices.revoke", json!({"id":device_id})).await;
     let replacement = member(&owner, "Lee");
     let ended = op(&owner, MATCH, input).await;

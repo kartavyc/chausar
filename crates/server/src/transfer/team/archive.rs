@@ -47,14 +47,13 @@ pub(in crate::transfer) fn collect(
         return Ok((authors, senders));
     }
     let people = roster(k, db, ws)?;
-    let mut previous = BTreeMap::new();
     if let Some((_, mut counts)) = latest(db, ws)?
         && let Some(team) = counts.get_mut("_team")
     {
         let receipt: Receipt = serde_json::from_value(team.take())?;
         for mut a in receipt.authors {
-            if let Some(key) = receipt.decisions.get(&a.key).and_then(|d| d.target.as_ref()) {
-                previous.insert(key.clone(), a.key.clone());
+            // A match consumed these references. Current assignments come from task_people.
+            if receipt.decisions.get(&a.key).is_some_and(|d| d.target.is_some()) {
                 a.tasks.clear();
             }
             authors.push(a);
@@ -92,26 +91,36 @@ pub(in crate::transfer) fn collect(
             }
         }
     }
-    for a in &mut authors {
-        a.tasks.retain(|id| open.contains(id));
-        senders.insert(a.key.clone(), a.key.clone());
+    // Keep historical labels only while something still refers to them. A match
+    // transfers work, never authorship of messages written on either host.
+    if !authors.is_empty() {
+        let keys: Vec<_> = authors.iter().map(|a| &a.key).collect();
+        let mut messages = db.prepare(
+            "SELECT DISTINCT device_id FROM messages WHERE workspace_id=? AND sender='person'
+             AND device_id IN (SELECT value FROM json_each(?))",
+        )?;
+        let mut rows = messages.query([ws, &serde_json::to_string(&keys)?])?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            senders.insert(key.clone(), key);
+        }
+        authors.retain_mut(|a| {
+            a.tasks.retain(|id| open.contains(id));
+            !a.tasks.is_empty() || senders.contains_key(&a.key)
+        });
     }
     for (person, devices) in people {
-        let key = previous.remove(&person.key).unwrap_or_else(|| new_id("author"));
+        let key = new_id("author");
         let tasks = assigned.remove(&person.key).unwrap_or_default();
         for (id, _, _) in devices {
             senders.insert(id, key.clone());
         }
-        if let Some(a) = authors.iter_mut().find(|a| a.key == key) {
-            a.tasks = tasks;
+        let name = if instance::archive::valid_business(&person.name, &bridge) {
+            person.name
         } else {
-            let name = if instance::archive::valid_business(&person.name, &bridge) {
-                person.name
-            } else {
-                String::new()
-            };
-            authors.push(Author { key, name, tasks });
-        }
+            String::new()
+        };
+        authors.push(Author { key, name, tasks });
     }
     validate(k, &authors)?;
     Ok((authors, senders))
