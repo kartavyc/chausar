@@ -3945,6 +3945,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check the current file version before replacing it.",
+      "crate": "files"
+    },
+    {
       "text": "Check the desk record, the linked candidate and the last letter, then start erasure again.",
       "crate": "market"
     },
@@ -4611,6 +4615,10 @@
     {
       "text": "Choose a file path inside the remote computer folder.",
       "crate": "computer"
+    },
+    {
+      "text": "Choose a file up to 4 MB.",
+      "crate": "files"
     },
     {
       "text": "Choose a folder from this IMAP account.",
@@ -5574,6 +5582,10 @@
     },
     {
       "text": "Choose which workspaces this device sees.",
+      "crate": "server"
+    },
+    {
+      "text": "Choose who can use shared folders again after a move.",
       "crate": "server"
     },
     {
@@ -7835,6 +7847,10 @@
     {
       "text": "Folder",
       "crate": "connect"
+    },
+    {
+      "text": "Folder access changed. Review it again.",
+      "crate": "files"
     },
     {
       "text": "Folder contents",
@@ -13893,6 +13909,10 @@
       "crate": "market"
     },
     {
+      "text": "Previous version",
+      "crate": "files"
+    },
+    {
       "text": "Price",
       "crate": "content"
     },
@@ -15885,6 +15905,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review shared folders",
+      "crate": "files"
+    },
+    {
       "text": "Review sharing history",
       "crate": "market"
     },
@@ -16439,6 +16463,10 @@
     {
       "text": "Save profile changes from the owner review.",
       "crate": "agents"
+    },
+    {
+      "text": "Save shared files without a reply attachment or version note.",
+      "crate": "files"
     },
     {
       "text": "Save shared replies for this sending account",
@@ -17645,6 +17673,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Set shared folder access",
+      "crate": "files"
+    },
+    {
       "text": "Set the file permissions to 600 and open workspace instructions again.",
       "crate": "providers"
     },
@@ -17815,6 +17847,10 @@
     {
       "text": "Share this version with all workspaces on this service",
       "crate": "market"
+    },
+    {
+      "text": "Shared folder access",
+      "crate": "files"
     },
     {
       "text": "Shared instructions or style changed. Reopen them to check the latest text.",
@@ -24693,6 +24729,10 @@
       "crate": "files"
     },
     {
+      "text": "This folder name is already in use.",
+      "crate": "files"
+    },
+    {
       "text": "This folder name is already set to be checked for new mail.",
       "crate": "connect"
     },
@@ -25519,6 +25559,10 @@
     {
       "text": "This setting changed elsewhere. Review the current permissions and try again.",
       "crate": "agents"
+    },
+    {
+      "text": "This shared folder is unavailable.",
+      "crate": "files"
     },
     {
       "text": "This shared item changed or is unavailable. Check the original before sharing again.",
@@ -26579,6 +26623,10 @@
     {
       "text": "Use a shorter name.",
       "crate": "agents"
+    },
+    {
+      "text": "Use a simple name without a folder path.",
+      "crate": "files"
     },
     {
       "text": "Use a single email address without a display name.",

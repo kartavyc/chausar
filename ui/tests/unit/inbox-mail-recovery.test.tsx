@@ -15,6 +15,7 @@ let token = "one",
   page: Document,
   root: Root;
 let type: (next: string) => void;
+let finishAction: (() => void) | undefined;
 const file = { id: "f", name: "price.csv", path: "old/price.csv", sha256: "a".repeat(64), version: 2 };
 const saved = {
   key: "edited",
@@ -27,7 +28,12 @@ const saved = {
 vi.mock("@/engine", () => ({
   useCurrentServer: () => ({ token }),
   useCall: () => call,
-  useAction: (name: string) => ({ mutate: (input: unknown) => manual(name, input) }),
+  useAction: (name: string) => ({
+    mutate: (input: unknown, callbacks?: { onSettled?: () => void }) => {
+      finishAction = callbacks?.onSettled;
+      manual(name, input);
+    },
+  }),
 }));
 vi.mock("@/shell/role", () => ({ useMay: () => true }));
 vi.mock("@/shell/panel", () => ({ canOpen: () => false }));
@@ -101,6 +107,7 @@ const advance = () =>
   });
 beforeEach(() => {
   token = "one";
+  finishAction = undefined;
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   page = new Document();
@@ -168,7 +175,7 @@ it("keeps an earlier message stale in Hindi, including its Cc and file, until re
   expect(button("Save as draft").getAttribute("disabled")).toBe("");
   await advance();
   expect(call).toHaveBeenCalledTimes(1);
-  await click("Discard unsaved reply");
+  await click("Discard reply");
   expect(call).toHaveBeenLastCalledWith(
     "inbox.keep_mail_reply",
     expect.objectContaining({ version: "v1", reply: undefined }),
@@ -251,14 +258,14 @@ it("keeps the text visible when removal fails and waits for a fresh version befo
     .mockResolvedValueOnce({ version: "v2", reply: saved })
     .mockResolvedValueOnce({ version: "gone" });
   await show();
-  await click("Discard unsaved reply");
+  await click("Discard reply");
   expect(page.body.textContent).toContain(saved.text);
-  expect(button("Discard unsaved reply").getAttribute("disabled")).toBe("");
+  expect(button("Discard reply").getAttribute("disabled")).toBe("");
   await click("Check again");
   await act(async () => {
     await mailLogin(token);
   });
-  await click("Discard unsaved reply");
+  await click("Discard reply");
   expect(call).toHaveBeenLastCalledWith(
     "inbox.keep_mail_reply",
     expect.objectContaining({ version: "v2", reply: undefined }),
@@ -275,7 +282,7 @@ it("compares the empty version before discarding when the first save answer was 
   await show();
   await act(() => type("possibly saved"));
   await advance();
-  await click("Discard unsaved reply");
+  await click("Discard reply");
   expect(call).toHaveBeenLastCalledWith(
     "inbox.keep_mail_reply",
     expect.objectContaining({ version: "empty", reply: undefined }),
@@ -297,4 +304,65 @@ it("keeps the open reply mounted while rechecking a new message without reusing 
   expect(button("Save as draft")).toBe(original);
   expect(button("I reviewed the changes")).toBeDefined();
   expect(call).toHaveBeenCalledTimes(2);
+});
+
+it.each([false, true])("checks the exact outbox edit after a failed send, prior save %s", async (prior) => {
+  call.mockResolvedValueOnce({ version: "empty" });
+  await show();
+  if (prior) {
+    call.mockResolvedValueOnce({ version: "earlier" });
+    await act(() => type("first price"));
+    await advance();
+  }
+  await act(() => type("updated price"));
+  await click("Send");
+  const [op, input] = manual.mock.calls[0]!;
+  expect(op).toBe("inbox.send");
+  expect(input.key).toBeTruthy();
+  call.mockResolvedValueOnce({ version: "outbox", submitted_key: input.key });
+  await act(async () => {
+    finishAction!();
+  });
+  await act(async () => {
+    await mailLogin(token);
+  });
+  expect(call.mock.calls.at(-1)).toEqual([
+    "inbox.mail_recovery",
+    expect.objectContaining({ check_key: input.key }),
+  ]);
+  const reads = call.mock.calls.length;
+  await advance();
+  expect(call).toHaveBeenCalledTimes(reads);
+  expect(page.body.textContent).not.toContain("updated price");
+  expect(page.body.textContent).not.toContain("Check again");
+  expect(manual).toHaveBeenCalledTimes(1);
+  call.mockResolvedValueOnce({ version: "next" });
+  await act(() => type("a new reply"));
+  await advance();
+  expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "outbox", reply: { text: "a new reply" } });
+});
+
+it("keeps later typing when an earlier send reaches the outbox during a recheck", async () => {
+  call.mockResolvedValueOnce({ version: "empty" });
+  await show();
+  await act(() => type("first"));
+  await click("Send");
+  const submitted_key = manual.mock.calls[0]![1].key;
+  const response = Promise.withResolvers<{ version: string; submitted_key: string }>();
+  call.mockReturnValueOnce(response.promise);
+  await act(async () => {
+    finishAction!();
+  });
+  await act(async () => {
+    await mailLogin(token);
+  });
+  await act(() => type("second"));
+  await act(async () => {
+    response.resolve({ version: "outbox", submitted_key });
+  });
+  expect(page.body.textContent).toContain("second");
+  call.mockResolvedValueOnce({ version: "second" });
+  await advance();
+  expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ version: "outbox", reply: { text: "second" } });
+  expect(manual).toHaveBeenCalledTimes(1);
 });

@@ -1,3 +1,4 @@
+import { Send, Trash2 } from "lucide-react";
 import { copyWarning, editCc, replyAll, typedOnly, type ReplyCc } from "./copies";
 import { useRef, useState } from "react";
 import type { ThreadView, InboxMessage } from "@/contracts";
@@ -233,20 +234,23 @@ export function Composer({
           ))}
         </List>
       )}
-      <p className="text-sm font-medium wrap-anywhere">
-        {account
-          ? t("From {account} to {person}", { account, person: recipient })
-          : t("Reply to {recipient}", { recipient })}
-      </p>
-      {email && (
-        <p className="text-sm text-fg2 wrap-anywhere">
-          {t("Subject")} · <bdi>{shownSubject || t("No subject")}</bdi>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-sm font-medium wrap-anywhere">
+          {account
+            ? t("From {account} to {person}", { account, person: recipient })
+            : t("Reply to {recipient}", { recipient })}
         </p>
-      )}
+        {email && (
+          <p className="text-sm text-fg2 wrap-anywhere">
+            {t("Subject")} · <bdi>{shownSubject || t("No subject")}</bdi>
+          </p>
+        )}
+      </div>
       {(offer || cc) && (
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1 basis-48">
             <Field
+              className="grid grid-cols-[auto_1fr] items-center gap-x-3 text-sm text-fg2 [&>p]:col-span-full"
               label={t("Cc")}
               error={warning}
               hint={
@@ -255,6 +259,8 @@ export function Composer({
             >
               <Input
                 autoComplete="off"
+                className="min-w-0 border-transparent border-b-line bg-transparent hover:border-line"
+                placeholder={t("Copy someone else (optional)")}
                 inputMode="email"
                 value={cc?.value ?? ""}
                 disabled={busy || listening || stale || !offer}
@@ -354,42 +360,47 @@ export function Composer({
         disabled={busy || listening}
         remove={(p) => pick(files.filter((f) => f.id !== p.id))}
       />
-      {recovery?.notice}
-      {email && occupied && (
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          {!recovery && (
-            <p className="text-xs text-mute">
-              {mayDraft
-                ? t("Save as draft to keep this reply after a reload.")
-                : t("Reloading closes this unsaved reply.")}
-            </p>
-          )}
-          <Button
-            size="sm"
-            kind="ghost"
-            disabled={busy || listening || recovery?.pending || recovery?.blockDiscard}
-            onClick={async () => {
-              recovery?.begin();
-              if (
-                await confirm({
-                  title: t("Discard this reply?"),
-                  action: t("Discard unsaved reply"),
-                  danger: true,
-                })
-              ) {
-                if (recovery) recovery.discard(key);
-                else clear(scope, key);
-                editor.current?.focus();
-              } else recovery?.settled();
-            }}
-          >
-            {t("Discard unsaved reply")}
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 empty:hidden">
+        {recovery?.notice}
+        {email && occupied && (
+          <>
+            {!recovery && (
+              <p className="text-xs text-mute">
+                {mayDraft
+                  ? t("Save as draft to keep this reply after a reload.")
+                  : t("Reloading closes this unsaved reply.")}
+              </p>
+            )}
+            <Button
+              size="sm"
+              kind="ghost"
+              icon={Trash2}
+              className="ms-auto"
+              disabled={busy || listening || recovery?.pending || recovery?.blockDiscard}
+              onClick={async () => {
+                recovery?.begin();
+                if (
+                  await confirm({
+                    title: t("Discard this reply?"),
+                    action: t("Discard reply"),
+                    danger: true,
+                  })
+                ) {
+                  if (recovery) recovery.discard(key);
+                  else clear(scope, key);
+                  editor.current?.focus();
+                } else recovery?.settled();
+              }}
+            >
+              {t("Discard reply")}
+            </Button>
+          </>
+        )}
+      </div>
       {maySpeak && <VoiceLine v={voice} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button
+          icon={copying ? undefined : Send}
           kind={uncertain || (saved.length && !occupied) ? "plain" : "primary"}
           busy={busy}
           disabled={

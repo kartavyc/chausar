@@ -1,3 +1,4 @@
+import { ListFilter } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Connection, Input as Request, Output } from "@/contracts";
 import { asError, type EngineError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
@@ -44,7 +45,7 @@ function FilingControl({ target, label }: { target: Request<typeof list>; label:
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <Button size="sm" ref={opener} onClick={() => setOpen(true)}>
+      <Button size="sm" kind="ghost" icon={ListFilter} ref={opener} onClick={() => setOpen(true)}>
         {t("Email filing rules")}
       </Button>
       {open && <Manage target={target} label={label} opener={opener} close={() => setOpen(false)} />}

@@ -48,7 +48,7 @@ test("reviews the original IMAP account and email, verifies Seen, and moves to t
       await expect(viewer.locator("main").first()).toBeVisible();
       await viewer.goto(app.url + path);
       await expect(viewer.getByText("Details for December invoice", { exact: true })).toBeVisible();
-      await expect(viewer.getByRole("button", { name: "Change mailbox read status" })).toHaveCount(0);
+      await expect(viewer.getByRole("button", { name: "Mark read or unread" })).toHaveCount(0);
       await expect(viewer.getByRole("button", { name: "Move email" })).toHaveCount(0);
       expect(desk.commands.filter((cmd) => /^(LIST|SELECT|UID (STORE|MOVE))/.test(cmd))).toEqual([]);
     } finally {
@@ -62,7 +62,7 @@ test("reviews the original IMAP account and email, verifies Seen, and moves to t
     const sibling = page.getByRole("listitem").filter({
       has: page.getByText("Details for Leave this email here", { exact: true }),
     });
-    const mark = original.getByRole("button", { name: "Change mailbox read status", exact: true });
+    const mark = original.getByRole("button", { name: "Mark read or unread", exact: true });
     const move = original.getByRole("button", { name: "Move email", exact: true });
     await expect(mark).toBeEnabled();
     await expect
@@ -329,7 +329,7 @@ test("stale reviews write nothing and lost IMAP answers stay unconfirmed after r
     const markPath = "/inbox?t=" + marked.thread.id;
     const movePath = "/inbox?t=" + moved.thread.id;
     await app.open(page, markPath, workspace);
-    const mark = page.getByRole("button", { name: "Change mailbox read status" });
+    const mark = page.getByRole("button", { name: "Mark read or unread" });
     const markReview = page.getByRole("dialog", { name: "Review mailbox read status" });
     await mark.click();
     await select(markReview, "Set mailbox read status to", "Read on the server");
@@ -375,11 +375,11 @@ test("stale reviews write nothing and lost IMAP answers stay unconfirmed after r
     });
     await page.reload();
     await expect(page.getByText(/ईमेल के .* में जाने की पुष्टि नहीं हुई/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "ईमेल दूसरे फ़ोल्डर में ले जाएँ", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "फ़ोल्डर बदलें", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "रसीद देखें", exact: true })).toBeVisible();
     await page.goto(app.url + markPath);
     await expect(page.getByText(/पढ़ने की स्थिति में बदलाव की पुष्टि नहीं हुई/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "मेल खाते में पढ़ने की स्थिति बदलें" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "पढ़ने की स्थिति" })).toBeDisabled();
     expect(desk.commands.filter((cmd) => cmd.startsWith("UID MOVE"))).toHaveLength(1);
     expect(desk.commands.filter((cmd) => cmd.startsWith("UID STORE"))).toHaveLength(1);
   } finally {

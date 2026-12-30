@@ -86,23 +86,32 @@ export function MailComposer(props: Props) {
 
   // Read outside the query cache. Never let a slow read replace new typing,
   // or adopt somebody else's version as the base of this window's edits.
-  const opened = useEffectEvent((editor: MailEditor, version: string, saved?: UnfinishedReply | null) => {
-    const local = drafts[scope];
-    if (saved && !local) {
-      put(scope, reopen(saved));
-      set({ editor, version, stored: saved.key, status: "restored" });
-    } else if (local && local.key !== saved?.key && local.checkpoint !== saved?.key) {
-      if (local.key === local.checkpoint) {
+  const currentEdit = useEffectEvent(() => drafts[scope]?.key);
+  const opened = useEffectEvent(
+    (editor: MailEditor, version: string, saved?: UnfinishedReply | null, submitted?: string | null) => {
+      const local = drafts[scope];
+      // A failed dispatch can still leave the exact edit in the outbox. Never
+      // autosave or resend that edit, and never clear later typing on its behalf.
+      if (local && local.key === submitted) {
         clear(scope, local.key);
         if (saved) put(scope, reopen(saved));
         set({ editor, version, stored: saved?.key, status: saved ? "restored" : "ready" });
-      } else set({ status: "conflict", separate: true });
-    } else {
-      if (saved && local && local.checkpoint !== saved.key)
-        props.checkpoint?.(scope, local.checkpoint, saved.key);
-      set({ editor, version, stored: saved?.key, status: "ready" });
-    }
-  });
+      } else if (saved && !local) {
+        put(scope, reopen(saved));
+        set({ editor, version, stored: saved.key, status: "restored" });
+      } else if (local && local.key !== saved?.key && local.checkpoint !== saved?.key) {
+        if (local.key === local.checkpoint) {
+          clear(scope, local.key);
+          if (saved) put(scope, reopen(saved));
+          set({ editor, version, stored: saved?.key, status: saved ? "restored" : "ready" });
+        } else set({ status: "conflict", separate: true });
+      } else {
+        if (saved && local && local.checkpoint !== saved.key)
+          props.checkpoint?.(scope, local.checkpoint, saved.key);
+        set({ editor, version, stored: saved?.key, status: "ready" });
+      }
+    },
+  );
 
   useEffect(() => {
     let live = true;
@@ -122,8 +131,8 @@ export function MailComposer(props: Props) {
               ? editor
               : undefined,
         }));
-        const result = await call("inbox.mail_recovery", editor);
-        if (live) opened(editor, result.version, result.reply);
+        const result = await call("inbox.mail_recovery", { ...editor, check_key: currentEdit() });
+        if (live) opened(editor, result.version, result.reply, result.submitted_key);
       } catch {
         if (live) set({ status: "failed" });
       }

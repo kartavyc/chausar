@@ -39,7 +39,10 @@ function lines(s: Socket, on: (line: string) => void) {
   s.on("error", () => {});
 }
 
-export async function standInMail(afterData?: Promise<"confirm" | "disconnect">): Promise<StandInMail> {
+export async function standInMail(
+  afterData?: Promise<"confirm" | "disconnect">,
+  refuseRecipient = false,
+): Promise<StandInMail> {
   const sent: Sent[] = [];
   const inbox: { raw: string; received: string }[] = [];
   const smtp = createServer((s) => {
@@ -73,6 +76,10 @@ export async function standInMail(afterData?: Promise<"confirm" | "disconnect">)
         from = line.slice(10).replace(/[<>]/g, "").trim();
         s.write("250 ok\r\n");
       } else if (cmd.startsWith("RCPT TO:")) {
+        if (refuseRecipient) {
+          s.write("550 No such recipient\r\n");
+          return;
+        }
         to.push(line.slice(8).replace(/[<>]/g, "").trim());
         s.write("250 ok\r\n");
       } else if (cmd === "DATA") {

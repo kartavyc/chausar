@@ -1,3 +1,4 @@
+import { FolderInput, MailOpen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Connection, InboxMessage, Thread } from "@/contracts";
@@ -197,15 +198,19 @@ export function MailControls({
         {canMark && (
           <Button
             size="sm"
+            icon={MailOpen}
+            kind="ghost"
             aria-disabled={blocked("mark") || busy || undefined}
             onClick={(e) => start("mark", e.currentTarget)}
           >
-            {t("Change mailbox read status")}
+            {t("Mark read or unread")}
           </Button>
         )}
         {canMove && (
           <Button
             size="sm"
+            icon={FolderInput}
+            kind="ghost"
             aria-disabled={blocked("move") || busy || undefined}
             onClick={(e) => start("move", e.currentTarget)}
           >

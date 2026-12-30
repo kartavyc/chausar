@@ -8790,6 +8790,8 @@ export type MailEditor = {
   mail_edit: string;
   reply_revision: string;
   login: string;
+  /** Check whether this exact edit reached the outbox before a lost or failed response. */
+  check_key?: string | null;
 };
 
 /** One provider folder eligible for new-mail checks. */
@@ -8822,6 +8824,8 @@ export type MailPdfPage = {
 
 export type MailRecovery = {
   version: string;
+  /** The edit is already in this thread's outbox. This does not confirm delivery. */
+  submitted_key?: string | null;
   reply?: UnfinishedReply | null;
 };
 
@@ -18043,6 +18047,15 @@ export type SetServerGuidance = {
   shared: WorkspaceGuidance;
 };
 
+export type SetSharedFolder = {
+  workspace_id: string;
+  revision: string;
+  name: string;
+  create: boolean;
+  /** Complete, reviewed selection. An empty selection keeps the owner's files. */
+  grants: Record<string, SharedFolderAccess>;
+};
+
 export type SetSpendingLimit = {
   workspace_id: string;
   revision: string;
@@ -18173,6 +18186,27 @@ export type ShareBusinessNote = {
 };
 
 export type ShareState = "queued" | "sent" | "stopped" | "uncertain" | "purging" | "purged" | "purge_uncertain";
+
+export type SharedFolder = {
+  name: string;
+  path: string;
+  grants: Record<string, SharedFolderAccess>;
+};
+
+export type SharedFolderAccess = "read" | "write";
+
+export type SharedFolderAgent = {
+  id: string;
+  name: string;
+  active: boolean;
+};
+
+export type SharedFolderReview = {
+  workspace_id: string;
+  revision: string;
+  agents: SharedFolderAgent[];
+  folders: SharedFolder[];
+};
 
 export type SharedPageField = {
   revision: string;
@@ -24628,6 +24662,10 @@ export interface Ops {
   "files.search": { input: SearchIn; output: Hit[] };
   /** Set the file space limit (admin) */
   "files.set_quota": { input: QuotaIn; output: Done };
+  /** Set shared folder access (admin) */
+  "files.set_shared_folder": { input: SetSharedFolder; output: SharedFolderReview };
+  /** Review shared folders (read) */
+  "files.shared_folders": { input: Empty; output: SharedFolderReview };
   /** Take a snapshot (write) */
   "files.snapshot": { input: SnapshotIn; output: Snapshot2 };
   /** Compare a snapshot with now (read) */
