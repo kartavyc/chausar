@@ -294,16 +294,19 @@ test("a discard review cannot remove a draft replaced by another client", async 
     await reply.button("Discard from mailbox").click();
     await expect(reply.dialog.getByText(first, { exact: true })).toBeVisible();
     // A mail app replaces the same Message-ID under a new UID during review.
-    const external = mailbox.drafts.get(11)! + "\r\nPlease confirm the colours.";
-    mailbox.replaceElsewhere(11, external);
+    const [original] = await mailbox.visit();
+    const [, external] = await mailbox.visit("append", original!.uid);
+    expect(external!.id).toBe(original!.id);
+    expect(await mailbox.visit("remove", original!.uid)).toEqual([external]);
+    const writes = mailbox.writes();
     await reply.button("Discard mailbox draft").click();
     await expect(reply.dialog).toContainText("The mailbox or draft changed.");
     await expect(reply.button("Discard mailbox draft")).toHaveCount(0);
     await reply.screenshot(info, "stale-discard");
     await reply.close();
     await expect(reply.editor).toHaveValue(first);
-    expect(mailbox.writes()).toEqual([append]);
-    expect(mailbox.drafts.get(12)).toBe(external);
+    expect(mailbox.writes()).toEqual(writes);
+    expect(await mailbox.visit()).toEqual([external]);
     await nothingSent();
   } finally {
     await mailbox.stop();
@@ -373,6 +376,120 @@ test("a changed file leaves both originals intact when copying just the words", 
       await expect(fresh.getByText("Saved on this computer. Nothing sent.", { exact: true })).toBeVisible();
       expect(mailbox.writes()).toEqual([append]);
       expect(mailbox.drafts.get(11)).toBe(original);
+      await nothingSent();
+    } finally {
+      await fresh.close();
+    }
+  } finally {
+    await mailbox.stop();
+  }
+});
+
+test("an independent IMAP editor replaces a reply during review and the local edit survives restart", async ({
+  app,
+  browser,
+  page,
+}) => {
+  test.setTimeout(65_000);
+  const mailbox = await draftMailbox();
+  try {
+    const { ws, path, nothingSent } = await orders(app, mailbox);
+    const local = await openReply(app, page, ws, path);
+    const initial = "We can supply 120 diaries.";
+    const unsent = "Wait for a paper sample before quoting.";
+    await app.call("files.write", { path: "Rates.txt", text: "Price per diary" }, ws);
+    await local.button("Attach a file").click();
+    await local.dialog.getByRole("button", { name: /Rates.txt/ }).click();
+    await local.button("Attach this version").click();
+    await local.copies.fill(cc);
+    await local.type(initial);
+    await local.review(initial);
+    await local.save();
+    await local.close();
+
+    const original = await mailbox.visit();
+    expect(original).toEqual([
+      {
+        uid: expect.any(String),
+        digest: expect.any(String),
+        id: expect.stringMatching(/^<.+@chausar\.local>$/),
+        sender: mailbox.address,
+        to: ["office@school.test"],
+        cc: [cc],
+        bcc: [],
+        subject: "Re: " + subject,
+        text: initial,
+        files: [["Rates.txt", "Price per diary"]],
+        parent,
+        references: root + " " + parent,
+      },
+    ]);
+    const first = original[0]!;
+    await local.inspect();
+    await expect(local.dialog).toContainText("Your local reply matches the mailbox draft.");
+    await expect(local.button("Replace mailbox draft")).toHaveCount(0);
+    await local.close();
+    await local.type(unsent);
+    await local.review(unsent);
+    await expect(local.dialog).toContainText("Your local reply is newer than the mailbox draft.");
+
+    const both = await mailbox.visit("append", first.uid);
+    expect(both).toEqual([
+      first,
+      {
+        ...first,
+        uid: expect.any(String),
+        digest: expect.any(String),
+        cc: ["estimates@stationery.test"],
+        subject: "Re: Revised quantities",
+        text: "Please check the revised rate.",
+        files: [["Rates.txt", "Revised price"]],
+      },
+    ]);
+    const external = both[1]!;
+    expect(external.uid).not.toBe(first.uid);
+    expect(external.digest).not.toBe(first.digest);
+    await local.button("Replace mailbox draft").click();
+    await expect(local.dialog).toContainText("We can’t tell which version is newer.");
+    expect(await mailbox.visit()).toEqual(both);
+    await local.close();
+    expect(await mailbox.visit("remove", first.uid)).toEqual([external]);
+    await page.close();
+    await app.kill();
+    await app.restart();
+    const fresh = await browser.newPage();
+    try {
+      const restored = await openReply(app, fresh, ws, path);
+      await expect(restored.editor).toHaveValue(unsent);
+      await expect(restored.copies).toHaveValue(cc);
+      await restored.inspect();
+      await expect(restored.dialog).toContainText("We can’t tell which version is newer.");
+      await expect(restored.dialog).toContainText(unsent);
+      await expect(restored.dialog).toContainText(cc);
+      await expect(restored.dialog).not.toContainText("estimates@stationery.test");
+      await expect(restored.button("Replace mailbox draft")).toHaveCount(0);
+      await expect(restored.button("Discard from mailbox")).toHaveCount(0);
+      await expect(restored.button("Copy to reply")).toHaveCount(0);
+      await restored.close();
+      await fresh.getByRole("button", { name: /^Local drafts/ }).click();
+      await restored.dialog.getByRole("textbox", { name: "Draft name" }).fill("Check rates");
+      await restored.button("Copy text only").click();
+      await expect(restored.editor).toHaveValue(unsent);
+      await expect(restored.copies).toHaveValue("");
+      await expect(restored.button("Remove Rates.txt from reply")).toHaveCount(0);
+      await fresh.getByRole("button", { name: /^Local drafts/ }).click();
+      await restored.button("Continue Unnamed draft").click();
+      await expect(restored.editor).toHaveValue(unsent);
+      await expect(restored.copies).toHaveValue(cc);
+      await expect(restored.button("Remove Rates.txt from reply")).toBeVisible();
+      expect(await mailbox.visit()).toEqual([external]);
+
+      // Deleting the replacement must not permit a fresh APPEND.
+      expect(await mailbox.visit("remove", external.uid)).toEqual([]);
+      await restored.inspect();
+      await expect(restored.dialog).toContainText("We can’t tell which version is newer.");
+      await expect(restored.button("Save to mailbox")).toHaveCount(0);
+      expect(await mailbox.visit()).toEqual([]);
       await nothingSent();
     } finally {
       await fresh.close();

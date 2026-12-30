@@ -193,3 +193,28 @@ async fn withholding_while_waiting_for_continuation_stops_every_byte() {
     assert!(c.call(REVIEW, read_only(&req)).await.unwrap()["previous"].is_null());
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn fresh_review_of_same_files_reuses_receipt_and_only_the_same_editor_can_be_newer() {
+    let (k, state, mut req) = fixture(Autonomy::Prepare).await;
+    let c = testkit::owner(&k);
+    let first = pin(&c, "Rates.txt", b"one").await;
+    keep(&c, &mut req, true, json!([first])).await;
+    let receipt = c.call(SAVE, review(&c, &req).await).await.unwrap();
+    let shown = c.call(REVIEW, req.clone()).await.unwrap();
+    assert_eq!(shown["comparison"], "same");
+    let confirmed = json!({"request":req,"review":shown["review"]});
+    assert_eq!(c.call(SAVE, confirmed).await.unwrap(), receipt);
+    assert_eq!(state.lock().unwrap().last, 11);
+
+    // Same letter and filename, different bytes. No reliance on a clock tick.
+    let second = pin(&c, "Rates.txt", b"two").await;
+    keep(&c, &mut req, true, json!([second])).await;
+    let shown = c.call(REVIEW, req.clone()).await.unwrap();
+    assert_eq!(shown["comparison"], "local_newer");
+    assert!(shown["previous_files"][0]["pin"].is_null());
+    keep(&c, &mut req, false, json!([second])).await;
+    assert_eq!(c.call(REVIEW, req).await.unwrap()["comparison"], "unknown");
+    assert_eq!(state.lock().unwrap().last, 11);
+    k.shutdown().await;
+}

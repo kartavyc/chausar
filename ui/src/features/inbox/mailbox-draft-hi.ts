@@ -1,4 +1,14 @@
 export const mailboxDraftHi = {
+  "Your local reply": "इस कंप्यूटर पर आपका जवाब",
+  "Your local reply matches the mailbox draft. There’s nothing to save.":
+    "इस कंप्यूटर पर आपका जवाब और मेलबॉक्स का ड्राफ़्ट एक जैसे हैं। सहेजने के लिए कोई बदलाव नहीं है।",
+  "Your local reply is newer than the mailbox draft.": "इस कंप्यूटर पर आपका जवाब मेलबॉक्स के ड्राफ़्ट से नया है।",
+  "These drafts differ. We can’t tell which version is newer.":
+    "दोनों ड्राफ़्ट अलग हैं। पता नहीं चल पाया कि कौन सा संस्करण नया है।",
+  "We can’t tell which version is newer. Check the recipients and files before sending.":
+    "पता नहीं चल पाया कि कौन सा संस्करण नया है। भेजने से पहले पाने वालों और फ़ाइलों की जाँच करें।",
+  "To keep just the words, open Local drafts, enter a new name and choose Copy text only.":
+    "सिर्फ़ संदेश के शब्द रखने के लिए स्थानीय ड्राफ़्ट खोलें, नया नाम दें और “सिर्फ़ लिखे शब्द कॉपी करें” चुनें।",
   "Mailbox draft": "मेलबॉक्स का ड्राफ़्ट",
   "Review mailbox save": "मेलबॉक्स में सहेजने से पहले जाँचें",
   "Save to mailbox": "मेलबॉक्स में सहेजें",

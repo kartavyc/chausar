@@ -94,6 +94,11 @@ async fn serve(state: Shared) -> u16 {
                             s.last += 1;
                             let uid = s.last;
                             s.copies.insert(uid, String::from_utf8(data[..size].to_vec()).unwrap());
+                            if mode == "competing" {
+                                let other = s.copies[&11].replace("A quote for you.", "Edited elsewhere.");
+                                s.last += 1;
+                                s.copies.insert(uid + 1, other);
+                            }
                             if mode == "lost" {
                                 return;
                             }
@@ -116,6 +121,15 @@ async fn serve(state: Shared) -> u16 {
                             return;
                         }
                         state.lock().unwrap().copies.remove(&id.parse::<u32>().unwrap());
+                    } else if let Some(value) = cmd.strip_prefix("UID SEARCH HEADER Message-ID ") {
+                        let header = format!("Message-ID: {}", value.trim_matches('"'));
+                        out = "* SEARCH".into();
+                        for (uid, raw) in &state.lock().unwrap().copies {
+                            if raw.lines().take_while(|line| !line.is_empty()).any(|line| line == header) {
+                                out.push_str(&format!(" {uid}"));
+                            }
+                        }
+                        out.push_str("\r\n");
                     } else if cmd.starts_with("UID SEARCH UID ") {
                         out = "* SEARCH\r\n".into();
                     } else if !cmd.starts_with("LOGIN ") && !cmd.starts_with("UID STORE ") {
@@ -288,7 +302,7 @@ async fn explicit_save_restart_read_replace_and_discard_only_our_uid() {
 
 #[tokio::test]
 async fn lost_or_partial_update_is_not_replayed_after_restart() {
-    for mode in ["lost", "missing_uid", "refuse_after_append", "partial"] {
+    for mode in ["lost", "missing_uid", "refuse_after_append", "partial", "competing"] {
         let (k, state, mut req) = fixture(Autonomy::Prepare).await;
         let c = testkit::owner(&k);
         c.call(SAVE, review(&c, &req).await).await.unwrap();
@@ -304,8 +318,12 @@ async fn lost_or_partial_update_is_not_replayed_after_restart() {
         c.call(REVIEW, req).await.unwrap_err();
         {
             let s = state.lock().unwrap();
-            assert_eq!(s.last, 12);
+            assert_eq!(s.last, if mode == "competing" { 13 } else { 12 });
             assert!(s.copies.contains_key(&11));
+            if mode == "competing" {
+                assert!(s.copies.contains_key(&13));
+                assert!(!s.commands.iter().any(|cmd| cmd.starts_with("UID FETCH 13 ")));
+            }
             if mode != "partial" {
                 assert!(!s.commands.iter().any(|cmd| cmd.contains("STORE")));
             }

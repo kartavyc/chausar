@@ -290,3 +290,31 @@ it("explains the mailbox file copy and no delivery in Hindi before confirmation"
   await click("Close");
   expect(call).toHaveBeenCalledTimes(1);
 });
+
+it("distinguishes matching, newer and unknown edits in Hindi without granting another save", async () => {
+  prefs.set({ ...original, language: "hi" });
+  call
+    .mockResolvedValueOnce({ ...shown, previous: reply, comparison: "same" })
+    .mockResolvedValueOnce({ ...shown, comparison: "local_newer" })
+    .mockResolvedValueOnce({ ...shown, comparison: "unknown" })
+    .mockRejectedValueOnce(Error());
+  await show();
+  await click("Mailbox draft");
+  expect(page.body.textContent).toContain("सहेजने के लिए कोई बदलाव नहीं है।");
+  expect(button("Replace mailbox draft")).toBeUndefined();
+  expect(button("Discard from mailbox")).toBeDefined();
+  await click("Close");
+  await click("Mailbox draft");
+  expect(page.body.textContent).toContain("इस कंप्यूटर पर आपका जवाब मेलबॉक्स के ड्राफ़्ट से नया है।");
+  await click("Close");
+  await click("Mailbox draft");
+  expect(page.body.textContent).toContain("दोनों ड्राफ़्ट अलग हैं। पता नहीं चल पाया कि कौन सा संस्करण नया है।");
+  await click("Close");
+  await click("Mailbox draft");
+  expect(page.body.textContent).toContain("भेजने से पहले पाने वालों और फ़ाइलों की जाँच करें।");
+  expect(page.body.textContent).toContain(reply.text);
+  expect(page.body.textContent).not.toContain(previous.text);
+  expect(button("Discard from mailbox")).toBeUndefined();
+  expect(button("Replace mailbox draft")).toBeUndefined();
+  expect(call.mock.calls.map(([op]) => op)).toEqual(Array(4).fill("inbox.mailbox_draft_review"));
+});

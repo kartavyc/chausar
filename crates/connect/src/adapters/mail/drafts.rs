@@ -141,11 +141,47 @@ impl Mailbox {
         Ok(())
     }
 
-    pub(crate) async fn previous(&mut self, copy: &Copy) -> Result<Vec<u8>> {
+    // Mail clients commonly APPEND a replacement before flagging the old UID.
+    // Search can veto a change, never identify a message to read or remove.
+    // Even a substring match outside the expected set means we cannot be sure.
+    async fn check_copies(&mut self, id: &str, old: &Copy, next: Option<&Copy>) -> Result<()> {
+        let query = format!("UID SEARCH HEADER Message-ID {}", quote(&email::search_id(id)?));
+        let (rows, _) = inbound::control(&mut self.m, &query).await?;
+        let mut expected = BTreeSet::from([old.uid]);
+        if let Some(copy) = next {
+            expected.insert(copy.uid);
+        }
+        let mut searched = false;
+        for (line, _) in rows {
+            let upper = line.to_ascii_uppercase();
+            if upper.starts_with("* ESEARCH") || upper.starts_with("* OK [UIDVALIDITY ") {
+                return Err(changed());
+            }
+            if let Some(ids) = upper.strip_prefix("* SEARCH") {
+                if searched || !ids.starts_with(' ') {
+                    return Err(changed());
+                }
+                searched = true;
+                for id in ids.split_ascii_whitespace() {
+                    if !expected.remove(&organize::number(id).ok_or_else(changed)?) {
+                        return Err(changed());
+                    }
+                }
+            }
+        }
+        if !searched || !expected.is_empty() {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn previous(&mut self, copy: &Copy, id: &str) -> Result<Vec<u8>> {
         if copy.uid >= self.next {
             return Err(changed());
         }
-        self.read(copy).await
+        let raw = self.read(copy).await?;
+        self.check_copies(id, copy, None).await?;
+        Ok(raw)
     }
 
     async fn read(&mut self, copy: &Copy) -> Result<Vec<u8>> {
@@ -205,9 +241,16 @@ impl Mailbox {
         Ok(copy)
     }
 
-    pub(crate) async fn check_retirement(&mut self, old: &Copy, verify: Verify<'_>) -> Result<()> {
+    pub(crate) async fn check_retirement(
+        &mut self,
+        old: &Copy,
+        id: &str,
+        replacement: Option<&Copy>,
+        verify: Verify<'_>,
+    ) -> Result<()> {
         self.select(true).await?;
-        self.previous(old).await?;
+        self.read(old).await?;
+        self.check_copies(id, old, replacement).await?;
         verify()
     }
 

@@ -88,6 +88,10 @@ pub(super) async fn recover(ctx: &Ctx, parts: &mut [MailboxAttachment], proofs: 
     Ok(())
 }
 
+pub(super) fn same(parts: &[MailboxAttachment], pins: &[ExpectFile]) -> bool {
+    parts.iter().map(|part| part.pin.as_ref()).eq(pins.iter().map(Some))
+}
+
 pub(super) struct Prepared {
     pub raw: Vec<u8>,
     pub id: String,
@@ -114,8 +118,8 @@ impl MailboxDraftRequest {
         let id = local
             .old
             .as_ref()
-            .filter(|old| old.parent == local.original.message_id)
-            .map(|old| old.message_id.clone())
+            .filter(|(_, old)| old.parent == local.original.message_id)
+            .map(|(_, old)| old.message_id.clone())
             .unwrap_or_else(|| format!("<{}@chausar.local>", new_id("draft")));
         let parts = outgoing::Parts {
             text: letter.text.clone(),

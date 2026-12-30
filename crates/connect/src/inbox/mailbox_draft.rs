@@ -47,12 +47,22 @@ pub(super) struct MailboxLetter {
     pub parent: String,
 }
 
+#[derive(Serialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum MailboxComparison {
+    Same,
+    LocalNewer,
+    Unknown,
+}
+
 #[derive(Serialize, JsonSchema)]
 struct MailboxDraftReview {
     folder: String,
     previous: Option<MailboxLetter>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     previous_files: Vec<files::MailboxAttachment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<MailboxComparison>,
     review: String,
 }
 
@@ -68,12 +78,22 @@ struct MailboxDraftResult {
     receipt_id: String,
 }
 
+// Same editor, different sealed revision since the confirmed save. Never
+// infer ordering from the message Date, the IMAP UID or a different draft.
+#[derive(Clone, Deserialize, Serialize)]
+struct Origin {
+    editor: String,
+    revision: String,
+}
+
 #[derive(Deserialize, Serialize)]
 struct Managed {
     account: String,
     parent: String,
     message_id: String,
     copy: Copy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     files: Vec<files::Proof>,
 }
@@ -84,7 +104,8 @@ struct Local {
     slot: String,
     account: String,
     revision: String,
-    old: Option<Managed>,
+    old: Option<(String, Managed)>,
+    origin: Option<Origin>,
 }
 
 fn pending() -> Error {
@@ -116,10 +137,12 @@ impl MailboxDraftRequest {
             {
                 return Err(assist::changed());
             }
+            let mut origin = None;
             if let Some(expected) = &self.mail_recovery {
                 let slot = expected.check(ctx, &db, &t, &revision)?;
                 if let Some(letter) = &self.reply {
-                    mail_recovery::check_mailbox_files(ctx, &db, &slot, &self.files, letter)?;
+                    origin = mail_recovery::check_mailbox_files(ctx, &db, &slot, &self.files, letter)?
+                        .map(|revision| Origin { editor: content_hash(&json!(slot)), revision });
                 }
             }
             self.check_files(&db, ws)?;
@@ -155,18 +178,21 @@ impl MailboxDraftRequest {
                     "confirmed" if latest.is_none() => {
                         // Manual settlement is not an APPENDUID.
                         let proof: String = item.get::<_, Option<String>>(2)?.ok_or_else(pending)?;
-                        latest =
-                            Some(serde_json::from_str::<Option<Managed>>(&proof).map_err(|_| pending())?);
+                        let id: String = item.get(0)?;
+                        let managed =
+                            serde_json::from_str::<Option<Managed>>(&proof).map_err(|_| pending())?;
+                        latest = Some(managed.map(|m| (id, m)));
                     }
                     _ => {}
                 }
             }
             let old = latest.flatten();
-            if old.as_ref().is_some_and(|m| m.account != account) {
+            if old.as_ref().is_some_and(|(_, m)| m.account != account) {
                 return Err(changed());
             }
-            let revision = content_hash(&json!([self, account, row.updated_at, original, generation, old]));
-            Ok(Local { row, original, slot, account, revision, old })
+            let revision =
+                content_hash(&json!([self, account, row.updated_at, original, generation, old, origin]));
+            Ok(Local { row, original, slot, account, revision, old, origin })
         })
     }
 
@@ -241,12 +267,24 @@ impl MailboxDraftRequest {
         let conn = crate::poll::hub(ctx)?.conn(ctx, local.row.clone())?;
         let mut mailbox = Mailbox::open(&conn, &|| self.verify(ctx, &local, None)).await?;
         let mut previous_files = vec![];
-        let previous = if let Some(old) = &local.old {
-            let raw = mailbox.previous(&old.copy).await?;
+        let mut comparison = None;
+        let previous = if let Some((_, old)) = &local.old {
+            let raw = mailbox.previous(&old.copy, &old.message_id).await?;
             let (letter, parts) = self.decode(&raw, &old.parent, &old.message_id)?;
             drop(raw);
             previous_files = parts;
             files::recover(ctx, &mut previous_files, &old.files).await?;
+            if let Some(proposed) = &self.reply {
+                comparison = Some(if proposed == &letter && files::same(&previous_files, &self.files) {
+                    MailboxComparison::Same
+                } else if matches!((&old.origin, &local.origin), (Some(a), Some(b))
+                    if a.editor == b.editor && a.revision != b.revision)
+                {
+                    MailboxComparison::LocalNewer
+                } else {
+                    MailboxComparison::Unknown
+                });
+            }
             Some(letter)
         } else {
             None
@@ -257,7 +295,12 @@ impl MailboxDraftRequest {
         let review =
             content_hash(&json!([local.revision, mailbox.identity(), prepared.as_ref().map(|p| &p.hash)]));
         let folder = mailbox.label();
-        Ok((local, mailbox, MailboxDraftReview { folder, previous, previous_files, review }, prepared))
+        Ok((
+            local,
+            mailbox,
+            MailboxDraftReview { folder, previous, previous_files, comparison, review },
+            prepared,
+        ))
     }
 }
 
@@ -269,6 +312,10 @@ async fn apply(ctx: &Ctx, input: MailboxDraftChange, save: bool) -> Result<Mailb
     let (local, mut mailbox, shown, prepared) = request.inspect(ctx).await?;
     if shown.review != input.review || (!save && local.old.is_none()) {
         return Err(changed());
+    }
+    if shown.comparison == Some(MailboxComparison::Same) {
+        let (receipt_id, _) = local.old.ok_or_else(changed)?;
+        return Ok(MailboxDraftResult { receipt_id });
     }
     let (tool, summary) = if save {
         (SAVE, "Save a reply in mailbox Drafts")
@@ -290,6 +337,7 @@ async fn apply(ctx: &Ctx, input: MailboxDraftChange, save: bool) -> Result<Mailb
                 match mailbox.append(&prepared.raw, &verify).await {
                     Ok(copy) => Some(Managed {
                         account: local.account.clone(),
+                        origin: local.origin.clone(),
                         parent: local.original.message_id.clone(),
                         message_id: prepared.id,
                         files: request.files.iter().map(files::Proof::new).collect(),
@@ -303,8 +351,11 @@ async fn apply(ctx: &Ctx, input: MailboxDraftChange, save: bool) -> Result<Mailb
             };
             // A replacement must be readable and byte-identical before we touch
             // the previous copy. A partial update is never a retryable failure.
-            if let Some(old) = &local.old {
-                if let Err(e) = mailbox.check_retirement(&old.copy, &verify).await {
+            if let Some((_, old)) = &local.old {
+                let replacement = next.as_ref().filter(|m| m.message_id == old.message_id).map(|m| &m.copy);
+                if let Err(e) =
+                    mailbox.check_retirement(&old.copy, &old.message_id, replacement, &verify).await
+                {
                     return if next.is_some() {
                         Dispatch::Unknown(pending().message)
                     } else {

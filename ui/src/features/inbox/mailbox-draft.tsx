@@ -82,6 +82,9 @@ export function MailboxDraft({
   if (!available) return null;
   const old = reviewed?.shown.previous;
   const wordsOnly = !occupied && !!old && (old.parent !== latest || previous.length > 0);
+  // An older engine can return both letters without an ordering.
+  const comparison = reviewed && "comparison" in reviewed.shown ? reviewed.shown.comparison : undefined;
+  const same = comparison === "same";
   const proposed = reviewed?.request.reply;
   const selected = selection.rows.map(({ pin }) => pin);
   const read = { ...request, reply: null };
@@ -132,7 +135,7 @@ export function MailboxDraft({
   }
 
   function apply() {
-    if (!reviewed || blocked || (!proposed && !removing)) return;
+    if (!reviewed || same || blocked || (!proposed && !removing)) return;
     void run(async (signal) => {
       await call(
         proposed ? save : discard,
@@ -179,12 +182,12 @@ export function MailboxDraft({
           title={
             removing
               ? t("Discard this mailbox draft?")
-              : proposed
+              : proposed && !same
                 ? t("Review mailbox save")
                 : t("Mailbox draft")
           }
           about={
-            withFiles
+            withFiles && !same
               ? t("Saving will copy these files to this mailbox. No email will be sent.")
               : t("Your local reply stays here. Sending later leaves the mailbox draft in place.")
           }
@@ -226,7 +229,7 @@ export function MailboxDraft({
                   )}
                 </>
               )}
-              {(proposed || removing) && (
+              {((proposed && !same) || removing) && (
                 <Button
                   kind={removing ? "danger" : "primary"}
                   busy={busy}
@@ -251,6 +254,24 @@ export function MailboxDraft({
               <>
                 <ErrorNote error={error} />
                 <p>{t("Check Drafts in your email app before making another change.")}</p>
+                {request.reply && (
+                  <>
+                    <p>
+                      {t(
+                        "We can’t tell which version is newer. Check the recipients and files before sending.",
+                      )}
+                    </p>
+                    <Letter letter={request.reply} title={t("Your local reply")} />
+                    <FileList selection={selection} review disabled={busy} />
+                    {!!(request.reply.cc.length || selected.length) && (
+                      <p>
+                        {t(
+                          "To keep just the words, open Local drafts, enter a new name and choose Copy text only.",
+                        )}
+                      </p>
+                    )}
+                  </>
+                )}
               </>
             )}
             {reviewed && (
@@ -258,6 +279,15 @@ export function MailboxDraft({
                 <p>
                   {t("Folder")} · <bdi>{reviewed.shown.folder}</bdi>
                 </p>
+                {old && proposed && comparison != null && (
+                  <p className="font-medium">
+                    {same
+                      ? t("Your local reply matches the mailbox draft. There’s nothing to save.")
+                      : comparison === "local_newer"
+                        ? t("Your local reply is newer than the mailbox draft.")
+                        : t("These drafts differ. We can’t tell which version is newer.")}
+                  </p>
+                )}
                 {old ? (
                   <>
                     <Letter letter={old} title={t("Current mailbox draft")} />
@@ -281,7 +311,7 @@ export function MailboxDraft({
                 ) : (
                   <p>{t("No mailbox draft saved by Chausar for this conversation.")}</p>
                 )}
-                {proposed && (
+                {proposed && !same && (
                   <>
                     <Letter letter={proposed} title={t("Reply to save")} />
                     {withFiles && <FileList selection={selection} review disabled={busy} />}

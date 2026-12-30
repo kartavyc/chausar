@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createServer, type Socket } from "node:net";
 import { expect, type Stage } from "./fixtures";
 import { standInMail } from "./mail-stand-in";
@@ -113,6 +115,16 @@ export async function draftMailbox() {
         } else if (writable && cmd === `UID EXPUNGE ${uid}`) {
           const seq = [...drafts.keys()].indexOf(uid) + 1;
           send(deleted.delete(uid) && drafts.delete(uid) ? `* ${seq} EXPUNGE\r\n` : "");
+        } else if (cmd === "UID SEARCH UNDELETED DRAFT" || cmd.startsWith("UID SEARCH HEADER Message-ID ")) {
+          const hits = [...drafts].filter(([id, raw]) => {
+            if (cmd === "UID SEARCH UNDELETED DRAFT") return !deleted.has(id);
+            const needle = cmd.slice('UID SEARCH HEADER Message-ID "'.length, -1);
+            return raw
+              .split("\r\n\r\n")[0]!
+              .split("\r\n")
+              .some((line) => /^Message-ID:/i.test(line) && line.includes(needle));
+          });
+          send("* SEARCH" + hits.map(([id]) => " " + id).join("") + "\r\n");
         } else if (cmd.startsWith("UID SEARCH UID ")) {
           const wanted = Number(cmd.split(" ")[3]);
           send(drafts.has(wanted) ? `* SEARCH ${wanted}\r\n` : "* SEARCH\r\n");
@@ -132,9 +144,20 @@ export async function draftMailbox() {
     address,
     drafts,
     sent: mail.sent,
-    replaceElsewhere(uid: number, raw: string) {
-      drafts.delete(uid);
-      drafts.set(next++, raw);
+    // A new client process for every visit. It receives no fixture state or Chausar data.
+    async visit(action: "read" | "append" | "remove" = "read", uid?: string) {
+      const path = fileURLToPath(new URL("./imap-editor.py", import.meta.url));
+      return new Promise<{ uid: string; id: string; digest: string }[]>((resolve, reject) => {
+        const child = execFile("python3", ["-I", "-B", path], { timeout: 10_000 }, (error, stdout) => {
+          if (error) return reject(error);
+          try {
+            resolve(JSON.parse(stdout));
+          } catch (err) {
+            reject(err);
+          }
+        });
+        child.stdin!.end(JSON.stringify([port, address, values.password, action, uid]));
+      });
     },
     loseNextAppendReply() {
       loseReply = true;
