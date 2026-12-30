@@ -112,7 +112,7 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
   await page.goto("about:blank");
   await second.kill();
   await second.restart();
-  await pair(second, ws, "Lee");
+  const other = await pair(second, ws, "Lee");
   const chosen = await pair(second, ws, "Lee");
   const devices = () => second.call("devices.list", {}, ws) as Promise<Device[]>;
   const log = () => second.call("devices.history", {}, ws) as Promise<AccessChange[]>;
@@ -120,47 +120,89 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
   expect(original).toBeTruthy();
   const joined = (await log()).filter((entry) => entry.identity?.device_ref === original);
   expect(joined).toMatchObject([{ kind: "joined", device: "Lee" }]);
-  await second.open(page, "/settings/data", ws);
+  const candidates = JSON.stringify((await read()).candidates);
+  for (const device of [other, chosen]) {
+    expect(candidates).not.toContain(device.id);
+    expect(candidates).toContain(device.id.slice(-8));
+  }
+
+  async function setLanguage(language: "en" | "hi") {
+    await page.evaluate(
+      (language) =>
+        localStorage.setItem(
+          "chausar.prefs",
+          JSON.stringify({ ...JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}"), language }),
+        ),
+      language,
+    );
+    await page.reload();
+  }
+  const hindi = page.getByRole("region", { name: "Print bench को यहाँ लाने के बाद टीम जाँचें" });
+  async function chooseLee(name: string, language: "en" | "hi") {
+    const hi = language === "hi";
+    const review = hi ? hindi : region;
+    const paired = page.getByRole("region", { name: hi ? "इस Chausar से जुड़े" : "Paired with this Chausar" });
+    const code = (id: string) => (hi ? "डिवाइस " : "Device ") + id.slice(-8);
+    for (const device of [other, chosen]) {
+      const row = paired.getByRole("listitem").filter({ hasText: code(device.id) });
+      await expect(row.getByText(name, { exact: true })).toBeVisible();
+    }
+    await page.goto(second.url + "/settings/data");
+    const field = review.locator("fieldset").filter({ hasText: "Red proof" });
+    await expect(field).toContainText(hi ? "इस नाम के कई साथी हैं।" : "Several teammates have this name.");
+    const select = field.getByRole("combobox", {
+      name: hi ? "इस व्यवसाय में साथी" : "Teammate in this business",
+    });
+    await expect(select).toHaveValue("");
+    await expect(select.locator("option")).toHaveCount(3);
+    const option = (id: string) => select.getByRole("option", { name: name + " · " + code(id) });
+    await expect(option(other.id)).toHaveCount(1);
+    const label = await option(chosen.id).innerText();
+    await select.selectOption({ label });
+    await expect(select.locator("option:checked")).toHaveText(label);
+    return select;
+  }
+
+  await second.open(page, "/settings/devices", ws);
+  const select = await chooseLee("Lee", "en");
   await expect(red).toContainText("Saved for later.");
-  await expect(red).toContainText("Several teammates have this name.");
-  const select = red.getByRole("combobox");
-  await expect(select).toHaveValue("");
-  await expect(select.locator("option")).toHaveCount(3);
-  await select.selectOption(chosen.person.key);
   await second.call("devices.rename", { id: chosen.id, name: "Lee at the bench" }, ws);
-  const match = red.getByRole("button", { name: "Match and assign listed tasks" });
-  await match.click();
+  await red.getByRole("button", { name: "Match and assign listed tasks" }).click();
   await expect(region).toContainText("The team or the work changed.");
   await expect(select).toHaveValue("");
   const tasks = () => second.call("tasks.list", {}, ws) as Promise<Task[]>;
   expect((await tasks()).some((t) => t.responsibility)).toBe(false);
-  await select.selectOption(chosen.person.key);
-  await match.click();
-  await expect(region).toContainText("Matched with Lee at the bench");
-  await page.reload();
-  await expect(region).toContainText("Matched with Lee at the bench");
+
+  // Keep the names identical for the fresh choice, too.
+  await second.call("devices.rename", { id: other.id, name: "Lee at the bench" }, ws);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await setLanguage("hi");
+  await hindi.getByRole("link", { name: "पहुँच जाँचें या साथी को न्योता दें" }).click();
+  await chooseLee("Lee at the bench", "hi");
+  await hindi
+    .locator("fieldset")
+    .filter({ hasText: "Red proof" })
+    .getByRole("button", { name: "मिलान करके सूची के काम सौंपें" })
+    .click();
+  await expect(hindi).toContainText("रुके हुए नियमित काम · Thursday count");
+  await expect(hindi.getByRole("status").filter({ hasText: "से मिलान हुआ" })).toContainText(
+    "Lee at the bench · डिवाइस " + chosen.id.slice(-8),
+  );
+  expect(await hindi.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await setLanguage("en");
+  await expect(region).toContainText("Matched with Lee at the bench · Device " + chosen.id.slice(-8));
   await expect(region).toContainText("Tasks assigned during this move · 1");
   const blue = region.locator("fieldset").filter({ hasText: "Blue proof" });
   await expect(blue.getByRole("combobox").locator("option")).toHaveCount(2);
-  await expect(blue.locator("option").filter({ hasText: "Lee at the bench" })).toHaveCount(0);
+  await expect(
+    blue.getByRole("option", { name: "Lee at the bench · Device " + other.id.slice(-8) }),
+  ).toHaveCount(1);
   const work = await tasks();
   expect(work).toHaveLength(2);
   expect(work.find((t) => t.title === "Red proof")?.responsibility?.person_key).toBe(chosen.person.key);
   expect(work.find((t) => t.title === "Blue proof")?.responsibility).toBeFalsy();
   expect(((await second.call("workspaces.list")) as Workspace[]).filter((w) => w.id === ws)).toHaveLength(1);
   expect(await second.call("runs.list", {}, ws)).toEqual([]);
-  await page.setViewportSize({ width: 360, height: 780 });
-  await page.evaluate(() =>
-    localStorage.setItem(
-      "chausar.prefs",
-      JSON.stringify({ ...JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}"), language: "hi" }),
-    ),
-  );
-  await page.reload();
-  const hindi = page.getByRole("region", { name: "Print bench को यहाँ लाने के बाद टीम जाँचें" });
-  await expect(hindi).toContainText("रुके हुए नियमित काम · Thursday count");
-  await expect(hindi).toContainText("से मिलान हुआ");
-  expect(await hindi.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 
   // Matching open work changes no grants. Reusing a display name after
   // removal must not move either the earlier match or its history.

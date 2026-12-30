@@ -11,7 +11,7 @@ export const transferTeamHi = {
     "मैं इस ZIP से फिर आयात करना चाहता हूँ। चुने हुए एजेंटों की नई प्रतियाँ बनेंगी।",
   "In a business, shared messages and open tasks keep teammate references. Access, personal sign-ins, private chats and computers stay here. On the new server, open Settings, Data to review teammates.":
     "व्यवसाय के साझा संदेशों और अधूरे काम में साथियों का ज़िक्र रहेगा। पहुँच, निजी साइन-इन, निजी चैट और कंप्यूटर यहीं रहेंगे। नए सर्वर पर सेटिंग में डेटा खोलकर साथियों की जाँच करें।",
-  "{name} · joined {date} · {ref}": "{name} · {date} को जुड़े · {ref}",
+  "{name} · {devices} · joined {date}": "{name} · {devices} · {date} को जुड़े",
   "Name withheld": "नाम छिपाया गया",
   "{name} · source {ref}": "{name} · पुराने सर्वर पर {ref}",
   "Shared messages · {n}": "साझा संदेश · {n}",
@@ -23,8 +23,8 @@ export const transferTeamHi = {
   "Tasks that changed or were set aside will stay as they are · {n}":
     "बदले या अलग रखे गए काम जैसे हैं वैसे रहेंगे · {n}",
   "Saved for later. No tasks were assigned.": "बाद के लिए रखा गया। कोई काम नहीं सौंपा गया।",
-  "Several teammates have this name. Check the work and when they joined before choosing.":
-    "इस नाम के कई साथी हैं। चुनने से पहले काम और जुड़ने की तारीख जाँचें।",
+  "Several teammates have this name. Check the work and match the device ID in Phones and computers.":
+    "इस नाम के कई साथी हैं। काम जाँचें और फ़ोन और कंप्यूटर में डिवाइस की आईडी मिलाएँ।",
   "Everyone with this name is already matched. Check access before inviting another teammate.":
     "इस नाम के सभी साथियों का मिलान हो चुका है। किसी और को न्योता देने से पहले पहुँच जाँचें।",
   "No matching name here. If this teammate needs access, invite them separately and return after they join.":

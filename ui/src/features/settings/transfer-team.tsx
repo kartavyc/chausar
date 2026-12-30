@@ -17,10 +17,10 @@ export function MoveNotice() {
 }
 
 function label(person: TransferCandidate) {
-  return t("{name} · joined {date} · {ref}", {
+  return t("{name} · {devices} · joined {date}", {
     name: person.name,
+    devices: person.device_suffixes.map((id) => t("Device {id}", { id })).join(", "),
     date: date(person.joined, { year: true }),
-    ref: person.key.slice(0, 6),
   });
 }
 
@@ -76,7 +76,9 @@ function Author({
           {author.deferred && <p role="status">{t("Saved for later. No tasks were assigned.")}</p>}
           {ambiguous && (
             <p>
-              {t("Several teammates have this name. Check the work and when they joined before choosing.")}
+              {t(
+                "Several teammates have this name. Check the work and match the device ID in Phones and computers.",
+              )}
             </p>
           )}
           {matches.length > 0 && !candidates.some((p) => same(p.name)) && (

@@ -154,6 +154,7 @@ function DeviceRow({ d }: { d: Device }) {
   };
   return (
     <Row
+      stack
       title={d.name}
       sub={[
         t("Device {id}", { id: d.id.slice(-8) }),

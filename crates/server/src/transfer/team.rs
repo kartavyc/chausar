@@ -31,6 +31,8 @@ struct TransferCandidate {
     key: String,
     name: String,
     joined: i64,
+    // Display only, matching the owner's paired devices list. Linked devices share one choice.
+    device_suffixes: Vec<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -189,8 +191,13 @@ fn review(c: &Ctx, db: &Connection) -> Result<Option<Review>> {
     let mut revisions = vec![];
     for (p, devices) in roster(&c.k, db, ws)? {
         let joined = devices.iter().map(|d| d.1).min().ok_or_else(changed)?;
+        let device_suffixes = devices
+            .iter()
+            .filter(|(id, _, _)| id.len() > 8)
+            .filter_map(|(id, _, _)| id.get(id.len() - 8..).map(str::to_owned))
+            .collect();
         revisions.extend(devices);
-        candidates.push(TransferCandidate { key: p.key, name: p.name, joined });
+        candidates.push(TransferCandidate { key: p.key, name: p.name, joined, device_suffixes });
     }
     let mut authors = vec![];
     let mut available = BTreeMap::new();
