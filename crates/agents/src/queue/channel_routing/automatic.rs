@@ -483,6 +483,11 @@ impl JobHandler for RouteJob {
                 return Outcome::done();
             }
         };
+        if let Some(hold) = job.read(chausar_providers::manage::ProgramHold::read)?
+            && hold.affects(&plan.snapshot.choice)
+        {
+            return Ok(Outcome::Wait { key: chausar_providers::manage::PROGRAM_READY.into(), until: None });
+        }
         let lead = plan.snapshot.lead.as_deref().ok_or_else(changed)?;
         let id = format!("route:{}", r.message);
         let mut sampled = None;

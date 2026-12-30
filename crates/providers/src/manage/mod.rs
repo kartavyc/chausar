@@ -21,6 +21,7 @@ pub(crate) mod store;
 pub(crate) mod usage;
 mod why;
 
+pub use codex_program::{PROGRAM_READY, ProgramHold};
 pub use store::{Choices, Provider, ProviderKind, ProviderMachine, ProviderState};
 pub use usage::{By, UsageRow};
 

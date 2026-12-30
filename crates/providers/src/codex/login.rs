@@ -18,7 +18,7 @@ pub(super) struct Login {
 
 // AuthRequired or a transport error can send this work to a backup or retry it
 // against the new login. Only the owner should decide what to do with it.
-fn changed() -> Error {
+pub(super) fn changed() -> Error {
     let name = NAME;
     Error::conflict("The AI account or address changed. Choose the AI again.")
         .recovery(format!("Open Settings, AI and connect {name}, or choose another one."))

@@ -33,11 +33,12 @@ fn bad() -> Error {
         "This Codex package did not pass verification. Check for updates or use a different copy.",
     )
 }
-fn stale() -> Error {
+pub(crate) fn stale() -> Error {
     Error::conflict("The Codex choices changed. Refresh the list before trying again.")
 }
 pub(crate) fn busy() -> Error {
     Error::conflict("Codex is busy. Finish the current work or sign-in and try again.")
+        .data(serde_json::json!({"need":"codex_idle"}))
 }
 pub(crate) fn denied() -> Error {
     Error::new(Code::Denied, "Only the owner on this Mac can manage Codex copies.")
@@ -60,10 +61,18 @@ pub(crate) enum CodexAction {
     Use {
         revision: String,
         reviewed_connection: Option<String>,
+        switch_review: Option<String>,
         sha256: String,
     },
     UseSystem {
         revision: String,
+        reviewed_connection: Option<String>,
+        switch_review: Option<String>,
+    },
+    CancelSwitch {
+        id: String,
+        revision: String,
+        switch_review: String,
         reviewed_connection: Option<String>,
     },
     Remove {
@@ -74,8 +83,8 @@ pub(crate) enum CodexAction {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct CodexProgram {
-    revision: String,
-    selected: Option<String>,
+    pub revision: String,
+    pub selected: Option<String>,
     copies: Vec<CodexRelease>,
     available: Option<CodexRelease>,
     download: Option<CodexDownload>,
@@ -84,6 +93,17 @@ pub(crate) struct CodexProgram {
     pub system_found: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub switch_busy: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub switch_review: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_switch: Option<PendingSwitch>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct PendingSwitch {
+    pub id: String,
+    pub sha256: Option<String>,
+    pub needs_review: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -137,6 +157,7 @@ impl Library {
 }
 
 pub(crate) struct Copies {
+    pub(super) primary: Option<chausar_kernel::Db>,
     root: PathBuf,
     job: Mutex<Option<Arc<Progress>>>,
     changing: tokio::sync::Mutex<()>,
@@ -175,7 +196,7 @@ impl Codex {
 
 impl Copies {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
+        Self { primary: None, root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
     }
 
     fn library(&self) -> Result<Library> {
@@ -246,6 +267,8 @@ impl Copies {
             download_recovery,
             system_found: super::system().is_some(),
             switch_busy: None,
+            switch_review: None,
+            pending_switch: None,
         })
     }
 
@@ -308,6 +331,7 @@ impl Copies {
         self.select_checked(codex, revision, sha, || Ok(())).await
     }
 
+    #[cfg(test)]
     async fn select_checked(
         &self,
         codex: &Codex,
@@ -315,11 +339,49 @@ impl Copies {
         sha: Option<String>,
         check: impl Fn() -> Result<()>,
     ) -> Result<()> {
+        self.switch(codex, revision, sha, None, |save| {
+            check()?;
+            save()
+        })
+        .await
+    }
+
+    /// Check the reviewed library without starting a process. Hold the same
+    /// library lock as a download or an immediate selection until admission.
+    pub fn reserve<T>(
+        &self,
+        revision: &str,
+        sha: Option<&str>,
+        admit: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let _lock = self.lock_library()?.ok_or_else(busy)?;
+        let lib = self.library()?;
+        lib.expect(revision)?;
+        if lib.selected.as_deref() == sha {
+            return Err(stale());
+        }
+        if let Some(id) = sha {
+            lib.get(id)?;
+        } else if super::system().is_none() {
+            return Err(stale());
+        }
+        admit()
+    }
+
+    pub async fn switch(
+        &self,
+        codex: &Codex,
+        revision: &str,
+        sha: Option<String>,
+        receipt: Option<&str>,
+        checked: impl Fn(&dyn Fn() -> Result<()>) -> Result<()>,
+    ) -> Result<()> {
+        let _change = self.changing.try_lock().map_err(|_| busy())?;
         // Skip even the temporary verification process if the selection cannot change.
         if codex.switch_busy() {
             return Err(busy());
         }
-        check()?;
+        checked(&|| Ok(()))?;
         let _lock = self.lock_library()?.ok_or_else(busy)?;
         let mut lib = self.library()?;
         lib.expect(revision)?;
@@ -330,6 +392,8 @@ impl Copies {
             let record = lib.get(id)?.clone();
             let path = package::verify(self.root.join(id), record.clone()).await?;
             package::probe(path, &record.release.version).await?;
+        } else if receipt.is_some() && super::system().is_none() {
+            return Err(stale());
         }
         // The same lock serializes sign-in, chat and background checks at launch.
         // Do not interrupt anyone. Refuse the switch if they started meanwhile.
@@ -338,9 +402,10 @@ impl Copies {
             return Err(busy());
         }
         self.library()?.expect(revision)?;
-        check()?;
         lib.selected = sha;
-        self.save(&mut lib)?;
+        // A crash after rename but before SQLite commit leaves a receipt.
+        lib.revision = receipt.map(str::to_owned).unwrap_or_else(|| new_id("copies"));
+        checked(&|| self.write_library(&lib))?;
         if let Some(server) = active.take() {
             server.peer.stop();
         }
@@ -366,20 +431,14 @@ impl Copies {
         Checks::check(&self.root, clock, true, fetch).await
     }
 
-    pub async fn apply(
-        &self,
-        codex: &Codex,
-        clock: &Clock,
-        input: CodexAction,
-        check: impl Fn(Option<&str>) -> Result<()>,
-    ) -> Result<CodexProgram> {
+    pub async fn apply(&self, clock: &Clock, input: CodexAction) -> Result<()> {
         if let CodexAction::Cancel { id } = input {
             self.cancel(&id)?;
-            return self.status(clock.now());
+            return Ok(());
         }
         if let CodexAction::Check { hourly: Some(hourly) } = input {
             Checks::set_hourly(&self.root, clock.now(), hourly)?;
-            return self.status(clock.now());
+            return Ok(());
         }
         let _lock = self.changing.try_lock().map_err(|_| busy())?;
         match input {
@@ -393,16 +452,12 @@ impl Copies {
                 })
                 .await?;
             }
-            CodexAction::Use { revision, sha256, reviewed_connection } => {
-                self.select_checked(codex, &revision, Some(sha256), || check(reviewed_connection.as_deref()))
-                    .await?
-            }
-            CodexAction::UseSystem { revision, reviewed_connection } => {
-                self.select_checked(codex, &revision, None, || check(reviewed_connection.as_deref())).await?
+            CodexAction::Use { .. } | CodexAction::UseSystem { .. } | CodexAction::CancelSwitch { .. } => {
+                unreachable!()
             }
             CodexAction::Remove { revision, sha256 } => self.remove(&revision, &sha256)?,
             CodexAction::Cancel { .. } | CodexAction::Check { hourly: Some(_) } => unreachable!(),
         }
-        self.status(clock.now())
+        Ok(())
     }
 }

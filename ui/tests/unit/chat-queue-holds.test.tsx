@@ -193,3 +193,29 @@ it("names the held reply, shows its next check only while pending and rejects st
   expect(limited).toContain("AI limit reached");
   expect(limited).not.toMatch(/Next check|Work resumes after|Sample/);
 });
+
+it.each(["en", "hi"] as const)("shows only the affected message's program hold in %s", (language) => {
+  const hi = language === "hi";
+  prefs.set({ ...original, language });
+  const message: QueuedMessage = {
+    id: "cups",
+    sender: { kind: "owner" },
+    conversation_id: "proofs",
+    text: "Count cups",
+    files: [],
+    skills: [],
+    state: "waiting",
+    reason: "program_restart",
+    created_at: 1,
+  };
+  state.queue = [message, { ...message, id: "plates", text: "Count plates", reason: "channel_capacity" }];
+  const pending = render();
+  const explanation = hi ? "चुनी हुई प्रति" : "restart with the selected copy";
+  expect(pending.split(explanation)).toHaveLength(2);
+  expect(pending).toContain(hi ? "दूसरे काम" : "other work in this channel");
+  expect(pending).not.toMatch(/Codex|program_restart|selected-fixture/);
+  state.queue = [{ ...message, reason: "program_review" }];
+  expect(render()).toContain(hi ? "चुना हुआ प्रोग्राम जाँचना" : "check the selected program");
+  state.queue = [{ ...message, state: "after_stop" }];
+  expect(render()).not.toContain(explanation);
+});

@@ -246,3 +246,65 @@ it.each(["en", "hi"] as const)(
     });
   },
 );
+
+it.each(["en", "hi"] as const)(
+  "reviews a busy switch once and can withdraw that exact choice in %s",
+  async (language) => {
+    const hi = language === "hi";
+    prefs.set({ ...oldPrefs, language });
+    const p = {
+      ...profile,
+      account: "Studio · Mira",
+      continuity: {
+        revision: "reviewed",
+        in_use: true,
+        waiting: false,
+        backup: false,
+        expires_soon: false,
+      },
+    };
+    const draw = () => act(() => root.render(<CodexCopies p={p} />));
+    const library = { ...initial, copies: [pinned, latest], switch_busy: true, switch_review: "current" };
+    program = { ...library, switch_review: "accounts" };
+    await draw();
+    await click(hi ? "Codex सँभालें" : "Manage Codex");
+    const use = hi ? "0.182.0 इस्तेमाल करें" : "Use 0.182.0";
+    expect(page.body.textContent).toContain(hi ? "अभी प्रति चुन लें" : "Choose a copy now");
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await click(use);
+    expect(confirm.mock.calls[0]![0].about).toContain("Studio · Mira");
+    expect(confirm.mock.calls[0]![0].about).toContain(hi ? "उसी खाते" : "same sign-in");
+    expect(mutate).not.toHaveBeenCalled();
+    await click(use);
+    expect(mutate).toHaveBeenCalledExactlyOnceWith(
+      {
+        action: "use",
+        sha256: latest.sha256,
+        revision: initial.revision,
+        reviewed_connection: "reviewed",
+        switch_review: "accounts",
+      },
+      { onError: expect.any(Function) },
+    );
+    const pending = { id: "change-1", sha256: latest.sha256, needs_review: false };
+    program = { ...library, pending_switch: pending };
+    await draw();
+    expect(page.body.textContent).toContain(
+      hi ? "कतार के संदेश Codex 0.182.0" : "waiting messages will use Codex 0.182.0",
+    );
+    expect(page.body.textContent).not.toContain("change-1");
+    program = { ...library, switch_busy: false, pending_switch: { ...pending, needs_review: true } };
+    await draw();
+    expect(page.body.textContent).toContain(hi ? "खाता जाँच लें" : "Check the copy and account");
+    expect(mutate).toHaveBeenCalledTimes(1);
+    confirm.mockResolvedValueOnce(true);
+    await click(hi ? "मौजूदा प्रति रखें" : "Keep current copy");
+    expect(mutate.mock.calls[1]![0]).toEqual({
+      action: "cancel_switch",
+      id: "change-1",
+      revision: initial.revision,
+      switch_review: "current",
+      reviewed_connection: "reviewed",
+    });
+  },
+);

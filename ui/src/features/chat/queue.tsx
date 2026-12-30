@@ -44,6 +44,9 @@ import { openPanel } from "@/shell/panel";
 import { useCan, useConversationAccess } from "@/shell/role";
 import { useWho } from "@/features/agents/use-agents";
 
+const canRoute = (m: QueuedMessage) =>
+  m.state === "waiting" && m.reason !== "program_restart" && m.reason !== "program_review";
+
 type QueueProps = { chat: Conversation; messages: Message[]; enabled: boolean };
 type HandoffMessage = QueuedMessage & { handoff_to?: string[] | null };
 
@@ -83,7 +86,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   const q = useOp(
     "messages.queue",
     { conversation_id: conversation },
-    { topics: ["queued_messages", "conversations", "runs"] },
+    { topics: ["queued_messages", "conversations", "runs", "providers", "agents"] },
   );
   const patch = usePatch();
   const reorder = useAction("messages.queue_reorder");
@@ -193,16 +196,16 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
                   .join(", ")}
                 from={m.sender ? who.actor(m.sender) : undefined}
                 drafts={drafts}
-                replies={here && m.state === "waiting" ? queueReplies(chat, m, who.byId, messages) : []}
+                replies={here && canRoute(m) ? queueReplies(chat, m, who.byId, messages) : []}
                 onlyActive={chat.active.length === 1}
                 join={join}
                 transfer={
-                  destination && m.state === "waiting" && !m.reply_to
+                  destination && canRoute(m) && !m.reply_to
                     ? () => transfer(m, destination, false)
                     : undefined
                 }
                 transferSide={
-                  canSide && destination && m.state === "waiting" && !m.reply_to && !m.requested_tool
+                  canSide && destination && canRoute(m) && !m.reply_to && !m.requested_tool
                     ? () => transfer(m, destination, true)
                     : undefined
                 }

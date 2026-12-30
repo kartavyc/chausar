@@ -40,7 +40,9 @@ export function impact(p: Provider, action: "stop" | "login" | "copy") {
   const saved = continuity(p);
   if (!saved) return "";
   return [
-    saved.in_use && t("A chat or other work is using this AI. Let it finish before making a change."),
+    action !== "copy" &&
+      saved.in_use &&
+      t("A chat or other work is using this AI. Let it finish before making a change."),
     saved.waiting && t("Work is waiting for this connection. It may resume as soon as the AI is ready."),
     action !== "copy" &&
       p.default &&

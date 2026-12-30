@@ -1,4 +1,20 @@
 export const copiesHi = {
+  "Codex is busy. Choose a copy now and Chausar will switch when work finishes.":
+    "Codex व्यस्त है। अभी प्रति चुन लें। काम पूरा होते ही चौसर अपने आप प्रति बदल देगा।",
+  "Current work will finish first. Waiting messages will use the new copy automatically with the same sign-in.":
+    "पहले मौजूदा काम पूरा होगा। फिर कतार के संदेश उसी खाते से नई प्रति पर अपने आप चलेंगे।",
+  "Codex will switch automatically when current work finishes.":
+    "मौजूदा काम पूरा होते ही Codex की प्रति अपने आप बदल जाएगी।",
+  "After current work finishes, waiting messages will use Codex {version}.":
+    "मौजूदा काम पूरा होते ही कतार के संदेश Codex {version} पर चलेंगे।",
+  "After current work finishes, waiting messages will use the system copy.":
+    "मौजूदा काम पूरा होते ही कतार के संदेश सिस्टम की प्रति पर चलेंगे।",
+  "Codex could not switch safely. Check the copy and account before continuing.":
+    "Codex की प्रति सुरक्षित रूप से नहीं बदल सकी। आगे बढ़ने से पहले प्रति और खाता जाँच लें।",
+  "Keep the current Codex copy?": "Codex की मौजूदा प्रति रखें?",
+  "Keep current copy": "मौजूदा प्रति रखें",
+  "Waiting messages can continue with the current copy and account.":
+    "कतार के संदेश मौजूदा प्रति और खाते से आगे बढ़ सकते हैं।",
   "Get Codex": "Codex डाउनलोड करें",
   "Manage Codex": "Codex सँभालें",
   "Codex choice saved for all workspaces on this Mac.": "इस Mac के सभी वर्कस्पेस के लिए Codex का चुनाव सहेज लिया।",

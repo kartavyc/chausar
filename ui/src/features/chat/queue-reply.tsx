@@ -77,8 +77,8 @@ export function steeringReason(reason: string) {
 }
 
 // model_route starts a fresh session only for chats that follow the agent.
-// A suspended run keeps its session. A busy program switch is refused, so
-// only a saved agent change belongs here, separate from delivery reasons.
+// A suspended run keeps its session. Program changes are delivery holds
+// reported separately by the engine for the affected recipients.
 export function pendingSession(chat: Conversation, rows: QueuedMessage[], agent?: Agent) {
   return (
     !!agent?.next_ai &&
@@ -110,6 +110,12 @@ export function waitingReason(chat: Conversation, rows: QueuedMessage[], i: numb
     return t("Waiting for this chat to resume.");
   if (rows.slice(0, i).some((m) => m.state === "held"))
     return t("An earlier message is being edited. This one stays in line.");
+  if (row.reason === "program_restart")
+    return t(
+      "Once current work finishes, the AI will restart with the selected copy and reply automatically.",
+    );
+  if (row.reason === "program_review")
+    return t("The owner needs to check the selected program in AI settings.");
   if (mine) {
     const why = steeringReason(row.reason);
     if (why) return why;

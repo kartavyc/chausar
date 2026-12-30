@@ -1,12 +1,19 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Check, Download, Laptop, RefreshCw, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import type { CodexAction, CodexProgram } from "@/contracts";
 import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Progress, confirm, toast } from "@/kit";
 import { CodexReleaseChecks, releaseCheck } from "./codex-copies-check";
 import { continuity, impact, reviewedConnection, savedAccount } from "./continuity";
 import { CodexDownloadRecovery } from "./codex-copies-recovery";
+
+// Older hosts only report that a switch is busy.
+type HostProgram = CodexProgram & {
+  switch_review?: string | null;
+  pending_switch?: { id: string; sha256?: string | null; needs_review: boolean } | null;
+};
 
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
@@ -39,25 +46,31 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   };
   const change = useAction("providers.codex_program", {
     quiet: true,
-    onSuccess: async (_, input) => {
+    onSuccess: async (out: HostProgram, input) => {
       const refreshed = refresh();
       if (input.action === "use" || input.action === "use_system") {
-        // The host checks the selected executable before returning. Read that
-        // result through the provider list before advancing the setup row.
+        // An accepted switch may still be waiting for active work.
         if (inline) await refreshed;
-        toast(t("Codex choice saved for all workspaces on this Mac."));
+        toast(
+          out.pending_switch
+            ? t("Codex will switch automatically when current work finishes.")
+            : t("Codex choice saved for all workspaces on this Mac."),
+        );
       }
     },
   });
   const cancel = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
   const schedule = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
-  const data = q.data;
+  const data: HostProgram | null | undefined = q.data;
   const checks = data && releaseCheck(data);
-  const switchingBlocked = !!data && "switch_busy" in data && data.switch_busy === true;
-  const refreshWhenIdle = open && continuity(p)?.in_use && !!data && !switchingBlocked;
+  const queued = data?.pending_switch;
+  const busyNow = data?.switch_busy === true;
+  const afterWork = busyNow && !queued && data?.switch_review;
+  const switchingBlocked = !!queued || (busyNow && !afterWork);
+  const refreshReview = open && !!data && (busyNow || !!continuity(p)?.in_use);
   useEffect(() => {
-    if (refreshWhenIdle) void cache.invalidateQueries({ queryKey: ["providers.list"] });
-  }, [refreshWhenIdle, cache]);
+    if (refreshReview) void cache.invalidateQueries({ queryKey: ["providers.list"] });
+  }, [refreshReview, busyNow, cache]);
   const pending = change.isPending ? change.variables?.action : undefined;
   const checking = pending === "check" || checks?.outcome === "checking";
   // Closing the panel leaves work running. Keep reading live host status.
@@ -83,7 +96,7 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
     cancel.variables?.action === "cancel" &&
     cancel.variables.id === progress.id &&
     (cancel.isPending || cancel.isSuccess);
-  const busy = !!q.error || !!progress || change.isPending || checks?.outcome === "checking";
+  const busy = !!queued || !!q.error || !!progress || change.isPending || checks?.outcome === "checking";
   const issue = q.error ?? schedule.error ?? change.error ?? cancel.error;
   const currentLabel = current
     ? t("Chausar copy · {version}", { version: current.version })
@@ -99,16 +112,21 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
       : missing
         ? t("Use system settings")
         : t("Use system copy");
-    if (missing || continuity(p)) {
+    if (missing || continuity(p) || afterWork) {
       const yes = await confirm({
         title: missing ? t("Return to system settings?") : t("Switch Codex for all workspaces?"),
         about: [
           currentLabel,
           savedAccount(p),
           impact(p, "copy"),
+          afterWork &&
+            t(
+              "Current work will finish first. Waiting messages will use the new copy automatically with the same sign-in.",
+            ),
           missing
             ? t("No other Codex copy was found. Codex work will wait until a copy is available.")
-            : t(
+            : !afterWork &&
+              t(
                 "The next chat or task will use this copy with the same sign-in. If it fails, choose the previous copy here.",
               ),
         ]
@@ -118,11 +136,41 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
       });
       if (!yes) return;
     }
-    const review = { revision: data.revision, ...reviewedConnection(p) };
+    const review = {
+      revision: data.revision,
+      ...reviewedConnection(p),
+      ...(afterWork ? { switch_review: afterWork } : {}),
+    };
     change.mutate(
       copy ? { action: "use", sha256: copy.sha256, ...review } : { action: "use_system", ...review },
       { onError: refresh },
     );
+  };
+  const target = queued && data.copies.find((copy) => copy.sha256 === queued.sha256);
+  const keep = async () => {
+    if (
+      !queued ||
+      !(await confirm({
+        title: t("Keep the current Codex copy?"),
+        about: [
+          currentLabel,
+          savedAccount(p),
+          t("Waiting messages can continue with the current copy and account."),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        action: t("Keep current copy"),
+      }))
+    )
+      return;
+    const request = {
+      action: "cancel_switch",
+      id: queued.id,
+      revision: data.revision,
+      switch_review: data.switch_review,
+      ...reviewedConnection(p),
+    };
+    change.mutate(request as CodexAction, { onError: refresh });
   };
   const verifying = progress && progress.received === progress.total;
   const stage = checking
@@ -196,12 +244,41 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
                 </p>
               </div>
               {current && (
-                <Button size="sm" disabled={busy || switchingBlocked} onClick={() => void select()}>
+                <Button
+                  size="sm"
+                  disabled={busy || switchingBlocked || (!!afterWork && !data.system_found)}
+                  onClick={() => void select()}
+                >
                   {data.system_found ? t("Use system copy") : t("Use system settings")}
                 </Button>
               )}
             </div>
-            {switchingBlocked && !q.error && (
+            {queued && !q.error && (
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="status" className="min-w-0 flex-1 basis-48 text-fg2 wrap-anywhere">
+                  {queued.needs_review
+                    ? t("Codex could not switch safely. Check the copy and account before continuing.")
+                    : target
+                      ? t("After current work finishes, waiting messages will use Codex {version}.", {
+                          version: target.version,
+                        })
+                      : t("After current work finishes, waiting messages will use the system copy.")}
+                </p>
+                <Button
+                  size="sm"
+                  disabled={change.isPending || !data.switch_review}
+                  onClick={() => void keep()}
+                >
+                  {t("Keep current copy")}
+                </Button>
+              </div>
+            )}
+            {afterWork && !q.error && (
+              <p role="status" className="text-fg2">
+                {t("Codex is busy. Choose a copy now and Chausar will switch when work finishes.")}
+              </p>
+            )}
+            {switchingBlocked && !queued && !q.error && (
               <p role="status" className="text-fg2">
                 {t(
                   "Codex is busy. Downloading another copy won’t pause messages. Switch copies yourself after work, checks or sign-in finish.",

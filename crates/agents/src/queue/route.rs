@@ -37,7 +37,7 @@ fn waiting(tx: &Tx, c: &Ctx, id: &str, text: &str) -> Result<(QueuedMessage, Con
     if m.state == QueueState::AfterStop {
         return Err(Error::conflict("Choose Send again to release this message after Stop."));
     }
-    if m.state != QueueState::Waiting || text != m.text {
+    if m.state != QueueState::Waiting || text != m.text || program::hold(tx, &conv, &m)?.is_some() {
         return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
     }
     if conv.state != ConversationState::Open {

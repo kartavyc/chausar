@@ -31,7 +31,23 @@ pub struct Kick;
 #[async_trait::async_trait]
 impl JobHandler for Kick {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
-        spawn(&job.k, &job.payload::<KickOf>()?.id);
+        let id = job.payload::<KickOf>()?.id;
+        // The owner may select a program between queue delivery and this
+        // launch. A stopped or interrupted turn still needs normal recovery.
+        if job.read(|db| {
+            let Some(hold) = chausar_providers::manage::ProgramHold::read(db)? else { return Ok(false) };
+            let run = match get(db, &id) {
+                Ok(run) if run.state == RunState::Queued => run,
+                Ok(_) => return Ok(false),
+                Err(e) if e.code == Code::NotFound => return Ok(false),
+                Err(e) => return Err(e),
+            };
+            let a = agent::get(db, &run.agent_id)?;
+            Ok(hold.affects(a.required_ai.as_ref().unwrap_or(&run.choice)))
+        })? {
+            return Ok(Outcome::Wait { key: chausar_providers::manage::PROGRAM_READY.into(), until: None });
+        }
+        spawn(&job.k, &id);
         Outcome::done()
     }
 }

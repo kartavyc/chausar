@@ -29,6 +29,7 @@ mod handoff;
 pub(crate) mod openai;
 mod ops;
 pub(crate) mod owner_origin;
+mod program;
 pub(crate) mod request;
 mod route;
 mod skills;
@@ -591,6 +592,10 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
                     changed(tx, &c.workspace_id, &c.id)?;
                     continue;
                 }
+                if let Some(hold) = program::hold(tx, c, &m)? {
+                    program::wait(tx, c, &hold)?;
+                    return Ok(false);
+                }
                 if conversation::limits::channel(c).is_some() {
                     if m.reason == WAIT_BY_CHOICE
                         && c.active.iter().any(|r| matches!(r.state, RunState::Working | RunState::Checking))
@@ -837,12 +842,26 @@ async fn send_inner(
             // A queued mention, reply or implicit lead must not be silently
             // redirected if somebody changes the team during a pause.
             let recipients = if conv.kind == ConversationKind::Group { &who } else { &m.to };
-            enqueue(tx, &ws, &m, recipients, reason)?;
+            // Program status is projected at read time. A later pause, edit
+            // or changed route must never inherit an obsolete explanation.
+            let saved = match reason {
+                "program_restart" | "program_review" if mode == SendMode::Queue => WAIT_BY_CHOICE,
+                "program_restart" | "program_review" => "Waiting for the work in progress.",
+                _ => reason,
+            };
+            enqueue(tx, &ws, &m, recipients, saved)?;
             flow::next(tx, &conv.id)?;
             admit(MessageSent { message_id: m.id.clone(), run_id: None, delivery: Delivery::Queued, reason: Some(reason.into()) }, None)
         };
         if conv.state == ConversationState::Paused {
             return queue("This conversation is paused.");
+        }
+        if let Some(hold) = program::hold(tx, &conv, &m)? {
+            // An operation requiring a live run must never lose its binding.
+            if first_answer.is_some() || return_to.is_some() || named_run.is_some() {
+                return Err(Error::conflict("Wait for the current reply or resume the chat."));
+            }
+            return queue(program::reason(&hold));
         }
         let full = match conversation::limits::channel(&conv) {
             Some(channel) => !conversation::limits::has_room(tx, channel)?,

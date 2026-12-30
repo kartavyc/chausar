@@ -140,6 +140,7 @@ fn queue_event(
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    s.job(super::program::JOB, super::program::Resume);
     super::delivery::register(s);
     super::voice::register(s);
     super::openai::register(s);
@@ -164,14 +165,21 @@ pub(crate) fn register(s: &mut Setup) {
             if chat.state == ConversationState::Open
                 && chat.channel_state != Some(ConversationState::Archived)
                 && rows.iter().any(|m| m.state == QueueState::Waiting)
-                && conversation::limits::other_room_fills_channel(db, &chat)?
             {
+                let full = conversation::limits::other_room_fills_channel(db, &chat)?;
+                let program = chausar_providers::manage::ProgramHold::read(db)?;
                 // Capacity is shared with other rooms. Do not identify their work or readers.
                 for row in &mut rows {
                     match row.state {
                         QueueState::Held => break,
                         QueueState::Waiting if row.reason != super::handoff::LIMIT => {
-                            row.reason = "channel_capacity".into();
+                            if let Some(hold) = &program
+                                && super::program::affected(db, &chat, row, hold)?
+                            {
+                                row.reason = super::program::reason(hold).into();
+                            } else if full {
+                                row.reason = "channel_capacity".into();
+                            }
                         }
                         _ => {}
                     }
