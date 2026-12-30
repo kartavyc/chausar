@@ -30,7 +30,7 @@ static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
         (r(r"\b(?:github_pat_|gh[uprso]_|xox[abprs]-|AIza|ya29\.)[A-Za-z0-9._-]{10,}"), GONE),
         (r(r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)"), GONE),
-        (r(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), "$1 [redacted]"),
+        (r(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), "$1 [redacted]"),
         (
             r(
                 r#"(?i)("?(?:[a-z_]*token|secret|password|passwd|passcode|pwd|api[_-]?key|authorization|cookie|private[_-]?key|client[_-]?secret)"?\s*[:=]\s*"?)[^\s",}&]+"#,
@@ -53,9 +53,23 @@ static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 // diagnostics, but use only credential patterns to stop publication.
 static LONG_DIGEST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[A-Fa-f0-9]{48,}\b").expect("digest pattern"));
+static BASIC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(basic)\s+([A-Za-z0-9._~+/=-]{3,})").expect("basic auth pattern"));
+
+fn basic_pair(value: &str) -> bool {
+    use base64::{
+        Engine,
+        engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    };
+
+    STANDARD.decode(value).or_else(|_| STANDARD_NO_PAD.decode(value)).is_ok_and(|v| v.contains(&b':'))
+}
 
 pub fn contains_credential(t: &str) -> bool {
+    // Authorization headers are always caught above. In ordinary business
+    // prose ("basic instructions"), require an encoded user:password pair.
     PATTERNS.iter().any(|(pattern, _)| pattern.is_match(t))
+        || BASIC.captures_iter(t).any(|m| basic_pair(&m[2]))
 }
 
 pub fn text(t: &str) -> String {
@@ -64,6 +78,20 @@ pub fn text(t: &str) -> String {
         if re.is_match(&out) {
             out = Cow::Owned(re.replace_all(&out, *with).into_owned());
         }
+    }
+    if BASIC.is_match(&out) {
+        // Keep the broad diagnostic mask, including malformed long tokens.
+        out = Cow::Owned(
+            BASIC
+                .replace_all(&out, |m: &regex::Captures<'_>| {
+                    if m[2].len() >= 8 || basic_pair(&m[2]) {
+                        format!("{} {GONE}", &m[1])
+                    } else {
+                        m[0].to_owned()
+                    }
+                })
+                .into_owned(),
+        );
     }
     if LONG_DIGEST.is_match(&out) {
         LONG_DIGEST.replace_all(&out, GONE).into_owned()
@@ -76,6 +104,15 @@ pub fn text(t: &str) -> String {
 mod tests {
     use super::*;
     use crate::Error;
+
+    #[test]
+    fn basic_instructions_are_publishable_but_basic_auth_is_private() {
+        assert!(!contains_credential("Managers repeat basic instructions, staff use different paths."));
+        for auth in ["Basic dTpw", "basic dTpwdw==", "Basic dTpwdw", "Authorization: Basic fixture"] {
+            assert!(contains_credential(auth));
+            assert!(text(auth).contains(GONE));
+        }
+    }
 
     #[test]
     fn catalogue_fields_survive_but_keys_in_the_same_line_are_filtered() {
