@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useOp } from "@/engine";
 
 /** Window lists and OS permission changes do not emit workspace events. Check when the
@@ -11,12 +11,25 @@ function useRefresh(enabled: boolean, refetch: () => Promise<unknown>) {
     };
     refresh();
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const show = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener("visibilitychange", show);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", show);
+    };
   }, [enabled, refetch]);
 }
-export function useAccess() {
+export function useAccess(refreshSessions?: () => Promise<unknown>) {
   const query = useOp("computer.status", {}, { topics: ["computer_control", "computer_apps", "devices"] });
-  useRefresh(true, query.refetch);
+  const { refetch } = query;
+  // Window sharing has a separate copy of the host's permission problem.
+  const check = useCallback(() => {
+    void refreshSessions?.();
+    return refetch();
+  }, [refetch, refreshSessions]);
+  useRefresh(true, check);
   return query;
 }
 export function useOpenApps(enabled = true) {

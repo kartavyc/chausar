@@ -1,7 +1,11 @@
 import { afterEach, expect, it } from "vitest";
 import type { Output } from "@/engine";
 import { prefs } from "@/kit/prefs";
-import { controlPermissionIssue, screenPermissionIssue } from "@/features/computer/permissions";
+import {
+  controlPermissionIssue,
+  macPermission,
+  screenPermissionIssue,
+} from "@/features/computer/permissions";
 
 type Permissions = Output<"computer.status">["permissions"];
 
@@ -66,4 +70,33 @@ it("explains server and locked desktop problems without prompting for Mac permis
       ],
     }),
   ).toContain("Windows डिस्प्ले लॉक");
+});
+
+const mac: Permissions = {
+  platform: "macos",
+  verified: false,
+  control: false,
+  screen: false,
+  guidance: [
+    { permission: "screen_recording", steps: "Picture settings", settings_url: "fixture:screen" },
+    { permission: "accessibility", steps: "App settings", settings_url: null },
+  ],
+};
+
+it("offers only the missing Mac permission with its own settings link", () => {
+  expect(macPermission(mac, "accessibility")).toBe("manual");
+  expect(macPermission(mac, "screen_recording")).toBe("linked");
+  expect(macPermission({ ...mac, screen: true }, "screen_recording")).toBe("allowed");
+  expect(macPermission({ ...mac, control: true }, "accessibility")).toBe("allowed");
+  expect(macPermission({ ...mac, verified: true }, "accessibility")).toBe("manual");
+});
+
+it("never infers consent, denial or a required restart from missing or masked results", () => {
+  expect(macPermission(undefined, "screen_recording")).toBe("unknown");
+  expect(macPermission({ ...mac, guidance: [] }, "accessibility")).toBe("unknown");
+  const session = { permission: "session", steps: "Desktop unavailable" };
+  expect(macPermission({ ...mac, guidance: [...mac.guidance, session] }, "screen_recording")).toBe(
+    "unavailable",
+  );
+  expect(macPermission({ ...mac, platform: "windows" }, "screen_recording")).toBe("unavailable");
 });

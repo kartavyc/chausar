@@ -245,6 +245,40 @@ export const hi = {
   "To stop at once from any app, press": "किसी भी ऐप से तुरंत रोकने के लिए दबाएँ",
   "The stop shortcut needs the accessibility permission.": "रोकने के शॉर्टकट के लिए ऐक्सेसिबिलिटी अनुमति चाहिए।",
   Permissions: "अनुमतियाँ",
+  "Mac permissions": "Mac की अनुमतियाँ",
+  "Mac permission guide": "Mac की अनुमतियाँ समझें",
+  "Reconnect to check Mac permissions.": "Mac की अनुमतियाँ जाँचने के लिए फिर से जुड़ें।",
+  "Chausar couldn’t check permissions. Try again.": "Chausar अनुमतियाँ जाँच नहीं पाया। फिर कोशिश करें।",
+  "Open Computer control in Chausar on the Mac running your workspace.":
+    "जिस Mac पर आपका कार्यक्षेत्र चल रहा है, उस पर Chausar में कंप्यूटर नियंत्रण खोलें।",
+  "Choose what you need. This guide won’t start a task or give an agent control.":
+    "अपनी ज़रूरत के हिसाब से चुनें। यहाँ कोई काम शुरू नहीं होगा और एजेंट को नियंत्रण नहीं मिलेगा।",
+  "Accessibility lets Chausar read buttons and text, click and type in apps you allow.":
+    "Accessibility से Chausar आपके चुने हुए ऐप में बटन और टेक्स्ट पढ़ सकता है, क्लिक कर सकता है और टाइप कर सकता है।",
+  "Screen recording lets Chausar take pictures of your screen. It can’t click or type with this permission alone.":
+    "स्क्रीन रिकॉर्डिंग से Chausar आपकी स्क्रीन की तस्वीर ले सकता है। सिर्फ़ इस अनुमति से वह क्लिक या टाइप नहीं कर सकता।",
+  "Both Mac permissions are on. You decide separately which apps agents may use.":
+    "Mac की दोनों अनुमतियाँ चालू हैं। एजेंट किन ऐप का इस्तेमाल कर सकते हैं, यह आप अलग से चुनते हैं।",
+  "Accessibility is on. You can leave screen recording off if you don’t need pictures.":
+    "Accessibility चालू है। तस्वीरों की ज़रूरत न हो तो स्क्रीन रिकॉर्डिंग बंद रख सकते हैं।",
+  "Screen recording is allowed. Window pictures also need Accessibility to check for private fields.":
+    "स्क्रीन रिकॉर्डिंग की अनुमति है। विंडो की तस्वीर लेने से पहले निजी जानकारी वाले खाने पहचानने के लिए Accessibility भी चाहिए।",
+  "Couldn’t open System Settings. Follow the steps above or try again.":
+    "System Settings नहीं खुलीं। ऊपर बताए गए चरण अपनाएँ या फिर कोशिश करें।",
+  "Open System Settings": "System Settings खोलें",
+  Accessibility: "Accessibility",
+  "Screen & System Audio Recording": "Screen & System Audio Recording",
+  "In System Settings, open Privacy & Security.": "System Settings में Privacy & Security खोलें।",
+  "Choose Accessibility and turn on Chausar. On macOS 27, look for System & App Protection Override.":
+    "Accessibility चुनें और Chausar चालू करें। macOS 27 पर System & App Protection Override खोजें।",
+  "Choose Screen & System Audio Recording and turn on Chausar.":
+    "Screen & System Audio Recording चुनें और Chausar चालू करें।",
+  "Come back here to check automatically, or choose Check again.":
+    "यहाँ लौटने पर अपने आप जाँच होगी। आप ‘फिर जाँचें’ भी चुन सकते हैं।",
+  "Already on after an update? Try switching Chausar off and on again.":
+    "अपडेट के बाद भी अनुमति चालू दिख रही है? Chausar का स्विच बंद करके फिर चालू करें।",
+  "If the change hasn’t taken effect, quit and reopen Chausar.":
+    "अगर बदलाव लागू नहीं हुआ है, तो Chausar बंद करके दोबारा खोलें।",
   "Control apps": "ऐप चलाना",
   "See the screen": "स्क्रीन देखना",
   "This system": "यह सिस्टम",

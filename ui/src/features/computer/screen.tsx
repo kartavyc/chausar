@@ -7,6 +7,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { ClientActivity } from "./client-activity";
 import { Activity, LastAction } from "./activity";
 import { useAccess, useOpenApps } from "./access";
+import { MacPermissions } from "./mac-permissions";
 import { ComputerHost, useComputerSessions } from "./session";
 import { WindowSharing } from "./view";
 import { WindowHandoff } from "./handoff";
@@ -70,12 +71,14 @@ export default function ComputerSettings() {
 function LocalSettings() {
   const narrow = useNarrow();
   const server = useCurrentServer();
-  const status = useAccess();
+  const sessions = useComputerSessions();
+  const sharing = useHas("computer.view_request");
+  const status = useAccess(sharing ? sessions.refetch : undefined);
   const online = useStatus().state === "online" && !status.isError;
   const { byId } = useAgents();
   const refresh = { onError: () => void status.refetch() };
   const ws = useWorkspace();
-  const elsewhere = useComputerSessions().data?.active.some((item) => item.workspace_id !== ws.id);
+  const elsewhere = sessions.data?.active.some((item) => item.workspace_id !== ws.id);
   const stop = useAction("computer.stop");
   const reset = useAction("computer.reset", { quiet: true });
   const take = useAction("computer.hand_over", { quiet: true });
@@ -225,47 +228,55 @@ function LocalSettings() {
               ) : null}
             </div>
             {!elsewhere && <ComputerHost />}
-            <Section
-              title={t("Permissions")}
-              aside={
-                <IconButton
-                  label={t("Check permissions again")}
-                  icon={RefreshCw}
-                  disabled={status.isFetching}
-                  onClick={() => void status.refetch()}
-                />
-              }
-            >
-              <Facts
-                rows={[
-                  [
-                    t("Control apps"),
-                    <Granted
-                      key="c"
-                      ok={s.permissions.control}
-                      permission="accessibility"
-                      guides={s.permissions.guidance}
-                    />,
-                  ],
-                  [
-                    t("See the screen"),
-                    <Granted
-                      key="s"
-                      ok={s.permissions.screen}
-                      permission="screen_recording"
-                      guides={s.permissions.guidance}
-                    />,
-                  ],
-                  [
-                    t("This system"),
-                    s.permissions.verified
-                      ? platformName(s.permissions.platform)
-                      : t("{platform}, not yet tested", { platform: platformName(s.permissions.platform) }),
-                  ],
-                ]}
+            {s.permissions.platform === "macos" ? (
+              <MacPermissions
+                key={JSON.stringify([server.id, ws.id])}
+                status={status}
+                sessions={sharing ? sessions : undefined}
               />
-              {s.permissions.guidance.length > 0 && <Guidance guides={s.permissions.guidance} />}
-            </Section>
+            ) : (
+              <Section
+                title={t("Permissions")}
+                aside={
+                  <IconButton
+                    label={t("Check permissions again")}
+                    icon={RefreshCw}
+                    disabled={status.isFetching}
+                    onClick={() => void status.refetch()}
+                  />
+                }
+              >
+                <Facts
+                  rows={[
+                    [
+                      t("Control apps"),
+                      <Granted
+                        key="c"
+                        ok={s.permissions.control}
+                        permission="accessibility"
+                        guides={s.permissions.guidance}
+                      />,
+                    ],
+                    [
+                      t("See the screen"),
+                      <Granted
+                        key="s"
+                        ok={s.permissions.screen}
+                        permission="screen_recording"
+                        guides={s.permissions.guidance}
+                      />,
+                    ],
+                    [
+                      t("This system"),
+                      s.permissions.verified
+                        ? platformName(s.permissions.platform)
+                        : t("{platform}, not yet tested", { platform: platformName(s.permissions.platform) }),
+                    ],
+                  ]}
+                />
+                {s.permissions.guidance.length > 0 && <Guidance guides={s.permissions.guidance} />}
+              </Section>
+            )}
             <Apps
               saved={s.allowed_apps ?? {}}
               enabled={
@@ -291,7 +302,6 @@ function Granted({ ok, permission, guides }: { ok: boolean; permission: string; 
   );
 }
 function Guidance({ guides }: { guides: Guide[] }) {
-  const open = useAction("computer.open_settings");
   return (
     <ul className="mt-4 space-y-4">
       {guides.map((g) => (
@@ -308,16 +318,6 @@ function Guidance({ guides }: { guides: Guide[] }) {
                     : t("Desktop session")}
             </p>
             <p className="mt-1 text-sm text-fg2">{said(g.steps)}</p>
-            {g.settings_url && (
-              <Button
-                size="sm"
-                className="mt-2"
-                busy={open.isPending}
-                onClick={() => open.mutate({ permission: g.permission })}
-              >
-                {t("Open settings")}
-              </Button>
-            )}
           </div>
         </li>
       ))}
