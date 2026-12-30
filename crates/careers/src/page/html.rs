@@ -66,6 +66,7 @@ pub(super) fn shell(hi: bool, body: &str) -> String {
     )
 }
 pub(super) fn render(token: &str, v: &PageView, hi: bool) -> String {
+    let token = esc(token);
     let greeting = if hi { "नमस्ते" } else { "Hello" };
     let mut out = format!("<h1>{greeting} {}</h1>", esc(&v.first_name));
     if v.paused {
