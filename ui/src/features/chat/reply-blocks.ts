@@ -1,7 +1,7 @@
 import type { Money } from "@/contracts";
 import { t } from "@/i18n";
 import { show } from "@/kit/view/cells";
-import { sensitive } from "@/kit/view/form";
+import { sensitive as sensitiveField } from "@/kit/view/form";
 import { isMoney } from "@/kit/view/spec";
 
 export const MAX_QUOTE_CHARS = 4000;
@@ -12,8 +12,12 @@ const RESERVED_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 const BLOCKED_KEY_RE = /token|cookie|authorization|credentials?|signature/i;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
 const UNSAFE_INLINE_RE = /[\p{Cc}\p{Cs}\u200b\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u;
+// Chat forms and questions can also arrive with Hindi or mixed-language labels.
+const privateLabel =
+  /(?:api|एपीआई)[ _-]*(?:कुंजी|चाबी|की(?=\s*$|\s+(?:दर्ज|बताएँ|लिखें)))|निजी\s*कुंजी|सत्यापन\s*कोड|लॉगिन\s*कोड/i;
+const sensitive = (text: string) => sensitiveField(text) || privateLabel.test(text);
 const SECRET_VALUE_RE =
-  /\bBearer\s+\S+|\bBasic\s+[A-Za-z0-9+/=]{16,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key|पासवर्ड|ओटीपी|गुप्त\s*कुंजी)["']?\s*(?:[:=]|\sis\s)\s*["']?[^\s"',}&]+)|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[A-Za-z0-9_-]{10,}|:\/\/[^/\s:]+:[^/\s@]+@/i;
+  /\bBearer\s+\S+|\bBasic\s+[A-Za-z0-9+/=]{16,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key|पासवर्ड|ओटीपी|(?:गुप्त|निजी)\s*कुंजी|(?:api|एपीआई)[ _-]*(?:कुंजी|चाबी|की)|(?:सत्यापन|लॉगिन)\s*कोड)["']?\s*(?:[:=]|\sis\s)\s*["']?[^\s"',}&]+)|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[A-Za-z0-9_-]{10,}|:\/\/[^/\s:]+:[^/\s@]+@/i;
 
 export function hasSecretValue(value: string): boolean {
   return SECRET_VALUE_RE.test(value);

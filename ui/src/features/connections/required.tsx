@@ -17,7 +17,13 @@ export function available(c: ConnectorCard, account?: string) {
   return c.connections.filter((x) => !x.orphaned && (account ? x.id === account : !x.belongs_to));
 }
 
-export function RequiredConnection({ target }: { target: string }) {
+export function RequiredConnection({
+  target,
+  chat,
+}: {
+  target: string;
+  chat?: { pending: boolean; workspace: string };
+}) {
   const owner = useOwner();
   const request = requested(target);
   const list = useOp("connectors.list", {}, { topics: ["connections"], enabled: !!owner && !!request });
@@ -31,22 +37,31 @@ export function RequiredConnection({ target }: { target: string }) {
   const accounts = available(c, request.account);
   const ready = accounts.some((x) => x.state === "ready" && x.account);
   const missing = request.account && !accounts.length;
+  const closed = chat && !chat.pending && !ready;
+  const incomplete = chat && accounts.some((x) => x.state === "signing_in");
   return (
     <div className="my-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3">
       <AppMark id={c.id} />
       <div className="min-w-0 flex-1 basis-40">
         <p className="font-medium">{c.name}</p>
         <p className="text-sm text-fg2 [overflow-wrap:anywhere]">
-          {missing
-            ? t("This account is unavailable. Review the task before changing accounts.")
-            : ready
-              ? t("Direct account connected")
-              : request.account
-                ? t("Reconnect the same account to continue.")
-                : t("This task needs a direct connection.")}
+          {closed
+            ? t("This task is no longer waiting for a connection.")
+            : missing
+              ? t("This account is unavailable. Review the task before changing accounts.")
+              : ready
+                ? t("Direct account connected")
+                : incomplete
+                  ? t("Setup incomplete")
+                  : request.account
+                    ? t("Reconnect the same account to continue.")
+                    : t("This task needs a direct connection.")}
         </p>
-        {!ready && !missing && (
+        {!ready && !missing && !closed && (
           <div className="mt-2 space-y-1 text-sm text-fg2 [overflow-wrap:anywhere]">
+            {chat && (
+              <p>{t("Connect {service} for {workspace}.", { service: c.name, workspace: chat.workspace })}</p>
+            )}
             <p>{said(c.enables)}</p>
             {c.cost && <p>{said(c.cost)}</p>}
             {c.sign_in.some((k) => k === "api_key" || k === "password" || k === "bot_token") && (
@@ -57,7 +72,7 @@ export function RequiredConnection({ target }: { target: string }) {
           </div>
         )}
       </div>
-      {!missing && (
+      {!missing && !closed && (
         <Button
           size="sm"
           kind={ready ? "plain" : "primary"}

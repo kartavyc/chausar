@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import type { Message, ToolPart } from "@/engine";
-import { laterReply, activityTools, activityWindow, settledRunDuration } from "@/features/chat/tool-progress";
+import {
+  askedToConnect,
+  connectionPending,
+  laterReply,
+  activityTools,
+  activityWindow,
+  settledRunDuration,
+} from "@/features/chat/tool-progress";
 
 const tool = (call: string): ToolPart => ({
   type: "tool",
@@ -84,4 +91,48 @@ test("only a later reply from the same writer and run supersedes this message", 
     { seq: 0 },
   ])
     expect(laterReply(message, [message, { ...next, ...changed }])).toBeUndefined();
+});
+
+test("only a connection request with its wait and matching card gets a historical label", () => {
+  const request: ToolPart = {
+    ...tool("connect"),
+    name: "connections.request",
+    state: "failed",
+    output: { status: "waiting_for_connection", connector: "openai", wait_id: "wait_fixture" },
+  };
+  const source: Message = {
+    ...message,
+    parts: [{ type: "card", kind: "connection", id: "openai:con_fixture" }],
+  };
+  expect(askedToConnect(source, [request])).toBe(true);
+  expect(askedToConnect(message, [request])).toBe(false);
+  expect(askedToConnect(source, [{ ...request, name: "gmail.search" }])).toBe(false);
+  expect(
+    askedToConnect(source, [
+      { ...request, output: { status: "waiting_for_connection", connector: "openai" } },
+    ]),
+  ).toBe(false);
+  expect(askedToConnect(source, [{ ...request, state: "interrupted" }])).toBe(false);
+  expect(askedToConnect(source, [request, tool("other")])).toBe(false);
+});
+
+test("a later wait for the same service cannot revive an earlier private request", () => {
+  const request: ToolPart = {
+    ...tool("connect"),
+    name: "connections.request",
+    state: "waiting",
+    output: { status: "waiting_for_connection", connector: "openai", wait_id: "wait_fixture" },
+  };
+  const source = { ...message, parts: [request] };
+  const wait = {
+    id: "wait_fixture",
+    kind: "connection" as const,
+    key: "connection:openai",
+    created_at: 30,
+    title: "OpenAI",
+  };
+  expect(connectionPending(source, "openai", { waiting: [wait] })).toBe(true);
+  expect(connectionPending(source, "openai:con_other", { waiting: [wait] })).toBe(false);
+  expect(connectionPending(source, "openai", { waiting: [{ ...wait, id: "wait_later" }] })).toBe(false);
+  expect(connectionPending(source, "openai", { waiting: [] })).toBe(false);
 });

@@ -12,7 +12,13 @@ import { ProviderHelpers } from "./provider-help";
 import { type ProviderReply, isProviderHelper } from "./provider-help-source";
 import { commandStep, helperStep, privateStep, recentTools, toolName } from "./tool-names";
 import { readOutput } from "./outside";
-import { activityWindow, requestedSite, settledRunDuration, siteRequest } from "./tool-progress";
+import {
+  askedToConnect,
+  activityWindow,
+  requestedSite,
+  settledRunDuration,
+  siteRequest,
+} from "./tool-progress";
 import { AgentMail } from "./agent-mail";
 import { grokToolLabel, isGrokMedia } from "./grok-tool";
 
@@ -194,7 +200,11 @@ export function ToolActivity({
     !earlierReply && !run.error && mayReadRun ? settledRunDuration(message, run.data) : undefined;
   return (
     <>
-      <StepList steps={tools} expanded={expanded} activity={{ live, elapsed, hasRun: !!message.run_id }} />
+      <StepList
+        steps={tools}
+        expanded={expanded}
+        activity={{ live, elapsed, hasRun: !!message.run_id, requested: askedToConnect(message, tools) }}
+      />
       {message.sender.kind === "agent" &&
         message.run_id &&
         tools.some((step) => step.name === "inbox.send") && (
@@ -211,7 +221,7 @@ function StepList({
 }: {
   steps: Step[];
   expanded: boolean;
-  activity?: { live: boolean; elapsed?: number; hasRun: boolean };
+  activity?: { live: boolean; elapsed?: number; hasRun: boolean; requested: boolean };
 }) {
   const live = activity?.live ?? false;
   // A manual toggle lasts through updates to this activity, until it settles
@@ -233,8 +243,9 @@ function StepList({
   const rows = filtered ? problems : live && !all ? shown : steps;
   const waiting = tools.findLast((s) => s.state === "waiting");
   const sites = new Set(tools.map(requestedSite).filter(Boolean));
-  const title =
-    waiting && !live
+  const title = activity?.requested
+    ? t("The agent asked you to connect an account.")
+    : waiting && !live
       ? t("Decision requested for {what}", { what: within(waiting) })
       : live && tools.some((s) => s.state === "running" || s.state === "waiting")
         ? summary(tools)
@@ -256,7 +267,11 @@ function StepList({
           aria-hidden
           className={cx("shrink-0 text-mute motion-safe:transition-transform", open && "rotate-90")}
         />
-        {waiting && live ? <StateIcon tone="needs" /> : failed > 0 ? <StateIcon tone="trouble" /> : null}
+        {waiting && live ? (
+          <StateIcon tone="needs" />
+        ) : failed > 0 && !activity?.requested ? (
+          <StateIcon tone="trouble" />
+        ) : null}
         <span className="min-w-0">
           <span className="flex flex-wrap items-baseline gap-x-2">
             <bdi className={cx("min-w-0", waiting ? "wrap-anywhere" : "truncate")}>{title}</bdi>
@@ -270,7 +285,7 @@ function StepList({
                   ` · ${elapsed < 1000 ? t("{n} ms", { n: elapsed }) : duration(elapsed)}`}
               </span>
             )}
-            {failed > 0 && (
+            {failed > 0 && !activity?.requested && (
               <span className="text-xs text-fail">{tn(failed, "1 did not work", "{n} did not work")}</span>
             )}
             {interrupted > 0 && (
@@ -329,7 +344,13 @@ function StepList({
                     <Markdown text={s.text} />
                   </li>
                 ) : activity ? (
-                  <ActivityStep key={s.call || i} step={s} named={named} live={live} />
+                  <ActivityStep
+                    key={s.call || i}
+                    step={s}
+                    named={named}
+                    live={live}
+                    requested={activity.requested}
+                  />
                 ) : (
                   <ToolStep key={s.call} step={s} named={named} />
                 ),
@@ -343,12 +364,22 @@ function StepList({
 }
 
 /** The activity list uses labels and states so inspecting it cannot expose input or an echoed result. */
-function ActivityStep({ step, named, live }: { step: ToolPart; named: boolean; live: boolean }) {
+function ActivityStep({
+  step,
+  named,
+  live,
+  requested,
+}: {
+  step: ToolPart;
+  named: boolean;
+  live: boolean;
+  requested: boolean;
+}) {
   const priorWait = step.state === "waiting" && !live;
   return (
     <li className="flex items-start gap-2 py-0.5">
       <StateIcon
-        tone={priorWait ? "quiet" : toneOf[step.state]}
+        tone={priorWait || requested ? "quiet" : toneOf[step.state]}
         icon={step.state === "running" ? CircleDot : undefined}
         size={14}
         className="mt-1"
@@ -357,11 +388,15 @@ function ActivityStep({ step, named, live }: { step: ToolPart; named: boolean; l
       <span
         className={cx(
           "max-w-[40%] text-right text-xs wrap-anywhere",
-          step.state === "failed" ? "text-fail" : "text-fg2",
+          step.state === "failed" && !requested ? "text-fail" : "text-fg2",
           step.state === "done" && "sr-only",
         )}
       >
-        {priorWait ? t("Decision requested") : t(activityState[step.state])}
+        {requested
+          ? t("The requested account was unavailable.")
+          : priorWait
+            ? t("Decision requested")
+            : t(activityState[step.state])}
       </span>
     </li>
   );

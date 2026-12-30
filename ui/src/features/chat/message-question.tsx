@@ -8,6 +8,7 @@ import { useMay, useOwner } from "@/shell/role";
 import { PlanWords, proposalLines } from "./message-plan";
 import { store, useStore } from "@/kit/store";
 import { emptyAnswer, type AnswerDraft, useAnswerDraft } from "./question-draft";
+import { hasSecretValue } from "./reply-blocks";
 import { QuestionCheck } from "./question-check";
 import { QuestionReaction } from "./question-reaction";
 
@@ -29,11 +30,11 @@ function ChatQuestion({ scope, ...props }: QuestionProps & { scope: string }) {
 
 function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps & { draft: AnswerDraft }) {
   const { actor } = useWho();
-  const options = [...new Set(q.options?.filter((o) => o.trim()))];
   const answer = useAction("messages.answer", { quiet: true });
   // A plan is put by the engine itself, and only the owner's yes starts the work.
   const plan = q.id.startsWith("pln");
   const ordinary = q.id.startsWith("qst_");
+  const options = [...new Set(q.options?.filter((o) => o.trim() && !(ordinary && hasSecretValue(o))))];
   const heading = useId();
   // Review this question's snapshot, even if the live plan has since changed.
   const planLines = plan ? proposalLines(q.text) : undefined;
@@ -41,6 +42,7 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
   const may = useMay("messages.answer") && (!plan || owner === true);
   const hasAnswer = useHas("messages.answer");
   const { picked, own, sending, sent, error, checked } = useStore(draft);
+  const privateAnswer = ordinary && hasSecretValue(own);
   const done = q.answer ?? sent ?? null;
   const check =
     ordinary &&
@@ -56,6 +58,7 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
       !may ||
       !hasAnswer ||
       !text.trim() ||
+      (ordinary && hasSecretValue(text)) ||
       done !== null ||
       q.gone ||
       check ||
@@ -188,6 +191,7 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
             <Input
               className="min-w-0 flex-1 basis-32"
               value={own}
+              aria-invalid={privateAnswer || undefined}
               disabled={sending}
               onChange={(e) => draft.set({ picked, own: e.target.value })}
               aria-label={t("Your answer")}
@@ -203,11 +207,16 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
               type="submit"
               kind="primary"
               busy={sending}
-              disabled={!!sending || (!picked.length && !own.trim())}
+              disabled={!!sending || privateAnswer || (!picked.length && !own.trim())}
             >
               {t("Answer")}
             </Button>
           </div>
+          {privateAnswer && (
+            <p role="alert" className="text-sm text-fail">
+              {t("Remove private keys, tokens or passwords from your answer.")}
+            </p>
+          )}
           {checked && error?.code === "uncertain" ? (
             <p role="status" className="text-sm text-fg2">
               {t("This question is still open. Review your answer before sending it again.")}

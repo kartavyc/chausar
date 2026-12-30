@@ -205,6 +205,8 @@ describe("reply form blocks", () => {
       { ...sampleForm, url: "https://example.invalid" },
       { title: "Enter password", fields: [baseField] },
       { title: "ओटीपी दर्ज करें", fields: [baseField] },
+      { title: "चित्र", fields: [{ ...baseField, label: "API कुंजी" }] },
+      { title: "चित्र", fields: [{ ...baseField, hint: "एपीआई की दर्ज करें" }] },
       { title: "Ok", fields: [] },
       { title: "Ok", fields: [{ ...baseField, id: "__proto__" }] },
       { title: "Ok", fields: [{ ...baseField, id: "apiKey" }] },
@@ -248,6 +250,8 @@ describe("reply form blocks", () => {
       "api_key: demo1234567890",
       "password=hunter2",
       "पासवर्ड: 987654",
+      "API कुंजी: काल्पनिक",
+      "एपीआई की: नमूना",
       "https://alice:s3cr3t@example.invalid/repo",
     ]) {
       expect(hasSecretValue(secret)).toBe(true);

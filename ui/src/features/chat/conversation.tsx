@@ -10,7 +10,7 @@ import { acceptsFileDrop } from "@/features/files/dropped";
 import { type Conversation, type Message, useAction, useCall, useCurrentServer, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Tip, cost, count, cx, toast, useShortcut } from "@/kit";
-import { useAgents } from "@/features/agents/use-agents";
+import { useAgents, usePeople } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
 import { LookOnly } from "@/shell/look-only";
 import { useConversationAccess, useMay } from "@/shell/role";
@@ -36,6 +36,8 @@ import { WorkingLine } from "./working-line";
 import { Audience, SingleRecipient } from "./audience";
 import { SkillTarget } from "./use-here";
 import { AddQuote } from "./apps";
+import { FormAnswers } from "./form-answer";
+import { draftStore } from "./drafts";
 import { type ChatFind, FindHere } from "./find-here";
 import { ThreadCartButton, ThreadCartScope } from "./thread-cart";
 import { BrowserHandoffs } from "./browser-handoff";
@@ -65,6 +67,7 @@ export function ConversationView({
   const call = useCall();
   const server = useCurrentServer();
   const person = useOp("people.me", {});
+  const { mine } = usePeople();
   const stop = useAction("runs.stop", { quiet: true });
   const access = useConversationAccess(c);
   const mayWrite = useMay("messages.send");
@@ -77,6 +80,7 @@ export function ConversationView({
   const asleep = useAsleep();
   const mode = useTeamPost(c, writer.area, asleep);
   const ask = writes && !mode.active;
+  const canQuote = ask && !privateSide && c.state !== "archived";
   const [follow, setFollow] = useState<{ prompt: string; conversation_id: string; agent_id?: string } | null>(
     null,
   );
@@ -191,41 +195,41 @@ export function ConversationView({
             }
           >
             <AddQuote
-              value={
-                ask && !privateSide && c.state !== "archived"
-                  ? (words, target) => composer.current?.quote(words, target)
-                  : null
-              }
+              value={canQuote ? (words, target) => composer.current?.quote(words, target) ?? false : null}
             >
-              <TranscriptView
-                key={data.reader}
-                conversation={c}
-                beside={Boolean(beside)}
-                jump={Boolean(goTo)}
-                find={find}
-                data={data}
-                canChat={chats}
-                canAnswerFirstTask={
-                  writable &&
-                  !asleep &&
-                  c.state === "open" &&
-                  c.kind === "direct" &&
-                  c.about?.type === "first_task"
-                }
-                onReply={!writable || (mode.active && (!writes || !mode.ready)) ? undefined : onReply}
-                teamReply={mode.active}
-                ref={view}
-                onFollow={
-                  c.state === "open" && ask && !asleep && !privateSide
-                    ? (prompt) =>
-                        setFollow({
-                          prompt,
-                          conversation_id: c.id,
-                          agent_id: c.agent_ids[0],
-                        })
-                    : undefined
-                }
-              />
+              <FormAnswers
+                value={canQuote ? { draft: draftStore(mode.key), messages: data.messages, mine } : null}
+              >
+                <TranscriptView
+                  key={data.reader}
+                  conversation={c}
+                  beside={Boolean(beside)}
+                  jump={Boolean(goTo)}
+                  find={find}
+                  data={data}
+                  canChat={chats}
+                  canAnswerFirstTask={
+                    writable &&
+                    !asleep &&
+                    c.state === "open" &&
+                    c.kind === "direct" &&
+                    c.about?.type === "first_task"
+                  }
+                  onReply={!writable || (mode.active && (!writes || !mode.ready)) ? undefined : onReply}
+                  teamReply={mode.active}
+                  ref={view}
+                  onFollow={
+                    c.state === "open" && ask && !asleep && !privateSide
+                      ? (prompt) =>
+                          setFollow({
+                            prompt,
+                            conversation_id: c.id,
+                            agent_id: c.agent_ids[0],
+                          })
+                      : undefined
+                  }
+                />
+              </FormAnswers>
             </AddQuote>
           </SkillTarget>
         </MessageReader>

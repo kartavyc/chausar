@@ -115,6 +115,16 @@ export const interactiveHi = {
   "Reset answers": "जवाब फिर से पहले जैसे करें",
   "Check 1 field above before adding to your draft.": "ड्राफ़्ट में जोड़ने से पहले ऊपर 1 फ़ील्ड जाँचें।",
   "Check {n} fields above before adding to your draft.": "ड्राफ़्ट में जोड़ने से पहले ऊपर {n} फ़ील्ड जाँचें।",
+  "The agent asked you to connect an account.": "एजेंट ने आपसे खाता जोड़ने को कहा था।",
+  "The requested account was unavailable.": "उस समय माँगा गया खाता उपलब्ध नहीं था।",
+  "You replied to this message. Check your earlier reply before adding more answers.":
+    "आप इस संदेश का जवाब दे चुके हैं। और जवाब जोड़ने से पहले पिछला जवाब जाँचें।",
+  "This task is no longer waiting for a connection.": "इस काम के लिए अब कनेक्शन का इंतज़ार नहीं है।",
+  "Connect {service} for {workspace}.": "{workspace} के लिए {service} जोड़ें।",
+  "You sent these answers in this chat.": "आपने इस चैट में ये जवाब भेज दिए हैं।",
+  "These answers are in a saved draft. Check it before replying again.":
+    "ये जवाब सहेजे गए ड्राफ़्ट में हैं। फिर से जवाब देने से पहले उसे जाँचें।",
+  "Remove private keys, tokens or passwords from your answer.": "अपने जवाब से निजी कुंजियाँ, टोकन या पासवर्ड हटाएँ।",
   "Preview reply": "जवाब की झलक देखें",
   "Added to your draft. Review and send when ready.": "आपके ड्राफ़्ट में जुड़ गया। तैयार होने पर जाँचकर भेजें।",
   "Edited since adding to draft.": "ड्राफ़्ट में जोड़ने के बाद बदलाव किया गया।",

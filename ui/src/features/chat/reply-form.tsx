@@ -2,6 +2,7 @@ import { MessageSquareReply, Quote, RefreshCw, RotateCcw } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, use, useId, useMemo, useRef, useState } from "react";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Choices, Field, Input, Segmented, Select, Textarea, cx } from "@/kit";
+import { useFormAnswer } from "./form-answer";
 import { AddQuote } from "./quote-context";
 import {
   MAX_QUOTE_CHARS,
@@ -67,10 +68,12 @@ export default function ReplyForm({
   const hasSecrets = useMemo(() => formHasSecretValues(current, values), [current, values]);
   const quoteText = useMemo(() => formatReplyFormQuote(current, values), [current, values]);
   const tooLong = quoteText.length > MAX_QUOTE_CHARS;
-  const snapshot = useMemo(() => JSON.stringify(values), [values]);
-  const justQuoted = drafted !== null && drafted.snapshot === snapshot && drafted.mode === "quote";
-  const justReplied = drafted !== null && drafted.snapshot === snapshot && drafted.mode === "reply";
-  const editedAfterQuote = drafted !== null && drafted.snapshot !== snapshot;
+  const editedAfterQuote = drafted !== null && drafted.snapshot !== quoteText;
+  const { answer, replied } = useFormAnswer(
+    messageId,
+    hasSecrets || errorEntries.length || tooLong || stale ? undefined : quoteText,
+    editedAfterQuote ? undefined : drafted?.mode,
+  );
 
   const update = (id: string, next: ReplyFieldValue) => {
     if (stale || readOnly) return;
@@ -100,7 +103,7 @@ export default function ReplyForm({
   };
 
   const submit = (mode: "quote" | "reply" = "quote") => {
-    if (stale || !add) return;
+    if (stale || !add || answer) return;
     if (mode === "reply" && !messageId) return;
     if (errorEntries.length > 0) {
       setSubmitted(true);
@@ -120,7 +123,7 @@ export default function ReplyForm({
     const added = add(quoteText, mode === "reply" ? { replyTo: messageId } : undefined);
     if (added === false) return;
     setSubmitted(false);
-    setDrafted({ snapshot, mode });
+    setDrafted({ snapshot: quoteText, mode });
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -135,13 +138,29 @@ export default function ReplyForm({
     }
   };
 
+  const status =
+    answer === "sent"
+      ? t("You sent these answers in this chat.")
+      : answer === "saved"
+        ? t("These answers are in a saved draft. Check it before replying again.")
+        : answer === "reply"
+          ? t("Reply prepared in your draft. Review and send when ready.")
+          : answer === "quote"
+            ? t("Added to your draft. Review and send when ready.")
+            : replied
+              ? t("You replied to this message. Check your earlier reply before adding more answers.")
+              : editedAfterQuote
+                ? t("Edited since adding to draft.")
+                : t("Changes stay here until you add them to your draft.");
   const quoteReason = stale
     ? t("Load the updated block before quoting.")
     : hasSecrets
       ? t("Remove secret values before adding to your draft.")
       : tooLong
         ? t("Select up to 4,000 characters")
-        : undefined;
+        : answer
+          ? status
+          : undefined;
 
   return (
     <form ref={formRef} noValidate onSubmit={onSubmit} onKeyDown={onKeyDown} className="@container space-y-3">
@@ -230,15 +249,7 @@ export default function ReplyForm({
 
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         <p role="status" className="min-w-[10rem] flex-1 text-sm text-fg2">
-          {readOnly
-            ? t("This form is read-only until you can write in this chat.")
-            : justReplied
-              ? t("Reply prepared in your draft. Review and send when ready.")
-              : justQuoted
-                ? t("Added to your draft. Review and send when ready.")
-                : editedAfterQuote
-                  ? t("Edited since adding to draft.")
-                  : t("Changes stay here until you add them to your draft.")}
+          {readOnly ? t("This form is read-only until you can write in this chat.") : status}
         </p>
         {add && (
           <div className="flex flex-wrap items-center justify-end gap-2">

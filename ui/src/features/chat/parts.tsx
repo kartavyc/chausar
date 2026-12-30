@@ -17,6 +17,7 @@ import {
 import { t } from "@/i18n";
 import { MarkdownWebLinks } from "@/kit/markdown";
 import { Suggestion } from "@/features/market/suggestion";
+import { ChatConnectionRequest } from "./connection-request";
 import { RequiredConnection, requested } from "@/features/connections/required";
 import { said } from "@/i18n/said";
 import { Button, StateIcon, advice, Markdown, bytes, confirm, cx, toastError, useStore } from "@/kit";
@@ -233,6 +234,10 @@ export function Parts({
     ) : isSideResult(b.part) ? (
       messageId ? (
         <SideResult key={i} id={messageId} />
+      ) : null
+    ) : b.part.type === "card" && b.part.kind === "connection" && activityMessage ? (
+      typeof b.part.id === "string" && requested(b.part.id) ? (
+        <ChatConnectionRequest key={i} message={activityMessage} target={b.part.id} />
       ) : null
     ) : b.part.type === "card" && b.part.kind === "package" ? (
       visual && messageId && typeof b.part.id === "string" ? (

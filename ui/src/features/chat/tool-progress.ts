@@ -93,3 +93,52 @@ export function settledRunDuration(message: Message, run?: Timing): number | und
   if (start != null && end != null && Number.isFinite(start) && Number.isFinite(end) && end >= start)
     return end - start;
 }
+
+function connectionWait(step: ToolPart) {
+  const out = step.output;
+  if (
+    !out ||
+    typeof out !== "object" ||
+    !("wait_id" in out) ||
+    typeof out.wait_id !== "string" ||
+    !out.wait_id ||
+    !("status" in out) ||
+    out.status !== "waiting_for_connection" ||
+    !("connector" in out) ||
+    typeof out.connector !== "string"
+  )
+    return;
+  return { id: out.wait_id, service: out.connector };
+}
+
+// A later request can reopen the same service in the same run. Where the
+// message includes a wait reference, it must still be the one the engine lists.
+export function connectionPending(message: Message, target: string, run: Pick<Run, "waiting">) {
+  const current = run.waiting.find(
+    (wait) => wait.kind === "connection" && wait.key === "connection:" + target,
+  );
+  if (!current) return false;
+  const service = target.split(":")[0];
+  const refs = message.parts.flatMap((part) => {
+    const wait = part.type === "tool" && connectionWait(part);
+    return wait && wait.service === service ? [wait.id] : [];
+  });
+  return refs.length === 0 || refs.includes(current.id);
+}
+
+// A missing account leaves the original operation failed even after sign-in.
+// For the request itself, describe the reason in the past tense. Never treat
+// a failed search, send or any other operation as having succeeded.
+export function askedToConnect(message: Message, tools: ToolPart[]) {
+  const step = tools[0];
+  if (tools.length !== 1 || step?.name !== "connections.request" || step.state !== "failed") return false;
+  const wait = connectionWait(step);
+  if (!wait) return false;
+  return message.parts.some(
+    (p) =>
+      p.type === "card" &&
+      p.kind === "connection" &&
+      typeof p.id === "string" &&
+      p.id.split(":")[0] === wait.service,
+  );
+}
