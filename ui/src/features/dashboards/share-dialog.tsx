@@ -77,7 +77,7 @@ export function ShareDialog({ d, onClose }: { d: Dashboard; onClose: () => void 
   // Older engines ignored unknown inputs. Never accept a plain-link preview for a protected link.
   const mismatch = seen && (seen.protection ?? "public") !== access;
   const publish = async () => {
-    if (busy || mismatch || !seen || look.variables?.id !== d.id) return;
+    if (busy || look.isPending || mismatch || !seen || look.variables?.id !== d.id) return;
     setBusy(true);
     setError(null);
     try {
@@ -154,7 +154,12 @@ export function ShareDialog({ d, onClose }: { d: Dashboard; onClose: () => void 
               {t("Look again")}
             </Button>
           ) : (
-            <Button kind="primary" busy={busy} disabled={!seen || Boolean(mismatch)} onClick={publish}>
+            <Button
+              kind="primary"
+              busy={busy}
+              disabled={look.isPending || !seen || Boolean(mismatch) || look.variables?.id !== d.id}
+              onClick={publish}
+            >
               {t("Make a link")}
             </Button>
           )}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { BookOpen, Download } from "lucide-react";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
+import { digits } from "./report-rows";
 import { Button, Dialog, SearchField, count } from "@/kit";
 
 export function downloadReport(title: string, version: number, text: string, type: "txt" | "csv") {
@@ -34,7 +35,8 @@ export function PreviewNote({ result }: { result: unknown }) {
       {t("Left out of the preview · Style settings ({styles}) · Actions ({actions})", {
         styles: count(styles),
         actions: count(actions),
-      })}{" "}
+      })}
+      {language() === "hi" ? "। " : ". "}
       {t("The source keeps them. Check the visible figures and labels before using this report.")}
     </p>
   );
@@ -97,9 +99,8 @@ export function ReadReport({
   const [open, show] = useState(false);
   const [search, find] = useState("");
   const text = useMemo(() => (open ? readingText(html) : ""), [open, html]);
-  const fold = (s: string) => s.normalize("NFKC").toLowerCase();
-  const term = fold(search.trim());
-  const lines = term ? text.split("\n").filter((line) => fold(line).includes(term)) : [];
+  const term = digits(search.trim());
+  const lines = term ? text.split("\n").filter((line) => digits(line).includes(term)) : [];
   const stamp = t("Dashboard version {n}", { n: version });
   return (
     <>

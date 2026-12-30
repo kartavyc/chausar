@@ -296,7 +296,7 @@ export function ReportEditor({
                 )}
           </p>
         )}
-        {money.item && !busy && !preview && !stale && !inbox.selected.length && (
+        {money.item && !busy && !preview && !stale && (
           <div>
             <Button
               size="sm"

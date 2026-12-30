@@ -218,3 +218,44 @@ test("Hindi Inbox picker fits a narrow desktop and limits source copies to five"
   await expect(preview).not.toContainText(/निजी जानकारी|कीमत [56]/);
   expect(app.ai.asked).toEqual([]);
 });
+
+test("stale figures can be removed without losing reviewed Inbox evidence or unsaved words", async ({
+  app,
+  page,
+}) => {
+  const { ws, arrive, url, read, board } = await workshop(app);
+  arrive("thread-paper", "Paper delivery", "Private price note", 20);
+  const { to: day } = (await app.call("money.summary", {}, ws)) as { to: string };
+  const record = (name: string) =>
+    app.call(
+      "money.expense_record",
+      { description: name, amount_minor: 245050, currency: "INR", spent_on: day },
+      ws,
+    );
+  await record("First paper order");
+  await desktopComputers(page, app, ws, []);
+  await page.goto(url);
+  await page.getByRole("button", { name: "Add report" }).click();
+  const editor = page.getByRole("dialog", { name: "Add report" });
+  const body = editor.getByLabel("Report source");
+  await editor.getByLabel("Report title").fill("Stock");
+  await body.fill("Check the order.");
+  await editor.getByRole("button", { name: "Check Money figures" }).click();
+  await editor.getByRole("button", { name: "Insert these figures in the report" }).click();
+  await expect(body).toHaveValue(/Expenses · ₹2,450/);
+  await editor.getByRole("button", { name: "Check recent Inbox messages" }).click();
+  const panel = editor.getByRole("region", { name: "Inbox evidence" });
+  await panel.getByRole("button", { name: "Include source" }).click();
+  await panel.getByLabel(/Report note for/).fill("Keep this receipt.");
+  await record("More paper");
+  const next = editor.getByRole("button", { name: "Preview report" });
+  await next.click();
+  await expect(editor).toContainText("Money figures or source records changed");
+  await expect(next).toBeDisabled();
+  await editor.getByRole("button", { name: "Remove inserted figures" }).click();
+  await expect(body).not.toHaveValue(/Expenses|2,450|4,901/);
+  await expect(body).toHaveValue(/Check the order\.[\s\S]*Paper delivery[\s\S]*Keep this receipt\./);
+  await next.click();
+  await expect(editor.frameLocator("iframe").locator("body")).toContainText("Keep this receipt.");
+  expect((await read()).version).toBe(board.version);
+});

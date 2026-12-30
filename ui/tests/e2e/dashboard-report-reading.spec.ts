@@ -66,6 +66,9 @@ for (const hi of [false, true]) {
     const download = dialog.getByRole("button", {
       name: hi ? "रिपोर्ट का पाठ डाउनलोड करें" : "Download report text",
     });
+    await dialog.getByRole("searchbox").fill("९०");
+    await expect(dialog).toContainText("₹90");
+    await expect(dialog).not.toContainText("₹1,20,000");
     await dialog.getByRole("searchbox").fill("Tea orders");
     await expect(dialog).not.toContainText("₹90");
     await expect(download).toBeDisabled();

@@ -9,6 +9,7 @@ import { dispatch, Document, type Element } from "./fake-dom";
 
 const world = vi.hoisted(() => ({
   preview: vi.fn(),
+  pending: false,
   update: vi.fn(),
   publish: vi.fn(),
   close: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/engine", () => ({
     }, []);
     return {
       data,
+      isPending: world.pending,
       variables,
       error,
       reset: () => fail(undefined),
@@ -209,4 +211,25 @@ it("refuses a plain link when a Hindi preview loses the requested protection", a
   await act(async () => root.render(<ShareDialog d={draft} onClose={world.close} />));
   expect(button("लिंक बनाएँ").attributes.has("disabled")).toBe(true);
   expect(world.publish).not.toHaveBeenCalled();
+});
+
+it("waits for the replacement preview before enabling a link with the same protection", async () => {
+  prefs.set((p) => ({ ...p, language: "en" }));
+  world.preview.mockReturnValue({
+    protection: "week",
+    content: "old",
+    audience: "Private",
+    html: "<p>20</p>",
+  });
+  const show = () => act(async () => root.render(<ShareDialog d={draft} onClose={world.close} />));
+  await show();
+  expect(button("Make a link").attributes.has("disabled")).toBe(false);
+  try {
+    world.pending = true;
+    await show();
+    expect(button("Make a link").attributes.has("disabled")).toBe(true);
+    expect(world.publish).not.toHaveBeenCalled();
+  } finally {
+    world.pending = false;
+  }
 });

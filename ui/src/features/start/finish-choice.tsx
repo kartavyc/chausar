@@ -46,6 +46,8 @@ export function FinishChoice({
   const alternatives = list.filter(
     (p) => works(p) && !p.default && hasRoute(p) && (p.custom || p.kind !== "local") && !explicitServer(p),
   );
+  if (!resume && (!hasDefault || !may)) return null;
+  if (refreshing && !check && !choose.isPending) return null;
   if (refreshing || (check && (choices.isPending || choices.isFetching)))
     return (
       <p role="status">{choose.isPending ? t("Saving your usual AI…") : t("Checking the saved model")}</p>

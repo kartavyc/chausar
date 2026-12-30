@@ -3,7 +3,7 @@ import { locale } from "@/i18n";
 export type DataTable = { caption: string; columns: string[]; rows: string[][] };
 export type Sort = { column: number; desc: boolean };
 
-function digits(value: string) {
+export function digits(value: string) {
   return value
     .normalize("NFKC")
     .replace(/[०-९]/gu, (n) => String(n.charCodeAt(0) - 0x966))

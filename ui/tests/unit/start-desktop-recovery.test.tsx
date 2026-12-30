@@ -1,5 +1,6 @@
 import { notifyManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { act, useEffect } from "react";
+import { FinishChoice } from "@/features/start/finish-choice";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Choices, Provider, Workspace } from "@/contracts";
@@ -403,4 +404,21 @@ it("resumes only the selected local plan page in a new window and forgets it on 
   await reopen();
   expect(host.textContent).toContain("Do you have an AI plan?");
   expect(writes()).toEqual([]);
+});
+
+it("refreshes an empty account list without claiming to check a saved model", async () => {
+  list = [];
+  await act(() =>
+    root.render(
+      <EngineProvider server={server}>
+        <WorkspaceScope workspace={workspace}>
+          <TipProvider>
+            <FinishChoice list={[]} primary refreshing desktop />
+          </TipProvider>
+        </WorkspaceScope>
+      </EngineProvider>,
+    ),
+  );
+  expect(host.textContent).not.toContain("Checking the saved model");
+  expect(choice).not.toHaveBeenCalled();
 });
