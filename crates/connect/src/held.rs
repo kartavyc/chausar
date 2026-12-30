@@ -285,6 +285,12 @@ pub fn held(c: &ReadOnly<'_>, f: &Forget) -> Result<Held> {
         m("inbox_followups", &["text", "note"])?,
     );
     h.leave_out(
+        "inbox_business_notes",
+        "Business notes and suggestions that mention you",
+        "These are internal business notes. If you are forgotten, matching notes are deleted.",
+        m("inbox_business_notes", &["text"])?,
+    );
+    h.leave_out(
         "inbox_reply_facts",
         "Business facts for replies that mention you",
         "These are business notes. If you are forgotten, your name and addresses are taken out of them.",

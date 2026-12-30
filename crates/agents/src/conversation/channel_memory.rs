@@ -195,6 +195,19 @@ fn entries(
     Ok((entries, versions))
 }
 
+fn check_note(db: &Connection, ws: &str, text: &str, previous: Option<&str>) -> Result<()> {
+    if text.is_empty()
+        || text.encode_utf16().count() > 500
+        || text.chars().any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n' | '\r'))
+    {
+        return Err(Error::invalid("Write a memory of up to 500 characters."));
+    }
+    if crate::memory::secret(text) || !crate::redact::safe_to_share(text) {
+        return Err(Error::invalid("Passwords, codes and keys are not kept in memory."));
+    }
+    crate::memory::check_chat_text(db, ws, text, previous)
+}
+
 fn change(
     c: Ctx,
     id: String,
@@ -226,15 +239,6 @@ fn change(
         }
         if let Some(text) = text {
             let text = text.trim();
-            if text.is_empty()
-                || text.encode_utf16().count() > 500
-                || text.chars().any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n' | '\r'))
-            {
-                return Err(Error::invalid("Write a memory of up to 500 characters."));
-            }
-            if crate::memory::secret(text) || !crate::redact::safe_to_share(text) {
-                return Err(Error::invalid("Passwords, codes and keys are not kept in memory."));
-            }
             if target.is_none() && before.entries.len() >= LIMIT {
                 return Err(Error::conflict("This chat has 32 memories. Forget one before adding another."));
             }
@@ -251,7 +255,7 @@ fn change(
                 Some(reference) => Some(sources::resolve(&c, tx, ws, &id, reference)?.ok_or_else(changed)?),
                 None => None,
             };
-            crate::memory::check_chat_text(tx, ws, text, previous.map(|e| e.text.as_str()))?;
+            check_note(tx, ws, text, previous.map(|e| e.text.as_str()))?;
             let memory = target.unwrap_or_else(|| new_id("cmem"));
             tx.execute(
                 "INSERT INTO channel_memories(id,workspace_id,conversation_id,text,audience,revision,updated_at,source_id,source_updated_at)
@@ -398,6 +402,7 @@ pub(crate) fn guard(
 }
 
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(chausar_kernel::kernel::CheckBusinessNote(check_note)));
     messaging::register(s);
     s.ops.add(
         Op::read("conversations.channel_memories", "See team chat memories").ui_only(),

@@ -58,6 +58,26 @@ struct Studio {
     other: Value,
 }
 
+#[path = "messaging_memory/business_notes.rs"]
+mod business_notes;
+
+fn modules(model: &Arc<Scripted>, queue: &Queue) -> Vec<Box<dyn chausar_kernel::Module>> {
+    let connectors = [
+        Slack::new().manifest().clone(),
+        Discord::new().manifest().clone(),
+        Telegram::new().manifest().clone(),
+    ]
+    .into_iter()
+    .map(|m| Arc::new(Local(m, queue.clone())) as Arc<dyn Connector>)
+    .collect();
+    vec![
+        Box::new(module(model.clone())),
+        Box::new(Agents),
+        Box::new(Connect::with(connectors)),
+        Box::new(Workflows),
+    ]
+}
+
 impl Studio {
     async fn new() -> Self {
         let queue = Queue::default();
@@ -68,24 +88,7 @@ impl Studio {
                 vec![answer("Please confirm pickup hours.")]
             }
         });
-        let connectors = [
-            Slack::new().manifest().clone(),
-            Discord::new().manifest().clone(),
-            Telegram::new().manifest().clone(),
-        ]
-        .into_iter()
-        .map(|m| Arc::new(Local(m, queue.clone())) as Arc<dyn Connector>)
-        .collect();
-        let k = testkit::open(
-            testkit::temp_home(),
-            Clock::manual(testkit::START),
-            vec![
-                Box::new(module(model.clone())),
-                Box::new(Agents),
-                Box::new(Connect::with(connectors)),
-                Box::new(Workflows),
-            ],
-        );
+        let k = testkit::open(testkit::temp_home(), Clock::manual(testkit::START), modules(&model, &queue));
         let c = testkit::owner(&k);
         let agent = op(&c, "agents.create", json!({"name":"Asha"})).await["id"].clone();
         let other = op(&c, "agents.create", json!({"name":"Mira"})).await["id"].clone();

@@ -180,7 +180,14 @@ pub struct MessagingScope {
     pub agent_id: String,
     #[serde(skip)]
     pub seq: i64,
+    /// Only populated for an exact, authenticated review, never the owner picker.
+    #[serde(skip)]
+    pub business_notes: Vec<String>,
 }
+
+pub struct CheckBusinessNote(pub fn(&Connection, &str, &str, Option<&str>) -> Result<()>);
+pub struct BusinessNoteOrigin(pub fn(&Ctx, &Connection, Option<&str>) -> Result<()>);
+pub const PROPOSE_BUSINESS_NOTE: &str = "inbox.propose_business_note";
 
 type ResolveMessagingScopes = fn(&Ctx, &Connection, Option<(&Actor, &str)>) -> Result<Vec<MessagingScope>>;
 pub struct MessagingScopes(pub ResolveMessagingScopes);

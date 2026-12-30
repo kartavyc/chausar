@@ -7,6 +7,8 @@ import { prefs } from "@/kit/prefs";
 const access = vi.hoisted(() => ({ host_owner: true }));
 vi.mock("@/engine", () => ({
   useAction: () => ({ isPending: false }),
+  useWorkspace: () => ({ id: "shop" }),
+  useStatus: () => ({ state: "online" }),
   useHasAll: () => true,
   useOp: () => ({ data: access }),
 }));
@@ -68,4 +70,20 @@ it("points the local owner to team notes from supported conversations in both la
     access.host_owner = false;
     expect(show(true)).not.toContain(link);
   }
+});
+
+it("opens account notes only for supported Inbox reviews with a connection", () => {
+  prefs.set({ ...original, language: "en" });
+  const account = { connection_id: "shop-account" };
+  expect(show(true)).not.toContain("Shared business notes");
+  expect(show(true, account)).toContain("Shared business notes");
+  expect(show(true, { ...account, channel: "discord" })).toContain("Shared business notes");
+  expect(show(true, { ...account, channel: "telegram", group_chat: true })).toContain(
+    "Shared business notes",
+  );
+  for (const channel of ["telegram", "mail"]) {
+    expect(show(true, { ...account, channel, group_chat: false })).not.toContain("Shared business notes");
+  }
+  access.host_owner = false;
+  expect(show(true, account)).not.toContain("Shared business notes");
 });

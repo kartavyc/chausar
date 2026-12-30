@@ -64,6 +64,20 @@ fn review(db: &Db, ws: &str, actor: &Actor, key: &str) -> Result<Option<Review>>
 }
 
 fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<MessagingScope>> {
+    resolve(ctx, db, run, None)
+}
+
+/// Never list another connection's senders to check a draft suggestion.
+pub(super) fn reviews_account(ctx: &Ctx, db: &Db, id: &str, agent: &str) -> Result<bool> {
+    Ok(resolve(ctx, db, None, Some(id))?.iter().any(|s| s.agent_id == agent))
+}
+
+fn resolve(
+    ctx: &Ctx,
+    db: &Db,
+    run: Option<(&Actor, &str)>,
+    account: Option<&str>,
+) -> Result<Vec<MessagingScope>> {
     let ws = ctx.workspace()?;
     if chausar_kernel::hold::is_held(db, ws)? {
         return Ok(vec![]);
@@ -80,6 +94,8 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
     // the workspace event history to recheck a single recipient.
     let (index, filter) = if exact.is_some() {
         ("INDEXED BY events_entity", "AND m.id=?2 AND t.state='open' AND e.entity_id=?3")
+    } else if account.is_some() {
+        ("", "AND t.connection_id=?2 AND t.state='open'")
     } else {
         ("", "")
     };
@@ -120,6 +136,7 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
             };
             q.query(params![ws, r.message, entity])?
         }
+        None if account.is_some() => q.query(params![ws, account])?,
         None => q.query([ws])?,
     };
     let mut out = BTreeMap::new();
@@ -210,6 +227,12 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
             t.assigned_agent,
             epoch
         ]));
+        let seq = row.get("arrived")?;
+        let business_notes = if exact.is_some() && seq > epoch {
+            business_notes::recall(ctx, db, &c, seq)?
+        } else {
+            Vec::new()
+        };
         out.insert(
             id.clone(),
             MessagingScope {
@@ -221,7 +244,8 @@ fn scopes(ctx: &Ctx, db: &Db, run: Option<(&Actor, &str)>) -> Result<Vec<Messagi
                 thread: place,
                 sender,
                 agent_id: agent,
-                seq: row.get("arrived")?,
+                seq,
+                business_notes,
             },
         );
     }

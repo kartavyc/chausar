@@ -1,3 +1,4 @@
+import { BusinessNotesEntry } from "./business-notes";
 import { useEffect, useState } from "react";
 import type { Person, Thread } from "@/contracts";
 import { useAction, useHasAll, useOp } from "@/engine";
@@ -81,7 +82,12 @@ export function Assign({
       )}
       {(thread.channel === "slack" ||
         thread.channel === "discord" ||
-        (thread.channel === "telegram" && thread.group_chat)) && <MemoryHint />}
+        (thread.channel === "telegram" && thread.group_chat)) && (
+        <>
+          {thread.connection_id && <BusinessNotesEntry id={thread.connection_id} />}
+          <MemoryHint />
+        </>
+      )}
     </div>
   );
 }

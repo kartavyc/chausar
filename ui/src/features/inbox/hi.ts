@@ -1,3 +1,4 @@
+import { businessNotesHi } from "./business-notes-hi";
 import { discordAccessHi } from "./discord-access-hi";
 import { phoneAbandonHi } from "./phone-abandon-hi";
 import { phoneConversationHi } from "./phone-conversation-hi";
@@ -7,6 +8,7 @@ import { telegramGroupsHi } from "./telegram-groups-hi";
 import { voiceNoteHi } from "./voice-note-hi";
 
 export const hi = {
+  ...businessNotesHi,
   ...discordAccessHi,
   "To reuse team notes here, open the agent’s team chat settings and choose Link messaging apps.":
     "यहाँ टीम की यादें इस्तेमाल करने के लिए एजेंट की टीम चैट की सेटिंग्स खोलें और मैसेजिंग ऐप जोड़ें चुनें।",

@@ -180,6 +180,7 @@ pub fn forget(tx: &Tx, f: &Forget, home: Option<&Path>) -> Result<Vec<Kept>> {
     let t = find(&**tx, f)?;
     let who = Who::new(f)?;
     crate::adapters::mail::filing::forget(tx, ws, &who)?;
+    crate::inbox::business_notes::forget(tx, ws, &who)?;
     let mut kept = vec![];
     let messages = list(&t.messages)?;
 

@@ -1,3 +1,4 @@
+import { BusinessNotesEntry } from "@/features/inbox/business-notes";
 import { LinqFields, LinqLine } from "./linq";
 import { PairPhone, WhatsAppChats } from "./whatsapp-device";
 import { GmailSync } from "./gmail-sync";
@@ -368,6 +369,9 @@ function Account({
                 <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
               )}
               <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
+                {owner && ["slack", "discord", "telegram"].includes(x.connector) && (
+                  <BusinessNotesEntry id={id} />
+                )}
                 {x.connector !== "linq" &&
                   x.connector !== "sendblue" &&
                   (x.state === "ready" || (x.state === "needs_attention" && x.account)) && (

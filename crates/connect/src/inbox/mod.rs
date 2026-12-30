@@ -8,6 +8,7 @@
 
 mod assist;
 pub mod bot_mail;
+pub(crate) mod business_notes;
 pub(crate) mod completion;
 pub mod direct_email;
 pub(crate) mod discord;
@@ -355,6 +356,7 @@ pub fn register(s: &mut Setup) {
     discord::register(s);
     slack::register(s);
     messaging::register(s);
+    business_notes::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::inbox_files::InboxFiles(workflow_files::read)));
     whatsapp::register(s);
     teams::register(s);

@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Suggested business note": "कारोबार के लिए सुझाया गया नोट",
+  "Only a suggestion is saved. Review it in Shared business notes before sharing it.":
+    "सिर्फ़ सुझाव सहेजा जाएगा। साझा करने से पहले इसे कारोबार के साझा नोट में जाँचें।",
+  "Review shared business notes": "कारोबार के साझा नोट जाँचें",
+  "Share a business note with all approved chats": "कारोबार का नोट सभी मंज़ूर की गई चैट में साझा करें",
+  "Forget a business note": "कारोबार का नोट हटाएँ",
+  "Suggest a business note for owner review": "मालिक की जाँच के लिए कारोबार का नोट सुझाएँ",
+  "Forget a business note before sharing another.": "नया नोट साझा करने से पहले कारोबार का एक पुराना नोट हटाएँ।",
+  "Review the suggested business notes first.": "पहले कारोबार के लिए सुझाए गए नोट जाँचें।",
+  "Business notes and suggestions that mention you": "कारोबार के वे नोट और सुझाव जिनमें आपका ज़िक्र है",
+  "These are internal business notes. If you are forgotten, matching notes are deleted.":
+    "ये कारोबार के अपने नोट हैं। आपका डेटा हटाने पर आपसे जुड़े नोट भी हटा दिए जाते हैं।",
   "Read formatted email from the original mailbox": "मूल मेल खाते से फ़ॉर्मैट सहित ईमेल पढ़ें",
   "Find mail servers": "मेल सर्वर खोजें",
   "Use at most 50 addresses, including To.": "मुख्य प्राप्तकर्ता सहित अधिकतम 50 पते डालें।",

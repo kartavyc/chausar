@@ -169,9 +169,6 @@ pub(super) fn recall(ctx: &Ctx, db: &Tx, run: &Run) -> Result<Vec<String>> {
     }
     let Some(lookup) = ctx.k.ext::<MessagingScopes>() else { return Ok(vec![]) };
     let saved = links(db, ws)?;
-    if saved.is_empty() {
-        return Ok(vec![]);
-    }
     let Some(key): Option<String> =
         db.query_row("SELECT key FROM runs WHERE workspace_id=? AND id=?", params![ws, run.id], |r| {
             r.get(0)
@@ -193,6 +190,16 @@ pub(super) fn recall(ctx: &Ctx, db: &Tx, run: &Run) -> Result<Vec<String>> {
     }
     let mut left = crate::memory::chat_recall_chars(db, ws)?.min(4096);
     let mut out = Vec::new();
+    let mut include = |note: &str| {
+        let text = crate::mark::untrusted("approved business facts for this review only", note);
+        let size = text.chars().count() + 2;
+        if size <= left && out.len() < 8 && !out.contains(&text) {
+            left -= size;
+            out.push(text);
+        }
+    };
+    // Preserve the narrower team selections first. Both sources share the
+    // same recall allowance and dispatch guard.
     for (room, selection) in saved {
         if scope.seq <= selection.after || !selection.scopes.contains(&scope.id) {
             continue;
@@ -206,13 +213,11 @@ pub(super) fn recall(ctx: &Ctx, db: &Tx, run: &Run) -> Result<Vec<String>> {
             if !selection.notes.contains(&n.version) {
                 continue;
             }
-            let text = crate::mark::untrusted("approved business facts for this review only", &n.text);
-            let size = text.chars().count() + 2;
-            if size <= left && out.len() < 8 {
-                left -= size;
-                out.push(text);
-            }
+            include(&n.text);
         }
+    }
+    for note in &scope.business_notes {
+        include(note);
     }
     Ok(out)
 }

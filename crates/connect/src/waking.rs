@@ -116,6 +116,7 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
 }
 
 pub fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
+    tx.execute("UPDATE inbox_business_notes SET binding='' WHERE workspace_id=?", [ws])?;
     crate::mcp::choice::renew_after_move(tx, ws)?;
     tx.execute("UPDATE mcp_servers SET event_epoch=event_epoch+1 WHERE workspace_id=?", [ws])?;
     let programs: Vec<String> = {

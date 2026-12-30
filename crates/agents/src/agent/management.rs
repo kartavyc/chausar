@@ -98,6 +98,31 @@ fn direct(c: &Ctx, db: &Connection, r: &run::Run, tool: &str) -> Result<bool> {
 // Preparing shared email copy needs a direct owner chat and both Inbox tools.
 // It does not depend on permission to manage other agents.
 pub(crate) fn reply_library(c: &Ctx, db: &Connection, reviewing: bool) -> Result<()> {
+    inbox_proposal(c, db, reviewing, chausar_kernel::policy::PROPOSE_REPLY)
+}
+
+pub(crate) fn business_note(c: &Ctx, db: &Connection, text: Option<&str>) -> Result<()> {
+    // A request for facts can be the owner reviewing a waiting approval.
+    // Discovery and fresh calls also check the live turn with no text.
+    inbox_proposal(c, db, text.is_some(), chausar_kernel::kernel::PROPOSE_BUSINESS_NOTE)?;
+    // A model cannot offer a fact copied from another sender, a tool, an
+    // earlier conversation or a private follow-up. Only plain owner text.
+    if let Some(text) = text {
+        let run = c.actor.run_id().ok_or_else(denied)?;
+        if !db.prepare_cached(
+            "SELECT 1 FROM run_inputs i JOIN message_parts p ON p.message_id=i.ref AND p.idx=0
+             WHERE i.id=(SELECT max(id) FROM run_inputs WHERE run_id=? AND kind='message' AND turn IS NOT NULL)
+               AND p.body->>'$.type'='text' AND p.item IS NOT 'channel-routing'
+               AND instr(p.body->>'$.text',?)>0
+               AND NOT EXISTS(SELECT 1 FROM message_parts x WHERE x.message_id=i.ref AND x.idx<>0)"
+        )?.exists(params![run,text])? {
+            return Err(denied());
+        }
+    }
+    Ok(())
+}
+
+fn inbox_proposal(c: &Ctx, db: &Connection, reviewing: bool, tool: &str) -> Result<()> {
     let Actor::Agent { agent_id, run_id } = &c.actor else { return Err(denied()) };
     let ws = c.workspace()?;
     let r = run::in_workspace(db, ws, run_id).map_err(|_| denied())?;
@@ -111,12 +136,12 @@ pub(crate) fn reply_library(c: &Ctx, db: &Connection, reviewing: bool) -> Result
         || (!reviewing && (r.state != RunState::Working || !r.turn_open))
         || !crate::access::of_run(db, run_id)?.is_empty()
         || crate::queue::request::restricted(db, run_id)?
-        || !direct(c, db, &r, chausar_kernel::policy::PROPOSE_REPLY)?
+        || !direct(c, db, &r, tool)?
     {
         return Err(denied());
     }
     let agent = super::in_workspace(db, ws, agent_id)?;
-    for tool in [chausar_kernel::policy::PROPOSE_REPLY, "inbox.thread"] {
+    for tool in [tool, "inbox.thread"] {
         if !crate::only::within(r.tools.as_deref(), tool)
             || !crate::toolbox::profile_allows(&agent.profile.tools, tool)
         {

@@ -312,6 +312,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("forgotten_addresses", Data),
     ("held_events", ENGINE),
     ("holds", ENGINE),
+    ("inbox_business_notes", THIS_COMPUTER),
     ("inbox_followups", Power("due_at, approval_id: a message that sends itself later", Asleep)),
     ("inbox_identities", Data),
     ("inbox_messages", Data),
