@@ -1,5 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AdminScope,
+  availableTargets,
+  chosenTargets,
+  grants,
+  retainedChoices,
+  type Target,
+} from "@/features/settings/team-admin-scope";
 import { AdminDecision } from "@/features/settings/team-admin";
 import { HistoryEntries, historyKinds } from "@/features/settings/access-history";
 import { TeamAgentImpact } from "@/features/settings/team-agent-limits";
@@ -117,3 +125,91 @@ it("offers the admin page only when this engine and workspace allow team history
   expect(offered(true, false)).toBe(false);
   expect(offered(true, true)).toBe(true);
 });
+
+const first: Target = {
+  device_id: "dev_333333",
+  member: "Lee",
+  team_member: true,
+  role: "member",
+  created_at: 1,
+  includes_future: true,
+  agents: [
+    { id: "agent_010101", name: "Orders", level: "manage", archived: false },
+    { id: "agent_020202", name: "Orders", level: "view", archived: false },
+    { id: "agent_030303", name: "Hidden", level: "none", archived: false },
+  ],
+};
+const extra: Target = { ...first, device_id: "dev_444444", team_member: false };
+const targets = [first, extra, { ...first, member: "Uma", device_id: "dev_555555" }];
+
+it("keeps namesakes separate and never submits unchecked, hidden or self-linked choices", () => {
+  const visible = availableTargets(
+    { workspace_id: "ws", workspace_name: "Workshop", revision: "v", candidates: [choice], targets },
+    choice,
+  );
+  expect(visible.map((d) => d.device_id)).toEqual(["dev_333333", "dev_444444"]);
+  const edited = chosenTargets(visible, {
+    dev_333333: [],
+    dev_444444: ["agent_020202", "agent_030303"],
+    dev_555555: ["agent_010101"],
+  });
+  expect(grants(edited)).toEqual({ dev_444444: ["agent_020202"] });
+  expect(grants(chosenTargets(visible, {}))).toEqual({});
+  expect(first.agents).toHaveLength(3);
+  expect(retainedChoices(visible, [{ ...first, identity: "old-room" }])).toEqual({});
+  expect(retainedChoices(visible, edited)).toEqual({ dev_444444: ["agent_020202"] });
+  const html = renderToStaticMarkup(
+    <AdminScope targets={visible} edit={{ choices: grants(edited), change: () => {} }} />,
+  );
+  expect(html.match(/role="checkbox"/g)).toHaveLength(4);
+  expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+  expect(html).not.toContain("Hidden");
+});
+
+it.each([
+  ["en", "Previous choices", "Other agents keep", "lower only these levels"],
+  ["hi", "पिछली मंज़ूरी", "दूसरे एजेंटों", "सिर्फ़ ये स्तर"],
+] as const)(
+  "shows old and replacement levels and a one-device reduction in %s",
+  (language, prior, others, limits) => {
+    prefs.set({ ...original, language });
+    const html = renderToStaticMarkup(
+      <AdminDecision
+        workspace="Workshop"
+        current={choice}
+        choice={choice}
+        prior={chosenTargets([first], { dev_333333: ["agent_010101"] })}
+        targets={chosenTargets([extra], { dev_444444: ["agent_020202"] })}
+      />,
+    );
+    for (const text of [prior, limits, "333333", "444444", "010101", "020202", "Workshop"])
+      expect(html).toContain(text);
+    expect(html).not.toContain("Hidden");
+    const change = renderToStaticMarkup(
+      <TeamAgentImpact
+        limits={{ a: "none" }}
+        review={{
+          target: "private-key",
+          targets: [{ key: "private-key", member: "Lee", suffix: "444444" }],
+          workspace_id: "ws",
+          workspace_name: "Workshop",
+          revision: "private-revision",
+          member_name: "Lee",
+          agents: [{ id: "a", name: "Orders", archived: false, maximum: "chat" }],
+          devices: [
+            {
+              device: { id: "444444", name: "Lee", role: "member", created_at: 1 },
+              roles: [],
+              levels: { a: "chat" },
+              fixed: true,
+              includes_future: false,
+            },
+          ],
+        }}
+      />,
+    );
+    for (const text of [others, "Orders", "444444", "→"]) expect(change).toContain(text);
+    expect(change).not.toContain("private-");
+    expect(change).not.toContain("Agent access in this workspace will be closed.");
+  },
+);

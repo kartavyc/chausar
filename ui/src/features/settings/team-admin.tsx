@@ -1,10 +1,20 @@
 import { useEffect, useState } from "react";
-import type { AccessChange, AdminCandidate as Candidate, TeamAdminReview as Review } from "@/contracts";
+import type { AccessChange, AdminCandidate as Candidate } from "@/contracts";
 import { useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { useNarrow } from "@/shell/layout";
 import { Button, Dialog, Input, Section, Time, Waiting } from "@/kit";
 import { HistoryEntries, historyKinds } from "./access-history";
+import {
+  AdminScope,
+  availableTargets,
+  chosenTargets,
+  grants,
+  retainedChoices,
+  type Choices,
+  type Review,
+  type Target,
+} from "./team-admin-scope";
 import { TeamAgentLimits } from "./team-agent-limits";
 
 export function TeamAdmin() {
@@ -31,6 +41,36 @@ function Access({ host }: { host: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [choice, choose] = useState<Candidate | null>();
+  const [choices, setChoices] = useState<Choices>({});
+  const [preview, setPreview] = useState(false);
+  const options = choice && review ? availableTargets(review, choice) : [];
+  const scoped = options.length > 0;
+  const selected = chosenTargets(options, choices);
+  const prior = review?.current_targets;
+  const unchanged =
+    !!choice &&
+    review?.current === choice.device_id &&
+    !!prior &&
+    selected.length === prior.length &&
+    selected.every((d, i) => {
+      const old = prior[i];
+      return (
+        old &&
+        d.revision === old.revision &&
+        d.device_id === old.device_id &&
+        d.agents.length === old.agents.length &&
+        d.agents.every((agent, j) => agent.id === old.agents[j]?.id)
+      );
+    });
+  const start = (candidate: Candidate | null) => {
+    setChoices(
+      candidate && review && candidate.device_id === review.current
+        ? retainedChoices(availableTargets(review, candidate), review.current_targets ?? [])
+        : {},
+    );
+    setPreview(false);
+    choose(candidate);
+  };
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const refresh = () => {
@@ -66,7 +106,13 @@ function Access({ host }: { host: boolean }) {
     if (!review || choice === undefined || busy) return;
     setBusy(true);
     try {
-      await call("devices.set_team_admin", { revision: review.revision, device_id: choice?.device_id });
+      if (scoped && (!preview || !selected.length)) return;
+      const input = {
+        revision: review.revision,
+        device_id: choice?.device_id,
+        targets: scoped ? grants(selected) : undefined,
+      };
+      await call("devices.set_team_admin", input);
       refresh();
     } catch {
       choose(undefined);
@@ -110,9 +156,14 @@ function Access({ host }: { host: boolean }) {
                   >
                     <Device candidate={c} />
                     {c.device_id === review.current ? (
-                      <Button onClick={() => choose(null)}>{t("End admin access")}</Button>
+                      <div className="flex flex-wrap gap-2">
+                        {!!availableTargets(review, c).length && (
+                          <Button onClick={() => start(c)}>{t("Change admin access")}</Button>
+                        )}
+                        <Button onClick={() => start(null)}>{t("End admin access")}</Button>
+                      </div>
                     ) : (
-                      <Button onClick={() => choose(c)}>{t("Review admin access")}</Button>
+                      <Button onClick={() => start(c)}>{t("Review admin access")}</Button>
                     )}
                   </div>
                 ))}
@@ -131,13 +182,43 @@ function Access({ host }: { host: boolean }) {
                         <Button disabled={busy} onClick={() => choose(undefined)}>
                           {t("Cancel")}
                         </Button>
-                        <Button kind="danger" busy={busy} onClick={() => void save()}>
-                          {choice ? t("Give admin access") : t("End admin access")}
-                        </Button>
+                        {scoped && preview && (
+                          <Button disabled={busy} onClick={() => setPreview(false)}>
+                            {t("Back")}
+                          </Button>
+                        )}
+                        {scoped && !preview ? (
+                          <Button
+                            kind="primary"
+                            disabled={!selected.length || unchanged}
+                            onClick={() => setPreview(true)}
+                          >
+                            {t("Review changes")}
+                          </Button>
+                        ) : (
+                          <Button kind="danger" busy={busy} onClick={() => void save()}>
+                            {choice ? t("Give admin access") : t("End admin access")}
+                          </Button>
+                        )}
                       </>
                     }
                   >
-                    <AdminDecision current={current} choice={choice} workspace={review.workspace_name} />
+                    {choice && scoped && !preview ? (
+                      <div className="space-y-3 wrap-anywhere">
+                        <h3 className="font-semibold">{review.workspace_name}</h3>
+                        <Device candidate={choice} />
+                        <AdminScope targets={options} edit={{ choices, change: setChoices }} />
+                        {unchanged && <p role="status">{t("No change")}</p>}
+                      </div>
+                    ) : (
+                      <AdminDecision
+                        current={current}
+                        choice={choice}
+                        workspace={review.workspace_name}
+                        prior={review.current_targets}
+                        targets={scoped ? selected : undefined}
+                      />
+                    )}
                   </Dialog>
                 )}
               </>
@@ -146,7 +227,7 @@ function Access({ host }: { host: boolean }) {
               <>
                 <p>
                   {t(
-                    "You can lower the other teammate’s agent limits here. Only the owner can raise limits, change roles or invite people.",
+                    "You can lower the agent limits the owner chose. Only the owner can raise limits, change roles or invite people.",
                   )}
                 </p>
                 <Button onClick={() => setEditing(true)}>{t("Review teammate access")}</Button>
@@ -215,7 +296,11 @@ export function AdminDecision({
   current,
   choice,
   workspace,
+  prior,
+  targets,
 }: {
+  prior?: Target[] | null;
+  targets?: Target[];
   current?: Candidate;
   choice: Candidate | null;
   workspace: string;
@@ -225,23 +310,54 @@ export function AdminDecision({
       <h3 className="font-semibold">{workspace}</h3>
       {current && (
         <>
-          <p>{t("This device loses admin access and keeps its member access.")}</p>
+          <p>
+            {choice?.device_id === current.device_id
+              ? t("The new choices replace this device’s previous admin access.")
+              : t("This device loses admin access and keeps its member access.")}
+          </p>
           <Device candidate={current} />
+          {prior ? (
+            <>
+              <p>{t("Previous choices at the time of approval")}</p>
+              <AdminScope targets={prior} />
+            </>
+          ) : (
+            <p>
+              {t("Previous access covered all confirmed devices used by {name}.", { name: current.teammate })}
+            </p>
+          )}
+          <p>{t("Ending admin access does not undo earlier restrictions.")}</p>
         </>
       )}
       {choice && (
         <>
           <p>{t("This device gets team admin access.")}</p>
           <Device candidate={choice} />
+          {targets ? (
+            <>
+              <p>
+                {t(
+                  "It can read the last 500 shared access changes and lower only these levels, down to no access.",
+                )}
+              </p>
+              <AdminScope targets={targets} />
+              <p>
+                {t(
+                  "The first device limit also hides future agents, blocks workspace files and caps access at today’s levels. Open work may stop.",
+                )}
+              </p>
+            </>
+          ) : (
+            <p>
+              {t(
+                "It can read the last 500 shared access changes and lower any agent level on all confirmed devices used by {name} here. This includes agents and devices added later.",
+                { name: choice.teammate },
+              )}
+            </p>
+          )}
           <p>
             {t(
-              "It can read the last 500 shared access changes and lower agent limits on every confirmed device used by {name} here.",
-              { name: choice.teammate },
-            )}
-          </p>
-          <p>
-            {t(
-              "It cannot raise limits, invite people, change roles or take ownership. This gives no access to private chats or saved sign-ins.",
+              "It cannot raise limits, invite people, change roles, let agents manage other agents or take ownership. This gives no access to private chats or saved sign-ins.",
             )}
           </p>
           <p>

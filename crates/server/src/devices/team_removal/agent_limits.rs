@@ -15,6 +15,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+mod scoped;
+
 const LIMITED: &str = "team_agents_limited";
 
 #[derive(Deserialize, JsonSchema)]
@@ -234,11 +236,14 @@ fn apply_reviewed(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents, by: &str) -> 
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct ReviewDelegatedAccess {}
+struct ReviewDelegatedAccess {
+    target: Option<String>,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LimitDelegatedAccess {
+    target: Option<String>,
     revision: String,
     limits: Levels,
 }
@@ -246,6 +251,8 @@ struct LimitDelegatedAccess {
 // Keep owner-only fields out of the delegated contract, including fields added later.
 #[derive(Serialize, JsonSchema)]
 struct DelegatedAgentReview {
+    target: Option<String>,
+    targets: Option<Vec<scoped::DelegatedTarget>>,
     revision: String,
     workspace_id: String,
     workspace_name: String,
@@ -294,6 +301,8 @@ fn shared_only(review: TeamAgentReview) -> Result<DelegatedAgentReview> {
         });
     }
     Ok(DelegatedAgentReview {
+        target: None,
+        targets: None,
         revision: review.revision,
         workspace_id: review.workspace_id,
         workspace_name: review.workspace_name,
@@ -306,12 +315,18 @@ fn shared_only(review: TeamAgentReview) -> Result<DelegatedAgentReview> {
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
     s.ops.add(
         Op::read("team_access.review", "Review a teammate’s access to shared agents").ui_only().owner_only(),
-        |c: Ctx, _: ReviewDelegatedAccess| async move {
+        |c: Ctx, i: ReviewDelegatedAccess| async move {
             let ws = c.workspace()?;
             c.read(|db| {
                 let db = db.unchecked_transaction()?;
-                let (by, personal) = team_admin::delegation(&c, &db)?;
-                shared_only(review(&db, ws, &personal, c.k.now(), &by)?)
+                let grant = team_admin::delegation(&c, &db)?;
+                if grant.targets.is_some() {
+                    return scoped::review(&db, ws, c.k.now(), &grant, i.target.as_deref());
+                }
+                if i.target.is_some() {
+                    return Err(stale());
+                }
+                shared_only(review(&db, ws, &grant.other_room, c.k.now(), &grant.revision)?)
             })
         },
     );
@@ -323,7 +338,14 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
             async move {
                 let ws = c.workspace()?;
                 let affected = c.write(|tx| {
-                    let (by, personal_id) = team_admin::delegation(&c, tx)?;
+                    let grant = team_admin::delegation(&c, tx)?;
+                    if grant.targets.is_some() {
+                        return scoped::apply(&c, tx, ws, &grant, i);
+                    }
+                    if i.target.is_some() {
+                        return Err(stale());
+                    }
+                    let (by, personal_id) = (grant.revision, grant.other_room);
                     let change = LimitTeamAgents { personal_id, revision: i.revision, limits: i.limits };
                     apply_reviewed(&c, tx, ws, &change, &by)
                 })?;

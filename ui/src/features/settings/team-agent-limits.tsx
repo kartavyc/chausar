@@ -8,7 +8,11 @@ import { ScopeReview } from "./device-custom-role-review";
 import type { TeamRemovalTarget } from "./team-removal";
 
 type Levels = Record<string, AgentLevel>;
-export type TeamAgentReview = OwnerReview | DelegatedAgentReview;
+type Delegated = DelegatedAgentReview & {
+  target?: string | null;
+  targets?: { key: string; member: string; suffix: string }[] | null;
+};
+export type TeamAgentReview = OwnerReview | Delegated;
 type DeviceAccess = TeamAgentReview["devices"][number];
 
 function labelledAgents(agents: TeamAgentReview["agents"]) {
@@ -34,6 +38,8 @@ export function deviceImpact(access: DeviceAccess, limits: Levels) {
 
 export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; limits: Levels }) {
   const agents = labelledAgents(review.agents);
+  const scoped = "target" in review && !!review.target;
+  const labels = new Map(agentLevelOptions(true).map((o) => [o.value, o.label]));
   return (
     <div className="space-y-3">
       <p>
@@ -74,7 +80,23 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
               {access.includes_future ? t("Currently includes new agents") : t("New agents already hidden")}
             </p>
             <p className="my-1 font-medium">{changed ? t("After reconnecting") : t("No change")}</p>
-            <ScopeReview agents={agents} before={access.levels} levels={after} />
+            {scoped ? (
+              <>
+                <ul className="space-y-1 text-sm">
+                  {agents.map((a) => (
+                    <li key={a.id}>
+                      <bdi>{a.name}</bdi> · {labels.get(access.levels[a.id] ?? "none")} →{" "}
+                      {labels.get(after[a.id] ?? "none")}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm">
+                  {t("Other agents keep their current levels. Other devices stay the same.")}
+                </p>
+              </>
+            ) : (
+              <ScopeReview agents={agents} before={access.levels} levels={after} />
+            )}
           </section>
         );
       })}
@@ -102,6 +124,7 @@ export function TeamAgentLimits({
   const call = useCall();
   const [attempt, setAttempt] = useState(0);
   const [review, setReview] = useState<TeamAgentReview>();
+  const [selected, setSelected] = useState<string>();
   const [limits, setLimits] = useState<Levels>({});
   const [error, setError] = useState<EngineError["code"]>();
   const [stage, setStage] = useState<"edit" | "confirm" | "saving" | "done">("edit");
@@ -119,13 +142,14 @@ export function TeamAgentLimits({
     const request = new AbortController();
     const query =
       personal === undefined
-        ? call("team_access.review", {}, request.signal)
+        ? call("team_access.review", { target: selected }, request.signal)
         : call("devices.review_team_agents", { personal_id: personal }, request.signal);
     void query
-      .then((result) => {
+      .then((result: TeamAgentReview) => {
         if (request.signal.aborted) return;
         if (
           result.workspace_id !== workspace ||
+          (selected !== undefined && (!("target" in result) || result.target !== selected)) ||
           ("personal_id" in result ? result.personal_id : undefined) !== personal
         ) {
           setError("conflict");
@@ -138,15 +162,21 @@ export function TeamAgentLimits({
         if (!request.signal.aborted) setError(asError(cause).code);
       });
     return () => request.abort();
-  }, [attempt, call, personal, workspace]);
+  }, [attempt, call, personal, workspace, selected]);
 
   const save = async () => {
     if (!review || stage !== "confirm") return;
     setStage("saving");
     setError(undefined);
     try {
-      if (personal === undefined) await call("team_access.limit", { revision: review.revision, limits });
-      else
+      if (personal === undefined) {
+        const input = {
+          revision: review.revision,
+          limits,
+          target: "target" in review ? (review.target ?? undefined) : undefined,
+        };
+        await call("team_access.limit", input);
+      } else
         await call("devices.limit_team_agents", { personal_id: personal, revision: review.revision, limits });
       setStage("done");
     } catch (cause) {
@@ -154,6 +184,7 @@ export function TeamAgentLimits({
       setStage("confirm");
     }
   };
+  const scoped = review && "target" in review && review.target ? review : undefined;
   const saving = stage === "saving";
   const retry = stage === "confirm" && error === "uncertain";
   const changes = review?.devices.some((d) => deviceImpact(d, limits).changed);
@@ -196,7 +227,7 @@ export function TeamAgentLimits({
               ? t("Chausar did not receive a reply. You can try this same change again.")
               : delegated
                 ? t(
-                    "Review access again. The other teammate needs a confirmed device and no pending invitations.",
+                    "Access may have changed. Close this window and check the devices and invitations with the owner.",
                   )
                 : error === "conflict"
                   ? t("Team access changed. Review the current devices and invitations.")
@@ -213,11 +244,30 @@ export function TeamAgentLimits({
               <>
                 {stage === "edit" && (
                   <>
-                    <p>
-                      {t(
-                        "Choose the most this person can do on any confirmed device. Saving fixes each device’s current access as its upper limit, even if a custom role later allows more.",
-                      )}
-                    </p>
+                    {scoped ? (
+                      <>
+                        <Field label={t("Teammate and device")}>
+                          <Select
+                            value={scoped.target}
+                            options={(scoped.targets ?? []).map((d) => ({
+                              value: d.key,
+                              label: d.member + " · " + d.suffix,
+                            }))}
+                            onChange={(value) => {
+                              setSelected(value);
+                              refresh();
+                            }}
+                          />
+                        </Field>
+                        <p>{t("You can only lower the levels shown for this device.")}</p>
+                      </>
+                    ) : (
+                      <p>
+                        {t(
+                          "Choose the most this person can do on any confirmed device. Saving fixes each device’s current access as its upper limit, even if a custom role later allows more.",
+                        )}
+                      </p>
+                    )}
                     {labelledAgents(review.agents).map((a) => (
                       <Field key={a.id} label={a.name}>
                         <Select
@@ -230,8 +280,18 @@ export function TeamAgentLimits({
                         />
                       </Field>
                     ))}
-                    {!review.agents.length && <p>{t("There are no agents in this workspace.")}</p>}
+                    {scoped && !review.agents.some((a) => a.maximum !== "none") && (
+                      <p>{t("There are no levels you can lower on this device.")}</p>
+                    )}
+                    {!scoped && !review.agents.length && <p>{t("There are no agents in this workspace.")}</p>}
                   </>
+                )}
+                {scoped && (
+                  <p>
+                    {t(
+                      "The first device limit also hides future agents, blocks workspace files and caps access at today’s levels. Open work may stop.",
+                    )}
+                  </p>
                 )}
                 <TeamAgentImpact review={review} limits={limits} />
               </>

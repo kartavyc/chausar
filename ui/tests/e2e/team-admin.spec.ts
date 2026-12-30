@@ -55,3 +55,71 @@ test("one confirmed mobile view gets shared access history and loses the open vi
     await context.close();
   }
 });
+
+test("review and cancel a manager's exact devices before allowing a single agent reduction", async ({
+  fresh,
+  page,
+  browser,
+}) => {
+  const team = await readerTeam(fresh);
+  const ws = team.shared_id;
+  const agent = (await fresh.call("agents.create", { name: "Workshop orders" }, ws)) as { id: string };
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const extra = await browser.newPage();
+  const viewer = await browser.newPage();
+  try {
+    await joinReader(fresh, team, phone, "member");
+    const additional = await joinReader(fresh, team, extra, "peer");
+    const readOnly = await joinReader(fresh, team, viewer, "viewer");
+    await fresh.open(page, "/settings/team-admin", ws);
+    const review = page.getByRole("button", { name: "Review admin access" });
+    const dialog = page.getByRole("dialog");
+    const select = async () => {
+      await review.click();
+      for (const id of [additional.id, readOnly.id]) {
+        const group = dialog.getByRole("group").filter({ hasText: id.slice(-6) });
+        await group.getByRole("checkbox", { name: /Workshop orders/ }).press("Space");
+      }
+      await dialog.getByRole("button", { name: "Review changes" }).click();
+      await expect(dialog).toContainText(additional.id.slice(-6));
+      await expect(dialog).toContainText(readOnly.id.slice(-6));
+    };
+    await select();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("No team admin assigned")).toBeVisible();
+    await select();
+    await dialog.getByRole("button", { name: "Give admin access" }).click();
+    await expect(page.getByText("Current team admin · Indira")).toBeVisible();
+    await phone.evaluate(
+      ([host, ws]) => {
+        localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: ws }));
+        sessionStorage.setItem("chausar.window-workspace." + host, ws);
+      },
+      [new URL(fresh.url).host, ws] as const,
+    );
+    await phone.goto(fresh.url + "/settings/team-admin");
+    await phone.getByRole("button", { name: "Review teammate access" }).click();
+    const editor = phone.getByRole("dialog");
+    await editor.getByRole("combobox", { name: "Teammate and device" }).click();
+    await phone
+      .getByRole("option")
+      .filter({ hasText: additional.id.slice(-6) })
+      .click();
+    await expect(editor.getByRole("combobox", { name: "Teammate and device" })).toContainText(
+      additional.id.slice(-6),
+    );
+    await editor.getByRole("combobox", { name: "Workshop orders" }).click();
+    await phone.getByRole("option", { name: "Read chats", exact: true }).click();
+    await editor.getByRole("button", { name: "Review changes" }).click();
+    await expect(editor).toContainText(additional.id.slice(-6));
+    await expect(editor).not.toContainText(readOnly.id.slice(-6));
+    await editor.getByRole("button", { name: "Save agent limits" }).click();
+    await expect(editor.getByRole("status")).toContainText("Agent limits saved");
+    const me = await (await additional.post("people.me", {})).json();
+    expect(me.ok.agents[agent.id]).toBe("view");
+    const other = await (await readOnly.post("people.me", {})).json();
+    expect(other.ok.agents ?? null).toBeNull();
+  } finally {
+    await Promise.all([phone.close(), extra.close(), viewer.close()]);
+  }
+});

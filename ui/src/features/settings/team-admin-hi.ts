@@ -1,4 +1,6 @@
 export const teamAdminHi = {
+  "Find a teammate, device or agent": "साथी, डिवाइस या एजेंट खोजें",
+  "Devices selected across all results · {count}": "सभी नतीजों में चुने गए डिवाइस · {count}",
   "Team admin": "टीम एडमिन",
   "Team admin access granted": "टीम एडमिन की पहुँच दी गई",
   "Team admin access ended": "टीम एडमिन की पहुँच खत्म हुई",
@@ -16,23 +18,43 @@ export const teamAdminHi = {
   "Review admin access": "एडमिन की पहुँच जाँचें",
   "Give admin access": "एडमिन की पहुँच दें",
   "Check the member’s devices in Phones and computers.": "फ़ोन और कंप्यूटर में सदस्य के डिवाइस जाँचें।",
-  "You can lower the other teammate’s agent limits here. Only the owner can raise limits, change roles or invite people.":
-    "आप यहाँ दूसरे सदस्य की एजेंट पहुँच घटा सकते हैं। सिर्फ़ मालिक सीमाएँ बढ़ा सकते हैं, भूमिकाएँ बदल सकते हैं या लोगों को बुला सकते हैं।",
+  "You can lower the agent limits the owner chose. Only the owner can raise limits, change roles or invite people.":
+    "आप मालिक की चुनी हुई एजेंट सीमाएँ घटा सकते हैं। सिर्फ़ मालिक सीमाएँ बढ़ा सकते हैं, भूमिकाएँ बदल सकते हैं या लोगों को बुला सकते हैं।",
   "Review teammate access": "साथी की पहुँच जाँचें",
   "Up to 500 changes for confirmed team devices in this shared workspace, newest first. Earlier server records stay with the owner.":
     "इस साझा कार्यक्षेत्र में टीम के सत्यापित डिवाइस के अधिकतम 500 बदलाव, सबसे नए पहले। सर्वर के पुराने रिकॉर्ड मालिक के पास रहते हैं।",
   "This device loses admin access and keeps its member access.":
     "इस डिवाइस से एडमिन की पहुँच हट जाएगी। सदस्य की पहुँच बनी रहेगी।",
   "This device gets team admin access.": "इस डिवाइस को टीम एडमिन की पहुँच मिलेगी।",
-  "It can read the last 500 shared access changes and lower agent limits on every confirmed device used by {name} here.":
-    "इससे साझा पहुँच के पिछले 500 बदलाव देखे जा सकेंगे और यहाँ {name} के हर सत्यापित डिवाइस की एजेंट पहुँच घटाई जा सकेगी।",
-  "It cannot raise limits, invite people, change roles or take ownership. This gives no access to private chats or saved sign-ins.":
-    "इससे सीमाएँ बढ़ाने, लोगों को बुलाने, भूमिकाएँ बदलने या मालिक बनने का अधिकार नहीं मिलेगा। निजी चैट और सहेजे गए साइन-इन की पहुँच भी नहीं मिलेगी।",
+  "It can read the last 500 shared access changes and lower any agent level on all confirmed devices used by {name} here. This includes agents and devices added later.":
+    "इससे साझा पहुँच के पिछले 500 बदलाव देखे जा सकेंगे और यहाँ {name} के सभी सत्यापित डिवाइस पर किसी भी एजेंट की पहुँच घटाई जा सकेगी। इसमें बाद में जोड़े गए एजेंट और डिवाइस भी शामिल हैं।",
+  "It cannot raise limits, invite people, change roles, let agents manage other agents or take ownership. This gives no access to private chats or saved sign-ins.":
+    "इससे सीमाएँ बढ़ाने, लोगों को बुलाने, भूमिकाएँ बदलने, किसी एजेंट को दूसरे एजेंट सँभालने की अनुमति देने या मालिक बनने का अधिकार नहीं मिलेगा। निजी चैट और सहेजे गए साइन-इन की पहुँच भी नहीं मिलेगी।",
   "Renaming this device, changing its role or workspaces, or restricting its agents here ends admin access.":
     "डिवाइस का नाम, भूमिका या कार्यक्षेत्र बदलने या यहाँ एजेंटों की पहुँच सीमित करने पर एडमिन की पहुँच खत्म हो जाती है।",
   "Affected devices reconnect immediately.": "जिन डिवाइस पर बदलाव होगा वे तुरंत फिर से जुड़ेंगे।",
   "Stricter device limits stay in place. Only the owner can raise limits or allow new agents.":
     "डिवाइस पर लगी कड़ी सीमाएँ बनी रहेंगी। सिर्फ़ मालिक सीमाएँ बढ़ा सकते हैं या नए एजेंटों की अनुमति दे सकते हैं।",
-  "Review access again. The other teammate needs a confirmed device and no pending invitations.":
-    "पहुँच फिर से जाँचें। दूसरे सदस्य के पास सत्यापित डिवाइस होना चाहिए और कोई निमंत्रण लंबित नहीं होना चाहिए।",
+  "Access may have changed. Close this window and check the devices and invitations with the owner.":
+    "पहुँच बदल गई हो सकती है। यह विंडो बंद करें और मालिक के साथ डिवाइस और निमंत्रण जाँचें।",
+  "Teammate and device": "साथी और डिवाइस",
+  "You can only lower the levels shown for this device.": "आप इस डिवाइस पर सिर्फ़ दिखाए गए स्तर घटा सकते हैं।",
+  "There are no levels you can lower on this device.": "इस डिवाइस पर कोई ऐसा स्तर नहीं है जिसे आप घटा सकें।",
+  "Other agents keep their current levels. Other devices stay the same.":
+    "दूसरे एजेंटों के मौजूदा स्तर और दूसरे डिवाइस की पहुँच वही रहेंगी।",
+  "Change admin access": "एडमिन की पहुँच बदलें",
+  "Confirmed team member": "टीम का सत्यापित सदस्य",
+  "Paired device in this workspace": "इस कार्यक्षेत्र से जुड़ा डिवाइस",
+  "Check who uses each device. Select the agents this admin can limit on that device.":
+    "जाँचें कि हर डिवाइस कौन इस्तेमाल करता है। वे एजेंट चुनें जिनकी पहुँच यह एडमिन उस डिवाइस पर घटा सकता है।",
+  "The new choices replace this device’s previous admin access.":
+    "नए चुनाव इस डिवाइस की पिछली एडमिन पहुँच की जगह लेंगे।",
+  "Previous choices at the time of approval": "पिछली मंज़ूरी के समय किए गए चुनाव",
+  "Previous access covered all confirmed devices used by {name}.":
+    "पिछली पहुँच में {name} के सभी सत्यापित डिवाइस शामिल थे।",
+  "Ending admin access does not undo earlier restrictions.": "एडमिन की पहुँच हटाने पर पहले लगी सीमाएँ नहीं हटेंगी।",
+  "It can read the last 500 shared access changes and lower only these levels, down to no access.":
+    "इससे साझा पहुँच के पिछले 500 बदलाव देखे जा सकेंगे और सिर्फ़ ये स्तर घटाए जा सकेंगे। पहुँच पूरी तरह भी हटाई जा सकती है।",
+  "The first device limit also hides future agents, blocks workspace files and caps access at today’s levels. Open work may stop.":
+    "डिवाइस पर पहली सीमा लगने से नए एजेंट छिप जाएँगे, कार्यक्षेत्र की फ़ाइलें नहीं खुलेंगी और पहुँच आज के स्तरों तक सीमित रहेगी। चल रहा काम रुक सकता है।",
 };

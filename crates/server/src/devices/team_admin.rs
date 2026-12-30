@@ -1,11 +1,13 @@
-//! One host-designated device in a saved two-person team. This is an extra grant,
+//! One host-designated device in a saved team. This is an extra grant,
 //! never an owner session, a custom role name, or an inherited pairing attribute.
+mod roster;
 use super::{Sessions, agent_access, chrome, hash, history, teams};
 use chausar_kernel::kernel::TeamAdmin;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{
     Actor, Code, Ctx, DONE, Effect, Empty, Error, Op, Result, Role, Setup, Tx, mark, new_id,
 };
+pub(super) use roster::{AdminTarget, roster};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -36,6 +38,8 @@ struct TeamAdminReview {
     revision: String,
     candidates: Vec<AdminCandidate>,
     current: Option<String>,
+    targets: Vec<AdminTarget>,
+    current_targets: Option<Vec<AdminTarget>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -44,6 +48,8 @@ struct SetTeamAdmin {
     revision: String,
     /// Omit to withdraw the current delegation.
     device_id: Option<String>,
+    /// Exact devices and agent IDs. Omission retains the original two-person mode.
+    targets: Option<roster::Selection>,
 }
 
 fn denied() -> Error {
@@ -115,8 +121,14 @@ fn eligible(db: &Connection, ws: &str, id: Option<&str>) -> Result<Vec<AdminCand
     Ok(candidates)
 }
 
-/// The destination is derived from the authenticated device. No caller-supplied member or room.
-pub(super) fn delegation(c: &Ctx, db: &Connection) -> Result<(String, String)> {
+pub(super) struct Delegation {
+    pub revision: String,
+    pub other_room: String,
+    pub targets: Option<Vec<AdminTarget>>,
+}
+
+/// Never accept a room or a raw device identifier from the delegate.
+pub(super) fn delegation(c: &Ctx, db: &Connection) -> Result<Delegation> {
     let Actor::Person { device_id, role: Role::Member } = &c.actor else { return Err(denied()) };
     let ws = c.workspace()?;
     if c.authenticated_device() != Some(device_id)
@@ -126,17 +138,18 @@ pub(super) fn delegation(c: &Ctx, db: &Connection) -> Result<(String, String)> {
     {
         return Err(denied());
     }
-    let revision = db
+    let (revision, scope) = db
         .query_row(
-            "SELECT a.revision FROM device_team_admins a JOIN devices d ON d.id=a.device_id
+            "SELECT a.revision,a.scope FROM device_team_admins a JOIN devices d ON d.id=a.device_id
          WHERE a.shared_id=? AND a.device_id=? AND a.device_revision=d.handoff_revision AND a.lineage=?",
             params![ws, device_id, mark::lineage(db)?],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?)),
         )
         .optional()?
         .ok_or_else(denied)?;
     let admin = eligible(db, ws, Some(device_id))?.pop().ok_or_else(denied)?;
-    Ok((revision, admin.other_room))
+    let targets = scope.map(|raw| serde_json::from_str(&raw).map_err(|_| denied())).transpose()?;
+    Ok(Delegation { revision, other_room: admin.other_room, targets })
 }
 
 fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>> {
@@ -147,23 +160,30 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
     let candidates = eligible(db, ws, None)?;
     let slot = db
         .query_row(
-        "SELECT revision,device_id,device_revision FROM device_team_admins WHERE shared_id=? AND lineage=?",
+        "SELECT revision,device_id,device_revision,scope FROM device_team_admins WHERE shared_id=? AND lineage=?",
         params![ws, lineage],
         |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, Option<String>>(1)?,
                 r.get::<_, Option<i64>>(2)?,
+                r.get::<_, Option<String>>(3)?,
             ))
         },
     ).optional()?;
-    let current = slot.as_ref().and_then(|(_, id, revision)| {
+    let current = slot.as_ref().and_then(|(_, id, revision, _)| {
         id.as_ref()
             .filter(|id| {
                 candidates.iter().any(|a| a.device_id == **id && Some(a.device_revision) == *revision)
             })
             .cloned()
     });
+    let targets = roster(db, ws, now)?;
+    let current_targets = slot
+        .as_ref()
+        .and_then(|s| s.3.as_ref())
+        .filter(|_| current.is_some())
+        .map(|raw| serde_json::from_str(raw).unwrap_or_default());
     let bindings =
         candidates.iter().map(|a| (&a.other_room, a.device_revision, a.last_change)).collect::<Vec<_>>();
     let revision = hash(&serde_json::to_string(&(
@@ -172,16 +192,25 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
         lineage,
         &slot,
         &candidates,
+        &targets,
         bindings,
         crate::account::desktop_scope(db, now)?.1,
     ))?);
-    Ok(Some(TeamAdminReview { workspace_id: ws.into(), workspace_name, revision, candidates, current }))
+    Ok(Some(TeamAdminReview {
+        workspace_id: ws.into(),
+        workspace_name,
+        revision,
+        candidates,
+        current,
+        targets,
+        current_targets,
+    }))
 }
 
 pub(super) fn end(tx: &Tx, id: &str) -> Result<bool> {
     let ws = tx
         .query_row(
-            "UPDATE device_team_admins SET device_id=NULL,device_revision=NULL,revision=? WHERE device_id=?
+            "UPDATE device_team_admins SET device_id=NULL,device_revision=NULL,scope=NULL,revision=? WHERE device_id=?
          RETURNING shared_id",
             params![new_id("admin"), id],
             |r| r.get::<_, String>(0),
@@ -195,26 +224,39 @@ pub(super) fn end(tx: &Tx, id: &str) -> Result<bool> {
 
 fn set(c: &Ctx, tx: &Tx, i: SetTeamAdmin) -> Result<Vec<String>> {
     let reviewed = review(c, tx, tx.now)?.ok_or_else(stale)?;
-    if reviewed.revision != i.revision || reviewed.current == i.device_id {
+    if reviewed.revision != i.revision
+        || (reviewed.current == i.device_id && i.targets.is_none())
+        || (i.device_id.is_none() && i.targets.is_some())
+    {
         return Err(stale());
     }
     let mut close = Vec::new();
-    if let Some(old) = reviewed.current {
+    if let Some(old) = reviewed.current.clone() {
         end(tx, &old)?;
         close.push(old);
     }
     if let Some(id) = i.device_id {
         let selected = reviewed.candidates.iter().find(|a| a.device_id == id).ok_or_else(stale)?;
         let ws = reviewed.workspace_id;
+        if eligible(tx, &ws, Some(&id))?.is_empty() {
+            return Err(stale());
+        }
+        let scope = i.targets.map(|ids| roster::select(selected, &reviewed.targets, ids)).transpose()?;
+        if reviewed.current.as_ref() == Some(&id) && reviewed.current_targets == scope {
+            return Err(stale());
+        }
+        let scope = scope.map(|targets| serde_json::to_string(&targets)).transpose()?;
         tx.execute(
-            "INSERT INTO device_team_admins(shared_id,revision,lineage,device_id,device_revision)
-             VALUES (?,?,?,?,?) ON CONFLICT(shared_id) DO UPDATE SET revision=excluded.revision,
-             lineage=excluded.lineage,device_id=excluded.device_id,device_revision=excluded.device_revision",
-            params![ws, new_id("admin"), mark::lineage(tx)?, id, selected.device_revision],
+            "INSERT INTO device_team_admins(shared_id,revision,lineage,device_id,device_revision,scope)
+             VALUES (?,?,?,?,?,?) ON CONFLICT(shared_id) DO UPDATE SET revision=excluded.revision,
+             lineage=excluded.lineage,device_id=excluded.device_id,device_revision=excluded.device_revision,scope=excluded.scope",
+            params![ws, new_id("admin"), mark::lineage(tx)?, id, selected.device_revision, scope],
         )?;
         history::admin(tx, &ws, &id, true)?;
         teams::changed(tx, "team_admin_granted", &id)?;
-        close.push(id);
+        if !close.contains(&id) {
+            close.push(id);
+        }
     }
     Ok(close)
 }

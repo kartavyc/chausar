@@ -348,3 +348,6 @@ async fn team_admin_grants_require_audit_and_loss_of_shared_access_cannot_be_und
     assert!(host.call(CANDIDATES, json!({})).await.unwrap()["candidates"].as_array().unwrap().is_empty());
     k.shutdown().await;
 }
+
+#[path = "team_admin_scope.rs"]
+mod scope;
