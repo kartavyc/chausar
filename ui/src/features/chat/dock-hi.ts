@@ -1,4 +1,15 @@
 export const dockHi = {
+  "Dock display": "डॉक की स्क्रीन",
+  "Use the current display": "मौजूदा स्क्रीन पर रखें",
+  "Main display": "मुख्य स्क्रीन",
+  "Left of main display": "मुख्य स्क्रीन के बाईं ओर",
+  "Right of main display": "मुख्य स्क्रीन के दाईं ओर",
+  "Above main display": "मुख्य स्क्रीन के ऊपर",
+  "Below main display": "मुख्य स्क्रीन के नीचे",
+  "{name} (display {number})": "{name} (स्क्रीन {number})",
+  "The dock will return to your chosen display when it reconnects.":
+    "चुनी हुई स्क्रीन फिर से जुड़ने पर डॉक वहीं लौट जाएगा।",
+  "The displays changed. Choose a display again.": "स्क्रीन बदल गई हैं। दोबारा स्क्रीन चुनें।",
   "Reply to a message": "किसी संदेश का जवाब",
   "Checking the original message": "मूल संदेश जाँच रहे हैं",
   "Original message unavailable. Remove the reply or choose another message.":

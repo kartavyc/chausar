@@ -30,6 +30,7 @@ import { useStartChat } from "./send";
 import { useDockScope } from "./dock-target";
 import { useDraftWriter } from "./draft-writer";
 import { canCloseAgentWindow, canLeaveChat, closeAgentWindow, useDedicatedChat } from "./agent-window";
+import { DockDisplay, useDockPlacement } from "./dock-display";
 import { dockWindow, hasDock, type DockSize, type Side } from "./dock-window";
 
 type DockPrefs = {
@@ -84,10 +85,9 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
           return { ...all, [scope]: { ...existing, threads: { ...existing.threads, [id]: thread } } };
         });
   const [concealed, conceal] = useState(false);
+  const { menu: displays, place } = useDockPlacement(scope, fixed, prefs.side, prefs.size);
   useEffect(() => {
     if (fixed) return;
-    const place = () => dockWindow({ action: "place", side: prefs.side, size: prefs.size });
-    place();
     const listen = window.__TAURI__?.event?.listen;
     const reopen = listen?.(
       "dock-shown",
@@ -110,7 +110,7 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
       void reopen?.then((off) => off());
       void hidden?.then((off) => off());
     };
-  }, [fixed, prefs.side, prefs.size, prefs.hideHistory]);
+  }, [fixed, place, prefs.hideHistory]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (
@@ -255,6 +255,7 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
                         { value: "large", label: t("Large") },
                       ]}
                     />
+                    <DockDisplay menu={displays} place={place} />
                     <Switch
                       label={t("Hide the conversation when I hide the dock")}
                       checked={prefs.hideHistory}

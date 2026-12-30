@@ -1,7 +1,8 @@
 //! One floating dock and a normal, independently resizable window per agent.
 //! Only the bundled page is loaded. Labels and URLs contain no chat or login details.
+use serde_json::Value;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
 
 fn valid_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
@@ -78,7 +79,30 @@ fn hide(w: &WebviewWindow) -> tauri::Result<()> {
     w.hide()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    side: String,
+    size: String,
+    profile: String,
+    #[cfg(target_os = "macos")]
+    choice: Option<Choice>,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Choice {
+    revision: u32,
+    index: u16,
+}
+
+#[cfg(target_os = "macos")]
+mod placement;
+
+#[cfg(not(target_os = "macos"))]
 fn place(w: &WebviewWindow, side: &str, size: &str) -> tauri::Result<()> {
+    use tauri::{PhysicalPosition, PhysicalSize};
     let Some(m) = w.current_monitor()?.or(w.primary_monitor()?) else { return Ok(()) };
     let bounds = m.work_area();
     let scale = m.scale_factor();
@@ -143,12 +167,11 @@ impl Destination {
 pub async fn agent_dock(
     window: WebviewWindow,
     action: String,
-    side: Option<String>,
-    size: Option<String>,
+    placement: Option<Placement>,
     chat: Option<String>,
     key: Option<String>,
     destination: Option<Destination>,
-) -> Result<(), String> {
+) -> Result<Option<Value>, String> {
     let app = window.app_handle();
     let label = window.label();
     if action == "open"
@@ -157,7 +180,7 @@ pub async fn agent_dock(
         if is_dock(label) {
             return Err("Open this window from the main desk.".into());
         }
-        return open_agent(app, &key);
+        return open_agent(app, &key).map(|()| None);
     }
     // The dedicated page checks its draft before either action. Requesting
     // close again here would re-enter its native close listener.
@@ -170,13 +193,20 @@ pub async fn agent_dock(
                 window.destroy().map_err(|e| e.to_string())
             }
             _ => Err("Unknown agent window control.".into()),
-        };
+        }
+        .map(|()| None);
     }
     let result = match action.as_str() {
         "open" => open(app),
         _ if window.label() != "compact" => return Err("Use this control in the agent dock.".into()),
         "hide" => hide(&window),
-        "place" => place(&window, side.as_deref().unwrap_or("right"), size.as_deref().unwrap_or("normal")),
+        "place" => {
+            let placement = placement.filter(|p| valid_key(&p.profile)).ok_or("Invalid placement.")?;
+            #[cfg(target_os = "macos")]
+            return placement::apply(&window, placement).await.map(Some);
+            #[cfg(not(target_os = "macos"))]
+            place(&window, &placement.side, &placement.size)
+        }
         "full" => {
             let path = match chat {
                 None => "/chat".into(),
@@ -188,7 +218,7 @@ pub async fn agent_dock(
         }
         _ => return Err("Unknown dock control.".into()),
     };
-    result.map_err(|e| e.to_string())
+    result.map(|()| None).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

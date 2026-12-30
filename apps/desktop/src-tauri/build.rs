@@ -7,6 +7,7 @@ fn main() {
             "src/element_picker.m",
             "src/quit_guard.m",
             "src/appearance.m",
+            "src/dock/placement.m",
             "src/notify/mac.m",
         ];
         for source in sources.iter().copied().chain([
