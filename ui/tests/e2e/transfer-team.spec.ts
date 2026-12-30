@@ -1,5 +1,7 @@
 import type {
+  AccessChange,
   Agent,
+  Device,
   Pairing,
   Task,
   TaskPerson,
@@ -112,6 +114,12 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
   await second.restart();
   await pair(second, ws, "Lee");
   const chosen = await pair(second, ws, "Lee");
+  const devices = () => second.call("devices.list", {}, ws) as Promise<Device[]>;
+  const log = () => second.call("devices.history", {}, ws) as Promise<AccessChange[]>;
+  const original = (await devices()).find((device) => device.id === chosen.id)?.history_ref;
+  expect(original).toBeTruthy();
+  const joined = (await log()).filter((entry) => entry.identity?.device_ref === original);
+  expect(joined).toMatchObject([{ kind: "joined", device: "Lee" }]);
   await second.open(page, "/settings/data", ws);
   await expect(red).toContainText("Saved for later.");
   await expect(red).toContainText("Several teammates have this name.");
@@ -153,4 +161,24 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
   await expect(hindi).toContainText("रुके हुए नियमित काम · Thursday count");
   await expect(hindi).toContainText("से मिलान हुआ");
   expect(await hindi.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+  // Matching open work changes no grants. Reusing a display name after
+  // removal must not move either the earlier match or its history.
+  expect((await log()).filter((entry) => entry.identity?.device_ref === original)).toEqual(joined);
+  await second.call("devices.revoke", { id: chosen.id }, ws);
+  const replacement = await pair(second, ws, "Lee at the bench");
+  const next = (await devices()).find((device) => device.id === replacement.id)?.history_ref;
+  expect(next).toBeTruthy();
+  expect(next).not.toBe(original);
+  const entries = await log();
+  expect(
+    entries.filter((entry) => entry.identity?.device_ref === original).map((entry) => entry.device),
+  ).toEqual(["Lee at the bench", "Lee"]);
+  expect(entries.filter((entry) => entry.identity?.device_ref === next)).toMatchObject([
+    { kind: "joined", device: "Lee at the bench" },
+  ]);
+  expect((await read()).authors.filter((author) => author.ended)).toHaveLength(1);
+  expect((await tasks()).some((task) => task.responsibility?.person_key === replacement.person.key)).toBe(
+    false,
+  );
 });
