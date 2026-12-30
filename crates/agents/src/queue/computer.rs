@@ -1,5 +1,7 @@
 //! One selection, one new direct run. Never queue, steer or replay a computer
 //! request as an ordinary chat message, even when a second client races it.
+mod clients;
+
 use super::{
     ConversationKind, ConversationState, NewMessage, NewRun, Part, RunKind, Sender, agent, conversation,
     flow, kind, message, run,
@@ -12,6 +14,7 @@ use std::sync::Arc;
 pub(crate) const MARK: &str = "computer-task";
 
 pub(super) fn register(s: &mut Setup) {
+    clients::register(s);
     s.provide(Arc::new(ComputerTasks { start, selection }));
 }
 

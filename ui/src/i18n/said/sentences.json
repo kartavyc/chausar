@@ -12917,6 +12917,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner on this computer can review linked device activity.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner on this computer can review unverified calls.",
       "crate": "connect"
     },
@@ -16202,6 +16206,10 @@
     },
     {
       "text": "Review with",
+      "crate": "agents"
+    },
+    {
+      "text": "Review work from linked devices",
       "crate": "agents"
     },
     {

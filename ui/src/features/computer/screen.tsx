@@ -4,6 +4,7 @@ import { useAction, useCurrentServer, useHas, useStatus, useWorkspace } from "@/
 import { t } from "@/i18n";
 import { agentName, cleanName, cleanText } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
+import { ClientActivity } from "./client-activity";
 import { Activity, LastAction } from "./activity";
 import { useAccess, useOpenApps } from "./access";
 import { ComputerHost, useComputerSessions } from "./session";
@@ -60,6 +61,7 @@ export default function ComputerSettings() {
       ) : (
         <LocalSettings />
       )}
+      <ClientActivity />
       <RemoteMachines />
     </>
   );

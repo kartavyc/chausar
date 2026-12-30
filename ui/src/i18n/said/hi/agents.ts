@@ -4,6 +4,9 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review work from linked devices": "जुड़े डिवाइसों से आया काम देखें",
+  "Only the owner on this computer can review linked device activity.":
+    "इस कंप्यूटर पर सिर्फ़ मालिक जुड़े डिवाइसों की गतिविधि देख सकते हैं।",
   "Check local skill copies": "इस कंप्यूटर पर हुनर की प्रतियाँ जाँचें",
   "Manage local skill copies": "इस कंप्यूटर पर हुनर की प्रतियाँ सँभालें",
   "Only the owner on this computer can manage skill copies.":

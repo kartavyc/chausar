@@ -156,6 +156,7 @@ function DeviceRow({ d }: { d: Device }) {
     <Row
       title={d.name}
       sub={[
+        t("Device {id}", { id: d.id.slice(-8) }),
         t(roles[d.role].label),
         seesShort(d, all),
         d.directory_managed && t("Directory device"),
