@@ -1,5 +1,5 @@
 const { Plugin, Modal, Notice } = require("obsidian");
-const { client } = require("./client");
+const { client, pairedClient, endpoint } = require("./client");
 class Chat extends Modal {
   constructor(plugin, excerpt = "") {
     super(plugin.app);
@@ -37,6 +37,20 @@ class Chat extends Modal {
         attr: { "aria-label": "Local Chausar port" },
       });
       port.value = String(cfg.port || 4680);
+      const remote = root.createEl("input", {
+        type: "url",
+        placeholder: "https://office.example.com",
+        attr: {
+          "aria-label": "Optional Chausar HTTPS address",
+          autocomplete: "off",
+        },
+      });
+      root.createEl("p", {
+        text: "Leave the address blank for this computer. For remote access, verify your own Chausar host before entering the code. The host will receive your questions and selected text.",
+      });
+      remote.oninput = () => {
+        port.disabled = !!remote.value.trim();
+      };
       const pin = root.createEl("input", {
         type: "password",
         placeholder: "Pairing code",
@@ -49,13 +63,22 @@ class Chat extends Modal {
       pair.onclick = async () => {
         pair.disabled = true;
         try {
-          const number = Number(port.value);
-          const r = await client(number).pair(pin.value);
+          const address = remote.value.trim() || Number(port.value);
+          const dest = endpoint(address);
+          if (
+            typeof address === "string" &&
+            !window.confirm("Pair Obsidian with " + dest.origin + "?")
+          )
+            return;
+          const r = await client(address).pair(pin.value);
           if (!r.token || !r.device_id) throw Error("Invalid pairing reply.");
           const key =
             "chausar-" + r.device_id.toLowerCase().replace(/[^a-z0-9-]/g, "-");
-          p.app.secretStorage.setSecret(key, r.token);
-          p.cfg = { port: number, key, chats: {} };
+          p.app.secretStorage.setSecret(
+            key,
+            JSON.stringify({ address, token: r.token }),
+          );
+          p.cfg = { key, chats: {} };
           await p.saveData(p.cfg);
           if (!this.closed) await this.start();
         } catch (e) {
@@ -67,7 +90,7 @@ class Chat extends Modal {
       };
       return;
     }
-    const api = client(cfg.port, token);
+
     const forget = root.createEl("button", { text: "Disconnect here" });
     forget.onclick = async () => {
       clearInterval(this.timer);
@@ -77,6 +100,7 @@ class Chat extends Modal {
       new Notice("Remove the Obsidian device in Chausar to revoke its access.");
       this.close();
     };
+    const api = pairedClient(token, cfg.port);
     const spaces = await api.spaces();
     if (this.closed) return;
     if (!spaces.length)
