@@ -124,11 +124,34 @@ fn link_requests(db: &Connection, messages: &mut [Message]) -> Result<()> {
     Ok(())
 }
 
+fn label_authors(c: &Ctx, db: &Connection, messages: &mut [Message]) -> Result<()> {
+    let Some(first) = messages.first() else { return Ok(()) };
+    if !messages
+        .iter()
+        .any(|m| matches!(&m.sender, Sender::Person { device_id } if device_id.starts_with("author_")))
+        || crate::queue::openai::private_chat(db, &first.conversation_id)?
+    {
+        return Ok(());
+    }
+    let ws = c.workspace()?;
+    let labels = chausar_server::transfer::chat_authors(c, db, &first.conversation_id)?;
+    for m in messages {
+        if m.workspace_id == ws
+            && let Sender::Person { device_id } = &m.sender
+        {
+            m.historical_author = labels.get(device_id).cloned();
+        }
+    }
+    Ok(())
+}
+
 // Return the same human-facing run link for reads and changes, including retries.
-pub(super) fn single(db: &Connection, human: bool, m: Message) -> Result<Message> {
+pub(super) fn single(c: &Ctx, db: &Connection, m: Message) -> Result<Message> {
+    let human = human_reader(&c.actor);
     let mut m = visible(db, human, m)?;
     if human {
         link_requests(db, std::slice::from_mut(&mut m))?;
+        label_authors(c, db, std::slice::from_mut(&mut m))?;
     }
     Ok(m)
 }
@@ -174,6 +197,7 @@ pub(crate) fn register(s: &mut Setup) {
                 }
                 if human {
                     link_requests(db, &mut out)?;
+                    label_authors(&c, db, &mut out)?;
                     for m in &mut out {
                         crate::artifacts::history::for_reader(&c, db, m)?;
                     }
@@ -186,7 +210,7 @@ pub(crate) fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         c.read(|db| {
             let human = human_reader(&c.actor);
-            let mut m = single(db, human, in_workspace(db, &ws, &i.id)?)?;
+            let mut m = single(&c, db, in_workspace(db, &ws, &i.id)?)?;
             if human {
                 crate::artifacts::history::for_reader(&c, db, &mut m)?;
             }
@@ -265,7 +289,7 @@ pub(crate) fn register(s: &mut Setup) {
                 if i.rerun {
                     crate::queue::answer_again(tx, &ws, &c.actor, &i.id)?;
                 }
-                single(tx, human_reader(&c.actor), get(tx, &i.id)?)
+                single(&c, tx, get(tx, &i.id)?)
             })
         },
     );
@@ -320,7 +344,7 @@ pub(crate) fn register(s: &mut Setup) {
                     &i.id,
                     json!({"conversation_id": m.conversation_id}),
                 ))?;
-                single(tx, human_reader(&c.actor), get(tx, &i.id)?)
+                single(&c, tx, get(tx, &i.id)?)
             })
         },
     );

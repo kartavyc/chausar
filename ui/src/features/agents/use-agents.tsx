@@ -127,12 +127,17 @@ export function usePeople(refresh = false) {
   const mine = (a: Actor | Sender) =>
     a.kind === "owner"
       ? me?.role === "owner"
-      : a.kind === "person" && Boolean(me?.device_id) && me?.device_id === a.device_id;
+      : a.kind === "person" &&
+        !a.device_id.startsWith("author_") &&
+        Boolean(me?.device_id) &&
+        me?.device_id === a.device_id;
   // An explicitly linked screen shares read status, not queue or editing rights.
-  const member = (id: string) => {
+  const member = (id: string, showDevice = true) => {
+    if (id.startsWith("author_")) return t("Earlier writer · name unavailable");
     if (has && people.data?.some((p) => p.device_id === id && p.linked)) return t("You");
     const found = list?.find((p) => p.device_id === id);
     const name = found?.name.trim();
+    if (!showDevice) return name || t("Teammate");
     return !name
       ? t("Teammate {id}", { id: id.slice(-6) })
       : list?.some((p) => p.device_id !== id && p.name.trim() === name)
@@ -143,7 +148,7 @@ export function usePeople(refresh = false) {
 }
 
 /** Who did or said something, in words. */
-export function useWho() {
+export function useWho({ showDevice = true } = {}) {
   const { byId } = useAgents();
   const { mine, member, me } = usePeople();
   return {
@@ -160,7 +165,7 @@ export function useWho() {
         case "workflow":
           return t("A workflow");
         case "person":
-          return mine(a) ? t("You") : member(a.device_id);
+          return mine(a) ? t("You") : member(a.device_id, showDevice);
         default:
           return "Chausar";
       }

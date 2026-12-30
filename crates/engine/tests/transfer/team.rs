@@ -99,6 +99,9 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     let original = op(&owner, "messages.get", get.clone()).await;
     assert_eq!(original["sender"]["device_id"], red_ref["key"]);
     assert_ne!(original["sender"], message["sender"]);
+    let earlier = json!({"name":"Lee","number":1});
+    assert_eq!(original["historical_author"], earlier);
+    assert!(outsider.call("messages.get", get.clone()).await.is_err());
     let defer = json!({"seen":first["seen"],"author":red_ref["key"],"choice":{"action":"defer"}});
     let deferred = op(&owner, MATCH, defer.clone()).await;
     assert_eq!(op(&owner, MATCH, defer.clone()).await, deferred);
@@ -180,8 +183,11 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     // Two current members and only the historical author who still has a message.
     assert_eq!(authors.len(), 3);
     assert!(!further.to_string().contains("Blue print"));
-    assert_eq!(op(&dest, "messages.get", get).await["sender"], original["sender"]);
+    let again = op(&dest, "messages.get", get.clone()).await;
+    assert_eq!(again["sender"], original["sender"]);
+    assert_eq!(again["historical_author"], earlier);
     let received = op(&dest, "messages.get", json!({"id":reply["id"]})).await;
+    assert_eq!(received["historical_author"], json!({"name":"Lee","number":2}));
     let writer = &received["sender"]["device_id"];
     assert_ne!(writer, &red_ref["key"]);
     let source = authors.iter().find(|a| a["key"] == red_ref["key"]).unwrap();
@@ -208,6 +214,16 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     for id in [&message["id"], &reply["id"]] {
         assert!(local.call("messages.remove", json!({"id":id})).await.is_err());
     }
+    let Actor::Person { device_id: assigned_id, .. } = &local.actor else { unreachable!() };
+    op(&dest, "devices.rename", json!({"id":assigned_id,"name":"Rani"})).await;
+    let page = json!({"conversation_id":chat["id"],"limit":1});
+    let last = op(&local, "messages.list", page.clone()).await;
+    assert_eq!(last[0]["historical_author"], received["historical_author"]);
+    assert!(!last.to_string().contains("Rani"));
+    assert_eq!(op(&local, "messages.get", get.clone()).await["historical_author"], earlier);
+    op(&dest, "devices.revoke", json!({"id":assigned_id})).await;
+    assert!(local.call("messages.list", page).await.is_err());
+    assert_eq!(op(&dest, "messages.get", get).await["historical_author"], earlier);
     op(&owner, "devices.revoke", json!({"id":device_id})).await;
     let replacement = member(&owner, "Lee");
     let ended = op(&owner, MATCH, input).await;
@@ -251,4 +267,92 @@ async fn file_team_rejects_foreign_task_references_and_supports_legacy_files() {
     let file = exported(&from, old.workspace().unwrap()).await;
     let arrived = bring(&to, &file).await.unwrap();
     assert!(op(&to.ctx(Actor::Owner, arrived["workspace_id"].as_str()), REVIEW, json!({})).await.is_null());
+}
+
+#[tokio::test]
+async fn moved_chat_uses_only_its_own_writers_and_never_guesses_a_lost_name() {
+    use chausar_agents::{
+        message::{self, NewMessage},
+        types::{Part, Sender},
+    };
+    let source = engine().await;
+    let middle = engine().await;
+    let last = engine().await;
+    let owner = shop(&source, "Workshop").await;
+    let ws = owner.workspace().unwrap();
+    let writer = member(&owner, "Noor");
+    let other = member(&owner, "Other chat only");
+    let withheld = member(&owner, "private@example.test");
+    let agent = op(&owner, "agents.create", json!({"name":"Printer"})).await;
+    let create = |title: &str| json!({"title":title,"agent_ids":[agent["id"]]});
+    let chat = op(&owner, "conversations.create", create("Orders")).await;
+    let elsewhere = op(&owner, "conversations.create", create("Deliveries")).await;
+    let write = |actor: &Ctx, room: &Value| {
+        owner
+            .write(|tx| {
+                message::insert(
+                    tx,
+                    NewMessage::new(
+                        ws,
+                        room["id"].as_str().unwrap(),
+                        &Sender::of(&actor.actor),
+                        vec![Part::text("Ready")],
+                    ),
+                )
+            })
+            .unwrap()
+    };
+    write(&other, &elsewhere);
+    let first = write(&writer, &chat);
+    write(&withheld, &chat);
+    let file = exported(&source, ws).await;
+    let imported = bring(&middle, &file).await.unwrap();
+    let desk = middle.ctx(Actor::Owner, Some(ws));
+    op(&desk, "transfer.wake", json!({"workspace_id":ws,"seen":imported["waking"]["content"]})).await;
+    let list = json!({"conversation_id":chat["id"]});
+    let get = json!({"id":first});
+    let author = json!({"name":"Noor","number":1});
+    assert_eq!(op(&desk, "messages.get", get.clone()).await["historical_author"], author);
+    let next = exported(&middle, ws).await;
+    let imported = bring(&last, &next).await.unwrap();
+    let dest = last.ctx(Actor::Owner, Some(ws));
+    op(&dest, "transfer.wake", json!({"workspace_id":ws,"seen":imported["waking"]["content"]})).await;
+    let reader = member(&dest, "Noor");
+    let rows = op(&reader, "messages.list", list.clone()).await;
+    assert_eq!(rows[1]["id"], first);
+    assert_eq!(rows[1]["historical_author"], author);
+    assert!(rows[0].get("historical_author").is_none());
+    for private in ["private@example.test", "Other chat only", "candidates", "decisions"] {
+        assert!(!rows.to_string().contains(private));
+    }
+    let Actor::Person { device_id, .. } = &reader.actor else { unreachable!() };
+    let access = |agents: Value| json!({"id":device_id,"workspace_id":ws,"agents":agents});
+    op(&dest, "devices.set_agents", access(json!({}))).await;
+    assert!(reader.call("messages.list", list.clone()).await.is_err());
+    assert!(reader.call("messages.get", get.clone()).await.is_err());
+    let bot = agent["id"].as_str().unwrap();
+    op(&dest, "devices.set_agents", access(json!({(bot):"view"}))).await;
+    assert_eq!(op(&reader, "messages.get", get.clone()).await["historical_author"], author);
+    assert!(reader.call("messages.record_revision", list.clone()).await.is_err());
+    let system = last.ctx(Actor::System { name: "fixture".into() }, Some(ws));
+    assert!(op(&system, "messages.get", get.clone()).await.get("historical_author").is_none());
+    let before = op(&dest, "messages.record_revision", list.clone()).await;
+    // Simulate a damaged receipt, then the old format without provenance.
+    // Neither condition can be repaired by the current reader's identical name.
+    let duplicate = json!({"key":rows[1]["sender"]["device_id"],"name":"Wrong","tasks":[]});
+    for change in [Some(duplicate.to_string()), None] {
+        dest.write(|tx| {
+            tx.execute(
+                "UPDATE transfers SET counts=CASE WHEN ?1 IS NULL THEN json_remove(counts,'$._team')
+                 ELSE json_insert(counts,'$._team.authors[#]',json(?1)) END
+                 WHERE direction='in' AND workspace_id=?2",
+                params![change, ws],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let row = op(&reader, "messages.get", get.clone()).await;
+        assert!(row.get("historical_author").is_none());
+        assert_ne!(op(&dest, "messages.record_revision", list.clone()).await, before);
+    }
 }

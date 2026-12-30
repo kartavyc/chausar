@@ -14,6 +14,7 @@ pub mod instance;
 pub mod pack;
 pub mod plan;
 mod team;
+pub use team::{HistoricalAuthor, chat_authors};
 pub mod unpack;
 
 use chausar_kernel::hold::{Keep, Otherwise, WakeList, Waking, WakingKind};

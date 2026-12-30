@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EngineError, type Message, type Part, type useCall } from "@/engine";
 import { downloadChat, recordFilename, replyLabels, replySource } from "@/features/chat/record";
+import { messageAuthor } from "@/features/chat/message-author";
 import { recordNames, recordSection, recordTitle } from "@/features/chat/record-markdown";
 import { prefs } from "@/kit/prefs";
 
@@ -481,6 +482,70 @@ describe("chat Markdown", () => {
       heading: "## Weekly check · 2026-12-05 14:02 UTC\n\n",
       body: "_Room digest · 3 updates_\n\n",
     });
+  });
+
+  it("keeps two moved namesakes distinct in the transcript, reply and download after removal", async () => {
+    const capture = captureDownload();
+    const earlier = message(1, [{ type: "text", text: "Original" }], {
+      sender: { kind: "person", device_id: "author_firstsameSuffix" },
+      historical_author: { name: "Lee", number: 1 },
+    });
+    const later = message(2, [{ type: "team_post", text: "Received" }], {
+      sender: { kind: "person", device_id: "author_nextsameSuffix" },
+      historical_author: { name: "Lee", number: 2 },
+      reply_to: earlier.id,
+    });
+    const stale = recordNames(
+      chat.workspace_id,
+      [],
+      [
+        { device_id: "author_firstsameSuffix", name: "New assignee" },
+        { device_id: "dev_current", name: "Lee" },
+      ],
+    );
+    const removed = recordNames(chat.workspace_id, [], []);
+    for (const resolve of [stale, removed]) {
+      expect(messageAuthor(earlier, resolve)).toBe("Earlier writer 1 · Lee");
+      expect(messageAuthor(later, resolve)).toBe("Earlier writer 2 · Lee");
+      expect(recordSection(earlier, resolve, "")?.heading).toContain("## Earlier writer 1 · Lee");
+    }
+    const call = vi.fn(async (op) => {
+      if (op === "conversations.get") return chat;
+      if (op === "messages.record_revision") return { through: 2, count: 2, revision: "same" };
+      if (op === "messages.list") return [later, earlier];
+      throw new Error(`Unexpected operation ${op}`);
+    });
+    await downloadChat(
+      chat,
+      call as unknown as ReturnType<typeof useCall>,
+      removed,
+      new AbortController().signal,
+    );
+    const download = await capture.text();
+    expect(download).toContain("## Earlier writer 1 · Lee · 2026-12-05 14:01 UTC");
+    expect(download).toContain("## Earlier writer 2 · Lee · 2026-12-05 14:02 UTC · Team post");
+    expect(download).toContain("_Reply to Earlier writer 1 · Lee · 2026-12-05 14:01 UTC_");
+    expect(download).not.toMatch(/author_|sameSuffix|dev_current|assignee/);
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    expect(messageAuthor(earlier, removed)).toBe("पहले लिखने वाले 1 · Lee");
+    expect(recordSection(later, removed, "")?.heading).toContain("पहले लिखने वाले 2 · Lee");
+  });
+
+  it("never guesses a missing earlier name and keeps the display label inert", () => {
+    const old = message(1, [{ type: "text", text: "Words" }], {
+      sender: { kind: "person", device_id: "author_missing" },
+    });
+    const guess = vi.fn(() => "You");
+    expect(messageAuthor(old, guess)).toBe("Earlier writer · name unavailable");
+    expect(recordSection(old, guess, "")?.heading).toContain("## Earlier writer · name unavailable");
+    expect(guess).not.toHaveBeenCalled();
+    const historical_author = { name: "Lee\n# [link](x)\u202e", number: 1 };
+    expect(recordSection({ ...old, historical_author }, names, "")?.heading).toBe(
+      "## Earlier writer 1 · Lee \\# \\[link\\]\\(x\\) · 2026-12-05 14:01 UTC\n\n",
+    );
+    expect(messageAuthor({ ...old, sender: person, historical_author }, names)).toBe("Noor");
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    expect(messageAuthor(old, guess)).toBe("पहले लिखने वाले का नाम उपलब्ध नहीं है");
   });
 
   it("reads every page in chronological order and includes a reply to a parent on an older page", async () => {

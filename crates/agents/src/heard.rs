@@ -140,6 +140,7 @@ mod tests {
             workspace_id: "ws_1".into(),
             conversation_id: "cnv_1".into(),
             sender,
+            historical_author: None,
             state: message::MessageState::Complete,
             parts: vec![Part::note(text)],
             reply_to: reply_to.map(Into::into),

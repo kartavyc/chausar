@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Message, Part } from "@/engine";
 import { Transcript, writtenAgain } from "@/features/chat/live";
+import { messageAuthor } from "@/features/chat/message-author";
 import { pendingQuestions } from "@/features/chat/pending-questions";
 
 vi.stubGlobal("requestAnimationFrame", (f: () => void) => (f(), 0));
@@ -8,6 +9,34 @@ const msg = (seq: number, parts: Part[] = [], more: Partial<Message> = {}) =>
   ({ id: `m${seq}`, seq, parts, state: "sent", updated_at: seq, ...more }) as Message;
 
 describe("Transcript", () => {
+  it("retains the original writer when the next host’s namesake becomes history too", () => {
+    const first = msg(1, [], {
+      sender: { kind: "person", device_id: "author_firstwriter" },
+      historical_author: { name: "Lee", number: 1 },
+    });
+    const local = msg(2, [], { sender: { kind: "person", device_id: "dev_second" } });
+    const middle = new Transcript();
+    middle.newest([local, first]);
+    const labels = (t: Transcript) => t.getList().map((m) => messageAuthor(m, () => "You"));
+    expect(labels(middle)).toEqual(["Earlier writer 1 · Lee", "You"]);
+    const final = new Transcript();
+    final.newest(
+      [
+        {
+          ...local,
+          sender: { kind: "person", device_id: "author_secondwriter" },
+          historical_author: { name: "Lee", number: 2 },
+        },
+      ],
+      1,
+    );
+    final.older([first]);
+    expect(labels(final)).toEqual(["Earlier writer 1 · Lee", "Earlier writer 2 · Lee"]);
+    // A refreshed message with missing provenance cannot reuse a cached label.
+    final.put([msg(1, [], { sender: first.sender })]);
+    expect(labels(final)[0]).toBe("Earlier writer · name unavailable");
+  });
+
   it("adds arriving text to the part it belongs to", () => {
     const t = new Transcript();
     t.put([msg(1, [], { state: "writing" })]);

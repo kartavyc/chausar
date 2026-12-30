@@ -3,6 +3,8 @@
 //! Only an explicit choice by the receiving owner can attach an open task to a local grant.
 
 mod archive;
+mod chat;
+pub use chat::{HistoricalAuthor, chat_authors};
 
 use crate::devices::{self, task_people};
 pub(super) use archive::{Author, collect, portable_sender, validate};

@@ -1,4 +1,4 @@
-use super::{MessagePin, get, human_reader, in_workspace, visible};
+use super::{MessagePin, in_workspace, single};
 use crate::message::Message;
 use chausar_kernel::{Ctx, Error, NewEvent, Result, forget::GONE};
 use rusqlite::{named_params, params};
@@ -17,10 +17,9 @@ pub(super) const HAS_CONTENT: &str = "EXISTS (
 
 pub(super) fn set(ctx: &Ctx, input: MessagePin) -> Result<Message> {
     let ws = ctx.workspace()?;
-    let human = human_reader(&ctx.actor);
     // The kernel opens an immediate transaction, so two requests cannot take the same slot.
     ctx.write(|tx| {
-        let message = visible(tx, human, in_workspace(tx, ws, &input.id)?)?;
+        let mut message = single(ctx, tx, in_workspace(tx, ws, &input.id)?)?;
         if message.pinned == input.pinned {
             return Ok(message);
         }
@@ -55,6 +54,7 @@ pub(super) fn set(ctx: &Ctx, input: MessagePin) -> Result<Message> {
             &input.id,
             json!({"conversation_id": message.conversation_id}),
         ))?;
-        visible(tx, human, get(tx, &input.id)?)
+        message.pinned = input.pinned;
+        Ok(message)
     })
 }

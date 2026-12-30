@@ -52,12 +52,14 @@ fn revision(c: &Ctx, db: &Connection, input: &RecordRange) -> Result<RecordRevis
     add(chat.title.as_bytes());
     let mut query = snapshot.prepare_cached(
         "SELECT m.seq, json_array(m.id,m.seq,m.state,m.sender,m.agent_id,m.device_id,m.reply_to,
-                 m.pinned,m.created_at,m.edited_at,m.updated_at,m.provider,m.model,p.idx), p.body
+                 m.pinned,m.created_at,m.edited_at,m.updated_at,m.provider,m.model,p.idx), p.body,
+                 CASE WHEN m.sender='person' AND m.device_id GLOB 'author_*' THEN m.device_id END
            FROM messages m LEFT JOIN message_parts p ON p.message_id=m.id
           WHERE m.workspace_id=? AND m.conversation_id=? AND m.seq<=?
           ORDER BY m.seq DESC, p.idx",
     )?;
     let mut rows = query.query(params![ws, id, through])?;
+    let mut writers = std::collections::BTreeSet::new();
     let mut previous = None;
     let mut newest = 0;
     let mut count = 0;
@@ -69,6 +71,9 @@ fn revision(c: &Ctx, db: &Connection, input: &RecordRange) -> Result<RecordRevis
         let seq: i64 = row.get(0)?;
         if previous != Some(seq) {
             previous = Some(seq);
+            if let Some(key) = row.get::<_, Option<String>>(3)? {
+                writers.insert(key);
+            }
             newest = newest.max(seq);
             count += 1;
         }
@@ -84,6 +89,14 @@ fn revision(c: &Ctx, db: &Connection, input: &RecordRange) -> Result<RecordRevis
                 return Err(Error::new(Code::BudgetExceeded, "This conversation is too long to download."));
             }
             add(value);
+        }
+    }
+    // A replacement import can keep the exact message rows but change the
+    // available names. Bind only this prefix's writers, never task decisions.
+    if !writers.is_empty() && !crate::queue::openai::private_chat(&snapshot, id)? {
+        let labels = chausar_server::transfer::chat_authors(c, &snapshot, id)?;
+        for key in writers {
+            add(&serde_json::to_vec(&labels.get(&key))?);
         }
     }
     Ok(RecordRevision { through: newest, count, revision: hex::encode(digest.finalize()) })

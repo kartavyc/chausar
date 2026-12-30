@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { messageAuthor } from "./message-author";
 import { useWho } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import type { useVoiceCall } from "./voice-call";
@@ -7,7 +8,7 @@ import { spokenText } from "./voice-playback";
 type Call = ReturnType<typeof useVoiceCall>;
 
 export function Transcript({ voice: v }: { voice: Call }) {
-  const who = useWho();
+  const who = useWho({ showDevice: false });
   const end = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = v.lines.at(-1);
@@ -68,7 +69,7 @@ export function Transcript({ voice: v }: { voice: Call }) {
             <h3
               className={mine ? "text-xs font-semibold text-fg2" : "text-xs font-semibold text-accent-text"}
             >
-              {who.actor(m.sender)}
+              {messageAuthor(m, who.actor)}
             </h3>
             <p className="whitespace-pre-wrap text-read">
               {reading && v.sentence ? (

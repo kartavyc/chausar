@@ -16,6 +16,7 @@ import { asError, type Conversation, type Message, useOp, useWorkspace, useStatu
 import { t } from "@/i18n";
 import { Button, ErrorNote, Markdown, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
 import { useReducedMotion } from "@/kit/startup-motion";
+import { messageAuthor } from "./message-author";
 import { useWho } from "@/features/agents/use-agents";
 import { useMay } from "@/shell/role";
 import { type useTranscript, writtenAgain } from "./live";
@@ -86,7 +87,7 @@ export function TranscriptView({
   const backdrop = useChatBackdrop(conversation);
   const messageSides = useMessageSideActions(conversation, canChat);
   const followUp = usePrivateFollowUp(conversation);
-  const { byId, actor, mine, self } = useWho();
+  const { byId, actor, mine, self } = useWho({ showDevice: false });
   const reactionReader =
     canChat &&
     self &&
@@ -388,7 +389,7 @@ export function TranscriptView({
                       self={self}
                       store={store}
                       agent={m.sender.kind === "agent" ? byId.get(m.sender.agent_id) : undefined}
-                      from={actor(m.sender)}
+                      from={messageAuthor(m, actor)}
                       first={first}
                       canChat={canChat}
                       reactionReader={reactionReader}

@@ -1,4 +1,6 @@
 export const recordHi = {
+  "Earlier writer {n} · {name}": "पहले लिखने वाले {n} · {name}",
+  "Earlier writer · name unavailable": "पहले लिखने वाले का नाम उपलब्ध नहीं है",
   "Chat tools": "चैट के साधन",
   "Selected reply": "चुना हुआ जवाब",
   "This reply is unavailable. Open the chat to choose another reply.":

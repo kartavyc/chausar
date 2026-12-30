@@ -49,6 +49,9 @@ pub struct Message {
     pub workspace_id: String,
     pub conversation_id: String,
     pub sender: Sender,
+    /// Display only on shared chat reads. Never part of the sender's authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub historical_author: Option<chausar_server::transfer::HistoricalAuthor>,
     pub state: MessageState,
     pub parts: Vec<Part>,
     pub reply_to: Option<String>,
@@ -190,6 +193,7 @@ fn load(c: &Connection, r: &Row) -> Result<Message> {
             })
             .transpose()?,
         sender,
+        historical_author: None,
         pinned: r.get("pinned")?,
         reactions,
         edited_at: r.get("edited_at")?,

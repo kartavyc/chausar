@@ -6,6 +6,7 @@ import { cardWords } from "./card-words";
 import { recordView } from "./record-view";
 import { recordCard, summarizeRecordCard } from "./record-cards";
 import { isChartLanguage } from "./chart-data";
+import { messageAuthor } from "./message-author";
 import { historyLabel } from "./history-label";
 import { excerpt, messageQuotes, type CheckedQuote } from "./message-quote-range";
 import { paidWords } from "./paid-media";
@@ -27,6 +28,7 @@ export function recordNames(
       case "owner":
         return t("Workspace owner");
       case "person":
+        if (sender.device_id.startsWith("author_")) return t("Earlier writer · name unavailable");
         return byPerson.get(sender.device_id) || t("Teammate");
       case "agent":
         return agentName(byAgent.get(sender.agent_id));
@@ -209,7 +211,7 @@ export function recordSection(m: Message, names: RecordNames, source: string, ca
   const words: string[] = [];
   const files: string[] = [];
   const update = m.parts.find((p) => p.type === "automated_update" || p.type === "room_digest");
-  const author = (m.sender.kind === "chausar" && cleanText(update?.sender_name)) || names(m.sender);
+  const author = (m.sender.kind === "chausar" && cleanText(update?.sender_name)) || messageAuthor(m, names);
   const passages = messageQuotes(m.parts).map((quote) => ({
     quote,
     text: "",

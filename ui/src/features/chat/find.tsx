@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { type Conversation, asError, opQuery, useEngine, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Time, Waiting } from "@/kit";
+import { messageAuthor } from "./message-author";
 import { useWho } from "@/features/agents/use-agents";
 import { Link, usePlace } from "@/shell/router";
 import { useMay } from "@/shell/role";
@@ -43,7 +44,7 @@ function Pins({
   close: () => void;
   revisit: () => void;
 }) {
-  const who = useWho();
+  const who = useWho({ showDevice: false });
   const engine = useEngine();
   const ws = useWorkspace().id;
   const { path, query } = usePlace();
@@ -97,7 +98,7 @@ function Pins({
                 className="block rounded-md px-2 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
               >
                 <span className="flex gap-2 text-sm text-mute">
-                  <span className="min-w-0 truncate">{who.actor(m.sender)}</span>
+                  <span className="min-w-0 truncate">{messageAuthor(m, who.actor)}</span>
                   <Time at={m.created_at} className="ml-auto shrink-0" />
                 </span>
                 <span dir="auto" className="line-clamp-3 wrap-anywhere">

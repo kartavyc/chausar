@@ -46,7 +46,7 @@ fn exclude(c: Ctx, i: ExcludeImage) -> Result<Message> {
         }
         // A lost response can be retried, even if another image has since changed.
         if excluded_at.is_some() {
-            return super::ops::single(tx, true, m);
+            return super::ops::single(&c, tx, m);
         }
         if m.updated_at != i.expected_updated_at {
             return Err(changed());
@@ -81,7 +81,7 @@ fn exclude(c: Ctx, i: ExcludeImage) -> Result<Message> {
             &m.id,
             json!({"conversation_id":m.conversation_id, "image_excluded":true}),
         ))?;
-        super::ops::single(tx, true, get(tx, &m.id)?)
+        super::ops::single(&c, tx, get(tx, &m.id)?)
     })
 }
 
