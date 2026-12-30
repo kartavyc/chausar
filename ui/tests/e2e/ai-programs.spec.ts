@@ -158,9 +158,10 @@ for (const language of ["en", "hi"] as const)
           db.prepare("UPDATE providers SET limits = ? WHERE id = 'hermes'").run(JSON.stringify(limits));
           db.close();
           await page.reload();
-          await expect(
-            row("Hermes").getByRole("list", { name: words ? "Plan limits" : "प्लान की सीमाएँ" }),
-          ).toContainText("23");
+          const plan = row("Hermes").getByRole("list", { name: words ? "Plan limits" : "प्लान की सीमाएँ" });
+          await expect(plan.getByRole("listitem")).toContainText(
+            words ? ["77% left", "39% left"] : ["77% बाकी", "39% बाकी"],
+          );
           await shoot("3-limits");
 
           // OpenCode: signed out. Its own command, then Connect, which asks first.
