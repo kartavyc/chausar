@@ -3065,6 +3065,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change team admin access",
+      "crate": "server"
+    },
+    {
       "text": "Change team chat folders",
       "crate": "agents"
     },
@@ -14893,6 +14897,10 @@
       "crate": "business"
     },
     {
+      "text": "Reduce a teammate’s access to shared agents",
+      "crate": "server"
+    },
+    {
       "text": "Reference",
       "crate": "business"
     },
@@ -15573,6 +15581,10 @@
       "crate": "server"
     },
     {
+      "text": "Review a teammate’s access to shared agents",
+      "crate": "server"
+    },
+    {
       "text": "Review a timeline edit",
       "crate": "content"
     },
@@ -15642,6 +15654,10 @@
     },
     {
       "text": "Review changes to device access",
+      "crate": "server"
+    },
+    {
+      "text": "Review changes to team access",
       "crate": "server"
     },
     {
@@ -15947,6 +15963,10 @@
     {
       "text": "Review which AI writes a temporary draft",
       "crate": "agents"
+    },
+    {
+      "text": "Review who can manage this team",
+      "crate": "server"
     },
     {
       "text": "Review who has owner access",

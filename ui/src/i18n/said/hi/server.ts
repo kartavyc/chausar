@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Reduce a teammate’s access to shared agents": "साझा एजेंटों तक साथी की पहुँच घटाएँ",
+  "Review a teammate’s access to shared agents": "साझा एजेंटों तक साथी की पहुँच जाँचें",
+  "Review changes to team access": "टीम की पहुँच में हुए बदलाव देखें",
+  "Change team admin access": "टीम एडमिन की पहुँच बदलें",
+  "Review who can manage this team": "देखें कि इस टीम को कौन सँभाल सकता है",
   "Local scripts are off for this agent.": "इस एजेंट के लिए स्थानीय स्क्रिप्ट बंद हैं।",
   "Local script access changed. Check the setting again.": "स्थानीय स्क्रिप्ट की पहुँच बदल गई है। सेटिंग फिर से जाँचें।",
   "Review leaving this server": "यह सर्वर छोड़ने से पहले जाँचें",

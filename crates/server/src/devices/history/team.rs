@@ -141,7 +141,7 @@ fn append(tx: &Tx, ws: &str, mut change: AccessChange) -> Result<()> {
 
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
-        Op::read("team_access.history", "Review changes to device access").ui_only().owner_only(),
+        Op::read("team_access.history", "Review changes to team access").ui_only().owner_only(),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?;
             c.read(|db| {

@@ -222,7 +222,7 @@ fn set(c: &Ctx, tx: &Tx, i: SetTeamAdmin) -> Result<Vec<String>> {
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
     s.provide(Arc::new(TeamAdmin(|c| c.read(|db| delegation(c, db)).is_ok())));
     s.ops.add(
-        Op::read("devices.review_team_admin", "List paired devices").ui_only().owner_only(),
+        Op::read("devices.review_team_admin", "Review who can manage this team").ui_only().owner_only(),
         |c: Ctx, _: Empty| async move {
             c.read(|db| {
                 let snapshot = db.unchecked_transaction()?;
@@ -231,9 +231,7 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
         },
     );
     s.ops.add(
-        Op::new(Effect::Admin, "devices.set_team_admin", "Change what a device may do")
-            .ui_only()
-            .owner_only(),
+        Op::new(Effect::Admin, "devices.set_team_admin", "Change team admin access").ui_only().owner_only(),
         move |c: Ctx, i: SetTeamAdmin| {
             let sessions = sessions.clone();
             async move {

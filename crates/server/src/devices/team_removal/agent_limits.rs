@@ -305,7 +305,7 @@ fn shared_only(review: TeamAgentReview) -> Result<DelegatedAgentReview> {
 
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
     s.ops.add(
-        Op::read("team_access.review", "Review a teammate's agent access").ui_only().owner_only(),
+        Op::read("team_access.review", "Review a teammate’s access to shared agents").ui_only().owner_only(),
         |c: Ctx, _: ReviewDelegatedAccess| async move {
             let ws = c.workspace()?;
             c.read(|db| {
@@ -317,7 +317,7 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
     );
     let delegated = sessions.clone();
     s.ops.add(
-        Op::new(Effect::Admin, "team_access.limit", "Limit a teammate's agent access").ui_only(),
+        Op::new(Effect::Admin, "team_access.limit", "Reduce a teammate’s access to shared agents").ui_only(),
         move |c: Ctx, i: LimitDelegatedAccess| {
             let sessions = delegated.clone();
             async move {
