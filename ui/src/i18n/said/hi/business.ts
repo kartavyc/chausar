@@ -4,6 +4,12 @@ import type { Words } from "../../said-match";
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
   ...conversionMessages,
+  "Choose an open opportunity for this customer or continue without one.":
+    "इस ग्राहक के लिए बिक्री का कोई खुला मौका चुनें या बिना मौका जोड़े आगे बढ़ें।",
+  "Open the draft again before removing its opportunity.": "बिक्री का मौका हटाने से पहले मसौदा फिर से खोलें।",
+  "Use the original order to change this draft invoice.":
+    "बिल का मसौदा बदलने के लिए उसी ऑर्डर का इस्तेमाल करें जिससे यह बना था।",
+  "The invoice customer must match the order.": "बिल और ऑर्डर का ग्राहक एक ही होना चाहिए।",
   "Change an agent table link": "एजेंट की तालिका का लिंक बदलें",
   "Review agent table links": "एजेंट की तालिकाओं के लिंक जाँचें",
   "Only the workspace owner can manage table links.": "सिर्फ़ कार्यक्षेत्र के मालिक तालिकाओं के लिंक सँभाल सकते हैं।",

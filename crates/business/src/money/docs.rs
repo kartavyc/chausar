@@ -146,12 +146,70 @@ pub struct OfferInput {
     pub terms: Option<String>,
     #[serde(default)]
     pub opportunity: Option<String>,
+    /// Version of the opportunity selected when preparing this offer.
+    #[serde(default)]
+    pub opportunity_version: Option<u32>,
+    /// Omission keeps a draft's link. Removing it requires an explicit choice and draft version.
+    #[serde(default)]
+    pub clear_opportunity: bool,
     #[serde(default)]
     pub version: Option<u32>,
 }
 
+fn offer_party(
+    tx: &Tx,
+    ws: &str,
+    customer: &str,
+    opportunity: Option<&str>,
+    version: Option<u32>,
+) -> Result<()> {
+    let party = billing_party(tx, ws, customer)?;
+    if party.archived {
+        return Err(Error::not_found("record", customer));
+    }
+    if let Some(id) = opportunity {
+        let sale = objects::load_live(tx, ws, id)?;
+        if sale.archived
+            || sale.type_ != "opportunity"
+            || text(&sale.fields, "customer") != Some(customer)
+            || !matches!(sale.state.as_deref(), Some("open" | "proposal"))
+        {
+            return Err(Error::conflict(
+                "Choose an open opportunity for this customer or continue without one.",
+            ));
+        }
+        if let Some(v) = version {
+            objects::check_version(sale.version, v)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn offer_save(tx: &Tx, ws: &str, i: OfferInput) -> Result<Object> {
-    billing_party(tx, ws, &i.customer)?;
+    let draft = i.id.as_deref().map(|id| load_typed(tx, ws, id, "offer")).transpose()?;
+    if let Some(o) = &draft {
+        if o.state.as_deref() != Some("draft") {
+            return Err(Error::new(Code::NotAllowedNow, "Only a draft offer can be changed.")
+                .recovery("Revise it first, or make a new offer."));
+        }
+        if let Some(v) = i.version {
+            objects::check_version(o.version, v)?;
+        }
+    }
+    let previous = draft.as_ref().and_then(|o| text(&o.fields, "opportunity"));
+    let opportunity = if i.clear_opportunity {
+        if i.version.is_none()
+            || draft.is_none()
+            || i.opportunity.is_some()
+            || i.opportunity_version.is_some()
+        {
+            return Err(Error::invalid("Open the draft again before removing its opportunity."));
+        }
+        None
+    } else {
+        i.opportunity.as_deref().or(previous)
+    };
+    offer_party(tx, ws, &i.customer, opportunity, i.opportunity_version)?;
     let place = util::place(tx, ws)?;
     let cur = cur_or(&place, i.currency)?;
     let tr = default_treatment(&i.lines, i.tax_treatment);
@@ -159,7 +217,8 @@ pub fn offer_save(tx: &Tx, ws: &str, i: OfferInput) -> Result<Object> {
     let mut f = Fields::new();
     put_totals(&mut f, &cur, &lines, &tot, tr)?;
     f.insert("customer".into(), json!(i.customer));
-    for (k, v) in [("valid_until", i.valid_until), ("terms", i.terms), ("opportunity", i.opportunity)] {
+    f.insert("opportunity".into(), json!(opportunity));
+    for (k, v) in [("valid_until", i.valid_until), ("terms", i.terms)] {
         f.insert(k.into(), v.map_or(Value::Null, Value::String));
     }
     match i.id {
@@ -170,20 +229,18 @@ pub fn offer_save(tx: &Tx, ws: &str, i: OfferInput) -> Result<Object> {
             &src("money.offer_save"),
             Managed::Yes,
         ),
-        Some(id) => {
-            let o = load_typed(tx, ws, &id, "offer")?;
-            if o.state.as_deref() != Some("draft") {
-                return Err(Error::new(Code::NotAllowedNow, "Only a draft offer can be changed.")
-                    .recovery("Revise it first, or make a new offer."));
-            }
-            objects::patch(tx, ws, &id, f, i.version, &src("money.offer_save"), Managed::Yes)
-        }
+        Some(id) => objects::patch(tx, ws, &id, f, i.version, &src("money.offer_save"), Managed::Yes),
     }
+}
+
+fn check_offer_party(tx: &Tx, ws: &str, o: &Object) -> Result<()> {
+    let customer = text(&o.fields, "customer").ok_or_else(|| Error::not_found("record", &o.id))?;
+    offer_party(tx, ws, customer, text(&o.fields, "opportunity"), None)
 }
 
 pub fn offer_send(tx: &Tx, ws: &str, id: &str) -> Result<Object> {
     let o = load_typed(tx, ws, id, "offer")?;
-    document_party(tx, ws, &o)?;
+    check_offer_party(tx, ws, &o)?;
     if text(&o.fields, "number").is_none() {
         let place = util::place(tx, ws)?;
         let (n, _) = next_number(tx, ws, "OFF", place.day(tx.now), &place)?;
@@ -204,7 +261,7 @@ pub fn offer_send(tx: &Tx, ws: &str, id: &str) -> Result<Object> {
 /// Accepting freezes the offer's lines into a new order.
 pub fn offer_accept(tx: &Tx, ws: &str, id: &str) -> Result<Object> {
     let o = load_typed(tx, ws, id, "offer")?;
-    document_party(tx, ws, &o)?;
+    check_offer_party(tx, ws, &o)?;
     step::<OfferMachine>(tx, ws, id, OfferEvent::Accept, None)?;
     let place = util::place(tx, ws)?;
     let mut f = Fields::new();
@@ -466,16 +523,31 @@ fn order_part(
     Ok((t, label))
 }
 
+fn check_order_customer(order: &Object, customer: &str) -> Result<()> {
+    if order.state.as_deref() == Some("cancelled") {
+        return Err(Error::new(Code::NotAllowedNow, "That order was cancelled."));
+    }
+    if text(&order.fields, "customer") != Some(customer) {
+        return Err(Error::conflict("The invoice customer must match the order."));
+    }
+    Ok(())
+}
+
 pub fn invoice_save(tx: &Tx, ws: &str, i: InvoiceInput) -> Result<Object> {
-    if let Some(id) = &i.id
-        && load_typed(tx, ws, id, "invoice")?.state.as_deref() != Some("draft")
-    {
+    let draft = i.id.as_deref().map(|id| load_typed(tx, ws, id, "invoice")).transpose()?;
+    if draft.as_ref().is_some_and(|old| old.state.as_deref() != Some("draft")) {
         return Err(Error::new(Code::NotAllowedNow, "An issued invoice is locked.")
             .recovery("Issue a credit note, or void it and issue a new one."));
     }
+    let original = draft.as_ref().and_then(|old| text(&old.fields, "order"));
+    if let Some(id) = original
+        && (i.order.as_deref().is_some_and(|next| next != id) || !i.lines.is_empty())
+    {
+        return Err(Error::conflict("Use the original order to change this draft invoice."));
+    }
     let place = util::place(tx, ws)?;
     let mut f = Fields::new();
-    let order = i.order.as_deref().map(|o| load_typed(tx, ws, o, "order")).transpose()?;
+    let order = i.order.as_deref().or(original).map(|o| load_typed(tx, ws, o, "order")).transpose()?;
     let customer = match (&i.customer, &order) {
         (Some(c), _) => c.clone(),
         (None, Some(o)) => text(&o.fields, "customer").unwrap_or_default().to_string(),
@@ -483,10 +555,10 @@ pub fn invoice_save(tx: &Tx, ws: &str, i: InvoiceInput) -> Result<Object> {
     };
     billing_party(tx, ws, &customer)?;
     if let Some(o) = &order {
-        document_party(tx, ws, o)?;
-        if matches!(o.state.as_deref(), Some("cancelled")) {
-            return Err(Error::new(Code::NotAllowedNow, "That order was cancelled."));
-        }
+        check_order_customer(o, &customer)?;
+    }
+    // A terms correction must not turn an advance or milestone into a bill for the whole order.
+    if let Some(o) = order.as_ref().filter(|_| original.is_none() || i.part.is_some()) {
         let part = i.part.clone().unwrap_or(PartInput {
             kind: PartKind::Whole,
             share_bps: None,
@@ -518,7 +590,7 @@ pub fn invoice_save(tx: &Tx, ws: &str, i: InvoiceInput) -> Result<Object> {
         put_totals(&mut f, &cur, &lines, &t, tr)?;
         f.insert("order".into(), json!(o.id));
         f.insert("part".into(), serde_json::to_value(part.kind)?);
-    } else {
+    } else if order.is_none() {
         let cur = cur_or(&place, i.currency)?;
         let tr = default_treatment(&i.lines, i.tax_treatment);
         let (lines, tot) = calc::price(&i.lines, &cur, tr)?;
@@ -551,14 +623,7 @@ pub fn invoice_save(tx: &Tx, ws: &str, i: InvoiceInput) -> Result<Object> {
             &src("money.invoice_create"),
             Managed::Yes,
         )?,
-        Some(id) => {
-            let old = load_typed(tx, ws, &id, "invoice")?;
-            if old.state.as_deref() != Some("draft") {
-                return Err(Error::new(Code::NotAllowedNow, "An issued invoice is locked.")
-                    .recovery("Issue a credit note, or void it and issue a new one."));
-            }
-            objects::patch(tx, ws, &id, f, i.version, &src("money.invoice_update"), Managed::Yes)?
-        }
+        Some(id) => objects::patch(tx, ws, &id, f, i.version, &src("money.invoice_update"), Managed::Yes)?,
     };
     if let Some(o) = order {
         refresh_order_invoiced(tx, ws, &o.id)?;
@@ -584,6 +649,9 @@ pub fn invoice_issue(
         return Err(Error::new(Code::NotAllowedNow, "Only a draft can be issued."));
     }
     let party = document_party(tx, ws, &o)?;
+    if let Some(id) = text(&o.fields, "order") {
+        check_order_customer(&load_typed(tx, ws, id, "order")?, &party.id)?;
+    }
     let total = minor(&o.fields, "total");
     if total <= 0 {
         return Err(Error::invalid("An invoice needs something to pay."));

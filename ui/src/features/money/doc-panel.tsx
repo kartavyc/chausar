@@ -1,4 +1,5 @@
 /** One offer, order, repeating plan or expense: what it says, and the next thing to do with it. */
+import { useState } from "react";
 import { PaymentReviews } from "../careers/payment-review";
 import type { Object as Obj } from "@/contracts";
 import { useAction, useOp } from "@/engine";
@@ -7,9 +8,11 @@ import { Button, ErrorNote, Facts, Load, StateLabel, confirm, date } from "@/kit
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
-import { KINDS, amountOf, showAmount, useCustomers } from "./parts";
+import { KINDS, amountOf, showAmount, useBuyer } from "./parts";
 import { ClearedPaymentActions } from "./payment-refund";
 import { nameOf } from "./lists";
+import { OfferForm } from "./offer";
+import { SaleTrail, OrderInvoices } from "./sale-trail";
 import { WORDS } from "./words";
 
 type Line = { description: string; qty: number; unit_minor: number; total: number };
@@ -22,8 +25,8 @@ export default function DocPanel({ id }: PanelProps) {
     <Panel
       title={
         !doc.error && doc.data
-          ? doc.data.type === "payment"
-            ? nameOf(doc.data, "payment")
+          ? doc.data.type === "payment" || doc.data.type === "offer"
+            ? nameOf(doc.data, doc.data.type)
             : doc.data.title || (KINDS[doc.data.type]?.() ?? t("Record"))
           : t("Record")
       }
@@ -38,9 +41,8 @@ export default function DocPanel({ id }: PanelProps) {
 }
 
 function Doc({ o }: { o: Obj }) {
-  const { byId } = useCustomers();
+  const who = useBuyer(o);
   const lines = (Array.isArray(o.fields.lines) ? o.fields.lines : []) as Line[];
-  const who = typeof o.fields.customer === "string" ? (byId.get(o.fields.customer) ?? null) : null;
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -57,6 +59,7 @@ function Doc({ o }: { o: Obj }) {
         <PaymentReviews key={o.id} payment={o.id} />
       )}
       <Actions o={o} />
+      <SaleTrail record={o} />
       <Facts
         rows={[
           [t("For"), who],
@@ -81,7 +84,7 @@ function Doc({ o }: { o: Obj }) {
             o.type === "payment" || o.type === "refund" ? (o.fields.reference as string | undefined) : null,
           ],
           [t("Category"), o.fields.category ? String(o.fields.category) : null],
-          [t("Invoiced so far"), o.type === "order" ? showAmount(o, "invoiced") : null],
+          [t("Invoiced before tax, including drafts"), o.type === "order" ? showAmount(o, "invoiced") : null],
         ]}
       />
       {lines.length > 0 && (
@@ -105,8 +108,9 @@ export const everyWords = (v: string) =>
 
 /** What the person may do next, from the record's own state. */
 function Actions({ o }: { o: Obj }) {
-  const done = () => {};
-  const send = useAction("money.offer_send", { onSuccess: done });
+  const [editing, setEditing] = useState<Obj | null>(null);
+  const review = { id: o.id, version: o.version };
+  const send = useAction("money.offer_send");
   const accept = useAction("money.offer_accept", {
     onSuccess: (order) => openPanel("doc", order.id),
   });
@@ -116,19 +120,30 @@ function Actions({ o }: { o: Obj }) {
   const payStep = useAction("money.payment_step");
   const bill = useAction("money.invoice_create", { onSuccess: (inv) => openPanel("invoice", inv.id) });
   const mayOffer = useMay("money.offer_send");
+  const mayEdit = useMay("money.offer_save");
+  const mayAccept = useMay("money.offer_accept");
+  const mayStep = useMay("money.offer_step");
   const mayOrder = useMay("money.order_step");
   const mayBill = useMay("money.invoice_create");
   const mayPlan = useMay("money.recurring_step");
   const s = o.state ?? "";
+  const invoiced = amountOf(o, "invoiced")?.minor ?? 0;
   const ask = async (title: string, about: string, action: string) => confirm({ title, about, action });
   return (
     <div className="flex flex-wrap gap-2">
+      {editing && <OfferForm draft={editing} close={() => setEditing(null)} />}
+      {o.type === "offer" && s === "draft" && mayEdit && (
+        <Button onClick={() => setEditing(o)}>{t("Correct the offer")}</Button>
+      )}
+      {o.type === "offer" && s === "accepted" && typeof o.fields.order === "string" && (
+        <Button onClick={() => openPanel("doc", String(o.fields.order))}>{t("Open order")}</Button>
+      )}
       {o.type === "offer" && s === "draft" && (
         <Button
           kind="primary"
           busy={send.isPending}
           why={!mayOffer && t("Only people who manage money can do this")}
-          onClick={() => send.mutate({ id: o.id })}
+          onClick={() => send.mutate(review)}
         >
           {t("Mark as sent")}
         </Button>
@@ -137,7 +152,7 @@ function Actions({ o }: { o: Obj }) {
         <Button
           kind={s === "sent" ? "primary" : "plain"}
           busy={accept.isPending}
-          why={!mayOffer && t("Only people who manage money can do this")}
+          why={!mayAccept && t("Only people who manage money can do this")}
           onClick={async () => {
             if (
               await ask(
@@ -146,44 +161,55 @@ function Actions({ o }: { o: Obj }) {
                 t("Yes, make the order"),
               )
             )
-              accept.mutate({ id: o.id });
+              accept.mutate(review);
           }}
         >
           {t("They said yes")}
         </Button>
       )}
-      {o.type === "offer" && s === "sent" && (
+      {o.type === "offer" && s === "sent" && mayStep && (
         <>
-          <Button busy={offerStep.isPending} onClick={() => offerStep.mutate({ id: o.id, event: "decline" })}>
+          <Button
+            busy={offerStep.isPending}
+            onClick={() => offerStep.mutate({ ...review, event: "decline" })}
+          >
             {t("They said no")}
           </Button>
-          <Button busy={offerStep.isPending} onClick={() => offerStep.mutate({ id: o.id, event: "revise" })}>
-            {t("Change it")}
-          </Button>
+          {mayEdit && (
+            <Button
+              busy={offerStep.isPending}
+              onClick={() => offerStep.mutate({ ...review, event: "revise" }, { onSuccess: setEditing })}
+            >
+              {t("Change it")}
+            </Button>
+          )}
         </>
       )}
-      {o.type === "offer" && (s === "draft" || s === "sent") && (
+      {o.type === "offer" && mayStep && (s === "draft" || s === "sent") && (
         <Button
           kind="plain"
           busy={offerStep.isPending}
           onClick={async () => {
             if (await ask(t("Take this offer back?"), t("It cannot be sent again."), t("Take it back")))
-              offerStep.mutate({ id: o.id, event: "withdraw" });
+              offerStep.mutate({ ...review, event: "withdraw" });
           }}
         >
           {t("Take it back")}
         </Button>
       )}
-      {o.type === "order" && (s === "open" || s === "delivered") && (
-        <Button
-          kind="primary"
-          busy={bill.isPending}
-          why={!mayBill && t("Only people who manage money can do this")}
-          onClick={() => bill.mutate({ order: o.id })}
-        >
-          {t("Write the invoice")}
-        </Button>
-      )}
+      {o.type === "order" && <OrderInvoices order={o} />}
+      {o.type === "order" &&
+        (s === "open" || s === "delivered") &&
+        invoiced < (amountOf(o, "taxable")?.minor ?? 0) && (
+          <Button
+            kind="primary"
+            busy={bill.isPending}
+            why={!mayBill && t("Only people who manage money can do this")}
+            onClick={() => bill.mutate({ order: o.id, part: invoiced ? { kind: "final" } : undefined })}
+          >
+            {invoiced ? t("Invoice the remaining amount") : t("Write the invoice")}
+          </Button>
+        )}
       {o.type === "order" && s === "open" && (
         <Button
           busy={orderStep.isPending}

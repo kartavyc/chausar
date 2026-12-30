@@ -1,4 +1,50 @@
 export const hi = {
+  "Invoice the remaining amount": "बाकी रकम का बिल बनाएँ",
+  "With the customer": "प्रस्ताव ग्राहक के पास है",
+  "Said no": "मना कर दिया",
+  "Ran out": "समय समाप्त",
+  "Being delivered": "काम चल रहा है",
+  "Add a sales opportunity": "बिक्री का मौका जोड़ें",
+  "This saves a separate record for {name}, even if you cancel the offer.":
+    "{name} के लिए अलग रिकॉर्ड सहेजा जाएगा। प्रस्ताव रद्द करने पर भी रिकॉर्ड रहेगा।",
+  "Save and select": "सहेजकर चुनें",
+  "What did they ask for?": "उन्होंने क्या माँगा है?",
+  "How did they find you?": "उन्हें आपके बारे में कैसे पता चला?",
+  "Amount settled": "भुगतान से चुकाई रकम",
+  "This only records money you have already received.": "यहाँ सिर्फ़ वही रकम दर्ज करें जो आपको मिल चुकी है।",
+  "Invoiced before tax, including drafts": "मसौदों समेत बिल की रकम, कर से पहले",
+  "Open order": "ऑर्डर खोलें",
+  "Correct the offer": "प्रस्ताव सुधारें",
+  "Choose a customer on this opportunity before writing an offer.":
+    "प्रस्ताव लिखने से पहले इस बिक्री के मौके में ग्राहक चुनें।",
+  "This opportunity is closed. Start a separate offer from the customer record.":
+    "बिक्री का यह मौका बंद है। ग्राहक का रिकॉर्ड खोलकर अलग प्रस्ताव बनाएँ।",
+  "Checking the customer and opportunity": "ग्राहक और बिक्री के मौके की जाँच हो रही है",
+  "This opportunity changed or is unavailable. Choose again or continue without it.":
+    "बिक्री का यह मौका बदल गया है या उपलब्ध नहीं है। फिर से चुनें या इसके बिना आगे बढ़ें।",
+  "Choose another customer": "दूसरा ग्राहक चुनें",
+  "Sales opportunity": "बिक्री का मौका",
+  "No open opportunities for this customer. You can save the offer without one.":
+    "इस ग्राहक के लिए बिक्री का कोई खुला मौका नहीं है। आप इसके बिना भी प्रस्ताव सहेज सकते हैं।",
+  "Continue without an opportunity": "बिक्री का मौका जोड़े बिना आगे बढ़ें",
+  "Discount kept at {rate}%": "{rate}% की छूट पहले की तरह लागू है",
+  "The original sale could not be verified.": "मूल बिक्री की पुष्टि नहीं हो सकी।",
+  "Enter no more than the amount left to pay.": "बकाया रकम से ज़्यादा न भरें।",
+  "We count each customer once, when you issue their first invoice. They may still owe you money.":
+    "हर ग्राहक को एक बार गिनते हैं, जब आप उसका पहला बिल जारी करते हैं। भुगतान अभी बाकी हो सकता है।",
+  "Customers who paid for the first time": "पहली बार भुगतान करने वाले ग्राहक",
+  "Cost per customer is marketing spend divided by customers first invoiced. Marketing is already included in expenses.":
+    "प्रति ग्राहक लागत निकालने के लिए मार्केटिंग खर्च को उन ग्राहकों की संख्या से भाग देते हैं जिनका पहला बिल बना। मार्केटिंग पहले ही कुल खर्च में शामिल है।",
+  "All customers in this period": "इस अवधि के सभी ग्राहक",
+  "Cash after refunds": "रिफ़ंड घटाकर मिली रकम",
+  "Billing uses invoice dates and subtracts credit notes. Cash uses cleared payments by date received, including tax, less refunds.":
+    "बिल की तारीख के हिसाब से रकम जोड़कर क्रेडिट नोट घटाते हैं। मिली रकम में भुगतान मिलने की तारीख के हिसाब से पक्के भुगतान कर समेत जोड़कर रिफ़ंड घटाते हैं।",
+  "We count the first cleared payment for each named customer, even a part payment. Refunds reduce cash but do not change that first date.":
+    "हर नाम वाले ग्राहक का पहला पक्का भुगतान गिनते हैं, चाहे कुछ ही रकम मिली हो। रिफ़ंड से मिली रकम घटती है, पहले भुगतान की तारीख नहीं बदलती।",
+  "Only expenses marked as marketing count towards the estimate. A sale may come later than the expense.":
+    "अनुमान में सिर्फ़ मार्केटिंग में दर्ज खर्च गिनते हैं। खर्च के बाद बिक्री होने में समय लग सकता है।",
+  "Customers who stayed were invoiced both in this period and in the previous period of the same length.":
+    "साथ बने रहने वाले ग्राहक वे हैं जिनका बिल इस अवधि और इससे पहले की उतनी ही लंबी अवधि, दोनों में बना।",
   "Document number": "दस्तावेज़ का नंबर",
   Money: "पैसा",
   "You do not have access to this view.": "आपको यह जानकारी देखने की अनुमति नहीं है।",

@@ -21,7 +21,8 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { PaperCheck, PaperFile } from "./paper";
 import { useCan } from "@/shell/role";
-import { amountOf as amount, useCustomers } from "./parts";
+import { amountOf as amount, useBuyer } from "./parts";
+import { SaleTrail } from "./sale-trail";
 import { WORDS } from "./words";
 
 type Line = { description: string; qty: number; unit_minor: number; total: number };
@@ -46,8 +47,7 @@ export default function InvoicePanel({ id }: PanelProps) {
 
 function Invoice({ o }: { o: Obj }) {
   const can = useCan();
-  const { byId } = useCustomers();
-  const who = byId.get(String(o.fields.customer ?? ""));
+  const who = useBuyer(o);
   const cur =
     amount(o, "total")?.currency ?? (typeof o.fields.currency === "string" ? o.fields.currency : null);
   const m = (minor: number) => (cur ? money({ minor, currency: cur }) : t("Amount unavailable"));
@@ -84,10 +84,15 @@ function Invoice({ o }: { o: Obj }) {
       <Facts
         rows={[
           [t("Customer"), who],
-          [t("Paid"), paid?.minor ? money(paid) : null],
+          [t("Amount settled"), paid && (open || o.state === "paid") ? money(paid) : null],
           [t("Paid back"), refunded?.minor ? money(refunded) : null],
           [t("Credited"), credited?.minor ? money(credited) : null],
-          [t("Left to pay"), balance && open ? <strong key="balance">{money(balance)}</strong> : null],
+          [
+            t("Left to pay"),
+            balance && (open || o.state === "paid") && balance.minor >= 0 ? (
+              <strong key="balance">{money(balance)}</strong>
+            ) : null,
+          ],
           [t("Due"), day(o.fields.due_date)],
         ]}
       />
@@ -138,6 +143,7 @@ function Invoice({ o }: { o: Obj }) {
           {t("Download")}
         </Button>
       </div>
+      <SaleTrail record={o} />
       {o.state === "draft" && <PaperCheck id={o.id} />}
       <Facts
         rows={[
@@ -264,12 +270,14 @@ function Pay({ invoice, left, close }: { invoice: string; left: Money; close: ()
             kind="primary"
             busy={pay.isPending}
             why={
-              !value
+              !value || value.minor <= 0
                 ? t("Type an amount first")
-                : review && !confirmed && t("Confirm the separate payment first")
+                : value.minor > left.minor
+                  ? t("Enter no more than the amount left to pay.")
+                  : review && !confirmed && t("Confirm the separate payment first")
             }
             onClick={() => {
-              if (!value || (review && !confirmed)) return;
+              if (!value || value.minor <= 0 || value.minor > left.minor || (review && !confirmed)) return;
               setConfirmed(false);
               pay.mutate({
                 invoice,
@@ -286,7 +294,13 @@ function Pay({ invoice, left, close }: { invoice: string; left: Money; close: ()
       }
     >
       <div className="flex flex-col gap-4">
-        <Field label={t("Amount received")}>
+        <p className="text-sm text-fg2">{t("This only records money you have already received.")}</p>
+        <Field
+          label={t("Amount received")}
+          error={
+            value && value.minor > left.minor ? t("Enter no more than the amount left to pay.") : undefined
+          }
+        >
           <MoneyInput
             value={value}
             disabled={pay.isPending}

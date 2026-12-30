@@ -1,5 +1,6 @@
 import type { CustomerBrief, CustomerSource } from "@/contracts";
 import { useOp } from "@/engine";
+import { WriteOffer } from "../money/offer";
 import { t } from "@/i18n";
 import { Dialog, Facts, Load, full } from "@/kit";
 import { context } from "./brief-words";
@@ -47,6 +48,9 @@ export function BriefSource({
               <h3 className="font-semibold">
                 <bdi>{o.title}</bdi>
               </h3>
+              {o.type === "opportunity" && o.fields.customer === brief.customer_id && (
+                <WriteOffer record={o} />
+              )}
               {body && (
                 <blockquote dir="auto" className="border-l-2 border-line pl-3 whitespace-pre-wrap">
                   {body}

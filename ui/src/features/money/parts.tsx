@@ -23,6 +23,29 @@ export function useCustomers() {
   return { rows, byId, loading: q.isLoading, error: q.error };
 }
 
+/** The order can come from a lead, or a customer outside the directory page. */
+export function useBuyer(o: Obj) {
+  const { byId } = useCustomers();
+  const id = typeof o.fields.customer === "string" ? o.fields.customer : "";
+  const name = byId.get(id);
+  const q = useOp(
+    "objects.get",
+    { id },
+    { enabled: !!id && !name, topics: ["objects", "privacy", "devices"] },
+  );
+  const party = q.error ? undefined : q.data;
+  return (
+    name ??
+    (party &&
+    party.id === id &&
+    party.workspace_id === o.workspace_id &&
+    !party.archived &&
+    !party.merged_into
+      ? party.title
+      : null)
+  );
+}
+
 export const amountOf = (o: Obj, key: string): Money | null => {
   const v = o.fields[key];
   return v && typeof v === "object" && "minor" in v ? (v as Money) : null;
@@ -55,14 +78,50 @@ export function CustomerPick({
 }
 
 /** What a person types for one line; turned into the engine's line on the way out. */
-export type Row = { description: string; qty: string; unit: Money | null; tax: string };
-export const emptyRow = (): Row => ({ description: "", qty: "1", unit: null, tax: "" });
+export type Row = {
+  key: string;
+  description: string;
+  qty: string;
+  unit: Money | null;
+  tax: string;
+  original?: Pick<LineInput, "service" | "code" | "discount_bps">;
+};
+export const emptyRow = (): Row => ({
+  key: crypto.randomUUID(),
+  description: "",
+  qty: "1",
+  unit: null,
+  tax: "",
+});
+
+export function offerRows(o: Obj): Row[] {
+  const lines = o.fields.lines as LineInput[];
+  return lines.map(({ description, qty, unit_minor, tax_bps, code, service, discount_bps }) => ({
+    key: crypto.randomUUID(),
+    description,
+    qty: String(qty ?? 1),
+    unit: unit_minor == null ? null : { minor: unit_minor, currency: String(o.fields.currency) },
+    tax: tax_bps ? String(tax_bps / 100) : "",
+    original: { code, service, discount_bps },
+  }));
+}
 
 export function rowsReady(rows: Row[]) {
-  return rows.length > 0 && rows.every((r) => r.description.trim() && r.unit && Number(r.qty) > 0);
+  return (
+    rows.length > 0 &&
+    rows.every(
+      (r) =>
+        r.description.trim() &&
+        r.unit &&
+        Number.isSafeInteger(Number(r.qty)) &&
+        Number(r.qty) > 0 &&
+        (!r.tax || /^\d+(?:\.\d{1,2})?$/.test(r.tax)),
+    )
+  );
 }
 export function toLines(rows: Row[]): LineInput[] {
   return rows.map((r) => ({
+    ...r.original,
     description: r.description.trim(),
     qty: Number(r.qty) || 1,
     unit_minor: r.unit?.minor ?? 0,
@@ -86,7 +145,12 @@ export function LinesEditor({
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 text-sm font-medium">{t("What is being sold")}</legend>
       {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_auto] gap-2 border-b border-line pb-3 last:border-0">
+        <div key={r.key} className="grid grid-cols-[1fr_auto] gap-2 border-b border-line pb-3 last:border-0">
+          {r.original?.discount_bps ? (
+            <p className="col-span-2 text-sm text-fg2">
+              {t("Discount kept at {rate}%", { rate: r.original.discount_bps / 100 })}
+            </p>
+          ) : null}
           <Field label={t("Description")}>
             <Input value={r.description} onChange={(e) => set(i, { description: e.target.value })} />
           </Field>

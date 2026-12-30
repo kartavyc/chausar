@@ -1,6 +1,7 @@
 import type { Object as Obj } from "@/contracts";
 import { useState } from "react";
 import { useOp } from "@/engine";
+import { WriteOffer } from "../money/offer";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Facts, IconButton, List, Load, Menu, Row, StateLabel, date, money } from "@/kit";
 import { MoreHorizontal } from "lucide-react";
@@ -108,6 +109,7 @@ export default function CustomerPanel({ id }: PanelProps) {
                   <LastFollowUp id={o.id} />
                 </div>
                 <Brief key={o.workspace_id + o.id} customer={o} />
+                <WriteOffer record={o} />
                 {owner && (
                   <div className="flex flex-wrap gap-2">
                     <CustomerEdit key={o.id} customer={o} />

@@ -36,7 +36,7 @@ export function nameOf(o: Obj, kind: ListKind): string {
     return m ? t("Payment of {amount}", { amount: money(m) }) : t("Payment");
   }
   if (kind === "invoice" && draft) return t("Draft invoice");
-  if (kind === "offer" && draft) return t("Draft offer");
+  if (kind === "offer" && draft) return o.state === "draft" ? t("Draft offer") : t("Offer");
   if (kind === "order" && draft) return t("Draft order");
   return o.title || t("Untitled");
 }

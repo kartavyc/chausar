@@ -3,6 +3,7 @@ import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import type { Change, FieldDef, RecordLink, Money, Object as Obj, TypeDef } from "@/contracts";
 import { useAction, useOp } from "@/engine";
+import { WriteOffer } from "../money/offer";
 import { t } from "@/i18n";
 import {
   Button,
@@ -142,6 +143,7 @@ function Entry({ o, kind }: { o: Obj; kind: TypeDef }) {
         )}
       </div>
       <Next o={o} kind={kind} />
+      {o.type === "opportunity" && <WriteOffer record={o} />}
       <RecordActions o={o} />
       <section aria-label={t("Details")} className="flex flex-col gap-3">
         <Facts

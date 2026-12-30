@@ -30,6 +30,28 @@ pub struct Id {
     pub id: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct OfferReview {
+    pub id: String,
+    #[serde(default)]
+    pub version: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct OfferStep {
+    #[serde(flatten)]
+    pub step: Step,
+    #[serde(default)]
+    pub version: Option<u32>,
+}
+
+fn check_offer(tx: &Tx, ws: &str, id: &str, version: Option<u32>) -> Result<()> {
+    if let Some(version) = version {
+        objects::check_version(docs::load_typed(tx, ws, id, "offer")?.version, version)?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Issue {
     pub id: String,
     /// Defaults to today in the workspace time zone.
@@ -469,10 +491,11 @@ pub fn register(st: &mut Setup) {
             .describe(
                 "Numbers the offer and marks it sent. Sending the message itself is done with the inbox.",
             ),
-        |c: Ctx, i: Id| async move {
+        |c: Ctx, i: OfferReview| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 c.hold_to_yes(tx)?;
+                check_offer(tx, &ws, &i.id, i.version)?;
                 docs::offer_send(tx, &ws, &i.id)
             })
         },
@@ -483,18 +506,22 @@ pub fn register(st: &mut Setup) {
             .shows_or(crate::yes::work::offer_accept)
             .describe("Records the customer's yes and turns the offer into an order at the same prices.")
             .facts(|v| about(s(v, "id"), "Accept an offer and open an order".into())),
-        |c: Ctx, i: Id| async move {
+        |c: Ctx, i: OfferReview| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| docs::offer_accept(tx, &ws, &i.id))
+            c.write(|tx| {
+                c.hold_to_yes(tx)?;
+                check_offer(tx, &ws, &i.id, i.version)?;
+                docs::offer_accept(tx, &ws, &i.id)
+            })
         },
     );
     o.add(
         Op::write("money.offer_step", "Close or revise an offer")
             .facts_in(crate::says::of("money.offer_step")),
-        |c: Ctx, i: Step| async move {
+        |c: Ctx, i: OfferStep| async move {
             let ws = c.workspace()?.to_string();
             let e = ev(
-                &i.event,
+                &i.step.event,
                 &[
                     ("decline", OfferEvent::Decline),
                     ("withdraw", OfferEvent::Withdraw),
@@ -502,7 +529,10 @@ pub fn register(st: &mut Setup) {
                     ("revise", OfferEvent::Revise),
                 ],
             )?;
-            c.write(|tx| docs::offer_close(tx, &ws, &i.id, e))
+            c.write(|tx| {
+                check_offer(tx, &ws, &i.step.id, i.version)?;
+                docs::offer_close(tx, &ws, &i.step.id, e)
+            })
         },
     );
     o.add(

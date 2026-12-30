@@ -641,6 +641,9 @@ pub struct Economics {
     pub estimate: bool,
     /// Customers whose first invoice was in the period.
     pub won: Count,
+    /// Customers named on their first cleared receipt in this period, before refunds.
+    /// This is separate from first invoices and never changes the acquisition cost denominator.
+    pub first_paid: Count,
     /// Expenses in the category `marketing` in the period.
     pub winning_spend: PerCurrency,
     /// What each customer won cost: that spend divided by the customers won, per currency.
@@ -662,8 +665,8 @@ fn billing_days(c: &Connection, ws: &str) -> Result<BTreeMap<String, Vec<String>
     Ok(days)
 }
 
-/// What winning a customer cost and how many stay. Worked out from invoices and expenses only,
-/// so it is an estimate: marketing spend not marked as such is missed, spend and winning do not
+/// What winning a customer cost and how many stay. The estimate uses invoices and expenses only.
+/// Marketing spend not marked as such is missed, spend and winning do not
 /// always fall in the same month, and a customer who is simply between jobs counts as gone.
 pub fn economics(c: &Connection, ws: &str, now: Ms, p: &Period) -> Result<Economics> {
     let place = util::place(c, ws)?;
@@ -688,6 +691,19 @@ pub fn economics(c: &Connection, ws: &str, now: Ms, p: &Period) -> Result<Econom
                 out.kept.stayed.include(who, visible);
             }
         }
+    }
+    // Group before filtering by date. A part payment and its balance are one payer, even
+    // across periods or currencies. A shared receipt without one named payer stays in cash only.
+    let mut payers = c.prepare(
+        "SELECT json_extract(fields,'$.customer') AS payer FROM objects
+         WHERE workspace_id=?1 AND type='payment' AND state='cleared' AND archived_at IS NULL
+           AND json_extract(fields,'$.amount.minor')>0 AND json_type(fields,'$.customer')='text'
+         GROUP BY payer HAVING min(json_extract(fields,'$.received_on')) BETWEEN ?2 AND ?3
+         ORDER BY payer",
+    )?;
+    for id in payers.query_map(params![ws, from, to], |row| row.get::<_, String>(0))? {
+        let id = id?;
+        out.first_paid.include(&id, live_customer_title(c, ws, &id)?.is_some());
     }
     out.kept.rate_bps =
         (out.kept.before.n > 0).then(|| dr(out.kept.stayed.n as i128 * 10_000, out.kept.before.n as i128));

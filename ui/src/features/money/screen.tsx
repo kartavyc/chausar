@@ -11,6 +11,7 @@ import { ExpenseDialog } from "./expense-dialog";
 import { Expected } from "./expected";
 import { DocList } from "./lists";
 import { type Kind, NewDocument } from "./new-document";
+import { OfferForm, offerPath } from "./offer";
 import { Overview } from "./overview";
 
 const primary = ["overview", "invoice", "expense", "payment"] as const;
@@ -63,7 +64,12 @@ export default function MoneyScreen() {
   };
   const options = [
     can("money.invoice_create") && { label: t("Write an invoice"), onSelect: () => setMaking("invoice") },
-    can("money.offer_save") && { label: t("Write an offer"), onSelect: () => setMaking("offer") },
+    can("money.offer_save") &&
+      can("objects.get") &&
+      can("objects.query") && {
+        label: t("Write an offer"),
+        onSelect: () => go(offerPath({ customer: "" })),
+      },
     can("money.order_create") && { label: t("Record an order"), onSelect: () => setMaking("order") },
     can("money.recurring_save") && { label: t("Set up a repeating bill"), onSelect: () => setMaking("plan") },
     can("money.expense_record") && { label: t("Record an expense"), onSelect: () => setMaking("expense") },
@@ -152,6 +158,9 @@ export default function MoneyScreen() {
           {here === "expected" && <Expected />}
           {here === "customers" && <Customers />}
         </>
+      )}
+      {here === "offers" && query.has("offerFor") && !panel && (
+        <OfferForm query={query} close={() => go("/money?tab=offers", { replace: true })} />
       )}
       {making === "expense" && <ExpenseDialog close={() => setMaking(null)} />}
       {making && making !== "expense" && <NewDocument kind={making} close={() => setMaking(null)} />}
