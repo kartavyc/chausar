@@ -239,3 +239,73 @@ async fn hub_sends_native_cache_controls_for_the_selected_workspace_without_reop
     assert_eq!(requests.lock().unwrap().len(), 4);
     k.shutdown().await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn claude_starts_with_the_current_choice_and_retires_it_on_account_changes() {
+    use crate::{claude::Claude, process::Launch, runtime::Runtime};
+    use std::os::unix::fs::PermissionsExt;
+
+    // Register the operations without starting discovery. The only executable is the fixture.
+    let k = testkit::open(
+        testkit::temp_home(),
+        Clock::manual(testkit::START),
+        vec![Box::new(Providers::known(&[claude::ID]))],
+    );
+    let owner = testkit::owner(&k);
+    let id = claude::ID;
+    k.db()
+        .write(|tx| {
+            store::ensure(tx, id, claude::NAME, store::ProviderKind::Program, &Reach::default())?;
+            store::connect(tx, id)?;
+            Ok(())
+        })
+        .unwrap();
+    let login = |name: &str| {
+        let mut health = Health::new(Found::Unproven);
+        health.account = Some(name.into());
+        k.db().write(|tx| store::apply(tx, id, &health, Look::Check)).unwrap();
+    };
+    let current = || {
+        k.db()
+            .read(|db| Ok(json!(view(db, CacheKind::ClaudeCode, &store::get(db, id)?, None, true)?)))
+            .unwrap()
+    };
+    login("first@example.invalid, Claude max");
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("fixture");
+    std::fs::write(
+        &child,
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 2.1.340; exit 0; fi
+read -r line || exit 1
+echo "${ENABLE_PROMPT_CACHING_1H-unset}" >> choices
+echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&child, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let runtime = Claude::at(Some(Launch::new(child, &[])), dir.path().join("home"))
+        .with_prompt_cache(Some(host_mode(&k)));
+    let turn = async || {
+        let (req, _keep) = request("Hello", dir.path(), Tools::none());
+        runtime.turn(req, tokio::sync::mpsc::channel(10).0).await.unwrap();
+    };
+    let original = current();
+    turn().await;
+    let opted_in = set(&owner, id, &original, "one_hour").await.unwrap();
+    login("first@example.invalid, Claude pro");
+    assert_eq!(current(), opted_in);
+    assert_eq!(set(&owner, id, &original, "default").await.unwrap_err().code, Code::Conflict);
+    turn().await;
+    login("second@example.invalid, Claude max");
+    assert_eq!(current()["mode"], "default");
+    turn().await;
+    login("first@example.invalid, Claude max");
+    assert_eq!(set(&owner, id, &opted_in, "one_hour").await.unwrap_err().code, Code::Conflict);
+    let saved = set(&owner, id, &current(), "one_hour").await.unwrap();
+    k.db().write(|tx| store::disconnect(tx, id)).unwrap();
+    assert_eq!(host_mode(&k)().unwrap(), CacheMode::Default);
+    assert_eq!(set(&owner, id, &saved, "one_hour").await.unwrap_err().code, Code::Conflict);
+    assert_eq!(std::fs::read_to_string(dir.path().join("choices")).unwrap(), "unset\n1\nunset\n");
+}

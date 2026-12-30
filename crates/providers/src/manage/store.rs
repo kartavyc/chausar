@@ -391,6 +391,11 @@ fn apply_health(tx: &Tx, id: &str, h: &Health, how: Look, catalog: bool) -> Resu
     let changed_catalog = catalog && before.answered_at.is_some() && h.models != before.models;
     let different_login = now_as.is_some() && before.known_as.is_some() && now_as != before.known_as;
     let other = changed_catalog || different_login;
+    if id == crate::claude::ID
+        && (different_login || (h.found == Found::NeedsSignIn && before.state != ProviderState::NeedsSignIn))
+    {
+        super::prompt_cache::reset_account(tx, id, None)?;
+    }
     if different_login && before.kind == ProviderKind::Program {
         // A business approved the previous account. Use the ordinary revocation
         // path so work on that account and open access reviews are retired too.
@@ -560,6 +565,9 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
     };
     let Some(why) = explain(&p, e) else { return Ok(()) };
     if why.state == ProviderState::NeedsSignIn && p.state != ProviderState::NeedsSignIn {
+        if id == crate::claude::ID {
+            super::prompt_cache::reset_account(tx, id, None)?;
+        }
         review_account_changed(tx, id)?;
     }
     if why.state == ProviderState::NeedsSignIn && p.kind == ProviderKind::Program {

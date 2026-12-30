@@ -26,9 +26,11 @@ impl Totals {
     pub fn since(&self, before: &Totals) -> Totals {
         let restarted = self.input < before.input || self.output < before.output;
         let b = if restarted { Totals::default() } else { *before };
+        let input = self.input - b.input;
         Totals {
-            input: self.input - b.input,
-            cached: self.cached.saturating_sub(b.cached),
+            input,
+            // A partial baseline cannot prove more reuse than this turn read.
+            cached: self.cached.saturating_sub(b.cached).min(input),
             output: self.output - b.output,
             micros: self.micros.saturating_sub(b.micros),
         }
@@ -49,6 +51,9 @@ pub struct Story {
     pub session: Option<String>,
     pub model: Option<String>,
     pub answer: String,
+    /// The agent can fall back to streamed text when Ended has no answer. A workflow
+    /// must never use commentary from before the final StructuredOutput result.
+    pub(super) structured: bool,
     pub usage: Usage,
     pub totals: Totals,
     /// The kind of failure Claude Code named, such as `rate_limit`.
@@ -227,7 +232,9 @@ impl Story {
             }
             "content_block_delta" => {
                 let d = &e["delta"];
-                if let Some(text) = d["text"].as_str() {
+                if !self.structured
+                    && let Some(text) = d["text"].as_str()
+                {
                     return vec![TurnEvent::TextDelta { item, text: text.into() }];
                 }
                 if let Some(text) = d["thinking"].as_str().filter(|t| !t.is_empty()) {
@@ -270,7 +277,7 @@ impl Story {
         let mut out = vec![];
         for (i, b) in m["content"].as_array().into_iter().flatten().enumerate() {
             match b["type"].as_str().unwrap_or_default() {
-                "text" if !s(&b["text"]).trim().is_empty() => {
+                "text" if !self.structured && !s(&b["text"]).trim().is_empty() => {
                     out.extend(self.release(false));
                     self.held = Some((format!("{}.{i}", s(&m["id"])), s(&b["text"])));
                 }
@@ -425,6 +432,8 @@ mod tests {
         assert_eq!(now.since(&before), Totals { input: 80, cached: 60, output: 15, micros: 600 });
         let fresh = Totals { input: 30, cached: 0, output: 5, micros: 100 };
         assert_eq!(fresh.since(&before), fresh, "started counting again");
+        let partial = Totals { cached: 0, ..before };
+        assert_eq!(now.since(&partial).cached, 80);
     }
 }
 

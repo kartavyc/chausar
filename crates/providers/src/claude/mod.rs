@@ -12,6 +12,8 @@
 mod health;
 pub use health::SIGNED_OUT;
 mod history;
+mod input;
+mod output;
 mod start;
 mod stream;
 mod trouble;
@@ -19,9 +21,10 @@ mod trouble;
 use crate::private::Private;
 use crate::process::{Launch, Process};
 use crate::runtime::*;
-use crate::{attach, fault, paths, schema};
+use crate::{attach, fault, paths};
 use async_trait::async_trait;
 use chausar_kernel::{Code, Error, Result, new_id};
+use input::Attachments;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -33,8 +36,6 @@ use trouble::explain;
 
 pub const ID: &str = "claude";
 pub const NAME: &str = "Claude Code";
-/// Pictures above this go by their place on disk.
-const BIGGEST_PICTURE: u64 = 4 * 1024 * 1024;
 
 pub(crate) fn capabilities() -> Capabilities {
     Capabilities {
@@ -200,7 +201,7 @@ impl Claude {
         story: &mut Story,
         late: &mut Vec<Input>,
         receipts: &mut Steering,
-        attached: &Private,
+        attached: &mut Attachments,
         busy: &mut crate::sessions::Claim,
     ) -> Result<End> {
         let (p, mut news) = Process::start(launch).map_err(|e| match e.code {
@@ -283,6 +284,15 @@ impl Claude {
                     if !answered.is_empty() && answered.iter().all(|id| completed.contains(*id)) {
                         continue;
                     }
+                    // An older CLI may omit message IDs, but a structured answer
+                    // still needs a session we can match to this invocation.
+                    if req.output_schema.is_some() && answered.is_empty() && v["subtype"] == "success"
+                        && story.session.as_deref().or_else(|| resume.map(|(id, _)| id))
+                            .is_none_or(|id| v["session_id"] != id)
+                    {
+                        p.stop_and_wait().await;
+                        return Err(fault::protocol(ID, NAME, "unmatched structured result"));
+                    }
                     if answered.iter().any(|id| !completed.contains(*id) && !open.iter().any(|(sent, _, _)| sent.as_str() == *id)) {
                         p.stop_and_wait().await;
                         return Err(fault::protocol(ID, NAME, "unmatched result"));
@@ -322,8 +332,10 @@ impl Claude {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let id = uuid::Uuid::new_v4().to_string();
-                        let sent = match content(&parts, attached).await {
-                            Ok(c) => {
+                        let sent = match attached.content(&parts).await {
+                            // A file needing a new directory waits for the next launch.
+                            Ok(None) => false,
+                            Ok(Some(c)) => {
                                 let frame = message(&id, c);
                                 tokio::select! {
                                     biased;
@@ -376,33 +388,6 @@ fn message(id: &str, content: Vec<Value>) -> Value {
         "message": { "role": "user", "content": content }
     })
 }
-/// Message blocks. What Claude has to open itself is copied into `attached`: it may read nothing
-/// beyond its folders, and the owner's original stays as it is whatever happens to the copy.
-async fn content(parts: &[Input], attached: &Private) -> Result<Vec<Value>> {
-    let by_path = async |name: &str, mime: &str, path: &Path| -> Result<Value> {
-        let copy = attached.copy(name, path).await?;
-        let text = format!("Attached file \"{name}\" ({mime}) is at {}", copy.display());
-        Ok(json!({ "type": "text", "text": text }))
-    };
-    let mut out = vec![];
-    for p in parts {
-        out.push(match p {
-            Input::Text { text } => json!({ "type": "text", "text": text }),
-            Input::Image { path, mime } => {
-                if tokio::fs::metadata(path).await?.len() > BIGGEST_PICTURE {
-                    by_path(&path.file_name().unwrap_or_default().to_string_lossy(), mime, path).await?
-                } else {
-                    json!({ "type": "image", "source": {
-                        "type": "base64", "media_type": mime, "data": attach::encode(path).await?
-                    } })
-                }
-            }
-            Input::File { path, name, mime } => by_path(name, mime, path).await?,
-        });
-    }
-    Ok(out)
-}
-
 #[async_trait]
 impl Runtime for Claude {
     fn prompt_tool(&self, operation: &str) -> String {
@@ -462,8 +447,7 @@ impl Runtime for Claude {
             Some(_) => req.tools.tools().await?,
             None => vec![],
         };
-        let attached = Private::new()?;
-        let input = content(&req.input, &attached).await?;
+        let (input, mut attached) = Attachments::prepare(&req.input).await?;
         let mut late = vec![];
         loop {
             let private = Private::new()?;
@@ -477,10 +461,21 @@ impl Runtime for Claude {
                 first.insert(0, json!({ "type": "text", "text": t }));
             }
             let mut story = Story::default();
+            story.structured = req.output_schema.is_some();
             story.names =
                 names.iter().map(|t| (wire_name(&t.name), (t.name.clone(), t.title.clone()))).collect();
             let end = self
-                .run(&launch, first, &mut req, &events, &mut story, &mut late, receipts, &attached, &mut busy)
+                .run(
+                    &launch,
+                    first,
+                    &mut req,
+                    &events,
+                    &mut story,
+                    &mut late,
+                    receipts,
+                    &mut attached,
+                    &mut busy,
+                )
                 .await?;
             let (result, said) = match &end {
                 End::Result(v) => {
@@ -502,7 +497,12 @@ impl Runtime for Claude {
                     continue;
                 }
             };
-            let no_answer = result["subtype"] == "error_max_structured_output_retries";
+            let no_answer = req.output_schema.is_some()
+                && result["subtype"] == "error_max_structured_output_retries"
+                && result["is_error"] == true
+                && story.error.is_none()
+                && result["api_error_status"].is_null()
+                && result["terminal_reason"].is_null();
             if !no_answer
                 && (result["is_error"] != false || result["subtype"] != "success" || story.error.is_some())
             {
@@ -515,25 +515,13 @@ impl Runtime for Claude {
                 (grew.input, grew.cached, grew.output);
             // On a plan the figure is what it would have cost elsewhere, not what anyone pays.
             usage.cost_micros = story.metered.then_some(grew.micros);
-            let mut text = if story.answer.is_empty() {
-                result["result"].as_str().unwrap_or_default().to_string()
-            } else {
-                story.answer.clone()
-            };
-            let data = req.output_schema.as_ref().and_then(|s| {
-                let given = result["structured_output"].clone();
-                if !given.is_null() && schema::check(&given, s).is_ok() {
-                    return Some(given);
+            let (text, data) = match &req.output_schema {
+                Some(schema) => output::answer(&result, schema),
+                None if story.answer.is_empty() => {
+                    (result["result"].as_str().unwrap_or_default().into(), None)
                 }
-                schema::answer(&text, s)
-                    .inspect_err(|e| tracing::warn!(e, "Claude Code's answer does not match"))
-                    .ok()
-            });
-            if text.is_empty()
-                && let Some(d) = &data
-            {
-                text = d.to_string();
-            }
+                None => (story.answer, None),
+            };
             let id = result["session_id"].as_str().map(str::to_string).or(story.session.clone());
             return Ok(Ended {
                 session: id.map(|id| join(&id, &story.totals)),
@@ -582,14 +570,14 @@ impl Runtime for Claude {
             steer,
         };
         let private = Private::new()?;
-        let attached = Private::new()?;
-        let launch = start::launch(self.turn_launch(program)?, &req, Some(id), attached.path(), &private)?;
+        let launch = start::launch(self.turn_launch(program)?, &req, Some(id), None, &private)?;
         let (events, mut ignored) = mpsc::channel(64);
         tokio::spawn(async move { while ignored.recv().await.is_some() {} });
         let mut story = Story::default();
         let ask = vec![json!({ "type": "text", "text": "/compact" })];
         let mut late = vec![];
         let mut receipts = Steering::default();
+        let mut attached = Attachments::Closed;
         let run = self.run(
             &launch,
             ask,
@@ -598,7 +586,7 @@ impl Runtime for Claude {
             &mut story,
             &mut late,
             &mut receipts,
-            &attached,
+            &mut attached,
             &mut busy,
         );
         let end = tokio::time::timeout(Duration::from_secs(600), run).await;

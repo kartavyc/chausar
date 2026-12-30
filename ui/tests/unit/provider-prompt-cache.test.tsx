@@ -14,11 +14,11 @@ vi.mock("@/engine", () => ({
   useWorkspace: () => ({ id: "studio", name: "Studio" }),
 }));
 
-function row(prompt_cache?: PromptCache) {
+function row(prompt_cache?: PromptCache, overrides?: Partial<Provider>) {
   const provider = { id: "provider_studio", name: "Studio account" } as Provider;
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <ProviderPromptCache p={{ ...provider, prompt_cache }} />
+      <ProviderPromptCache p={{ ...provider, ...overrides, prompt_cache }} />
     </QueryClientProvider>,
   );
 }
@@ -58,4 +58,26 @@ it("shows unavailable controls in Hindi", () => {
   } finally {
     prefs.set(original);
   }
+});
+
+it("identifies Claude's current account, host scope and possible cost without triggering a request", () => {
+  const settings = { kind: "claude_code", mode: "default", revision: "current" } as const;
+  const account = { connected: true, state: "ready", account: "studio@example.invalid" } as const;
+  const current = row(settings, account);
+  expect(row({ ...settings, revision: null }, account)).toContain("Claude Code default");
+  expect(current).toContain("Applies to studio@example.invalid in all workspaces on this host");
+  expect(current).toContain("Keeping prompts for an hour can cost more.");
+  expect(current).toContain('role="combobox"');
+  expect(row(settings, { ...account, connected: false })).not.toContain(account.account);
+  expect(row(settings, { ...account, state: "needs_sign_in" })).not.toContain(account.account);
+  const original = prefs.get();
+  try {
+    prefs.set({ ...original, language: "hi" });
+    const hindi = row(settings, account);
+    expect(hindi).toContain("सभी कार्यस्थानों में studio@example.invalid");
+    expect(hindi).toContain("एक घंटे तक रखने का शुल्क ज़्यादा हो सकता है।");
+  } finally {
+    prefs.set(original);
+  }
+  expect(call).not.toHaveBeenCalled();
 });

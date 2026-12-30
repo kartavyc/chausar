@@ -15,7 +15,7 @@ use std::path::Path;
 /// Both its file tools and its commands read only the work folder, what was attached and the usual
 /// programs. The rest of the owner's home stays shut, and so does this computer's network, where
 /// Chausar's own address is.
-fn settings(req: &TurnRequest, attached: &Path, private: &Path) -> Value {
+fn settings(req: &TurnRequest, attached: Option<&Path>, private: &Path) -> Value {
     let mut allow = Vec::new();
     if req.mcp.is_some() {
         allow.push(format!("mcp__{SERVER}"));
@@ -42,7 +42,8 @@ fn settings(req: &TurnRequest, attached: &Path, private: &Path) -> Value {
         "claudeMdExcludes": ["**/CLAUDE.md", "**/CLAUDE.local.md"],
     });
     if !cfg!(windows) {
-        let mut open: Vec<&Path> = vec![&req.cwd, attached];
+        let mut open: Vec<&Path> = vec![&req.cwd];
+        open.extend(attached);
         open.extend(req.extra_dirs.iter().map(|d| d.as_path()));
         let (tools, closed) = (jail::tools(), jail::closed());
         open.extend(tools.iter().map(|d| d.as_path()));
@@ -92,7 +93,7 @@ pub fn launch(
     mut l: Launch,
     req: &TurnRequest,
     resume: Option<&str>,
-    attached: &Path,
+    attached: Option<&Path>,
     private: &Private,
 ) -> Result<Launch> {
     let mut arg = |a: &[&str]| l.args.extend(a.iter().map(|a| a.to_string()));
@@ -116,9 +117,14 @@ pub fn launch(
         let config = json!({ "mcpServers": { SERVER: server } }).to_string();
         arg(&["--mcp-config", &private.put("tools.json", &config)?]);
     }
+    // Only the stable, trusted part goes before the transcript. The file is private to
+    // this process, even for an identical prompt. Never append it to the user message.
     if !req.system.is_empty() {
         arg(&["--append-system-prompt-file", &private.put("instructions.md", &req.system)?]);
-        arg(&["--system-prompt-snapshot", "off"]); // so changed instructions count at once
+    }
+    // A cleared profile must not recover the previous instructions on resume or /compact.
+    if !req.system.is_empty() || resume.is_some() {
+        arg(&["--system-prompt-snapshot", "off"]);
     }
     if let Some(m) = &req.model {
         arg(&["--model", m]);
@@ -139,7 +145,7 @@ pub fn launch(
         }
         arg(&["--json-schema", &s.to_string()]);
     }
-    for d in req.extra_dirs.iter().map(|d| d.as_path()).chain([attached]) {
+    for d in req.extra_dirs.iter().map(|d| d.as_path()).chain(attached) {
         arg(&["--add-dir", &d.to_string_lossy()]);
     }
     if let Some(id) = resume {

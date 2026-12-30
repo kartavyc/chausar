@@ -183,8 +183,12 @@ export const hi = {
   "5 minutes (default)": "5 मिनट (डिफ़ॉल्ट)",
   "Request 1 hour": "1 घंटे का अनुरोध करें",
   "Do not request caching": "कैशिंग का अनुरोध न करें",
-  "Applies to all workspaces on this host when Claude Code starts again. Claude Code can apply its own cache rules.":
-    "Claude Code के दोबारा शुरू होने पर इस होस्ट के सभी कार्यस्थानों पर लागू होता है। Claude Code अपने कैश नियम भी लागू कर सकता है।",
+  "Applies to {account} in all workspaces on this host the next time Claude Code starts.":
+    "अगली बार Claude Code शुरू होने पर यह सेटिंग इस होस्ट के सभी कार्यस्थानों में {account} के लिए लागू होगी।",
+  "Applies to all workspaces on this host the next time Claude Code starts.":
+    "अगली बार Claude Code शुरू होने पर यह सेटिंग इस होस्ट के सभी कार्यस्थानों में लागू होगी।",
+  "Claude Code decides what to reuse. Keeping prompts for an hour can cost more.":
+    "Claude Code तय करता है कि किसका दोबारा इस्तेमाल करना है। प्रॉम्प्ट एक घंटे तक रखने का शुल्क ज़्यादा हो सकता है।",
   "Applies to new turns for this account in {workspace}. One-hour cache writes can cost more.":
     "{workspace} में इस खाते से भेजे जाने वाले नए संदेशों पर लागू होता है। 1 घंटे के लिए कैश में रखने का शुल्क ज़्यादा हो सकता है।",
   "Prompt cache for {name}": "{name} का प्रॉम्प्ट कैश",

@@ -3,6 +3,8 @@
 #![cfg(unix)]
 
 mod support;
+#[path = "claude/turns.rs"]
+mod turns;
 
 use chausar_kernel::Code;
 use chausar_providers::backend::*;
@@ -48,7 +50,7 @@ fn fixture() {
         let n = (0..).find(|n| !dir.join(format!("run{n}")).exists()).unwrap();
         std::fs::write(dir.join(format!("run{n}")), log.to_string()).unwrap();
 
-        if let ("forgetful", Some(id)) = (role, &resumed) {
+        if let ("forgetful" | "lost-workflow", Some(id)) = (role, &resumed) {
             eprintln!("No conversation found with session ID: {id}");
             std::process::exit(1);
         }
@@ -279,6 +281,22 @@ fn fixture() {
             "dies" => {
                 stream(io, "msg_1", &["Half"]);
                 eprintln!("Segmentation fault");
+            }
+            "uncorrelated" => io.say(
+                json!({"type":"result","subtype":"success","is_error":false,"structured_output":{"n":4}}),
+            ),
+            "workflow" | "lost-workflow" => {
+                let script: Value =
+                    serde_json::from_str(&std::fs::read_to_string(dir.join("answer")).unwrap()).unwrap();
+                stream(io, "draft", &[r#"{"n":1}"#]);
+                block(
+                    io,
+                    "draft",
+                    json!({"type":"tool_use","name":"StructuredOutput","id":"answer","input":{"n":2}}),
+                );
+                done(io, &[&id], json!({"parent_tool_use_id":"child","structured_output":{"n":3}}));
+                done(io, &[&id], json!({"origin":{"kind":"task-notification"},"structured_output":{"n":3}}));
+                done(io, &[&id], script);
             }
             "shaped" => done(io, &[&id], json!({ "structured_output": { "n": 4 } })),
             "shapeless" => done(

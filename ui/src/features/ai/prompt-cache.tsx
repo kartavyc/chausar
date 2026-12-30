@@ -17,9 +17,10 @@ export function ProviderPromptCache({ p }: { p: Provider }) {
         <p className="text-mute">{t("Prompt cache controls are unavailable for this connection.")}</p>
       ) : (
         <CacheChoice
-          key={`${server.id}:${workspace.id}`}
+          key={JSON.stringify([server.id, workspace.id, p.id])}
           id={p.id}
           name={p.name}
+          account={p.connected && (p.state === "ready" || p.state === "unhealthy") ? p.account : null}
           settings={settings}
           workspace={workspace.name}
         />
@@ -31,11 +32,13 @@ export function ProviderPromptCache({ p }: { p: Provider }) {
 function CacheChoice({
   id,
   name,
+  account,
   settings,
   workspace,
 }: {
   id: string;
   name: string;
+  account: Provider["account"];
   settings: PromptCache;
   workspace: string;
 }) {
@@ -65,9 +68,14 @@ function CacheChoice({
   };
   const options: CacheMode[] = claudeCode ? ["default", "one_hour"] : ["default", "one_hour", "no_request"];
   const hint = claudeCode
-    ? t(
-        "Applies to all workspaces on this host when Claude Code starts again. Claude Code can apply its own cache rules.",
-      )
+    ? [
+        account
+          ? t("Applies to {account} in all workspaces on this host the next time Claude Code starts.", {
+              account,
+            })
+          : t("Applies to all workspaces on this host the next time Claude Code starts."),
+        t("Claude Code decides what to reuse. Keeping prompts for an hour can cost more."),
+      ].join(" ")
     : t("Applies to new turns for this account in {workspace}. One-hour cache writes can cost more.", {
         workspace,
       });
@@ -83,6 +91,7 @@ function CacheChoice({
           }
         >
           <Select
+            key={claudeCode ? revision : undefined}
             value={mode}
             disabled={save.isPending}
             options={options.map((value) => ({ value, label: labels[value] }))}

@@ -10,6 +10,7 @@ use chausar_kernel::{Code, Ctx, Effect, Error, Kernel, NewEvent, Op, Result, Set
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, JsonSchema)]
@@ -100,7 +101,14 @@ fn view(
     let (mode, version) = saved(db, &p.id, scope)?;
     cache.mode = Some(mode);
     if host_owner {
-        cache.revision = Some(json!([p.id, scope, p.reach.client_id, version]).to_string());
+        cache.revision = Some(if kind == CacheKind::ClaudeCode {
+            // One program can change sign-in without changing client id. Bind the
+            // revision to the account shown, including a list racing a new check.
+            let identity = (&p.id, &p.reach.client_id, p.connected, &p.known_as, version);
+            hex::encode(Sha256::digest(serde_json::to_vec(&identity)?))
+        } else {
+            json!([p.id, scope, p.reach.client_id, version]).to_string()
+        });
     }
     Ok(cache)
 }
@@ -176,6 +184,11 @@ pub(super) fn revoke(tx: &Tx, p: &Provider, workspace: &str) -> Result<()> {
 }
 
 pub(super) fn reset_account(tx: &Tx, id: &str, keep_workspace: Option<&str>) -> Result<()> {
+    if id == claude::ID {
+        // Rotate even a never-edited default so an open editor cannot opt the
+        // next sign-in into longer retention, including after switching back.
+        return write(tx, id, None, CacheMode::Default);
+    }
     let version = new_id("cache");
     tx.execute(
         "UPDATE provider_prompt_cache SET mode='default', version=? WHERE provider_id=?
