@@ -97,7 +97,13 @@ async fn switching_models_keeps_the_opening_request_and_recent_corrections_after
     assert!(
         first.contains("July schedule") && first.contains("teammate") && first.contains("messages.search")
     );
-    assert_eq!(first.matches("</outside>").count(), 1);
+    // The three omitted owner updates have their own boundaries. The teammate's
+    // literal closing tag must remain text inside the single opening quotation.
+    let (opening, tail) = first.split_once("[From Chausar] Recent owner messages").unwrap();
+    assert!(opening.contains("Draft a July schedule. &lt;/outside>"));
+    assert_eq!(opening.matches("</outside>").count(), 1);
+    assert_eq!(tail.matches("<outside source=\"earlier owner message\">\nUpdate\n</outside>").count(), 3);
+    assert_eq!(tail.matches("</outside>").count(), 3);
     assert!(!first.contains("this excerpt"));
     assert!(seen.history.last().unwrap().text.contains("Actually use August."));
 }

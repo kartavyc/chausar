@@ -399,7 +399,7 @@ impl Db {
     pub fn last_seq(&self) -> Result<i64> {
         self.read(|c| Ok(c.query_row("SELECT coalesce(max(seq),0) FROM events", [], |r| r.get(0))?))
     }
-    /// Consistent copy of the database with local browser sign-ins excluded, safe while running.
+    /// Consistent copy without local sign-ins, unfinished email or account selection grants.
     pub fn backup_to(&self, path: &Path) -> Result<()> {
         if path.exists() {
             return Err(Error::conflict("A backup with that name already exists."));

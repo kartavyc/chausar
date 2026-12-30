@@ -33,7 +33,14 @@ pub fn power_cut(k: &Kernel) -> PowerCut {
     let aside = temp_home().root().to_path_buf();
     // The database last: the marks beside it may be older than it, as after a real power cut.
     copy_beside(k.home().root(), &aside);
-    k.db().backup_to(&aside.join(DATABASE)).expect("the database as it is");
+    // Losing power leaves local editor state and device choices intact. The owner's
+    // backup operation deliberately removes them, so take a consistent SQLite image here.
+    k.db()
+        .read(|db| {
+            db.backup(rusqlite::MAIN_DB, aside.join(DATABASE), None::<fn(rusqlite::backup::Progress)>)?;
+            Ok(())
+        })
+        .expect("the database as it is");
     PowerCut(aside)
 }
 impl PowerCut {
