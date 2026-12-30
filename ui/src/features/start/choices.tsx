@@ -151,9 +151,21 @@ export function Choices({
   const ready = (p: Provider) => {
     if (works(p) && (!firstSetup || p.default)) onReady?.();
   };
-  const managedCodex = managed.available && managed.query.data && codex && options.includes(codex) && codex;
-  // Keep the managed row in place while a release is checked, downloaded and selected.
-  const managedOpenCode = setup && options.includes(setup) && setup;
+  // Keep installed programs in the same list while host ownership and copy
+  // checks arrive. Moving a row to another section dismisses its open review.
+  const codexHost = useHas("providers.codex_program") && mayConnect;
+  const openHost = useHas("providers.opencode_program") && catalogue && !welcome?.remote;
+  const codexSetup = managed.available && managed.query.data;
+  const managedCodex =
+    codex &&
+    options.includes(codex) &&
+    (codexSetup || (codexHost && codex.state !== "not_installed")) &&
+    codex;
+  const managedOpenCode =
+    program &&
+    options.includes(program) &&
+    (setup || (openHost && program.state !== "not_installed")) &&
+    program;
   const other = options.filter((p) => p !== managedCodex && p !== managedOpenCode);
   const here = other
     .filter((p) => p.kind !== "api" && p.state !== "not_installed")
@@ -308,7 +320,10 @@ export function Choices({
         )
       )}
       {managedCodex && (
-        <Section className="mb-0!" title={welcome?.remote ? managedCodex.name : t("Codex on this Mac")}>
+        <Section
+          className="mb-0!"
+          title={welcome?.remote || !codexSetup ? managedCodex.name : t("Codex on this Mac")}
+        >
           {welcome && !managedCodex.connected && (
             <p className="text-sm text-fg2">
               {t("Use a ChatGPT plan that includes Codex. You’ll sign in if needed.")}
@@ -320,7 +335,7 @@ export function Choices({
         </Section>
       )}
       {managedOpenCode && (
-        <Section className="mb-0!" title={t("OpenCode on this Mac")}>
+        <Section className="mb-0!" title={setup ? t("OpenCode on this Mac") : managedOpenCode.name}>
           <List>
             <ProviderRow p={managedOpenCode} setupOpenCode onReady={ready} />
           </List>

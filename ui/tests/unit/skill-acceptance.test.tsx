@@ -135,7 +135,7 @@ beforeEach(() => {
       case "skills.get":
         return skill;
       case "skills.versions":
-        return [];
+        return skill.current ? [skill.current] : [];
       case "people.me":
         return { host_owner: false };
       default:
@@ -293,6 +293,31 @@ for (const language of ["en", "hi"] as const) {
     },
   );
 }
+
+it("refreshes the version in use on immediate reopen and rollback without waiting for engine events", async () => {
+  skill = proposal("agent:agt_mira", "agent:agt_mira", true);
+  const first = skill.current!;
+  const baseRead = desk.read.getMockImplementation()!;
+  desk.read.mockImplementation((op, input) => {
+    if (op !== "skills.versions" || skill.current?.version === 1) return baseRead(op, input);
+    return [skill.current, { ...first, state: "previous" }];
+  });
+  await show();
+  await click("Read and decide");
+  expect(host.textContent).toContain("Version 1");
+  await click("Accept");
+  await show(<SkillWindow id={skill.id} onClose={desk.close} />);
+  expect(host.textContent).toContain("Its steps, version 2");
+  expect(button("Go back to this one")).toBeDefined();
+  desk.write.mockImplementationOnce(async () => {
+    skill = { ...skill, current: first };
+    return skill;
+  });
+  await click("Go back to this one");
+  expect(desk.write).toHaveBeenLastCalledWith("skills.rollback", { id: skill.id, version: 1 });
+  expect(host.textContent).toContain("Its steps, version 1");
+  expect(button("Go back to this one")).toBeUndefined();
+});
 
 it("reopens the exact accepted skill from the notice after Home removes its last proposal", async () => {
   await show();

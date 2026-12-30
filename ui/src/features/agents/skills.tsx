@@ -231,6 +231,20 @@ function SkillBody({ s, onDone, again }: { s: Skill; onDone: () => void; again: 
   );
 }
 
+// The owner can reopen a skill before the next change event. Refresh its
+// description and history together, including an unfinished first read.
+function useRefreshSkill() {
+  const cache = useQueryClient();
+  return ({ id, workspace_id }: Skill) => {
+    void cache.invalidateQueries({ queryKey: ["skills.list", workspace_id] });
+    for (const op of ["skills.get", "skills.versions"]) {
+      const queryKey = [op, workspace_id, { id }];
+      void cache.cancelQueries({ queryKey });
+      void cache.invalidateQueries({ queryKey });
+    }
+  };
+}
+
 function Proposal({
   s,
   p,
@@ -256,13 +270,13 @@ function Proposal({
   const [saying, setSaying] = useState(false);
   const changed = read !== p.version;
   const { team, query } = useAgents();
-  const cache = useQueryClient();
+  const refresh = useRefreshSkill();
   const active = team.filter((a) => a.workspace_id === s.workspace_id && a.state === "active");
   const available = (skill: Skill) => !query.error && active.some((a) => hasSkill(a, skill));
   const accept = useAction("skills.accept", {
     quiet: true,
     onSuccess: (saved) => {
-      void cache.invalidateQueries({ queryKey: ["skills.list", saved.workspace_id] });
+      refresh(saved);
       if (available(saved)) {
         toast(t("Accepted. Agents with access can use this version now."));
         onDone();
@@ -279,7 +293,6 @@ function Proposal({
             go(`/agents/${encodeURIComponent(agent.id)}?tab=may&reviewSkill=${encodeURIComponent(saved.id)}`),
         },
       });
-      again();
     },
   });
   const reject = useAction("skills.reject", {
@@ -466,7 +479,13 @@ function Diff({ from, to }: { from: string; to: string }) {
 function Versions({ s, owner }: { s: Skill; owner: boolean }) {
   const all = useOp("skills.versions", { id: s.id }, { topics: ["skill_versions"] });
   const [reading, setReading] = useState<number | null>(null);
-  const back = useAction("skills.rollback", { onSuccess: () => toast(t("Saved")) });
+  const refresh = useRefreshSkill();
+  const back = useAction("skills.rollback", {
+    onSuccess: (saved) => {
+      refresh(saved);
+      toast(t("Saved"));
+    },
+  });
   const old = (all.data ?? []).filter((v) => v.state !== "proposed");
   const canRestore = owner && (!!s.current || !s.origin.trim().startsWith("skill-teaching:"));
   if (!old.length) return null;

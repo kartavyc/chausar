@@ -19,16 +19,28 @@ const session = vi.hoisted(() => ({
   saved: {} as { default?: Choice },
   refreshing: false,
   hasChoices: true,
+  detection: "unknown" as "unknown" | "pending" | "ready",
 }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useHas: (op: string) => op !== "providers.choices" || session.hasChoices,
   useStatus: () => ({ state: "online" }),
-  useOp: (name: string) => ({
-    data: name === "providers.list" ? session.list : name === "providers.choices" ? session.saved : {},
-    isPending: false,
-    isFetching: name === "providers.choices" && session.refreshing,
-  }),
+  useOp: (name: string) => {
+    if (name === "people.me")
+      return { data: session.detection === "unknown" ? undefined : { role: "owner" } };
+    if (name === "providers.opencode_status" || name === "providers.codex_status")
+      return {
+        data:
+          session.detection === "ready"
+            ? { copies: [], system_found: true, baseline: { version: "1" } }
+            : undefined,
+      };
+    return {
+      data: name === "providers.list" ? session.list : name === "providers.choices" ? session.saved : {},
+      isPending: false,
+      isFetching: name === "providers.choices" && session.refreshing,
+    };
+  },
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: () => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),
@@ -124,6 +136,7 @@ beforeEach(() => {
   session.workspace = "fixture-workspace";
   session.saved = {};
   session.refreshing = false;
+  session.detection = "unknown";
   session.hasChoices = true;
   session.list = [installed];
   session.call.mockReset().mockImplementation(async (name: string) => {
@@ -178,6 +191,26 @@ it("keeps Settings available when a previously answered program disconnects on a
   await render();
   expect(container.textContent).toBe("Home");
   expect(prefs.get().lookedAround).toEqual(["http://127.0.0.1:43119"]);
+});
+
+it.each([
+  ["opencode", "OpenCode", "Check OpenCode models"],
+  ["codex", "Codex", "Use itCodex"],
+])("keeps the %s consent open while the Mac finishes checking its programs", async (id, name, action) => {
+  session.list = [{ ...installed, id, name }];
+  await render();
+  await click(action);
+  const cancel = button("Cancel");
+  expect(cancel).toBeDefined();
+  for (const phase of ["pending", "ready"] as const) {
+    session.detection = phase;
+    await render();
+    expect(container.textContent.includes(name + " on this Mac")).toBe(phase === "ready");
+    expect(button("Cancel") === cancel).toBe(true);
+    expect(container.textContent).toContain(warning);
+  }
+  await click("Cancel");
+  expect(session.call).not.toHaveBeenCalled();
 });
 
 it("reviews OpenCode program access before discovery and lists free and other advertised models separately", async () => {
