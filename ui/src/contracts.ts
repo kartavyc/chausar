@@ -306,6 +306,15 @@ export type Adjust = {
   vibrance?: number;
 };
 
+export type AdminCandidate = {
+  device_id: string;
+  device_name: string;
+  member: string;
+  teammate: string;
+  platform?: string | null;
+  created_at: number;
+};
+
 export type AdoptIn = {
   /** A finished file under the engine's home (a download, a render, a screenshot). */
   disk_path: string;
@@ -4076,6 +4085,8 @@ export type ContextPolicy = {
 export type ContextUse = {
   agent_id: string;
   provider_id?: string | null;
+  /** Only present when this connection overrides the workspace timing. */
+  provider_policy?: ContextPolicy | null;
   used_tokens: number;
   /** Missing until the provider has said how much fits. */
   window_tokens?: number | null;
@@ -4585,6 +4596,23 @@ export type DeferredProfileChange = "portrait" | "further_access" | "personal_no
 
 export type DefinitionOnly = {
   definition: WorkflowDefinition;
+};
+
+export type DelegatedAgentDevice = {
+  device: TeamDeviceLabel;
+  roles: string[];
+  levels: Record<string, AgentLevel>;
+  includes_future: boolean;
+  fixed: boolean;
+};
+
+export type DelegatedAgentReview = {
+  revision: string;
+  workspace_id: string;
+  workspace_name: string;
+  member_name: string;
+  agents: TeamAgentChoice[];
+  devices: DelegatedAgentDevice[];
 };
 
 export type DeleteEmailAccount = {
@@ -6765,6 +6793,10 @@ export type GetCommitAttribution = {
   agent_id?: string | null;
 };
 
+export type GetContextPolicy = {
+  provider_id?: string | null;
+};
+
 export type GetOpeningPlans = {
   agent_id?: string | null;
 };
@@ -8186,6 +8218,11 @@ export type Limit = {
   credits_available?: boolean | null;
   window_minutes?: number | null;
   resets_at?: number | null;
+};
+
+export type LimitDelegatedAccess = {
+  revision: string;
+  limits: Record<string, AgentLevel>;
 };
 
 export type LimitTeamAgents = {
@@ -14493,6 +14530,12 @@ export type ProviderKind = "program" | "api" | "local";
 
 export type ProviderState = "not_installed" | "off" | "needs_sign_in" | "unhealthy" | "ready";
 
+export type ProviderTiming = {
+  id: string;
+  revision: string;
+  workspace_timing: Timing;
+};
+
 export type ProvisionedMember = {
   id: string;
   username: string;
@@ -15914,6 +15957,8 @@ export type ReviewChat = {
   id: string;
   key: string;
 };
+
+export type ReviewDelegatedAccess = Record<string, unknown>;
 
 export type ReviewEmailDeletion = Record<string, unknown>;
 
@@ -17653,6 +17698,8 @@ export type SetCommitAttribution = {
 };
 
 export type SetContextPolicy = {
+  /** Echo the connection and workspace default reviewed together. */
+  provider?: ProviderTiming | null;
   previous: Timing;
   timing: Timing;
   expected_scope?: SummaryScope | null;
@@ -17779,6 +17826,12 @@ export type SetSuggestions = {
   enabled: boolean;
   /** Use the last reply locally. Never start another provider request. */
   local_only?: boolean;
+};
+
+export type SetTeamAdmin = {
+  revision: string;
+  /** Omit to withdraw the current delegation. */
+  device_id?: string | null;
 };
 
 export type SetTeamIntegrationPolicy = {
@@ -19108,14 +19161,16 @@ export type Summary = {
   outstanding: Record<string, Figure>;
 };
 
-export type SummaryScope = "server" | "inherited" | "workspace";
+export type SummaryScope = "server" | "inherited" | "workspace" | "provider";
 
 export type SummaryTiming = {
   timing: Timing;
   percent: number;
   history_tokens: number;
   scope: SummaryScope;
+  choices: ContextPolicy[];
   server_timing?: Timing | null;
+  provider?: ProviderTiming | null;
 };
 
 export type SupervisedBrowserProfile = {
@@ -19654,6 +19709,14 @@ export type TeamAccess = {
   readers: WorkspacePerson[];
 };
 
+export type TeamAdminReview = {
+  workspace_id: string;
+  workspace_name: string;
+  revision: string;
+  candidates: AdminCandidate[];
+  current?: string | null;
+};
+
 export type TeamAgentChoice = {
   id: string;
   name: string;
@@ -19715,6 +19778,14 @@ export type TeamChat = {
 export type TeamChatLookup = {
   team_id: string;
   personal: boolean;
+};
+
+export type TeamDeviceLabel = {
+  /** Short display suffix. Never accepted as a target. */
+  id: string;
+  name: string;
+  role: Role;
+  created_at: number;
 };
 
 export type TeamIntegrationPolicy = {
@@ -23857,7 +23928,7 @@ export interface Ops {
   /** How full a conversation is (read) */
   "conversations.context": { input: ById; output: ConversationContext };
   /** See when long chats are shortened (read) */
-  "conversations.context_policy": { input: Empty; output: SummaryTiming };
+  "conversations.context_policy": { input: GetContextPolicy; output: SummaryTiming };
   /** Start a conversation (write) */
   "conversations.create": { input: ConversationCreate; output: Conversation };
   /** See automated senders in a room (read) */
@@ -24132,6 +24203,8 @@ export interface Ops {
   "devices.rename": { input: Rename; output: Done };
   /** Review who has owner access (read) */
   "devices.review_owner_access": { input: Empty; output: OwnerAccessReview };
+  /** List paired devices (read) */
+  "devices.review_team_admin": { input: Empty; output: TeamAdminReview | null };
   /** Review a teammate's agent access (read) */
   "devices.review_team_agents": { input: ReviewTeamAgents; output: TeamAgentReview };
   /** Disconnect a device (admin) */
@@ -24146,6 +24219,8 @@ export interface Ops {
   "devices.set_client_request_limit": { input: SetClientRequestLimit; output: Done };
   /** Change what a device may do (admin) */
   "devices.set_role": { input: SetRole; output: Done };
+  /** Change what a device may do (admin) */
+  "devices.set_team_admin": { input: SetTeamAdmin; output: Done };
   /** Change team integration settings (admin) */
   "devices.set_team_integration_policy": { input: SetTeamIntegrationPolicy; output: TeamIntegrationPolicy };
   /** Change which workspaces a device sees (admin) */
@@ -25516,6 +25591,12 @@ export interface Ops {
   "tasks.track_chat_follow_up": { input: ById; output: Done };
   /** Change a task (write) */
   "tasks.update": { input: TaskUpdate; output: Task };
+  /** Review changes to device access (read) */
+  "team_access.history": { input: Empty; output: AccessChange[] };
+  /** Limit a teammate's agent access (admin) */
+  "team_access.limit": { input: LimitDelegatedAccess; output: Done };
+  /** Review a teammate's agent access (read) */
+  "team_access.review": { input: ReviewDelegatedAccess; output: DelegatedAgentReview };
   /** Accept shared workspace naming (write) */
   "team_names.accept": { input: AcceptTeamNameOffer; output: Done };
   /** Cancel a shared workspace naming offer (admin) */
