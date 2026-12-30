@@ -80,12 +80,7 @@ function GitHubReview({ receipt, owner }: { receipt: ReviewedReceipt; owner: boo
       {owner ? (
         <div className="flex flex-wrap gap-2">
           {canCheck && (
-            <Button
-              kind="primary"
-              busy={check.isPending}
-              disabled={busy}
-              onClick={() => check.mutate(input)}
-            >
+            <Button kind="primary" busy={check.isPending} disabled={busy} onClick={() => check.mutate(input)}>
               {t("Check GitHub without sending again")}
             </Button>
           )}

@@ -417,9 +417,7 @@ it("losing owner access interrupts capture permanently even when access returns"
 
 const teacher = { id: "press", workspace_id: "ws", updated_at: 15, name: "Print helper" } as Agent;
 const withTeacher = (conversationId = "source", agent = teacher) =>
-  act(async () =>
-    root.render(<TeachTask teacher={{ agent, conversationId }} adapt={adapt} close={close} />),
-  );
+  act(async () => root.render(<TeachTask teacher={{ agent, conversationId }} adapt={adapt} close={close} />));
 
 it("sends only the corrected review to the selected assistant on request and keeps it after a failure", async () => {
   await withTeacher();

@@ -216,11 +216,7 @@ export function LessonDialog({
                     <p className="text-sm text-fg2">
                       {t("Finish or cancel the earlier lesson first. These steps stay here.")}
                     </p>
-                    <Button
-                      className="justify-self-start"
-                      disabled={busy}
-                      onClick={() => resume(current.id)}
-                    >
+                    <Button className="justify-self-start" disabled={busy} onClick={() => resume(current.id)}>
                       {t("Resume teaching")}
                     </Button>
                   </>

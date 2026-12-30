@@ -183,13 +183,11 @@ export const hi: Words = {
     "GitHub का खाता या काम बदल गया है। मूल रसीद जाँचें।",
   "GitHub could not confirm this action. Nothing was resent.":
     "GitHub से इस काम की पुष्टि नहीं हो सकी। कुछ भी दोबारा नहीं भेजा गया।",
-  "Check the original issue or pull request before answering.":
-    "जवाब देने से पहले मूल इश्यू या पुल रिक्वेस्ट जाँचें।",
-  "GitHub did not list the labels. Nothing was sent.":
-    "GitHub से लेबल की सूची नहीं मिली। कुछ भी नहीं भेजा गया।",
+  "Check the original issue or pull request before answering.": "जवाब देने से पहले मूल इश्यू या पुल रिक्वेस्ट जाँचें।",
+  "GitHub did not list the labels. Nothing was sent.": "GitHub से लेबल की सूची नहीं मिली। कुछ भी नहीं भेजा गया।",
   "Chausar adds a unique reference to the Markdown source to check delivery.":
     "काम पूरा हुआ या नहीं, यह जाँचने के लिए Chausar मार्कडाउन में एक अलग पहचान जोड़ता है।",
-  "GitHub": "GitHub",
+  GitHub: "GitHub",
   "Only the owner can check a GitHub action.": "सिर्फ़ मालिक GitHub पर हुए काम की जाँच कर सकते हैं।",
   "This key was used for a different GitHub action.": "यह कुंजी GitHub के किसी दूसरे काम के लिए इस्तेमाल हो चुकी है।",
   "This pull request has changed since it was reviewed.": "समीक्षा के बाद यह पुल रिक्वेस्ट बदल गई है।",
