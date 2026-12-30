@@ -3,12 +3,12 @@
 import { Check, Copy, Globe, Laptop, Link2, Unlink } from "lucide-react";
 import { useState } from "react";
 import type { SiteEdition, SitePublication, SitePublishReview, VersionSummary } from "@/contracts";
-import { asError, type EngineError, useAction, useCall, useCurrentServer, useOp } from "@/engine";
+import { asError, type EngineError, useAction, useCall, useCurrentServer, useOp, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Input, Load, Section, bytes, confirm, toast, when } from "@/kit";
 import { useOwner } from "@/shell/role";
-import { TOPICS, hostingOf } from "./types";
+import { TOPICS, hostingOf, type Hosting } from "./types";
 
 function audience(local: boolean) {
   return local
@@ -90,7 +90,88 @@ function Address({ siteId, revision, live }: { siteId: string; revision: string;
   );
 }
 
-/** What is published from this Chausar and the space left. Measured numbers, not an allowance. */
+function Limit({ hosting }: { hosting: Hosting }) {
+  const supported = useHas("sites.set_hosting_limit");
+  const me = useOp("people.me", {});
+  const [draft, edit] = useState<{ value: string; revision: string }>();
+  const save = useAction("sites.set_hosting_limit", { quiet: true, onSuccess: () => edit(undefined) });
+  const limit = hosting.limit;
+  if (!limit) return null;
+  const stale = draft && draft.revision !== limit.revision;
+  const valid =
+    draft &&
+    (draft.value === "" || (/^(0|[1-9][0-9]{0,9})$/.test(draft.value) && Number(draft.value) <= 4294967295));
+  const full = limit.maximum != null && hosting.sites >= limit.maximum;
+  return (
+    <div className="space-y-2">
+      {limit.maximum != null && (
+        <p role="status">{t("Website limit for this server is {n}.", { n: limit.maximum })}</p>
+      )}
+      {full && <p>{t("You can update a website or take one offline. There is no room for another link.")}</p>}
+      {supported && me.data?.host_owner && !me.error && (
+        <>
+          <Button
+            kind="ghost"
+            size="sm"
+            onClick={() => {
+              save.reset();
+              edit({ revision: limit.revision, value: String(limit.maximum ?? "") });
+            }}
+          >
+            {t("Change website limit")}
+          </Button>
+          {draft && (
+            <Dialog
+              open
+              title={t("Change website limit")}
+              onOpenChange={(open) => {
+                if (!open && !save.isPending) edit(undefined);
+              }}
+              actions={
+                <>
+                  <Button disabled={save.isPending} onClick={() => edit(undefined)}>
+                    {t("Cancel")}
+                  </Button>
+                  <Button
+                    kind="primary"
+                    disabled={!valid || !!stale}
+                    busy={save.isPending}
+                    onClick={() =>
+                      save.mutate({
+                        revision: draft.revision,
+                        maximum: draft.value === "" ? null : Number(draft.value),
+                      })
+                    }
+                  >
+                    {t("Save limit")}
+                  </Button>
+                </>
+              }
+            >
+              <label className="grid gap-2">
+                {t("Published websites across all workspaces")}
+                <Input
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={draft.value}
+                  onChange={(e) => edit({ ...draft, value: e.target.value })}
+                  disabled={save.isPending}
+                />
+              </label>
+              <p className="mt-2 text-sm text-fg2">
+                {t("Leave blank for no limit. Zero stops new links. Existing websites stay online.")}
+              </p>
+              {!valid && <p role="alert">{t("Use a whole number from 0 to 4294967295.")}</p>}
+              {stale && <p role="alert">{t("The website limit changed. Check it again.")}</p>}
+              {save.error && <ErrorNote error={save.error} />}
+            </Dialog>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function Capacity({ publication }: { publication?: SitePublication }) {
   const hosting = publication && hostingOf(publication);
   if (!hosting) return null;
@@ -102,6 +183,7 @@ function Capacity({ publication }: { publication?: SitePublication }) {
           size: bytes(hosting.bytes),
         })}
       </p>
+      <Limit hosting={hosting} />
       {hosting.disk_free != null && <p>{t("Free disk space: {size}", { size: bytes(hosting.disk_free) })}</p>}
       {!hosting.room && (
         <p role="status" className="text-fg">
@@ -207,7 +289,7 @@ export function Publication({
   const owner = useOwner();
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(server.url).hostname);
   const Device = local ? Laptop : Globe;
-  const q = useOp("sites.publication", { site_id: siteId }, { topics: TOPICS });
+  const q = useOp("sites.publication", { site_id: siteId }, { topics: [...TOPICS, "settings"] });
   const [review, setReview] = useState<SitePublishReview | null>(null);
   const look = useAction("sites.publish_preview", { quiet: true, onSuccess: setReview });
   const build = useAction("sites.build", {

@@ -3383,6 +3383,7 @@ export type ClickIn = {
 
 export type ClientActivityQuery = {
   before?: string | null;
+  history?: ClientHistoryCursor | null;
 };
 
 export type ClientActivityReport = {
@@ -3392,6 +3393,12 @@ export type ClientActivityReport = {
 };
 
 export type ClientFileState = "requested" | "submitted" | "declined" | "expired" | "closed";
+
+export type ClientHistoryCursor = {
+  device_id: string;
+  at: number;
+  key: string;
+};
 
 export type ClientKeyGroup = {
   endpoint?: string | null;
@@ -3417,6 +3424,11 @@ export type ClientKeySettings = {
   mcp: ClientKeyGroup;
   model: ClientKeyGroup;
   readers: ClientKeyReader[];
+};
+
+export type ClientOpenWork = {
+  work: ClientWork;
+  requests: number;
 };
 
 export type ClientWork = {
@@ -7146,6 +7158,11 @@ export type GitDiffIn = {
   all?: boolean;
 };
 
+export type GitHubActionCheck = {
+  id: string;
+  attempt: number;
+};
+
 export type GitIn = {
   /** The repository folder. */
   path: string;
@@ -8817,6 +8834,10 @@ export type LinkedClient = {
   device_id: string;
   invitation?: string | null;
   connected: boolean;
+  disconnected_at?: number | null;
+  last_seen_at?: number | null;
+  current: ClientOpenWork[];
+  older?: ClientHistoryCursor | null;
   work: ClientWork[];
   more: boolean;
 };
@@ -19127,7 +19148,8 @@ export type SiteHosting = {
   bytes: number;
   /** Free space on the disk that holds them. Empty when it cannot be read. */
   disk_free?: number | null;
-  /** Whether another website can be published. */
+  limit: WebsiteLimit;
+  /** Whether the disk has room, independent of the owner’s limit. */
   room: boolean;
 };
 
@@ -22439,6 +22461,11 @@ export type WebhookGrant = {
   active: boolean;
 };
 
+export type WebsiteLimit = {
+  revision: string;
+  maximum?: number | null;
+};
+
 export type Week = {
   /** Any moment in the week. Defaults to the last full week. */
   in_week_of?: number | null;
@@ -23224,6 +23251,8 @@ export type WorkflowRunOptions = {
   retry_review?: string | null;
   /** The issue or pull request a signed delivery is about. Live runs of one workflow for the same item go one at a time, oldest first. */
   item?: string | null;
+  /** A signed delivery carrying a reference from a still unresolved write. */
+  github_receipt?: [string, number] | null;
 };
 
 export type WorkflowRunRow = {
@@ -24738,6 +24767,8 @@ export interface Ops {
   "connections.allowance_set": { input: AllowanceSet; output: Allowance };
   /** Say whose an account is (admin) */
   "connections.belongs": { input: BelongsInput; output: Connection };
+  /** Check an action on GitHub (write) */
+  "connections.check_github_action": { input: GitHubActionCheck; output: Receipt };
   /** Confirm whose a moved record is (write) */
   "connections.confirm_record": { input: ConfirmRecord; output: Confirmed };
   /** Finish connecting an account (admin) */
@@ -26548,6 +26579,8 @@ export interface Ops {
   "sites.restore": { input: VersionIn; output: VersionView };
   /** Save a website's record (write) */
   "sites.save": { input: Save3; output: SiteView };
+  /** Set the server’s website limit (admin) */
+  "sites.set_hosting_limit": { input: WebsiteLimit; output: WebsiteLimit };
   /** Approve or turn down a website's texts (write) */
   "sites.texts_decide": { input: Decide; output: SiteView };
   /** Propose texts for a website (write) */

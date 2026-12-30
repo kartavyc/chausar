@@ -33,6 +33,15 @@ export const hi = {
   "Build from your current draft with contact links instead of a form. Your draft stays as it is.":
     "मौजूदा मसौदे से फ़ॉर्म की जगह संपर्क के लिंक वाला संस्करण बनाएँ। मसौदा नहीं बदलेगा।",
   "Published websites on this Chausar: {n} ({size})": "इस Chausar पर प्रकाशित वेबसाइटें: {n} ({size})",
+  "Website limit for this server is {n}.": "इस सर्वर पर ज़्यादा से ज़्यादा {n} वेबसाइटें प्रकाशित कर सकते हैं।",
+  "You can update a website or take one offline. There is no room for another link.":
+    "आप वेबसाइट बदल सकते हैं या उसे ऑफ़लाइन कर सकते हैं। नए लिंक की जगह नहीं है।",
+  "Change website limit": "वेबसाइट की सीमा बदलें",
+  "Published websites across all workspaces": "सभी कार्यस्थलों में प्रकाशित वेबसाइटें",
+  "Leave blank for no limit. Zero stops new links. Existing websites stay online.":
+    "सीमा हटाने के लिए खाली छोड़ें। शून्य से नए लिंक रुक जाएँगे। पहले से प्रकाशित वेबसाइटें चालू रहेंगी।",
+  "Use a whole number from 0 to 4294967295.": "0 से 4294967295 तक कोई पूर्ण संख्या डालें।",
+  "The website limit changed. Check it again.": "वेबसाइट की सीमा बदल गई है। फिर से जाँचें।",
   "Free disk space: {size}": "डिस्क में खाली जगह: {size}",
   "Free some disk space before building or publishing another website. You can still take a link offline.":
     "एक और वेबसाइट बनाने या प्रकाशित करने से पहले डिस्क में कुछ जगह खाली करें। लिंक अब भी बंद किया जा सकता है।",

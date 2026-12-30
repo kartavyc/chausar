@@ -105,6 +105,14 @@ test("a checked website gets an isolated link only after review and the owner ca
   await review.getByRole("button", { name: "Publish website" }).click();
   await expect(panel.getByText("Version 1 published")).toBeVisible();
   expect((await status()).live?.n).toEqual(1);
+  await panel.getByRole("button", { name: "Change website limit" }).click();
+  const limit = page.getByRole("dialog", { name: "Change website limit" });
+  const input = limit.getByRole("textbox", { name: "Published websites across all workspaces" });
+  await input.fill("-1");
+  await expect(limit.getByRole("button", { name: "Save limit" })).toBeDisabled();
+  await input.fill("1");
+  await limit.getByRole("button", { name: "Save limit" }).click();
+  await expect(panel).toContainText("Website limit for this server is 1.");
   await page.screenshot({ path: info.outputPath("published.png") });
   await panel.getByRole("button", { name: "Copy link" }).click();
   await expect(panel.getByRole("button", { name: "Link copied" })).toBeVisible();

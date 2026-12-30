@@ -4,7 +4,7 @@ export const hi = {
   "Last 30 days. Agents work on the server. Chat and file requests give them no control of linked devices.":
     "पिछले 30 दिन। एजेंट सर्वर पर काम करते हैं। चैट या फ़ाइल के अनुरोध से उन्हें जुड़े डिवाइस का नियंत्रण नहीं मिलता।",
   "Working on the server": "सर्वर पर काम जारी है",
-  "Open requests": "अधूरे अनुरोध",
+  "Open requests": "बाकी अनुरोध",
   "No older requests.": "कोई पुराना अनुरोध नहीं है।",
   "No recent update": "हाल में कोई अपडेट नहीं",
   "Asked for one local file": "डिवाइस की एक फ़ाइल माँगी",

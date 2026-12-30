@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Set the server’s website limit": "सर्वर पर वेबसाइट की सीमा तय करें",
+  "Only the owner on this server can change the website limit.":
+    "सिर्फ़ इस सर्वर का मालिक ही वेबसाइट की सीमा बदल सकता है।",
+  "The website limit changed. Check it again.": "वेबसाइट की सीमा बदल गई है। फिर से जाँचें।",
+  "This server has reached its website limit.": "इस सर्वर पर वेबसाइट की सीमा पूरी हो गई है।",
+  "Take a website offline or ask the owner to raise the limit.":
+    "कोई वेबसाइट ऑफ़लाइन करें या मालिक से सीमा बढ़ाने के लिए कहें।",
   "Check a direct media order": "मीडिया का सीधा ऑर्डर जाँचें",
   "Only a person can check a direct media order.": "मीडिया का सीधा ऑर्डर सिर्फ़ कोई व्यक्ति जाँच सकता है।",
   "The order details changed. Check the pictures, account and price again.":

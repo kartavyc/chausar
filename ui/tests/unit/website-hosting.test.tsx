@@ -9,6 +9,7 @@ const engine = vi.hoisted(() => ({ read: vi.fn(), owner: vi.fn() }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useOp: engine.read,
+  useHas: () => true,
   useAction: () => ({ isPending: false, error: null, mutate: vi.fn(), reset: vi.fn() }),
   useCall: () => vi.fn(),
   useCurrentServer: () => ({ url: "http://127.0.0.1:4680" }),
@@ -16,7 +17,13 @@ vi.mock("@/engine", async (original) => ({
 vi.mock("@/shell/role", () => ({ useOwner: engine.owner }));
 
 const original = prefs.get();
-const hosting: Hosting = { sites: 3, bytes: 4_200_000, disk_free: 52_000_000_000, room: true };
+const hosting: Hosting = {
+  sites: 3,
+  bytes: 4_200_000,
+  disk_free: 52_000_000_000,
+  room: true,
+  limit: { revision: "first", maximum: null },
+};
 beforeEach(() => engine.owner.mockReturnValue(true));
 afterEach(() => prefs.set(original));
 
@@ -57,4 +64,11 @@ it("is in Hindi too", () => {
   expect(html).toContain("इस Chausar पर प्रकाशित वेबसाइटें: 3 (4.2 MB)");
   expect(html).toContain("डिस्क में खाली जगह: 52 GB");
   expect(html).toContain("एक और वेबसाइट बनाने या प्रकाशित करने से पहले");
+});
+
+it("explains when a server limit stops new links independently of disk space", () => {
+  const html = render({ hosting: { ...hosting, limit: { revision: "first", maximum: 3 } } });
+  expect(html).toContain("Website limit for this server is 3.");
+  expect(html).toContain("There is no room for another link.");
+  expect(html).not.toContain("Free some disk space");
 });

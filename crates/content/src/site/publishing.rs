@@ -230,6 +230,11 @@ fn key(ws: &str, id: &str) -> String {
 fn activate(c: &Ctx, ws: &str, i: &SitePublish) -> Result<String> {
     c.write(|tx| {
         let r = verify(tx, ws, i, tx.now)?;
+        // Another workspace may have taken the last slot after review. Check
+        // inside the writer transaction before minting or replacing a link.
+        if r.replaces.is_none() {
+            capacity::available(tx)?;
+        }
         let token = Secret::new(web::token());
         let revision = new_id("sp");
         c.k.vault().put(tx, &key(ws, &i.site_id), &token)?;
@@ -364,6 +369,7 @@ pub(super) fn read(db: &Connection, token: &str, path: &str, now: i64) -> Result
 }
 
 pub(super) fn register(s: &mut Setup) {
+    capacity::register(s);
     let o = &mut s.ops;
     o.add(Op::read("sites.publication", "Website link status"), |c: Ctx, i: SiteId| async move {
         let free = capacity::free(&c);
@@ -381,6 +387,7 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: SiteCandidate| async move {
             let r = c.read(|db| review(db, c.workspace()?, &i.site_id, &i.version_id, c.k.now()))?;
             if r.replaces.is_none() {
+                c.read(capacity::available)?;
                 capacity::room(capacity::free(&c), 0)?;
             }
             Ok(r)

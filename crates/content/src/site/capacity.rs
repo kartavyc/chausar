@@ -1,5 +1,4 @@
-//! What published websites take up on this computer, as measured now. There is no plan or allowance
-//! behind these numbers. The one limit is the free space Chausar needs to keep saving work.
+//! Host-wide publication count and storage. A limit never disables a live site.
 
 use super::render::Files;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
@@ -17,7 +16,8 @@ pub struct SiteHosting {
     pub bytes: i64,
     /// Free space on the disk that holds them. Empty when it cannot be read.
     pub disk_free: Option<u64>,
-    /// Whether another website can be published.
+    pub limit: WebsiteLimit,
+    /// Whether the disk has room, independent of the owner’s limit.
     pub room: bool,
 }
 
@@ -54,7 +54,7 @@ pub(super) fn measure(db: &Connection, free: Option<u64>) -> Result<SiteHosting>
         [],
         |r| r.get(0),
     )?;
-    Ok(SiteHosting { sites, bytes, disk_free: free, room: fits(free, 0) })
+    Ok(SiteHosting { sites, bytes, disk_free: free, room: fits(free, 0), limit: limit(db)? })
 }
 
 /// The bytes of a build that are not stored yet.
@@ -74,6 +74,68 @@ pub(super) fn to_store(db: &Connection, ws: &str, files: &Files) -> Result<u64> 
         }
     }
     Ok(added)
+}
+
+// Generic settings operations cannot write the experiments namespace.
+// This lives on the host, so an imported workspace never raises its limit.
+const KEY: &str = "experiments.sites.live_limit";
+
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WebsiteLimit {
+    pub revision: String,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    pub maximum: Option<u32>,
+}
+
+fn limit(db: &Connection) -> Result<WebsiteLimit> {
+    Ok(chausar_kernel::base::setting(db, KEY)?
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_else(|| WebsiteLimit { revision: "initial".into(), maximum: None }))
+}
+
+pub(super) fn available(db: &Connection) -> Result<()> {
+    if let Some(maximum) = limit(db)?.maximum {
+        let live: u32 =
+            db.query_row("SELECT count(*) FROM sites_publications WHERE token_hash IS NOT NULL", [], |r| {
+                r.get(0)
+            })?;
+        if live >= maximum {
+            return Err(Error::new(Code::NotAllowedNow, "This server has reached its website limit.")
+                .recovery("Take a website offline or ask the owner to raise the limit."));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn register(s: &mut chausar_kernel::Setup) {
+    use chausar_kernel::{Effect, Op, base, new_id};
+    s.ops.add(
+        Op::new(Effect::Admin, "sites.set_hosting_limit", "Set the server’s website limit")
+            .ui_only()
+            .owner_only(),
+        |c: Ctx, i: WebsiteLimit| async move {
+            if !c.is_host_owner()
+                || c.is_local_script()
+                || c.model_request().is_some()
+                || c.approval().is_some()
+            {
+                return Err(Error::new(
+                    Code::Denied,
+                    "Only the owner on this server can change the website limit.",
+                ));
+            }
+            c.write(|tx| {
+                if limit(tx)?.revision != i.revision {
+                    return Err(Error::conflict("The website limit changed. Check it again."));
+                }
+                let next = WebsiteLimit { revision: new_id("limit"), maximum: i.maximum };
+                base::set_setting(tx, KEY, &serde_json::to_value(&next)?)?;
+                Ok(next)
+            })
+        },
+    );
 }
 
 #[cfg(test)]

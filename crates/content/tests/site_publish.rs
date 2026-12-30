@@ -377,3 +377,40 @@ async fn hosting_counts_stored_files_of_live_links_and_only_the_owner_sees_it() 
     let after = hosting(&c, &first).await;
     assert_eq!((after["sites"].as_i64(), after["bytes"].as_i64()), (Some(2), Some(2 * stored)));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn website_limit_guards_the_last_slot_across_businesses_and_preserves_existing_links() {
+    let (k, c) = setup().await;
+    let ws = call(&c, "workspaces.create", json!({"name":"Another owner business","kind":"business"})).await;
+    let other = k.ctx(Actor::Owner, Some(ws["id"].as_str().unwrap()));
+    let a = make(&c, None).await;
+    let b = make(&other, None).await;
+    let first = review(&c, &a).await;
+    let last = review(&other, &b).await;
+    let before = call(&c, "sites.publication", json!({"site_id":a})).await;
+    let request = json!({"revision":before["hosting"]["limit"]["revision"],"maximum":1});
+    let set = "sites.set_hosting_limit";
+    for caller in [
+        c.clone().with_paired(true),
+        c.clone().with_local_script(),
+        agent(&k, "ag_site"),
+        c.clone().with_actor(Actor::Person { device_id: "dev".into(), role: Role::Member }),
+    ] {
+        assert!(caller.call(set, request.clone()).await.is_err());
+    }
+    let current = call(&c, set, request.clone()).await;
+    assert!(c.call(set, request).await.is_err());
+    assert!(c.call(set, json!({"revision":current["revision"]})).await.is_err());
+    let _ = publish(&c, &first).await;
+    assert!(other.call("sites.publish", last.clone()).await.is_err());
+    assert!(call(&other, "sites.publication", json!({"site_id":b})).await["live"].is_null());
+    let _ = call(&c, set, json!({"revision":current["revision"],"maximum":0})).await;
+    let (replacement, _) = publish(&c, &review(&c, &a).await).await;
+    call(&c, "sites.unpublish", replacement).await;
+    let now = call(&c, "sites.publication", json!({"site_id":a})).await;
+    assert_eq!(now["hosting"]["sites"], 0);
+    assert_eq!(now["hosting"]["limit"]["maximum"], 0);
+    call(&c, set, json!({"revision":now["hosting"]["limit"]["revision"],"maximum":null})).await;
+    let _ = publish(&other, &review(&other, &b).await).await;
+    k.shutdown().await;
+}

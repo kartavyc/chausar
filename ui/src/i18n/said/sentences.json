@@ -3269,6 +3269,10 @@
       "crate": "agents"
     },
     {
+      "text": "Chausar adds a unique reference to the Markdown source to check delivery.",
+      "crate": "connect"
+    },
+    {
       "text": "Chausar already looks after people here, so the old service's records are out of date.",
       "crate": "careers"
     },
@@ -3639,6 +3643,10 @@
     {
       "text": "Check account passkeys on this computer",
       "crate": "server"
+    },
+    {
+      "text": "Check an action on GitHub",
+      "crate": "connect"
     },
     {
       "text": "Check an agent’s default browser profile",
@@ -4159,6 +4167,10 @@
     {
       "text": "Check the original for private records, account details or secrets before sharing.",
       "crate": "market"
+    },
+    {
+      "text": "Check the original issue or pull request before answering.",
+      "crate": "connect"
     },
     {
       "text": "Check the original mailbox and look up the attachments again.",
@@ -8237,7 +8249,15 @@
       "crate": "files"
     },
     {
+      "text": "GitHub",
+      "crate": "connect"
+    },
+    {
       "text": "GitHub could not be asked about this pull request.",
+      "crate": "connect"
+    },
+    {
+      "text": "GitHub could not confirm this action. Nothing was resent.",
       "crate": "connect"
     },
     {
@@ -8246,6 +8266,10 @@
     },
     {
       "text": "GitHub could not finish the device sign-in.",
+      "crate": "connect"
+    },
+    {
+      "text": "GitHub did not list the labels. Nothing was sent.",
       "crate": "connect"
     },
     {
@@ -12485,6 +12509,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can check a GitHub action.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can check a calendar booking.",
       "crate": "connect"
     },
@@ -13027,6 +13055,10 @@
     {
       "text": "Only the owner on this computer can use two-way call tests.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner on this server can change the website limit.",
+      "crate": "content"
     },
     {
       "text": "Only the owner on this server can manage Discord access.",
@@ -17945,6 +17977,10 @@
       "crate": "business"
     },
     {
+      "text": "Set the server’s website limit",
+      "crate": "content"
+    },
+    {
       "text": "Set the wording of a service message",
       "crate": "careers"
     },
@@ -19266,6 +19302,10 @@
     },
     {
       "text": "Take a website offline",
+      "crate": "content"
+    },
+    {
+      "text": "Take a website offline or ask the owner to raise the limit.",
       "crate": "content"
     },
     {
@@ -20863,6 +20903,10 @@
     {
       "text": "The Codex choices changed. Refresh the list before trying again.",
       "crate": "providers"
+    },
+    {
+      "text": "The GitHub account or action changed. Check the original receipt.",
+      "crate": "connect"
     },
     {
       "text": "The MCP client API requires a loopback address.",
@@ -23605,6 +23649,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The website limit changed. Check it again.",
+      "crate": "content"
+    },
+    {
       "text": "The website or its link changed. Review the version again.",
       "crate": "content"
     },
@@ -25883,6 +25931,10 @@
     {
       "text": "This server has reached its email account limit.",
       "crate": "server"
+    },
+    {
+      "text": "This server has reached its website limit.",
+      "crate": "content"
     },
     {
       "text": "This server has reached its workspace limit.",
