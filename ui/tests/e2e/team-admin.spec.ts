@@ -33,6 +33,7 @@ test("one confirmed mobile view gets shared access history and loses the open vi
     await phone.goto(app.url + route);
     const history = phone.getByRole("searchbox", { name: "ऐक्सेस का इतिहास खोजें" });
     await expect(history).toBeVisible();
+    await expect(phone.getByRole("heading", { name: "टीम एडमिन", exact: true })).toHaveCount(1);
     await expect(phone.getByRole("listitem").filter({ hasText: "टीम एडमिन की पहुँच दी गई" })).toBeVisible();
     await expect(phone.getByRole("button", { name: "साथी की पहुँच जाँचें" })).toBeVisible();
     await expect(phone.getByRole("button", { name: "एडमिन की पहुँच हटाएँ" })).toHaveCount(0);

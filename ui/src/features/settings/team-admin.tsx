@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AccessChange, AdminCandidate as Candidate, TeamAdminReview as Review } from "@/contracts";
 import { useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
+import { useNarrow } from "@/shell/layout";
 import { Button, Dialog, Input, Section, Time, Waiting } from "@/kit";
 import { HistoryEntries, historyKinds } from "./access-history";
 import { TeamAgentLimits } from "./team-agent-limits";
@@ -21,6 +22,8 @@ export function TeamAdmin() {
 
 function Access({ host }: { host: boolean }) {
   const call = useCall();
+  const narrow = useNarrow();
+  const Heading = narrow ? "h2" : "h3";
   const workspace = useWorkspace();
   const [review, setReview] = useState<Review | null>();
   const [changes, setChanges] = useState<AccessChange[]>();
@@ -74,10 +77,10 @@ function Access({ host }: { host: boolean }) {
   };
   const current = review?.candidates.find((c) => c.device_id === review.current);
   return (
-    <Section title={t("Team admin")}>
+    <Section title={narrow ? undefined : t("Team admin")}>
       <div className="space-y-4 wrap-anywhere">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-semibold">{workspace.name}</h3>
+          <Heading className="font-semibold">{workspace.name}</Heading>
           <Button size="sm" disabled={busy} onClick={refresh}>
             {t("Refresh")}
           </Button>
@@ -160,7 +163,7 @@ function Access({ host }: { host: boolean }) {
             )}
             {changes ? (
               <>
-                <h3 className="font-semibold">{t("Access history")}</h3>
+                <Heading className="font-semibold">{t("Access history")}</Heading>
                 <p className="text-sm text-fg2">
                   {t(
                     "Up to 500 changes for confirmed team devices in this shared workspace, newest first. Earlier server records stay with the owner.",
