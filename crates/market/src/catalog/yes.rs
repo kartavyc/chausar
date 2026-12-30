@@ -56,13 +56,21 @@ pub async fn update(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let mut out = vec![
         package(&r),
         Shown {
-            digest: Some(p.hash.clone()),
+            digest: Some(super::companions::update_hash(e, &all)?),
             ..Shown::change("Version", r.version.clone(), p.manifest.version.clone())
         },
     ];
     for x in powers::powers(&c.k, p).0 {
         let tools = if x.tools.is_empty() { String::new() } else { format!(" ({})", x.tools.join(", ")) };
         out.push(Shown::new("It may", format!("{}{tools}", x.words)));
+    }
+    if kind == PackageKind::Mcp {
+        for x in super::life::order(&all, e, &[])?.into_iter().filter(|x| x.kind == PackageKind::Skill) {
+            out.push(Shown::new(
+                "Keeps installed",
+                format!("{} {} ({})", x.title, x.version, x.source.title),
+            ));
+        }
     }
     out.extend(changes(&r.package_id, &r.files, &p.files));
     Ok(out)
@@ -87,7 +95,7 @@ pub async fn rollback(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 
 /// `market.remove`: everything it made, which goes with it, each tied to the version it is at.
 pub async fn remove(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let plan = super::life::Plan::read(&c, v["installation"].as_str().unwrap_or_default())?;
+    let plan = super::life::Plan::read(&c, v["installation"].as_str().unwrap_or_default()).await?;
     let r = &plan.row;
     let items: Vec<Item> = r
         .items

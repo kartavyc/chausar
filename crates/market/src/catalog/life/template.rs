@@ -9,7 +9,7 @@ pub(super) fn already(e: &Entry) -> Error {
     Error::conflict(format!("{} is already installed.", e.title)).recovery("Update it from its page instead.")
 }
 
-fn same_source(row: &store::Row, e: &Entry) -> bool {
+pub(in crate::catalog) fn same_source(row: &store::Row, e: &Entry) -> bool {
     row.state == "installed"
         && row.source["id"] == e.source.id.as_str()
         && row.publisher["id"] == e.publisher.id.as_str()
@@ -71,6 +71,7 @@ pub(super) struct Kept {
     hash: String,
     origin: String,
     draft: bool,
+    paired: bool,
     pub package: String,
 }
 
@@ -80,14 +81,17 @@ impl Kept {
         let valid: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM skills s JOIN skill_versions v ON v.skill_id=s.id
              WHERE s.workspace_id=? AND s.id=? AND s.origin=? AND v.version=?
-               AND s.state=? AND v.state=?)",
+               AND s.state=? AND v.state=?
+               AND (NOT ? OR NOT EXISTS(SELECT 1 FROM skill_versions p
+                    WHERE p.skill_id=s.id AND p.state='proposed' AND p.id<>v.id)))",
             params![
                 ws,
                 self.item.id,
                 self.origin,
                 self.item.version,
                 if self.draft { "draft" } else { "active" },
-                if self.draft { "proposed" } else { "current" }
+                if self.draft { "proposed" } else { "current" },
+                self.paired
             ],
             |r| r.get(0),
         )?;
@@ -100,6 +104,12 @@ impl Kept {
         }
         Ok(())
     }
+}
+
+pub(in crate::catalog) async fn check_companion(c: &Ctx, e: &Entry, row: &store::Row) -> Result<Ctx> {
+    let kept = kept_skill(&crate::catalog::hands(c), e, row, true).await?;
+    let ws = c.workspace()?.to_owned();
+    Ok(c.clone().with_write_check(move |db| kept.check(db, &ws)))
 }
 
 async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row, paired: bool) -> Result<Kept> {
@@ -120,6 +130,7 @@ async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row, paired: bool) -> Resul
     let scoped = format!("playbook:{origin}:{}", row.id);
     let companion = paired && skill["origin"] == scoped;
     let kept = Kept {
+        paired,
         draft: companion && skill["state"] == "draft",
         origin: if companion { scoped } else { origin },
         installation: row.id.clone(),

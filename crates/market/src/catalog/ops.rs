@@ -60,9 +60,17 @@ pub struct MarketInstallation {
 }
 
 fn words_match(l: &MarketListing, q: &str) -> bool {
-    let hay =
+    let mut hay =
         format!("{} {} {} {} {} {}", l.title, l.summary, l.category, l.kind.as_str(), l.id, l.publisher.name)
             .to_lowercase();
+    if let Some(app) = &l.app_review {
+        for skill in &app.skills {
+            for text in [&skill.id, &skill.title, &skill.summary].into_iter().chain(&skill.description) {
+                hay.push(' ');
+                hay.push_str(&text.to_lowercase());
+            }
+        }
+    }
     q.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }
 
@@ -220,7 +228,7 @@ async fn update_facts(c: Ctx, v: Value) -> Facts {
     let Ok((all, _)) = sources::all(&c).await else { return f };
     let Ok(e) = sources::pick(&all, kind, &row.package_id, row.source["id"].as_str()) else { return f };
     let Some(p) = e.package() else { return f };
-    f.content = Some(p.hash.clone());
+    f.content = super::companions::update_hash(e, &all).ok();
     f.object_id = Some(row.id.clone());
     f.summary = Some(summary(
         &format!("Update to {}", p.manifest.version),
@@ -306,7 +314,7 @@ pub fn register(s: &mut Setup) {
             .facts_in(|c: Ctx, v: Value| async move {
                 let mut f = Facts::default();
                 if let Some(id) = v["installation"].as_str()
-                    && let Ok(plan) = life::Plan::read(&c, id)
+                    && let Ok(plan) = life::Plan::read(&c, id).await
                 {
                     let r = plan.row;
                     f.content = Some(plan.review.revision);

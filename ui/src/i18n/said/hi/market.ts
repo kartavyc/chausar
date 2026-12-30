@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review the matching skill first. Your saved copy will stay as it is.":
+    "पहले साथ दिए गए कौशल की जाँच करें। आपकी सहेजी गई कॉपी वैसी ही रहेगी।",
+  "Keeps installed": "इंस्टॉल रहेगा",
   "Review the skill {title}": "{title} कौशल जाँचें",
   "Check the app in Connections and its skills in Marketplace before trying again.":
     "फिर कोशिश करने से पहले कनेक्शन में ऐप और मार्केटप्लेस में उसके कौशल जाँचें।",

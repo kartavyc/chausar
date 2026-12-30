@@ -4,6 +4,7 @@
 pub(super) mod paired;
 mod removal;
 mod template;
+pub(super) use template::{check_companion, same_source};
 
 use crate::install::lease;
 pub use removal::{MarketRemoval, MarketRemoveInput, MarketRemoved};
@@ -325,7 +326,7 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
 
 /// The installed package with its next steps and health.
 pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstalled> {
-    let plan = Plan::read(c, id)?;
+    let plan = Plan::read(c, id).await?;
     let with = plan.linked().map(|r| r.title.clone()).collect();
     let mut steps = vec![];
     if plan.row.kind == "mcp" && plan.row.state == "installed" {
@@ -439,7 +440,10 @@ async fn switch(
     let ws = c.workspace()?.to_string();
     let o = super::hands(c);
     let old = package::parse(row.files.clone())?;
-    let (items, notes) = kinds::change(&o, &row.items, &old, new, values).await?;
+    let (items, notes) = match super::companions::change_draft(&o, row, new).await? {
+        Some(items) => (items, vec![]),
+        None => kinds::change(&o, &row.items, &old, new, values).await?,
+    };
     let prev = Previous { version: row.version.clone(), hash: row.hash.clone(), files: row.files.clone() };
     c.write(|tx| {
         tx.execute(
@@ -463,10 +467,11 @@ pub async fn update(c: &Ctx, i: MarketUpdateInput) -> Result<MarketInstalled> {
     if !package::newer(&p.manifest.version, &row.version) {
         return Err(Error::conflict("There is no newer version.").recovery("It is already up to date."));
     }
-    if p.hash != i.content {
+    let reviewed = super::companions::update_hash(e, &all)?;
+    if reviewed != i.content {
         return Err(Error::conflict("The new version changed since you looked at it.")
             .recovery("Open it again and agree to what it shows now.")
-            .data(json!({"content": p.hash})));
+            .data(json!({"content": reviewed})));
     }
     if row.publisher["id"] != p.manifest.publisher.id.as_str()
         || row.publisher["key"].as_str() != e.identity.key()
@@ -486,6 +491,10 @@ pub async fn update(c: &Ctx, i: MarketUpdateInput) -> Result<MarketInstalled> {
         .recovery("Keep the version you have."));
     }
     let here = preview::here(c, &all).await?;
+    let mut guarded = c.clone();
+    if kind == PackageKind::Mcp {
+        guarded = super::companions::check_update(c, &row, e, &all, &here).await?;
+    }
     for dep in &p.manifest.needs.packages {
         let (k, id) = dep.split_once('/').unwrap_or_default();
         if !here.installed.iter().any(|r| r.kind == k && r.package_id == id) {
@@ -496,7 +505,7 @@ pub async fn update(c: &Ctx, i: MarketUpdateInput) -> Result<MarketInstalled> {
         }
     }
     c.read(|db| super::community::current(db, &e.source.id, p))?;
-    switch(c, &row, p, &i.values, "updated").await
+    switch(&guarded, &row, p, &i.values, "updated").await
 }
 
 pub async fn rollback(c: &Ctx, installation: &str) -> Result<MarketInstalled> {

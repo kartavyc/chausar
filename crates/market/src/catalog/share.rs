@@ -301,11 +301,12 @@ pub async fn source_add(c: &Ctx, i: MarketSourceAdd) -> Result<store::Source> {
         _ => return Err(Error::invalid("A source is a folder or an address.")),
     };
     c.write(|tx| {
+        keep(tx, &ws, &id, &kept)?;
+        let etag = super::refresh::seal(tx, &ws, &id, etag.as_deref())?;
         tx.execute(
             "INSERT INTO market_sources(id, workspace_id, kind, location, title, organisation, read_at, created_at, etag) VALUES (?1,?2,?3,?4,?5,?6,?7,?7,?8)",
             params![id, ws, i.kind, loc, title, i.organisation as i64, tx.now, etag],
         )?;
-        keep(tx, &ws, &id, &kept)?;
         tx.emit(NewEvent::new(&ws, "market", "source_added", &id, json!({})))?;
         Ok(())
     })?;
@@ -335,11 +336,12 @@ pub async fn source_refresh(c: &Ctx, id: &str) -> Result<store::Source> {
         .ok_or_else(|| Error::not_found("source", id))?;
     if s.kind == "address" {
         let (etag, revision) = c.read(|db| {
-            Ok(db.query_row(
+            let (saved, revision) = db.query_row(
                 "SELECT etag, refresh_revision FROM market_sources WHERE workspace_id=? AND id=?",
                 params![ws, id],
                 |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)),
-            )?)
+            )?;
+            Ok((super::refresh::prior(db, &ws, id, saved.as_deref())?, revision))
         })?;
         let got = super::refresh::fetch(&s.location, etag.as_deref()).await;
         c.write(|tx| {
@@ -356,10 +358,19 @@ pub async fn source_refresh(c: &Ctx, id: &str) -> Result<store::Source> {
                 Ok(copy) => {
                     if let Some(packages) = &copy.packages {
                         keep(tx, &ws, id, packages)?;
+                    } else {
+                        let saved: Option<String> = tx.query_row(
+                            "SELECT etag FROM market_sources WHERE workspace_id=? AND id=?",
+                            params![ws,id], |r| r.get(0),
+                        )?;
+                        if super::refresh::prior(tx, &ws, id, saved.as_deref())? != etag {
+                            return Err(Error::conflict("The source changed. Check the saved list again."));
+                        }
                     }
+                    let sealed = super::refresh::seal(tx, &ws, id, copy.etag.as_deref())?;
                     tx.execute(
                         "UPDATE market_sources SET problem=NULL, read_at=?, etag=? WHERE workspace_id=? AND id=?",
-                        params![tx.now, copy.etag, ws, id],
+                        params![tx.now, sealed, ws, id],
                     )?;
                 }
                 Err(e) => {

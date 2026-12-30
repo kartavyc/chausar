@@ -13,6 +13,7 @@ import { go, useQueryValue } from "@/shell/router";
 import { effectWords } from "@/features/connections/words";
 import { PreviewButton, ReviewFromPreview } from "./public-preview";
 import { ReviewLinkedPlugin } from "./linked-plugin";
+import { useRefreshCatalog } from "./updates";
 import { PackageReview } from "./package-review";
 import { Launch } from "./launch";
 import { Assignment } from "./assignment";
@@ -58,7 +59,8 @@ export default function PackagePanel({ id }: PanelProps) {
 
 function CatalogPackage({ id }: PanelProps) {
   const pinned = parseSuggestion(id);
-  const ref = pinned ?? parseRef(id);
+  const review = /^review\/([a-f0-9]{64})\/((?:skill|mcp)\/[a-z0-9-]+@[a-zA-Z0-9_-]+)$/.exec(id);
+  const ref = pinned ?? parseRef(review?.[2] ?? id);
   const page = useOp(
     "market.get",
     { kind: ref.kind, id: ref.id, source: ref.source ?? null },
@@ -75,14 +77,23 @@ function CatalogPackage({ id }: PanelProps) {
     <Panel title={kindName(ref.kind)}>
       <Load query={page} rows={6}>
         {(d) =>
-          pinned && !sameSuggestion(pinned, d) ? (
+          review &&
+          (d.content !== review[1] ||
+            d.kind !== ref.kind ||
+            d.id !== ref.id ||
+            d.source.id !== ref.source) ? (
+            <div className="space-y-3">
+              <p role="status">{t("This package changed. Close it and review the new version.")}</p>
+              <Button onClick={() => openPanel("package", review[2]!)}>{t("Review current copy")}</Button>
+            </div>
+          ) : pinned && !sameSuggestion(pinned, d) ? (
             <p role="status">
               {t("This exact package is unavailable. Check the marketplace for a current version.")}
             </p>
           ) : pinned ? (
             <PinnedPage pinned={pinned} reference={id} d={d} />
           ) : (
-            <Page d={d} />
+            <Page d={d} linked={!!review} key={id} />
           )
         }
       </Load>
@@ -337,7 +348,7 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
 
       {d.changes.length > 0 && (
         <Section title={t("What changed")}>
-          <Facts rows={d.changes.map((c) => [c.version, c.text])} />
+          <Facts rows={d.changes.map((c) => [c.version, ours(d.identity.kind === "built_in", c.text)])} />
         </Section>
       )}
 
@@ -512,8 +523,12 @@ function Mine({
 /** What the newer version changes, what it adds that it may do, and the button to take it. */
 function Update({ d }: { d: Detail }) {
   const u = d.update_changes;
+  const refresh = useRefreshCatalog();
   const update = useAction("market.update", {
-    onSuccess: (v) => toast(t("Updated to {version}", { version: v.version })),
+    onSuccess: (v) => {
+      refresh();
+      toast(t("Updated to {version}", { version: v.version }));
+    },
   });
   const may = useMay("market.update");
   if (!u || !d.installed) return null;
@@ -527,7 +542,9 @@ function Update({ d }: { d: Detail }) {
           </Status>
         </p>
       )}
-      {u.changes.length > 0 && <Facts rows={u.changes.map((c) => [c.version, c.text])} />}
+      {u.changes.length > 0 && (
+        <Facts rows={u.changes.map((c) => [c.version, ours(d.identity.kind === "built_in", c.text)])} />
+      )}
       {u.new_powers.length > 0 && (
         <>
           <p className="mt-3 text-fg2">{t("It may also do these, which yours does not:")}</p>
@@ -550,15 +567,29 @@ function Update({ d }: { d: Detail }) {
           busy={update.isPending}
           onClick={async () => {
             if (
-              u.new_powers.length &&
+              (u.new_powers.length || d.kind === "skill" || !!d.app_review?.skills.length) &&
               !(await confirm({
-                title: t("Allow new permissions for {title}?", { title: d.title }),
-                about: u.new_powers.map((p) => said(p.words)).join(" · "),
+                title: t("Update {title} to {version}?", {
+                  title: ours(d.identity.kind === "built_in", d.title),
+                  version: u.to,
+                }),
+                about: [
+                  d.kind === "skill"
+                    ? t(
+                        "This replaces the saved instructions. A draft stays a draft. Agents already using the skill will use the new version.",
+                      )
+                    : d.kind === "mcp"
+                      ? t("Your account, tool choices and saved skills stay as they are.")
+                      : "",
+                  ...u.new_powers.map((p) => said(p.words)),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
                 action: t("Update to {version}", { version: u.to }),
               }))
             )
               return;
-            update.mutate({ installation, content: u.content });
+            update.mutate({ installation, content: u.content }, { onError: refresh });
           }}
         >
           {t("Update to {version}", { version: u.to })}

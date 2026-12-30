@@ -2,11 +2,12 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { ours } from "./catalog-hi";
 import { packageRef } from "./index";
 import { Plain } from "./skill-resources";
 import type { Detail } from "./words";
 
-type Copy = { files?: Record<string, string>; source?: string };
+type Copy = { files?: Record<string, string>; source?: string; content?: string };
 type Snapshot = Copy & { parts?: Record<string, Copy> };
 
 // Render only inert source text, even for Markdown, images, HTML and program arguments.
@@ -23,8 +24,14 @@ export function PackageReview({ d, links = false }: { d: Detail; links?: boolean
   ];
   return (
     <div className="space-y-2 text-sm">
-      {groups.map(({ kind, id, title, version, files, copy }, i) => {
+      {groups.map(({ kind, id, title, version, files, identity, copy }, i) => {
         const source = copy?.source;
+        const companion =
+          i > 0 && kind === "skill" && d.kind === "mcp"
+            ? d.app_review?.skills.find((s) => s.id === id)
+            : undefined;
+        const local = identity?.kind === "built_in";
+        const label = ours(local, title);
         const paths = files.filter(
           (f) => typeof copy?.files?.[f.path] === "string" && f.path !== "package.sig",
         );
@@ -33,9 +40,20 @@ export function PackageReview({ d, links = false }: { d: Detail; links?: boolean
           ["server.yaml", "SKILL.md", "instructions.md", "agent.yaml"].includes(path) ? 0 : 1;
         return (
           <div key={kind + "/" + id} className="space-y-1">
+            {companion && (
+              <div className="wrap-anywhere">
+                <bdi className="font-medium">{ours(local, companion.title)}</bdi> · {companion.version}
+                <bdi className="block text-fg2">{ours(local, companion.summary)}</bdi>
+                {companion.description && companion.description !== companion.summary && (
+                  <bdi className="block">{ours(local, companion.description)}</bdi>
+                )}
+                {companion.status === "update" && <p>{t("Skill update available")}</p>}
+                {companion.status === "conflict" && <p>{t("Different saved copy")}</p>}
+              </div>
+            )}
             <details>
               <summary className="cursor-pointer font-medium wrap-anywhere">
-                {t("Review files")} · <bdi>{title}</bdi> · {version}
+                {t("Review files")} · <bdi>{label}</bdi> · {version}
               </summary>
               {paths
                 .sort((a, b) => priority(a.path) - priority(b.path))
@@ -46,14 +64,27 @@ export function PackageReview({ d, links = false }: { d: Detail; links?: boolean
                   </details>
                 ))}
             </details>
-            {links && i > 0 && source && (
-              <Button
-                size="sm"
-                onClick={() => openPanel("package", packageRef({ kind, id, source: { id: source } }))}
-              >
-                {t("Review {name}", { name: title })}
-              </Button>
-            )}
+            {links &&
+              i > 0 &&
+              source &&
+              (d.kind !== "mcp" ||
+                (companion &&
+                  companion.status !== "new" &&
+                  source === d.source.id &&
+                  /^[a-f0-9]{64}$/.test(copy.content ?? ""))) && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const ref = packageRef({ kind, id, source: { id: source } });
+                    openPanel(
+                      "package",
+                      companion && copy.content ? "review/" + copy.content + "/" + ref : ref,
+                    );
+                  }}
+                >
+                  {t("Review {name}", { name: label })}
+                </Button>
+              )}
           </div>
         );
       })}

@@ -1,4 +1,15 @@
 export const appHi = {
+  "Added source": "जोड़ा गया स्रोत",
+  "Review current copy": "मौजूदा कॉपी जाँचें",
+  "Skill update available": "कौशल का नया संस्करण उपलब्ध है",
+  "Different saved copy": "सहेजी गई कॉपी अलग है",
+  "You can also review the app with a skill. Connecting here won’t install it.":
+    "आप ऐप के साथ मिलने वाला कौशल भी जाँच सकते हैं। यहाँ खाता जोड़ने पर कौशल इंस्टॉल नहीं होगा।",
+  "Update {title} to {version}?": "क्या {title} को संस्करण {version} पर अपडेट करें?",
+  "This replaces the saved instructions. A draft stays a draft. Agents already using the skill will use the new version.":
+    "सहेजे गए निर्देश बदल जाएँगे। मसौदा मसौदा ही रहेगा। जो एजेंट इस कौशल का इस्तेमाल कर रहे हैं वे नया संस्करण इस्तेमाल करेंगे।",
+  "Your account, tool choices and saved skills stay as they are.":
+    "आपका खाता, चुने हुए टूल और सहेजे हुए कौशल वैसे ही रहेंगे।",
   "Showing the last saved list. You can still review these packages.":
     "पिछली सहेजी गई सूची दिख रही है। आप अब भी ये पैकेज जाँच सकते हैं।",
   "Last checked successfully": "पिछली सफल जाँच",

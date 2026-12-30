@@ -10,6 +10,7 @@
 
 mod agent_template;
 pub mod community;
+mod companions;
 pub mod content;
 pub mod custom;
 pub mod guard;

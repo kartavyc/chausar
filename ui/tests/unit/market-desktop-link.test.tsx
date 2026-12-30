@@ -29,6 +29,7 @@ vi.mock("@/engine", async (load) => ({
   useCall: () => fixture.write,
   useAction: () => ({ mutate: fixture.write }),
   useOp: (op: string) => {
+    if (op === "market.get") return fixture.response();
     if (op === "mcp.list") return { data: [], refetch: vi.fn() };
     if (op === "market.installed") return { data: { items: [], problems: [] } };
     if (op === "devices.team_integration_policy") return { data: { allow_personal_integrations: true } };
@@ -196,4 +197,27 @@ it("opens eight local reviews without taking a program, arguments or consent fro
   fixture.owner = false;
   visit("/market?view=apps&app=service-obsidian");
   expect(render()).not.toMatch(/Add program|OBSIDIAN_API_KEY/);
+});
+
+it("does not follow a changed package or a namesake from an app search result", () => {
+  const content = "d".repeat(64);
+  const id = "review/" + content + "/mcp/notion@chausar";
+  fixture.params.set("install", "1");
+  const render = () => renderToStaticMarkup(<PackagePanel id={id} />);
+  for (const change of [
+    { content: "c".repeat(64) },
+    { source: { ...plugin.source, id: "msr_other" } },
+    { id: "notes" },
+  ]) {
+    fixture.response.mockReturnValue({ data: { ...plugin, content, ...change } });
+    const page = render();
+    expect(page).toContain("Review current copy");
+    expect(page).not.toContain(plugin.summary);
+    expect(page).not.toContain(">Install<");
+  }
+  fixture.response.mockReturnValue({ data: { ...plugin, content } });
+  const page = render();
+  expect(page).toContain(plugin.summary);
+  expect(page).toContain(">Install<");
+  expect(page).not.toContain("Package install confirmation");
 });

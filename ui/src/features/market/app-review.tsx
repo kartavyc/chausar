@@ -1,3 +1,4 @@
+import { DirectoryPackage } from "./app-companions";
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { useState } from "react";
 import { useWorkspace } from "@/engine";
@@ -89,6 +90,7 @@ export function AppReview({
             <p className="text-fg2">{guide.example}</p>
           </div>
         )}
+        {guide && !target.account && guide.url === url && <DirectoryPackage id={guide.id} url={url} />}
         {needs && <p>{needs}</p>}
         {guide?.web && !server && (
           <p className="text-sm text-fg2">

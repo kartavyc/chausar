@@ -1,6 +1,11 @@
 //! A chat suggestion is a reference to one immutable, built-in package. Catalogues supplied
 //! by a workspace never decide what another person sees under a suggestion from an agent.
-use super::{package::PackageKind, shipped, sources::BUILT_IN, store};
+use super::{
+    life,
+    package::PackageKind,
+    sources::{self, BUILT_IN},
+    store,
+};
 use chausar_kernel::{Ctx, Error, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -40,24 +45,29 @@ fn suggest(c: &Ctx, i: MarketSuggest) -> Result<MarketSuggestion> {
         SuggestionKind::Mcp => PackageKind::Mcp,
         SuggestionKind::Dashboard => PackageKind::Dashboard,
     };
-    let p = shipped::packages()
-        .into_iter()
-        .find(|p| {
-            let m = &p.manifest;
-            m.kind == kind && m.id == i.id && m.publisher.id == BUILT_IN && m.needs.packages.is_empty()
+    let all = sources::built_in();
+    let p = all
+        .iter()
+        .find(|x| {
+            x.kind == kind
+                && x.id == i.id
+                && x.publisher.id == BUILT_IN
+                && (kind == PackageKind::Mcp
+                    || x.package().is_some_and(|p| p.manifest.needs.packages.is_empty()))
         })
         .ok_or_else(|| {
             Error::invalid(
                 "Choose a built-in skill, workflow, dashboard or tool server from the marketplace.",
             )
         })?;
+    let content = life::plan_hash(&life::order(&all, p, &[])?);
     let installed = c.read(|db| store::find(db, ws, kind.as_str(), &i.id))?;
     let ours = installed.as_ref().is_some_and(|row| row.source["id"] == BUILT_IN);
     Ok(MarketSuggestion {
-        reference: format!("{}/{}@{BUILT_IN}~{}", kind.as_str(), i.id, p.hash),
-        title: p.manifest.title,
-        summary: p.manifest.summary,
-        version: p.manifest.version,
+        reference: format!("{}/{}@{BUILT_IN}~{content}", kind.as_str(), i.id),
+        title: p.title.clone(),
+        summary: p.summary.clone(),
+        version: p.version.clone(),
         installed: ours,
         another_source_installed: installed.is_some() && !ours,
     })

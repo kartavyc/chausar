@@ -3,11 +3,10 @@ import { useAction, useOp, type Output } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, ErrorNote, Progress, Time, confirm, toast } from "@/kit";
-import { openPanel } from "@/shell/panel";
+import { AppPackageChoice, appMatches } from "./app-companions";
 import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { packageRef } from "./index";
-import { ours } from "./catalog-hi";
 import { useRefreshCatalog } from "./updates";
 
 type Source = Output<"market.sources">[number];
@@ -36,15 +35,12 @@ export function AppPackages({ query }: { query: string }) {
   const found = useOp("market.search", { kind: "mcp" }, { topics: ["mcp_servers", "skills"] });
   const refresh = useAction("market.source_refresh", { onSuccess: () => toast(t("Read again")) });
   const [expanded, expand] = useState(false);
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = query.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
   const items =
     found.data?.items.filter((x) => {
       if (!x.companion_skills?.length && x.source.kind !== "address" && x.source.kind !== "folder")
         return false;
-      const text = [x.title, x.summary, x.source.title, x.publisher.name, x.id, ...(x.companion_skills ?? [])]
-        .join(" ")
-        .toLowerCase();
-      return words.every((word) => text.includes(word));
+      return appMatches(x, words);
     }) ?? [];
   return (
     <section className="my-4 space-y-2 text-sm" aria-label={t("App packages")}>
@@ -80,20 +76,7 @@ export function AppPackages({ query }: { query: string }) {
       {found.error ? (
         <ErrorNote error={found.error} onRetry={() => void found.refetch()} />
       ) : (
-        items.slice(0, expanded ? undefined : 4).map((x) => (
-          <button
-            type="button"
-            className="block w-full rounded-lg border-t border-line px-2 py-2 text-left wrap-anywhere hover:bg-hover"
-            key={packageRef(x)}
-            onClick={() => openPanel("package", packageRef(x))}
-          >
-            <bdi className="font-medium">{ours(x.identity.kind === "built_in", x.title)}</bdi> ·{" "}
-            <bdi>{said(x.source.title)}</bdi> · {x.version}
-            {!!x.companion_skills?.length && (
-              <span className="block text-fg2">{t("Review the app and included skills")}</span>
-            )}
-          </button>
-        ))
+        items.slice(0, expanded ? undefined : 4).map((x) => <AppPackageChoice key={packageRef(x)} x={x} />)
       )}
       {items.length > 4 && !expanded && (
         <Button size="sm" onClick={() => expand(true)}>

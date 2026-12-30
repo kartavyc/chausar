@@ -7,6 +7,18 @@ import { language } from "@/i18n";
 import { said } from "@/i18n/said";
 
 const hi: Record<string, string> = {
+  "Use when a payment has arrived and the owner needs to identify the right invoice or determine why it remains unmatched.":
+    "पैसा आ गया है तो पता करें कि वह किस बिल का है या उसका मिलान क्यों नहीं हो पाया।",
+  "Use to turn a software problem into a reproducible issue for a product team.":
+    "सॉफ़्टवेयर की गड़बड़ी समझाने के लिए वे कदम लिखें जिनसे टीम उसे दोबारा देख सके।",
+  "Use when checking a claim before it reaches a proposal, listing, pitch or customer report.":
+    "किसी दावे को प्रस्ताव, लिस्टिंग, प्रस्तुति या ग्राहक की रिपोर्ट में डालने से पहले उसकी जाँच करें।",
+  "Includes Bug triage to prepare an issue for review. Choose tools separately.":
+    "समस्या की समीक्षा की तैयारी के लिए गड़बड़ी की जाँच वाला कौशल साथ आता है। टूल अलग से चुनें।",
+  "Includes Payment matching to check invoices against incoming payments. Choose tools separately.":
+    "मिली हुई रकम का बिलों से मिलान करने के लिए भुगतान का मिलान वाला कौशल साथ आता है। टूल अलग से चुनें।",
+  "Includes Evidence brief for reviewing sources across pages. Choose tools after signing in.":
+    "अलग-अलग पन्नों पर दिए स्रोतों की जाँच के लिए सबूतों का सार बनाने वाला कौशल साथ आता है। साइन इन के बाद टूल चुनें।",
   "The agent is archived, not deleted: its conversations and files stay, and you can bring it back from Agents.":
     "एजेंट संग्रह में चला जाएगा। उसकी बातचीत और फ़ाइलें रहेंगी। आप उसे एजेंट वाले पन्ने से वापस ला सकते हैं।",
   "The agent is archived. Its conversations and files stay. Skills and routines installed with this template are removed.":

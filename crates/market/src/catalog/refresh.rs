@@ -61,10 +61,11 @@ fn decode(bytes: &[u8]) -> Result<Vec<package::Package>> {
             latest.insert(&p.manifest.id, p);
         }
     }
+    let mut checked = BTreeSet::new();
     for app in out.iter().filter(|p| p.manifest.kind == package::PackageKind::Mcp) {
         for dep in &app.manifest.needs.packages {
             let skill = dep.strip_prefix("skill/").and_then(|id| latest.get(id)).ok_or_else(invalid)?;
-            if !skill.manifest.needs.packages.is_empty() {
+            if checked.insert(dep) && super::companions::description(skill).is_none() {
                 return Err(invalid());
             }
         }
@@ -131,7 +132,10 @@ pub(super) async fn fetch(location: &str, prior: Option<&str>) -> Result<Copy> {
     match res.status() {
         StatusCode::NOT_MODIFIED => {
             let old = prior.ok_or_else(invalid)?;
-            if etag.as_deref().is_some_and(|t| t.trim_start_matches("W/") != old.trim_start_matches("W/")) {
+            if (res.headers().contains_key(header::ETAG) && etag.is_none())
+                || res.headers().get_all(header::ETAG).iter().count() > 1
+                || etag.as_deref().is_some_and(|t| t.trim_start_matches("W/") != old.trim_start_matches("W/"))
+            {
                 return Err(invalid());
             }
             return Ok(Copy { packages: None, etag: etag.or_else(|| Some(old.to_owned())) });
@@ -154,4 +158,47 @@ pub(super) async fn fetch(location: &str, prior: Option<&str>) -> Result<Copy> {
         bytes.extend_from_slice(&chunk);
     }
     Ok(Copy { packages: Some(decode(&bytes)?), etag })
+}
+
+// Keep a local digest with the private HTTP validator. A missing row (including
+// the last row), changed file or partial restore needs a full copy, not a 304.
+// Old bare ETags are renewed on the next owner-requested refresh.
+fn digest(db: &rusqlite::Connection, ws: &str, id: &str) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let mut query = db.prepare_cached(
+        "SELECT kind, package_id, version, hash, files FROM market_kept
+         WHERE workspace_id=? AND source_id=? ORDER BY kind, package_id, version",
+    )?;
+    let mut rows = query.query([ws, id])?;
+    while let Some(row) = rows.next()? {
+        for i in 0..5 {
+            let field: String = row.get(i)?;
+            hash.update((field.len() as u64).to_be_bytes());
+            hash.update(field.as_bytes());
+        }
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
+pub(super) fn seal(
+    db: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+    tag: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(tag) = tag else { return Ok(None) };
+    Ok(Some(serde_json::to_string(&(tag, digest(db, ws, id)?))?))
+}
+
+pub(super) fn prior(
+    db: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+    saved: Option<&str>,
+) -> Result<Option<String>> {
+    let Some((tag, expected)) = saved.and_then(|s| serde_json::from_str::<(String, String)>(s).ok()) else {
+        return Ok(None);
+    };
+    Ok((digest(db, ws, id)? == expected && validator(&tag)).then_some(tag))
 }

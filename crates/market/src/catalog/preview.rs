@@ -39,6 +39,8 @@ pub struct MarketListing {
     pub installed: Option<MarketInstalledRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub companion_skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_review: Option<super::companions::MarketAppReview>,
     /// A newer version from the same source and publisher.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<String>,
@@ -369,6 +371,7 @@ pub async fn listing(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> MarketListi
         installed,
         update,
         fits: fits(e, h),
+        app_review: super::companions::review(c, e, all, h),
         companion_skills: e
             .package()
             .filter(|_| e.kind == PackageKind::Mcp)
@@ -558,8 +561,30 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
             }
             for dep in &m.needs.packages {
                 let (k, id) = dep.split_once('/').unwrap_or_default();
-                let have = h.installed.iter().any(|r| r.kind == k && r.package_id == id);
-                let found = all.iter().find(|x| x.kind.as_str() == k && x.id == id);
+                let app = m.kind == PackageKind::Mcp;
+                let found = all
+                    .iter()
+                    .find(|x| x.kind.as_str() == k && x.id == id && (!app || x.source.id == e.source.id));
+                let mut review_first = false;
+                let have = if app {
+                    use super::companions::MarketAppSkillStatus::*;
+                    let status = listing
+                        .app_review
+                        .as_ref()
+                        .and_then(|r| r.skills.iter().find(|s| s.id == id))
+                        .map(|s| s.status);
+                    if matches!(status, Some(Update | Conflict))
+                        || (listing.installed.is_some() && status == Some(New))
+                    {
+                        review_first = true;
+                        if !blocked.iter().any(|w| w == super::companions::REVIEW) {
+                            blocked.push(super::companions::REVIEW.into());
+                        }
+                    }
+                    status == Some(Saved)
+                } else {
+                    h.installed.iter().any(|r| r.kind == k && r.package_id == id)
+                };
                 if found.is_none() && !have {
                     blocked.push(format!("It needs {dep}, which no source of yours has."));
                 }
@@ -568,7 +593,9 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
                     id: dep.clone(),
                     title: found.map_or(dep.clone(), |x| x.title.clone()),
                     ready: have,
-                    words: if have {
+                    words: if review_first {
+                        super::companions::REVIEW.into()
+                    } else if have {
                         "Already installed.".into()
                     } else {
                         "Installed first, from the same place.".into()
@@ -683,7 +710,8 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
                         && matches!(x.kind, PackageKind::Agent | PackageKind::Skill | PackageKind::Mcp)
                     {
                         let key = format!("{}/{}", x.kind.as_str(), x.id);
-                        about["parts"][&key] = json!({"files": xp.files, "source": x.source.id});
+                        about["parts"][&key] =
+                            json!({"files": xp.files, "source": x.source.id, "content": xp.hash});
                     }
                     if x.kind == PackageKind::Mcp
                         && super::content::server(xp).is_ok_and(|s| !s.values.is_empty())
@@ -791,7 +819,7 @@ async fn update_of(c: &Ctx, e: &Entry, all: &[Entry], l: &MarketListing, h: &Her
             .cloned()
             .collect(),
         new_powers,
-        content: np.hash.clone(),
+        content: super::companions::update_hash(new, all).ok()?,
         publisher_changed: row.publisher["id"] != np.manifest.publisher.id.as_str()
             || row.publisher["key"].as_str() != new.identity.key(),
     })
