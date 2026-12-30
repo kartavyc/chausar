@@ -27,9 +27,9 @@ vi.mock("@/engine", async (original) => {
     useOperations: () => ({}),
     useHasAll: () => false,
     useStatus: () => ({ state: "online" }),
-    useOp: (op: string, input: unknown, options?: { enabled?: boolean }) =>
+    useOp: (op: string, input: unknown, options?: { enabled?: boolean; revision?: string }) =>
       useQuery({
-        queryKey: [op, "studio", input],
+        queryKey: [op, "studio", input, options?.revision],
         queryFn: () => desk.read(op, input),
         enabled: options?.enabled,
       }),
@@ -317,6 +317,35 @@ it("refreshes the version in use on immediate reopen and rollback without waitin
   expect(desk.write).toHaveBeenLastCalledWith("skills.rollback", { id: skill.id, version: 1 });
   expect(host.textContent).toContain("Its steps, version 1");
   expect(button("Go back to this one")).toBeUndefined();
+});
+
+it("does not switch to access review when another window accepts the proposal", async () => {
+  skill = proposal("agent:agt_mira", "agent:agt_mira", true);
+  await show(<SkillWindow id={skill.id} onClose={desk.close} />);
+  expect(button("Accept")).toBeDefined();
+  skill = { ...skill, proposed: null, current: version(2, "owner", "current") };
+  await act(async () => client.invalidateQueries({ queryKey: ["skills.get", "studio", { id: skill.id }] }));
+  expect(host.textContent).toContain("Its steps, version 2");
+  expect(host.textContent).toContain("Version 2");
+  expect(button("Done")).toBeUndefined();
+  expect(desk.write).not.toHaveBeenCalled();
+});
+
+it("does not present the last cached version as current after the proposal closes", async () => {
+  const first = version(1, "owner", "current");
+  skill = { ...proposal("owner", "owner", true), proposed: null, current: first };
+  const open = () => show(<SkillWindow id={skill.id} onClose={desk.close} />);
+  await open();
+  expect(host.textContent).toContain("Version 1");
+  await show(<div />);
+  // The decision refreshed the detail, but closing the window cancelled the
+  // matching history read. The original history remains fresh in the cache.
+  skill = { ...skill, current: version(2, "owner", "current") };
+  await client.invalidateQueries({ queryKey: ["skills.get", "studio", { id: skill.id }] });
+  await open();
+  expect(host.textContent).toContain("Its steps, version 2");
+  expect(host.textContent).toContain("Version 2");
+  expect(host.textContent).not.toContain("Version 1");
 });
 
 it("reopens the exact accepted skill from the notice after Home removes its last proposal", async () => {

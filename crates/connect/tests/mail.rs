@@ -559,7 +559,11 @@ async fn smtp_blind_copies_are_in_the_envelope_only() {
     let input = json!({"connection_id":id,"to":"team@example.test", "cc":"visible@example.test",
         "bcc":"blind@example.test; second@example.test", "text":"A note", "key":"copies"});
     let facts = ctx.facts("mail.send", &input).await.unwrap().1;
-    ctx.call("mail.send", input.clone()).await.unwrap();
+    let sent = ctx.call("mail.send", input.clone()).await.unwrap();
+    let receipt = ctx.call("receipts.get", json!({"id":sent["receipt_id"]})).await.unwrap();
+    let summary = receipt["summary"].as_str().unwrap();
+    assert!(summary.contains("Cc: 1"), "{summary}");
+    assert!(!summary.contains("Bcc") && !summary.contains("blind@") && !summary.contains("visible@"));
     ctx.call("mail.send", input).await.unwrap();
     assert_eq!(facts.everyone().map(|a| format!("<{a}>")).collect::<Vec<_>>(), *b.envelope.lock().unwrap());
     assert_eq!(b.envelope.lock().unwrap().len(), 4);

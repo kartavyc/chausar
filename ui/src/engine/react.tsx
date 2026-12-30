@@ -187,6 +187,8 @@ export type OpOptions<T> = {
   enabled?: boolean;
   /** Extra event topics that change this answer, beyond the operation's own area. */
   topics?: string[];
+  /** Isolate snapshots of different revisions without changing the operation input. */
+  revision?: string;
   /** Keep showing the last answer while a new input loads. For search boxes and paging. */
   keep?: boolean;
   /** Re-ask on a timer. Only for things the engine cannot announce, such as the wall clock. */
@@ -207,8 +209,10 @@ export function useOp<N extends OpName>(
   const { engine } = useConnection();
   const workspace = use(WorkspaceContext)?.id ?? null;
   const has = useHas(op);
+  const options = opQuery(engine, workspace, op, input, opts.topics);
   return useQuery<Output<N>, EngineError>({
-    ...opQuery(engine, workspace, op, input, opts.topics),
+    ...options,
+    queryKey: opts.revision === undefined ? options.queryKey : [...options.queryKey, opts.revision],
     enabled: has && (opts.enabled ?? true),
     // Keep search results while typing, never while changing business or operation.
     placeholderData: opts.keep

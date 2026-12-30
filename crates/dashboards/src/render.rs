@@ -344,6 +344,8 @@ pub fn report(doc: &Doc, data: &Map<String, Value>, workspace: &str, when: &str)
             pages += &format!("<h2>{}</h2>", esc(&p.title));
         }
         if crate::reports::is_report(p) {
+            // A report is saved prose, even beside widgets read at export time.
+            pages += r#"<p class="muted"><strong>Saved report.</strong> Its figures stay as written. Check them against the latest dashboard totals.</p>"#;
             // Rebuild from the reviewed source. The live data map is not a trusted source of markup.
             let fragment = crate::reports::parts(&p.widgets[0])
                 .and_then(|(format, body)| crate::report_html::fragment(format, body));

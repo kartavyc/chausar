@@ -201,6 +201,8 @@ for (const language of ["en", "hi"] as const) {
     await key.fill(KEYS.noCredit);
     await dialog.getByRole("button", { name: hi ? "जोड़ें" : "Connect", exact: true }).click();
     await expect.poll(account).toMatchObject({ state: "ready" });
+    // The engine can be ready while the dialog is still submitting and ignores Escape.
+    await expect(dialog.getByRole("button", { name: hi ? "हो गया" : "Done", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await back.click();
     await expect.poll(run).toMatchObject({ state: "done", waiting: [], result });

@@ -415,6 +415,14 @@ pub(crate) async fn run_checked(
         let facts = facts_for(&m, &v, &input);
         let key = action_key(&tool, &input);
         let mut summary = facts.summary.clone().unwrap_or_else(|| v.title.clone());
+        // Someone reconciling a lost SMTP reply needs to know about visible
+        // copies too. Keep the addresses and blind copies out of the summary.
+        if direct && let Some(cc) = input.get("cc").and_then(Value::as_str) {
+            let count = split_addresses(cc).len();
+            if count > 0 {
+                summary.push_str(&format!(", Cc: {count}"));
+            }
+        }
         // The receipt lists the files that go with it.
         let sent: Vec<String> = input
             .get("attachments")

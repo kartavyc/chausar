@@ -123,6 +123,10 @@ async fn preview_does_not_save_and_export_rebuilds_inert_markup() {
     let after = ok(&c, "dashboards.publish_preview", json!({"id":id})).await;
     assert_ne!(before["content"], after["content"]);
     let report = ok(&c, "dashboards.export", json!({"id":id})).await;
+    let export = report["html"].as_str().unwrap();
+    let notice = "Its figures stay as written.";
+    assert!(export.find(notice).unwrap() < export.find("<h2>Actual results</h2>").unwrap());
+    assert!(!preview["html"].as_str().unwrap().contains(notice));
     for page in [&report, &after, &preview] {
         let html = page["html"].as_str().unwrap();
         assert!(html.contains("<h2>Actual results</h2>") && html.contains("Three meetings &amp; one lead"));

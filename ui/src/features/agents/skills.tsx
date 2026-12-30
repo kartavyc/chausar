@@ -184,7 +184,10 @@ function SkillBody({ s, onDone, again }: { s: Skill; onDone: () => void; again: 
   const p = s.proposed;
   // The version the owner read. It stays while a newer one arrives, so the change is said.
   const [read, setRead] = useState(p?.version ?? 0);
-  const review = owner && read > 0 && !p && activeSkill(s) && (s.current?.version ?? 0) >= read;
+  // A cached proposal can disappear after another window accepts it. Only
+  // open the access step for a decision made here and for that exact version.
+  const [accepted, setAccepted] = useState<string>();
+  const review = owner && !!accepted && !p && activeSkill(s) && s.current?.id === accepted;
   const access = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (review) access.current?.focus();
@@ -207,6 +210,7 @@ function SkillBody({ s, onDone, again }: { s: Skill; onDone: () => void; again: 
           onDone={onDone}
           read={read}
           setRead={setRead}
+          reviewAccess={setAccepted}
           again={again}
         />
       ) : s.current ? (
@@ -252,6 +256,7 @@ function Proposal({
   onDone,
   read,
   setRead,
+  reviewAccess,
   again,
 }: {
   s: Skill;
@@ -260,6 +265,7 @@ function Proposal({
   onDone: () => void;
   read: number;
   setRead: (n: number) => void;
+  reviewAccess: (version: string) => void;
   again: () => void;
 }) {
   const words = useProposalWords();
@@ -282,6 +288,7 @@ function Proposal({
         onDone();
         return;
       }
+      if (saved.current) reviewAccess(saved.current.id);
       const agent =
         active.find((a) => a.lead) ?? active[0] ?? team.find((a) => a.workspace_id === saved.workspace_id);
       toast({
@@ -477,7 +484,13 @@ function Diff({ from, to }: { from: string; to: string }) {
 }
 
 function Versions({ s, owner }: { s: Skill; owner: boolean }) {
-  const all = useOp("skills.versions", { id: s.id }, { topics: ["skill_versions"] });
+  // Closing a proposal can cancel its history read. Reopening the new
+  // version must never reuse a list that marks the previous one as current.
+  const all = useOp(
+    "skills.versions",
+    { id: s.id },
+    { topics: ["skill_versions"], revision: s.current?.id ?? "" },
+  );
   const [reading, setReading] = useState<number | null>(null);
   const refresh = useRefreshSkill();
   const back = useAction("skills.rollback", {
