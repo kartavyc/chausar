@@ -5,7 +5,8 @@
  */
 import { BookOpen, MessagesSquare, Workflow } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
-import { useAction, useWorkspace } from "@/engine";
+import type { Skill } from "@/contracts";
+import { useAction, useHasAll, useWorkspace } from "@/engine";
 import { SkillWindow } from "@/features/agents/skills";
 import { t } from "@/i18n";
 import { Button, Dialog, confirm } from "@/kit";
@@ -24,6 +25,7 @@ export type LessonWords = {
   askIntro: string;
   askNote: string;
   workflowNote?: string;
+  skillNote?: string;
 };
 
 export function LessonDialog({
@@ -37,6 +39,7 @@ export function LessonDialog({
   unsaved,
   returnTo,
   children,
+  afterProposal,
 }: {
   name: string;
   goal: string;
@@ -52,6 +55,7 @@ export function LessonDialog({
   returnTo?: RefObject<HTMLElement | null>;
   /** The fields that describe the demonstration. */
   children: ReactNode;
+  afterProposal?: (skill: Skill) => ReactNode;
 }) {
   // The engine creates at most one workflow for this origin, so a retry cannot make a copy.
   const [origin] = useState(
@@ -61,9 +65,10 @@ export function LessonDialog({
   );
   const [review, setReview] = useState(false);
   const [proposal, show] = useState<string | null>(null);
-  const [skill, setSkill] = useState<string>();
+  const [skill, setSkill] = useState<Skill>();
   const [saved, setSaved] = useState<string>();
-  const mayPropose = useMay("skills.propose_lesson");
+  const supportsProposals = useHasAll(["skills.propose_lesson"]);
+  const mayPropose = useMay("skills.propose_lesson") && supportsProposals;
   const maySave = useMay("workflows.save");
   const mayAsk = useMay("messages.send");
   const ws = useWorkspace();
@@ -81,7 +86,7 @@ export function LessonDialog({
       !saved &&
       !(await confirm({
         title: t("Discard this lesson?"),
-        about: t("What you typed has not been saved."),
+        about: t("Your lesson has not been saved."),
         action: t("Discard"),
         danger: true,
       }))
@@ -102,7 +107,7 @@ export function LessonDialog({
     if (kind === "skill") {
       create.mutate(
         { name: title, body, description: goal.trim() },
-        { onSuccess: (s) => setSkill(s.id), onSettled: unlock },
+        { onSuccess: (s) => setSkill(s), onSettled: unlock },
       );
     } else {
       save.mutate(
@@ -153,12 +158,16 @@ export function LessonDialog({
             </p>
             {mayPropose && (
               <Choice
-                text={t(
-                  "After acceptance, agents using all workspace skills can follow this. Tool access stays the same.",
-                )}
+                text={
+                  !skill && words.skillNote
+                    ? words.skillNote
+                    : t(
+                        "After acceptance, agents using all workspace skills can follow this. Tool access stays the same.",
+                      )
+                }
               >
                 {skill ? (
-                  <Button icon={BookOpen} onClick={() => show(skill)}>
+                  <Button icon={BookOpen} onClick={() => show(skill.id)}>
                     {t("Review skill")}
                   </Button>
                 ) : (
@@ -173,6 +182,7 @@ export function LessonDialog({
                 )}
               </Choice>
             )}
+            {skill && afterProposal?.(skill)}
             {maySave && words.workflowNote && (
               <Choice text={words.workflowNote}>
                 {saved ? (

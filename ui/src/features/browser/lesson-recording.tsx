@@ -6,17 +6,50 @@ import { type LessonStep, limit, recordedStep, site } from "./lesson";
 
 export type RecordingLesson = { steps: LessonStep[]; more: boolean };
 
-export function LessonRecording({ choose }: { choose: (lesson: RecordingLesson) => void }) {
+export function LessonRecording({
+  choose,
+  sample,
+}: {
+  choose: (lesson: RecordingLesson) => void;
+  sample?: (page: "record" | "saved") => void;
+}) {
   const available = useHasAll(["browser.recordings", "browser.steps"]);
   const [open, setOpen] = useState(false);
-  if (!available) return null;
   return (
-    <div className="grid justify-items-start gap-2">
-      <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {t("Use a browser recording")}
-      </Button>
-      {open && <RecordingPicker choose={choose} />}
-    </div>
+    <>
+      <div className="grid gap-2 rounded-lg border border-line p-3">
+        <h3 className="font-semibold">{t("Show a stock check")}</h3>
+        {sample ? (
+          <>
+            <p className="text-sm text-fg2">
+              {t(
+                "Use a fictional print order. Only three choices on the sample page are recorded. Your screen, typing and other tabs stay private.",
+              )}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => sample("record")}>
+                {t("Start demonstration")}
+              </Button>
+              <Button size="sm" onClick={() => sample("saved")}>
+                {t("Rehearse a stock check")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-fg2">
+            {t("Draft skills are unavailable here. You can still type an example below.")}
+          </p>
+        )}
+      </div>
+      {available && (
+        <div className="grid justify-items-start gap-2">
+          <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {t("Use a browser recording")}
+          </Button>
+          {open && <RecordingPicker choose={choose} />}
+        </div>
+      )}
+    </>
   );
 }
 

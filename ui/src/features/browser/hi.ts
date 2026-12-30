@@ -1,3 +1,4 @@
+import { stockHi } from "./stock-hi";
 import { contactProfilesHi } from "./contact-profiles-hi";
 import { lessonHi } from "./lesson-hi";
 import { memoryHi } from "./memory-hi";
@@ -5,6 +6,7 @@ import { recentUseHi } from "./recent-use-hi";
 import { savedSigninsHi } from "./saved-signins-hi";
 import { supervisedHi } from "./supervised-hi";
 export const hi = {
+  ...stockHi,
   ...supervisedHi,
   ...savedSigninsHi,
   ...contactProfilesHi,

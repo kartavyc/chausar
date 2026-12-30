@@ -57,5 +57,5 @@ export const lessonHi = {
   "One step included": "एक चरण शामिल है",
   "{n} steps included": "{n} चरण शामिल हैं",
   "Discard this lesson?": "यह पाठ हटाएँ?",
-  "What you typed has not been saved.": "आपका लिखा हुआ सहेजा नहीं गया है।",
+  "Your lesson has not been saved.": "आपका पाठ सहेजा नहीं गया है।",
 };

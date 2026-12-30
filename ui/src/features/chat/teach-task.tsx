@@ -1,13 +1,16 @@
 /**
- * Review a worked example or the action categories from an existing in-app recording.
+ * Teach from a typed example, a sample page or the categories in a saved recording.
  */
 import { type RefObject, useState } from "react";
+import { useHasAll, useWorkspace } from "@/engine";
+import { StockDemo } from "@/features/browser/stock-demo";
+import { SavedChecks } from "@/features/browser/stock-rehearsal";
 import { LessonDialog } from "@/features/browser/lesson-dialog";
 import { LessonRecording, type RecordingLesson } from "@/features/browser/lesson-recording";
 import { BrowserLesson } from "@/features/browser/teach";
 import { t } from "@/i18n";
-import { Field, Input, Textarea } from "@/kit";
-import { useOwner } from "@/shell/role";
+import { Button, Dialog, Field, Input, Textarea } from "@/kit";
+import { useOwner, useMay } from "@/shell/role";
 import { stepLines, taskLesson, taskStepLimit } from "./teach-task-lesson";
 
 export function TeachTask({
@@ -20,6 +23,11 @@ export function TeachTask({
   returnTo?: RefObject<HTMLElement | null>;
 }) {
   const owner = useOwner();
+  const ws = useWorkspace();
+  const available = useHasAll(["skills.propose_lesson", "skills.list", "skills.get"]);
+  const mayPropose = useMay("skills.propose_lesson");
+  const supported = owner && available && mayPropose;
+  const [demo, setDemo] = useState<{ workspace: string; page: "record" | "saved" | "interrupted" }>();
   const [recording, setRecording] = useState<RecordingLesson>();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
@@ -28,6 +36,28 @@ export function TeachTask({
   const [result, setResult] = useState("");
   const steps = stepLines(typed);
   const tooMany = steps.length > taskStepLimit;
+  if (demo) {
+    const back = () => setDemo(undefined);
+    if (!supported || demo.workspace !== ws.id || demo.page === "interrupted") {
+      if (demo.page !== "interrupted") setDemo({ ...demo, page: "interrupted" });
+      return (
+        <Dialog
+          open
+          title={t("Stock check interrupted")}
+          about={t(
+            "Unsaved steps were discarded. Check the workspace and owner access before starting again.",
+          )}
+          onOpenChange={(open) => {
+            if (!open) close();
+          }}
+          returnTo={returnTo}
+          actions={<Button onClick={close}>{t("Back to chat")}</Button>}
+        />
+      );
+    }
+    if (demo.page === "saved") return <SavedChecks close={back} />;
+    return <StockDemo back={back} adapt={adapt} returnTo={returnTo} />;
+  }
   if (recording && owner) {
     return (
       <BrowserLesson {...recording} adapt={adapt} close={() => setRecording(undefined)} returnTo={returnTo} />
@@ -43,7 +73,7 @@ export function TeachTask({
         heading: t("Teach a task"),
         reviewHeading: t("Review task lesson"),
         about: t(
-          "Type a worked example. Nothing is recorded or run. Use made-up details, not passwords or private information.",
+          "Teach with an example. Use made-up details and leave out passwords and private information.",
         ),
         askIntro: t(
           "Adapt this task lesson into a reusable checklist. Ask about missing details. Do not run it or save changes.",
@@ -60,7 +90,12 @@ export function TeachTask({
       unsaved={!!(name || goal || example || typed || result)}
       returnTo={returnTo}
     >
-      {owner && <LessonRecording choose={setRecording} />}
+      {owner && (
+        <LessonRecording
+          choose={setRecording}
+          sample={supported ? (page) => setDemo({ workspace: ws.id, page }) : undefined}
+        />
+      )}
       <Field label={t("Lesson name")}>
         <Input
           maxLength={64}

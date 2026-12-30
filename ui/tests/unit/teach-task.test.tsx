@@ -342,3 +342,37 @@ it("shows the picker in Hindi only for an owner with recording support", async (
   await click("ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें");
   expect(host.textContent).toContain("इस वर्कस्पेस में ब्राउज़र की कोई रिकॉर्डिंग नहीं है।");
 });
+
+it("offers the sample page only to owners with draft support, without reading any recordings", async () => {
+  fixture.owner = false;
+  await render();
+  expect(button("Start demonstration")).toBeUndefined();
+  expect(button("Rehearse a stock check")).toBeUndefined();
+  fixture.owner = true;
+  fixture.browser = false;
+  await render();
+  expect(host.textContent).toContain("Draft skills are unavailable here.");
+  expect(button("Start demonstration")).toBeUndefined();
+  fixture.browser = true;
+  fixture.may = (op) => op !== "skills.propose_lesson";
+  await render();
+  expect(button("Start demonstration")).toBeUndefined();
+  expect(fixture.reads).not.toHaveBeenCalled();
+});
+
+it("losing owner access interrupts capture permanently even when access returns", async () => {
+  await click("Start demonstration");
+  await click("Open order 104");
+  expect(host.textContent).toContain("1 of 3 steps");
+  fixture.owner = false;
+  await render();
+  fixture.owner = true;
+  await render();
+  expect(host.textContent).toContain("Stock check interrupted");
+  expect(host.textContent).not.toContain("1 of 3 steps");
+  await click("Back to chat");
+  expect(close).toHaveBeenCalledOnce();
+  expect(fixture.reads).not.toHaveBeenCalled();
+  expect(fixture.writes).not.toHaveBeenCalled();
+  expect(adapt).not.toHaveBeenCalled();
+});

@@ -1,8 +1,8 @@
 export const teachTaskHi = {
   "Teach a task": "कोई काम सिखाएँ",
   "Review task lesson": "काम का पाठ जाँचें",
-  "Type a worked example. Nothing is recorded or run. Use made-up details, not passwords or private information.":
-    "हल किया हुआ एक उदाहरण लिखें। कुछ भी रिकॉर्ड या चलाया नहीं जाता। पासवर्ड या निजी जानकारी नहीं, काल्पनिक विवरण लिखें।",
+  "Teach with an example. Use made-up details and leave out passwords and private information.":
+    "एक उदाहरण से सिखाएँ। काल्पनिक विवरण इस्तेमाल करें और पासवर्ड या निजी जानकारी शामिल न करें।",
   "Adapt this task lesson into a reusable checklist. Ask about missing details. Do not run it or save changes.":
     "इस काम के पाठ को दोबारा इस्तेमाल करने लायक जाँच सूची में बदलें। अधूरी जानकारी के बारे में पूछें। इसे चलाएँ या बदलाव सहेजें नहीं।",
   "Append a request to adapt this lesson to this chat draft. You decide whether to send it.":
