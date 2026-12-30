@@ -109,6 +109,32 @@ pub(super) async fn control(m: &mut Imap, command: &str) -> Result<(Lines, Strin
     m.n += 1;
     let tag = format!("a{} ", m.n);
     m.l.write("IMAP", false, format!("{tag}{command}\r\n").as_bytes()).await?;
+    completion(m, &tag, None).await
+}
+
+// A synchronizing literal keeps the words on this computer until the
+// selected server asks for them. Use the same bounds as other control replies.
+pub(super) async fn append(
+    m: &mut Imap,
+    folder: &str,
+    data: &[u8],
+    check: &(dyn Fn() -> Result<()> + Sync),
+) -> Result<String> {
+    m.n += 1;
+    let tag = format!("a{} ", m.n);
+    let command = format!("{tag}APPEND {} (\\Draft \\Seen) {{{}}}\r\n", quote(folder), data.len());
+    m.l.write("IMAP", false, command.as_bytes()).await?;
+    let (rows, status) = completion(m, &tag, Some((data, check))).await?;
+    if rows.iter().any(|(line, _)| line.to_ascii_uppercase().starts_with("* OK [UIDVALIDITY ")) {
+        return Err(net("IMAP", true, "mailbox validity announced during APPEND"));
+    }
+    Ok(status)
+}
+
+type Literal<'a> = (&'a [u8], &'a (dyn Fn() -> Result<()> + Sync));
+
+async fn completion(m: &mut Imap, tag: &str, mut pending: Option<Literal<'_>>) -> Result<(Lines, String)> {
+    let appending = pending.is_some();
     let mut reader =
         Reader { l: &mut m.l, left: 64 * 1024, keep: 8192, data: vec![], over: false, tail: vec![] };
     let mut lines = vec![];
@@ -123,14 +149,33 @@ pub(super) async fn control(m: &mut Imap, command: &str) -> Result<(Lines, Strin
         if status(line, "*", "BYE") {
             return Err(net("IMAP", false, "closed"));
         }
-        if let Some(rest) = line.strip_prefix(&tag) {
-            return if rest.split_ascii_whitespace().next().is_some_and(|s| s.eq_ignore_ascii_case("OK")) {
+        if pending.is_some() && line.to_ascii_uppercase().starts_with("* OK [UIDVALIDITY ") {
+            return Err(Error::invalid("The mail server refused the request."));
+        }
+        if let Some((bytes, check)) = pending
+            && (line == "+" || line.starts_with("+ "))
+        {
+            check()?;
+            reader.l.write("IMAP", true, bytes).await?;
+            reader.l.write("IMAP", true, b"\r\n").await?;
+            pending = None;
+        } else if let Some(rest) = line.strip_prefix(tag) {
+            return if pending.is_none()
+                && rest.split_ascii_whitespace().next().is_some_and(|s| s.eq_ignore_ascii_case("OK"))
+            {
                 Ok((lines, rest.into()))
+            } else if appending
+                && pending.is_none()
+                && !status(line, tag.trim(), "NO")
+                && !status(line, tag.trim(), "BAD")
+            {
+                Err(net("IMAP", true, "an unexpected APPEND completion"))
             } else {
                 Err(Error::invalid("The mail server refused the request."))
             };
+        } else {
+            lines.push((line.to_owned(), None));
         }
-        lines.push((line.to_owned(), None));
         reader.data.clear();
     }
 }

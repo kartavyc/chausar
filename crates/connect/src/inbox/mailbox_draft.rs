@@ -1,0 +1,318 @@
+//! An explicit mailbox copy, independent of autosave and of the outbox.
+//! Only confirmed receipts identify managed copies. Never adopt a message
+//! because a header, a search result or the caller says it belongs to us.
+use super::*;
+use crate::{
+    adapters::{
+        email,
+        mail::drafts::{Copy, Mailbox, changed},
+    },
+    connection, content_hash,
+};
+use chausar_kernel::{Ctx, Dispatch, Effect, Op, new_id};
+use serde_json::json;
+use std::time::Duration;
+
+const SAVE: &str = "inbox.mailbox_draft_save";
+const DISCARD: &str = "inbox.mailbox_draft_discard";
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MailboxDraftRequest {
+    thread_id: String,
+    connection_id: String,
+    mail_edit: String,
+    reply_revision: String,
+    source: String,
+    from: String,
+    to: String,
+    /// Omitted to inspect or discard the current copy.
+    reply: Option<MailboxLetter>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct MailboxLetter {
+    subject: String,
+    text: String,
+    cc: Vec<String>,
+    parent: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MailboxDraftReview {
+    folder: String,
+    previous: Option<MailboxLetter>,
+    review: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MailboxDraftChange {
+    request: MailboxDraftRequest,
+    review: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MailboxDraftResult {
+    receipt_id: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Managed {
+    account: String,
+    parent: String,
+    message_id: String,
+    copy: Copy,
+}
+
+struct Local {
+    row: connection::Connection,
+    original: mail_output::Reply,
+    slot: String,
+    account: String,
+    revision: String,
+    old: Option<Managed>,
+}
+
+fn pending() -> Error {
+    Error::conflict(
+        "A mailbox draft change is unconfirmed. Check Drafts in your email app and the receipt in Activity.",
+    )
+}
+
+impl MailboxDraftRequest {
+    fn local(&self, ctx: &Ctx, own: Option<&str>) -> Result<Local> {
+        if ctx.cancel.is_cancelled() || ctx.k.stopping().is_cancelled() {
+            return Err(Error::new(chausar_kernel::Code::Cancelled, "Stopped."));
+        }
+        ctx.read(|db| {
+            let db = db.unchecked_transaction()?;
+            let ws = ctx.workspace()?;
+            let t = thread(&db, ws, &self.thread_id)?;
+            if mail_recovery::binding(ctx, &db, &t)? != self.mail_edit
+                || t.channel != "mail"
+                || t.connection_id.as_ref() != Some(&self.connection_id)
+                || t.state == ThreadState::Closed
+                || routing::recipient(&db, &t)? != self.to
+            {
+                return Err(changed());
+            }
+            let (revision, block) = assist::review(&db, &t)?;
+            if revision != self.reply_revision
+                || matches!(block, Some(assist::DraftBlock::NoContact | assist::DraftBlock::DeliveryPending))
+            {
+                return Err(assist::changed());
+            }
+            let offer = send::cc::offer(&db, &t)?;
+            if offer.source != self.source
+                || offer.sender != self.from
+                || self.reply.as_ref().is_some_and(|r| r.parent != offer.message_id)
+            {
+                return Err(changed());
+            }
+            let original = mail_output::Reply::read(&db, &t, &offer.message_id)?;
+            let row = connection::get(&db, ws, &self.connection_id)?;
+            let secret = connection::secret_name(&row.id, "password");
+            let credential = ctx.k.vault().revision_in(&db, &secret)?.ok_or_else(changed)?;
+            let account = content_hash(&json!([self.mail_edit, credential]));
+            let slot = content_hash(&json!([ws, t.id]));
+            // Exclude only the first invocation of our own reserved receipt.
+            // A lost response blocks even a different key, window or login.
+            let mut q = db.prepare_cached(
+                "SELECT id,state,response FROM receipts
+                WHERE workspace_id=?1 AND tool IN (?2,?3) AND json_extract(request,'$.slot')=?4
+                AND NOT (key IS ?5 AND state='sending' AND attempts=1) ORDER BY rowid DESC",
+            )?;
+            let mut rows = q.query(params![ws, SAVE, DISCARD, slot, own])?;
+            let mut generation: Option<String> = None;
+            let mut latest = None;
+            while let Some(item) = rows.next()? {
+                if generation.is_none() {
+                    generation = Some(item.get(0)?);
+                }
+                match item.get::<_, String>(1)?.as_str() {
+                    "sending" | "uncertain" => return Err(pending()),
+                    "confirmed" if latest.is_none() => {
+                        // Manual settlement is not an APPENDUID.
+                        let proof: String = item.get::<_, Option<String>>(2)?.ok_or_else(pending)?;
+                        latest =
+                            Some(serde_json::from_str::<Option<Managed>>(&proof).map_err(|_| pending())?);
+                    }
+                    _ => {}
+                }
+            }
+            let old = latest.flatten();
+            if old.as_ref().is_some_and(|m| m.account != account) {
+                return Err(changed());
+            }
+            let revision = content_hash(&json!([self, account, row.updated_at, original, generation, old]));
+            Ok(Local { row, original, slot, account, revision, old })
+        })
+    }
+
+    fn verify(&self, ctx: &Ctx, local: &Local, own: Option<&str>) -> Result<()> {
+        if self.local(ctx, own)?.revision != local.revision {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    fn encode(&self, local: &Local, letter: &MailboxLetter, id: &str) -> Result<Vec<u8>> {
+        pairing::leave_out(&letter.text)?;
+        pairing::leave_out(&letter.subject)?;
+        if letter.text.trim().is_empty()
+            || letter.text.len() > 256 * 1024
+            || letter.text.contains(['\0', '\r'])
+            || letter.subject.len() > 2048
+            || letter.cc.len() >= 50
+        {
+            return Err(Error::invalid("Use a short plain text reply with up to 50 visible addresses."));
+        }
+        for address in &letter.cc {
+            email::mailbox(address)?;
+        }
+        let mail: email::Send = serde_json::from_value(json!({
+            "to":self.to,"cc":letter.cc.join(", "), "subject":letter.subject,"text":letter.text,
+            "message_id":id,"in_reply_to":local.original.parent,"references":local.original.references
+        }))?;
+        let raw = email::build(&self.from, None, &mail)?;
+        if raw.len() > 900 * 1024 || self.decode(&raw, &letter.parent, id)? != *letter {
+            return Err(changed());
+        }
+        Ok(raw)
+    }
+
+    fn decode(&self, raw: &[u8], parent: &str, id: &str) -> Result<MailboxLetter> {
+        let m = mail_parser::MessageParser::default().parse(raw).ok_or_else(changed)?;
+        if m.message_id() != Some(email::bare_id(id).as_str())
+            || m.from().and_then(|a| a.first()?.address()) != Some(self.from.as_str())
+            || m.to().and_then(|a| a.first()?.address()) != Some(self.to.as_str())
+            || m.bcc().is_some()
+            || m.attachments().next().is_some()
+        {
+            return Err(changed());
+        }
+        let cc = m
+            .cc()
+            .into_iter()
+            .flat_map(|a| a.mailboxes())
+            .map(|a| a.address().map(str::to_owned).ok_or_else(changed))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(MailboxLetter {
+            parent: parent.into(),
+            cc,
+            subject: m.subject().unwrap_or_default().into(),
+            text: m.body_text(0).ok_or_else(changed)?.replace("\r\n", "\n"),
+        })
+    }
+
+    async fn inspect(&self, ctx: &Ctx) -> Result<(Local, Mailbox, MailboxDraftReview)> {
+        let local = self.local(ctx, None)?;
+        let conn = crate::poll::hub(ctx)?.conn(ctx, local.row.clone())?;
+        let mut mailbox = Mailbox::open(&conn, &|| self.verify(ctx, &local, None)).await?;
+        let previous = if let Some(old) = &local.old {
+            let raw = mailbox.previous(&old.copy).await?;
+            Some(self.decode(&raw, &old.parent, &old.message_id)?)
+        } else {
+            None
+        };
+        self.verify(ctx, &local, None)?;
+        let review = content_hash(&json!([local.revision, mailbox.identity()]));
+        let folder = mailbox.label();
+        Ok((local, mailbox, MailboxDraftReview { folder, previous, review }))
+    }
+}
+
+async fn apply(ctx: &Ctx, input: MailboxDraftChange, save: bool) -> Result<MailboxDraftResult> {
+    let request = input.request;
+    if request.reply.is_some() != save {
+        return Err(changed());
+    }
+    let (local, mut mailbox, shown) = request.inspect(ctx).await?;
+    if shown.review != input.review || (!save && local.old.is_none()) {
+        return Err(changed());
+    }
+    let id = local
+        .old
+        .as_ref()
+        .filter(|old| old.parent == local.original.message_id)
+        .map(|old| old.message_id.clone())
+        .unwrap_or_else(|| format!("<{}@chausar.local>", new_id("draft")));
+    let raw = request.reply.as_ref().map(|l| request.encode(&local, l, &id)).transpose()?;
+    let (tool, summary) = if save {
+        (SAVE, "Save a reply in mailbox Drafts")
+    } else {
+        (DISCARD, "Discard a reply from mailbox Drafts")
+    };
+    let key = format!("mailbox-draft:{}", shown.review);
+    let facts = json!({"slot":local.slot,"review":shown.review,"connection_id":local.row.id});
+    let receipt = ctx
+        .external(tool, &key, summary, facts.clone(), || async {
+            let verify = || {
+                ctx.before_acting()?;
+                request.verify(ctx, &local, Some(&key))
+            };
+            if let Err(e) = verify() {
+                return Dispatch::Rejected(e);
+            }
+            let next = if let Some(raw) = raw {
+                match mailbox.append(&raw, &verify).await {
+                    Ok(copy) => Some(Managed {
+                        account: local.account.clone(),
+                        parent: local.original.message_id.clone(),
+                        message_id: id,
+                        copy,
+                    }),
+                    Err(e) if e.code == chausar_kernel::Code::InvalidInput => return Dispatch::Rejected(e),
+                    Err(_) => return Dispatch::Unknown(pending().message),
+                }
+            } else {
+                None
+            };
+            // A replacement must be readable and byte-identical before we touch
+            // the previous copy. A partial update is never a retryable failure.
+            if let Some(old) = &local.old {
+                if let Err(e) = mailbox.check_retirement(&old.copy, &verify).await {
+                    return if next.is_some() {
+                        Dispatch::Unknown(pending().message)
+                    } else {
+                        Dispatch::Rejected(e)
+                    };
+                }
+                if mailbox.retire(&old.copy, &verify).await.is_err() {
+                    return Dispatch::Unknown(pending().message);
+                }
+            }
+            Dispatch::Confirmed(json!(next))
+        })
+        .await?;
+    if receipt.request != facts || receipt.response.is_none() {
+        return Err(pending());
+    }
+    Ok(MailboxDraftResult { receipt_id: receipt.id })
+}
+
+async fn bounded<T>(task: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(Duration::from_secs(60), task).await.map_err(|_| pending())?
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::new(Effect::Fetch, "inbox.mailbox_draft_review", "Review a reply in mailbox Drafts")
+            .ui_only()
+            .owner_only(),
+        |ctx: Ctx, i: MailboxDraftRequest| async move { Ok(bounded(i.inspect(&ctx)).await?.2) },
+    );
+    s.ops.add(
+        Op::new(Effect::Send, SAVE, "Save a reply in mailbox Drafts").ui_only().owner_only(),
+        |ctx: Ctx, i: MailboxDraftChange| async move { bounded(apply(&ctx, i, true)).await },
+    );
+    s.ops.add(
+        Op::new(Effect::Delete, DISCARD, "Discard a reply from mailbox Drafts").ui_only().owner_only(),
+        |ctx: Ctx, i: MailboxDraftChange| async move { bounded(apply(&ctx, i, false)).await },
+    );
+}
+
+#[cfg(test)]
+mod tests;

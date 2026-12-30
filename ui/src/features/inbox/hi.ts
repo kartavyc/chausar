@@ -1,5 +1,6 @@
 import { businessNotesHi } from "./business-notes-hi";
 import { discordAccessHi } from "./discord-access-hi";
+import { mailboxDraftHi } from "./mailbox-draft-hi";
 import { phoneAbandonHi } from "./phone-abandon-hi";
 import { phoneConversationHi } from "./phone-conversation-hi";
 import { phoneMediaHi } from "./phone-media-hi";
@@ -9,6 +10,7 @@ import { voiceNoteHi } from "./voice-note-hi";
 
 export const hi = {
   ...businessNotesHi,
+  ...mailboxDraftHi,
   "Could not check for an unfinished reply.": "अधूरा जवाब ढूँढ नहीं पाए।",
   "Check again before continuing. Your edits are still here.": "आगे बढ़ने से पहले फिर जाँचें। आपके बदलाव यहीं हैं।",
   "Another reply or draft changed. Your edits are still here. Save a separate draft or check again.":

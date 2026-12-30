@@ -11,6 +11,7 @@ import { MailDictation, useDraftVoice } from "./dictation";
 import type { Recovery } from "./mail-recovery";
 import type { EditorProps } from "./drafts";
 import { Suggest } from "./suggest";
+import { MailboxDraft } from "./mailbox-draft";
 import { SavedDraft } from "./saved-draft";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
 import { SavedReplies } from "./library";
@@ -444,6 +445,55 @@ export function Composer({
             {t("Save as draft")}
           </Button>
         )}
+        {recovery &&
+          view.mail_edit &&
+          view.thread.channel === "mail" &&
+          view.thread.connection_id &&
+          offer?.message_id && (
+            <MailboxDraft
+              key={JSON.stringify([scope, view.mail_edit, view.reply_revision, offer.source, recipient, key])}
+              request={{
+                thread_id: thread,
+                connection_id: view.thread.connection_id,
+                mail_edit: view.mail_edit,
+                reply_revision: view.reply_revision,
+                source: offer.source,
+                from: offer.sender,
+                to: recipient,
+                reply:
+                  text.trim() && !warning && !stale && (!parent || parent === offer.message_id)
+                    ? {
+                        text,
+                        subject: shownSubject ?? "",
+                        parent: offer.message_id,
+                        cc: addresses ? addresses.split(/[,;]/).map((address) => address.trim()) : [],
+                      }
+                    : null,
+              }}
+              disabled={
+                busy ||
+                listening ||
+                recovery.pending ||
+                recovery.conflict ||
+                recovery.mustCheck ||
+                !recovery.guard ||
+                uncertain
+              }
+              latest={offer.message_id}
+              hasFiles={files.length > 0}
+              occupied={occupied || !!before}
+              reopen={(letter) =>
+                put(scope, {
+                  key: crypto.randomUUID(),
+                  text: letter.text,
+                  revision: view.reply_revision,
+                  subject: letter.subject,
+                  parent: letter.parent,
+                  cc: editCc(undefined, letter.cc.join(", "), offer),
+                })
+              }
+            />
+          )}
         <Attach
           selection={selection}
           recipient={copying ? recipient + " · " + t("Cc") + " " + addresses : recipient}

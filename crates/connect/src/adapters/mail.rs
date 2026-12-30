@@ -8,6 +8,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 pub(crate) mod attachment;
+pub(crate) mod drafts;
 pub(crate) mod filing;
 pub(crate) mod folder_management;
 pub(crate) mod folders;

@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review a reply in mailbox Drafts": "मेलबॉक्स के ड्राफ़्ट में जवाब जाँचें",
+  "Save a reply in mailbox Drafts": "मेलबॉक्स के ड्राफ़्ट में जवाब सहेजें",
+  "Discard a reply from mailbox Drafts": "मेलबॉक्स के ड्राफ़्ट से जवाब हटाएँ",
+  "A mailbox draft change is unconfirmed. Check Drafts in your email app and the receipt in Activity.":
+    "मेलबॉक्स के ड्राफ़्ट में बदलाव की पुष्टि नहीं हुई। ईमेल ऐप में ड्राफ़्ट और गतिविधि में रसीद जाँचें।",
+  "The mailbox or draft changed. Check Drafts in your email app.":
+    "मेलबॉक्स या ड्राफ़्ट बदल गया। अपने ईमेल ऐप में ड्राफ़्ट जाँचें।",
+  "This server did not identify one Drafts folder with safe draft updates. Use your email app.":
+    "सर्वर पर ऐसा कोई एक ड्राफ़्ट फ़ोल्डर नहीं मिला जिसमें सुरक्षित बदलाव हो सकें। अपने ईमेल ऐप का इस्तेमाल करें।",
+  "Use a short plain text reply with up to 50 visible addresses.":
+    "सादे टेक्स्ट में छोटा जवाब लिखें और साफ़ दिखने वाले ज़्यादा से ज़्यादा 50 पते दें।",
   "Find an unfinished email reply": "अधूरा ईमेल जवाब ढूँढें",
   "Keep or discard an unfinished email reply": "अधूरा ईमेल जवाब सहेजें या हटाएँ",
   "This reply is too long to save automatically. Save it as a draft.":
