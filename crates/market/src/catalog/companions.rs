@@ -38,6 +38,9 @@ pub enum MarketAppSkillStatus {
     Conflict,
 }
 
+pub(super) const CHANGED: &str =
+    "This update needs the original skill. Check your saved version and any pending changes in Skills.";
+
 pub(super) const REVIEW: &str = "Review the matching skill first. Your saved copy will stay as it is.";
 
 pub(super) fn description(skill: &package::Package) -> Option<String> {
@@ -59,7 +62,9 @@ pub(super) fn description(skill: &package::Package) -> Option<String> {
 
 // The package receipt survives edits in Skills. Do not offer to replace an
 // owner's later version, a pending suggestion or a namesake from elsewhere.
-fn intact(c: &Ctx, row: &store::Row) -> Result<bool> {
+pub(super) fn intact(c: &Ctx, row: &store::Row, skill: &Entry) -> Result<bool> {
+    let Some(package) = skill.package() else { return Ok(false) };
+    let name = super::kinds::skill_name(super::content::skill(package)?)?;
     let [item] = row.items.as_slice() else { return Ok(false) };
     if item.kind != "skill" {
         return Ok(false);
@@ -70,23 +75,44 @@ fn intact(c: &Ctx, row: &store::Row) -> Result<bool> {
     c.read(|db| {
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM skills s JOIN skill_versions v ON v.skill_id=s.id
-             WHERE s.workspace_id=?1 AND s.id=?2 AND v.version=?3 AND (
+             WHERE s.workspace_id=?1 AND s.id=?2 AND v.version=?3 AND s.name=?6 AND (
                (s.origin=?4 AND s.state='draft' AND v.state='proposed') OR
                (s.origin IN (?4,?5) AND s.state='active' AND v.state='current'
                 AND NOT EXISTS(SELECT 1 FROM skill_versions p WHERE p.skill_id=s.id AND p.state='proposed'))
              ))",
-            rusqlite::params![ws, item.id, item.version, scoped, origin],
+            rusqlite::params![ws, item.id, item.version, scoped, origin, name],
             |r| r.get(0),
         )?)
     })
 }
 
+// A skill created by the owner has no marketplace receipt. Check its actual
+// workspace name, which can differ from the package ID or its display title.
+pub(super) fn check_new_name(db: &rusqlite::Connection, ws: &str, skill: &Entry) -> Result<()> {
+    let package = skill.package().ok_or_else(|| Error::conflict(REVIEW))?;
+    let name = super::kinds::skill_name(super::content::skill(package)?)?;
+    let taken: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM skills WHERE workspace_id=? AND name=?)",
+        [ws, &name],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(Error::conflict(REVIEW));
+    }
+    Ok(())
+}
+
 fn status(c: &Ctx, skill: &Entry, here: &Here) -> MarketAppSkillStatus {
     use MarketAppSkillStatus::*;
     let Some(row) = here.installed.iter().find(|r| r.kind == "skill" && r.package_id == skill.id) else {
+        if matches!(c.actor, chausar_kernel::Actor::Owner)
+            && c.read(|db| check_new_name(db, c.workspace()?, skill)).is_err()
+        {
+            return Conflict;
+        }
         return New;
     };
-    if !life::same_source(row, skill) || !intact(c, row).unwrap_or(false) {
+    if !life::same_source(row, skill) || !intact(c, row, skill).unwrap_or(false) {
         Conflict
     } else if skill.package().is_some_and(|p| p.hash == row.hash) {
         Saved

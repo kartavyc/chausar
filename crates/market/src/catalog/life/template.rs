@@ -1,6 +1,6 @@
 //! A template identifies the installed package, never an agent or skill with a similar name.
 use super::{BTreeMap, Entry, Made, MarketInstalled, Package, PackageKind, store, view};
-use crate::catalog::{agent_template, community, sign::Identity};
+use crate::catalog::{agent_template, community, companions, sign::Identity};
 use chausar_kernel::{Ctx, Error, Result, new_id};
 use rusqlite::{Connection, params};
 use serde_json::json;
@@ -209,6 +209,11 @@ pub(super) async fn reserve<'a>(
             community::current(tx, &x.source.id, x.package().expect("checked above"))?;
         }
         for (x, rid) in &fresh {
+            // A new workspace skill may have appeared since the owner reviewed the app.
+            // Fail before recording any installation. The eventual save is create-only too.
+            if paired && x.kind == PackageKind::Skill {
+                companions::check_new_name(tx, ws, x)?;
+            }
             if tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM market_packages WHERE workspace_id=? AND kind=? AND package_id=? AND state IN ('installing','installed'))",
                 params![ws, x.kind.as_str(), x.id], |r| r.get::<_, bool>(0),

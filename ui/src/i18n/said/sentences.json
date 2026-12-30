@@ -25881,6 +25881,10 @@
       "crate": "market"
     },
     {
+      "text": "This update needs the original skill. Check your saved version and any pending changes in Skills.",
+      "crate": "market"
+    },
+    {
       "text": "This upload has {have} bytes; go on from there.",
       "crate": "server"
     },

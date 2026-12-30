@@ -479,6 +479,9 @@ pub async fn update(c: &Ctx, i: MarketUpdateInput) -> Result<MarketInstalled> {
         return Err(Error::new(Code::Denied, format!("This update is not from {}, who made the version you have.", row.publisher["name"].as_str().unwrap_or("its publisher")))
             .recovery("Keep the version you have. If the publisher really changed, remove it and install the new one after reading its page."));
     }
+    if kind == PackageKind::Skill && !super::companions::intact(c, &row, e)? {
+        return Err(Error::conflict(super::companions::CHANGED));
+    }
     let owner = preview::owner_names(c).await;
     let pinned = c.read(|db| store::pinned_key(db, &ws, &p.manifest.publisher.id))?;
     let (_, mut blocked) = preview::problems(e, &owner, pinned.as_deref());

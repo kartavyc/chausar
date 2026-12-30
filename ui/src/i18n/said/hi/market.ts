@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This update needs the original skill. Check your saved version and any pending changes in Skills.":
+    "इस अपडेट के लिए मूल कौशल चाहिए। कौशल में अपना सहेजा हुआ संस्करण और मंज़ूरी के लिए रुके बदलाव जाँचें।",
   "Review the matching skill first. Your saved copy will stay as it is.":
     "पहले साथ दिए गए कौशल की जाँच करें। आपकी सहेजी गई कॉपी वैसी ही रहेगी।",
   "Keeps installed": "इंस्टॉल रहेगा",

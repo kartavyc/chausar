@@ -342,6 +342,43 @@ async fn stale_removal_cannot_follow_account_changes_or_delete_an_owners_later_r
 }
 
 #[tokio::test]
+async fn a_local_namesake_blocks_the_companion_before_any_installation_starts() {
+    let d = Desk::new().await;
+    let before = d.get("mcp", "notion", Some("chausar")).await;
+    assert_eq!(before["app_review"]["skills"][0]["status"], "new");
+    let mine = d
+        .ok(
+            "skills.save",
+            json!({"name":"Evidence Brief","description":"Our checklist","body":"Use the printed copy."}),
+        )
+        .await;
+    let page = d.get("mcp", "notion", Some("chausar")).await;
+    assert_eq!(page["app_review"]["skills"][0]["status"], "conflict");
+    assert!(!page["blocked"].as_array().unwrap().is_empty());
+    let found = d.ok("market.search", json!({"kind":"mcp","query":"unanswered questions"})).await;
+    assert_eq!(found["items"][0]["app_review"]["skills"][0]["status"], "conflict");
+    assert_eq!(d.get("mcp", "github", Some("chausar")).await["app_review"]["skills"][0]["status"], "new");
+
+    // A second window might still hold the old review. It should get the same
+    // explanation, without starting an install and then asking to retry it.
+    let input = json!({"kind":"mcp","id":"notion","source":"chausar","content":before["content"]});
+    let err = d.c.call("market.install", input).await.unwrap_err();
+    assert_eq!(page["blocked"][0], err.message);
+    assert_eq!(d.ok("skills.get", json!({"id":mine["id"]})).await["current"], mine["current"]);
+    assert_eq!(d.ok("mcp.list", json!({})).await, json!([]));
+    let receipts: i64 =
+        d.c.read(|db| {
+            Ok(db.query_row(
+                "SELECT count(*) FROM market_packages WHERE workspace_id=?",
+                [d.c.workspace()?],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(receipts, 0);
+}
+
+#[tokio::test]
 async fn an_unreviewed_suggestion_blocks_reusing_a_skill_even_after_app_review() {
     let d = Desk::new().await;
     let installed = d.install("skill", "evidence-brief", Some("chausar"), json!({})).await;
@@ -361,4 +398,35 @@ async fn an_unreviewed_suggestion_blocks_reusing_a_skill_even_after_app_review()
     assert!(d.c.call("market.install", input).await.is_err());
     assert_eq!(d.ok("mcp.list", json!({})).await, json!([]));
     assert_eq!(d.ok("skills.get", json!({"id":id})).await["proposed"]["id"], pending.proposed.unwrap().id);
+}
+
+#[tokio::test]
+async fn reviewing_an_edited_companion_explains_why_the_update_is_unavailable() {
+    let d = Desk::new().await;
+    let (source, dir) = d.folder("our-tools").await;
+    let app = shipped("mcp", "notion");
+    let mut skill = shipped("skills", "evidence-brief");
+    write(&dir, app, ("paper", "Paper studio"), "1.0.0", None);
+    write(&dir, skill.clone(), ("paper", "Paper studio"), "1.0.0", None);
+    let installed = d.install("mcp", "notion", Some(&source), json!({})).await;
+    let id = &installed["steps"][0]["target"];
+    d.ok("skills.accept", json!({"id":id,"version":1})).await;
+    skill.get_mut("SKILL.md").unwrap().push_str("\nRead the printed copy.");
+    write(&dir, skill, ("paper", "Paper studio"), "2.0.0", None);
+    let before = d.get("skill", "evidence-brief", Some(&source)).await;
+    assert!(before["blocked"].as_array().unwrap().is_empty());
+    assert_eq!(before["update_changes"]["to"], "2.0.0");
+    let request = json!({"installation":before["installed"]["installation"],"content":before["update_changes"]["content"]});
+    let mine = d
+        .ok(
+            "skills.save",
+            json!({"id":id,"name":"evidence-brief","description":"Our checklist","body":"Ask the owner."}),
+        )
+        .await;
+    let after = d.get("skill", "evidence-brief", Some(&source)).await;
+    assert_eq!(after["update_changes"], before["update_changes"]);
+    let err = d.c.call("market.update", request).await.unwrap_err();
+    assert_eq!(err.code, chausar_kernel::Code::Conflict);
+    assert_eq!(after["blocked"][0], err.message);
+    assert_eq!(d.ok("skills.get", json!({"id":id})).await["current"], mine["current"]);
 }

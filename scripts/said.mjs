@@ -75,7 +75,7 @@ export const SCOPED = [
   { file: "connect/src/meetings/join.rs", calls: {}, lets: ["summary"] },
   { file: "business/src/yes.rs", calls: {}, lets: [], fields: ["detail"] },
   { file: "files/src/forget/drafts.rs", calls: {}, lets: [], fields: ["what"], constants: ["LEGACY_NOTE"] },
-  { file: "market/src/catalog/companions.rs", calls: {}, lets: [], constants: ["REVIEW"] },
+  { file: "market/src/catalog/companions.rs", calls: {}, lets: [], constants: ["REVIEW", "CHANGED"] },
   { file: "market/src/engine/billing/binding.rs", calls: {}, lets: [], constants: ["RECONCILE", "REVIEW_ISSUED_FEE"] },
   { file: "connect/src/adapters/mail/folder_management.rs", calls: {}, lets: ["summary"], constants: ["UNCERTAIN"] },
   {

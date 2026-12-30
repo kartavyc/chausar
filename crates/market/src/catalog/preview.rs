@@ -693,7 +693,7 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
             values = playbook_values(manifest);
         }
     }
-    let update_changes = update_of(c, e, all, &listing, h).await;
+    let update_changes = update_of(c, e, all, &listing, h, &mut blocked);
     // Every part installed with it is shown like the package itself, and the yes covers its files.
     let mut parts = vec![];
     let mut total = powers.clone();
@@ -788,7 +788,14 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
     })
 }
 
-async fn update_of(c: &Ctx, e: &Entry, all: &[Entry], l: &MarketListing, h: &Here) -> Option<MarketUpdate> {
+fn update_of(
+    c: &Ctx,
+    e: &Entry,
+    all: &[Entry],
+    l: &MarketListing,
+    h: &Here,
+    blocked: &mut Vec<String>,
+) -> Option<MarketUpdate> {
     let to = l.update.as_ref()?;
     let row = h.installed.iter().find(|r| Some(&r.id) == l.installed.as_ref().map(|i| &i.installation))?;
     let new = all.iter().find(|x| {
@@ -796,6 +803,11 @@ async fn update_of(c: &Ctx, e: &Entry, all: &[Entry], l: &MarketListing, h: &Her
     })?;
     let np = new.package()?;
     let old = package::parse(row.files.clone()).ok()?;
+    // Check the actual update from the installed source. Keep the release notes
+    // visible without offering a write that the revision check will refuse.
+    if new.kind == PackageKind::Skill && !super::companions::intact(c, row, new).unwrap_or(false) {
+        blocked.push(super::companions::CHANGED.into());
+    }
     let (before, _) = powers::powers(&c.k, &old);
     let (after, _) = powers::powers(&c.k, np);
     let had: BTreeSet<(Effect, String)> =
