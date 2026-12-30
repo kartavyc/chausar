@@ -10,6 +10,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
 | Chat → Waiting for a program change | Keep current work going, review the new copy and withdraw the choice after reopening settings. | codex-busy-switch | 1 | waiting.png |
 | Chat → Approval on another screen | Settle one answer, expire old reviews by the server clock and keep private browser control on the host. | decision-paired | 6 | |
+| Chat → Overlapping decisions | Ask the same question in two chats, act on a file request and restart. Keep each answer with the request that asked for it. | decision-overlap | 1 | |
 | Settings → AI limits in the sidebar | Show only the selected login’s recent usage in English and Hindi. Check the reset time and refresh the account. | rail-plan | 2 | rail.png |
 | Settings → Usage by account | Open the right account usage from a wide and narrow sidebar. | sidebar-limits | 2 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
@@ -122,6 +123,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Reports → Inventory | Correct a weekly stock report, read both tabs on a phone and reopen the saved result. | dashboard-shop-report | 1 | stock-desktop.png stock-phone.png |
 | Reports → Switch tabs | Correct invalid report content, keep the reading position across edits and discard a restricted report after revocation. | dashboard-report-tabs | 2 | |
 | Reports → Start with a question | Check figures and sources for five reports. Revise a saved report, preserve estimates and keep a chat request unsent. | dashboard-report-starters | 8 | meeting-brief.png research-hi.png |
+| Reports → Use an assistant’s findings | Review a finished request, edit the report and save. Change a source before saving and check that the owner must review it again. | dashboard-report-assistant | 5 | |
 | Reports → Cite an Inbox message | Add dated evidence to a report. Review changed messages before saving and remove sources that no longer open. Check five sources on a narrow Hindi screen. | dashboard-report-inbox | 3 | |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 5 | team-post.png team-change.png team-post-hi.png |
