@@ -111,7 +111,7 @@ const parts = [
     group: "access",
     title: "Team admin",
     words: "team admin delegate access history agent limits टीम एडमिन पहुँच इतिहास",
-    needs: ["team_access.history" as OpName],
+    needs: ["team_access.history"],
   },
   {
     id: "team-audit",
