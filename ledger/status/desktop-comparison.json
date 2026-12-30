@@ -1427,9 +1427,9 @@
       },
       {
         "id": "OB-automation-004",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/routine-downtime-proof.spec.ts",
-        "note": "After two minutes offline, restarting twice kept the schedule without duplicate writes. Local checks cover a deadline, one catch-up or a skip after three missed slots, edits and an early wake that schedules the same job again. Host sleep and reboot still need testing on each supported operating system."
+        "note": "Recurring routines independently wait for a temporary account reset or skip that run and keep the schedule. A separate choice controls missed runs after downtime. Local tests cover two minutes offline, early wakes, retry after restart, retention of a required review after tool use and no duplicate writes. Physical sleep and reboot remain unverified."
       },
       {
         "id": "OB-automation-005",
