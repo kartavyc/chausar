@@ -4273,7 +4273,7 @@
         "name": "Verify and move a team space between installations",
         "status": "partial",
         "file": "ui/tests/e2e/transfer-team.spec.ts",
-        "note": "Local moves preserve attribution in the review. Owners can distinguish teammates with the same name, defer or match eligible tasks without granting access. Stale reviews fail after access changes. General history, delegated transfers and live remote deployments remain open.",
+        "note": "Two local moves kept earlier writers distinct. After a restart and teammate replacement, shared chats and Markdown distinguish namesakes. Missing names stay unavailable. Matching tasks grants no access. Stale reviews fail after access changes. Delegated transfers and live deployments remain unverified.",
         "upstream": [
           "apps/api/src/cli/space-transfer/transfer-verify.ts",
           "apps/api/src/cli/space-transfer/transfer-import.ts",
