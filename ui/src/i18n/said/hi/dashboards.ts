@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can check research sources for a report.":
+    "सिर्फ़ मालिक ही रिपोर्ट के लिए शोध के स्रोत जाँच सकते हैं।",
+  "Choose one to five different saved sources for a Markdown report.":
+    "Markdown रिपोर्ट के लिए एक से पाँच अलग-अलग सहेजे हुए स्रोत चुनें।",
+  "Check the selected research sources again. Your report hasn’t changed.":
+    "शोध के चुने हुए स्रोत फिर जाँचें। आपकी रिपोर्ट नहीं बदली है।",
   "Check calendar times for a report": "रिपोर्ट के लिए कैलेंडर में समय जाँचें",
   "Check the selected calendar times again. Your report hasn’t changed.":
     "कैलेंडर में चुने हुए समय फिर जाँचें। रिपोर्ट नहीं बदली है।",

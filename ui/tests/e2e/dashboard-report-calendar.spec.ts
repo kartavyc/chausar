@@ -20,21 +20,22 @@ async function press(app: Stage, page: Page) {
   )) as Dashboard;
   const read = () => app.call("dashboards.get", { id: board.id }, ws) as Promise<Dashboard>;
   // Saved calendar copies only. No booking, invitations, sync or provider calls.
-  function entry(id: string, title: string, hour: number, workspace = ws) {
+  function entry(id: string, title: string, hour: number, workspace = ws, days?: number) {
     const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
     try {
       db.exec("PRAGMA busy_timeout=5000");
       const cal = "cal-private-" + workspace;
-      const at = Date.parse(day + "T00:00:00+05:30") + hour * 3600000;
+      const at = Date.parse(day + (days ? "T00:00:00Z" : "T00:00:00+05:30")) + hour * 3600000;
+      const until = at + (days ? days * 86400000 : 3600000);
       db.prepare(
         `INSERT OR IGNORE INTO cal_calendars(id,workspace_id,name,timezone,is_primary,writable,created_at,updated_at)
         VALUES(?,?,'Internal calendar','UTC',1,1,?,?)`,
       ).run(cal, workspace, at, at);
       db.prepare(
         `INSERT INTO cal_events(id,workspace_id,calendar_id,external_id,title,description,location,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at)
-        VALUES(?,?,?, ?,?,'Private rate https://example.test/room','Back office',?,?,0,'UTC','["private-guest@example.test"]',1,'scheduled','sync',?,?)
-        ON CONFLICT(id) DO UPDATE SET title=excluded.title,start_at=excluded.start_at,end_at=excluded.end_at`,
-      ).run(id, workspace, cal, "external-" + id, title, at, at + 3600000, at, at);
+        VALUES(?,?,?, ?,?,'Private rate https://example.test/room','Back office',?,?,?,'UTC','["private-guest@example.test"]',1,'scheduled','sync',?,?)
+        ON CONFLICT(id) DO UPDATE SET title=excluded.title,start_at=excluded.start_at,end_at=excluded.end_at,all_day=excluded.all_day`,
+      ).run(id, workspace, cal, "external-" + id, title, at, until, days ? 1 : 0, at, at);
     } finally {
       db.close();
     }
@@ -61,7 +62,7 @@ async function press(app: Stage, page: Page) {
   const preview = editor.getByRole("button", { name: "Preview report" });
   const save = editor.getByRole("button", { name: "Save report" });
   const source = editor.getByLabel("Report source");
-  return { editor, panel, open, preview, save, source, board, read, calls, day, ws, entry };
+  return { editor, panel, open, preview, save, source, board, read, calls, day, ws, other, entry };
 }
 
 const hidden =
@@ -229,6 +230,7 @@ test("a reviewed paper quote keeps its finding across a changed source and a los
   await app.call("objects.update", { id: paper.id, fields: { title: "Revised paper quote" } }, ws);
   await save.click();
   await expect(editor).toContainText("This saved source changed");
+  expect(calls.filter((op) => op === "dashboards.report_save")).toHaveLength(1);
   await expect(source).toHaveValue(before);
   expect((await read()).version).toBe(board.version);
   await editor.getByRole("button", { name: "Use updated source" }).click();
@@ -301,4 +303,59 @@ test("an unavailable calendar hides private titles and leaves the selected draft
   const frame = editor.frameLocator("iframe").locator("body");
   await expect(frame).toContainText("Check both orders.");
   await expect(frame).not.toContainText(/Other delivery|Private paper supplier|Ink check|Afternoon batch/);
+});
+
+test("review full all-day dates, resolve a moved closure and keep private details out of the copy", async ({
+  app,
+  page,
+}) => {
+  const { editor, panel, open, preview, save, source, read, calls, day, ws, other, entry } = await press(
+    app,
+    page,
+  );
+  const shift = (days: number) => new Date(Date.parse(day) + days * 86400000).toISOString().slice(0, 10);
+  entry("closed", "Private warehouse closure", -24, ws, 3);
+  entry("foreign", "Other workspace closure", 0, other, 1);
+  entry("past", "Ended yesterday", -24, ws, 1);
+  entry("future", "Future all day", 24, ws, 1);
+  await editor.getByRole("button", { name: "Plan my day" }).click();
+  await open.click();
+  await expect(panel).toContainText("Private warehouse closure");
+  await expect(panel).not.toContainText(/Other workspace|Ended yesterday|Future all day/);
+  await panel.getByRole("searchbox").fill("All day");
+  await panel.getByRole("button", { name: "Include dates" }).click();
+  await panel.getByLabel("Note for readers").fill("No deliveries.");
+  const before = await source.inputValue();
+  expect(before).toContain("- Calendar · " + shift(-1) + " – " + shift(1) + " · All day · No deliveries.");
+  expect(before).not.toMatch(hidden);
+  await preview.click();
+  entry("closed", "Private revised closure", 0, ws, 1);
+  await save.click();
+  await expect(panel).toContainText("This event changed");
+  await expect(source).toHaveValue(before);
+  await expect(preview).toBeDisabled();
+  await panel.getByRole("button", { name: "Use updated event" }).click();
+  await preview.click();
+  await save.click();
+  const body = page.getByRole("region", { name: "Report page" }).frameLocator("iframe").locator("body");
+  await expect(body).toContainText("Calendar · " + day + " · All day · No deliveries.");
+  await expect(body).not.toContainText(/00:00|UTC|Private|example.test/);
+  expect(JSON.stringify(await read())).not.toMatch(hidden);
+  await page.evaluate(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await page.reload();
+  await page.getByRole("button", { name: "रिपोर्ट बदलें" }).click();
+  const edit = page.getByRole("dialog", { name: "रिपोर्ट बदलें" });
+  await edit.getByRole("button", { name: "कैलेंडर में समय जाँचें" }).click();
+  const times = edit.getByRole("region", { name: "कैलेंडर के समय" });
+  await times.getByRole("button", { name: "तारीखें जोड़ें" }).click();
+  await times.getByLabel(/पढ़ने वालों के लिए नोट/).fill("No deliveries.");
+  await expect(times).toContainText("यह पंक्ति दो बार है");
+  await times.getByRole("combobox").click();
+  await page.getByRole("option", { name: /All day/ }).click();
+  await edit.getByRole("button", { name: "रिपोर्ट का पूर्वावलोकन देखें" }).click();
+  const hindi = edit.frameLocator("iframe").locator("body");
+  await expect(hindi).toContainText("कैलेंडर · " + day + " · पूरा दिन · No deliveries.");
+  await expect(hindi).not.toContainText(/All day|Private|00:00/);
+  expect(calls.filter((op) => /^(calendar\.|agents\.ask)/.test(op))).toEqual([]);
+  expect(app.ai.asked).toEqual([]);
 });

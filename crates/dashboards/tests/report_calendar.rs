@@ -197,3 +197,121 @@ async fn only_an_owner_can_review_and_freeze_the_chosen_times() {
         assert_eq!(calendar.calls.lock().unwrap().len(), count);
     }
 }
+
+fn whole(id: &str, start: i64, end: i64, zone: &str) -> Value {
+    let mut row = event(id, start);
+    row["all_day"] = json!(true);
+    row["end_at"] = json!(end);
+    row["timezone"] = json!(zone);
+    row
+}
+
+#[tokio::test]
+async fn full_dates_only_with_exclusive_ends_no_clock_clashes_and_private_review() {
+    const DAY: i64 = 86_400_000;
+    let calendar = Arc::new(Calendar::default());
+    let k = testkit::kernel(vec![Box::new(Dashboards), Box::new(Local(calendar.clone(), Autonomy::Prepare))])
+        .await;
+    let c = owner(&k);
+    let local = START - 10 * 3_600_000;
+    let utc = local + 19_800_000;
+    let span = whole("stock", utc - DAY, utc + 2 * DAY, "America/New_York");
+    let one = whole("holiday", local, local + DAY, "Asia/Kolkata");
+    let mut foreign = one.clone();
+    foreign["id"] = json!("elsewhere");
+    foreign["workspace_id"] = json!("other");
+    *calendar.rows.lock().unwrap() = vec![
+        whole("past", utc - DAY, utc, "UTC"),
+        span.clone(),
+        span.clone(),
+        one.clone(),
+        event("visit", START),
+        whole("next", utc + DAY, utc + 2 * DAY, "UTC"),
+        foreign,
+        whole("partial", START, START + 3_600_000, "UTC"),
+        whole("back", utc, utc - DAY, "UTC"),
+    ];
+    let result = ok(&c, LIST, dates()).await;
+    let rows = result["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["slot"], "2026-01-04 – 2026-01-06");
+    assert_eq!(rows[1]["slot"], "2026-01-05");
+    assert_eq!(rows[1]["all_day"], true);
+    assert_eq!(rows[2]["all_day"], false);
+    assert!(rows.iter().all(|r| r["overlaps"] == false));
+    let mut input = json!({"format":"markdown","calendar":{"dates":dates(),"revisions":[rows[0]["revision"],rows[1]["revision"]]},
+        "body":"- Calendar · 2026-01-04 – 2026-01-06 · All day · Closed\n- कैलेंडर · 2026-01-05 · पूरा दिन"});
+    ok(&c, PREVIEW, input.clone()).await;
+    for wrong in ["2026-01-05 00:00", "2026-01-05", "2026-01-05 · पूरा दिनभर"] {
+        let mut bad = input.clone();
+        bad["body"] = json!(input["body"].as_str().unwrap().replace("2026-01-05 · पूरा दिन", wrong));
+        assert!(c.call(PREVIEW, bad).await.is_err());
+    }
+    let id = ok(&c, "dashboards.save", json!({"title":"Press","pages":[{"title":"Work","widgets":[]}]}))
+        .await["id"]
+        .clone();
+    input["id"] = id.clone();
+    input["version"] = json!(1);
+    input["title"] = json!("Closure");
+    for replacement in [
+        vec![],
+        vec![whole("holiday", local, local + 2 * DAY, "Asia/Kolkata")],
+        vec![event("holiday", START)],
+    ] {
+        *calendar.rows.lock().unwrap() = std::iter::once(span.clone()).chain(replacement).collect();
+        assert_eq!(c.call(SAVE, input.clone()).await.unwrap_err().code, Code::Conflict);
+    }
+    *calendar.rows.lock().unwrap() = vec![span, one];
+    let saved = ok(&c, SAVE, input).await;
+    assert_eq!(saved["version"], 2);
+    for output in [saved, ok(&c, "dashboards.export", json!({"id":id})).await] {
+        let text = output.to_string();
+        assert!(text.contains("All day") && text.contains("पूरा दिन"));
+        for private in [
+            "2026-01-05 00:00",
+            "Restock",
+            "holiday",
+            "private-key",
+            "guest@example",
+            rows[0]["revision"].as_str().unwrap(),
+        ] {
+            assert!(!text.contains(private));
+        }
+    }
+}
+
+#[tokio::test]
+async fn whole_days_follow_their_calendar_across_dst_and_the_date_line() {
+    let calendar = Arc::new(Calendar::default());
+    let k = testkit::kernel(vec![Box::new(Dashboards), Box::new(Local(calendar.clone(), Autonomy::Prepare))])
+        .await;
+    let c = owner(&k);
+    c.write(|tx| {
+        tx.execute("UPDATE workspaces SET timezone='Pacific/Pago_Pago' WHERE id=?", [c.workspace()?])?;
+        Ok(())
+    })
+    .unwrap();
+    for (date, offset, hours, zone) in [
+        ("2026-03-08", 5, 23, "America/New_York"),
+        ("2026-11-01", 4, 25, "America/New_York"),
+        ("2026-01-05", -14, 24, "Pacific/Kiritimati"),
+    ] {
+        let utc = date
+            .parse::<chrono::NaiveDate>()
+            .unwrap()
+            .and_time(chrono::NaiveTime::MIN)
+            .and_utc()
+            .timestamp_millis();
+        let start = utc + offset * 3_600_000;
+        let end = start + hours * 3_600_000;
+        *calendar.rows.lock().unwrap() =
+            vec![whole("day", start, end, zone), event("early", utc + 7 * 3_600_000)];
+        let result = ok(&c, LIST, json!({"from":date,"to":date})).await;
+        let rows = result["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["slot"], date);
+        let calls = calendar.calls.lock().unwrap();
+        let query = calls.last().unwrap();
+        assert!(query["from"].as_i64().unwrap() < end && query["to"].as_i64().unwrap() > start);
+    }
+}

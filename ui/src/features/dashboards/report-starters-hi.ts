@@ -12,10 +12,10 @@ export const reportStartersHi = {
   "Calendar times": "कैलेंडर के समय",
   "Overlaps another time in this list": "इसी समय सूची में एक और कार्यक्रम है",
   "Refresh calendar times": "कैलेंडर के समय फिर देखें",
-  "Check up to seven days of timed events saved here. This doesn’t sync accounts or confirm attendance.":
-    "यहाँ सहेजे गए तय समय वाले कार्यक्रम सात दिन तक देखें। खातों से नई जानकारी नहीं मँगाई जाएगी। सूची से हाज़िरी की पुष्टि नहीं होती।",
-  "Only the date, time, time zone and your note go into the report. Event titles stay here.":
-    "रिपोर्ट में सिर्फ़ तारीख, समय, समय क्षेत्र और आपका नोट जुड़ेंगे। कार्यक्रम के नाम यहीं रहेंगे।",
+  "Check up to seven days of saved events. All-day events show their full dates. This doesn’t sync accounts or confirm attendance.":
+    "सात दिन तक के सहेजे हुए कार्यक्रम देखें। पूरे दिन वाले कार्यक्रमों की सभी तारीखें दिखती हैं। खातों से नई जानकारी नहीं मँगाई जाएगी। सूची से हाज़िरी की पुष्टि नहीं होती।",
+  "Only dates, any scheduled times with their time zone and your note go into the report. Event titles stay here.":
+    "रिपोर्ट में सिर्फ़ तारीखें, तय समय हो तो समय क्षेत्र के साथ उसका विवरण और आपका नोट जुड़ेंगे। कार्यक्रम के नाम यहीं रहेंगे।",
   "Choose one to seven days in order.": "एक से सात दिन तक की तारीखें क्रम में चुनें।",
   "The workspace time zone changed. Refresh the calendar times.":
     "कार्यस्थान का समय क्षेत्र बदल गया है। कैलेंडर के समय फिर देखें।",
@@ -35,6 +35,7 @@ export const reportStartersHi = {
   "Find an event or time": "कार्यक्रम या समय खोजें",
   "No more matching times for these dates.": "इन तारीखों के लिए कोई और समय नहीं मिला।",
   "Scheduled times": "तय समय",
+  "Include dates": "तारीखें जोड़ें",
   "Include time": "समय जोड़ें",
   "Change times and notes above. Editing the full text stops calendar and Inbox checks.":
     "समय और नोट ऊपर बदलें। पूरा पाठ बदलने पर कैलेंडर और इनबॉक्स की जाँच बंद हो जाएगी।",

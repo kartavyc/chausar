@@ -22,14 +22,19 @@ export function calendarDates(today: string, topic?: Topic) {
 
 type Pick = ReportCalendarRow & {
   label: string;
+  allDay: string;
   heading: string;
   note: string;
   replace?: string;
 };
 
+function slotText(row: ReportCalendarRow, allDay = t("All day")) {
+  return row.slot + (row.all_day ? " · " + allDay : "");
+}
+
 function copyLine(item: Pick) {
   const note = reportText(item.note);
-  return "- " + item.label + " · " + item.slot + (note ? " · " + note : "");
+  return "- " + item.label + " · " + slotText(item, item.allDay) + (note ? " · " + note : "");
 }
 
 // An earlier report contains no hidden pointers. The owner chooses an exact,
@@ -82,12 +87,14 @@ export function useReportCalendar(source: string, onChange: () => void) {
       !rows.some((r) => r.revision === item.revision) || (item.replace && !prior.includes(item.replace)),
   );
   const body = withCalendar(source, selected);
+  const identity = (line: string) =>
+    line
+      .replace(calendarPrefix, "")
+      .replace(/^(\d{4}-\d{2}-\d{2}(?: – \d{4}-\d{2}-\d{2})? · )पूरा दिन(?= · |$)/u, "$1All day");
   const duplicate = selected.some((row) => {
-    const entry = copyLine(row).replace(calendarPrefix, "");
+    const entry = identity(copyLine(row));
     return (
-      body
-        .split("\n")
-        .filter((line) => calendarPrefix.test(line) && line.replace(calendarPrefix, "") === entry).length > 1
+      body.split("\n").filter((line) => calendarPrefix.test(line) && identity(line) === entry).length > 1
     );
   });
   return {
@@ -113,7 +120,7 @@ function Entry({ row }: { row: ReportCalendarRow }) {
   return (
     <div>
       <bdi className="block font-medium">{row.title.trim() || t("Untitled")}</bdi>
-      <bdi className="nums block">{row.slot}</bdi>
+      <bdi className="nums block">{slotText(row)}</bdi>
       {row.overlaps && <p className="text-fg2">{t("Overlaps another time in this list")}</p>}
     </div>
   );
@@ -144,7 +151,7 @@ export function ReportCalendar({
   const choices = rows.filter(
     (row) =>
       !selected.some((item) => item.key === row.key) &&
-      (row.title + " " + row.slot).toLocaleLowerCase().includes(term),
+      (row.title + " " + slotText(row)).toLocaleLowerCase().includes(term),
   );
   return (
     <section
@@ -168,7 +175,7 @@ export function ReportCalendar({
       </div>
       <p className="text-fg2">
         {t(
-          "Check up to seven days of timed events saved here. This doesn’t sync accounts or confirm attendance.",
+          "Check up to seven days of saved events. All-day events show their full dates. This doesn’t sync accounts or confirm attendance.",
         )}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -189,7 +196,11 @@ export function ReportCalendar({
           />
         </Field>
       </div>
-      <p>{t("Only the date, time, time zone and your note go into the report. Event titles stay here.")}</p>
+      <p>
+        {t(
+          "Only dates, any scheduled times with their time zone and your note go into the report. Event titles stay here.",
+        )}
+      </p>
       {!allowed ? (
         <p role="alert">{t("Calendar access is unavailable")}</p>
       ) : !valid ? (
@@ -214,7 +225,11 @@ export function ReportCalendar({
           set(selected.map((r) => (r === item ? { ...r, ...patch } : r)));
         return (
           <div key={item.key} className="space-y-2 rounded-md bg-inner p-3">
-            {ready && latest ? <Entry row={changed ? item : latest} /> : <bdi>{item.slot}</bdi>}
+            {ready && latest ? (
+              <Entry row={changed ? item : latest} />
+            ) : (
+              <bdi>{slotText(item, item.allDay)}</bdi>
+            )}
             {ready && changed && (
               <div role="alert" className="space-y-1 rounded-md bg-wait-soft p-2">
                 {latest ? (
@@ -278,11 +293,17 @@ export function ReportCalendar({
                     onClick={() =>
                       set([
                         ...selected,
-                        { ...row, label: t("Calendar"), heading: t("Scheduled times"), note: "" },
+                        {
+                          ...row,
+                          label: t("Calendar"),
+                          allDay: t("All day"),
+                          heading: t("Scheduled times"),
+                          note: "",
+                        },
                       ])
                     }
                   >
-                    {t("Include time")}
+                    {row.all_day ? t("Include dates") : t("Include time")}
                   </Button>
                 </div>
               ))}

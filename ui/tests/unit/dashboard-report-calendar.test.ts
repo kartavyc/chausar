@@ -17,6 +17,8 @@ it("regenerates only the chosen old calendar line, with plain words and no revie
     revision: "private-revision",
     title: "Private supplier https://example.test",
     overlaps: true,
+    all_day: false,
+    allDay: "All day",
     slot: "2026-12-30 12:00 – 13:00 · Asia/Kolkata (UTC+05:30)",
     label: "Calendar",
     heading: "Scheduled times",
@@ -29,4 +31,32 @@ it("regenerates only the chosen old calendar line, with plain words and no revie
   );
   expect(next).not.toMatch(/private|https|\u202e/i);
   expect(withCalendar(old, [])).toBe(old);
+});
+
+it("freezes inclusive all-day dates in the language reviewed without adding a clock or invitation title", () => {
+  const row = {
+    key: "private-key",
+    revision: "private-revision",
+    title: "Private closure",
+    all_day: true,
+    overlaps: false,
+    slot: "2026-12-31 – 2027-01-02",
+    label: "Calendar",
+    allDay: "All day",
+    heading: "Scheduled times",
+    note: "No deliveries",
+  };
+  const en = withCalendar("", [row]);
+  expect(en).toContain("- Calendar · 2026-12-31 – 2027-01-02 · All day · No deliveries");
+  const hi = withCalendar(en, [
+    {
+      ...row,
+      label: "कैलेंडर",
+      allDay: "पूरा दिन",
+      note: "बंद",
+      replace: calendarLines(en)[0],
+    },
+  ]);
+  expect(hi).toContain("- कैलेंडर · 2026-12-31 – 2027-01-02 · पूरा दिन · बंद");
+  expect(hi).not.toMatch(/All day|No deliveries|private|UTC|:/i);
 });

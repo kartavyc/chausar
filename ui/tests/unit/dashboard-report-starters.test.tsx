@@ -25,6 +25,7 @@ vi.mock("@/engine", () => ({
   useHasAll: () => true,
   useStatus: () => ({ state: "online" }),
   useCall: () => state.call,
+  asError: (error: Error) => error,
   useOp: (op: string, input: Query, options: { enabled?: boolean }) =>
     options.enabled === false ? {} : state.read(op, input),
 }));
@@ -572,4 +573,69 @@ it("reviews a historical copy as new owner text without copying the original age
     format: "html",
   });
   expect(done).toHaveBeenCalledWith("new");
+});
+
+it("keeps the reviewed evidence identity through save and offers only a local replacement", async () => {
+  const base = {
+    id: "shop",
+    title: "Shop",
+    pages: [],
+    version: 2,
+    created_at: 1,
+    updated_at: 1,
+    created_by: "owner",
+    published: false,
+  } satisfies Dashboard;
+  const evidence = {
+    id: "proof-local",
+    workspace_id: "shop",
+    type: "evidence",
+    version: 7,
+    archived: false,
+    title: "Paper [stock]",
+    fields: { captured_at: Date.UTC(2026, 0, 5, 4, 30), url: "https://private.test" },
+  };
+  const foreign = { ...evidence, workspace_id: "elsewhere", title: "Other business" };
+  state.read.mockReturnValue({ data: { rows: [evidence, foreign], total: 2 } });
+  const conflict = { code: "conflict", get: (key: string) => (key === "source" ? "research" : undefined) };
+  const done = vi.fn();
+  state.call
+    .mockResolvedValueOnce({ html: "<p>Review</p>" })
+    .mockRejectedValueOnce(conflict)
+    .mockResolvedValueOnce({ ...evidence, version: 8, title: "New stock" })
+    .mockRejectedValueOnce(conflict)
+    .mockResolvedValueOnce(foreign)
+    .mockResolvedValueOnce({ html: "<p>Review</p>" });
+  await act(async () =>
+    root.render(
+      <ReportEditor draft={{ base, topic: "research" }} current={base} close={vi.fn()} done={done} />,
+    ),
+  );
+  expect(host.textContent).not.toContain("Other business");
+  await click("Paper [stock]");
+  await click("Preview report");
+  const preview = state.call.mock.calls[0]![1];
+  expect(preview.research).toEqual([{ id: "proof-local", version: 7 }]);
+  expect(preview.body).toContain(
+    "Saved evidence · Paper \\[stock\\] · Captured on 2026-01-05 10:00 · Asia/Kolkata",
+  );
+  expect(preview.body).not.toMatch(/proof-local|private.test/);
+  await click("Save report");
+  expect(state.call.mock.calls[1]![1]).toMatchObject(preview);
+  expect(state.call.mock.calls.map(([op]) => op)).toEqual([
+    "dashboards.report_preview",
+    "dashboards.report_save",
+    "objects.get",
+  ]);
+  expect(host.textContent).toContain("This saved source changed");
+  expect(host.textContent).not.toContain("The dashboard changed");
+  await click("Use updated source");
+  await click("Preview report");
+  expect(state.call.mock.calls[3]![1].research).toEqual([{ id: "proof-local", version: 8 }]);
+  expect(host.textContent).toContain("This source is unavailable");
+  expect(host.textContent).not.toMatch(/Other business|Use updated source/);
+  await click("Remove from report");
+  await click("Preview report");
+  expect(state.call.mock.calls[5]![1]).not.toHaveProperty("research");
+  expect(done).not.toHaveBeenCalled();
 });

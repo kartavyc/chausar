@@ -4,6 +4,7 @@ use crate::{
     doc::{Doc, Layout, Page, Widget},
     report_calendar::{self, ReportCalendarCheck},
     report_html,
+    report_research::{self, ReportEvidence},
     store::{self, Dashboard},
 };
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Op, Result, Tx, new_id, op::Registry, shown::Shown};
@@ -18,6 +19,8 @@ struct ReportPreviewIn {
     body: String,
     #[serde(default)]
     calendar: Option<ReportCalendarCheck>,
+    #[serde(default)]
+    research: Option<Vec<ReportEvidence>>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +34,8 @@ struct ReportSave {
     body: String,
     #[serde(default)]
     calendar: Option<ReportCalendarCheck>,
+    #[serde(default)]
+    research: Option<Vec<ReportEvidence>>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -189,6 +194,46 @@ async fn shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     Ok(lines)
 }
 
+async fn verify_sources(
+    c: &Ctx,
+    format: &str,
+    body: &str,
+    calendar: Option<&ReportCalendarCheck>,
+    research: Option<&[ReportEvidence]>,
+) -> Result<()> {
+    if let Some(check) = calendar {
+        check.verify(c, format, body).await?;
+    }
+    if let Some(records) = research {
+        report_research::verify(c, records, format, body).await?;
+    }
+    Ok(())
+}
+
+// Re-read through the caller's own local operations. If a commit races that
+// read, retry the read under a fresh observation, never the dashboard write.
+async fn save<T>(c: &Ctx, input: &ReportSave, mut action: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
+    if input.calendar.is_none() && input.research.is_none() {
+        return c.write(action);
+    }
+    let observer = c.k.db().observe_commits()?;
+    for _ in 0..3 {
+        let version = observer.version()?;
+        verify_sources(c, &input.format, &input.body, input.calendar.as_ref(), input.research.as_deref())
+            .await?;
+        match c.write(|tx| {
+            if observer.version()? != version {
+                return Ok(Err(action));
+            }
+            Ok(Ok(action(tx)?))
+        })? {
+            Ok(saved) => return Ok(saved),
+            Err(retry) => action = retry,
+        }
+    }
+    Err(if input.research.is_some() { report_research::changed() } else { report_calendar::changed() })
+}
+
 pub fn register(o: &mut Registry) {
     report_calendar::register(o);
     o.add(Op::read("dashboards.report_preview","Preview a report page")
@@ -196,7 +241,7 @@ pub fn register(o: &mut Registry) {
         |c:Ctx,i:ReportPreviewIn| async move {
             c.workspace()?;
             let preview = report_html::preview(&i.format,&i.body)?;
-            if let Some(check) = i.calendar { check.verify(&c, &i.format, &i.body).await?; }
+            verify_sources(&c, &i.format, &i.body, i.calendar.as_ref(), i.research.as_deref()).await?;
             Ok(preview)
         });
     o.add(Op::write("dashboards.report_save","Save a report page")
@@ -207,7 +252,7 @@ pub fn register(o: &mut Registry) {
             let ws=c.workspace()?;
             title(&i.title)?;
             report_html::fragment(&i.format,&i.body)?;
-            report_calendar::save(&c,i.calendar.as_ref(),&i.format,&i.body, |tx| {
+            save(&c,&i, |tx| {
                 crate::page_routine::made(&c,tx,ws,put(tx,ws,&i)?)
             }).await
         });

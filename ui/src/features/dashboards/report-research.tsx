@@ -2,17 +2,24 @@ import { useState } from "react";
 import type { Object as RecordRow } from "@/contracts";
 import { useCall, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, full } from "@/kit";
+import { Button } from "@/kit";
 import { useCan } from "@/shell/role";
-import type { Citation } from "./report-starters";
+import { type Citation, workspaceDay } from "./report-starters";
 
 export const researchLimit = 5;
 
 export function evidenceDate(r: RecordRow, timeZone: string) {
   const captured = typeof r.fields.captured_at === "number" ? r.fields.captured_at : undefined;
-  return captured === undefined
-    ? t("Updated on {date}", { date: full(r.updated_at, { timeZone }) })
-    : t("Captured on {date}", { date: full(captured, { timeZone }) });
+  // Keep the exact public date and clock verifiable in either language.
+  const at = captured ?? r.updated_at;
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+  const date = workspaceDay(timeZone, at) + " " + clock;
+  return captured === undefined ? t("Updated on {date}", { date }) : t("Captured on {date}", { date });
 }
 
 export function researchCitation(r: RecordRow, timeZone: string): Citation {
@@ -25,8 +32,8 @@ export function researchCitation(r: RecordRow, timeZone: string): Citation {
 
 type Review = { item: Citation; latest?: Citation };
 
-// A citation survives a change of search. Re-read each selected record by
-// identity, without requesting links or lineage. Keep only its public label.
+// The engine checks these identities with the write. Only fetch a
+// replacement after a conflict, and never switch the owner's source silently.
 export function useResearchCheck(records: Citation[] = []) {
   const call = useCall();
   const { id, timezone } = useWorkspace();
@@ -34,8 +41,16 @@ export function useResearchCheck(records: Citation[] = []) {
   const ops = ["objects.get", "objects.query", "objects.type_get"] as const;
   const allowed = useHasAll(ops) && ops.every(can);
   const [review, set] = useState<Review>();
-  const issue = review && records.includes(review.item) ? review : undefined;
-  async function verify(signal: AbortSignal) {
+  const unavailable = records.length > 0 && !allowed;
+  const issue: Review | undefined = unavailable
+    ? { item: records[0]! }
+    : review && records.includes(review.item)
+      ? review
+      : undefined;
+  const check = records.length
+    ? records.map(({ key, version }) => ({ id: key, version: version ?? 0 }))
+    : undefined;
+  async function showChange(signal: AbortSignal) {
     for (const item of records) {
       if (signal.aborted) return false;
       const r = allowed
@@ -53,13 +68,13 @@ export function useResearchCheck(records: Citation[] = []) {
           : undefined;
       if (!latest || latest.version !== item.version || latest.text !== item.text) {
         set({ item, latest });
-        return false;
+        return true;
       }
     }
     set(undefined);
-    return true;
+    return false;
   }
-  return { verify, issue, allowed };
+  return { check, showChange, issue, allowed, unavailable };
 }
 
 export function ResearchReview({

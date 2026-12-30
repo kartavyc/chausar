@@ -18,6 +18,7 @@ mod records;
 pub mod render;
 mod report_calendar;
 mod report_html;
+mod report_research;
 mod reports;
 mod request;
 mod reviewers;

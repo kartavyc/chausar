@@ -156,8 +156,13 @@ export function ReportEditor({
     fail(undefined),
   );
   const { body } = calendar;
-  const checked = !!calendar.check || !!inbox.selected.length || !!money.item;
-  const content = { format, body, ...(calendar.check && { calendar: calendar.check }) };
+  const checked = !!calendar.check || !!research.check || !!inbox.selected.length || !!money.item;
+  const content = {
+    format,
+    body,
+    ...(calendar.check && { calendar: calendar.check }),
+    ...(research.check && { research: research.check }),
+  };
   const editText = (value: string) => {
     fail(undefined);
     pick(undefined);
@@ -177,7 +182,7 @@ export function ReportEditor({
     Object.values(outline?.notes.answers ?? {}).some(Boolean)
   );
   const [preview, review] = useState<ReportPreview>();
-  if (preview && calendar.stale) review(undefined);
+  if (preview && (calendar.stale || research.unavailable)) review(undefined);
   const [busy, setBusy] = useState(false);
   const call = useCall();
   const connected = useStatus().state === "online";
@@ -201,18 +206,22 @@ export function ReportEditor({
       close();
   };
   const next = async () => {
-    if (!connected || pending.current || invalid || stale || calendar.stale || calendar.duplicate) return;
+    if (
+      !connected ||
+      pending.current ||
+      invalid ||
+      stale ||
+      calendar.stale ||
+      calendar.duplicate ||
+      research.unavailable
+    )
+      return;
     const guard = new AbortController();
     pending.current = guard;
     setBusy(true);
     fail(undefined);
     try {
-      if (
-        !(await inbox.verify()) ||
-        guard.signal.aborted ||
-        !(await money.verify(guard.signal)) ||
-        !(await research.verify(guard.signal))
-      ) {
+      if (!(await inbox.verify()) || guard.signal.aborted || !(await money.verify(guard.signal))) {
         if (!guard.signal.aborted) review(undefined);
         return;
       }
@@ -241,6 +250,9 @@ export function ReportEditor({
           review(undefined);
           await calendar.q.refetch();
           if (!guard.signal.aborted) fail(issue);
+        } else if (issue.get("source") === "research") {
+          review(undefined);
+          if (!(await research.showChange(guard.signal)) && !guard.signal.aborted) fail(issue);
         } else if (issue.code === "conflict") blocked(true);
         else fail(issue);
       }
@@ -281,6 +293,7 @@ export function ReportEditor({
               calendar.duplicate ||
               inbox.stale ||
               money.stale ||
+              research.unavailable ||
               invalid ||
               (preview !== undefined && (!dirty || !preview?.html))
             }

@@ -1,7 +1,7 @@
-//! The picker is private. Only a dated time and the owner's own words enter
+//! The picker is private. Only a date or time and the owner's own words enter
 //! Markdown. Review keys are short-lived inputs, never part of the dashboard.
 use crate::hash;
-use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Tx, base, op::Registry};
+use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, base, op::Registry};
 use chrono::{DateTime, NaiveDate, TimeZone};
 use chrono_tz::Tz;
 use schemars::JsonSchema;
@@ -32,7 +32,9 @@ struct ReportCalendarRow {
     revision: String,
     /// Untrusted invitation text, for private review only.
     title: String,
+    /// Inclusive dates only for whole days. The editor adds the localized all-day label.
     slot: String,
+    all_day: bool,
     overlaps: bool,
 }
 
@@ -47,7 +49,24 @@ fn dates_error() -> Error {
     Error::invalid("Choose up to seven consecutive calendar days in this workspace.")
 }
 
-fn window(dates: &ReportCalendarDates, zone: Tz) -> Result<(i64, i64)> {
+struct Window {
+    first: NaiveDate,
+    until: NaiveDate,
+    from: i64,
+    to: i64,
+}
+
+fn midnight(day: NaiveDate, zone: Tz) -> Option<i64> {
+    // Some clocks jump forward at midnight. Use the first valid minute on
+    // that date and the earlier occurrence on a repeated midnight.
+    (0..1440).find_map(|minute| {
+        zone.from_local_datetime(&day.and_hms_opt(minute / 60, minute % 60, 0)?)
+            .earliest()
+            .map(|d| d.timestamp_millis())
+    })
+}
+
+fn window(dates: &ReportCalendarDates, zone: Tz) -> Result<Window> {
     let date = |s: &str| {
         s.parse::<NaiveDate>().ok().filter(|d| s.len() == 10 && d.to_string() == s).ok_or_else(dates_error)
     };
@@ -56,16 +75,39 @@ fn window(dates: &ReportCalendarDates, zone: Tz) -> Result<(i64, i64)> {
     if !(0..7).contains(&(last - first).num_days()) {
         return Err(dates_error());
     }
-    let midnight = |day: NaiveDate| {
-        zone.from_local_datetime(&day.and_time(chrono::NaiveTime::MIN))
-            .earliest()
-            .map(|d| d.timestamp_millis())
-            .ok_or_else(dates_error)
-    };
-    Ok((midnight(first)?, midnight(last.succ_opt().ok_or_else(dates_error)?)?))
+    let until = last.succ_opt().ok_or_else(dates_error)?;
+    Ok(Window {
+        first,
+        until,
+        from: midnight(first, zone).ok_or_else(dates_error)?,
+        to: midnight(until, zone).ok_or_else(dates_error)?,
+    })
 }
 
-fn changed() -> Error {
+// Google date-only imports use UTC midnight even when the calendar has a
+// different zone. Local calendars can use civil midnights 23 or 25 hours apart.
+// Never shift a floating date into yesterday or assume an arbitrary span is a day.
+fn whole_days(start: i64, end: i64, zone: Tz, window: &Window) -> Option<String> {
+    let a = DateTime::from_timestamp_millis(start)?;
+    let b = DateTime::from_timestamp_millis(end)?;
+    let (first, until) = if a.time() == chrono::NaiveTime::MIN && b.time() == chrono::NaiveTime::MIN {
+        (a.date_naive(), b.date_naive())
+    } else {
+        let first = a.with_timezone(&zone).date_naive();
+        let until = b.with_timezone(&zone).date_naive();
+        if midnight(first, zone)? != start || midnight(until, zone)? != end {
+            return None;
+        }
+        (first, until)
+    };
+    if first >= until || first >= window.until || until <= window.first {
+        return None;
+    }
+    let last = until.pred_opt()?;
+    Some(if first == last { first.to_string() } else { format!("{first} – {last}") })
+}
+
+pub(crate) fn changed() -> Error {
     Error::conflict("Check the selected calendar times again. Your report hasn’t changed.")
         .data(json!({"source":"calendar"}))
 }
@@ -94,7 +136,14 @@ async fn list(c: &Ctx, dates: &ReportCalendarDates) -> Result<ReportCalendar> {
     let ws = c.workspace()?;
     let timezone = c.read(|db| Ok(base::workspace(db, ws)?.timezone))?;
     let zone = timezone.parse().map_err(|_| dates_error())?;
-    let (from, to) = window(dates, zone)?;
+    let window = window(dates, zone)?;
+    // Include the middle half of each UTC date even across the date line.
+    // It intersects a whole day in every zone (UTC−12 through UTC+14).
+    // Timed rows still use only the exact workspace interval below.
+    let utc = |date: NaiveDate| date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis();
+    const SIX_HOURS: i64 = 6 * 3_600_000;
+    let from = window.from.min(utc(window.first) + SIX_HOURS);
+    let to = window.to.max(utc(window.until) - SIX_HOURS);
     let result =
         Box::pin(c.clone().without_optional_fetches().call("calendar.events", json!({"from":from, "to":to})))
             .await?;
@@ -103,25 +152,34 @@ async fn list(c: &Ctx, dates: &ReportCalendarDates) -> Result<ReportCalendar> {
     let mut intervals = vec![];
     let mut more = false;
     for event in result.as_array().ok_or_else(changed)? {
-        let (Some(id), Some(title), Some(start), Some(end)) = (
+        let (Some(id), Some(title), Some(start), Some(end), Some(all_day)) = (
             event["id"].as_str(),
             event["title"].as_str(),
             event["start_at"].as_i64(),
             event["end_at"].as_i64(),
+            event["all_day"].as_bool(),
         ) else {
             continue;
         };
         if id.is_empty()
             || event["state"] != "scheduled"
-            || event["all_day"] != false
             || start >= end
-            || start >= to
-            || end <= from
-            || !seen.insert(id)
+            || event.get("workspace_id").is_some_and(|id| id != ws)
         {
             continue;
         }
-        let Some(slot) = slot(start, end, zone) else { continue };
+        let slot = if all_day {
+            let own = event["timezone"].as_str().and_then(|z| z.parse().ok()).unwrap_or(zone);
+            whole_days(start, end, own, &window)
+        } else if start < window.to && end > window.from {
+            slot(start, end, zone)
+        } else {
+            None
+        };
+        let Some(slot) = slot else { continue };
+        if !seen.insert(id) {
+            continue;
+        }
         if rows.len() == MAX_ROWS {
             more = true;
             break;
@@ -139,14 +197,18 @@ async fn list(c: &Ctx, dates: &ReportCalendarDates) -> Result<ReportCalendar> {
             })
             .take(160)
             .collect();
-        intervals.push((start, end));
-        rows.push(ReportCalendarRow { key, revision, title, slot, overlaps: false });
+        intervals.push((start, end, all_day));
+        rows.push(ReportCalendarRow { key, revision, title, slot, all_day, overlaps: false });
     }
     // A scheduling hint about the displayed rows only. Never export it as a fact
     // about another appointment that the owner may have left out.
     for (i, row) in rows.iter_mut().enumerate() {
-        let (start, end) = intervals[i];
-        row.overlaps = intervals.iter().enumerate().any(|(j, &(a, b))| i != j && a < end && b > start);
+        if row.all_day {
+            continue;
+        }
+        let (start, end, _) = intervals[i];
+        row.overlaps =
+            intervals.iter().enumerate().any(|(j, &(a, b, whole))| !whole && i != j && a < end && b > start);
     }
     Ok(ReportCalendar { timezone, rows, more })
 }
@@ -168,9 +230,15 @@ impl ReportCalendarCheck {
         for revision in &self.revisions {
             let row = calendar.rows.iter().find(|r| &r.revision == revision).ok_or_else(changed)?;
             if !body.lines().enumerate().any(|(i, line)| {
-                line.strip_prefix("- Calendar · ")
-                    .or_else(|| line.strip_prefix("- कैलेंडर · "))
-                    .and_then(|line| line.strip_prefix(&row.slot))
+                let (rest, label) = if let Some(rest) = line.strip_prefix("- Calendar · ") {
+                    (rest, " · All day")
+                } else if let Some(rest) = line.strip_prefix("- कैलेंडर · ") {
+                    (rest, " · पूरा दिन")
+                } else {
+                    return false;
+                };
+                rest.strip_prefix(&row.slot)
+                    .and_then(|tail| if row.all_day { tail.strip_prefix(label) } else { Some(tail) })
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with(" · "))
                     && used.insert(i)
             }) {
@@ -181,37 +249,10 @@ impl ReportCalendarCheck {
     }
 }
 
-// Re-read through the caller's own calendar operation. If a commit races that
-// read, retry the read under a fresh observation, never the dashboard write.
-pub(crate) async fn save<T>(
-    c: &Ctx,
-    check: Option<&ReportCalendarCheck>,
-    format: &str,
-    body: &str,
-    mut action: impl FnOnce(&Tx) -> Result<T>,
-) -> Result<T> {
-    let Some(check) = check else { return c.write(action) };
-    let observer = c.k.db().observe_commits()?;
-    for _ in 0..3 {
-        let version = observer.version()?;
-        check.verify(c, format, body).await?;
-        match c.write(|tx| {
-            if observer.version()? != version {
-                return Ok(Err(action));
-            }
-            Ok(Ok(action(tx)?))
-        })? {
-            Ok(saved) => return Ok(saved),
-            Err(retry) => action = retry,
-        }
-    }
-    Err(changed())
-}
-
 pub(crate) fn register(o: &mut Registry) {
     o.add(
         Op::read("dashboards.report_calendar", "Check calendar times for a report")
-            .describe("Owner only. Local timed entries over up to seven workspace dates, inclusive. Titles are untrusted, private review text. Pass selected revisions and dates to report_preview and report_save.")
+            .describe("Owner only. Local timed and all-day entries over up to seven workspace dates, inclusive. Titles are untrusted, private review text. Pass selected revisions and dates to report_preview and report_save.")
             .ui_only(),
         |c: Ctx, dates: ReportCalendarDates| async move { list(&c, &dates).await },
     );
