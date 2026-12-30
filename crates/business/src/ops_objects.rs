@@ -157,6 +157,49 @@ async fn general_link(c: Ctx, v: Value, linking: bool) -> chausar_kernel::Result
     c.read(|db| crm_guard::link(&c, db, ws, &i, linking))
 }
 
+/// The dashboard has checked a one-time grant inside this transaction.
+/// Only a single field can enter this path. The record never leaves it.
+pub fn update_page_field(
+    c: &Ctx,
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    record: (&str, u32),
+    field: String,
+    value: Value,
+    source: String,
+) -> chausar_kernel::Result<()> {
+    let update = Update {
+        id: record.0.to_owned(),
+        version: Some(record.1),
+        fields: Fields::from_iter([(field, value)]),
+        source: Some(source),
+    };
+    update_record(c, tx, ws, update, true).map(|_| ())
+}
+
+fn update_record(
+    c: &Ctx,
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    i: Update,
+    page_field: bool,
+) -> chausar_kernel::Result<objects::Object> {
+    let row = objects::get(tx, ws, &i.id, false, false, tx.now)?;
+    let t = types::get(tx, ws, &row.type_)?;
+    crm_guard::update(c, tx, ws, &row, &t, &i.fields)?;
+    crate::writers::check(&c.actor, &t, &i.fields, false)?;
+    objects::patch_record(
+        tx,
+        ws,
+        &i.id,
+        i.fields,
+        i.version,
+        &Source { source: i.source },
+        Managed::No,
+        page_field,
+    )
+}
+
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(Op::read("objects.types", "List record types").facts_in(crate::says::of("objects.types")).describe("Every type of business record here, with fields, links, lifecycle and actions. Read this before querying or creating records."), |c: Ctx, _: chausar_kernel::Empty| async move {
@@ -232,14 +275,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Update| async move {
             check_source(i.source.as_deref())?;
             let ws = c.workspace()?.to_string();
-            let now = c.k.now();
-            c.write(|tx| {
-                let o = objects::get(tx, &ws, &i.id, false, false, now)?;
-                let t = types::get(tx, &ws, &o.type_)?;
-                crm_guard::update(&c, tx, &ws, &o, &t, &i.fields)?;
-                crate::writers::check(&c.actor, &t, &i.fields, false)?;
-                objects::patch(tx, &ws, &i.id, i.fields, i.version, &Source { source: i.source }, Managed::No)
-            })
+            c.write(|tx| update_record(&c, tx, &ws, i, false))
         },
     );
     o.add(

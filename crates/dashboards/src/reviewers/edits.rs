@@ -12,13 +12,13 @@ use serde_json::{Value, json};
 #[derive(Serialize, JsonSchema)]
 pub(super) struct PageListChoice {
     pub widget: String,
-    table: String,
-    record_type: String,
-    field: String,
-    label: String,
+    pub(super) table: String,
+    pub(super) record_type: String,
+    pub(super) field: String,
+    pub(super) label: String,
     schema: u32,
     /// Each value can be granted on its own. The schema fixes both type and order.
-    values: Vec<Value>,
+    pub(super) values: Vec<Value>,
     #[serde(skip)]
     pub binding: String,
 }

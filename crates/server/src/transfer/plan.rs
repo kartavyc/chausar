@@ -264,6 +264,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("conversations", Data),
     ("dashboard_alerts", Power("enabled: an alert that raises insights", Asleep)),
     ("dashboard_comments", Data),
+    ("dashboard_page_fields", THIS_COMPUTER),
     ("dashboard_page_origins", Data),
     ("dashboard_page_reviewers", THIS_COMPUTER),
     (

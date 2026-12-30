@@ -223,7 +223,11 @@ pub fn event_fields(e: &Event) -> Value {
 
 /// Reader-only events cannot be copied into shared workflow jobs or results.
 pub(crate) fn private_event(k: &Kernel, e: &Event) -> Result<bool> {
-    if e.topic == "chat_follow_ups"
+    // A one-time page permission covers only the local cell. Its audit and
+    // refresh events may neither start a workflow nor satisfy a waiting step.
+    if (e.topic == "objects" && e.kind == "updated" && e.data["page_field"] == true)
+        || (e.topic == "dashboards" && e.kind == "field_access")
+        || e.topic == "chat_follow_ups"
         || (e.topic == "conversations"
             && e.kind == "deleted"
             && (e.data["model_client"] == true || e.data["side_reader"].is_string()))
@@ -338,4 +342,32 @@ fn live(k: &Kernel, e: &Event) -> Result<()> {
     });
     k.signal(e.workspace_id.as_deref(), &s.run_id, "step", data);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn page_review_refreshes_never_reach_triggers_or_waiting_steps() {
+        let k = chausar_kernel::testkit::kernel(vec![]).await;
+        let mut event = Event {
+            seq: 1,
+            workspace_id: Some(chausar_kernel::testkit::first_workspace(&k)),
+            topic: "objects".into(),
+            kind: "updated".into(),
+            entity_id: "parcel".into(),
+            data: json!({"source":"page:foo"}),
+            actor: "person:tablet".into(),
+            at: k.now(),
+        };
+        // Free-form source text in an ordinary update cannot suppress a workflow.
+        assert!(!private_event(&k, &event).unwrap());
+        event.data["page_field"] = json!(true);
+        assert!(private_event(&k, &event).unwrap());
+        event.topic = "dashboards".into();
+        event.kind = "field_access".into();
+        event.data = json!({});
+        assert!(private_event(&k, &event).unwrap());
+    }
 }

@@ -267,7 +267,7 @@ fn sign_out(c: &Ctx, tx: &Tx) -> Result<Done> {
     Ok(DONE)
 }
 
-/// Discard account credentials and naming authority on explicit restore, even when the
+/// Discard account credentials and delegated authority on explicit restore, even when the
 /// event sequence and lineage match the current database. Older backups may lack these tables.
 pub fn clear_restored_account_credentials(db: &mut Connection) -> chausar_kernel::rusqlite::Result<()> {
     let tx = db.transaction()?;
@@ -279,6 +279,7 @@ pub fn clear_restored_account_credentials(db: &mut Connection) -> chausar_kernel
         "team_name_offers",
         "team_name_grants",
         "device_team_admins",
+        "dashboard_page_fields",
     ] {
         let exists = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?)",

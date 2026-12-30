@@ -296,6 +296,7 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
   const { share, dialog } = useSendItem();
   const [doing, setDoing] = useState<"words" | "versions" | "talk" | "suggest" | "reviewers" | null>(null);
   const canReview = useReview();
+  const hasFields = useHasAll(["dashboards.page_fields", "dashboards.set_page_field"]);
   const hasReviewers = useHasAll(["dashboards.page_reviewers", "dashboards.set_page_reviewer"]);
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const host = !me.error && me.data?.host_owner === true;
@@ -435,6 +436,7 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
       {doing === "talk" && <Comments d={d} close={() => setDoing(null)} />}
       {doing === "reviewers" && manageReviewers && page && pageId && (
         <PageReviewers
+          fieldAccess={hasFields}
           key={pageId}
           target={{ id: d.id, page: pageId, version: d.version }}
           title={page.title}

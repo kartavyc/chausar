@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review one-time field access": "एक बार फ़ील्ड बदलने की अनुमति की जाँच करें",
+  "Change one-time field access": "एक बार फ़ील्ड बदलने की अनुमति बदलें",
+  "Read fields shared with this device": "इस डिवाइस के साथ साझा की गई फ़ील्ड पढ़ें",
+  "Save a shared field once": "साझा फ़ील्ड एक बार सहेजें",
   Dashboard: "डैशबोर्ड",
   "This page’s original chat is unavailable.": "इस पेज की मूल चैट उपलब्ध नहीं है।",
   "Check your access and reopen the page.": "अपनी पहुँच जाँचें और पेज फिर से खोलें।",

@@ -25,11 +25,20 @@ const NEVER: &[&str] = &[
     "objects.type_save",
 ];
 
+// Only the page review itself may show or exercise a one-time grant.
+const PAGE_REVIEW: &[&str] = &[
+    "dashboards.page_fields",
+    "dashboards.set_page_field",
+    "dashboards.shared_fields",
+    "dashboards.submit_page_field",
+];
+
 /// Operations that change only the record they are pressed on, when their `id` is that record.
 const PLAIN: &[&str] = &["objects.update", "objects.move", "objects.archive", "objects.restore"];
 
 pub fn never(op: &str, effect: Effect) -> bool {
     effect == Effect::Admin
+        || PAGE_REVIEW.contains(&op)
         || NEVER.iter().any(|p| if p.ends_with('.') { op.starts_with(p) } else { op == *p })
 }
 
@@ -184,6 +193,10 @@ pub fn press(
         .find(|a| a.name == action)
         .ok_or_else(|| Error::invalid(format!("{} have no action called \"{}\".", t.plural, action)))?
         .clone();
+    // A saved or imported button cannot stand in for a named page review.
+    if PAGE_REVIEW.contains(&a.op.as_str()) {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     if !a.states.is_empty() && !object.state.as_ref().is_some_and(|s| a.states.contains(s)) {
         return Err(Error::new(
             Code::NotAllowedNow,

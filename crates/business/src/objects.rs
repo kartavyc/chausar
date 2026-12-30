@@ -714,6 +714,21 @@ pub fn patch(
     src: &Source,
     managed: Managed,
 ) -> Result<Object> {
+    patch_record(tx, ws, id, changes, version, src, managed, false)
+}
+
+// Keep the event marker separate from source text, which generic updates may supply.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn patch_record(
+    tx: &Tx,
+    ws: &str,
+    id: &str,
+    changes: Fields,
+    version: Option<u32>,
+    src: &Source,
+    managed: Managed,
+    page_field: bool,
+) -> Result<Object> {
     let old = load_visible(tx, ws, id)?;
     let t = types::get(tx, ws, &old.type_)?;
     refuse_managed(&t, managed)?;
@@ -763,13 +778,11 @@ pub fn patch(
     index(tx, id, &title, &search_body(&t, &fields))?;
     record(tx, ws, id, next, "updated", Value::Object(diff), src)?;
     crate::whose::note(tx, ws, id, crate::whose::How::First)?;
-    tx.emit(NewEvent::new(
-        ws,
-        "objects",
-        "updated",
-        id,
-        with_batch(json!({"type": t.name, "changed": changed, "source": src.source}), src),
-    ))?;
+    let mut data = with_batch(json!({"type": t.name, "changed": changed, "source": src.source}), src);
+    if page_field {
+        data["page_field"] = Value::Bool(true);
+    }
+    tx.emit(NewEvent::new(ws, "objects", "updated", id, data))?;
     load(tx, ws, id)
 }
 

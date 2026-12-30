@@ -1,4 +1,42 @@
 export const pageReviewersHi = {
+  "Could not change access. Check the latest page and device details.":
+    "पहुँच बदली नहीं जा सकी। पेज और डिवाइस का ताज़ा विवरण जाँचें।",
+  "A change to this page, any record of this type or the device’s access ends the grant. You can also remove it here.":
+    "इस पेज, इस प्रकार के किसी भी रिकॉर्ड या डिवाइस की पहुँच में बदलाव होते ही अनुमति खत्म हो जाएगी। आप इसे यहाँ से भी हटा सकते हैं।",
+  "One-time field access": "एक बार फ़ील्ड बदलने की अनुमति",
+  "Back to page reviewers": "पेज के समीक्षकों पर वापस जाएँ",
+  "{name} ({id}) in {workspace}": "{workspace} में {name} ({id})",
+  "{record} ({id}), {table} ({widget}), {label} ({type}.{field})":
+    "{record} ({id}), {table} ({widget}), {label} ({type}.{field})",
+  "“{page}”, version {n}": "“{page}”, संस्करण {n}",
+  "{record} · {field} is currently “{value}”": "{record} · {field} का मौजूदा मान “{value}” है",
+  "One change before {time}": "{time} से पहले एक बदलाव",
+  "Allowed choices": "अनुमत विकल्प",
+  "Remove one-time access for {person}?": "{person} की एक बार बदलाव करने की अनुमति हटाएँ?",
+  "Let {person} make this change once?": "{person} को एक बार यह बदलाव करने दें?",
+  "Only the page title and version, record title, field and choices shown here are shared. Saving changes the original record. This replaces any one-time access for this device on this page.":
+    "सिर्फ़ पेज का शीर्षक और संस्करण, रिकॉर्ड का शीर्षक, यहाँ दिख रही फ़ील्ड और विकल्प साझा होंगे। सहेजने पर मूल रिकॉर्ड बदलेगा। इस पेज पर इस डिवाइस को एक बार बदलाव की पहले मिली अनुमति की जगह यह अनुमति लागू होगी।",
+  "Remove field access": "फ़ील्ड की पहुँच हटाएँ",
+  "Grant one change": "एक बदलाव की अनुमति दें",
+  "Field access removed": "फ़ील्ड की पहुँच हटा दी गई",
+  "Field access granted": "फ़ील्ड की पहुँच दे दी गई",
+  "Review removal": "हटाने से पहले जाँचें",
+  "Choose a paired team member who has no access to this workspace. They can open one field under Dashboards in their own workspace. No list or other page content is shared.":
+    "टीम के ऐसे सदस्य का जुड़ा हुआ डिवाइस चुनें जिसे इस कार्यस्थान की पहुँच नहीं है। वे अपने कार्यस्थान के डैशबोर्ड में एक फ़ील्ड खोल सकेंगे। सूची या पेज की बाकी सामग्री साझा नहीं होगी।",
+  "Use an editable choice or checkbox on a live list without actions or formulas.":
+    "ऐसी लाइव सूची में बदलने लायक विकल्प या चेकबॉक्स चुनें जिसमें कोई कार्रवाई या फ़ॉर्मूला न हो।",
+  "No eligible devices": "कोई योग्य डिवाइस नहीं है",
+  "Record and field": "रिकॉर्ड और फ़ील्ड",
+  "Access expires after": "इतने समय बाद पहुँच खत्म होगी",
+  "24 hours": "24 घंटे",
+  "7 days": "7 दिन",
+  "Review one change": "एक बदलाव की जाँच करें",
+  "Change saved": "बदलाव सहेजा गया",
+  "Could not save this change. Check whether the field is still shared.":
+    "बदलाव सहेजा नहीं जा सका। जाँचें कि फ़ील्ड अब भी साझा है या नहीं।",
+  "Pages shared for one change": "एक बदलाव के लिए साझा किए गए पेज",
+  "This changes the original record. Access ends when you save.":
+    "इससे मूल रिकॉर्ड बदलेगा। सहेजते ही पहुँच खत्म हो जाएगी।",
   "Saved permissions": "सहेजी हुई अनुमतियाँ",
   "Saved permissions are unavailable. You can still revoke this launcher.":
     "सहेजी हुई अनुमतियाँ उपलब्ध नहीं हैं। आप अब भी इस लॉन्चर की पहुँच हटा सकते हैं।",

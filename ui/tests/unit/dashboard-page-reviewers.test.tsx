@@ -1,19 +1,23 @@
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FieldSharing, SharedFields } from "@/features/dashboards/page-fields";
 import { PageReviewers } from "@/features/dashboards/page-reviewers";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const state = vi.hoisted(() => ({
   call: vi.fn(),
+  fields: undefined as unknown,
   revision: "initial",
   granted: false,
   editing: false,
   limited: false,
   viewer: false,
 }));
+vi.mock("@/shell/role", () => ({ useCan: () => () => true, useRole: () => "member" }));
 vi.mock("@/engine", () => ({
+  useHasAll: () => true,
   useEngine: () => ({}),
   useWorkspace: () => ({ id: "studio" }),
   useCall: () => state.call,
@@ -23,7 +27,7 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({
     isFetchedAfterMount: true,
     refetch: async () => {},
-    data: {
+    data: state.fields ?? {
       restricted: state.granted,
       revision: state.revision,
       devices: ["tablet", "phone"].map((device_id) => ({
@@ -57,6 +61,16 @@ vi.mock("@/kit", () => ({
     </div>
   ),
   Field: "div",
+  full: (ms: number) => String(ms),
+  Checkbox: ({
+    label,
+    checked,
+    onChange,
+  }: {
+    label: string;
+    checked: boolean;
+    onChange: (checked: boolean) => void;
+  }) => <button onClick={() => onChange(!checked)}>{label}</button>,
   List: "div",
   Row: ({
     title,
@@ -121,6 +135,7 @@ beforeEach(() => {
   state.editing = false;
   state.limited = false;
   state.viewer = false;
+  state.fields = undefined;
   state.call.mockReset();
 });
 afterEach(async () => {
@@ -272,4 +287,122 @@ it("limits the reviewed field to one destination and requires an explicit choice
   await click("Any available value");
   await click("Save list access");
   expect(state.call).toHaveBeenLastCalledWith("dashboards.set_page_reviewer", { ...grant, all_values: true });
+});
+
+const outside = { device_id: "desk", name: "Mira", destination: "shop", workspace: "Shop" };
+const row = {
+  record: "Blue",
+  record_id: "row-1",
+  record_version: 8,
+  field: "step",
+  label: "Step",
+  record_type: "parcel",
+  widget: "jobs",
+  table: "Orders",
+  current: "Open",
+  values: ["Packed", "Collected"],
+};
+const fieldAccess = {
+  revision: "scope",
+  page_title: "Pickup",
+  reviewers: [outside],
+  choices: [row],
+  grants: [],
+  restricted: false,
+};
+const shared = {
+  revision: "ticket",
+  page: "Pickup",
+  version: 3,
+  record: "Blue",
+  label: "Step",
+  current: "Open",
+  values: ["Packed"],
+  expires_at: Date.now() + 60_000,
+};
+const share = () =>
+  act(async () =>
+    root.render(<FieldSharing target={target} back={vi.fn()} close={vi.fn()} refresh={vi.fn()} />),
+  );
+const receive = () => act(async () => root.render(<SharedFields />));
+
+it("reviews the recipient, original field, allowed choices and deadline, discarding stale grants", async () => {
+  state.fields = fieldAccess;
+  const select = async () => {
+    await click("Mira (desk) in Shop");
+    await click("Blue (row-1), Orders (jobs), Step (parcel.step)");
+    expect(button("Review one change").attributes.has("disabled")).toBe(true);
+    await click("Packed");
+    await click("1 hour");
+    await click("Review one change");
+  };
+  await share();
+  await select();
+  expect(host.textContent).toContain("Mira (desk) in Shop");
+  expect(host.textContent).toContain("“Pickup”, version 3");
+  expect(host.textContent).toContain("One change before");
+  expect(host.textContent).toContain("original record");
+  expect(host.textContent).not.toContain("Collected");
+  state.fields = { ...fieldAccess, revision: "new" };
+  await share();
+  expect(host.textContent).not.toContain("Grant one change");
+  expect(state.call).not.toHaveBeenCalled();
+  const start = Date.now();
+  await select();
+  await click("Grant one change");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_field", {
+    target,
+    revision: "new",
+    device_id: "desk",
+    destination: "shop",
+    grant: {
+      widget: "jobs",
+      field: "step",
+      record_id: "row-1",
+      record_version: 8,
+      values: ["Packed"],
+      expires_at: expect.any(Number),
+    },
+  });
+  expect(state.call.mock.calls[0]![1].grant.expires_at).toBeGreaterThanOrEqual(start + 3_600_000);
+  expect(state.call.mock.calls[0]![1].grant.expires_at).toBeLessThanOrEqual(Date.now() + 3_600_000);
+});
+
+it("reviews and removes only one field grant in Hindi", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  state.fields = { ...fieldAccess, grants: [{ ...outside, widget: "jobs", record_id: "row-1", shared }] };
+  await share();
+  await click("हटाने से पहले जाँचें");
+  expect(host.textContent).toContain("Shop में Mira (desk)");
+  expect(host.textContent).toContain("अनुमत विकल्प");
+  await click("फ़ील्ड की पहुँच हटाएँ");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.set_page_field", {
+    target,
+    revision: "scope",
+    device_id: "desk",
+    destination: "shop",
+    grant: null,
+  });
+});
+
+it("sends only a displayed value and its review reference, clearing a selection after regrant", async () => {
+  state.fields = [shared];
+  await receive();
+  expect(host.textContent).not.toContain("row-1");
+  await click("Review one change");
+  await click("Packed");
+  state.fields = [{ ...shared, revision: "regranted" }];
+  await receive();
+  expect(host.textContent).not.toContain("Save change");
+  await click("Review one change");
+  expect(button("Save change").attributes.has("disabled")).toBe(true);
+  await click("Packed");
+  await click("Save change");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith("dashboards.submit_page_field", {
+    revision: "regranted",
+    value: "Packed",
+  });
+  state.fields = [];
+  await receive();
+  expect(host.textContent).not.toContain("Blue");
 });

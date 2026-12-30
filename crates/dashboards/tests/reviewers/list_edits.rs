@@ -322,3 +322,5 @@ async fn one_destination_survives_restart_and_cannot_be_widened_by_omission_or_a
     assert!(member.call(UPDATE, input).await.is_err());
     assert_eq!(get(&me, &row).await["fields"]["packed"], false);
 }
+
+mod fields;

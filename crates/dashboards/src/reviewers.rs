@@ -2,6 +2,7 @@
 //! individual reviewers, only the named pages are delivered to each device.
 //! Keep the restriction even with no grants, including on workspace transfer.
 mod edits;
+mod fields;
 
 use crate::{
     discussion, doc, hash,
@@ -272,18 +273,23 @@ fn change(c: &Ctx, tx: &Tx, i: SetPageReviewer) -> Result<PageReviewers> {
             params![target.id, target.page, i.device_id, reviewer.device_revision, first, binding],
         )?;
     }
-    tx.execute("UPDATE dashboards SET reviewer_revision=? WHERE id=?", params![new_id("access"), target.id])?;
+    restrict(c, tx, &target.id, before.restricted, "access_changed")?;
+    settings(c, tx, &target)
+}
+
+fn restrict(c: &Ctx, tx: &Tx, id: &str, restricted: bool, event: &str) -> Result<()> {
+    tx.execute("UPDATE dashboards SET reviewer_revision=? WHERE id=?", params![new_id("access"), id])?;
     tx.execute(
         "UPDATE dashboard_shares SET revoked_at=? WHERE dashboard_id=? AND revoked_at IS NULL",
-        params![tx.now, target.id],
+        params![tx.now, id],
     )?;
-    if !before.restricted {
+    if !restricted {
         // An insight would disclose the watched card and figures to the whole workspace.
-        tx.execute("UPDATE dashboard_alerts SET enabled=0 WHERE dashboard_id=?", [&target.id])?;
+        tx.execute("UPDATE dashboard_alerts SET enabled=0 WHERE dashboard_id=?", [id])?;
     }
     // A generic refresh only. The workspace feed must never contain a roster.
-    tx.emit(NewEvent::new(c.workspace()?, "dashboards", "access_changed", &target.id, json!({})))?;
-    settings(c, tx, &target)
+    tx.emit(NewEvent::new(c.workspace()?, "dashboards", event, id, json!({})))?;
+    Ok(())
 }
 
 // The protected transport must still own this pairing, in its original role
@@ -392,6 +398,7 @@ pub(super) fn publishable(d: &Dashboard) -> Result<()> {
 
 pub(super) fn register(o: &mut Registry) {
     edits::register(o);
+    fields::register(o);
     o.add(
         Op::read("dashboards.page_reviewers", "Review page access").ui_only().owner_only(),
         |c: Ctx, i: PageReviewersIn| async move {

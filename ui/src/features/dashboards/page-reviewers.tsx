@@ -1,3 +1,4 @@
+import { FieldSharing } from "./page-fields";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -38,11 +39,13 @@ const deviceLabel = ({ name, device_id, role }: Device) =>
   });
 
 export function PageReviewers({
+  fieldAccess,
   target,
   title,
   close,
   refresh,
 }: {
+  fieldAccess?: boolean;
   target: Input<"dashboards.page_reviewers">;
   title: string;
   close: () => void;
@@ -60,6 +63,7 @@ export function PageReviewers({
     refetchInterval: 30_000,
     gcTime: 0,
   });
+  const [fields, showFields] = useState(false);
   const call = useCall();
   const [picked, pick] = useState("");
   const [start, setStart] = useState<{ revision: string; version: number }>();
@@ -135,6 +139,18 @@ export function PageReviewers({
     }
   }
 
+  if (fields && fieldAccess)
+    return (
+      <FieldSharing
+        target={target}
+        close={close}
+        refresh={refresh}
+        back={() => {
+          showFields(false);
+          void list.refetch();
+        }}
+      />
+    );
   return (
     <Dialog
       open
@@ -288,6 +304,11 @@ export function PageReviewers({
           <Waiting rows={2} />
         ) : (
           <>
+            {fieldAccess && !!info.lists.length && (
+              <Button disabled={busy} onClick={() => showFields(true)}>
+                {t("One-time field access")}
+              </Button>
+            )}
             {info.restricted && (
               <p className="text-sm text-fg2">
                 {t("This dashboard is restricted to the pages granted to each paired reviewer.")}

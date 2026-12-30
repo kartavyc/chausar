@@ -1,3 +1,4 @@
+import { SharedFields } from "./page-fields";
 import { Decisions } from "./decisions";
 import { useRef, useState } from "react";
 import { ArrowUpRight, Plus, PenLine } from "lucide-react";
@@ -90,6 +91,7 @@ function WorkspaceDashboards() {
       {records && building && (
         <RecordPage close={() => build(false)} done={(d) => go("/dashboards/" + encodeURIComponent(d.id))} />
       )}
+      <SharedFields />
       <Decisions />
       <ReportRequests
         boards={rights.edit && !list.error ? list.data?.filter((d) => d.pages.length < 20) : undefined}
