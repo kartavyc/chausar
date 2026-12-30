@@ -624,8 +624,8 @@
       {
         "id": "OB-providers-012",
         "status": "partial",
-        "file": "ui/tests/unit/provider-prompt-cache.test.tsx",
-        "note": "Select a second Codex login, check saved usage, choose an account and set when to shorten a conversation. For Claude, review optional longer caching and its possible cost per account. Tests use local programs. Live readings, other downloads and uniform provider controls remain open."
+        "file": "ui/tests/e2e/settings-accounts.spec.ts",
+        "note": "Distinguish accounts with the same name and review the business, model and connection before changing the default. Tests include stale choices, expired logins, usage, conversation summaries and optional Claude caching. Other program downloads, live readings and uniform controls remain open."
       },
       {
         "id": "OB-providers-013",
@@ -773,9 +773,9 @@
       },
       {
         "id": "OB-browser-011",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/browser-lesson.spec.ts",
-        "note": "A live or recorded task can become a reviewed skill. Typed values are hidden. Replay runs under current permissions. A general learner for any business website is still unverified."
+        "note": "Teach a live task from chat or the browser. The owner reviews action types and adds directions before proposing a draft skill or returning to chat. Local tests verify that private tabs, entered values, page labels and addresses stay out of the chat lesson. Sending is a separate choice."
       },
       {
         "id": "OB-browser-012",
@@ -858,8 +858,8 @@
       {
         "id": "OB-computer_use-003",
         "status": "partial",
-        "file": "ui/tests/e2e/computer-home.spec.ts",
-        "note": "The Mac tray includes an emergency stop for all sessions. Tests cover controls in the app. A full hardware test is outstanding."
+        "file": "apps/desktop/src-tauri/tests/packaged_tray.py",
+        "note": "Stop one session or all sessions from the Mac tray. A stale Stop click could not stop its replacement. A fresh click stopped only the selected handover. The tray uses session numbers for privacy. Automatic display wake and real hardware control remain open."
       },
       {
         "id": "OB-computer_use-004",
@@ -1189,7 +1189,7 @@
         "id": "OB-remote-009",
         "status": "partial",
         "file": "ui/tests/e2e/access-history.spec.ts",
-        "note": "Owners can review the latest 500 access changes with historical names. A delegated device sees only its shared team’s history, which also retains 500 entries. The open view closes on revocation and stays closed after reload. General server-wide administrator history is unavailable."
+        "note": "The owner can review the newest 500 access changes, identify devices after renames and removals, and inspect custom roles and effective agent access. Delegates see only their shared team. Earlier rows lack device references. Server-wide administrator reading remains open."
       },
       {
         "id": "OB-remote-010",
@@ -1206,8 +1206,8 @@
       {
         "id": "OB-remote-012",
         "status": "partial",
-        "file": "scripts/remote-proof.sh",
-        "note": "Two local engines with separate data folders and ports are tested. The app does not manage extra local servers or restore a deleted default server."
+        "file": "apps/desktop/src-tauri/src/engine/local_engines/tests.rs",
+        "note": "Create named, isolated local servers, manage businesses, restart, remove and recover them. Two test engines verified distinct data and ports. Restore refuses a changed backup or folder. The original server is protected from deletion."
       },
       {
         "id": "OB-remote-013",
@@ -1476,8 +1476,8 @@
       {
         "id": "OB-automation-012",
         "status": "partial",
-        "file": "ui/tests/e2e/teach-task.spec.ts",
-        "note": "A browser demonstration can become a chat task, unpublished workflow or draft skill. Local checks start with recorded fixtures. Arbitrary desktop recording remains open."
+        "file": "ui/tests/e2e/browser-lesson.spec.ts",
+        "note": "The chat tools menu starts a live browser demonstration. The owner can correct steps, propose a skill and prepare a chat request. A sample stock exercise rehearses a draft without making changes. Automatic conversion by an agent and arbitrary desktop demonstrations remain open."
       },
       {
         "id": "OB-automation-013",
@@ -1757,9 +1757,9 @@
       },
       {
         "id": "OB-desktop_shell-002",
-        "status": "partial",
-        "file": "apps/desktop/src-tauri/src/tray.rs",
-        "note": "The tray offers Open, active computer sessions, Ask about screen and Quit. Native tests reject expired or inaccessible sessions. No recorded tray click opened a session or started the screen question in the installed app."
+        "status": "tested",
+        "file": "apps/desktop/src-tauri/tests/packaged_tray.py",
+        "note": "On an isolated copy of the Mac package, the menu reopened the hidden window, listed an active session and opened the right business. Ask about screen opened a draft without starting capture. Quit stopped the test engine. The check uses AppKit without global input."
       },
       {
         "id": "OB-desktop_shell-003",
@@ -4272,8 +4272,8 @@
         "area": "Administration",
         "name": "Verify and move a team space between installations",
         "status": "partial",
-        "file": "crates/cli/tests/diagnostics.rs",
-        "note": "Two local engines verified and resumed a workspace move after interruption, rejected old approval and showed the cause of a hold. Member continuity, stored remote computers and live credentials across deployments remain unverified.",
+        "file": "ui/tests/e2e/transfer-team.spec.ts",
+        "note": "Local moves preserve attribution in the review. Owners can distinguish teammates with the same name, defer or match eligible tasks without granting access. Stale reviews fail after access changes. General history, delegated transfers and live remote deployments remain open.",
         "upstream": [
           "apps/api/src/cli/space-transfer/transfer-verify.ts",
           "apps/api/src/cli/space-transfer/transfer-import.ts",
