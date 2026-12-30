@@ -138,7 +138,8 @@ test("desktop host and platform-specific settings appear only when supported and
     ["desktop page launcher", "Desktop page launchers"],
     ["private ip", "Private addresses only"],
     ["point and ask", "Ask about screen from any app"],
-    ["local scripts", "Requests an hour per agent"],
+    ["local scripts", "Local scripts by default on this server"],
+    ["hourly requests", "Requests an hour per agent"],
     ["mcp client", "MCP client keys"],
     ["openai compatible", "Model API keys"],
   ] as const) {

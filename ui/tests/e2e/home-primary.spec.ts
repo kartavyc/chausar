@@ -190,7 +190,7 @@ test("no stale draft goes to the lead when the selected agent disappears or evid
   await page.getByRole("button", { name: "Draft for Meera" }).click();
   await expect(box).toHaveValue(/What’s left/);
   await app.call("objects.move", { id: promise.id, event: "complete" }, ws);
-  await expect(page.getByText(/This update is no longer available/)).toBeVisible();
+  await expect(page.getByText(/^This update is no longer available\./)).toBeVisible();
   await box.press("Enter");
   await expect(box).toHaveValue(/What’s left/);
   await app.call("agents.update", { id: agent.id, hidden: true }, ws);
@@ -297,7 +297,7 @@ test("a source stays visible and removable, never follows a new draft or a diffe
   await expect(page.getByRole("dialog")).toContainText("Another window changed these settings");
   await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
   await page.keyboard.press("Escape");
-  await expect(page.getByText(/This update is no longer available/)).toBeVisible();
+  await expect(page.getByText(/^This update is no longer available\./)).toBeVisible();
   await box.press("Enter");
   await expect(box).toHaveValue(/What’s left/);
   expect(proposed).toHaveLength(1);

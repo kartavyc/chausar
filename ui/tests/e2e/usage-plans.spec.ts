@@ -115,6 +115,7 @@ for (const language of ["en", "hi"]) {
             year: "numeric",
             hour: "numeric",
             minute: "2-digit",
+            second: "2-digit",
             timeZoneName: "short",
           }).format(reset),
         { hi, zone, reset },

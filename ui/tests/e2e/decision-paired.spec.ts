@@ -360,7 +360,7 @@ test("the server deadline closes an old notice and a missed desktop card before 
     );
     expect(await paired("approvals.get", { id: a!.id }, ws)).toMatchObject({ state: "expired" });
     await clickNotice(page);
-    await expect(page.getByText(/This update is no longer available/)).toBeVisible();
+    await expect(page.getByText(/^This update is no longer available\./)).toBeVisible();
     expect(page.url()).toBe(before);
     await stale.evaluate((button: HTMLButtonElement) => button.click());
     await expect(card(desk)).toContainText("This request expired");
