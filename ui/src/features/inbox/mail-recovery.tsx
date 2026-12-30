@@ -110,8 +110,18 @@ export function MailComposer(props: Props) {
       try {
         const login = await mailLogin(token);
         if (!live) return;
-        set({ status: "checking" });
         const editor = { thread_id: thread, mail_edit: identity, reply_revision: revision, login };
+        // A follow-up in this open thread invalidates the save version, not
+        // the editor. Keep focus, undo and the explanation for a stale suggestion.
+        set((was) => ({
+          status: "checking",
+          editor:
+            was.editor?.thread_id === thread &&
+            was.editor.mail_edit === identity &&
+            was.editor.login === login
+              ? editor
+              : undefined,
+        }));
         const result = await call("inbox.mail_recovery", editor);
         if (live) opened(editor, result.version, result.reply);
       } catch {

@@ -283,3 +283,18 @@ it("compares the empty version before discarding when the first save answer was 
   expect(page.body.textContent).toContain("possibly saved");
   expect(page.body.textContent).toContain("Check again before continuing");
 });
+
+it("keeps the open reply mounted while rechecking a new message without reusing the old version", async () => {
+  const pending = Promise.withResolvers<{ version: string; reply: typeof saved }>();
+  call.mockResolvedValueOnce({ version: "v1", reply: saved }).mockReturnValueOnce(pending.promise);
+  await show();
+  const original = button("Save as draft");
+  expect(original).toBeDefined();
+  await show("later");
+  expect(button("Save as draft")).toBe(original);
+  expect(original.getAttribute("disabled")).toBe("");
+  await act(async () => pending.resolve({ version: "v2", reply: saved }));
+  expect(button("Save as draft")).toBe(original);
+  expect(button("I reviewed the changes")).toBeDefined();
+  expect(call).toHaveBeenCalledTimes(2);
+});
