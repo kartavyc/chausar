@@ -8142,6 +8142,8 @@ export type Keep = {
 export type KeepMailReply = {
   editor: MailEditor;
   version: string;
+  /** For a new named text-only copy, the version of the local draft being copied. */
+  copy_text_from?: string | null;
   /** Absent to discard the exact version, including an edit cleared by typing. */
   reply?: UnfinishedReply | null;
 };
@@ -8906,6 +8908,14 @@ export type MailEditor = {
   resume?: boolean;
   /** Check whether this exact edit reached the outbox before a lost or failed response. */
   check_key?: string | null;
+};
+
+export type MailEditorSender = {
+  account_id: string;
+  email: string;
+  updated_at: number;
+  /** Also covers the IMAP login and SMTP server, which can change independently of From. */
+  binding: string;
 };
 
 /** One provider folder eligible for new-mail checks. */
@@ -16079,6 +16089,8 @@ export type Report3 = {
 
 export type ReportPreview = {
   html: string;
+  omitted_styles: number;
+  omitted_actions: number;
 };
 
 export type ReportPreviewIn = {
@@ -20821,6 +20833,8 @@ export type ThreadState = "open" | "waiting" | "closed";
 export type ThreadView = {
   /** Host-only identity of the mailbox, conversation and reply address. */
   mail_edit?: string | null;
+  /** Sender read with the host editor, to compare with the separate list of connections. */
+  mail_sender?: MailEditorSender | null;
   reply_copies?: ReplyCopies | null;
   slack_channel?: SlackChannel | null;
   slack_review?: boolean | null;
