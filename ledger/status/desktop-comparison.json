@@ -630,8 +630,8 @@
       {
         "id": "OB-providers-013",
         "status": "partial",
-        "file": "crates/agents/tests/codex_recovery/accounts.rs",
-        "note": "With two scripted Codex sign-ins, optional quota ordering favours the eligible shared backup with more fresh capacity. Stale limits restore manual order. Pins and the default stay put. Compatible API accounts have separate tests. This orders backups only. Choosing the primary account from a pool for each agent turn and live quota balancing remain open."
+        "file": "ui/tests/e2e/primary-pool.spec.ts",
+        "note": "English and Hindi tests use two local Codex accounts. A new direct chat picks the approved login with the most current allowance and keeps it after restart. Disabling selection restores the usual login for new chats. Agent pins take precedence. Balancing each turn by reset time or shared demand and live readings remain open."
       },
       {
         "id": "OB-providers-014",
@@ -1003,19 +1003,19 @@
         "id": "OB-communications-001",
         "status": "partial",
         "file": "crates/engine/tests/slack_routing/context.rs",
-        "note": "Socket Mode checks the Slack team and authorized bot. Mentions and DMs can yield private drafts using up to 11 earlier eligible messages and accepted posts in the approved thread. Reassignment requires fresh review. Loopback checks cover posts, human file shares, duplicate events, changed credentials and isolation. Automatic teammate consultation, Slack approval buttons and the hosted relay remain open."
+        "note": "Socket Mode checks the Slack team and authorized bot. Mentions and DMs can yield private drafts using up to 11 earlier eligible messages and accepted posts in the approved thread. Reassignment requires fresh review. Loopback checks cover posts, human file shares, duplicate events, changed credentials and isolation. The owner can review a message with the team and save a reply to the original thread without sending it. Automatic teammate consultation, Slack approval buttons and the hosted relay remain open."
       },
       {
         "id": "OB-communications-002",
         "status": "partial",
         "file": "crates/connect/tests/discord_access.rs",
-        "note": "A loopback Discord gateway routes guild mentions and direct messages to approved agents with attachment names, types and sizes. Tests revoke guild access, replace a stopped poll and discard an unfinished batch when listening stops. Downloading attachment contents and live Discord delivery remain unverified."
+        "note": "A loopback Discord gateway routes guild mentions and direct messages to approved agents with attachment names, types and sizes. Tests revoke guild access, replace a stopped poll and discard an unfinished batch when listening stops. Team drafts require a current grant and a new review after the audience changes. Downloading attachment contents and live Discord delivery remain unverified."
       },
       {
         "id": "OB-communications-003",
         "status": "partial",
         "file": "crates/connect/tests/sender_pairing/confirmation.rs",
-        "note": "A sender can link a direct chat to an agent with a short-lived code and a confirming reply. Group access is reviewed separately per member. Tests use a locally configured bot. A single shared bot with relay-held credentials and one-use host links for groups and direct chats remains open."
+        "note": "A sender can link a direct chat to an agent with a short-lived code and a confirming reply. Group access is reviewed separately per member. Local team replies keep the original member and group. A reply scoped to a topic cannot be widened to the group. A single shared bot with relay-held credentials and one-use host links for groups and direct chats remains open."
       },
       {
         "id": "OB-communications-004",
@@ -1045,7 +1045,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/inbox-mail-inspection.spec.ts",
-        "note": "Local checks cover mail setup, folders, threads, sender rules, signatures, templates, inline images, PDF and bounded spreadsheet previews, attachment search, Cc and confirmation before sending. Up to 32 unsaved replies survive switching views in one session. Save drafts before reloading. IMAP Drafts sync and live delivery remain open."
+        "note": "Local checks cover mail setup, folders, threads, sender rules, signatures, templates, inline images, PDF and bounded spreadsheet previews, attachment search, Cc and confirmation before sending. The host owner can recover confirmed local edits after restart, including Cc and file versions. New messages require review. An older backup cannot revive unfinished replies on detected restore. IMAP Drafts sync and live delivery remain open."
       },
       {
         "id": "OB-communications-009",
