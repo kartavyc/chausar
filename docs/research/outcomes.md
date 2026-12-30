@@ -256,6 +256,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Wait for a routine | Follow a scheduled result after restart. Check member and viewer access, late answers, private prompts and an agent waiting on a run. | routine-wait | 5 | person-wait.png agent-wait.png |
 | Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 | Connections → GitHub device sign-in | Start from the preset, verify the sign-in address, abandon a code and retry. Keep the decision with the owner. | mcp-device | 1 | |
+| Chat → Install a suggestion | Check the exact version, reject a changed offer and show just one card for a repeated recommendation. | chat-market | 2 | suggestion.png installed.png workflow.png |
 | Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
 | Usage → AI plans | Keep account limits separate, show the reset in local time and retire an expired reading in English and Hindi. | usage-plans | 3 | plans.png |
 | Chat → Shorten or reset history | Keep the transcript while resetting or summarizing a chat. Check that a standalone command runs when idle with or without a waiting prompt. Delete a chat during a reply. | direct-chat-lifecycle | 7 | |

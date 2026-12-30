@@ -53,8 +53,8 @@ export const preferencesHi = {
     "एजेंट की पहुँच बदल गई है। यह विंडो बंद करें और फिर से चुनें।",
   "Local scripts for this agent": "इस एजेंट के लिए स्थानीय स्क्रिप्ट",
   "Local scripts by default on this server": "इस सर्वर पर स्थानीय स्क्रिप्ट की डिफ़ॉल्ट सेटिंग",
-  "Off stops script tasks and blocks client keys, local routine requests and routine check scripts for affected agents. Ordinary chats stay available.":
-    "बंद करने पर इन एजेंटों के स्क्रिप्ट वाले काम रुक जाते हैं। क्लाइंट कुंजियाँ, रूटीन के स्थानीय अनुरोध और रूटीन की जाँच स्क्रिप्ट काम नहीं करतीं। सामान्य चैट चालू रहती है।",
+  "Turning this off stops active script tasks and blocks client keys, local routine requests and script checks. Chat stays available.":
+    "बंद करने पर चल रही स्क्रिप्ट के काम रुक जाएँगे। क्लाइंट कुंजियाँ, रूटीन के स्थानीय अनुरोध और स्क्रिप्ट की जाँच बंद हो जाएँगी। चैट चालू रहेगी।",
   "Turning this on lets existing keys and approved scripts work again. Permissions, approvals and request limits still apply.":
     "चालू करने पर मौजूदा कुंजियाँ और मंज़ूर की गई स्क्रिप्ट फिर से काम कर सकती हैं। अनुमतियाँ, मंज़ूरी और अनुरोध की सीमाएँ लागू रहती हैं।",
   "Local scripts are off": "स्थानीय स्क्रिप्ट बंद हैं",

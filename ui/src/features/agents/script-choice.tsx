@@ -68,15 +68,14 @@ function Editor({ agentId }: { agentId?: string }) {
           }}
         />
       </Field>
-      <p className="text-fg2">
-        {t(
-          "Off stops script tasks and blocks client keys, local routine requests and routine check scripts for affected agents. Ordinary chats stay available.",
-        )}
-      </p>
-      <p className="text-fg2">
-        {t(
-          "Turning this on lets existing keys and approved scripts work again. Permissions, approvals and request limits still apply.",
-        )}
+      <p className="text-fg2" role="status">
+        {previous.effective_on
+          ? t(
+              "Turning this off stops active script tasks and blocks client keys, local routine requests and script checks. Chat stays available.",
+            )
+          : t(
+              "Turning this on lets existing keys and approved scripts work again. Permissions, approvals and request limits still apply.",
+            )}
       </p>
     </div>
   );
