@@ -455,6 +455,8 @@ pub(crate) async fn run_checked(
         }
         let github = m.id == "github";
         if github {
+            // Invalid requests must never reserve a delivery key, even for direct owner calls.
+            crate::adapters::dev::github_ready(verb, &input)?;
             github::prepare(&conn, verb, &mut request, &mut input)?;
             if let Some(id) = ctx.approval() {
                 request["github"]["approval"] = json!(id);
