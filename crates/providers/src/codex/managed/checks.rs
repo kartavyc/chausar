@@ -1,11 +1,11 @@
-//! Host-local permission and receipts for metadata checks. The copy library has
+//! Host-local permissions and receipts for release checks and optional staging. The copy library has
 //! its own revision because looking for releases must not change a pinned copy.
-use super::{bad, busy, package, release::CodexRelease};
+use super::{bad, busy, lock::StoreLock, package, release::CodexRelease, stale};
 use chausar_kernel::{Clock, HOUR, MINUTE, Ms, Result, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File, TryLockError},
+    fs::{self, File},
     future::{Future, poll_fn},
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
@@ -26,6 +26,10 @@ mod tests;
 #[derive(Debug, Serialize, JsonSchema)]
 pub(super) struct CheckStatus {
     hourly: bool,
+    #[schemars(default)]
+    preference: String,
+    #[schemars(default)]
+    automatic_downloads: bool,
     last_checked_at: Option<Ms>,
     next_check_at: Option<Ms>,
     outcome: CheckOutcome,
@@ -44,6 +48,10 @@ enum CheckOutcome {
 #[derive(Default, Deserialize, Serialize)]
 pub(super) struct Checks {
     hourly: bool,
+    #[serde(default)]
+    preference: String,
+    #[serde(default)]
+    automatic_downloads: bool,
     next_check_at: Option<Ms>,
     active: Option<Attempt>,
     last: Option<Receipt>,
@@ -84,22 +92,51 @@ struct Receipt {
     release: Option<CodexRelease>,
 }
 
-pub(super) struct Dispatch(Option<HourlyAttempt>);
+#[derive(Clone, Default)]
+pub(super) struct Dispatch(Option<Permission>);
 
 #[derive(Clone)]
-struct HourlyAttempt {
-    root: PathBuf,
-    id: String,
-    clock: Clock,
+enum Permission {
+    Check { root: PathBuf, id: String, clock: Clock },
+    Download { root: PathBuf, preference: String },
 }
 
-impl HourlyAttempt {
-    fn current(&self) -> Result<bool> {
-        let state = Checks::load(&self.root)?;
-        Ok(state.hourly && state.active.is_some_and(|a| a.id == self.id && a.until > self.clock.now()))
+impl Dispatch {
+    // Serialize each network start and final publication with withdrawal.
+    // A later opt-in cannot grant permission to work from an older preference.
+    pub(super) fn lock(&self) -> Result<Option<StoreLock>> {
+        let Some(Permission::Check { root, .. } | Permission::Download { root, .. }) = &self.0 else {
+            return Ok(None);
+        };
+        let lock = Checks::lock(root)?;
+        if !self.current()? {
+            return Err(stale());
+        }
+        Ok(Some(lock))
     }
 
-    async fn revoked(&self) -> Result<()> {
+    pub(super) fn automatic(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(super) fn current(&self) -> Result<bool> {
+        match &self.0 {
+            None => Ok(true),
+            Some(Permission::Check { root, id, clock }) => {
+                let state = Checks::load(root)?;
+                Ok(state.hourly && state.active.is_some_and(|a| a.id == *id && a.until > clock.now()))
+            }
+            Some(Permission::Download { root, preference }) => {
+                let state = Checks::load(root)?;
+                Ok(state.hourly && state.automatic_downloads && state.preference == *preference)
+            }
+        }
+    }
+
+    pub(super) async fn revoked(&self) -> Result<()> {
+        if !self.automatic() {
+            return std::future::pending().await;
+        }
         let mut opt_out = OPT_OUT.subscribe();
         while self.current()? {
             tokio::select! {
@@ -110,9 +147,7 @@ impl HourlyAttempt {
         }
         Ok(())
     }
-}
 
-impl Dispatch {
     pub(super) async fn send<Request, Response, F>(
         self,
         resolve: impl Future<Output = Result<Request>>,
@@ -121,25 +156,25 @@ impl Dispatch {
     where
         F: Future<Output = Result<Response>>,
     {
-        let request = resolve.await?;
-        let send = async { send(request).await };
-        let Some(attempt) = self.0 else { return send.await.map(Some) };
-        let mut send = pin!(send);
-        let mut dispatched = false;
+        let Some(request) = self.start(resolve).await? else { return Ok(None) };
+        self.start(async { send(request).await }).await
+    }
+
+    async fn start<T>(&self, work: impl Future<Output = Result<T>>) -> Result<Option<T>> {
+        let mut work = pin!(work);
+        let mut started = false;
         poll_fn(|cx| {
-            // The first poll starts the request. Serialize it with the persisted opt-out,
-            // including when DNS and the preference edit finish on different threads.
-            let _lock = if dispatched {
+            let _lock = if started {
                 None
             } else {
-                let lock = Checks::lock(&attempt.root)?;
-                if !attempt.current()? {
-                    return Poll::Ready(Ok(None));
+                started = true;
+                match self.lock() {
+                    Ok(lock) => lock,
+                    Err(_) if !self.current()? => return Poll::Ready(Ok(None)),
+                    Err(e) => return Poll::Ready(Err(e)),
                 }
-                dispatched = true;
-                Some(lock)
             };
-            send.as_mut().poll(cx).map(|result| result.map(Some))
+            work.as_mut().poll(cx).map(|result| result.map(Some))
         })
         .await
     }
@@ -175,18 +210,49 @@ impl Checks {
         };
         CheckStatus {
             hourly: self.hourly,
+            automatic_downloads: self.hourly && self.automatic_downloads,
+            preference: self.preference.clone(),
             last_checked_at: self.last.as_ref().map(|r| r.at),
             next_check_at: self.next_check_at.filter(|_| self.hourly && managed),
             outcome,
         }
     }
 
-    pub fn set_hourly(root: &Path, now: Ms, hourly: bool) -> Result<()> {
+    pub fn downloads(&self, root: &Path) -> Option<Dispatch> {
+        (self.hourly && self.automatic_downloads).then(|| {
+            Dispatch(Some(Permission::Download {
+                root: root.to_owned(),
+                preference: self.preference.clone(),
+            }))
+        })
+    }
+
+    pub fn set_downloads(root: &Path, preference: &str, enabled: bool) -> Result<()> {
+        Self::change(root, |state| {
+            if !state.hourly || state.preference != preference || state.automatic_downloads == enabled {
+                return Err(stale());
+            }
+            state.automatic_downloads = enabled;
+            state.preference = new_id("release");
+            Ok(Some(()))
+        })?;
+        if !enabled {
+            OPT_OUT.send_replace(());
+        }
+        Ok(())
+    }
+
+    pub fn set_hourly(root: &Path, now: Ms, hourly: bool, preference: Option<&str>) -> Result<()> {
         let changed = Self::change(root, |state| {
+            if preference.is_some_and(|seen| seen != state.preference) {
+                return Err(stale());
+            }
             if state.hourly == hourly {
                 return Ok(None);
             }
             state.hourly = hourly;
+            state.preference = new_id("release");
+            state.automatic_downloads = false;
             if hourly {
                 let first = now.saturating_add(HOUR);
                 state.next_check_at = Some(state.next_check_at.map_or(first, |at| at.max(first)));
@@ -201,7 +267,7 @@ impl Checks {
         Ok(())
     }
 
-    fn due(&self, now: Ms) -> bool {
+    pub fn due(&self, now: Ms) -> bool {
         self.hourly && self.next_check_at.is_some_and(|t| t <= now)
     }
 
@@ -210,12 +276,12 @@ impl Checks {
         clock: &Clock,
         hourly: bool,
         fetch: impl FnOnce(Dispatch) -> F,
-    ) -> Result<()>
+    ) -> Result<Option<CodexRelease>>
     where
         F: Future<Output = Result<Option<CodexRelease>>>,
     {
         if hourly && !Self::load(root)?.due(clock.now()) {
-            return Ok(());
+            return Ok(None);
         }
         let attempt = Self::change(root, |state| {
             let now = clock.now();
@@ -231,26 +297,21 @@ impl Checks {
             state.active = Some(attempt.clone());
             Ok(Some(attempt))
         })?;
-        let Some(attempt) = attempt else { return Ok(()) };
+        let Some(attempt) = attempt else { return Ok(None) };
         let mut running = RunningCheck { root, id: &attempt.id, finished: false };
-        let hourly = hourly.then(|| HourlyAttempt {
+        let dispatch = Dispatch(hourly.then(|| Permission::Check {
             root: root.to_owned(),
             id: attempt.id.clone(),
             clock: clock.clone(),
-        });
-        let dispatch = Dispatch(hourly.clone());
-        let result = if let Some(hourly) = hourly {
-            tokio::select! {
-                biased;
-                result = hourly.revoked() => return result,
-                result = async { fetch(dispatch).await } => result,
-            }
-        } else {
-            fetch(dispatch).await
+        }));
+        let result = tokio::select! {
+            biased;
+            result = dispatch.revoked() => return result.map(|()| None),
+            result = async { fetch(dispatch.clone()).await } => result,
         };
         let result = match result {
             Ok(Some(release)) => Ok(release),
-            Ok(None) => return Ok(()),
+            Ok(None) => return Ok(None),
             Err(error) => Err(error),
         };
         let completed = Self::change(root, |state| {
@@ -266,29 +327,11 @@ impl Checks {
             Ok(Some(()))
         })?;
         running.finished = true;
-        if completed.is_none() { Ok(()) } else { result.map(|_| ()) }
+        if completed.is_none() { Ok(None) } else { result.map(Some) }
     }
 
-    fn lock(root: &Path) -> Result<File> {
-        package::dir(root)?;
-        let lock_path = root.join("release-checks.lock");
-        if lock_path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
-            return Err(bad());
-        }
-        let mut options = File::options();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
-        }
-        let lock = options.open(lock_path)?;
-        // Managers may be rebuilt on reconnect. Serialize edits by home, including across processes.
-        match lock.try_lock() {
-            Ok(()) => Ok(lock),
-            Err(TryLockError::WouldBlock) => Err(busy()),
-            Err(TryLockError::Error(e)) => Err(e.into()),
-        }
+    fn lock(root: &Path) -> Result<StoreLock> {
+        StoreLock::acquire(root, "release-checks.lock")?.ok_or_else(busy)
     }
 
     fn change<T>(root: &Path, edit: impl FnOnce(&mut Self) -> Result<Option<T>>) -> Result<Option<T>> {

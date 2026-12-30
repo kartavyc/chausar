@@ -14,6 +14,14 @@ async fn program_management_is_reserved_for_the_local_host_not_a_paired_owner_or
             ("providers.codex_program", json!({"action":"check"})),
             ("providers.codex_program", json!({"action":"check","hourly":true})),
             ("providers.codex_program", json!({"action":"check","hourly":false})),
+            (
+                "providers.codex_program",
+                json!({"action":"automatic_downloads","enabled":true,"preference":"seen","revision":"old"}),
+            ),
+            (
+                "providers.codex_program",
+                json!({"action":"automatic_downloads","enabled":false,"preference":"seen","revision":"old"}),
+            ),
             ("providers.codex_program", json!({"action":"use_system","revision":"old"})),
         ] {
             assert_eq!(c.call(op, input).await.unwrap_err().code, Code::Denied);

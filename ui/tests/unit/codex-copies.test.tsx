@@ -308,3 +308,83 @@ it.each(["en", "hi"] as const)(
     });
   },
 );
+
+it.each(["en", "hi"] as const)(
+  "keeps the manual check separate and reviews automatic downloads with a withdrawal control in %s",
+  async (language) => {
+    const hi = language === "hi";
+    prefs.set({ ...oldPrefs, language });
+    const off = { ...initial.release_check, preference: "", automatic_downloads: false };
+    program = { ...initial, release_check: off };
+    await render();
+    await click(hi ? "Codex सँभालें" : "Manage Codex");
+    const enable = hi ? "अपने आप डाउनलोड चालू करें" : "Turn on automatic downloads";
+    expect(page.body.textContent).not.toContain(enable);
+    expect(mutate).not.toHaveBeenCalled();
+    await click(hi ? "अपडेट खोजें" : "Check for updates");
+    expect(mutate.mock.calls[0]![0]).toEqual({ action: "check" });
+    await click(hi ? "हर घंटे जाँच चालू करें" : "Turn on hourly checks");
+    expect(mutate.mock.calls[1]![0]).toEqual({ action: "check", hourly: true, preference: "" });
+    const on = { ...off, hourly: true, preference: "first", next_check_at: checked };
+    program = { ...initial, release_check: on };
+    await render();
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await click(enable);
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(confirm.mock.calls[0]![0].about).toContain("512 MiB");
+    expect(confirm.mock.calls[0]![0].about).toContain(hi ? "पाँच" : "five copies");
+    await click(enable);
+    expect(mutate.mock.calls[2]![0]).toEqual({
+      action: "automatic_downloads",
+      preference: "first",
+      enabled: true,
+      revision: initial.revision,
+    });
+
+    const auto = { ...on, preference: "next", automatic_downloads: true };
+    program = { ...initial, release_check: auto, switch_busy: true };
+    await render();
+    expect(page.body.textContent).toContain(hi ? "पहले Codex का काम" : "Scheduled updates wait");
+    program = {
+      ...initial,
+      release_check: auto,
+      download: { automatic: true, id: "active", version: latest.version, received: 1000000, total: 2000000 },
+    };
+    await render();
+    expect(page.body.textContent).toContain(
+      hi ? "Codex 0.182.0 अपने आप डाउनलोड हो रहा है" : "Automatic download of Codex 0.182.0",
+    );
+    expect(page.body.textContent).toContain(hi ? "2.0 में से 1.0 एमबी" : "1.0 of 2.0 MB");
+    await click(hi ? "डाउनलोड रद्द करें" : "Cancel download");
+    expect(mutate.mock.calls[3]![0]).toEqual({ action: "cancel", id: "active" });
+    await click(hi ? "अपने आप डाउनलोड बंद करें" : "Turn off automatic downloads");
+    expect(mutate.mock.calls[4]![0]).toEqual({
+      action: "automatic_downloads",
+      preference: "next",
+      enabled: false,
+      revision: initial.revision,
+    });
+    program = { ...initial, release_check: on, available: latest, copies: [pinned, latest] };
+    await render();
+    expect(page.body.textContent).toContain(hi ? "डाउनलोड हो चुका है" : "Already downloaded");
+    expect(page.body.textContent).toContain(hi ? "Chausar की प्रति · 0.181.0" : "Chausar copy · 0.181.0");
+    expect(mutate).toHaveBeenCalledTimes(5);
+  },
+);
+
+it("keeps download consent unavailable on a system copy and an older checks-only host", async () => {
+  const checks = { ...initial.release_check, hourly: true };
+  program = { ...initial, release_check: checks };
+  await render();
+  await click("Manage Codex");
+  expect(page.body.textContent).not.toContain("Turn on automatic downloads");
+  program = {
+    ...initial,
+    selected: null,
+    release_check: { ...checks, automatic_downloads: false, preference: "seen" },
+  };
+  await render();
+  expect(page.body.textContent).toContain("Hourly checks will run when a Chausar copy is selected.");
+  expect(page.body.textContent).not.toContain("Turn on automatic downloads");
+  expect(mutate).not.toHaveBeenCalled();
+});

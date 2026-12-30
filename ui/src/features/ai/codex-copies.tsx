@@ -69,12 +69,13 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   const checking = pending === "check" || checks?.outcome === "checking";
   // Closing the panel leaves work running. Keep reading live host status.
   const fetching = !!data?.download || pending === "download" || (inline && checking);
+  const background = checks?.automatic === true && !!data?.selected;
   const refetch = q.refetch;
   useEffect(() => {
-    if (!available || open || !fetching) return;
-    const id = setInterval(() => void refetch(), 1500);
+    if (!available || open || (!fetching && !background)) return;
+    const id = setInterval(() => void refetch(), fetching ? 1500 : 15000);
     return () => clearInterval(id);
-  }, [available, open, fetching, refetch]);
+  }, [available, open, fetching, background, refetch]);
   if (!available) return null;
   if (!data) return q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null;
   const current = data.copies.find((c) => c.sha256 === data.selected);
@@ -178,6 +179,9 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
   const activity =
     progress && (!inline || !q.error) ? (
       <div className="mt-3 space-y-2">
+        {"automatic" in progress && progress.automatic === true && (
+          <p>{t("Automatic download of Codex {version}", { version: progress.version })}</p>
+        )}
         {(!inline || (!verifying && progress.total > 0)) && (
           <Progress value={progress.received} of={progress.total} label={t("Downloading Codex")} />
         )}
@@ -282,7 +286,7 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
             )}
             <p className="text-fg2">
               {t(
-                "Download a separate copy from OpenAI on GitHub. Chausar checks the files and starts the program in a temporary folder to test it. Your other apps and sign-in stay as they are.",
+                "Chausar saves separate copies from OpenAI on GitHub. It tests a copy in a temporary folder when you download it manually or choose to use it. Your other apps and sign-in stay as they are.",
               )}
             </p>
             <div className="rounded-xl border border-line p-3">
@@ -321,7 +325,11 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
                     </a>
                   </div>
                   {installed ? (
-                    <span className="text-fg2">{t("Already downloaded")}</span>
+                    <span role="status" className="text-fg2">
+                      {current?.sha256 === latest.sha256
+                        ? t("You’re using this release.")
+                        : t("Already downloaded")}
+                    </span>
                   ) : (
                     !progress && (
                       <Button
@@ -360,10 +368,19 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
                   check={checks}
                   pending={schedule.isPending}
                   disabled={!!q.error}
+                  managed={!!current}
+                  waiting={busyNow || !!queued}
+                  full={data.copies.length >= 5}
                   setHourly={(hourly) => {
-                    const preference = { action: "check" as const, hourly };
-                    schedule.mutate(preference, { onError: refresh });
+                    const reviewed = checks.preference === undefined ? {} : { preference: checks.preference };
+                    schedule.mutate({ action: "check", hourly, ...reviewed }, { onError: refresh });
                   }}
+                  setAutomatic={(enabled, preference) =>
+                    schedule.mutate(
+                      { action: "automatic_downloads", enabled, preference, revision: data.revision },
+                      { onError: refresh },
+                    )
+                  }
                 />
               )}
             </div>

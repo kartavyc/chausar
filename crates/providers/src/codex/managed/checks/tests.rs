@@ -16,9 +16,9 @@ async fn repeated_opt_in_keeps_the_deadline_and_failures_back_off_across_restart
     let root = dir.path();
     let clock = Clock::manual(0);
     let no_fetch = |_| async { panic!("not due") };
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     clock.advance(HOUR - 1);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     Checks::check(root, &clock, true, no_fetch).await.unwrap();
     clock.advance(1);
     for (index, delay) in [2, 4, 8, 16, 24, 24].into_iter().enumerate() {
@@ -58,7 +58,7 @@ async fn opt_out_drops_pending_dns_before_it_can_dispatch_even_after_reenabling(
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     clock.advance(HOUR);
     let (resolve, dns) = oneshot::channel::<()>();
     let mut running = Box::pin(Checks::check(root, &clock, true, |dispatch| {
@@ -72,11 +72,11 @@ async fn opt_out_drops_pending_dns_before_it_can_dispatch_even_after_reenabling(
     Checks::check(root, &clock, true, |_| async { panic!("the due check was already claimed") })
         .await
         .unwrap();
-    Checks::set_hourly(root, clock.now(), false).unwrap();
-    Checks::set_hourly(root, clock.now(), false).unwrap();
+    Checks::set_hourly(root, clock.now(), false, None).unwrap();
+    Checks::set_hourly(root, clock.now(), false, None).unwrap();
     assert!(!Checks::load(root).unwrap().status(clock.now(), true).hourly);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
-    assert!(matches!(futures::poll!(&mut running), Poll::Ready(Ok(()))));
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
+    assert!(matches!(futures::poll!(&mut running), Poll::Ready(Ok(None))));
     assert!(resolve.send(()).is_err());
     let saved = Checks::load(root).unwrap();
     assert!(saved.offer().is_none());
@@ -89,13 +89,15 @@ async fn dispatch_revalidates_the_claim_after_dns_even_with_a_new_hourly_attempt
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     clock.advance(HOUR);
     Checks::check(root, &clock, true, |dispatch| {
         let dns = async {
+            // Let the initial DNS poll release its permission lock.
+            tokio::task::yield_now().await;
             // Revoke after the last cancellation poll and before dispatch.
-            Checks::set_hourly(root, clock.now(), false).unwrap();
-            Checks::set_hourly(root, clock.now(), true).unwrap();
+            Checks::set_hourly(root, clock.now(), false, None).unwrap();
+            Checks::set_hourly(root, clock.now(), true, None).unwrap();
             clock.advance(HOUR);
             let mut successor = Box::pin(Checks::check(root, &clock, true, |_| pending()));
             assert!(futures::poll!(&mut successor).is_pending());
@@ -117,7 +119,7 @@ async fn opt_out_drops_a_dispatched_check_and_keeps_the_previous_receipt() {
     let root = dir.path();
     let clock = Clock::manual(0);
     Checks::check(root, &clock, false, |_| async { Ok(Some(release())) }).await.unwrap();
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     clock.advance(HOUR);
     let started = Cell::new(false);
     let (finish, response) = oneshot::channel::<()>();
@@ -131,8 +133,8 @@ async fn opt_out_drops_a_dispatched_check_and_keeps_the_previous_receipt() {
     }));
     assert!(futures::poll!(&mut running).is_pending());
     assert!(started.get());
-    Checks::set_hourly(root, clock.now(), false).unwrap();
-    assert!(matches!(futures::poll!(&mut running), Poll::Ready(Ok(()))));
+    Checks::set_hourly(root, clock.now(), false, None).unwrap();
+    assert!(matches!(futures::poll!(&mut running), Poll::Ready(Ok(None))));
     assert!(finish.send(()).is_err());
     let saved = Checks::load(root).unwrap();
     assert_eq!(saved.offer(), Some(&release()));
@@ -144,7 +146,7 @@ async fn opt_out_leaves_a_pending_manual_check_authorized() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     let (resolve, dns) = oneshot::channel::<()>();
     let mut manual = Box::pin(Checks::check(root, &clock, false, |dispatch| {
         let dns = async {
@@ -154,7 +156,7 @@ async fn opt_out_leaves_a_pending_manual_check_authorized() {
         dispatch.send(dns, |()| async { Ok(release()) })
     }));
     assert!(futures::poll!(&mut manual).is_pending());
-    Checks::set_hourly(root, clock.now(), false).unwrap();
+    Checks::set_hourly(root, clock.now(), false, None).unwrap();
     assert_eq!(Checks::load(root).unwrap().status(clock.now(), true).outcome, CheckOutcome::Checking);
     resolve.send(()).unwrap();
     manual.await.unwrap();
@@ -169,12 +171,12 @@ async fn a_result_that_finishes_while_opt_out_is_saved_is_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     clock.advance(HOUR);
     Checks::check(root, &clock, true, |dispatch| async {
         let result = dispatch.send(ready(Ok(())), |()| async { Ok(release()) }).await;
-        Checks::set_hourly(root, clock.now(), false).unwrap();
-        Checks::set_hourly(root, clock.now(), true).unwrap();
+        Checks::set_hourly(root, clock.now(), false, None).unwrap();
+        Checks::set_hourly(root, clock.now(), true, None).unwrap();
         result
     })
     .await
@@ -189,7 +191,7 @@ async fn dropped_check_can_be_retried_immediately_without_restarting_hourly_chec
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
-    Checks::set_hourly(root, clock.now(), true).unwrap();
+    Checks::set_hourly(root, clock.now(), true, None).unwrap();
     clock.advance(HOUR);
     let mut running =
         Box::pin(Checks::check(root, &clock, true, |dispatch| dispatch.send(ready(Ok(())), |()| pending())));
@@ -220,4 +222,29 @@ async fn an_expired_check_cannot_publish_its_old_offer() {
     assert!(saved.offer().is_none());
     Checks::check(root, &clock, false, |_| async { Ok(Some(release())) }).await.unwrap();
     assert_eq!(Checks::load(root).unwrap().offer(), Some(&release()));
+}
+
+#[tokio::test]
+async fn a_fresh_opt_in_does_not_authorize_the_previous_download_or_its_redirect() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    Checks::set_hourly(root, 0, true, None).unwrap();
+    let toggle = |on| {
+        Checks::set_downloads(root, &Checks::load(root).unwrap().preference, on).unwrap();
+    };
+    toggle(true);
+    let old = Checks::load(root).unwrap().downloads(root).unwrap();
+    let (finish, dns) = oneshot::channel();
+    let mut request =
+        Box::pin(old.clone().send(async { Ok(dns.await.unwrap()) }, |()| async { panic!("stale transfer") }));
+    assert!(futures::poll!(&mut request).is_pending());
+    toggle(false);
+    toggle(true);
+    finish.send(()).unwrap();
+    assert_eq!(request.await.unwrap(), None::<()>);
+    assert_eq!(
+        old.clone().send(async { panic!("redirect DNS") }, |()| async { Ok(()) }).await.unwrap(),
+        None
+    );
+    assert!(old.lock().is_err(), "a revoked transfer cannot publish");
 }

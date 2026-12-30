@@ -3,10 +3,12 @@
 //! never changes the selected program, even when this is the first copy.
 mod checks;
 mod download;
+mod lock;
 mod package;
 mod release;
 #[cfg(test)]
 mod tests;
+mod updates;
 
 use super::Codex;
 use chausar_kernel::{Clock, Code, Error, Ms, Result, new_id};
@@ -18,7 +20,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    future::Future,
     io::Write,
     path::PathBuf,
     sync::{
@@ -50,6 +51,12 @@ pub(crate) enum CodexAction {
     /// Without `hourly`, look up the release now. With `hourly`, only save the preference.
     Check {
         hourly: Option<bool>,
+        preference: Option<String>,
+    },
+    AutomaticDownloads {
+        enabled: bool,
+        preference: String,
+        revision: String,
     },
     Download {
         version: String,
@@ -108,6 +115,8 @@ pub(crate) struct PendingSwitch {
 
 #[derive(Debug, Serialize, JsonSchema)]
 struct CodexDownload {
+    #[schemars(default)]
+    automatic: bool,
     id: String,
     version: String,
     total: u64,
@@ -119,14 +128,22 @@ struct Progress {
     release: CodexRelease,
     received: AtomicU64,
     stop: CancellationToken,
+    dispatch: Dispatch,
 }
 
 impl Progress {
     fn new(release: CodexRelease) -> Self {
-        Self { id: new_id("get"), release, received: AtomicU64::new(0), stop: CancellationToken::new() }
+        Self {
+            id: new_id("get"),
+            release,
+            received: AtomicU64::new(0),
+            stop: CancellationToken::new(),
+            dispatch: Dispatch::default(),
+        }
     }
     fn status(&self) -> CodexDownload {
         CodexDownload {
+            automatic: self.dispatch.automatic(),
             id: self.id.clone(),
             version: self.release.version.clone(),
             total: self.release.bytes,
@@ -142,6 +159,9 @@ struct Library {
     copies: Vec<CopyRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     download_attempt: Option<DownloadAttempt>,
+    // A cancellation, failed transfer or deliberate removal must survive newer attempts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reviewed_through: Option<CodexRelease>,
 }
 
 impl Library {
@@ -215,6 +235,7 @@ impl Copies {
         if lib.copies.len() > 5
             || lib.copies.iter().any(|c| !c.release.valid() || !seen.insert(&c.release.sha256))
             || lib.selected.as_ref().is_some_and(|s| lib.get(s).is_err())
+            || lib.reviewed_through.as_ref().is_some_and(|r| !r.valid())
             || lib.download_attempt.as_ref().is_some_and(|a| !a.valid())
         {
             return Err(bad());
@@ -312,7 +333,7 @@ impl Copies {
         let _lock = self.lock_library()?.ok_or_else(busy)?;
         let mut lib = self.library()?;
         lib.expect(revision)?;
-        lib.get(sha)?;
+        let removed = lib.get(sha)?.release.clone();
         if lib.selected.as_deref() == Some(sha) {
             return Err(Error::conflict("Switch to a different Codex copy before removing this one."));
         }
@@ -321,6 +342,7 @@ impl Copies {
             package::dir(&folder)?;
             fs::remove_dir_all(folder)?;
         }
+        lib.remember(&removed);
         lib.copies.retain(|c| c.release.sha256 != sha);
         self.save(&mut lib)
     }
@@ -411,37 +433,34 @@ impl Copies {
         Ok(())
     }
 
-    pub async fn check_due(&self, clock: &Clock, stopping: &CancellationToken) -> Result<()> {
-        tokio::select! {
-            biased;
-            _ = stopping.cancelled() => Ok(()),
-            result = self.hourly_check(clock, release::check) => result,
-        }
-    }
-
-    async fn hourly_check<F>(&self, clock: &Clock, fetch: impl FnOnce(Dispatch) -> F) -> Result<()>
-    where
-        F: Future<Output = Result<Option<CodexRelease>>>,
-    {
-        let Ok(_lock) = self.changing.try_lock() else { return Ok(()) };
-        if self.library()?.selected.is_none() {
-            return Ok(());
-        }
-        Checks::check(&self.root, clock, true, fetch).await
-    }
-
     pub async fn apply(&self, clock: &Clock, input: CodexAction) -> Result<()> {
         if let CodexAction::Cancel { id } = input {
             self.cancel(&id)?;
             return Ok(());
         }
-        if let CodexAction::Check { hourly: Some(hourly) } = input {
-            Checks::set_hourly(&self.root, clock.now(), hourly)?;
-            return Ok(());
+        if let CodexAction::Check { hourly: Some(hourly), preference } = input {
+            return Checks::set_hourly(&self.root, clock.now(), hourly, preference.as_deref());
+        }
+        if let CodexAction::AutomaticDownloads { enabled, preference, revision } = input {
+            // Withdrawal stays available during a transfer and after returning to the system copy.
+            let _lock = if enabled {
+                let lock = self.lock_library()?.ok_or_else(busy)?;
+                let lib = self.library()?;
+                lib.expect(&revision)?;
+                if lib.selected.is_none() {
+                    return Err(stale());
+                }
+                Some(lock)
+            } else {
+                None
+            };
+            return Checks::set_downloads(&self.root, &preference, enabled);
         }
         let _lock = self.changing.try_lock().map_err(|_| busy())?;
         match input {
-            CodexAction::Check { hourly: None } => {
+            CodexAction::Check { hourly: None, preference: Some(_) } => return Err(stale()),
+            CodexAction::Check { hourly: None, preference: None } => {
+                let _library = self.lock_library()?.ok_or_else(busy)?;
                 self.library()?;
                 Checks::check(&self.root, clock, false, release::check).await?;
             }
@@ -455,7 +474,9 @@ impl Copies {
                 unreachable!()
             }
             CodexAction::Remove { revision, sha256 } => self.remove(&revision, &sha256)?,
-            CodexAction::Cancel { .. } | CodexAction::Check { hourly: Some(_) } => unreachable!(),
+            CodexAction::Cancel { .. }
+            | CodexAction::Check { hourly: Some(_), .. }
+            | CodexAction::AutomaticDownloads { .. } => unreachable!(),
         }
         Ok(())
     }

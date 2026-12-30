@@ -142,6 +142,7 @@ impl Module for Providers {
                 tokio::spawn(desk.clone().follow(k.clone(), id, news));
             }
         }
+        tokio::spawn(codex_program::watch(desk.clone(), k.clone()));
         tokio::spawn(desk.watch(k.clone()));
         Ok(())
     }
@@ -475,13 +476,8 @@ impl Desk {
     async fn watch(self, k: Kernel) {
         let (mut first, stopping) = (true, k.stopping());
         loop {
-            // The release tick reads only public metadata when the local copy store says it is due.
-            let (health, releases) = tokio::join!(self.round(&k, first), codex_program::check_due(&self, &k));
-            if let Err(e) = health {
+            if let Err(e) = self.round(&k, first).await {
                 tracing::warn!(error = ?e, "could not check the providers");
-            }
-            if let Err(e) = releases {
-                tracing::debug!(error = ?e, "could not check the Codex release");
             }
             first = false;
             tokio::select! {

@@ -155,10 +155,17 @@ impl Codex {
                     Some(copies) => copies.selected().await?,
                     None => None,
                 };
-                let Some(program) = selected.or_else(system) else {
+                if let Some(program) = selected {
+                    // Only the host's reviewed schedule may check for managed updates.
+                    Launch::new(
+                        program,
+                        &["app-server", "-c", IN_A_FILE, "-c", "check_for_update_on_startup=false"],
+                    )
+                } else if let Some(program) = system() {
+                    Launch::new(program, &["app-server", "-c", IN_A_FILE])
+                } else {
                     return Ok(None);
-                };
-                Launch::new(program, &["app-server", "-c", IN_A_FILE])
+                }
             }
         };
         // Our folder on every start, whatever the environment says. One a test names is its own.

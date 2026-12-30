@@ -1,8 +1,10 @@
 import { locale, t } from "@/i18n";
-import { Button } from "@/kit";
+import { Button, confirm } from "@/kit";
 
 type ReleaseCheck = {
   hourly: boolean;
+  preference?: string;
+  automatic?: boolean;
   last_checked_at: number | null;
   next_check_at: number | null;
   outcome: string;
@@ -24,6 +26,12 @@ export function releaseCheck(program: object): ReleaseCheck | undefined {
     return;
   return {
     hourly: check.hourly,
+    ...("preference" in check &&
+    typeof check.preference === "string" &&
+    "automatic_downloads" in check &&
+    typeof check.automatic_downloads === "boolean"
+      ? { preference: check.preference, automatic: check.automatic_downloads }
+      : {}),
     last_checked_at: typeof check.last_checked_at === "number" ? check.last_checked_at : null,
     next_check_at: typeof check.next_check_at === "number" ? check.next_check_at : null,
     outcome: check.outcome,
@@ -34,13 +42,36 @@ export function CodexReleaseChecks({
   check,
   pending,
   disabled,
+  managed,
+  waiting,
+  full,
   setHourly,
+  setAutomatic,
 }: {
   check: ReleaseCheck;
   pending: boolean;
   disabled: boolean;
+  managed: boolean;
+  waiting: boolean;
+  full: boolean;
   setHourly: (hourly: boolean) => void;
+  setAutomatic: (enabled: boolean, preference: string) => void;
 }) {
+  const toggle = async () => {
+    if (check.preference === undefined) return;
+    if (
+      !check.automatic &&
+      !(await confirm({
+        title: t("Download new Codex releases automatically?"),
+        about: t(
+          "Each hourly check can save one newer release from OpenAI on GitHub, up to 512 MiB per download. Chausar keeps up to five copies on this Mac. You still choose when to test and use a copy. Your sign-ins stay the same.",
+        ),
+        action: t("Turn on automatic downloads"),
+      }))
+    )
+      return;
+    setAutomatic(!check.automatic, check.preference);
+  };
   const date = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" });
   return (
     <div className="mt-3 space-y-2 border-t border-line pt-3 text-xs text-fg2">
@@ -58,11 +89,33 @@ export function CodexReleaseChecks({
         </Button>
       </div>
       <p>
-        {t(
-          "While Chausar runs with a Chausar copy selected, it checks GitHub for official release information. You choose what to download and which copy to use.",
-        )}
+        {check.automatic
+          ? t(
+              "With a Chausar copy selected, hourly checks can download and verify newer releases. Turning off checks also turns off automatic downloads.",
+            )
+          : t(
+              "While Chausar runs with a Chausar copy selected, it checks GitHub for official release information. You choose what to download and which copy to use.",
+            )}
       </p>
+      {check.hourly && check.preference !== undefined && (managed || check.automatic) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium text-fg">
+            {check.automatic ? t("Automatic downloads on") : t("Automatic downloads off")}
+          </span>
+          <Button
+            size="sm"
+            disabled={disabled || pending || (!check.automatic && (waiting || check.outcome === "checking"))}
+            onClick={() => void toggle()}
+          >
+            {check.automatic ? t("Turn off automatic downloads") : t("Turn on automatic downloads")}
+          </Button>
+        </div>
+      )}
       <div role="status">
+        {check.automatic && managed && waiting && (
+          <p>{t("Scheduled updates wait until Codex is idle and any pending switch is complete.")}</p>
+        )}
+        {full && <p>{t("Remove an unused copy to make room for another download.")}</p>}
         <p>
           {check.last_checked_at === null
             ? t("No release check has finished yet.")

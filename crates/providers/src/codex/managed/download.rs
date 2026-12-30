@@ -1,10 +1,13 @@
 //! One local download attempt. A restart needs a new owner review and fresh bytes.
-use super::{Copies, InFlight, Library, Progress, bad, busy, package, release::CodexRelease, stale};
+use super::{
+    Copies, Dispatch, InFlight, Library, Progress, bad, busy, lock::StoreLock, package,
+    release::CodexRelease, stale,
+};
 use chausar_kernel::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File, TryLockError},
+    fs,
     future::Future,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -22,7 +25,7 @@ pub(super) enum DownloadOutcome {
 #[derive(Deserialize, Serialize)]
 pub(super) struct DownloadAttempt {
     id: String,
-    release: CodexRelease,
+    pub(super) release: CodexRelease,
     outcome: DownloadOutcome,
 }
 
@@ -58,7 +61,7 @@ impl DownloadAttempt {
 struct Stage {
     path: PathBuf,
     // Unpacking can outlive its caller. Keep the lock until the worker stops writing.
-    _lock: Arc<File>,
+    _lock: Arc<StoreLock>,
 }
 
 impl Drop for Stage {
@@ -68,29 +71,12 @@ impl Drop for Stage {
 }
 
 impl Copies {
-    pub(super) fn lock_library(&self) -> Result<Option<File>> {
+    pub(super) fn lock_library(&self) -> Result<Option<StoreLock>> {
         package::dir(self.root.parent().ok_or_else(bad)?)?;
         if self.root.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
             crate::private::only_ours(&self.root)?;
         }
-        package::dir(&self.root)?;
-        let path = self.root.join("library.lock");
-        if path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
-            return Err(bad());
-        }
-        let mut options = File::options();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
-        }
-        let lock = options.open(path)?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(lock)),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(e)) => Err(e.into()),
-        }
+        StoreLock::acquire(&self.root, "library.lock")
     }
 
     pub(super) async fn fetch<F>(
@@ -104,6 +90,19 @@ impl Copies {
     {
         let lock = Arc::new(self.lock_library()?.ok_or_else(busy)?);
         let r = self.offer(version, sha256)?;
+        self.fetch_locked(lock, r, Dispatch::default(), download).await
+    }
+
+    pub(super) async fn fetch_locked<F>(
+        &self,
+        lock: Arc<StoreLock>,
+        r: CodexRelease,
+        dispatch: Dispatch,
+        download: impl FnOnce(CodexRelease, PathBuf, Arc<Progress>) -> F + Send,
+    ) -> Result<()>
+    where
+        F: Future<Output = Result<()>> + Send,
+    {
         let mut lib = self.library()?;
         if lib.get(&r.sha256).is_ok() {
             return Err(stale());
@@ -115,7 +114,8 @@ impl Copies {
         if let Some(previous) = &lib.download_attempt {
             previous.clean_stage(&self.root)?;
         }
-        let progress = Arc::new(Progress::new(r.clone()));
+        let progress = Arc::new(Progress { dispatch, ..Progress::new(r.clone()) });
+        lib.remember(&r);
         // Record before transfer. A successful publication clears the attempt in the same save.
         lib.download_attempt = Some(DownloadAttempt {
             id: progress.id.clone(),
@@ -125,14 +125,18 @@ impl Copies {
         self.write_library(&lib)?;
         *self.job.lock().unwrap_or_else(|e| e.into_inner()) = Some(progress.clone());
         let _running = InFlight(self);
-        let result = self.transfer(&mut lib, lock.clone(), &progress, download).await;
+        let result = tokio::select! {
+            biased;
+            revoked = progress.dispatch.revoked() => revoked.map(|()| false),
+            result = self.transfer(&mut lib, lock.clone(), &progress, download) => result,
+        };
         if matches!(result, Ok(true)) {
             return Ok(());
         }
         let cancelled = {
             let mut job = self.job.lock().unwrap_or_else(|e| e.into_inner());
             job.take();
-            progress.stop.is_cancelled()
+            progress.stop.is_cancelled() || matches!(result, Ok(false)) || !progress.dispatch.current()?
         };
         let mut lib = self.library()?;
         if let Some(attempt) = &mut lib.download_attempt {
@@ -145,7 +149,7 @@ impl Copies {
     async fn transfer<F>(
         &self,
         lib: &mut Library,
-        lock: Arc<File>,
+        lock: Arc<StoreLock>,
         progress: &Arc<Progress>,
         download: impl FnOnce(CodexRelease, PathBuf, Arc<Progress>) -> F,
     ) -> Result<bool>
@@ -169,11 +173,16 @@ impl Copies {
         })
         .await??;
         let folder = stage.path.join("package");
-        tokio::select! {
-            biased;
-            _ = stop.cancelled() => return Ok(false),
-            result = package::probe(folder.join("bin/codex"), &record.release.version) => result?,
+        // The hourly grant covers transfer and file verification only. The reviewed
+        // switch verifies the files again and runs the isolated probe before use.
+        if !progress.dispatch.automatic() {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled() => return Ok(false),
+                result = package::probe(folder.join("bin/codex"), &record.release.version) => result?,
+            }
         }
+        let _permission = progress.dispatch.lock()?;
         // Cancellation is valid until publication starts. Claim the slot under the cancel lock.
         {
             let mut job = self.job.lock().unwrap_or_else(|e| e.into_inner());

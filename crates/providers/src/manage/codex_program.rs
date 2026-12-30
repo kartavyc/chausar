@@ -144,17 +144,21 @@ impl ProgramHold {
 }
 
 fn local(c: &Ctx) -> Result<()> {
-    if !c.is_host_owner() {
+    if !c.is_host_owner() || c.approval().is_some() || c.is_optional_fetch() {
         return Err(denied());
     }
     Ok(())
 }
 
+fn in_use(desk: &Desk) -> bool {
+    desk.hub.all().iter().any(|(_, e)| {
+        e.backend.as_ref().and_then(|b| b.codex()).is_some_and(|x| x.switch_busy() || e.in_use())
+    })
+}
+
 fn status(desk: &Desk, c: &Ctx, manager: &Copies) -> Result<CodexProgram> {
     let mut status = manager.status(c.k.now())?;
-    status.switch_busy = Some(desk.hub.all().iter().any(|(_, e)| {
-        e.backend.as_ref().and_then(|b| b.codex()).is_some_and(|x| x.switch_busy() || e.in_use())
-    }));
+    status.switch_busy = Some(in_use(desk));
     c.read(|db| {
         if let Some(r) = pending(db)? {
             status.pending_switch =
@@ -190,11 +194,27 @@ pub(super) fn register(s: &mut Setup, desk: Desk) {
     );
 }
 
-pub(super) async fn check_due(desk: &Desk, k: &Kernel) -> Result<()> {
+// A large package must not delay provider health checks or sign-in recovery.
+pub(super) async fn watch(desk: Desk, k: Kernel) {
+    let stopping = k.stopping();
+    loop {
+        if let Err(error) = check_due(&desk, &k).await {
+            tracing::debug!(?error, "could not check the Codex release");
+        }
+        tokio::select! {
+            _ = stopping.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+        }
+    }
+}
+
+async fn check_due(desk: &Desk, k: &Kernel) -> Result<()> {
     if let Ok(b) = desk.backend(ID)
         && let Some(manager) = b.codex().and_then(|x| x.copies.as_ref())
     {
-        manager.check_due(k.clock(), &k.stopping()).await?;
+        manager
+            .check_due(k.clock(), &k.stopping(), || Ok(!in_use(desk) && k.db().read(pending)?.is_none()))
+            .await?;
     }
     Ok(())
 }

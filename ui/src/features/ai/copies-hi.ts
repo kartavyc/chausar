@@ -1,4 +1,18 @@
 export const copiesHi = {
+  "You’re using this release.": "आप यही संस्करण इस्तेमाल कर रहे हैं।",
+  "Automatic downloads on": "अपने आप डाउनलोड चालू है",
+  "Automatic downloads off": "अपने आप डाउनलोड बंद है",
+  "Turn on automatic downloads": "अपने आप डाउनलोड चालू करें",
+  "Turn off automatic downloads": "अपने आप डाउनलोड बंद करें",
+  "Download new Codex releases automatically?": "Codex के नए संस्करण अपने आप डाउनलोड करें?",
+  "Each hourly check can save one newer release from OpenAI on GitHub, up to 512 MiB per download. Chausar keeps up to five copies on this Mac. You still choose when to test and use a copy. Your sign-ins stay the same.":
+    "हर घंटे की जाँच में GitHub से OpenAI का एक नया संस्करण डाउनलोड हो सकता है। हर डाउनलोड का आकार 512 MiB तक हो सकता है। चौसर इस Mac पर पाँच प्रतियाँ तक रखता है। प्रति को कब परखना और इस्तेमाल करना है, यह आप तय करते हैं। आपके साइन इन नहीं बदलते।",
+  "With a Chausar copy selected, hourly checks can download and verify newer releases. Turning off checks also turns off automatic downloads.":
+    "चौसर की प्रति चुनी हो तो हर घंटे की जाँच में नए संस्करण डाउनलोड करके उनकी पुष्टि की जा सकती है। जाँच बंद करने पर अपने आप डाउनलोड भी बंद हो जाएगा।",
+  "Scheduled updates wait until Codex is idle and any pending switch is complete.":
+    "तय समय पर होने वाले अपडेट के लिए पहले Codex का काम और प्रति बदलने की प्रक्रिया पूरी होनी चाहिए।",
+  "Remove an unused copy to make room for another download.":
+    "नए डाउनलोड के लिए जगह बनाने के लिए कोई ऐसी प्रति हटाएँ जो इस्तेमाल में नहीं है।",
   "Codex is busy. Choose a copy now and Chausar will switch when work finishes.":
     "Codex व्यस्त है। अभी प्रति चुन लें। काम पूरा होते ही चौसर अपने आप प्रति बदल देगा।",
   "Current work will finish first. Waiting messages will use the new copy automatically with the same sign-in.":
@@ -29,8 +43,9 @@ export const copiesHi = {
     "Codex की कोई और प्रति नहीं मिली। उपलब्ध होने तक Codex का काम रुका रहेगा।",
   "Use system settings": "सिस्टम की सेटिंग इस्तेमाल करें",
   "Use system copy": "सिस्टम की प्रति इस्तेमाल करें",
-  "Download a separate copy from OpenAI on GitHub. Chausar checks the files and starts the program in a temporary folder to test it. Your other apps and sign-in stay as they are.":
-    "GitHub पर OpenAI से एक अलग प्रति डाउनलोड करें। Chausar फ़ाइलों की जाँच करता है और अस्थायी फ़ोल्डर में प्रोग्राम चलाकर उसे परखता है। आपके दूसरे ऐप और साइन इन नहीं बदलते।",
+  "Automatic download of Codex {version}": "Codex {version} अपने आप डाउनलोड हो रहा है",
+  "Chausar saves separate copies from OpenAI on GitHub. It tests a copy in a temporary folder when you download it manually or choose to use it. Your other apps and sign-in stay as they are.":
+    "चौसर GitHub से OpenAI की अलग प्रतियाँ सहेजता है। जब आप खुद कोई प्रति डाउनलोड करते हैं या उसे इस्तेमाल करने के लिए चुनते हैं, तो चौसर उसे अस्थायी फ़ोल्डर में परखता है। आपके दूसरे ऐप और साइन इन नहीं बदलते।",
   "Official release": "आधिकारिक संस्करण",
   "Check again": "फिर से जाँचें",
   "Hourly checks on": "हर घंटे जाँच चालू है",

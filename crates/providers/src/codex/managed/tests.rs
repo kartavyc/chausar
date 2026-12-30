@@ -1,4 +1,6 @@
 //! All artifacts are generated here. No vendor command, release server or real account.
+#[cfg(unix)]
+mod updates;
 use super::download::DownloadOutcome;
 use super::*;
 use flate2::{Compression, write::GzEncoder};
@@ -178,6 +180,7 @@ async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version
     assert_eq!(m.selected_version().unwrap().as_deref(), Some("0.181.0"));
     let selected = codex.launch().await.unwrap().unwrap();
     assert_eq!(selected.program, program);
+    assert!(selected.args.iter().any(|arg| arg == "check_for_update_on_startup=false"));
     assert!(selected.env.iter().any(|(name, path)| name == "CODEX_HOME" && Path::new(path) == codex.home()));
     let (two, broken) = bundle("0.182.0", release::TARGET, "0.181.0", "");
     assert!(fake(m, &two, &broken).await.is_err());
@@ -233,12 +236,13 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
     let m = Copies::new(tmp.path().join("library"));
     let other = Copies::new(tmp.path().join("other-profile"));
     let clock = Clock::manual(0);
+    let no_download = |_, _, _| async { panic!("metadata only") };
     let no_fetch = |_| async { panic!("a check was not authorized or due") };
-    m.hourly_check(&clock, no_fetch).await.unwrap();
-    Checks::set_hourly(&m.root, clock.now(), true).unwrap();
+    m.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
+    Checks::set_hourly(&m.root, clock.now(), true, None).unwrap();
     clock.advance(chausar_kernel::HOUR);
     // Using the system copy, or having no installed copy, never triggers a check.
-    m.hourly_check(&clock, no_fetch).await.unwrap();
+    m.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
     let (one, _) = bundle("0.181.0", release::TARGET, "0.181.0", "");
     let (two, _) = bundle("0.182.0", release::TARGET, "0.182.0", "");
     for copies in [&m, &other] {
@@ -248,23 +252,27 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
             selected: Some(one.sha256.clone()),
             copies: vec![serde_json::from_value(json!({"release": one, "hashes": {}})).unwrap()],
             download_attempt: None,
+            reviewed_through: None,
         };
         copies.save(&mut lib).unwrap();
     }
     let revision = m.library().unwrap().revision;
     let restarted = Copies::new(m.root.clone());
-    other.hourly_check(&clock, no_fetch).await.unwrap();
-    restarted.hourly_check(&clock, |_| async { Ok(Some(two.clone())) }).await.unwrap();
-    m.hourly_check(&clock, no_fetch).await.unwrap();
+    other.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
+    restarted
+        .hourly_check(&clock, || Ok(true), |_| async { Ok(Some(two.clone())) }, no_download)
+        .await
+        .unwrap();
+    m.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
     assert_eq!(m.offer(&two.version, &two.sha256).unwrap(), two);
     assert!(m.offer(&two.version, &one.sha256).is_err());
     assert_eq!(m.library().unwrap().revision, revision);
     assert_eq!(m.library().unwrap().selected, Some(one.sha256));
     assert_eq!(m.library().unwrap().copies.len(), 1);
     assert!(!m.root.join(&two.sha256).exists());
-    Checks::set_hourly(&m.root, clock.now(), false).unwrap();
+    Checks::set_hourly(&m.root, clock.now(), false, None).unwrap();
     clock.advance(2 * chausar_kernel::HOUR);
-    restarted.hourly_check(&clock, no_fetch).await.unwrap();
+    restarted.hourly_check(&clock, || Ok(true), no_fetch, no_download).await.unwrap();
 }
 
 #[cfg(unix)]

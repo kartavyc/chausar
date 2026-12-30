@@ -27,11 +27,23 @@ pub(super) fn digest(s: &str) -> bool {
 }
 
 impl CodexRelease {
+    fn numbers(&self) -> Option<[u32; 3]> {
+        let mut parts = self.version.split('.');
+        let mut component = || {
+            let part = parts.next()?;
+            let number = part.parse::<u32>().ok()?;
+            (number.to_string() == part).then_some(number)
+        };
+        let version = [component()?, component()?, component()?];
+        parts.next().is_none().then_some(version)
+    }
+
     pub fn valid(&self) -> bool {
-        let mut numbers = self.version.split('.');
-        let ok = (0..3)
-            .all(|_| numbers.next().is_some_and(|v| v.parse::<u32>().is_ok_and(|n| n.to_string() == v)));
-        ok && numbers.next().is_none() && digest(&self.sha256) && (1..=MAX).contains(&self.bytes)
+        self.numbers().is_some() && digest(&self.sha256) && (1..=MAX).contains(&self.bytes)
+    }
+
+    pub(super) fn newer_than(&self, other: &Self) -> bool {
+        matches!((self.numbers(), other.numbers()), (Some(new), Some(old)) if new > old)
     }
 
     fn url(&self) -> String {
@@ -72,8 +84,18 @@ async fn resolve_request(url: Url, timeout: Duration) -> Result<reqwest::Request
     Ok(chausar_net::pinned(&url, &hosts, timeout)?.get(url))
 }
 
-async fn request(url: Url, timeout: Duration) -> Result<reqwest::Response> {
-    resolve_request(url, timeout).await?.send().await.map_err(|_| network())
+async fn request(url: Url, job: &Progress) -> Result<reqwest::Response> {
+    let resolve = resolve_request(url, Duration::from_secs(900));
+    job.dispatch
+        .clone()
+        .send(resolve, |request| async {
+            if job.stop.is_cancelled() {
+                return Err(Error::new(Code::Cancelled, "Download cancelled."));
+            }
+            request.send().await.map_err(|_| network())
+        })
+        .await?
+        .ok_or_else(super::stale)
 }
 
 fn redirected(location: &str) -> Result<Url> {
@@ -119,12 +141,11 @@ pub(super) async fn download(release: &CodexRelease, archive: &Path, job: &Progr
     if !release.valid() {
         return Err(bad());
     }
-    let timeout = Duration::from_secs(900);
-    let mut response = request(Url::parse(&release.url()).map_err(Error::internal)?, timeout).await?;
+    let mut response = request(Url::parse(&release.url()).map_err(Error::internal)?, job).await?;
     if response.status().is_redirection() {
         let url =
             redirected(response.headers().get("location").and_then(|v| v.to_str().ok()).ok_or_else(bad)?)?;
-        response = request(url, timeout).await?;
+        response = request(url, job).await?;
     }
     if response.status() != 200 || response.content_length().is_some_and(|n| n != release.bytes) {
         return Err(network());
