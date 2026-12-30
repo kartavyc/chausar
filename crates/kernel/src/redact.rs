@@ -42,7 +42,10 @@ static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
             "${1}[redacted]",
         ),
         (r(r"(?i)([?&](?:token|key|code|sig|signature|access_token|auth)=)[^&\s]+"), "${1}[redacted]"),
-        (r(r"\b(sk|pk|rk|ghp|gho|ghs|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}"), GONE),
+        // Two-letter key prefixes need a delimiter. Ordinary catalogue
+        // fields such as sku_master_ref also start with "sk".
+        (r(r"\b(?:sk|pk|rk)[-_][-_A-Za-z0-9]{11,}"), GONE),
+        (r(r"\b(?:ghp|gho|ghs|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}"), GONE),
         (r(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), GONE),
     ]
 });
@@ -73,6 +76,18 @@ pub fn text(t: &str) -> String {
 mod tests {
     use super::*;
     use crate::Error;
+
+    #[test]
+    fn catalogue_fields_survive_but_keys_in_the_same_line_are_filtered() {
+        let field = "pp_seller.sku_master_ref";
+        assert!(!contains_credential(field));
+        assert_eq!(text(field), field);
+        for prefix in ["sk-", "sk_", "rk_", "pk_"] {
+            let line = format!("{field}, {prefix}{}", "x".repeat(11));
+            assert!(contains_credential(&line));
+            assert_eq!(text(&line), format!("{field}, {GONE}"));
+        }
+    }
 
     #[test]
     fn diagnostic_detail_and_saved_text_share_the_same_filter() {
