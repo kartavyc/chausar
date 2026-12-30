@@ -13,6 +13,9 @@ use serde_json::Value;
 pub struct ContextUse {
     pub agent_id: String,
     pub provider_id: Option<String>,
+    /// Only present when this connection overrides the workspace timing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_policy: Option<policy::ContextPolicy>,
     pub used_tokens: u64,
     /// Missing until the provider has said how much fits.
     pub window_tokens: Option<u64>,
@@ -69,6 +72,9 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
             let revision = agent::workspace_rules::applied_revision(db, a)?;
             let mut row = ContextUse { agent_id: a.clone(), provider_id: provider.map(str::to_owned), used_tokens: guess, compact_next: deferred,
                 summary_limit: (!super::fits(&agent.profile.budget)).then(|| super::BUDGET_NOTE.to_string()), ..ContextUse::default() };
+            if let Some(r) = &client {
+                row.provider_policy = policy::override_for(db, ws, r)?;
+            }
             let mut found = false;
             let mut rows = q.query(params![id, a])?;
             while let Some(saved) = rows.next()? {

@@ -46,7 +46,7 @@ function seedAccounts(home: string) {
   }
 }
 
-const test = base.extend<{ cacheHost: { engine: World; first: string; second: string } }>({
+const test = base.extend<{ cacheHost: { engine: World; first: string; second: string; ai: StandInAi } }>({
   // oxlint-disable-next-line no-empty-pattern
   cacheHost: async ({}, give) => {
     const bare = mkdtempSync(join(tmpdir(), "chausar-cache-fixture-"));
@@ -90,7 +90,7 @@ const test = base.extend<{ cacheHost: { engine: World; first: string; second: st
         for (const { id } of [press, proofs])
           await engine.call("providers.allow_work", { id, allowed: true }, ws);
       }
-      await give({ engine, first, second });
+      await give({ engine, first, second, ai });
     } finally {
       await engine?.kill();
       engine?.stop();
@@ -248,6 +248,7 @@ test("a stale desktop edit is refused and a paired owner can only read the saved
     await openDesktop(paired, engine, first, token);
     await expect(paired.getByText(`Prompt cache for ${press.name} · ${omit}`, { exact: true })).toBeVisible();
     await expect(choice(paired, press.name)).toHaveCount(0);
+    await expect(paired.getByRole("combobox", { name: "Summary timing for OpenAI" })).toHaveCount(0);
     expect(await cacheSetting(caller(engine.url, token), first)).toEqual({
       kind: "anthropic_api",
       mode: "no_request",
@@ -266,3 +267,78 @@ test("a stale desktop edit is refused and a paired owner can only read the saved
     await paired.close();
   }
 });
+
+for (const hindi of [false, true]) {
+  test(`summary size follows only the reviewed account and can rejoin the workspace in ${hindi ? "Hindi" : "English"}`, async ({
+    cacheHost: { engine, first, second, ai },
+    page,
+  }) => {
+    // Unlike the cache-only fixtures, both accounts must actually be able to answer.
+    const connect = (name: string) =>
+      engine.call(
+        "providers.add",
+        {
+          name,
+          base_url: ai.url,
+          protocol: "responses",
+          key: KEYS.good,
+          manual_model: ai.models[0],
+        },
+        first,
+      ) as Promise<Provider>;
+    const design = await connect("Design");
+    const printing = await connect("Printing");
+    await engine.call("providers.allow_work", { id: design.id, allowed: true }, second);
+    ai.asked = [];
+    if (hindi) {
+      await page.addInitScript((workspace) => {
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", lookedAround: [workspace] }));
+      }, first);
+    }
+    await openDesktop(page, engine, first);
+    const timing = (name: string) =>
+      page.getByRole("combobox", {
+        name: hindi ? `${name} के लिए सार कब बनाएँ` : `Summary timing for ${name}`,
+        exact: true,
+      });
+    const get = (workspace: string) =>
+      engine.call("conversations.context_policy", { provider_id: design.id }, workspace);
+    const selected = timing(design.name);
+    const other = timing(printing.name);
+    const standard = hindi ? "कार्यस्थान की डिफ़ॉल्ट सेटिंग · सामान्य" : "Workspace default · Standard";
+    const later = hindi ? "कार्यस्थान की डिफ़ॉल्ट सेटिंग · बाद में" : "Workspace default · Later";
+    const early = hindi ? "पहले" : "Earlier";
+    await expect(selected).toHaveText(standard);
+    await expect(other).toHaveText(standard);
+    await selected.click();
+    await page.getByRole("option", { name: /^Earlier|^पहले/ }).click();
+    await expect(selected).toHaveText(early);
+    await expect(page.getByText(/65%.*24,000/)).toBeVisible();
+    await expect(other).toHaveText(standard);
+    expect(await get(first)).toMatchObject({ scope: "provider", history_tokens: 24000 });
+    expect(await get(second)).toMatchObject({ scope: "inherited", history_tokens: 36000 });
+    await engine.kill();
+    await engine.restart();
+    await page.reload();
+    await expect(selected).toHaveText(early);
+    await engine.call("conversations.set_context_policy", { previous: "standard", timing: "later" }, first);
+    await expect(other).toHaveText(later);
+    await expect(selected).toHaveText(early);
+    await selected.click();
+    await page.getByRole("option", { name: later, exact: true }).click();
+    await expect(selected).toHaveText(later);
+    await page.reload();
+    await expect(selected).toHaveText(later);
+    expect(await get(first)).toMatchObject({ scope: "inherited", history_tokens: 39000 });
+    await selected.click();
+    await page.getByRole("option", { name: /^Earlier|^पहले/ }).click();
+    await expect(selected).toHaveText(early);
+    await engine.call("providers.allow_work", { id: design.id, allowed: false }, first);
+    await expect(selected).toHaveCount(0);
+    await expect(other).toHaveText(later);
+    await engine.call("providers.allow_work", { id: design.id, allowed: true }, first);
+    await expect(selected).toHaveText(later);
+    expect(await get(first)).toMatchObject({ scope: "inherited" });
+    expect(ai.asked).toEqual([]);
+  });
+}

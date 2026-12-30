@@ -4,7 +4,7 @@ import type { ContextUse } from "@/contracts";
 import { type Conversation, useAction, useHas, useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
-import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
+import { ChatSummarySettings, summaryThreshold } from "@/features/ai/chat-summary-settings";
 import { Plan } from "@/features/ai/provider-row";
 import { said } from "@/i18n/said";
 import { locale, t } from "@/i18n";
@@ -118,7 +118,7 @@ export function ChatUsage({
   const q = useOp(
     "conversations.context",
     { id },
-    { topics: ["agents", "conversations", "messages", "providers", "runs", "workspaces"] },
+    { topics: ["agents", "conversations", "messages", "providers", "runs", "settings", "workspaces"] },
   );
   const ask = useAction("conversations.compact");
   const shorten = useAction(compactNow, { onSuccess: () => void q.refetch() });
@@ -151,6 +151,7 @@ export function ChatUsage({
                 )}
               </p>
               {data.agents.map((row) => {
+                const policy = row.provider_policy ?? data.policy;
                 const person = byId.get(row.agent_id);
                 const account =
                   allowed && providers.data?.find((p) => p.id === row.provider_id && p.works_here !== false);
@@ -169,18 +170,21 @@ export function ChatUsage({
                     {row.percent != null && (
                       <div aria-hidden className="relative h-1.5 rounded-full bg-line">
                         <div className="h-full rounded-full bg-accent" style={{ width: row.percent + "%" }} />
-                        {data.policy && (
+                        {policy && (
                           <span
                             className="absolute -top-0.5 h-2.5 w-0.5 bg-fg"
-                            style={{ left: data.policy.percent + "%" }}
+                            style={{ left: policy.percent + "%" }}
                           />
                         )}
                       </div>
                     )}
-                    <ContextReading
-                      row={row}
-                      threshold={data.summary_paused ? undefined : data.policy?.percent}
-                    />
+                    <ContextReading row={row} threshold={data.summary_paused ? undefined : policy?.percent} />
+                    {row.provider_policy && (
+                      <p className="text-xs text-mute">
+                        {t("This account uses its own summary timing.")}{" "}
+                        {summaryThreshold(row.provider_policy)}
+                      </p>
+                    )}
                     {row.compact_next && (
                       <p className="text-fg2">{t("Waiting for chat history to be shortened.")}</p>
                     )}
@@ -188,8 +192,8 @@ export function ChatUsage({
                       !row.summary_limit &&
                       !row.compact_next &&
                       row.percent != null &&
-                      data.policy &&
-                      row.percent >= data.policy.percent && (
+                      policy &&
+                      row.percent >= policy.percent && (
                         <p className="text-fg2">
                           {chat.active.length
                             ? t("Shortening waits for this reply and any approvals.")

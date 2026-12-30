@@ -74,7 +74,14 @@ function CacheChoice({
   return (
     <div className="flex max-w-lg flex-col gap-1.5">
       {revision && supported ? (
-        <Field label={t("Prompt cache for {name}", { name })} hint={hint}>
+        <Field
+          label={t("Prompt cache for {name}", { name })}
+          hint={
+            <>
+              {hint} {t("Changing this choice does not clear anything already cached.")}
+            </>
+          }
+        >
           <Select
             value={mode}
             disabled={save.isPending}

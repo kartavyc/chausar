@@ -28,6 +28,7 @@ import { useAsk, useAsking, works } from "./ask";
 import { CodexCopies } from "./codex-copies";
 import { LocalModels, isModelServer } from "./local-models";
 import { ModelList } from "./model-list";
+import { ProviderSummarySettings } from "./chat-summary-settings";
 import { ProviderPromptCache } from "./prompt-cache";
 import { ConnectDialog, asksFor } from "./connect";
 import { connectionAgreement, useProviderAccess } from "./access-review";
@@ -65,7 +66,7 @@ export function ProviderRow({
   plain,
   renew,
   focus,
-  promptCache,
+  settings,
   usageLabel,
   setupCodex,
   onSetup,
@@ -79,7 +80,7 @@ export function ProviderRow({
   main?: boolean;
   renew?: boolean;
   focus?: boolean;
-  promptCache?: boolean;
+  settings?: boolean;
   usageLabel?: string;
   setupCodex?: boolean;
   /** Keep this row in its original settings section while a dialog is open. */
@@ -106,7 +107,7 @@ export function ProviderRow({
   const local = useHas("providers.choose_local") && isModelServer(p);
   const canRefresh = useHas("providers.detect");
   const refreshList =
-    may && promptCache && p.connected && !p.models.length && p.state === "ready" && p.works_here !== false;
+    may && settings && p.connected && !p.models.length && p.state === "ready" && p.works_here !== false;
   const hasTest = useHas("providers.test");
   const hasDefault = useHas("providers.set_default");
   const openCode = hasTest && hasDefault && isOpenCode(p);
@@ -587,7 +588,10 @@ export function ProviderRow({
             )}
           </div>
         )}
-        {promptCache && !(namedCodex && unfinished) && (p.connected || p.prompt_cache?.mode) && (
+        {settings && may && p.connected && p.state === "ready" && p.works_here !== false && !asking && (
+          <ProviderSummarySettings p={p} />
+        )}
+        {settings && !(namedCodex && unfinished) && (p.connected || p.prompt_cache?.mode) && (
           <ProviderPromptCache p={p} />
         )}
         {p.connected && p.manual_model && (

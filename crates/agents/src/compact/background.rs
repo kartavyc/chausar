@@ -54,7 +54,7 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
     if caps.executes {
         return Ok(());
     }
-    let policy = policy::read(tx, ws)?;
+    let policy = policy::effective(tx, ws, r)?;
     let threshold = policy.history_tokens;
     let client = reading_route(r);
     let reading = context::session(tx, &run.conversation_id, &run.agent_id, &r.provider_id)?;
@@ -116,9 +116,13 @@ impl Request {
         Ok(context::Session::default())
     }
 
-    fn current(&self, db: &Connection, run: &Run, now: Ms) -> Result<bool> {
+    fn current(&self, db: &Connection, hub: &ProviderHub, run: &Run, now: Ms) -> Result<bool> {
         let (ws, id) = (&run.workspace_id, &run.conversation_id);
-        let policy = policy::read(db, ws)?;
+        let Ok(r) = hub.resolve_in(db, ws, &run.choice) else { return Ok(false) };
+        if reading_route(&r) != self.client {
+            return Ok(false);
+        }
+        let policy = policy::effective(db, ws, &r)?;
         // Workspace update events don't identify individual settings. Check
         // the event too so switching timing away and back can't revive work.
         if now >= self.expires
@@ -131,14 +135,14 @@ impl Request {
             || db
                 .prepare_cached(
                     "SELECT 1 FROM events WHERE seq>?1 AND
-                     ((topic='settings' AND entity_id=?5)
+                     ((topic='settings' AND entity_id IN (?5, ?6))
                       OR (workspace_id=?2 AND topic='messages' AND json_extract(data,'$.conversation_id')=?3)
                       OR (workspace_id=?2 AND topic='conversations' AND entity_id=?3 AND kind IN ('context_compaction_requested','context_compacted'))
                       OR (workspace_id=?2 AND topic='workspaces' AND entity_id=?2 AND kind='updated')
                       OR (topic='providers' AND entity_id=(
                           SELECT provider FROM messages WHERE run_id=?4 ORDER BY seq DESC LIMIT 1)))",
                 )?
-                .exists(params![self.mark, ws, id, run.id, policy::SERVER])?
+                .exists(params![self.mark, ws, id, run.id, policy::SERVER, policy::provider_key(ws, &r)])?
         {
             return Ok(false);
         }
@@ -219,8 +223,9 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         return Ok(());
     }
     let id = &run.conversation_id;
+    let Some(hub) = job.k.ext::<ProviderHub>() else { return Ok(()) };
     let Some(plan) = job.read(|db| {
-        if !request.current(db, &run, job.k.now())? {
+        if !request.current(db, &hub, &run, job.k.now())? {
             return Ok(None);
         }
         let budget = summary_budget(request.reading(db, &run)?.window);
@@ -230,7 +235,6 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
     else {
         return Ok(());
     };
-    let Some(hub) = job.k.ext::<ProviderHub>() else { return Ok(()) };
     if !crate::redact::safe_to_share(&plan.prompt) || hub.has_usage(&job.k, ws, &run.id, TURN)? {
         return Ok(());
     }
@@ -256,8 +260,7 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         json!({"run_id":run.id}),
         || async {
             match background_review::sample(job, thought, &request.consent, &run.id, |tx| {
-                Ok(request.current(tx, &run, tx.now)?
-                    && hub.resolve_in(tx, ws, &run.choice).is_ok_and(|r| reading_route(&r) == request.client))
+                request.current(tx, &hub, &run, tx.now)
             })
             .await
             {
@@ -280,7 +283,7 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
     }
     job.write(|tx| {
         if !job.cancel.is_cancelled()
-            && request.current(tx, &run, tx.now)?
+            && request.current(tx, &hub, &run, tx.now)?
             && background_review::allowed(tx, job, ws, &run.agent_id, &run.id, &request.consent, false)?
             && plan.save(tx, ws, id, text)?
         {

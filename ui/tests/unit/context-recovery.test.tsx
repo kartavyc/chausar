@@ -53,7 +53,10 @@ vi.mock("@/features/agents/use-agents", () => ({
   useAgents: () => ({ byId: new Map([["lead", { name: "Sam" }]]) }),
   Face: () => null,
 }));
-vi.mock("@/features/ai/chat-summary-settings", () => ({ ChatSummarySettings: () => null }));
+vi.mock("@/features/ai/chat-summary-settings", async (load) => ({
+  ...(await load<typeof import("@/features/ai/chat-summary-settings")>()),
+  ChatSummarySettings: () => null,
+}));
 vi.mock("@/shell/role", () => ({
   useMay: (name: string) => (name.startsWith("runs.") ? state.inspect : true),
   useOwner: () => true,
@@ -136,3 +139,20 @@ it.each([
     expect(render()).not.toContain(review);
   },
 );
+
+it("marks the connection threshold and leaves the measured reading alone", () => {
+  const row = state.context.agents[0]!;
+  const policy = { percent: 65, history_tokens: 24000, timing: "earlier" };
+  Object.assign(row, { provider_policy: policy });
+  expect(render()).toContain("75% full");
+  expect(render()).toContain("At the automatic summary threshold.");
+  expect(render()).toContain("This account uses its own summary timing.");
+  expect(render()).toContain("24,000 tokens");
+  expect(render()).not.toContain("past 80%");
+  row.percent = 62;
+  expect(render()).toContain("past 65%");
+  policy.percent = 90;
+  expect(render()).not.toContain("past 65%");
+  row.percent = null;
+  expect(render()).not.toContain("% full");
+});

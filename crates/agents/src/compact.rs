@@ -81,7 +81,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         return Ok(s);
     }
     let chat = &run.conversation_id;
-    let policy = c.read(|db| policy::read(db, &run.workspace_id))?;
+    let policy = c.read(|db| policy::effective(db, &run.workspace_id, r))?;
     let measured = s.reading_route.as_deref() == Some(reading_route(r).as_str());
     let manual = s.compact_next;
     let mut pressure = measured && policy.at_pressure(s.used, s.window);
@@ -114,7 +114,7 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
     let automatic_policy = (!manual).then_some(policy);
     let allowed = c.write(|tx| {
         if !fresh_run(c, tx, run, r)? || needs_continuity(tx, chat)?
-            || !policy::still_applies(tx, &run.workspace_id, automatic_policy)?
+            || !policy::still_applies(tx, &run.workspace_id, r, automatic_policy)?
         {
             return Ok(false);
         }
@@ -394,7 +394,7 @@ async fn summarise(
     let Some(plan) = c.write(|tx| {
         if !fresh_run(c, tx, run, client)?
             || needs_continuity(tx, chat)?
-            || !policy::still_applies(tx, &run.workspace_id, automatic_policy)?
+            || !policy::still_applies(tx, &run.workspace_id, client, automatic_policy)?
         {
             return Ok(None);
         }
@@ -408,7 +408,7 @@ async fn summarise(
     let summary = summary_text(&thought.text)?;
     c.write(|tx| {
         if !fresh_run(c, tx, run, client)?
-            || !policy::still_applies(tx, &run.workspace_id, automatic_policy)?
+            || !policy::still_applies(tx, &run.workspace_id, client, automatic_policy)?
             || (session.is_some() && context::session(tx, chat, &run.agent_id, &client.provider_id)?.id.as_deref() != session)
             || !plan.save(tx, &run.workspace_id, chat, &summary)?
         {

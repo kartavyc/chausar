@@ -146,18 +146,23 @@ function ChatActions({ c, find, revisitPin }: { c: Conversation; find: ChatFind;
   const context = useOp(
     "conversations.context",
     { id: c.id },
-    { enabled: canRead, topics: ["agents", "conversations", "messages", "providers", "runs", "workspaces"] },
+    {
+      enabled: canRead,
+      topics: ["agents", "conversations", "messages", "providers", "runs", "settings", "workspaces"],
+    },
   );
-  const readings =
-    canRead && !context.error
-      ? (context.data?.agents.flatMap(({ percent }) => (percent == null ? [] : [percent])) ?? [])
-      : [];
-  const full = readings.length ? Math.max(...readings) : undefined;
-  const pressure = full != null && nearSummary(full, context.data?.policy?.percent);
+  const readings = canRead && !context.error ? (context.data?.agents ?? []) : [];
+  const near = readings.filter((row) =>
+    nearSummary(row.percent, (row.provider_policy ?? context.data?.policy)?.percent),
+  );
+  const pressure = near.length > 0;
+  // In a group chat the fullest account need not be the one closest to shortening.
+  const measured = (pressure ? near : readings).flatMap(({ percent }) => (percent == null ? [] : [percent]));
+  const full = measured.length ? Math.max(...measured) : undefined;
   if (desktopChat())
     return (
       <>
-        {pressure && (
+        {pressure && full != null && (
           <button
             type="button"
             className="nums whitespace-nowrap rounded-md px-1 py-2 text-sm font-semibold text-warn hover:bg-soft"

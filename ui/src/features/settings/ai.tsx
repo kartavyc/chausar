@@ -104,7 +104,7 @@ export function Ai() {
               onSetup={onSetup}
               onPick={hasNamedCodex && isCodexAccount(p) ? setPick : undefined}
               usageLabel={accounts.find((a) => a.provider.id === p.id)?.label}
-              promptCache
+              settings
               plain={plain}
               renew={!!may && p.connected && p.id === renew}
               focus={

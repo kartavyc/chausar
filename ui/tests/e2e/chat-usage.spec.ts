@@ -64,7 +64,9 @@ test("inspect actual context and reuse, set summary timing, and wait for the nex
   const earlyWarning = popup.getByText(/A long message could take this chat past 65%/);
   await expect(earlyWarning).toHaveCount(0);
   await popup.locator("summary").filter({ hasText: "Automatic summaries" }).click();
-  await expect(popup.getByText("Applies to all chats in this workspace.")).toBeVisible();
+  await expect(
+    popup.getByText("Applies unless you choose a different timing for an account in AI settings."),
+  ).toBeVisible();
   const select = popup.getByRole("combobox", { name: "Summary timing for this workspace" });
   await select.click();
   await page.getByRole("option", { name: "Earlier", exact: true }).click();

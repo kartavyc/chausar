@@ -182,7 +182,17 @@ export const hi = {
   Choose: "चुनें",
   Hide: "छिपाएँ",
   Show: "दिखाएँ",
-  "Applies to all chats in this workspace.": "यह इस कार्यस्थान की सभी बातचीत पर लागू होता है।",
+  "Applies unless you choose a different timing for an account in AI settings.":
+    "यह समय उन खातों पर लागू होगा जिनके लिए आपने एआई सेटिंग में अलग समय नहीं चुना है।",
+  "Summary timing for {name}": "{name} के लिए सार कब बनाएँ",
+  "Workspace default · {timing}": "कार्यस्थान की डिफ़ॉल्ट सेटिंग · {timing}",
+  "Only for this account in {workspace}. Earlier leaves more room for replies. Later keeps more detail. Summaries can use AI credits.":
+    "सिर्फ़ {workspace} में इस खाते के लिए। पहले सार बनाने से जवाबों के लिए ज़्यादा जगह बचती है। बाद में बनाने से बातचीत की ज़्यादा जानकारी रहती है। सार बनाने में एआई क्रेडिट लग सकते हैं।",
+  "{percent}% full or about {tokens} tokens without a saved session":
+    "{percent}% भरने पर या सत्र सहेजा न गया हो तो करीब {tokens} टोकन पर",
+  "This account uses its own summary timing.": "इस खाते के लिए सार बनाने का समय अलग से चुना गया है।",
+  "Changing this choice does not clear anything already cached.":
+    "यह सेटिंग बदलने से पहले से कैश में रखी जानकारी नहीं मिटती।",
   Standard: "सामान्य",
   Fast: "तेज़",
   Ultrafast: "बहुत तेज़",

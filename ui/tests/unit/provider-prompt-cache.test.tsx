@@ -39,6 +39,7 @@ it("describes account and host scope, and only offers a control with an editable
   expect(api).toContain("Prompt cache for Studio account");
   expect(api).toContain('role="combobox"');
   expect(api).toContain("Applies to new turns for this account in Studio.");
+  expect(api).toContain("Changing this choice does not clear anything already cached.");
   const host = row({ kind: "claude_code", mode: "one_hour" });
   expect(host).toContain("Request 1 hour");
   expect(host).toContain("all workspaces on this host");

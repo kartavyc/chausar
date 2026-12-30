@@ -28,12 +28,7 @@ pub(super) fn paused(db: &Connection, id: &str) -> Result<bool> {
 // Reconnecting the same program or restoring a workspace grant can leave
 // the same client id. A previous review must not survive either change.
 pub(super) fn revision(db: &Connection, chat: &Conversation, client: &Resolved) -> Result<String> {
-    let changed: Option<i64> = db.query_row(
-        "SELECT max(seq) FROM events WHERE topic='providers' AND entity_id=?1
-         AND (kind='review_account_changed' OR (kind='access_revoked' AND workspace_id=?2))",
-        [&client.provider_id, &chat.workspace_id],
-        |row| row.get(0),
-    )?;
+    let changed = super::policy::account_change(db, &chat.workspace_id, client)?;
     let identity = json!([chat.id, chat.agent_ids, reading_route(client), changed]);
     Ok(hex::encode(Sha256::digest(identity.to_string())))
 }

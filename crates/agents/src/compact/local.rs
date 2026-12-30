@@ -46,7 +46,7 @@ fn binding(db: &Connection, run: &Run, client: &Resolved, s: &Session) -> Result
 
 pub(super) fn consider(tx: &Tx, run: &Run, client: &Resolved) -> Result<()> {
     let ws = &run.workspace_id;
-    let policy = policy::read(tx, ws)?;
+    let policy = policy::effective(tx, ws, client)?;
     let s = context::session(tx, &run.conversation_id, &run.agent_id, &client.provider_id)?;
     if !policy.at_pressure(s.used, s.window)
         || conversation::last_seq(tx, &run.conversation_id)? != s.seen_upto
@@ -69,20 +69,20 @@ impl Source {
     fn matches(&self, db: &Connection, run: &Run, client: &Resolved, s: &Session) -> Result<bool> {
         let (ws, id) = (&run.workspace_id, &run.conversation_id);
         Ok(binding(db, run, client, s)?.as_ref() == Some(&self.binding)
-            && policy::read(db, ws)? == self.policy
+            && policy::effective(db, ws, client)? == self.policy
             && deferred::pending(db, id)?.is_none()
             && !forget::since(db, ws, self.mark)?
             && !conversation::history_changed_since(db, id, self.mark)?
             && !db
                 .prepare_cached(
                     "SELECT 1 FROM events WHERE seq>?1 AND (
-                    (topic='settings' AND entity_id=?2)
+                    (topic='settings' AND entity_id IN (?2, ?5))
                  OR (topic='workspaces' AND entity_id=?3 AND kind='updated')
                  OR (topic='messages' AND data->>'$.conversation_id'=?4 AND kind='updated')
                  OR (topic='conversations' AND entity_id=?4 AND kind IN
                      ('context_compacted','context_compaction_requested','state')))",
                 )?
-                .exists(params![self.mark, policy::SERVER, ws, id])?)
+                .exists(params![self.mark, policy::SERVER, ws, id, policy::provider_key(ws, client)])?)
     }
 
     fn idle(&self, db: &Connection, hub: &ProviderHub, run: &Run) -> Result<Option<(Resolved, Session)>> {

@@ -48,6 +48,10 @@ fn pressure(d: &Desk) {
 
 async fn history(d: &Desk) -> String {
     d.ok(SET, json!({"previous":"standard","timing":"earlier"})).await;
+    build_history(d).await
+}
+
+async fn build_history(d: &Desk) -> String {
     let chat = d.chat().await;
     let file = d.ok("files.write", json!({"path":"swatches.txt","text":BODY})).await;
     d.brain.then([answer(&format!("Draft begins. {} Draft ends.", "बुनाई cloth ".repeat(1200)))]);
@@ -265,4 +269,43 @@ async fn native_compaction_replays_the_correction_once_as_evidence_even_when_his
     ask(&d, &chat, "Continue.").await;
     assert!(!d.heard().contains(CORRECTION));
     assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_can_prepare_earlier_but_restoring_the_default_retires_its_plan() {
+    for restore in [false, true] {
+        let d = desk(None).await;
+        let view = d.ok(GET, json!({"provider_id":PROVIDER})).await;
+        let pinned = d
+            .ok(
+                SET,
+                json!({
+                    "provider":view["provider"], "previous":"standard",
+                    "timing":"earlier", "expected_scope":"inherited"
+                }),
+            )
+            .await;
+        let chat = build_history(&d).await;
+        finish(&d).await;
+        assert!(stored(&d).1.is_some());
+        if restore {
+            d.ok(
+                SET,
+                json!({
+                    "provider":pinned["provider"], "previous":"earlier",
+                    "timing":"standard","expected_scope":"provider","inherit":true
+                }),
+            )
+            .await;
+        }
+        let d = desk(Some(d)).await;
+        ask(&d, &chat, "What do I still need to choose?").await;
+        let sent = d.brain.last().unwrap();
+        assert_eq!(sent.session.is_some(), restore);
+        if !restore {
+            assert!(sent.history.iter().any(|m| m.text.contains(CORRECTION)));
+        }
+        assert_eq!(d.brain.compactions(), 0);
+        assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
+    }
 }
