@@ -477,3 +477,31 @@ async fn repeating_work_returns_to_its_team_chat_without_messaging_access() {
     op(&s.c, "routines.pause", json!({"id":routine["id"]})).await;
     s.c.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sharing_a_note_with_a_slack_draft_does_not_share_the_conversation() {
+    let s = Studio::new().await;
+    s.note().await;
+    let thread = s.slack("studio", 1, "C1:100").await;
+    let room = json!({"conversation_id":s.room});
+    let before = op(&s.c, "messages.list", room.clone()).await;
+    let selection = s.save(&s.view().await);
+    op(&s.c, SAVE, selection).await;
+    let question = "When can we collect the cobalt mugs?";
+    s.arrive("studio", 2, "C1:100", "U1", question, json!({})).await;
+    s.seen(question, true).await;
+    let answer = "Collect it before 4 pm.";
+    s.draft(&thread, answer).await;
+
+    // Inspect both owner-facing histories, not just what the model received.
+    let inbox = op(&s.c, "inbox.thread", json!({"id":thread})).await;
+    let messages = inbox["messages"].as_array().unwrap();
+    assert!(messages.iter().any(|m| m["text"] == question && m["external_id"] == "2"));
+    let drafts: Vec<_> = messages.iter().filter(|m| m["text"] == answer).collect();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0]["thread_id"], thread);
+    assert_eq!(drafts[0]["delivery"], "draft");
+    assert!(drafts[0]["receipt_id"].is_null());
+    assert_eq!(op(&s.c, "messages.list", room).await, before);
+    s.c.k.shutdown().await;
+}

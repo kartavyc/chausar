@@ -45,7 +45,18 @@ async fn send(c: &Ctx, chat: &str, words: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn readers_never_clear_one_anothers_badges_or_publish_their_position() {
-    let d = Desk::new(Scripted::echo()).await;
+    // The worker verifies the author again before starting a member's turn.
+    let d = Desk::with_member(Scripted::echo(), "dev_a").await;
+    d.owner()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+                 SELECT 'dev_b','Reader B','member','synthetic-b',0,workspaces FROM devices WHERE id='dev_a'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
     let chat = d.chat().await;
     let first = send(&d.owner(), &chat, "Owner message").await;
     let (a, b) = (member(&d, "dev_a"), member(&d, "dev_b"));

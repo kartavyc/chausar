@@ -137,3 +137,50 @@ async fn sign_in_errors_name_the_selected_login() {
     assert_eq!(fs::read_to_string(dir.join("calls")).unwrap().matches("turn/start").count(), 1);
     c.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fresh_chat_respects_the_agent_pin_even_when_another_login_has_more_capacity() {
+    let (c, id) = start().await;
+    let main = account(&c, MAIN).await;
+    let second = account(&c, &id).await;
+    assert_eq!(main["limits"][0]["used_percent"], 85.0);
+    assert_eq!(second["limits"][0]["used_percent"], 20.0);
+    let list = json!([{"id":MAIN},{"id":id}]);
+    let reviewed = json!([main["backup_revision"], second["backup_revision"]]);
+    let saved = c
+        .call("providers.set_fallback", json!({"providers":list,"previous":[],"reviewed":reviewed}))
+        .await
+        .unwrap();
+    c.call(
+        "providers.set_fallback",
+        json!({"providers":list,"previous":saved["fallback"],"quota_order":true,
+               "quota_revision":saved["quota_revision"]}),
+    )
+    .await
+    .unwrap();
+    for login in [MAIN, &id] {
+        fs::write(folder(c.k.home(), login).join("mode"), "recovered").unwrap();
+    }
+    for (name, login) in [("Bindery", MAIN), ("Shipping", id.as_str())] {
+        let agent = c
+            .call("agents.create", json!({"name":name,"provider_id":login,"wait_for_ai":true}))
+            .await
+            .unwrap();
+        let chat = c.call("conversations.create", json!({"agent_ids":[agent["id"]]})).await.unwrap();
+        let prompt = format!("Check the parcel for {name}.");
+        let sent =
+            c.call("messages.send", json!({"conversation_id":chat["id"],"text":prompt})).await.unwrap();
+        let current = || c.read(|db| run::get(db, sent["run_id"].as_str().unwrap())).unwrap();
+        testkit::eventually("first answer", || !current().state.is_open()).await;
+        let finished = current();
+        assert_eq!(finished.state, RunState::Done);
+        assert!(finished.tried.is_empty());
+        assert_eq!(finished.choice.provider_id.as_deref(), Some(login));
+        for account in [MAIN, &id] {
+            let path = folder(c.k.home(), account).join(format!("thread-{account}-input"));
+            assert_eq!(fs::read_to_string(path).unwrap_or_default().contains(&prompt), account == login);
+        }
+    }
+    assert_eq!(account(&c, MAIN).await["default"], true);
+    c.k.shutdown().await;
+}
