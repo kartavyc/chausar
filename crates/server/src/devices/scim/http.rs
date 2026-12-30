@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const USER: &str = "urn:ietf:params:scim:schemas:core:2.0:User";
+const GROUP: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 const LIST: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 const ERROR: &str = "urn:ietf:params:scim:api:messages:2.0:Error";
 
@@ -26,6 +27,8 @@ pub(crate) fn routes(k: Kernel) -> Router {
     Router::new()
         .route("/scim/v2/Users", get(users).post(users))
         .route("/scim/v2/Users/{id}", get(users).patch(users).put(users).delete(users))
+        .route("/scim/v2/Groups", get(groups).post(groups))
+        .route("/scim/v2/Groups/{id}", get(groups).patch(groups).put(groups).delete(groups))
         .with_state(k)
 }
 
@@ -296,5 +299,284 @@ impl Client<'_> {
             self.audit(tx, id, if active { "directory_active" } else { "directory_inactive" })?;
         }
         Ok((reply(StatusCode::OK, self.get(tx, id)?), ids))
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct StoredGroup {
+    id: String,
+    display_name: String,
+    external_id: Option<String>,
+    members: Vec<String>,
+}
+
+fn groups_setting_key(directory: &str) -> String {
+    format!("account:scim_groups:{directory}")
+}
+
+fn load_groups(tx: &Tx, directory: &str) -> Result<Vec<StoredGroup>> {
+    Ok(chausar_kernel::base::setting(tx, &groups_setting_key(directory))?
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default())
+}
+
+fn save_groups(tx: &Tx, directory: &str, groups: &[StoredGroup]) -> Result<()> {
+    if groups.len() > 256 || groups.iter().map(|g| g.members.len()).sum::<usize>() > 8192 {
+        return Err(bad());
+    }
+    chausar_kernel::base::set_setting(tx, &groups_setting_key(directory), &serde_json::to_value(groups)?)
+}
+
+fn group_json(g: &StoredGroup) -> Value {
+    let members: Vec<Value> =
+        g.members.iter().map(|m| json!({"value": m, "$ref": format!("/scim/v2/Users/{m}")})).collect();
+    let mut out = json!({
+        "schemas": [GROUP],
+        "id": g.id,
+        "displayName": g.display_name,
+        "members": members,
+        "meta": {"resourceType": "Group", "location": format!("/scim/v2/Groups/{}", g.id)},
+    });
+    if let Some(ext) = &g.external_id {
+        out["externalId"] = json!(ext);
+    }
+    out
+}
+
+fn parse_group_members(tx: &Tx, directory: &str, arr: &Value) -> Result<Vec<String>> {
+    let items = arr.as_array().ok_or_else(bad)?;
+    let mut out = Vec::new();
+    for item in items {
+        let member_id = checked(item["value"].as_str().ok_or_else(bad)?)?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scim_users WHERE directory=? AND id=?)",
+            params![directory, member_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(Error::new(Code::NotFound, "Directory member not found."));
+        }
+        if !out.iter().any(|x| x == member_id) {
+            out.push(member_id.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn revoke_orphaned_members(
+    client: &Client<'_>,
+    tx: &Tx,
+    removed: &[String],
+    remaining_groups: &[StoredGroup],
+) -> Result<Vec<String>> {
+    let mut revoked_devices = Vec::new();
+    for member_id in removed {
+        let still_in_group = remaining_groups.iter().any(|g| g.members.iter().any(|m| m == member_id));
+        if still_in_group {
+            continue;
+        }
+        let active: Option<bool> = tx
+            .query_row(
+                "SELECT state='active' FROM scim_users WHERE directory=? AND id=?",
+                params![client.directory, member_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if active == Some(true) {
+            tx.advance::<DirectoryMember>(member_id, DirectoryEvent::Disable, None)?;
+            tx.execute(
+                "UPDATE scim_users SET revision=? WHERE directory=? AND id=?",
+                params![new_id("grant"), client.directory, member_id],
+            )?;
+            revoked_devices.extend(revoke(tx, client.directory, Some(member_id))?);
+            client.audit(tx, member_id, "directory_inactive")?;
+        }
+    }
+    Ok(revoked_devices)
+}
+
+async fn groups(
+    State(k): State<Kernel>,
+    Path(path): Path<HashMap<String, String>>,
+    req: Request,
+) -> Response {
+    let (parts, body) = req.into_parts();
+    if (parts.extensions.get::<DirectHost>().is_none()
+        && parts.extensions.get::<ConnectInfo<tls::Peer>>().is_none())
+        || parts.headers.contains_key("x-chausar-relay")
+    {
+        return failure(StatusCode::FORBIDDEN);
+    }
+    let credentials = parts.headers.get_all(header::AUTHORIZATION);
+    let mut headers = credentials.iter();
+    let Some(token) = headers.next().and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "))
+    else {
+        return failure(StatusCode::UNAUTHORIZED);
+    };
+    let Some((directory, secret)) = token.split_once('.') else { return failure(StatusCode::UNAUTHORIZED) };
+    if headers.next().is_some()
+        || !directory.strip_prefix("scim_").is_some_and(|s| hex_key(s, 32))
+        || !hex_key(secret, 64)
+    {
+        return failure(StatusCode::UNAUTHORIZED);
+    }
+    let Ok(bytes) = to_bytes(body, 64 * 1024).await else { return failure(StatusCode::PAYLOAD_TOO_LARGE) };
+    let Some(sessions) = k.ext::<Sessions>() else { return failure(StatusCode::SERVICE_UNAVAILABLE) };
+    let result = k.db().write_as(directory, |tx| {
+        let verifier = k.vault().get_in(tx, &key(directory))?;
+        if !verifier.is_some_and(|s| s.expose() == hash(token)) {
+            return Err(Error::new(Code::AuthRequired, "Invalid directory token."));
+        }
+        let name: String = tx
+            .query_row("SELECT name FROM scim_directories WHERE id=?", [directory], |r| r.get(0))
+            .optional()?
+            .ok_or_else(|| Error::new(Code::AuthRequired, "Invalid directory token."))?;
+        let client = Client { directory, name };
+        let id = path.get("id").map(String::as_str);
+        let parse = || serde_json::from_slice::<Value>(&bytes).map_err(|_| bad());
+        let mut all = load_groups(tx, directory)?;
+        match (parts.method.as_str(), id) {
+            ("GET" | "HEAD", None) => {
+                let resources: Vec<Value> = all.iter().map(group_json).collect();
+                let count = resources.len();
+                Ok((
+                    reply(
+                        StatusCode::OK,
+                        json!({"schemas":[LIST],"Resources":resources,"totalResults":count,"startIndex":1,"itemsPerPage":count}),
+                    ),
+                    vec![],
+                ))
+            }
+            ("POST", None) => {
+                let input = parse()?;
+                let display_name = checked(input["displayName"].as_str().ok_or_else(bad)?)?.to_string();
+                let external_id = input
+                    .get("externalId")
+                    .map(|v| checked(v.as_str().ok_or_else(bad)?).map(str::to_string))
+                    .transpose()?;
+                if all.iter().any(|g| g.display_name.eq_ignore_ascii_case(&display_name)) {
+                    return Err(Error::conflict("That directory group already exists."));
+                }
+                let members = match input.get("members") {
+                    Some(v) => parse_group_members(tx, directory, v)?,
+                    None => vec![],
+                };
+                let g = StoredGroup { id: new_id("group"), display_name, external_id, members };
+                let loc = format!("/scim/v2/Groups/{}", g.id);
+                let out = group_json(&g);
+                all.push(g);
+                save_groups(tx, directory, &all)?;
+                client.audit(tx, &loc, "directory_group_added")?;
+                let mut resp = reply(StatusCode::CREATED, out);
+                resp.headers_mut().insert(header::LOCATION, loc.parse().map_err(|_| bad())?);
+                Ok((resp, vec![]))
+            }
+            ("GET" | "HEAD", Some(gid)) => {
+                let g = all
+                    .iter()
+                    .find(|g| g.id == gid)
+                    .ok_or_else(|| Error::new(Code::NotFound, "Directory group not found."))?;
+                Ok((reply(StatusCode::OK, group_json(g)), vec![]))
+            }
+            ("DELETE", Some(gid)) => {
+                let idx = all
+                    .iter()
+                    .position(|g| g.id == gid)
+                    .ok_or_else(|| Error::new(Code::NotFound, "Directory group not found."))?;
+                let removed = all.remove(idx);
+                save_groups(tx, directory, &all)?;
+                let ids = revoke_orphaned_members(&client, tx, &removed.members, &all)?;
+                client.audit(tx, gid, "directory_group_deleted")?;
+                Ok((reply(StatusCode::NO_CONTENT, Value::Null), ids))
+            }
+            ("PUT" | "PATCH", Some(gid)) => {
+                let idx = all
+                    .iter()
+                    .position(|g| g.id == gid)
+                    .ok_or_else(|| Error::new(Code::NotFound, "Directory group not found."))?;
+                let input = parse()?;
+                let prev_members = all[idx].members.clone();
+                if parts.method == Method::PUT {
+                    all[idx].display_name = checked(input["displayName"].as_str().ok_or_else(bad)?)?.to_string();
+                    all[idx].members = match input.get("members") {
+                        Some(v) => parse_group_members(tx, directory, v)?,
+                        None => vec![],
+                    };
+                } else {
+                    let ops = input
+                        .get("Operations")
+                        .or_else(|| input.get("operations"))
+                        .and_then(Value::as_array)
+                        .ok_or_else(bad)?;
+                    if ops.is_empty() || ops.len()>100 { return Err(bad()); }
+                    for op in ops {
+                        let kind = op["op"].as_str().ok_or_else(bad)?.to_ascii_lowercase();
+                        let path_attr = op.get("path").and_then(Value::as_str).unwrap_or("");
+                        if path_attr.eq_ignore_ascii_case("members") || path_attr.is_empty() {
+                            match kind.as_str() {
+                                "replace" => {
+                                    let val = op.get("value").ok_or_else(bad)?;
+                                    let arr = if path_attr.is_empty() {
+                                        val.get("members").ok_or_else(bad)?
+                                    } else {
+                                        val
+                                    };
+                                    all[idx].members = parse_group_members(tx, directory, arr)?;
+                                }
+                                "add" => {
+                                    let val = op.get("value").ok_or_else(bad)?;
+                                    for m in parse_group_members(tx, directory, val)? {
+                                        if !all[idx].members.contains(&m) {
+                                            all[idx].members.push(m);
+                                        }
+                                    }
+                                }
+                                "remove" => {
+                                    let val = op.get("value").ok_or_else(bad)?;
+                                    let drop_ids = parse_group_members(tx, directory, val)?;
+                                    all[idx].members.retain(|m| !drop_ids.contains(m));
+                                }
+                                _ => return Err(bad()),
+                            }
+                        } else if path_attr.eq_ignore_ascii_case("displayName") && kind == "replace" {
+                            all[idx].display_name =
+                                checked(op["value"].as_str().ok_or_else(bad)?)?.to_string();
+                        } else {
+                            return Err(bad());
+                        }
+                    }
+                }
+                if all.iter().any(|g| g.id!=gid && g.display_name.eq_ignore_ascii_case(&all[idx].display_name)) {
+                    return Err(Error::conflict("That directory group already exists."));
+                }
+                let removed: Vec<String> = prev_members
+                    .into_iter()
+                    .filter(|m| !all[idx].members.contains(m))
+                    .collect();
+                let out = group_json(&all[idx]);
+                save_groups(tx, directory, &all)?;
+                let ids = revoke_orphaned_members(&client, tx, &removed, &all)?;
+                client.audit(tx, gid, "directory_group_updated")?;
+                Ok((reply(StatusCode::OK, out), ids))
+            }
+            _ => Err(bad()),
+        }
+    });
+    match result {
+        Ok((response, ids)) => {
+            for id in ids {
+                sessions.drop_device(&id);
+            }
+            response
+        }
+        Err(e) => failure(match e.code {
+            Code::AuthRequired => StatusCode::UNAUTHORIZED,
+            Code::InvalidInput => StatusCode::BAD_REQUEST,
+            Code::NotFound => StatusCode::NOT_FOUND,
+            Code::Conflict => StatusCode::CONFLICT,
+            Code::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        }),
     }
 }

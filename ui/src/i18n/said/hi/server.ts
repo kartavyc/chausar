@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check for changed workspaces": "कार्यक्षेत्रों में हुए बदलाव देखें",
+  "Create a connection ticket": "कनेक्शन टिकट बनाएँ",
+  "Directory group not found.": "डायरेक्टरी में समूह नहीं मिला।",
+  "End a ticketed connection": "टिकट से जुड़ा कनेक्शन बंद करें",
+  "Only the host owner can end this connection.": "यह कनेक्शन सिर्फ़ होस्ट का मालिक बंद कर सकता है।",
+  "Open this on your device.": "इसे अपने डिवाइस पर खोलें।",
+  "That directory group already exists.": "यह समूह डायरेक्टरी में पहले से है।",
+  "This connection ticket is invalid or expired.": "यह कनेक्शन टिकट गलत है या इसकी अवधि खत्म हो गई है।",
+  "Too many active connection tickets. Try again later.": "अभी बहुत से कनेक्शन टिकट चालू हैं। बाद में फिर कोशिश करें।",
+  "Too many saved workspace versions.": "कार्यक्षेत्रों के बहुत सारे संस्करण सहेजे गए हैं।",
   "Review teammates after a workspace move": "कार्यक्षेत्र यहाँ लाने के बाद साथियों की जाँच करें",
   "Match a teammate’s transferred work": "साथी के साथ यहाँ आए काम का मिलान करें",
   "The team or the work changed. Review the move again.": "टीम या काम बदल गया। यहाँ आए काम की फिर जाँच करें।",

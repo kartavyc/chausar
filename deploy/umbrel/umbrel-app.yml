@@ -1,0 +1,19 @@
+manifestVersion: 1.1
+id: chausar
+name: Chausar
+tagline: Private assistant for your business
+icon: https://raw.githubusercontent.com/kartavyc/chausar/main/ui/public/icon.svg
+category: ai
+version: "0.1.0"
+port: 4680
+description: >-
+  Run your private Chausar AI assistant and business operations server on your own Umbrel home node.
+  Pair a device to access your workspace. Connected services receive the content you share.
+developer: Chausar
+website: https://github.com/kartavyc/chausar
+repo: https://github.com/kartavyc/chausar
+support: https://github.com/kartavyc/chausar/issues
+dependencies: []
+path: "/app"
+defaultUsername: ""
+defaultPassword: ""

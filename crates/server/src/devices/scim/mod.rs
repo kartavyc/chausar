@@ -225,6 +225,7 @@ fn remove(tx: &Tx, id: &str) -> Result<Vec<String>> {
         .ok_or_else(missing)?;
     let ids = revoke(tx, id, None)?;
     Vault::remove_named(tx, &key(id))?;
+    tx.execute("DELETE FROM settings WHERE key=?", [format!("account:scim_groups:{id}")])?;
     tx.execute("DELETE FROM scim_directories WHERE id=?", [id])?;
     history::directory(tx, "directory_removed", &name);
     teams::changed(tx, "directory", id)?;

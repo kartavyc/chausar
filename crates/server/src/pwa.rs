@@ -63,11 +63,17 @@ pub fn routes(ui: Option<PathBuf>) -> Router {
     match ui {
         Some(dir) => r
             .route("/", index_handler(dir.clone()))
+            // Web client route at /app and nested paths (OB-remote-016).
+            .route("/app", index_handler(dir.clone()))
+            .route("/app/{*rest}", index_handler(dir.clone()))
             // Uploads are posted to the address of the Files screen, and an address that only takes a POST answers
             // everything else with 405: reloading that screen showed an empty page.
             .route("/files", index_handler(dir.clone()))
             .route("/index.html", index_handler(dir)),
-        None => r.route("/", get(|h: HeaderMap| async move { page(SHELL.into(), &h) })),
+        None => r
+            .route("/", get(|h: HeaderMap| async move { page(SHELL.into(), &h) }))
+            .route("/app", get(|h: HeaderMap| async move { page(SHELL.into(), &h) }))
+            .route("/app/{*rest}", get(|h: HeaderMap| async move { page(SHELL.into(), &h) })),
     }
 }
 

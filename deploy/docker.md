@@ -125,3 +125,17 @@ Those paths do not apply this pair of policies.
   TCP and UDP access is not a destination allowlist. Use separate network controls
   for egress restrictions. No capabilities, host mounts beyond the two state
   directories, Docker socket or sandbox-disabling flags are needed inside the image.
+
+## Compose and a private Umbrel host
+
+After building the local image, loading the named profile and preparing the two state directories above, run the following from the repository root with the local Docker daemon. The service uses the image health check and publishes only on loopback.
+
+```sh
+export CHAUSAR_UID="$(id -u)" CHAUSAR_GID="$(id -g)" CHAUSAR_STATE="$state"
+docker compose -f deploy/docker-compose.yml config
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+For an Umbrel development installation, build the same local image on the node and prepare private `data` and `marks` directories under the app directory owned by UID and GID 1000 before installing the [local bundle](umbrel/umbrel-app.yml). Use the authenticated proxy. No port is published directly by that bundle. It uses the node’s default container profiles. Check the proxy, pairing, volume permissions and a stop/start cycle on the target node. A store release would also need a published image pinned by digest.
+
+The [ECS template](aws-ecs/README.md) targets one dedicated host.

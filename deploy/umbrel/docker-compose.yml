@@ -1,0 +1,20 @@
+version: "3.7"
+services:
+  app_proxy:
+    environment:
+      APP_HOST: chausar_server_1
+      APP_PORT: 4680
+  server:
+    image: chausar:local
+    pull_policy: never
+    restart: on-failure
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+    volumes:
+      - ${APP_DATA_DIR:?missing app directory}/data:/data
+      - ${APP_DATA_DIR:?missing app directory}/marks:/.chausar-marks

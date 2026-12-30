@@ -1,0 +1,91 @@
+{
+  "family": "chausar-server",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "EC2"
+  ],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/ecsTaskExecutionRole",
+  "volumes": [
+    {
+      "name": "data",
+      "host": {
+        "sourcePath": "/srv/chausar/data"
+      }
+    },
+    {
+      "name": "marks",
+      "host": {
+        "sourcePath": "/srv/chausar/marks"
+      }
+    }
+  ],
+  "containerDefinitions": [
+    {
+      "name": "chausar",
+      "image": "REPLACE_WITH_PRIVATE_IMAGE_AT_DIGEST",
+      "essential": true,
+      "readonlyRootFilesystem": true,
+      "user": "1000:1000",
+      "linuxParameters": {
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        },
+        "tmpfs": [
+          {
+            "containerPath": "/tmp",
+            "size": 256,
+            "mountOptions": [
+              "rw",
+              "nosuid",
+              "noexec",
+              "nodev",
+              "mode=1777"
+            ]
+          }
+        ]
+      },
+      "portMappings": [
+        {
+          "containerPort": 4680,
+          "protocol": "tcp"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "data",
+          "containerPath": "/data",
+          "readOnly": false
+        },
+        {
+          "sourceVolume": "marks",
+          "containerPath": "/.chausar-marks",
+          "readOnly": false
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD",
+          "/chausar",
+          "--home",
+          "/data",
+          "call",
+          "system.health"
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 20
+      }
+    }
+  ],
+  "placementConstraints": [
+    {
+      "type": "memberOf",
+      "expression": "attribute:chausar == primary"
+    }
+  ]
+}

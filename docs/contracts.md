@@ -782,3 +782,9 @@ Each step is written down before the next one begins, and the workspace is never
 - Moving back replaces the archived older copy only after the new file has been fully checked. Consent records are never deleted.
 
 `CHAUSAR_MOVE_DIE_AFTER=<step>` stops the process after a step, for the crash test.
+
+### Connection tickets, workspace versions and directory groups
+
+- `servers.route_ticket {}` returns a ticket, a public ticket ID and an expiry time. A device can include the ticket in the `x-chausar-route-ticket` header on an operation or the `ticket` field in the WebSocket hello. The ticket is an optional extra guard for that authenticated device. It grants no access by itself. Its lifetime is 15 minutes at most and a server restart invalidates it. `servers.revoke_route_ticket { ticket_id }` closes ticketed connections from the local host owner’s desk. Use device revocation to end all access.
+- `workspaces.sync_collections { have }` compares a map of workspace IDs to version strings with the caller’s current `workspaces.list`. Apply `delete` and `upsert` before replacing the map with `versions`. The event replay cursor is independent.
+- The existing direct SCIM directory endpoint also accepts `/scim/v2/Groups` and `/scim/v2/Groups/{id}`. Groups reference members of the same directory only. Group assignment grants no new device access. Removal from the last group deactivates that directory member and revokes their invitations and devices. Provision or re-enable the member through Users, then pair again. Use an explicit members array for membership changes. This is a limited Groups adapter without group filters or organization SSO.

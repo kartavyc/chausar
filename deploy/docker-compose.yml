@@ -1,0 +1,29 @@
+# Use a locally built image and directories prepared as in docker.md.
+services:
+  chausar:
+    image: chausar:local
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    user: "${CHAUSAR_UID:?set numeric UID}:${CHAUSAR_GID:?set numeric GID}"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chausar-seccomp.json
+      - apparmor=chausar-engine
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+    ports:
+      - "127.0.0.1:4680:4680"
+    stop_grace_period: 30s
+    volumes:
+      - type: bind
+        source: "${CHAUSAR_STATE:?set an absolute state path}/data"
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${CHAUSAR_STATE:?set an absolute state path}/marks"
+        target: /.chausar-marks
+        bind:
+          create_host_path: false

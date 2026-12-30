@@ -27,6 +27,7 @@ mod openai;
 pub use openai::{MODEL_CHAT_PREFIX, ModelClientWork};
 mod protocol;
 pub mod pwa;
+mod remote_parity;
 pub mod resources;
 mod routine_feed;
 pub use routine_feed::RoutineCalendar;
@@ -91,6 +92,7 @@ impl Gate for OwnerToken {
 pub struct ServerModule {
     pub sessions: Arc<devices::Sessions>,
     pub reach: Arc<devices::Reach>,
+    tickets: Arc<remote_parity::TicketState>,
 }
 #[async_trait::async_trait]
 impl Module for ServerModule {
@@ -135,6 +137,7 @@ impl Module for ServerModule {
     fn register(&self, s: &mut Setup) {
         s.provide(self.sessions.clone());
         s.provide(self.reach.clone());
+        s.provide(self.tickets.clone());
         s.people(teammates::theirs);
         devices::register(s, self.sessions.clone(), self.reach.clone());
         account::register(s);
@@ -144,6 +147,7 @@ impl Module for ServerModule {
         resources::register(s);
         routine_feed::register(s);
         servers::register(s);
+        remote_parity::register(s, self.tickets.clone());
         transfer::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
@@ -453,6 +457,23 @@ async fn one_call(
     body: Option<Json<Value>>,
 ) -> Result<impl IntoResponse, ApiError> {
     let Admitted { actor, device } = app.admitted(&headers)?;
+    let invalid_ticket =
+        || ApiError(Error::new(Code::AuthRequired, "This connection ticket is invalid or expired."));
+    let mut ticket_headers = headers.get_all("x-chausar-route-ticket").iter();
+    let ticket = if let Some(value) = ticket_headers.next() {
+        if ticket_headers.next().is_some() {
+            return Err(invalid_ticket());
+        }
+        let raw = value.to_str().map_err(|_| invalid_ticket())?;
+        Some(
+            app.k
+                .ext::<remote_parity::TicketState>()
+                .and_then(|ts| ts.verify_and_attach(raw, device.as_deref().unwrap_or("host"), app.k.now()))
+                .ok_or_else(invalid_ticket)?,
+        )
+    } else {
+        None
+    };
     let connection = devices::connections::attach(&app.k, &actor, device.as_deref(), guard::panel(&headers))?;
     let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
     let relay = headers.get("x-chausar-relay");
@@ -469,7 +490,16 @@ async fn one_call(
     } else {
         ctx
     };
-    let call = ctx.call(&name, body.map_or(Value::Null, |b| b.0));
+    let call = async {
+        let task = ctx.call(&name, body.map_or(Value::Null, |b| b.0));
+        match ticket {
+            Some(stop) => tokio::select! {biased;
+                _=stop.cancelled()=>Err(Error::new(Code::AuthRequired,"This connection ticket is invalid or expired.")),
+                result=task=>result,
+            },
+            None => task.await,
+        }
+    };
     let out = match connection {
         Some(connection) if !matches!(name.as_str(), "devices.sign_out" | "devices.leave_server") => {
             tokio::select! {
@@ -499,6 +529,8 @@ enum Incoming {
         token: String,
         #[serde(default)]
         protocol: Option<Value>,
+        #[serde(default)]
+        ticket: Option<String>,
     },
     Probe {
         id: u64,
@@ -544,17 +576,35 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     let hello = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
     let admitted = match hello {
         Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Incoming>(&t) {
-            Ok(Incoming::Hello { token, protocol }) => {
-                app.gate.admit(&app.k, &token).map(|who| (who, protocol))
+            Ok(Incoming::Hello { token, protocol, ticket }) => {
+                app.gate.admit(&app.k, &token).map(|who| (who, protocol, ticket))
             }
             _ => None,
         },
         _ => None,
     };
-    let Some((Admitted { actor, device }, offer)) = admitted else {
+    let Some((Admitted { actor, device }, offer, ticket)) = admitted else {
         let e = Error::new(Code::AuthRequired, "This device is not connected to Chausar.");
         let _ = sink.send(Message::Text(json!({ "error": e }).to_string().into())).await;
         return;
+    };
+    let ticket_cancel = match ticket {
+        Some(raw) => {
+            let subject = device.as_deref().unwrap_or("host");
+            match app
+                .k
+                .ext::<remote_parity::TicketState>()
+                .and_then(|ts| ts.verify_and_attach(&raw, subject, app.k.now()))
+            {
+                Some(tok) => Some(tok),
+                None => {
+                    let e = Error::new(Code::AuthRequired, "This connection ticket is invalid or expired.");
+                    let _ = sink.send(Message::Text(json!({ "error": e }).to_string().into())).await;
+                    return;
+                }
+            }
+        }
+        None => None,
     };
     let agreed = match protocol::select(offer, app.k.db().last_seq().unwrap_or(0)) {
         Ok(agreed) => agreed,
@@ -578,7 +628,17 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
         }
         _ => None,
     };
-    let revoked = session.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
+    let revoked = session.as_ref().map(|(_, t)| t.child_token()).unwrap_or_default();
+    let _stop_ticket_monitor = revoked.clone().drop_guard();
+    if let Some(stop) = ticket_cancel {
+        let cut = revoked.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _=cut.cancelled()=>{},
+                _=stop.cancelled()=>cut.cancel(),
+            }
+        });
+    }
     let closed = app.k.stopping().child_token();
     let _reader_life = closed.clone().drop_guard();
     let writer_life = closed.clone().drop_guard();

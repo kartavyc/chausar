@@ -3713,6 +3713,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check for changed workspaces",
+      "crate": "server"
+    },
+    {
       "text": "Check for newly installed AI programs",
       "crate": "providers"
     },
@@ -6485,6 +6489,10 @@
       "crate": "browser"
     },
     {
+      "text": "Create a connection ticket",
+      "crate": "server"
+    },
+    {
       "text": "Create a customer or lead",
       "crate": "business"
     },
@@ -6754,6 +6762,10 @@
     },
     {
       "text": "Directory devices can only use their assigned workspace as members.",
+      "crate": "server"
+    },
+    {
+      "text": "Directory group not found.",
       "crate": "server"
     },
     {
@@ -7219,6 +7231,10 @@
     {
       "text": "End a plan",
       "crate": "plans"
+    },
+    {
+      "text": "End a ticketed connection",
+      "crate": "server"
     },
     {
       "text": "End of day",
@@ -12425,6 +12441,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the host owner can end this connection.",
+      "crate": "server"
+    },
+    {
       "text": "Only the host owner can inspect local AI programs.",
       "crate": "providers"
     },
@@ -13555,6 +13575,10 @@
     {
       "text": "Open this instruction file from the agent’s settings.",
       "crate": "files"
+    },
+    {
+      "text": "Open this on your device.",
+      "crate": "server"
     },
     {
       "text": "Open this page on the computer that installed it.",
@@ -19853,6 +19877,10 @@
       "crate": "server"
     },
     {
+      "text": "That directory group already exists.",
+      "crate": "server"
+    },
+    {
       "text": "That directory member already exists.",
       "crate": "server"
     },
@@ -24897,6 +24925,10 @@
       "crate": "connect"
     },
     {
+      "text": "This connection ticket is invalid or expired.",
+      "crate": "server"
+    },
+    {
       "text": "This contact field is empty.",
       "crate": "browser"
     },
@@ -26505,12 +26537,20 @@
       "crate": "business"
     },
     {
+      "text": "Too many active connection tickets. Try again later.",
+      "crate": "server"
+    },
+    {
       "text": "Too many files with that name are already there.",
       "crate": "files"
     },
     {
       "text": "Too many preview links. Revoke one or wait an hour.",
       "crate": "market"
+    },
+    {
+      "text": "Too many saved workspace versions.",
+      "crate": "server"
     },
     {
       "text": "Too many tries. Please wait ten minutes.",
