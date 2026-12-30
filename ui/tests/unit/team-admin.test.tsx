@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AdminScope,
   availableTargets,
+  canUseLegacyGrant,
   chosenTargets,
   grants,
   retainedChoices,
@@ -140,13 +141,31 @@ const first: Target = {
   ],
 };
 const extra: Target = { ...first, device_id: "dev_444444", team_member: false };
-const targets = [first, extra, { ...first, member: "Uma", device_id: "dev_555555" }];
+const linked = { ...first, device_id: "dev_555555" };
+const namesake = { ...choice, member: first.member };
+const opposite = { ...namesake, device_id: first.device_id };
+const review = {
+  workspace_id: "ws",
+  workspace_name: "Workshop",
+  revision: "v",
+  candidates: [namesake, opposite],
+  targets: [first, extra, linked, { ...first, device_id: namesake.device_id }],
+};
 
 it("keeps namesakes separate and never submits unchecked, hidden or self-linked choices", () => {
-  const visible = availableTargets(
-    { workspace_id: "ws", workspace_name: "Workshop", revision: "v", candidates: [choice], targets },
-    choice,
-  );
+  const snapshot = {
+    ...review,
+    eligible_target_ids: {
+      [namesake.device_id]: [first.device_id, extra.device_id],
+      [opposite.device_id]: [extra.device_id, linked.device_id, namesake.device_id],
+    },
+  };
+  const visible = availableTargets(snapshot, namesake);
+  expect(availableTargets(snapshot, opposite).map((d) => d.device_id)).toEqual([
+    extra.device_id,
+    linked.device_id,
+    namesake.device_id,
+  ]);
   expect(visible.map((d) => d.device_id)).toEqual(["dev_333333", "dev_444444"]);
   const edited = chosenTargets(visible, {
     dev_333333: [],
@@ -164,6 +183,34 @@ it("keeps namesakes separate and never submits unchecked, hidden or self-linked 
   expect(html.match(/role="checkbox"/g)).toHaveLength(4);
   expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
   expect(html).not.toContain("Hidden");
+  expect(html).not.toContain("555555");
+  expect(html).not.toContain("222222");
+  expect(html).toContain("333333");
+  expect(html).toContain("444444");
+});
+
+it("drops stale choices after a review changes and never infers saved membership on older engines", () => {
+  const fresh = {
+    ...review,
+    revision: "new",
+    eligible_target_ids: { [namesake.device_id]: [extra.device_id, "removed"] },
+  };
+  const options = availableTargets(fresh, namesake);
+  expect(options.map((d) => d.device_id)).toEqual([extra.device_id]);
+  expect(retainedChoices(options, [first, linked])).toEqual({});
+  expect(availableTargets(fresh, opposite)).toEqual([]);
+  expect(canUseLegacyGrant({ ...fresh, targets: [] }, namesake)).toBe(false);
+  expect(canUseLegacyGrant({ ...fresh, targets: [] }, opposite)).toBe(false);
+  expect(availableTargets(review, namesake).map((d) => d.device_id)).toEqual([extra.device_id]);
+  const legacy = { ...review, targets: undefined };
+  expect(availableTargets(legacy, namesake)).toEqual([]);
+  expect(canUseLegacyGrant(legacy, namesake)).toBe(true);
+  const uncertain = { ...review, targets: [linked] };
+  expect(availableTargets(uncertain, namesake)).toEqual([]);
+  expect(canUseLegacyGrant(uncertain, namesake)).toBe(false);
+  expect(
+    canUseLegacyGrant({ ...uncertain, eligible_target_ids: { [namesake.device_id]: [] } }, namesake),
+  ).toBe(false);
 });
 
 it.each([

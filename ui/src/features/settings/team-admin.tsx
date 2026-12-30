@@ -8,6 +8,7 @@ import { HistoryEntries, historyKinds } from "./access-history";
 import {
   AdminScope,
   availableTargets,
+  canUseLegacyGrant,
   chosenTargets,
   grants,
   retainedChoices,
@@ -104,6 +105,7 @@ function Access({ host }: { host: boolean }) {
 
   const save = async () => {
     if (!review || choice === undefined || busy) return;
+    if (choice && !scoped && !canUseLegacyGrant(review, choice)) return;
     setBusy(true);
     try {
       if (scoped && (!preview || !selected.length)) return;
@@ -162,8 +164,10 @@ function Access({ host }: { host: boolean }) {
                         )}
                         <Button onClick={() => start(null)}>{t("End admin access")}</Button>
                       </div>
-                    ) : (
+                    ) : canUseLegacyGrant(review, c) || availableTargets(review, c).length ? (
                       <Button onClick={() => start(c)}>{t("Review admin access")}</Button>
+                    ) : (
+                      <p>{t("Check the member’s devices in Phones and computers.")}</p>
                     )}
                   </div>
                 ))}

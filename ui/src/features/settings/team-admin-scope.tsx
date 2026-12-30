@@ -17,17 +17,38 @@ export type Target = {
   revision?: string;
   agents: { id: string; name: string; level: AgentLevel; archived: boolean }[];
 };
-export type Review = Omit<TeamAdminReview, "targets" | "current_targets"> & {
+export type Review = Omit<TeamAdminReview, "targets" | "current_targets" | "eligible_target_ids"> & {
   targets?: Target[];
+  eligible_target_ids?: Record<string, string[]>;
   current_targets?: Target[] | null;
 };
 export type Choices = Record<string, string[]>;
 
 export function availableTargets(review: Review, candidate: AdminCandidate) {
+  // Older scoped reviews can prove only standalone pairings are independent.
+  const ids = review.eligible_target_ids;
+  const eligible = ids && new Set(ids[candidate.device_id]);
   return (review.targets ?? [])
-    .filter((d) => d.device_id !== candidate.device_id && (!d.team_member || d.member === candidate.teammate))
+    .filter(
+      (d) =>
+        d.device_id !== candidate.device_id &&
+        (eligible ? eligible.has(d.device_id) : d.team_member === false),
+    )
     .map((d) => ({ ...d, agents: d.agents.filter((a) => a.level !== "none") }))
     .filter((d) => d.agents.length);
+}
+
+// Omitting targets grants access to future devices too. Never substitute that
+// grant when filtering removed the other devices from a scoped review.
+export function canUseLegacyGrant(review: Review, candidate: AdminCandidate) {
+  const ids = review.eligible_target_ids;
+  return (
+    (!ids || ids[candidate.device_id]?.length === 0) &&
+    !review.current_targets &&
+    !review.targets?.some(
+      (d) => d.device_id !== candidate.device_id && d.agents.some((a) => a.level !== "none"),
+    )
+  );
 }
 
 export function chosenTargets(targets: Target[], choices: Choices) {

@@ -62,6 +62,54 @@ fn login(k: &Kernel, id: &str, ws: &str) -> Ctx {
 }
 
 #[tokio::test]
+async fn scoped_admin_review_matches_selection_for_namesakes_and_all_their_devices() {
+    let f = Workshop::new().await;
+    let Workshop { k, host, ws, a, .. } = &f;
+    // Creation now rejects duplicate names. Simulate an existing team with identical labels.
+    let rooms: [String; 2] = k
+        .db()
+        .write(|tx| {
+            Ok(tx.query_row(
+                "UPDATE device_teams SET first_name=second_name
+                 WHERE shared_id=? RETURNING first_id,second_id",
+                [ws],
+                |row| Ok([row.get(0)?, row.get(1)?]),
+            )?)
+        })
+        .unwrap();
+    let review = host.call(CANDIDATES, json!({})).await.unwrap();
+    assert!(
+        review["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["member"] == "Nila" && c["teammate"] == "Nila")
+    );
+    for room in rooms {
+        assert!(!review.to_string().contains(&room));
+    }
+    assert_eq!(
+        review["eligible_target_ids"],
+        json!({
+            (MANAGER): [MEMBER, EXTRA],
+            (TWIN): [MEMBER, EXTRA],
+            (MEMBER): [MANAGER, TWIN, EXTRA],
+        })
+    );
+    let request = |id: &str| json!({"revision":review["revision"],"device_id":MANAGER,"targets":{(id):[a]}});
+    assert_eq!(host.call(DESIGNATE, request(TWIN)).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(host.call(CANDIDATES, json!({})).await.unwrap(), review);
+    host.call("devices.set_agents", json!({"id":MEMBER,"workspace_id":ws,"agents":{}})).await.unwrap();
+    let fresh = host.call(CANDIDATES, json!({})).await.unwrap();
+    assert_ne!(fresh["revision"], review["revision"]);
+    assert_eq!(fresh["eligible_target_ids"][MANAGER], json!([EXTRA]));
+    // Even a still-eligible standalone target needs the new review.
+    assert_eq!(host.call(DESIGNATE, request(EXTRA)).await.unwrap_err().code, Code::Conflict);
+    f.assign(json!({(EXTRA):[a]})).await;
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn scoped_admin_chooses_exact_namesake_cannot_raise_or_touch_other_agents_and_disconnects_only_target()
 {
     let f = Workshop::new().await;

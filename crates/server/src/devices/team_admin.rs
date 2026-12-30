@@ -10,6 +10,7 @@ use chausar_kernel::{
 pub(super) use roster::{AdminTarget, roster};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[derive(Serialize, JsonSchema)]
@@ -39,6 +40,8 @@ struct TeamAdminReview {
     candidates: Vec<AdminCandidate>,
     current: Option<String>,
     targets: Vec<AdminTarget>,
+    /// Selectable target device IDs keyed by candidate device ID.
+    eligible_target_ids: BTreeMap<String, Vec<String>>,
     current_targets: Option<Vec<AdminTarget>>,
 }
 
@@ -196,6 +199,16 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
         bindings,
         crate::account::desktop_scope(db, now)?.1,
     ))?);
+    // Derived only from the revision-bound candidates and roster. Keep the
+    // private room bindings out of the response and the revision format stable.
+    let eligible_target_ids = candidates
+        .iter()
+        .map(|candidate| {
+            let ids =
+                targets.iter().filter(|t| t.selectable_by(candidate)).map(|t| t.device_id.clone()).collect();
+            (candidate.device_id.clone(), ids)
+        })
+        .collect();
     Ok(Some(TeamAdminReview {
         workspace_id: ws.into(),
         workspace_name,
@@ -203,6 +216,7 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
         candidates,
         current,
         targets,
+        eligible_target_ids,
         current_targets,
     }))
 }

@@ -108,6 +108,16 @@ pub(in crate::devices) fn roster(db: &Connection, ws: &str, now: i64) -> Result<
     Ok(result)
 }
 
+impl AdminTarget {
+    // Both the owner picker and the write transaction exclude every device
+    // linked to the manager. A standalone pairing has no room.
+    pub(super) fn selectable_by(&self, admin: &AdminCandidate) -> bool {
+        self.device_id != admin.device_id
+            && self.room.as_ref().is_none_or(|room| room == &admin.other_room)
+            && self.agents.iter().any(|a| a.level != AgentLevel::None)
+    }
+}
+
 pub(super) fn select(
     admin: &AdminCandidate,
     roster: &[AdminTarget],
@@ -120,11 +130,7 @@ pub(super) fn select(
         .into_iter()
         .map(|(id, ids)| {
             let mut target = roster.iter().find(|t| t.device_id == id).ok_or_else(stale)?.clone();
-            // Never authorize by name. Exclude all the manager's linked devices.
-            if ids.is_empty()
-                || id == admin.device_id
-                || target.room.as_ref().is_some_and(|room| room != &admin.other_room)
-            {
+            if ids.is_empty() || !target.selectable_by(admin) {
                 return Err(stale());
             }
             target.room = None;
