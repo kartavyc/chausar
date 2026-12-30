@@ -5,8 +5,9 @@
  * A yes is for the version that was read: if it changed meanwhile the engine refuses (`conflict`)
  * and the new text is shown, never accepted by itself. Older versions can be gone back to.
  */
+import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Skill, SkillVersion } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
@@ -28,22 +29,40 @@ import {
   toast,
 } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { go, useQueryValue } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { SkillControls } from "../market/local-skills";
 import { VersionFiles } from "../market/skill-resources";
 import { agentName } from "./names";
 import { useAgents } from "./use-agents";
-import { activeSkill, SkillAccess } from "./skill-access";
+import { activeSkill, hasSkill, SkillAccess } from "./skill-access";
 
-/** Who wrote a version, from the engine's `agent:<id>` or `owner`. */
-function useBy() {
+/** The author is the actor on the proposal, independent of the skill's origin. */
+function useProposalWords() {
   const { byId } = useAgents();
-  return (by: string) => {
-    const [kind, id] = by.split(":");
-    if (kind === "owner") return t("You");
-    if (kind === "agent") return agentName(byId.get(id ?? ""), { always: true });
-    if (kind === "workflow") return t("A workflow");
-    return t("Someone on another device");
+  const owner = useOwner();
+  return (p: SkillVersion, current: Skill["current"], detail = false) => {
+    const [kind, id] = p.by.split(":");
+    const n = p.version;
+    if (kind === "owner" && owner) {
+      if (!current) return detail ? t("You proposed a new skill.") : t("You proposed a new skill");
+      return detail
+        ? t("You proposed version {n} instead of version {m}.", { n, m: current.version })
+        : t("You proposed version {n}", { n });
+    }
+    const who =
+      kind === "owner"
+        ? t("Workspace owner")
+        : kind === "agent"
+          ? agentName(byId.get(id ?? ""), { always: true })
+          : kind === "workflow"
+            ? t("A workflow")
+            : t("Someone on another device");
+    if (!current)
+      return detail ? t("{who} proposes a new skill.", { who }) : t("{who} proposes a new skill", { who });
+    return detail
+      ? t("{who} proposes version {n} instead of version {m}.", { who, n, m: current.version })
+      : t("{who} proposes version {n}", { who, n });
   };
 }
 
@@ -80,44 +99,58 @@ export function lineDiff(from: string, to: string): { kind: "same" | "added" | "
   return out;
 }
 
-/** Every proposal waiting, as rows to open. Nothing when none wait or this is not the owner's device. */
+/** Members can read proposals. Only the owner can decide. */
 export function SkillProposals({ by, className }: { by?: string; className?: string }) {
   const owner = useOwner();
   const list = useOp("skills.list", {}, { topics: ["skills", "skill_versions"] });
   const [open, setOpen] = useState<string | null>(null);
-  const who = useBy();
+  const words = useProposalWords();
   const waiting = (list.data ?? []).filter((s) => s.proposed && (!by || s.proposed.by === `agent:${by}`));
-  if (!waiting.length) return null;
+  // Home can remove its whole queue when the last proposal is accepted. The
+  // notice can reopen the exact skill from the agent's persistent Skills section.
+  const [requested, setRequested] = useQueryValue("reviewSkill");
+  const review =
+    by &&
+    owner &&
+    requested &&
+    !list.error &&
+    list.data?.find((s) => s.id === requested && activeSkill(s) && !s.proposed);
+  if (review)
+    return (
+      <Dialog open title={review.name} width="lg" onOpenChange={(o) => !o && setRequested(null)}>
+        <SkillAccess skill={review} />
+      </Dialog>
+    );
   return (
-    <section aria-label={t("Skills waiting for you")} className={className}>
-      <List>
-        {waiting.map((s) => (
-          <Row
-            key={s.id}
-            lead={<BookOpen size={18} className="text-mute" aria-hidden />}
-            title={s.name}
-            sub={
-              s.current
-                ? t("{who} proposes version {n}", { who: who(s.proposed!.by), n: s.proposed!.version })
-                : t("{who} proposes a new skill", { who: who(s.proposed!.by) })
-            }
-            meta={<StateLabel state="needs_you" />}
-            onOpen={() => setOpen(s.id)}
-            actions={
-              owner === false ? (
-                <span className="text-sm text-mute">{t("Only the owner can accept it.")}</span>
-              ) : (
-                <Button size="sm" onClick={() => setOpen(s.id)}>
-                  {t("Read and decide")}
-                </Button>
-              )
-            }
-            showActions
-          />
-        ))}
-      </List>
-      <SkillWindow id={open} onClose={() => setOpen(null)} />
-    </section>
+    <>
+      {waiting.length > 0 && (
+        <section aria-label={t("Skills waiting for you")} className={className}>
+          <List>
+            {waiting.map((s) => (
+              <Row
+                key={s.id}
+                lead={<BookOpen size={18} className="text-mute" aria-hidden />}
+                title={s.name}
+                sub={words(s.proposed!, s.current)}
+                meta={<StateLabel state="needs_you" />}
+                onOpen={() => setOpen(s.id)}
+                actions={
+                  owner === false ? (
+                    <span className="text-sm text-mute">{t("Only the owner can accept it.")}</span>
+                  ) : (
+                    <Button size="sm" onClick={() => setOpen(s.id)}>
+                      {t("Read and decide")}
+                    </Button>
+                  )
+                }
+                showActions
+              />
+            ))}
+          </List>
+        </section>
+      )}
+      {open && <SkillWindow id={open} onClose={() => setOpen(null)} />}
+    </>
   );
 }
 
@@ -136,7 +169,7 @@ export function SkillWindow({ id, onClose }: { id: string | null; onClose: () =>
       width="lg"
     >
       {skill.error ? (
-        <ErrorNote error={skill.error} />
+        <ErrorNote error={skill.error} onRetry={() => void skill.refetch()} />
       ) : skill.data ? (
         <SkillBody key={skill.data.id} s={skill.data} onDone={onClose} again={() => void skill.refetch()} />
       ) : (
@@ -151,6 +184,18 @@ function SkillBody({ s, onDone, again }: { s: Skill; onDone: () => void; again: 
   const p = s.proposed;
   // The version the owner read. It stays while a newer one arrives, so the change is said.
   const [read, setRead] = useState(p?.version ?? 0);
+  const review = owner && read > 0 && !p && activeSkill(s) && (s.current?.version ?? 0) >= read;
+  const access = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (review) access.current?.focus();
+  }, [review]);
+  if (review)
+    return (
+      <div ref={access} tabIndex={-1} className="space-y-4 outline-none">
+        <SkillAccess skill={s} />
+        <Button onClick={onDone}>{t("Done")}</Button>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-6">
       {p ? (
@@ -203,22 +248,38 @@ function Proposal({
   setRead: (n: number) => void;
   again: () => void;
 }) {
-  const who = useBy();
+  const words = useProposalWords();
   const [rewording, setRewording] = useState(false);
   const [description, setDescription] = useState(p.description);
   const [body, setBody] = useState(p.body);
   const [why, setWhy] = useState("");
   const [saying, setSaying] = useState(false);
   const changed = read !== p.version;
+  const { team, query } = useAgents();
+  const cache = useQueryClient();
+  const active = team.filter((a) => a.workspace_id === s.workspace_id && a.state === "active");
+  const available = (skill: Skill) => !query.error && active.some((a) => hasSkill(a, skill));
   const accept = useAction("skills.accept", {
     quiet: true,
-    onSuccess: () => {
-      toast(
-        s.origin.startsWith("skill-teaching:")
-          ? t("Accepted. Review who can use this skill.")
-          : t("Accepted. Agents can use it now."),
-      );
-      onDone();
+    onSuccess: (saved) => {
+      void cache.invalidateQueries({ queryKey: ["skills.list", saved.workspace_id] });
+      if (available(saved)) {
+        toast(t("Accepted. Agents with access can use this version now."));
+        onDone();
+        return;
+      }
+      const agent =
+        active.find((a) => a.lead) ?? active[0] ?? team.find((a) => a.workspace_id === saved.workspace_id);
+      toast({
+        title: t("Accepted. Review who can use this skill."),
+        stay: true,
+        action: agent && {
+          label: t("Review access"),
+          run: () =>
+            go(`/agents/${encodeURIComponent(agent.id)}?tab=may&reviewSkill=${encodeURIComponent(saved.id)}`),
+        },
+      });
+      again();
     },
   });
   const reject = useAction("skills.reject", {
@@ -235,6 +296,7 @@ function Proposal({
       { onError: (e) => void (e.code === "conflict" && again()) },
     );
   const conflict = accept.error?.code === "conflict";
+  if (accept.isSuccess) return <Waiting />;
   return (
     <div className="flex flex-col gap-4">
       {(changed || conflict) && (
@@ -253,14 +315,7 @@ function Proposal({
         </div>
       )}
       <p className="text-sm text-mute">
-        {s.current
-          ? t("{who} proposes version {n} instead of version {m}.", {
-              who: who(p.by),
-              n: p.version,
-              m: s.current.version,
-            })
-          : t("{who} proposes a new skill.", { who: who(p.by) })}{" "}
-        <Time at={p.created_at} />
+        {words(p, s.current, true)} <Time at={p.created_at} />
       </p>
       {p.why && (
         <div>
@@ -328,6 +383,11 @@ function Proposal({
       <VersionFiles version={p} />
       {owner ? (
         <>
+          {query.data && !query.error && !available({ ...s, state: "active", current: p }) && (
+            <p className="text-sm text-fg2">
+              {t("After accepting, choose which agents can use this skill.")}
+            </p>
+          )}
           {accept.error && !conflict && <ErrorNote error={accept.error} />}
           {saying ? (
             <form

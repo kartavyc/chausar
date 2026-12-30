@@ -403,7 +403,14 @@ export const hi = {
   "Read and decide": "पढ़ें और तय करें",
   "Its steps, version {n}": "इसके क़दम, संस्करण {n}",
   "No version of it is in use.": "इसका कोई संस्करण इस्तेमाल में नहीं है।",
-  "Accepted. Agents can use it now.": "मान लिया। एजेंट अब इसे इस्तेमाल कर सकते हैं।",
+  "You proposed a new skill": "आपने एक नई स्किल सुझाई है",
+  "You proposed a new skill.": "आपने एक नई स्किल सुझाई है।",
+  "You proposed version {n}": "आपने संस्करण {n} सुझाया है",
+  "You proposed version {n} instead of version {m}.": "आपने संस्करण {m} की जगह संस्करण {n} सुझाया है।",
+  "After accepting, choose which agents can use this skill.":
+    "मानने के बाद चुनें कि कौन से एजेंट यह स्किल इस्तेमाल कर सकते हैं।",
+  "Accepted. Agents with access can use this version now.":
+    "मान लिया। जिन एजेंटों को यह स्किल मिली है, वे अब इस संस्करण का इस्तेमाल कर सकते हैं।",
   "It changed after you read it.": "आपके पढ़ने के बाद यह बदल गया।",
   "Below is version {n}, as it is now. Read it before you accept it.":
     "नीचे संस्करण {n} है, जैसा अभी है। मानने से पहले इसे पढ़ें।",
