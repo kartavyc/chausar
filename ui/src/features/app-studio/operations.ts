@@ -1,3 +1,4 @@
+import type { TestRequest, TestReport } from "./test-report";
 import type { File } from "@/contracts";
 import { type Engine, asError } from "@/engine";
 import { t } from "@/i18n";
@@ -66,6 +67,7 @@ export type ProjectCompared = {
 };
 
 type ProjectOps = {
+  "app_studio.test": [TestRequest, TestReport];
   "app_studio.versions": [{ slug: string; before: string | null }, ProjectVersions];
   "app_studio.compare": [{ slug: string; version: string }, ProjectCompared];
   "app_studio.capture": [{ slug: string }, { saved: boolean }];
@@ -75,7 +77,7 @@ type ProjectOps = {
   ];
 };
 
-/** Versions of every file in one app project. */
+/** Operations on one saved project. */
 export function projectCall<N extends keyof ProjectOps>(
   engine: Engine,
   workspace: string,

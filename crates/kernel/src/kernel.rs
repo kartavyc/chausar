@@ -53,7 +53,7 @@ pub struct OwnerDevices(pub fn(&Connection, &str) -> Result<Option<OwnerDevice>>
 
 /// Installed by the server. A confirmed device may hold one additional workspace grant.
 /// The handler rechecks it in the snapshot or transaction that actually uses it.
-pub struct TeamAdmin(pub fn(&Ctx) -> bool);
+pub struct TeamAdmin(pub fn(&Ctx, &str) -> bool);
 
 /// An opaque handle for an uninterrupted grant in one workspace. Personal
 /// rooms, pairing information and device ids stay with the server.
@@ -1535,7 +1535,7 @@ impl Ctx {
             )
             && matches!(&self.actor, Actor::Person { device_id, role: Role::Member }
                 if self.authenticated_device() == Some(device_id))
-            && self.k.ext::<TeamAdmin>().is_some_and(|check| (check.0)(self))
+            && self.k.ext::<TeamAdmin>().is_some_and(|check| (check.0)(self, &op.spec.name))
     }
 
     async fn call_with(&self, name: &str, mut input: Value, yes: Option<&str>) -> Result<Value> {

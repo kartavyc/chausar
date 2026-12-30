@@ -1,3 +1,4 @@
+import { ChatOrigin } from "./decision-chat";
 import { Check } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { type Message, type QuestionPart, asError, useAction, useHas } from "@/engine";
@@ -10,7 +11,7 @@ import { PlanWords, proposalLines } from "./message-plan";
 import { store, useStore } from "@/kit/store";
 import { emptyAnswer, type AnswerDraft, useAnswerDraft } from "./question-draft";
 import { hasSecretValue } from "./reply-blocks";
-import { QuestionCheck } from "./question-check";
+import { QuestionCheck, type ReadQuestion, useQuestionReader } from "./question-check";
 import { QuestionReaction } from "./question-reaction";
 
 /** A question can also be answered by the agent that requested delegated work. */
@@ -26,7 +27,14 @@ export function Question(props: QuestionProps) {
 
 function ChatQuestion({ scope, ...props }: QuestionProps & { scope: string }) {
   const draft = useAnswerDraft(scope);
+  if (props.message && props.part.answer == null && !props.part.gone)
+    return <OpenQuestion {...props} message={props.message} draft={draft} />;
   return <QuestionCard {...props} draft={draft} />;
+}
+
+function OpenQuestion(props: QuestionProps & { message: Message; draft: AnswerDraft }) {
+  const read = useQuestionReader(props.message, props.part, props.fromHome);
+  return <QuestionCard {...props} read={read} />;
 }
 
 function QuestionCard({
@@ -34,8 +42,8 @@ function QuestionCard({
   reactionScope,
   message,
   draft,
-  fromHome,
-}: QuestionProps & { draft: AnswerDraft }) {
+  read,
+}: QuestionProps & { draft: AnswerDraft; read?: ReadQuestion }) {
   const { actor, mine } = useWho();
   const answer = useAction("messages.answer", { quiet: true });
   // A plan is put by the engine itself, and only the owner's yes starts the work.
@@ -48,19 +56,20 @@ function QuestionCard({
   const owner = useOwner();
   // Only a writable, open chat supplies a reader scope. A device can have
   // messages.answer in general but only view access to this agent.
-  const may = useMay("messages.answer") && (!ordinary || !!reactionScope) && (!plan || owner === true);
+  const canRead = useMay("messages.get");
+  const may =
+    useMay("messages.answer") && ((ordinary && !!reactionScope && canRead) || (plan && owner === true));
   const hasAnswer = useHas("messages.answer");
-  const { picked, own, sending, sent, error, checked } = useStore(draft);
+  const { picked, own, sending, sent, error, checked, unverified } = useStore(draft);
   const privateAnswer = ordinary && hasSecretValue(own);
   const done = q.answer ?? (q.gone ? null : sent) ?? null;
   const reviewed = ordinary && (done !== null || !!q.gone);
   const by = q.answer != null ? q.answered_by : undefined;
   const check =
     ordinary &&
-    message &&
-    error &&
     !checked &&
-    ["uncertain", "timeout", "not_found", "not_allowed_now", "conflict"].includes(error.code);
+    (unverified ||
+      (error && ["uncertain", "timeout", "not_found", "not_allowed_now", "conflict"].includes(error.code)));
   useEffect(() => {
     if (q.answer != null || q.gone) draft.set(emptyAnswer);
   }, [draft, q.answer, q.gone]);
@@ -77,8 +86,20 @@ function QuestionCard({
       draft.get().sent
     )
       return;
-    draft.set((d) => ({ ...d, sending: true, error: undefined }));
+    draft.set((d) => ({ ...d, sending: true, error: undefined, unverified: false }));
     try {
+      if (read) {
+        const status = await read();
+        if (!draft.get().sending) return;
+        if (status === "changed") {
+          draft.set(emptyAnswer);
+          return;
+        }
+        if (status !== "open") {
+          draft.set((d) => ({ ...d, sending: false, checked: false, unverified: true }));
+          return;
+        }
+      }
       await answer.mutateAsync({ id: q.id, answer: text });
       draft.set((d) => (d.sending ? { ...emptyAnswer, sent: text } : d));
     } catch (e) {
@@ -108,7 +129,8 @@ function QuestionCard({
     >
       {ordinary && message?.sender.kind === "agent" && (
         <p className={reviewed ? "sr-only" : "mb-1 text-sm wrap-anywhere text-fg2"}>
-          {actor(message.sender, { asking: true })}
+          {!reviewed && <ChatOrigin />}
+          <span className="block">{actor(message.sender, { asking: true })}</span>
         </p>
       )}
       {plan ? (
@@ -173,8 +195,8 @@ function QuestionCard({
             ? t("Waiting for the owner's yes to this plan.")
             : t("Waiting for an answer from someone who works here.")}
         </p>
-      ) : check && message ? (
-        <QuestionCheck message={message} id={q.id} draft={draft} fromHome={fromHome} />
+      ) : check && read ? (
+        <QuestionCheck read={read} draft={draft} />
       ) : (
         <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
           {ordinary && (
@@ -248,7 +270,7 @@ function QuestionCard({
               {t("Remove private keys, tokens or passwords from your answer.")}
             </p>
           )}
-          {checked && (error?.code === "uncertain" || error?.code === "timeout") ? (
+          {checked && (unverified || error?.code === "uncertain" || error?.code === "timeout") ? (
             <p role="status" className="text-sm text-fg2">
               {t("This question is still open. Review your answer before sending it again.")}
             </p>

@@ -118,6 +118,7 @@ fn review_holds(db: &Connection, run_id: &str, worker_turn: u32) -> Result<bool>
 
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
+    "app_studio.test",
     crate::conversation::folder_access::DISCOVER,
     crate::conversation::folder_access::LIST,
     crate::conversation::folder_access::READ,

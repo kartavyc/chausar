@@ -157,6 +157,7 @@ const links = () => dom.body.find((e) => e.tagName === "A").map((e) => e.getAttr
 const click = (label: string) => act(async () => dispatch(dom.body, buttons(label)[0]!, "click"));
 
 it("shares a pending answer with the original chat, including a return before confirmation", async () => {
+  read.mockResolvedValueOnce(message);
   const pending = Promise.withResolvers<void>();
   send.mockReturnValueOnce(pending.promise);
   await home();
@@ -179,6 +180,7 @@ it("keeps a lost answer closed through a wrong-agent read and shows the competin
   prefs.set((p) => ({ ...p, language: "hi" }));
   send.mockRejectedValueOnce(new EngineError({ code: "uncertain", message: "Lost reply" }));
   read
+    .mockResolvedValueOnce(message)
     .mockResolvedValueOnce({ ...message, sender: { kind: "agent", agent_id: "other" } })
     .mockResolvedValueOnce({
       ...message,
@@ -188,12 +190,14 @@ it("keeps a lost answer closed through a wrong-agent read and shows the competin
   await click("Small");
   expect(buttons("Large")).toHaveLength(0);
   const check = dom.body.find((el) => el.getAttribute("role") === "status")[0]!;
-  await click(check.textContent);
+  expect(check.textContent).toContain("इस सवाल की स्थिति जाँची नहीं जा सकी");
+  await click("देखें कि जवाब मिला या नहीं");
   expect(dom.body.textContent).toContain("बड़ा डिब्बा");
   expect(dom.body.textContent).not.toContain("Small");
   expect(buttons("Large")).toHaveLength(0);
   expect(send).toHaveBeenCalledTimes(1);
   expect(read.mock.calls.map(([op, input]) => [op, input])).toEqual([
+    ["messages.get", { id: "msg" }],
     ["messages.get", { id: "msg" }],
     ["messages.get", { id: "msg" }],
   ]);
@@ -382,13 +386,57 @@ it("checks a lost panel answer even if the owner already returned to the queue",
 it("leaves a timed-out question open for review only after reading the exact message", async () => {
   send.mockRejectedValueOnce(new EngineError({ code: "timeout", message: "No reply" }));
   const check = Promise.withResolvers<Message>();
-  read.mockReturnValueOnce(check.promise);
+  read.mockResolvedValueOnce(message).mockReturnValueOnce(check.promise);
   await home();
   await click("Large");
   expect(buttons("Small")).toHaveLength(0);
-  expect(read.mock.calls[0]?.slice(0, 2)).toEqual(["messages.get", { id: message.id }]);
+  expect(read.mock.calls[1]?.slice(0, 2)).toEqual(["messages.get", { id: message.id }]);
   await act(async () => check.resolve(message));
   expect(dom.body.textContent).toContain("This question is still open");
   expect(buttons("Small")).toHaveLength(1);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("checks a stale option against the exact message before sending and shows the other answer", async () => {
+  read.mockResolvedValue({ ...message, parts: [{ ...question, answer: "Medium" }] });
+  await home();
+  await click("Small");
+  expect(dom.body.textContent).toContain("Medium");
+  expect(buttons("Large")).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("shows changed options for a fresh choice without submitting the old one", async () => {
+  read.mockResolvedValue({ ...message, parts: [{ ...question, options: ["Red", "Blue"] }] });
+  await home();
+  await click("Small");
+  expect(buttons("Small")).toHaveLength(0);
+  expect(buttons("Red")).toHaveLength(1);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("ignores an open read after the owner left that question", async () => {
+  const slow = Promise.withResolvers<Message>();
+  read.mockReturnValueOnce(slow.promise);
+  await home();
+  await click("Large");
+  await render(null);
+  await act(async () => slow.resolve(message));
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("names the same side chat on the question and the file review without visiting it", async () => {
+  client.setQueryData(["conversations.get", { id: "chat" }], {
+    ...chat,
+    kind: "side",
+    title: "Labels",
+    parent_id: "main",
+  });
+  await home();
+  expect(dom.body.textContent).toContain("Side chat · Labels");
+  await render(<ApprovalCard approval={approval} all />);
+  expect(dom.body.textContent).toContain("Side chat · Labels");
+  expect(dom.body.textContent).toContain("sample.txt");
+  expect(links()).toEqual(["/chat/chat"]);
+  expect(send).not.toHaveBeenCalled();
 });

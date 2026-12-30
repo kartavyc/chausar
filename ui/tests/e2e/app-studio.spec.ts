@@ -307,7 +307,9 @@ test("runs bounded local tests, reports unsupported Godot runtime, scans secrets
   await expect(page.getByText("Preview unavailable")).toBeVisible();
   await page.getByRole("radio", { name: "Tests" }).click();
   await expect(page.getByText("Testing not supported here")).toBeVisible();
-  await expect(page.getByText(/Cannot run simulated input tests for Godot/)).toBeVisible();
+  await expect(page.getByText("Godot is unavailable in App Studio. No test ran.")).toBeVisible();
+  await expect(page.getByText("Open this project in Godot to try it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run all checks" })).toHaveCount(0);
 
   // Create a declarative project and run local interaction checks + safety scan.
   await go(page, "/app-studio");
@@ -483,4 +485,31 @@ test("matches a tea shop's keyboard and pointer inputs, then retires results aft
   await page.getByRole("button", { name: "Run all checks" }).click();
   await expect(page.getByText("Failed", { exact: true })).toBeVisible();
   await expect(page.getByText(/is at its limit/)).toBeVisible();
+});
+
+test("recognizes a Godot folder without either App Studio file and explains the next step after reload", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Fictional shop imports");
+  await app.call(
+    "files.write",
+    { path: "App Studio/stock-room/project.godot", text: "config_version=5\n" },
+    ws,
+  );
+  await app.open(page, "/app-studio", ws);
+  await page.getByText("stock-room", { exact: true }).click();
+  await page.getByRole("radio", { name: "Tests" }).click();
+  await expect(page.getByText("Godot is unavailable in App Studio. No test ran.")).toBeVisible();
+  await expect(page.getByText("Open this project in Godot to try it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run sequence" })).toHaveCount(0);
+  await page.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
+    localStorage.setItem("chausar.prefs", JSON.stringify({ ...prefs, language: "hi" }));
+  });
+  await page.reload();
+  await expect(page.getByText("ऐप स्टूडियो में Godot उपलब्ध नहीं है। कोई जाँच नहीं चली।")).toBeVisible();
+  await expect(page.getByText("इसे आज़माने के लिए प्रोजेक्ट को Godot में खोलें।")).toBeVisible();
+  const files = (await app.call("files.list", { path: "App Studio/stock-room" }, ws)) as { name: string }[];
+  expect(files.map((f) => f.name)).toEqual(["project.godot"]);
 });

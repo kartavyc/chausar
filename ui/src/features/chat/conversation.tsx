@@ -4,7 +4,7 @@ import { TeamPostComposer, type TeamPostHandle, useTeamPost } from "./team-post"
 import { useDraftWriter } from "./draft-writer";
 import { InitialChat } from "./initial";
 import { Activity, CircleAlert } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDesktopDrop } from "./desktop-drop";
 import { acceptsFileDrop } from "@/features/files/dropped";
 import { type Conversation, type Message, useAction, useCall, useCurrentServer, useOp } from "@/engine";
@@ -40,7 +40,8 @@ import { FormAnswers } from "./form-answer";
 import { draftStore } from "./drafts";
 import { type ChatFind, FindHere } from "./find-here";
 import { ThreadCartButton, ThreadCartScope } from "./thread-cart";
-import { BrowserHandoffs } from "./browser-handoff";
+import { useBrowserHandoffs } from "./browser-handoff";
+import { DecisionChat } from "./decision-chat";
 import { MemberChatColours } from "./member-colours";
 
 export function ConversationView({
@@ -78,6 +79,12 @@ export function ConversationView({
   const writes = writer.owns;
   const mayStop = useMay("runs.stop");
   const asleep = useAsleep();
+  const handoffs = useBrowserHandoffs({
+    chat: c.id,
+    writes,
+    beside,
+    enabled: !docked && !asleep && c.state === "open" && c.channel_state !== "archived",
+  });
   const mode = useTeamPost(c, writer.area, asleep);
   const ask = writes && !mode.active;
   const canQuote = ask && !privateSide && c.state !== "archived";
@@ -153,6 +160,7 @@ export function ConversationView({
   const pane = (
     <div
       ref={speech.pane}
+      data-decision-chat={c.id}
       data-drop-zone={dropHere ? zone : undefined}
       className="relative flex h-full min-h-0 flex-col"
       {...(dropHere ? drop.on : {})}
@@ -207,6 +215,7 @@ export function ConversationView({
                   jump={Boolean(goTo)}
                   find={find}
                   data={data}
+                  handoffs={handoffs.items}
                   canChat={chats}
                   canAnswerFirstTask={
                     writable &&
@@ -246,10 +255,13 @@ export function ConversationView({
       {!beside && <ChatHelpers key={"helpers:" + c.id} conversation={c} />}
       <WorkingLine conversation={c} asleep={asleep} steps={steps} messages={data.messages} />
       <div className="mx-auto w-full max-w-[47rem] px-6 pb-4 narrow:px-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
-        {!docked && !asleep && c.state === "open" && c.channel_state !== "archived" && (
-          <BrowserHandoffs chat={c.id} writes={writes} beside={beside} />
+        {c.kind === "work" && !beside && !docked && !asleep && c.state === "open" && (
+          <Suspense fallback={null}>
+            <ChatReport key={c.id} chat={c} />
+          </Suspense>
         )}
+        <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
+        {handoffs.cards}
         <Queue
           key={c.id}
           chat={c}
@@ -376,12 +388,16 @@ export function ConversationView({
       canChat={chats}
       showSource={(id) => void view.current?.goTo(id)}
     >
-      <MemberChatColours>
-        <SingleRecipient value={c.kind !== "group" && c.agent_ids.length === 1}>{pane}</SingleRecipient>
-      </MemberChatColours>
+      <DecisionChat value={c}>
+        <MemberChatColours>
+          <SingleRecipient value={c.kind !== "group" && c.agent_ids.length === 1}>{pane}</SingleRecipient>
+        </MemberChatColours>
+      </DecisionChat>
     </ThreadCartScope>
   );
 }
+
+const ChatReport = lazy(() => import("@/features/dashboards/report-chat"));
 
 /** The latest attempt can have ended without a visible reply, including at a usage limit. */
 function RecentWork({ chat, receipt, draft }: { chat: Conversation; receipt: boolean; draft?: () => void }) {

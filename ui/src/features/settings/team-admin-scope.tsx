@@ -17,7 +17,11 @@ export type Target = {
   revision?: string;
   agents: { id: string; name: string; level: AgentLevel; archived: boolean }[];
 };
-export type Review = Omit<TeamAdminReview, "targets" | "current_targets" | "eligible_target_ids"> & {
+export type Review = Omit<
+  TeamAdminReview,
+  "targets" | "current_targets" | "eligible_target_ids" | "history_only"
+> & {
+  history_only?: boolean;
   targets?: Target[];
   eligible_target_ids?: Record<string, string[]>;
   current_targets?: Target[] | null;

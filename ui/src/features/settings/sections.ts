@@ -110,7 +110,7 @@ const parts = [
     id: "team-admin",
     group: "access",
     title: "Team admin",
-    words: "team admin delegate access history agent limits टीम एडमिन पहुँच इतिहास",
+    words: "team admin delegate access history audit reader agent limits टीम एडमिन पहुँच इतिहास ऑडिट",
     needs: ["team_access.history"],
   },
   {

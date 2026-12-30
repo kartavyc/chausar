@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AccessChange, AccessScope, AgentLevelChange, Device } from "@/contracts";
-import { useCall, useEngine, useHas, useWorkspace } from "@/engine";
+import { useCall, useEngine, useHas, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Input, Select, Waiting } from "@/kit";
 import { full } from "@/kit/format";
@@ -82,6 +82,21 @@ function levelDetails(levels: AgentLevelChange[]) {
   );
 }
 
+function deviceChange(item: AccessChange) {
+  if (item.kind === "history_granted")
+    return t("This device could read team history without changing access.");
+  if (item.kind === "history_ended") return t("This device lost permission to read team history.");
+  if (item.kind !== "role" || !item.granted) return;
+  switch (item.granted.role) {
+    case "viewer":
+      return t("This device could only read chats for agents it could see.");
+    case "member":
+      return t("This device could work with agents within its assigned limits.");
+    case "owner":
+      return t("This device gained full control of the server and all workspaces.");
+  }
+}
+
 function agentDetails(item: AccessChange) {
   if (item.kind !== "agents") {
     return (
@@ -126,7 +141,12 @@ function agentDetails(item: AccessChange) {
 
 type Actions = DeviceList & { review?: (device: Device) => void };
 
-export function HistoryFeed({ team = false, ...actions }: Actions & { team?: boolean }) {
+// A reconnect can follow a role change. Never display the previous connection's rows.
+export function HistoryFeed(props: Actions & { team?: boolean }) {
+  return useStatus().state === "online" ? <ConnectedHistory {...props} /> : <Waiting />;
+}
+
+function ConnectedHistory({ team = false, ...actions }: Actions & { team?: boolean }) {
   const call = useCall();
   const engine = useEngine();
   const [changes, setChanges] = useState<AccessChange[] | null>();
@@ -156,7 +176,11 @@ export function HistoryFeed({ team = false, ...actions }: Actions & { team?: boo
         });
     };
     const off = engine.onEvent((event) => {
-      if (event.topic !== "devices") return;
+      if (team && (event.topic === "holds" || event.topic === "workspaces")) {
+        // The team and both rooms have to stay active throughout delegation.
+        setChanges(undefined);
+        choose(undefined);
+      } else if (event.topic !== "devices") return;
       pending?.abort();
       // One team edit can announce several devices in a single transaction.
       timer ??= setTimeout(() => {
@@ -223,6 +247,7 @@ export function HistoryFeed({ team = false, ...actions }: Actions & { team?: boo
       )}
       {changes ? (
         <HistoryEntries
+          key={JSON.stringify([term, filter, deviceRef])}
           {...actions}
           changes={changes}
           kinds={kinds}
@@ -250,6 +275,8 @@ function deviceLabel(item: AccessChange, team: boolean) {
 
 export function historyKinds() {
   return new Map([
+    ["history_granted", t("Team history reading allowed")],
+    ["history_ended", t("Team history reading ended")],
     ["admin_granted", t("Team admin access granted")],
     ["admin_ended", t("Team admin access ended")],
     ["joined", t("Device joined")],
@@ -290,6 +317,7 @@ function changedBy(item: AccessChange) {
       "confirmed",
       "removed",
       "admin_granted",
+      "history_granted",
       "directory_added",
       "directory_removed",
       "directory_rotated",
@@ -320,6 +348,7 @@ export function HistoryEntries({
   filter: string;
   term: string;
 }) {
+  const [anchor, setAnchor] = useState<number>();
   const paired = new Map(devices?.map((d) => [d.history_ref, d]));
   const rows = changes.flatMap((item) => {
     const ref = item.identity?.device_ref;
@@ -345,6 +374,8 @@ export function HistoryEntries({
         ? t("Device limits changed")
         : (label ?? t("Access changed"));
     const details = agentDetails(item);
+    const explanation = deviceChange(item);
+    if (explanation) details.unshift(explanation);
     const scopes = scopesFor(item);
     const by = changedBy(item);
     const subject = deviceLabel(item, team);
@@ -355,50 +386,88 @@ export function HistoryEntries({
         : null;
     if (![title, subject, by, scopes, ...details].some((v) => v?.toLocaleLowerCase().includes(term)))
       return [];
-    return [
-      <li key={item.seq} className="space-y-1 py-3 wrap-anywhere">
-        <div className="flex flex-wrap items-baseline justify-between gap-1">
-          <strong>
-            <bdi>{subject}</bdi> · {title}
-          </strong>
-          <time className="text-sm text-mute">{full(item.at)}</time>
-        </div>
-        {scopes && <p className="text-sm text-fg2">{scopes}</p>}
-        {details.map((line, index) => (
-          <p className="text-sm" key={index}>
-            {line}
-          </p>
-        ))}
-        {by && <p className="text-sm text-mute">{t("Changed by {name}", { name: by })}</p>}
-        {ref && only && (!deviceRef || devices) && (
-          <details className="text-sm">
-            <summary className="cursor-pointer text-fg2">{t("Device details")}</summary>
-            {today && <p className="mt-1">{today}</p>}
-            {devices && (!current || current.revoked_at != null) && (
-              <p>{t("This device is no longer paired.")}</p>
-            )}
-            <div className="mt-2 flex flex-wrap gap-2">
-              {!deviceRef && (
-                <Button size="sm" onClick={() => only(item)}>
-                  {t("Only this device")}
-                </Button>
-              )}
-              {review && current && current.revoked_at == null && (
-                <Button size="sm" onClick={() => review(current)}>
-                  {t("Find this device")}
-                </Button>
-              )}
-            </div>
-          </details>
-        )}
-      </li>,
-    ];
+    return [{ item, ref, title, subject, scopes, details, by, today, current }];
   });
-  return rows.length ? (
-    <ol className="divide-y divide-line">{rows}</ol>
-  ) : (
-    <p role="status">
-      {changes.length ? t("No changes match this search.") : t("No changes to access yet.")}
-    </p>
+  if (!rows.length)
+    return (
+      <p role="status">
+        {changes.length ? t("No changes match this search.") : t("No changes to access yet.")}
+      </p>
+    );
+
+  // Both logs arrive in sequence order. Keep the first visible sequence stable
+  // as new rows arrive, even when a whole batch has the same clock time.
+  const size = 25;
+  const start = Math.max(
+    0,
+    rows.findIndex(({ item }) => item.seq === anchor),
+  );
+  const end = Math.min(start + size, rows.length);
+  return (
+    <>
+      {rows.length > size && (
+        <div className="my-2 flex flex-wrap items-center gap-2">
+          <p role="status" className="text-sm text-fg2">
+            {t("Changes {first} to {last} of {total}", { first: start + 1, last: end, total: rows.length })}
+          </p>
+          <Button
+            size="sm"
+            aria-disabled={!start}
+            onClick={() => {
+              if (start) setAnchor(start <= size ? undefined : rows[start - size]?.item.seq);
+            }}
+          >
+            {t("Newer changes")}
+          </Button>
+          <Button
+            size="sm"
+            aria-disabled={end === rows.length}
+            onClick={() => end < rows.length && setAnchor(rows[end]?.item.seq)}
+          >
+            {t("Older changes")}
+          </Button>
+        </div>
+      )}
+      <ol className="divide-y divide-line" start={start + 1}>
+        {rows.slice(start, end).map(({ item, ref, title, subject, scopes, details, by, today, current }) => (
+          <li key={item.seq} className="space-y-1 py-3 wrap-anywhere">
+            <div className="flex flex-wrap items-baseline justify-between gap-1">
+              <strong>
+                <bdi>{subject}</bdi> · {title}
+              </strong>
+              <time className="text-sm text-mute">{full(item.at)}</time>
+            </div>
+            {scopes && <p className="text-sm text-fg2">{scopes}</p>}
+            {details.map((line, index) => (
+              <p className="text-sm" key={index}>
+                {line}
+              </p>
+            ))}
+            {by && <p className="text-sm text-mute">{t("Changed by {name}", { name: by })}</p>}
+            {ref && only && (!deviceRef || devices) && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-fg2">{t("Device details")}</summary>
+                {today && <p className="mt-1">{today}</p>}
+                {devices && (!current || current.revoked_at != null) && (
+                  <p>{t("This device is no longer paired.")}</p>
+                )}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {!deviceRef && (
+                    <Button size="sm" onClick={() => only(item)}>
+                      {t("Only this device")}
+                    </Button>
+                  )}
+                  {review && current && current.revoked_at == null && (
+                    <Button size="sm" onClick={() => review(current)}>
+                      {t("Find this device")}
+                    </Button>
+                  )}
+                </div>
+              </details>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }

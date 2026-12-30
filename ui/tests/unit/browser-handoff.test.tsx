@@ -2,7 +2,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatBrowserHandoff } from "@/engine/ops";
-import { BrowserHandoffs } from "@/features/chat/browser-handoff";
+import { useBrowserHandoffs } from "@/features/chat/browser-handoff";
 import { dispatch, Document } from "./fake-dom";
 
 const { call, openPanel, refetch, scope } = vi.hoisted(() => ({
@@ -96,6 +96,10 @@ afterEach(async () => {
   root = undefined;
   vi.unstubAllGlobals();
 });
+
+function BrowserHandoffs(props: Parameters<typeof useBrowserHandoffs>[0]) {
+  return useBrowserHandoffs(props).cards;
+}
 
 async function mount() {
   const page = new Document();
@@ -260,5 +264,18 @@ it("keeps a paired owner on the private handoff status through both phases", asy
   expect(host.textContent).toContain("Hand back the tab there");
   expect(host.find((el) => el.tagName === "BUTTON")).toHaveLength(0);
   expect(call).not.toHaveBeenCalled();
+  expect(openPanel).not.toHaveBeenCalled();
+});
+
+it("explains a replaced request in Hindi without opening the replacement or exposing private details", async () => {
+  scope.language = "hi";
+  call.mockRejectedValueOnce({ code: "not_allowed_now", message: asked.reason });
+  const { host, click, render } = await mount();
+  await click("नियंत्रण लें और टैब खोलें");
+  scope.requests = [{ ...asked, request: "replacement" }];
+  await render();
+  expect(host.textContent).toContain("इस टैब का अनुरोध बदल गया है");
+  expect(host.textContent).not.toContain(asked.reason);
+  expect(call).toHaveBeenCalledTimes(1);
   expect(openPanel).not.toHaveBeenCalled();
 });

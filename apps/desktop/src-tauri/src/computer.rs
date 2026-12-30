@@ -83,7 +83,16 @@ pub fn stop(app: &AppHandle) {
     let host = app.state::<Arc<Engine>>().inner().clone();
     let app = app.clone();
     std::thread::spawn(move || {
-        let success = host.call("computer.stop_all", json!({})).is_some_and(|v| v["ok"] == true);
+        let connection = host.connection();
+        let success = connection
+            .as_ref()
+            .and_then(|conn| host.call_on(conn, "computer.stop_all", json!({}), None))
+            .is_some_and(|v| v["ok"] == true);
+        // A lost acknowledgement cannot justify keeping the display on either.
+        #[cfg(target_os = "macos")]
+        if let Some(conn) = &connection {
+            crate::awake::mac::stopped(&app, conn, None);
+        }
         let hindi = locale::hindi(&app);
         if success {
             super::notify::deliver(

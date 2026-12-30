@@ -9,9 +9,14 @@ test("Mac sleep controls default to plugged in, follow battery changes and expla
     Object.defineProperty(navigator, "platform", { value: "MacIntel" });
     let mode = "off";
     let supply = "plugged";
+    let display = "idle";
     let failed = false;
     let stale = false;
     let changed = () => {};
+    window.addEventListener("control", (event) => {
+      display = (event as CustomEvent<string>).detail;
+      changed();
+    });
     window.addEventListener("battery", () => {
       supply = "battery";
       changed();
@@ -39,6 +44,7 @@ test("Mac sleep controls default to plugged in, follow battery changes and expla
             }
             return {
               mode,
+              display,
               supply,
               active: !failed && (mode === "always" || (mode === "plugged" && supply === "plugged")),
               unsaved: false,
@@ -63,6 +69,19 @@ test("Mac sleep controls default to plugged in, follow battery changes and expla
   await page.keyboard.press("Space");
   await expect(battery).not.toBeChecked();
   await expect(page.getByText("Keeping this Mac awake while plugged in.")).toBeVisible();
+  const display = page.getByText(/The display can sleep again/);
+  await expect(page.getByText(/only while an agent controls this Mac/)).toBeVisible();
+  await expect(display).toHaveCount(0);
+  const control = (detail: string) =>
+    page.evaluate((detail) => window.dispatchEvent(new CustomEvent("control", { detail })), detail);
+  await control("active");
+  await expect(display).toBeVisible();
+  await control("unavailable");
+  await expect(display).toHaveCount(0);
+  await expect(page.getByText(/could not keep the display on/)).toBeVisible();
+  await control("idle");
+  await expect(page.getByText(/could not keep the display on/)).toHaveCount(0);
+  await expect(power).toBeChecked();
   await page.evaluate(() => window.dispatchEvent(new Event("battery")));
   await expect(page.getByText("Paused on battery. Plug in to resume.")).toBeVisible();
   await battery.click();

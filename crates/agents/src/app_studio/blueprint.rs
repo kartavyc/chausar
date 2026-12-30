@@ -108,7 +108,7 @@ fn block(v: &Value) -> bool {
     }
 }
 
-fn check(v: &Value) -> bool {
+pub(super) fn check(v: &Value) -> bool {
     text(&v["name"])
         && v["steps"].as_array().is_some_and(|steps| {
             steps.len() <= 50

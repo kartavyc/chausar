@@ -1,4 +1,5 @@
 /** The conversation, newest at the bottom. Only what is on screen is in the page. */
+import type { ChatHandoff } from "@/contracts";
 import { ReplyMessage, ReplySide } from "./reply-side";
 import { useVirtualizer, defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
@@ -37,7 +38,7 @@ import { useChatBackdrop } from "./backdrop";
 import { recordSection } from "./record-markdown";
 import { AgentMailPlacement } from "./agent-mail";
 import { useMcpReconnectCards } from "./mcp-reconnect";
-import { PendingQuestions, pendingQuestions } from "./pending-questions";
+import { PendingQuestions, pendingQuestions, usePendingApprovals } from "./pending-questions";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -45,11 +46,12 @@ const sameSender = (a: Message, b: Message) =>
   (a.sender.kind !== "person" || b.sender.kind !== "person" || a.sender.device_id === b.sender.device_id) &&
   (a.sender.kind !== "agent" || b.sender.kind !== "agent" || a.sender.agent_id === b.sender.agent_id);
 
-type Jump = { signal?: AbortSignal; find?: boolean; question?: string };
+type Jump = { signal?: AbortSignal; find?: boolean; question?: string; approval?: string };
 export type TranscriptHandle = { goTo: (id: string, options?: Jump) => Promise<void>; toEnd: () => void };
 
 export function TranscriptView({
   data,
+  handoffs,
   conversation,
   beside,
   jump,
@@ -64,6 +66,7 @@ export function TranscriptView({
   ref,
 }: {
   data: ReturnType<typeof useTranscript>;
+  handoffs?: ChatHandoff[];
   conversation: Conversation;
   beside: boolean;
   jump: boolean;
@@ -118,17 +121,19 @@ export function TranscriptView({
   const providers = useOp("providers.list", {}, { enabled: canSeeProviders });
   const visibleProviders = canSeeProviders && !providers.error ? providers.data : undefined;
   const labels = useMemo(() => replyLabels(visibleProviders ?? []), [visibleProviders]);
-  const mayAnswer = useMay("messages.answer");
+  const canRead = useMay("messages.get");
   const showQuestions =
-    mayAnswer &&
-    canChat &&
+    useMay("messages.answer") &&
+    canRead &&
+    !!reactionReader &&
     !readOnly &&
-    conversation.state === "open" &&
-    (!conversation.channel_state || conversation.channel_state === "open");
+    conversation.origin !== "history_import" &&
+    workspace === conversation.workspace_id;
   const questions = useMemo(
-    () => (showQuestions ? pendingQuestions(messages, (id) => store.partsOf(id)) : []),
-    [messages, showQuestions, store],
+    () => (showQuestions ? pendingQuestions(messages, (id) => store.partsOf(id), conversation) : []),
+    [messages, showQuestions, store, conversation],
   );
+  const approvals = usePendingApprovals(conversation, data, showQuestions);
   const again = useMemo(() => writtenAgain(messages), [messages]);
   const reconnect = useMcpReconnectCards(messages, conversation.workspace_id, !readOnly);
   const position = usePlaceInChat(store, beside, jump);
@@ -148,10 +153,10 @@ export function TranscriptView({
       (range: Range) => {
         const rows = new Set(defaultRangeExtractor(range));
         if (pinned !== undefined) rows.add(pinned);
-        for (const question of questions) rows.add(question.row);
+        for (const item of [...questions, ...approvals]) rows.add(item.row);
         return [...rows].sort((a, b) => a - b);
       },
-      [pinned, questions],
+      [pinned, questions, approvals],
     ),
     overscan: 6,
     paddingEnd: 8,
@@ -181,7 +186,7 @@ export function TranscriptView({
   );
 
   const goTo = useCallback(
-    async (id: string, { signal: cancel, find, question }: Jump = {}) => {
+    async (id: string, { signal: cancel, find, question, approval }: Jump = {}) => {
       if (cancel?.aborted) return;
       const signal = seek();
       cancel?.addEventListener("abort", dismiss, { once: true, signal });
@@ -223,9 +228,11 @@ export function TranscriptView({
             const view = box.current?.getBoundingClientRect();
             if (!row || !view || row.bottom <= view.top || row.top >= view.bottom) return retry();
             dismiss();
-            if (question) {
+            if (question || approval) {
               const card = message?.querySelector<HTMLElement>(
-                `[data-chat-question="${CSS.escape(question)}"]`,
+                approval
+                  ? `[data-chat-approval="${CSS.escape(approval)}"]`
+                  : `[data-chat-question="${CSS.escape(question!)}"]`,
               );
               card?.scrollIntoView({ block: "nearest" });
               card?.focus({ preventScroll: true });
@@ -298,7 +305,11 @@ export function TranscriptView({
       {batch && <CatchUpBar batch={batch} index={index} v={v} dismiss={dismiss} />}
       <PendingQuestions
         questions={questions}
-        open={({ message, id }) => void goTo(message, { question: id })}
+        approvals={approvals}
+        handoffs={handoffs}
+        open={(item) =>
+          void goTo(item.message, "approval" in item ? { approval: item.id } : { question: item.id })
+        }
       />
       <div
         ref={box}

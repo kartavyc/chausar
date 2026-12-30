@@ -5,6 +5,7 @@ use crate::{
     report_calendar::{self, ReportCalendarCheck},
     report_html,
     report_research::{self, ReportEvidence},
+    report_run::{self, ReportRunCheck},
     store::{self, Dashboard},
 };
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Op, Result, Tx, new_id, op::Registry, shown::Shown};
@@ -21,6 +22,8 @@ struct ReportPreviewIn {
     calendar: Option<ReportCalendarCheck>,
     #[serde(default)]
     research: Option<Vec<ReportEvidence>>,
+    #[serde(default)]
+    brief: Option<ReportRunCheck>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +39,8 @@ struct ReportSave {
     calendar: Option<ReportCalendarCheck>,
     #[serde(default)]
     research: Option<Vec<ReportEvidence>>,
+    #[serde(default)]
+    brief: Option<ReportRunCheck>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -200,7 +205,11 @@ async fn verify_sources(
     body: &str,
     calendar: Option<&ReportCalendarCheck>,
     research: Option<&[ReportEvidence]>,
+    brief: Option<&ReportRunCheck>,
 ) -> Result<()> {
+    if let Some(check) = brief {
+        check.verify(c, format, body).await?;
+    }
     if let Some(check) = calendar {
         check.verify(c, format, body).await?;
     }
@@ -213,14 +222,21 @@ async fn verify_sources(
 // Re-read through the caller's own local operations. If a commit races that
 // read, retry the read under a fresh observation, never the dashboard write.
 async fn save<T>(c: &Ctx, input: &ReportSave, mut action: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
-    if input.calendar.is_none() && input.research.is_none() {
+    if input.calendar.is_none() && input.research.is_none() && input.brief.is_none() {
         return c.write(action);
     }
     let observer = c.k.db().observe_commits()?;
     for _ in 0..3 {
         let version = observer.version()?;
-        verify_sources(c, &input.format, &input.body, input.calendar.as_ref(), input.research.as_deref())
-            .await?;
+        verify_sources(
+            c,
+            &input.format,
+            &input.body,
+            input.calendar.as_ref(),
+            input.research.as_deref(),
+            input.brief.as_ref(),
+        )
+        .await?;
         match c.write(|tx| {
             if observer.version()? != version {
                 return Ok(Err(action));
@@ -231,17 +247,24 @@ async fn save<T>(c: &Ctx, input: &ReportSave, mut action: impl FnOnce(&Tx) -> Re
             Err(retry) => action = retry,
         }
     }
-    Err(if input.research.is_some() { report_research::changed() } else { report_calendar::changed() })
+    Err(if input.brief.is_some() {
+        report_run::changed()
+    } else if input.research.is_some() {
+        report_research::changed()
+    } else {
+        report_calendar::changed()
+    })
 }
 
 pub fn register(o: &mut Registry) {
     report_calendar::register(o);
+    report_run::register(o);
     o.add(Op::read("dashboards.report_preview","Preview a report page")
         .describe("Check up to 64 KiB of static html or markdown. Use headings, paragraphs, lists and tables. No scripts, links, images, forms or remote content. Nothing is saved."),
         |c:Ctx,i:ReportPreviewIn| async move {
             c.workspace()?;
             let preview = report_html::preview(&i.format,&i.body)?;
-            verify_sources(&c, &i.format, &i.body, i.calendar.as_ref(), i.research.as_deref()).await?;
+            verify_sources(&c, &i.format, &i.body, i.calendar.as_ref(), i.research.as_deref(), i.brief.as_ref()).await?;
             Ok(preview)
         });
     o.add(Op::write("dashboards.report_save","Save a report page")

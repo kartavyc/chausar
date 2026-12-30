@@ -109,14 +109,19 @@ pub(super) fn membership(tx: &Tx, kind: &str, prior: Option<&Grant>, granted: Op
     )
 }
 
-pub(in crate::devices) fn admin(tx: &Tx, ws: &str, id: &str, enabled: bool) -> Result<()> {
+pub(in crate::devices) fn admin(tx: &Tx, ws: &str, id: &str, enabled: bool, reader: bool) -> Result<()> {
     let (name, member, room): (String, String, String) = tx.query_row(
         "SELECT d.name,CASE d.team_room WHEN t.first_id THEN t.first_name WHEN t.second_id THEN t.second_name ELSE '' END,w.name
          FROM devices d JOIN device_teams t ON t.shared_id=? JOIN workspaces w ON w.id=t.shared_id WHERE d.id=?",
         [ws, id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let kind = if enabled { "admin_granted" } else { "admin_ended" };
+    let kind = match (reader, enabled) {
+        (true, true) => "history_granted",
+        (true, false) => "history_ended",
+        (false, true) => "admin_granted",
+        (false, false) => "admin_ended",
+    };
     let scope = AccessScope {
         role: Role::Member,
         rooms: Some(vec![room]),
@@ -167,7 +172,7 @@ pub(super) fn register(s: &mut Setup) {
             c.read(|db| {
                 let db = db.unchecked_transaction()?;
                 if !c.is_host_owner() || c.model_request().is_some() || c.approval().is_some() {
-                    team_admin::delegation(&c, &db)?;
+                    team_admin::check_history(&c, &db)?;
                 }
                 let mut q = db.prepare(
                     "SELECT change FROM device_team_history WHERE shared_id=? ORDER BY seq DESC LIMIT 500",

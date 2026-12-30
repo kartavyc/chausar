@@ -320,3 +320,103 @@ async fn scoped_admin_preserves_legacy_scope_and_custom_role_caps() {
     assert!(manager.call(LOG, json!({})).await.is_err());
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn history_only_replaces_management_without_exposing_private_changes_or_authorizing_limits() {
+    let f = Workshop::new().await;
+    let Workshop { k, host, manager, ws, a, .. } = &f;
+    let sessions = k.ext::<Sessions>().unwrap();
+    let other = testkit::first_workspace(k);
+    host.call("devices.set_role", json!({"id":OTHER,"role":"viewer"})).await.unwrap();
+    host.call("devices.set_role", json!({"id":MEMBER,"role":"viewer"})).await.unwrap();
+    assert!(manager.call(LOG, json!({})).await.is_err());
+    designate(host, Some(MANAGER)).await;
+    let old_limits = delegated(&manager.call(REVIEW_OTHER, json!({})).await.unwrap());
+    let review = host.call(CANDIDATES, json!({})).await.unwrap();
+    assert_eq!(review["history_only"], false);
+    let read = json!({"revision":review["revision"],"device_id":MANAGER,"history_only":true});
+    for invalid in [
+        json!({"revision":review["revision"],"history_only":true}),
+        json!({"revision":review["revision"],"device_id":MANAGER,"history_only":true,"targets":{(EXTRA):[a]}}),
+        json!({"revision":review["revision"],"device_id":OTHER,"history_only":true}),
+    ] {
+        assert!(host.call(DESIGNATE, invalid).await.is_err());
+    }
+    assert!(manager.call(DESIGNATE, read.clone()).await.is_err());
+    let (_, old) = sessions.open(MANAGER);
+    host.call(DESIGNATE, read.clone()).await.unwrap();
+    assert!(old.is_cancelled());
+    assert!(host.call(DESIGNATE, read).await.is_err());
+    let review = host.call(CANDIDATES, json!({})).await.unwrap();
+    assert_eq!(review["history_only"], true);
+    assert_eq!(review["current"], MANAGER);
+    assert!(review["current_targets"].is_null());
+    assert!(host.call(DESIGNATE, json!({"revision":review["revision"],"device_id":TWIN})).await.is_err());
+    let reader = login(k, MANAGER, ws);
+    let me = reader.call("people.me", json!({})).await.unwrap();
+    let may = me["may"].as_array().unwrap();
+    assert_eq!(me["role"], "member");
+    assert!(may.contains(&json!(LOG)));
+    for (op, input) in [
+        (REVIEW_OTHER, json!({})),
+        (LOWER, old_limits),
+        ("devices.history", json!({})),
+        ("devices.list", json!({})),
+        (CANDIDATES, json!({})),
+    ] {
+        assert!(!may.contains(&json!(op)), "{op}");
+        assert!(reader.call(op, input).await.is_err(), "{op}");
+    }
+    for denied in [
+        login(k, TWIN, ws),
+        login(k, MANAGER, &other),
+        reader.clone().with_model_request("fixture".into()),
+        person(k, MANAGER, Role::Member, Some(ws)),
+    ] {
+        assert!(denied.call(LOG, json!({})).await.is_err());
+    }
+    let log = reader.call(LOG, json!({})).await.unwrap();
+    assert_eq!(log, host.call(LOG, json!({})).await.unwrap());
+    assert_eq!(log[0]["kind"], "history_granted");
+    assert_eq!(log[1]["kind"], "admin_ended");
+    assert_eq!(log[3]["kind"], "role");
+    assert!(log[3].to_string().contains("Orders"));
+    for private in ["Private desk", OTHER, MEMBER, MANAGER, &other] {
+        assert!(!log.to_string().contains(private));
+    }
+    let owner_log = host.call("devices.history", json!({})).await.unwrap();
+    assert!(owner_log.to_string().contains(OTHER));
+    assert_eq!(owner_log[0]["kind"], "history_granted");
+    let (_, open) = sessions.open(MANAGER);
+    designate(host, None).await;
+    assert!(open.is_cancelled());
+    assert!(reader.call(LOG, json!({})).await.is_err());
+    assert_eq!(host.call(LOG, json!({})).await.unwrap()[0]["kind"], "history_ended");
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn history_only_ends_on_role_change_and_does_not_return_on_reconnect() {
+    let f = Workshop::new().await;
+    let Workshop { k, host, manager, ws, .. } = &f;
+    let grant = || async {
+        let review = host.call(CANDIDATES, json!({})).await.unwrap();
+        let input = json!({"revision":review["revision"],"device_id":MANAGER,"history_only":true});
+        host.call(DESIGNATE, input).await.unwrap();
+        assert!(manager.call(LOG, json!({})).await.is_ok());
+        k.ext::<Sessions>().unwrap().open(MANAGER).1
+    };
+    let live = grant().await;
+    for role in ["viewer", "member"] {
+        host.call("devices.set_role", json!({"id":MANAGER,"role":role})).await.unwrap();
+        assert!(live.is_cancelled());
+        assert!(manager.call(LOG, json!({})).await.is_err());
+        assert!(login(k, MANAGER, ws).call(LOG, json!({})).await.is_err());
+    }
+    let live = grant().await;
+    host.call("devices.revoke", json!({"id":MANAGER})).await.unwrap();
+    assert!(live.is_cancelled());
+    assert!(manager.call(LOG, json!({})).await.is_err());
+    assert!(host.call(CANDIDATES, json!({})).await.unwrap()["current"].is_null());
+    k.shutdown().await;
+}

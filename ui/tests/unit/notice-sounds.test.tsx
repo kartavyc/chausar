@@ -57,6 +57,7 @@ class LocalNotice {
   static permission = "granted";
   static requestPermission = vi.fn();
   close = vi.fn();
+  onclick?: () => void;
   constructor(
     public title: string,
     public options: NotificationOptions,
@@ -201,4 +202,23 @@ it("fails quiet on revocation, a desktop shell, disabled notices or a browser th
   );
   expect(send()).toBeUndefined();
   expect(shown).toHaveLength(0);
+});
+
+it("retires the old grouped click when another device answers one question without replaying the other", async () => {
+  await refresh();
+  lines = [line("agent_help", "main", "side"), line("needs_you", "file")];
+  await refresh();
+  expect(shown).toHaveLength(2);
+  const group = shown[0]!;
+  lines = [line("agent_help", "side"), line("needs_you", "file")];
+  await refresh();
+  expect(group.close).toHaveBeenCalledOnce();
+  expect(shown[1]!.close).not.toHaveBeenCalled();
+  expect(shown).toHaveLength(2);
+  group.onclick!();
+  expect(open).not.toHaveBeenCalled();
+  lines = [line("agent_help", "side", "new")];
+  await refresh();
+  expect(shown).toHaveLength(3);
+  expect(shown[1]!.close).toHaveBeenCalledOnce();
 });

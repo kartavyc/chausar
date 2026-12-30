@@ -1,3 +1,4 @@
+import { ChatOrigin } from "./decision-chat";
 import { useState } from "react";
 import { language, t } from "@/i18n";
 import { Button, Dialog } from "@/kit";
@@ -52,6 +53,7 @@ export function QuestionReaction({
             </>
           }
         >
+          <ChatOrigin />
           <p className="whitespace-pre-wrap wrap-anywhere" dir="auto">
             {question}
           </p>

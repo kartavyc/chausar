@@ -36,11 +36,14 @@ export type RuntimeSupport =
 
 export function checkRuntimeSupport(meta: Pick<ProjectMeta, "runtime" | "runtimeName">): RuntimeSupport {
   if (meta.runtime === "declarative") return { supported: true };
-  const runtime = meta.runtimeName?.trim() || (meta.runtime === "godot" ? "Godot" : t("External runtime"));
+  const runtime = meta.runtime === "godot" ? "Godot" : meta.runtimeName?.trim() || t("External runtime");
   return {
     supported: false,
     runtime,
-    reason: t("App Studio cannot preview projects that use {runtime}.", { runtime }),
+    reason:
+      meta.runtime === "godot"
+        ? t("Godot is unavailable in App Studio. No test ran.")
+        : t("App Studio cannot test this kind of project. No test ran."),
     recovery:
       meta.runtime === "godot"
         ? t("Open this project in Godot to try it.")
@@ -234,13 +237,13 @@ function hasMetricInputs(block: MetricBlock, state: AppState) {
   }
 }
 
-function describeValue(value: string | number | boolean) {
+export function describeValue(value: string | number | boolean) {
   if (typeof value === "boolean") return value ? t("Yes") : t("No");
   if (typeof value === "string") return value === "" ? t("(Empty)") : `“${value}”`;
   return String(value);
 }
 
-function evaluateAssertion(bp: AppBlueprint, state: AppState, a: TestAssertion): AssertionResult {
+export function evaluateAssertion(bp: AppBlueprint, state: AppState, a: TestAssertion): AssertionResult {
   const unavailable = (label: string) => ({
     label,
     expected: a.kind === "state_equals" ? describeValue(a.expected) : String(a.expected),

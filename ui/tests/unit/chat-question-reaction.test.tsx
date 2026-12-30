@@ -232,3 +232,58 @@ it("keeps a pending option with its original reader and question across remounts
   await render([question], "reader-b");
   expect(buttons("Packed")).toHaveLength(1);
 });
+
+it("keeps the pending submission across a large history of unrelated answered questions", async () => {
+  const slow = Promise.withResolvers<void>();
+  mutate.mockReturnValueOnce(slow.promise);
+  const current = { ...first, options: ["Ready"] };
+  await render([current]);
+  await click("Ready");
+  await render(
+    Array.from({ length: 70 }, (_, index) => ({
+      ...second,
+      id: "qst_older_" + index,
+      answer: "Already done",
+    })),
+  );
+  await render([current]);
+  expect(buttons("Answer")[0]?.getAttribute("aria-busy")).toBe("true");
+  await click("Ready");
+  await act(async () => slow.resolve());
+  expect(mutate).toHaveBeenCalledTimes(1);
+});
+
+it("keeps three types of requests distinct without exposing private handoff details or taking action", async () => {
+  const open = vi.fn();
+  const approval = {
+    id: "apr_file",
+    text: "Write label.txt",
+    message: "msg_a",
+    row: 1,
+    approval: true as const,
+  };
+  const request = {
+    tab: "private-tab",
+    request: "private-request",
+    state: "asked" as const,
+    live: true,
+    clear_checkout: false,
+  };
+  await act(async () =>
+    root.render(
+      <PendingQuestions
+        questions={[{ ...first, message: "msg_a", row: 1 }]}
+        approvals={[approval]}
+        handoffs={[request]}
+        open={open}
+      />,
+    ),
+  );
+  expect(dom.body.find((e) => e.tagName === "NAV")[0]?.getAttribute("aria-label")).toBe("Open requests");
+  expect(buttons(first.text)).toHaveLength(1);
+  expect(buttons("Browser handoff")).toHaveLength(1);
+  expect(dom.body.textContent).not.toContain("private-");
+  await click("Review approval · Write label.txt");
+  expect(open).toHaveBeenCalledExactlyOnceWith(approval);
+  expect(mutate).not.toHaveBeenCalled();
+});

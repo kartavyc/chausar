@@ -1,3 +1,4 @@
+import { ChatOrigin } from "./decision-chat";
 import { Hand } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useCall, useHasAll, useOp, useWorkspace } from "@/engine";
@@ -20,42 +21,28 @@ const needs = [
   "browser.input",
 ] as const;
 
-export function BrowserHandoffs({
+export function useBrowserHandoffs({
   chat,
   writes,
   beside,
+  enabled = true,
 }: {
   chat: string;
   writes: boolean;
   beside?: boolean;
+  enabled?: boolean;
 }) {
   const owner = useOwner();
   const supported = useHasAll(needs);
   const workspace = useWorkspace().id;
   const { path, query } = usePlace();
-  if (!owner || !supported || (!beside && path !== "/chat/" + chat) || query.get("compact") === "1")
-    return null;
-  return (
-    <PendingHandoffs
-      key={JSON.stringify([workspace, chat])}
-      chat={chat}
-      writes={writes && !beside}
-      beside={beside}
-    />
-  );
-}
-
-type HandoffAction = "take" | "open" | "return";
-
-function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boolean; beside?: boolean }) {
-  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  // A paired owner can see that help is needed, but only the host can
-  // control a requested tab. Never open a panel or offer input remotely.
-  const host = !me.error && me.data?.host_owner === true;
+  const visible =
+    enabled && !!owner && supported && (!!beside || path === "/chat/" + chat) && query.get("compact") !== "1";
   const requests = useOp(
     "browser.chat_handoffs",
     { conversation_id: chat },
     {
+      enabled: visible,
       topics: [
         "browser_tabs",
         "browser_profiles",
@@ -68,19 +55,55 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
       every: 3000,
     },
   );
+  const items =
+    visible && !requests.error
+      ? (requests.data ?? []).filter((item) => item.state === "asked" || item.state === "person")
+      : [];
+  const cards = visible && (
+    <PendingHandoffs
+      key={JSON.stringify([workspace, chat])}
+      chat={chat}
+      writes={writes && !beside}
+      beside={beside}
+      items={items}
+      refetch={requests.refetch}
+    />
+  );
+  return { items, cards };
+}
+
+type HandoffAction = "take" | "open" | "return";
+
+function PendingHandoffs({
+  chat,
+  writes,
+  beside,
+  items,
+  refetch,
+}: {
+  chat: string;
+  writes: boolean;
+  beside?: boolean;
+  items: ChatBrowserHandoff[];
+  refetch: () => Promise<unknown>;
+}) {
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  // A paired owner can see that help is needed, but only the host can
+  // control a requested tab. Never open a panel or offer input remotely.
+  const host = !me.error && me.data?.host_owner === true;
   const call = useCall();
   const { query } = usePlace();
   const panel = query.get("panel");
   const pending = useRef<AbortController | null>(null);
   const mayOpen = useRef(writes && host);
-  const latest = useRef(requests.data);
+  const latest = useRef(items);
   const liveStatus = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState<{ request: string; action: HandoffAction }>();
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   useLayoutEffect(() => {
     mayOpen.current = writes && host;
-    latest.current = requests.error ? undefined : requests.data;
-  }, [writes, host, requests.data, requests.error]);
+    latest.current = items;
+  }, [writes, host, items]);
   useLayoutEffect(
     () => () => {
       pending.current?.abort();
@@ -125,17 +148,21 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
         if (current()) openPanel("browser-tab", item.tab);
       }
     } catch (error) {
-      if (!work.signal.aborted)
+      if (!work.signal.aborted) {
+        const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
         setNotice({
           text:
-            error && typeof error === "object" && "code" in error && error.code === "uncertain"
+            code === "uncertain" || code === "timeout"
               ? t("The connection dropped. Check who has control before continuing.")
-              : t("The browser request could not be updated. Check its current state and try again."),
+              : code === "not_allowed_now" || code === "not_found" || code === "conflict"
+                ? t("This tab request changed or ended. Check the current request before continuing.")
+                : t("The browser request could not be updated. Check its current state and try again."),
           error: true,
         });
+      }
     } finally {
       // Do not unlock a stale Take or Hand back button while the new state loads.
-      if (pending.current === work) await requests.refetch();
+      if (pending.current === work) await refetch();
       if (pending.current === work) {
         pending.current = null;
         setBusy(undefined);
@@ -143,9 +170,6 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
     }
   }
 
-  const items = requests.error
-    ? []
-    : (requests.data ?? []).filter((item) => item.state === "asked" || item.state === "person");
   if (!items.length && !notice) return null;
   return (
     <div className="mb-2 max-h-48 space-y-2 overflow-y-auto">
@@ -206,6 +230,8 @@ function BrowserHandoffCard({
   const asked = item.state === "asked";
   return (
     <section
+      data-chat-handoff={item.request}
+      tabIndex={-1}
       aria-labelledby={heading}
       className="min-w-0 rounded-xl border border-line bg-surface p-3 text-sm wrap-anywhere"
     >
@@ -213,6 +239,7 @@ function BrowserHandoffCard({
         <Hand size={15} className="shrink-0 text-accent-text" aria-hidden />
         {number ? t("Browser handoff {n}", { n: number }) : t("Browser handoff")}
       </h3>
+      <ChatOrigin />
       <RequestOrigin chat={chat} item={item} />
       <p id={status} role="status" className="mt-1 text-fg2">
         {!item.live

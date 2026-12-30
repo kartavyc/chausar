@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "ui/tests/e2e/decision-paired.spec.ts",
-        "note": "Home and chat share question choices and drafts. Paired screens reconcile competing decisions, expiry and lost acknowledgements across reconnects. The host retains private browser control. Physical push delivery and native phone notifications remain unverified."
+        "file": "ui/tests/e2e/decision-overlap.spec.ts",
+        "note": "Chat preserves unsent answers when questions, file decisions and browser handoffs overlap. Tests cover a side chat, restart, linked replies, stale notices and missed acknowledgements. Physical phone notifications remain unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -545,9 +545,9 @@
       },
       {
         "id": "OB-workspace-024",
-        "status": "partial",
-        "file": "ui/tests/e2e/app-studio.spec.ts",
-        "note": "Bounded tests follow the local preview’s keyboard and pointer controls. A saved change to either project file retires the result. Completing custom steps is separate from passing assertions. External runtimes and native games remain unsupported."
+        "status": "tested",
+        "file": "crates/agents/tests/app_studio_testing.rs",
+        "note": "Project agents can run bounded pointer and keyboard steps on their saved preview, inspect results and distinguish steps from assertions. A change to either file invalidates the result. The desktop identifies imported Godot folders and explains the missing runtime without running native code."
       },
       {
         "id": "OB-workspace-025",
@@ -858,8 +858,8 @@
       {
         "id": "OB-computer_use-003",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/tests/packaged_tray.py",
-        "note": "Stop one session or all sessions from the Mac tray. A stale Stop click could not stop its replacement. A fresh click stopped only the selected handover. The tray uses session numbers for privacy. Automatic display wake and real hardware control remain open."
+        "file": "apps/desktop/src-tauri/src/awake/mac/tests.rs",
+        "note": "Mac tray controls stop one session or all sessions. With owner permission, verified computer work keeps the display awake. Battery use requires separate permission. Native tests use a stand-in power helper. The tray uses session numbers and physical display behaviour remains unverified."
       },
       {
         "id": "OB-computer_use-004",
@@ -1189,7 +1189,7 @@
         "id": "OB-remote-009",
         "status": "partial",
         "file": "ui/tests/e2e/access-history.spec.ts",
-        "note": "The owner can review the newest 500 access changes, identify devices after renames and removals, and inspect custom roles and effective agent access. Delegates see only their shared team. Earlier rows lack device references. Server-wide administrator reading remains open."
+        "note": "Owners can read the latest 500 changes and delegate read-only history for a shared team. A read-only grant replaces management access on that device. Server-wide history stays owner-only and older changes lack device references."
       },
       {
         "id": "OB-remote-010",
@@ -1362,8 +1362,8 @@
       {
         "id": "OB-dashboards-007",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-report-calendar.spec.ts",
-        "note": "Five built-in report starters cover business figures, day plans, meetings, status and research. Local tests check cited figures, estimates, timed and all-day entries, changed evidence and dated revisions. Chat requests stop at an editable draft. Automatic generation from third-party agent templates remains unverified."
+        "file": "ui/tests/e2e/dashboard-report-assistant.spec.ts",
+        "note": "Five built-in starters can turn a completed assistant request into an editable report on an existing dashboard. Tests check cited records, changed appointments, missing evidence and owner review before saving. Third-party templates and live providers remain unverified."
       },
       {
         "id": "OB-files-001",

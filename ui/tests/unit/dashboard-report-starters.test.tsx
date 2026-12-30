@@ -1,7 +1,8 @@
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Dashboard, Query, Summary, ThreadRow } from "@/contracts";
+import type { Agent, Dashboard, Query, Run, Summary, ThreadRow } from "@/contracts";
+import { reportTopic, toolsFor, supportsReport } from "@/features/dashboards/report-assistant";
 import { ReportEditor } from "@/features/dashboards/report-editor";
 import { candidates, inboxLines, withInbox } from "@/features/dashboards/report-inbox";
 import { ReportRequests } from "@/features/dashboards/report-requests";
@@ -55,6 +56,16 @@ vi.mock("@/kit", async () => ({
     state.change.set(0, (value) => onChange!({ target: { value } } as never));
     return <span>{value}</span>;
   },
+  Select: () => null,
+  Checkbox: ({
+    checked,
+    label,
+    onChange,
+  }: {
+    checked: boolean;
+    label: string;
+    onChange: (v: boolean) => void;
+  }) => <button onClick={() => onChange(!checked)}>{label}</button>,
   Segmented: () => null,
   toast: vi.fn(),
   Button: ({ children, why, onClick }: ComponentProps<"button"> & { why?: string }) => (
@@ -637,5 +648,113 @@ it("keeps the reviewed evidence identity through save and offers only a local re
   await click("Remove from report");
   await click("Preview report");
   expect(state.call.mock.calls[5]![1]).not.toHaveProperty("research");
+  expect(done).not.toHaveBeenCalled();
+});
+
+it("recognises only matching finished owner requests in either language and keeps tools read-only", () => {
+  const reporter = { state: "active", tools: ["money.summary", "objects.*"] } as Agent;
+  expect(supportsReport(reporter, "figures")).toBe(true);
+  expect(supportsReport(reporter, "meeting")).toBe(true);
+  expect(supportsReport({ ...reporter, tools: ["files.*"] }, "meeting")).toBe(false);
+  expect(supportsReport({ ...reporter, state: "paused" }, "figures")).toBe(false);
+  const zone = "Asia/Kolkata";
+  for (const language of ["hi", "en"] as const) {
+    prefs.set((p) => ({ ...p, language }));
+    for (const topic of topics) {
+      const run = {
+        kind: "ask",
+        actor: { kind: "owner" },
+        state: "done",
+        created_at: Date.parse("2026-12-29T18:35Z"),
+        title: starter(topic).title + " · 2026-12-30",
+        tools: [...toolsFor[topic]],
+      } as Run;
+      expect(reportTopic(run, zone)).toBe(topic);
+      expect(reportTopic({ ...run, tools: [...run.tools!, "tasks.create"] }, zone)).toBeUndefined();
+      expect(
+        reportTopic({ ...run, actor: { kind: "agent", agent_id: "helper", run_id: "one" } }, zone),
+      ).toBeUndefined();
+      expect(reportTopic({ ...run, state: "failed" }, zone)).toBeUndefined();
+      expect(reportTopic({ ...run, kind: "chat" }, zone)).toBeUndefined();
+    }
+  }
+});
+
+it("preserves an edited request, reuses its key after a lost reply and only asks on an explicit press", async () => {
+  const agent = { id: "lead", name: "Chausar", lead: true, state: "active", workspace_id: "shop" };
+  state.read.mockImplementation((op) =>
+    op === "agents.list" ? { data: [agent] } : op === "runs.list" ? { data: [] } : { data: summary },
+  );
+  const base = { id: "board", title: "Paper" } as Dashboard;
+  await act(async () => root.render(<ReportRequests boards={[base]} start={vi.fn()} />));
+  await click("Business figures");
+  await act(async () => state.change.get(5)!("Check a disputed sale."));
+  await click("Prepare with AI");
+  expect(host.textContent).toContain("Check a disputed sale.");
+  expect(state.call).not.toHaveBeenCalled();
+  state.call
+    .mockRejectedValueOnce({ code: "uncertain", message: "Check again." })
+    .mockResolvedValueOnce({ run_id: "r" })
+    .mockResolvedValueOnce({ id: "r", workspace_id: "shop", agent_id: "lead", conversation_id: "c" });
+  await click("Ask in chat");
+  await click("Check or retry task");
+  const input = state.call.mock.calls[0]![1];
+  expect(input).toMatchObject({
+    agent_id: "lead",
+    background: true,
+    key: expect.any(String),
+    tools: ["money.summary"],
+    prompt: expect.stringContaining("Check a disputed sale."),
+  });
+  expect(input.prompt).not.toMatch(/payment-a|2,550/);
+  expect(state.call.mock.calls[1]![1]).toEqual(input);
+  expect(state.go).toHaveBeenCalledExactlyOnceWith("/chat/c");
+});
+
+it("checks the exact selected lines again at save and keeps notes on a source conflict", async () => {
+  const base = {
+    id: "board",
+    title: "Print shop",
+    version: 1,
+    pages: [],
+    created_at: 1,
+    updated_at: 1,
+    created_by: "owner",
+    published: false,
+  } satisfies Dashboard;
+  const source = {
+    run_id: "run-secret",
+    conversation_id: "chat-secret",
+    topic: "status",
+    language: "en",
+  } as const;
+  const draft = {
+    heading: "Work · Asia/Kolkata\n\n## From the records\n",
+    title: "Status update",
+    rows: ["Task · Trim paper", "Task · Private job"],
+    revision: "revision-secret",
+    more: false,
+  };
+  const done = vi.fn();
+  await act(async () =>
+    root.render(
+      <ReportEditor draft={{ base, brief: { source, draft } }} current={base} close={vi.fn()} done={done} />,
+    ),
+  );
+  await click("Private job");
+  await act(async () => state.change.get(2)!("<paper>\n# Check"));
+  state.call
+    .mockResolvedValueOnce({ html: "<p>Preview</p>" })
+    .mockRejectedValueOnce({ code: "conflict", get: () => "run", message: "Check records again." });
+  await click("Preview report");
+  const sent = state.call.mock.calls[0]![1];
+  expect(sent.brief).toEqual({ source, revision: draft.revision, rows: [0] });
+  expect(sent.body).toContain(draft.heading + "\n- Task · Trim paper");
+  expect(sent.body).toContain("\\<paper\\> \\# Check");
+  expect(sent.body).not.toMatch(/Private|secret/);
+  await click("Save report");
+  expect(state.call.mock.calls[1]![1]).toMatchObject(sent);
+  expect(host.textContent).toContain("Check records again.");
+  expect(host.textContent).toContain("<paper>");
   expect(done).not.toHaveBeenCalled();
 });

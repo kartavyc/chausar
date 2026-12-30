@@ -4,6 +4,13 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Test a saved app": "सहेजे हुए ऐप की जाँच करें",
+  "This app cannot be tested in App Studio.": "ऐप स्टूडियो में इस ऐप की जाँच नहीं हो सकती।",
+  "Check the project and app files in Files, or try a local sample app.":
+    "फ़ाइलों में प्रोजेक्ट और ऐप की फ़ाइलें जाँचें या कोई नमूना ऐप आज़माएँ।",
+  "Choose a saved check or up to 50 steps and 50 expected results.":
+    "कोई सहेजी हुई जाँच चुनें या अधिकतम 50 चरण और 50 अपेक्षित नतीजे दें।",
+  "Check the control names and try fewer steps.": "नियंत्रणों के नाम जाँचें और कम चरणों में फिर कोशिश करें।",
   "Review work from linked devices": "जुड़े डिवाइसों से आया काम देखें",
   "Only the owner on this computer can review linked device activity.":
     "इस कंप्यूटर पर सिर्फ़ मालिक जुड़े डिवाइसों की गतिविधि देख सकते हैं।",

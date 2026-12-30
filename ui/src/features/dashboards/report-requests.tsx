@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { Button, Field, Menu, Textarea, cx } from "@/kit";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
+import { ReportAssistant } from "./report-assistant";
 import { ReportSources } from "./report-sources";
 import { starter, topics, workspaceDay, requestFor, type Topic } from "./report-starters";
 
@@ -31,7 +32,7 @@ export function StarterChoices({ selected, choose }: { selected?: Topic; choose:
   );
 }
 
-type Draft = { request: string; context: string };
+type Draft = { request: string; context: string; edited?: boolean };
 const chat = ["conversations.create", "messages.send"] as const;
 
 export function ReportRequests({
@@ -55,6 +56,10 @@ export function ReportRequests({
     if (topic && draft) set({ ...drafts, [topic]: { ...draft, ...patch } });
   };
   const optional = topic === "day" || topic === "figures";
+  const missing =
+    draft &&
+    ((!optional && !draft.context.trim() && t("Fill in the details above first.")) ||
+      (!draft.request.trim() && t("Write your request first.")));
   return (
     <section className="mb-5 @container" aria-label={t("Reports and briefings")}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -104,24 +109,31 @@ export function ReportRequests({
                 rows={5}
                 maxRows={10}
                 value={draft.request}
-                onChange={(e) => change({ request: e.target.value })}
+                onChange={(e) => change({ request: e.target.value, edited: true })}
               />
             </Field>
             <p className="text-sm text-fg2">
               {t("Review the draft in chat before sending. The records shown here aren’t attached.")}
             </p>
-            <Button
-              why={
-                (!optional && !draft.context.trim() && t("Fill in the details above first.")) ||
-                (!draft.request.trim() && t("Write your request first."))
-              }
-              onClick={() => {
-                offer([draft.context.trim(), draft.request.trim()].filter(Boolean).join("\n\n"));
-                go("/chat/new");
-              }}
-            >
-              {t("Open as draft")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {write && (
+                <ReportAssistant
+                  topic={topic}
+                  why={missing}
+                  context={draft.context}
+                  edited={draft.edited ? draft.request : undefined}
+                />
+              )}
+              <Button
+                why={missing}
+                onClick={() => {
+                  offer([draft.context.trim(), draft.request.trim()].filter(Boolean).join("\n\n"));
+                  go("/chat/new");
+                }}
+              >
+                {t("Open as draft")}
+              </Button>
+            </div>
           </div>
           <ReportSources topic={topic} />
         </div>

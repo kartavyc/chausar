@@ -1082,10 +1082,104 @@ export type AppStudioRevision = {
   version: number;
 };
 
+export type AppStudioTestIn = {
+  /** Omit in the project's own chat. Required for a person. */
+  slug?: string | null;
+  /** Pass the source returned by inspection to refuse a newer or replaced project. */
+  source?: AppTestSource | null;
+  /** Choose one saved check, or provide your own steps and optional assertions. */
+  check_id?: string | null;
+  steps?: AppTestStep[] | null;
+  assertions?: AppTestAssertion[] | null;
+  /** May shorten the two-second simulation limit. */
+  max_duration_ms?: number | null;
+};
+
+export type AppStudioTestReport = {
+  slug: string;
+  runtime: string;
+  source?: AppTestSource | null;
+  /** unavailable, ready, passed, failed, steps_completed, empty or time_limit. */
+  status: string;
+  /** Only a simulation can have a result. Inspection and unavailable runtimes never do. */
+  result?: unknown;
+  controls?: unknown;
+  checks?: unknown;
+  reason?: string | null;
+  recovery?: string | null;
+};
+
 export type AppStudioVersionsIn = {
   slug: string;
   /** Show the versions saved before this one. */
   before?: string | null;
+};
+
+export type AppTestAssertion = {
+  kind: "state_equals";
+  stateKey: string;
+  expected: unknown;
+} | {
+  kind: "list_length";
+  stateKey: string;
+  expected: number;
+} | {
+  kind: "list_done_count";
+  stateKey: string;
+  expected: number;
+} | {
+  kind: "metric_equals";
+  blockId: string;
+  expected: string;
+};
+
+export type AppTestFile = {
+  id: string;
+  version: number;
+  sha256: string;
+};
+
+export type AppTestKey = "Enter" | "ArrowUp" | "ArrowDown";
+
+export type AppTestSource = {
+  app: AppTestFile;
+  metadata: AppTestFile;
+};
+
+export type AppTestStep = {
+  kind: "increment";
+  blockId: string;
+  times?: number | null;
+} | {
+  kind: "decrement";
+  blockId: string;
+  times?: number | null;
+} | {
+  kind: "type";
+  blockId: string;
+  text: string;
+} | {
+  kind: "press_key";
+  blockId: string;
+  key: AppTestKey;
+} | {
+  kind: "toggle";
+  blockId: string;
+} | {
+  kind: "choose";
+  blockId: string;
+  value: string;
+} | {
+  kind: "add_item";
+  blockId: string;
+  label: string;
+} | {
+  kind: "toggle_item";
+  blockId: string;
+  index: number;
+} | {
+  kind: "press_action";
+  blockId: string;
 };
 
 export type Application = {
@@ -16268,12 +16362,34 @@ export type ReportPreviewIn = {
   body: string;
   calendar?: ReportCalendarCheck | null;
   research?: ReportEvidence[] | null;
+  brief?: ReportRunCheck | null;
 };
 
 export type ReportRemove = {
   id: string;
   version: number;
   page: string;
+};
+
+export type ReportRunCheck = {
+  source: ReportRunSource;
+  revision: string;
+  rows: number[];
+};
+
+export type ReportRunDraft = {
+  title: string;
+  heading: string;
+  rows: string[];
+  revision: string;
+  more: boolean;
+};
+
+export type ReportRunSource = {
+  run_id: string;
+  conversation_id: string;
+  topic: ReportTopic;
+  language: ReportLanguage;
 };
 
 export type ReportSave = {
@@ -16285,7 +16401,10 @@ export type ReportSave = {
   body: string;
   calendar?: ReportCalendarCheck | null;
   research?: ReportEvidence[] | null;
+  brief?: ReportRunCheck | null;
 };
+
+export type ReportTopic = "figures" | "day" | "meeting" | "status" | "research";
 
 export type RepositoryFile = {
   path: string;
@@ -18553,7 +18672,9 @@ export type SetTeamAdmin = {
   revision: string;
   /** Omit to withdraw the current delegation. */
   device_id?: string | null;
-  /** Exact devices and agent IDs. Omission retains the original two-person mode. */
+  /** Read shared history without reviewing or changing anyone's limits. */
+  history_only?: boolean;
+  /** Exact devices and agent IDs. Omit for history only or the original two-person mode. */
   targets?: Record<string, string[]> | null;
 };
 
@@ -20522,6 +20643,7 @@ export type TeamAdminReview = {
   revision: string;
   candidates: AdminCandidate[];
   current?: string | null;
+  history_only: boolean;
   targets: AdminTarget[];
   /** Selectable target device IDs keyed by candidate device ID. */
   eligible_target_ids: Record<string, string[]>;
@@ -23851,6 +23973,8 @@ export interface Ops {
   "app_studio.publish_preview": { input: AppLinkSource; output: AppLinkReview };
   /** Restore a project version (write) */
   "app_studio.restore": { input: AppStudioRestoreIn; output: AppStudioRestored };
+  /** Test a saved app (read) */
+  "app_studio.test": { input: AppStudioTestIn; output: AppStudioTestReport };
   /** Close an interactive app link (write) */
   "app_studio.unpublish": { input: CloseAppLink; output: boolean };
   /** List project versions (read) */
@@ -25017,6 +25141,8 @@ export interface Ops {
   "dashboards.reader_state": { input: Share; output: ReaderView };
   /** Check calendar times for a report (read) */
   "dashboards.report_calendar": { input: ReportCalendarDates; output: ReportCalendar };
+  /** Prepare a report from chat (read) */
+  "dashboards.report_from_run": { input: ReportRunSource; output: ReportRunDraft };
   /** Preview a report page (read) */
   "dashboards.report_preview": { input: ReportPreviewIn; output: ReportPreview };
   /** Remove a report page (delete) */

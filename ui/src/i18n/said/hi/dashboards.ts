@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Prepare a report from chat": "चैट से रिपोर्ट तैयार करें",
+  "These report sources changed or are unavailable. Start a new request to check them.":
+    "इस रिपोर्ट के स्रोत बदल गए हैं या उपलब्ध नहीं हैं। इन्हें जाँचने के लिए नया अनुरोध करें।",
+  "The assistant found no usable records for this report. Check the dates and try another request.":
+    "सहायक को इस रिपोर्ट के लिए कोई उपयोगी रिकॉर्ड नहीं मिला। तारीख़ें जाँचकर फिर से अनुरोध करें।",
+  "Only the owner can prepare a report from chat.": "सिर्फ़ मालिक चैट से रिपोर्ट तैयार कर सकते हैं।",
   "Only the owner can check research sources for a report.":
     "सिर्फ़ मालिक ही रिपोर्ट के लिए शोध के स्रोत जाँच सकते हैं।",
   "Choose one to five different saved sources for a Markdown report.":

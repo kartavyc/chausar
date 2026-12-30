@@ -5,6 +5,7 @@ mod history;
 mod links;
 mod projection;
 mod restore;
+mod testing;
 mod tree;
 mod viewer;
 
@@ -228,6 +229,7 @@ pub(super) fn register(setup: &mut Setup) {
         ),
         edit,
     );
+    testing::register(setup);
     tree::register(setup);
     links::register(setup);
 }

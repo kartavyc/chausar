@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+// NULL means the original two-person grant, an array means reviewed targets.
+// A distinct JSON object fails closed even on engines expecting an array.
+const HISTORY_ONLY: &str = r#"{"history_only":true}"#;
+
 #[derive(Serialize, JsonSchema)]
 struct AdminCandidate {
     device_id: String,
@@ -39,6 +43,7 @@ struct TeamAdminReview {
     revision: String,
     candidates: Vec<AdminCandidate>,
     current: Option<String>,
+    history_only: bool,
     targets: Vec<AdminTarget>,
     /// Selectable target device IDs keyed by candidate device ID.
     eligible_target_ids: BTreeMap<String, Vec<String>>,
@@ -51,7 +56,10 @@ struct SetTeamAdmin {
     revision: String,
     /// Omit to withdraw the current delegation.
     device_id: Option<String>,
-    /// Exact devices and agent IDs. Omission retains the original two-person mode.
+    /// Read shared history without reviewing or changing anyone's limits.
+    #[serde(default)]
+    history_only: bool,
+    /// Exact devices and agent IDs. Omit for history only or the original two-person mode.
     targets: Option<roster::Selection>,
 }
 
@@ -130,8 +138,24 @@ pub(super) struct Delegation {
     pub targets: Option<Vec<AdminTarget>>,
 }
 
+enum Grant {
+    HistoryOnly,
+    Manager(Delegation),
+}
+
+pub(super) fn check_history(c: &Ctx, db: &Connection) -> Result<()> {
+    grant(c, db).map(|_| ())
+}
+
 /// Never accept a room or a raw device identifier from the delegate.
 pub(super) fn delegation(c: &Ctx, db: &Connection) -> Result<Delegation> {
+    match grant(c, db)? {
+        Grant::HistoryOnly => Err(denied()),
+        Grant::Manager(manager) => Ok(manager),
+    }
+}
+
+fn grant(c: &Ctx, db: &Connection) -> Result<Grant> {
     let Actor::Person { device_id, role: Role::Member } = &c.actor else { return Err(denied()) };
     let ws = c.workspace()?;
     if c.authenticated_device() != Some(device_id)
@@ -151,8 +175,11 @@ pub(super) fn delegation(c: &Ctx, db: &Connection) -> Result<Delegation> {
         .optional()?
         .ok_or_else(denied)?;
     let admin = eligible(db, ws, Some(device_id))?.pop().ok_or_else(denied)?;
+    if scope.as_deref() == Some(HISTORY_ONLY) {
+        return Ok(Grant::HistoryOnly);
+    }
     let targets = scope.map(|raw| serde_json::from_str(&raw).map_err(|_| denied())).transpose()?;
-    Ok(Delegation { revision, other_room: admin.other_room, targets })
+    Ok(Grant::Manager(Delegation { revision, other_room: admin.other_room, targets }))
 }
 
 fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>> {
@@ -182,11 +209,10 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
             .cloned()
     });
     let targets = roster(db, ws, now)?;
-    let current_targets = slot
-        .as_ref()
-        .and_then(|s| s.3.as_ref())
-        .filter(|_| current.is_some())
-        .map(|raw| serde_json::from_str(raw).unwrap_or_default());
+    let scope = slot.as_ref().and_then(|s| s.3.as_deref()).filter(|_| current.is_some());
+    let history_only = scope == Some(HISTORY_ONLY);
+    let current_targets =
+        scope.filter(|_| !history_only).map(|raw| serde_json::from_str(raw).unwrap_or_default());
     let bindings =
         candidates.iter().map(|a| (&a.other_room, a.device_revision, a.last_change)).collect::<Vec<_>>();
     let revision = hash(&serde_json::to_string(&(
@@ -215,6 +241,7 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
         revision,
         candidates,
         current,
+        history_only,
         targets,
         eligible_target_ids,
         current_targets,
@@ -222,26 +249,38 @@ fn review(c: &Ctx, db: &Connection, now: i64) -> Result<Option<TeamAdminReview>>
 }
 
 pub(super) fn end(tx: &Tx, id: &str) -> Result<bool> {
-    let ws = tx
+    let Some((ws, reader)) = tx
         .query_row(
-            "UPDATE device_team_admins SET device_id=NULL,device_revision=NULL,scope=NULL,revision=? WHERE device_id=?
-         RETURNING shared_id",
-            params![new_id("admin"), id],
-            |r| r.get::<_, String>(0),
+            "SELECT shared_id,scope IS ? FROM device_team_admins WHERE device_id=?",
+            params![HISTORY_ONLY, id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
         )
-        .optional()?;
-    let Some(ws) = ws else { return Ok(false) };
-    history::record(history::admin(tx, &ws, id, false));
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    tx.execute(
+        "UPDATE device_team_admins SET device_id=NULL,device_revision=NULL,scope=NULL,revision=? WHERE device_id=?",
+        params![new_id("admin"), id],
+    )?;
+    history::record(history::admin(tx, &ws, id, false, reader));
     teams::changed(tx, "team_admin_ended", id)?;
     Ok(true)
 }
 
 fn set(c: &Ctx, tx: &Tx, i: SetTeamAdmin) -> Result<Vec<String>> {
     let reviewed = review(c, tx, tx.now)?.ok_or_else(stale)?;
-    if reviewed.revision != i.revision
-        || (reviewed.current == i.device_id && i.targets.is_none())
-        || (i.device_id.is_none() && i.targets.is_some())
-    {
+    let valid = match (&i.device_id, i.history_only, &i.targets) {
+        (None, false, None) => reviewed.current.is_some(),
+        (Some(_), true, None) => true,
+        // A reader must be withdrawn explicitly before assigning a manager.
+        // In particular, an older client cannot upgrade one by omitting targets.
+        (Some(id), false, targets) => {
+            !reviewed.history_only && (targets.is_some() || reviewed.current.as_ref() != Some(id))
+        }
+        _ => false,
+    };
+    if reviewed.revision != i.revision || !valid {
         return Err(stale());
     }
     let mut close = Vec::new();
@@ -256,17 +295,24 @@ fn set(c: &Ctx, tx: &Tx, i: SetTeamAdmin) -> Result<Vec<String>> {
             return Err(stale());
         }
         let scope = i.targets.map(|ids| roster::select(selected, &reviewed.targets, ids)).transpose()?;
-        if reviewed.current.as_ref() == Some(&id) && reviewed.current_targets == scope {
+        if reviewed.current.as_ref() == Some(&id)
+            && reviewed.history_only == i.history_only
+            && reviewed.current_targets == scope
+        {
             return Err(stale());
         }
-        let scope = scope.map(|targets| serde_json::to_string(&targets)).transpose()?;
+        let scope = if i.history_only {
+            Some(HISTORY_ONLY.to_owned())
+        } else {
+            scope.map(|targets| serde_json::to_string(&targets)).transpose()?
+        };
         tx.execute(
             "INSERT INTO device_team_admins(shared_id,revision,lineage,device_id,device_revision,scope)
              VALUES (?,?,?,?,?,?) ON CONFLICT(shared_id) DO UPDATE SET revision=excluded.revision,
              lineage=excluded.lineage,device_id=excluded.device_id,device_revision=excluded.device_revision,scope=excluded.scope",
             params![ws, new_id("admin"), mark::lineage(tx)?, id, selected.device_revision, scope],
         )?;
-        history::admin(tx, &ws, &id, true)?;
+        history::admin(tx, &ws, &id, true, i.history_only)?;
         teams::changed(tx, "team_admin_granted", &id)?;
         if !close.contains(&id) {
             close.push(id);
@@ -276,7 +322,14 @@ fn set(c: &Ctx, tx: &Tx, i: SetTeamAdmin) -> Result<Vec<String>> {
 }
 
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
-    s.provide(Arc::new(TeamAdmin(|c| c.read(|db| delegation(c, db)).is_ok())));
+    s.provide(Arc::new(TeamAdmin(|c, operation| {
+        c.read(|db| match operation {
+            "team_access.history" => check_history(c, db),
+            "team_access.review" | "team_access.limit" => delegation(c, db).map(|_| ()),
+            _ => Err(denied()),
+        })
+        .is_ok()
+    })));
     s.ops.add(
         Op::read("devices.review_team_admin", "Review who can manage this team").ui_only().owner_only(),
         |c: Ctx, _: Empty| async move {

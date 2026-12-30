@@ -232,9 +232,23 @@ export class Transcript {
     if (this.discarded || this.erased.has(message_id)) return;
     const current = this.live.get(message_id)?.parts.get(index) ?? this.byId.get(message_id)?.parts[index];
     if (staleHelperSignal(current, part)) return;
+    if (
+      current?.type === "question" &&
+      (current.answer != null || current.gone) &&
+      part.type === "question" &&
+      part.id === current.id &&
+      part.answer == null &&
+      !part.gone
+    )
+      return;
     this.overlay(message_id).parts.set(index, part);
-    // An open question can arrive while its message is still being written.
-    if (part.type === "question" && part.id.startsWith("qst_") && this.has(message_id)) this.changed();
+    // A decision can arrive while its message is still being written.
+    if (
+      this.has(message_id) &&
+      ((part.type === "question" && part.id.startsWith("qst_")) ||
+        (part.type === "card" && part.kind === "approval"))
+    )
+      this.changed();
     this.touch(message_id);
   }
   /** Many small pieces a second become one redraw a frame, and only of the message they are in. */

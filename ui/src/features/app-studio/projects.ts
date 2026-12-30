@@ -9,6 +9,7 @@ import {
   type ProjectMeta,
   appBlueprintPath,
   parseProjectMeta,
+  projectDir,
   projectMetaPath,
   serializeBlueprint,
   serializeProjectMeta,
@@ -55,6 +56,59 @@ async function readIfThere(engine: Engine, workspace: string, path: string) {
   }
 }
 
+async function godotMarker(engine: Engine, workspace: string, slug: string) {
+  const path = `${projectDir(slug)}/project.godot`;
+  try {
+    const file = await engine.call("files.get", { path }, { workspace });
+    if (
+      file.workspace_id !== workspace ||
+      file.path !== path ||
+      file.state !== "live" ||
+      file.withheld ||
+      file.draft
+    )
+      throw new Error(t("Could not open this app project."));
+    return file;
+  } catch (error) {
+    if (asError(error).code === "not_found") return null;
+    throw error;
+  }
+}
+
+/** A native import needs only the root marker. Never load its contents or a companion app.json. */
+export async function identifyProject(engine: Engine, workspace: string, slug: string) {
+  const marker = await godotMarker(engine, workspace, slug);
+  const read = await readIfThere(engine, workspace, projectMetaPath(slug));
+  if (!read && marker) {
+    return {
+      meta: {
+        slug,
+        name: slug,
+        runtime: "godot" as const,
+        updatedAt: marker.updated_at,
+        description: "",
+        starterId: "",
+        conversationId: "",
+      },
+      metaFile: null,
+    };
+  }
+  if (
+    !read ||
+    read.file.workspace_id !== workspace ||
+    read.file.path !== projectMetaPath(slug) ||
+    read.file.withheld ||
+    read.file.draft ||
+    read.file.state !== "live"
+  )
+    throw new Error(t("Could not open this app project."));
+  const parsed = parseProjectMeta(read.text ?? "");
+  if (!parsed.ok) throw new Error(parsed.error);
+  if (parsed.meta.slug !== slug) throw new Error(t("This folder holds a copy of another app project."));
+  const meta = marker ? { ...parsed.meta, runtime: "godot" as const } : parsed.meta;
+  return { meta, metaFile: read.file };
+}
+
 export async function createProject(
   engine: Engine,
   workspace: string,
@@ -67,6 +121,9 @@ export async function createProject(
       ? held.current.conversationId
       : null;
 
+  if (await godotMarker(engine, workspace, slug)) {
+    throw refused(t("A project with this name already exists."), t("Choose another name."));
+  }
   const existing = await readIfThere(engine, workspace, projectMetaPath(slug));
   if (existing) {
     const parsed = parseProjectMeta(existing.text ?? "");

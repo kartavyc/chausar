@@ -25,16 +25,10 @@ import {
 } from "@/kit";
 import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
-import {
-  APP_STUDIO_ROOT,
-  type ProjectMeta,
-  isValidSlug,
-  parseProjectMeta,
-  projectMetaPath,
-  sanitizeSlug,
-} from "./model";
+import { APP_STUDIO_ROOT, isValidSlug, sanitizeSlug } from "./model";
 import { ActiveLinks } from "./interactive-link";
-import { type HeldChat, createProject } from "./projects";
+import { type HeldChat, createProject, identifyProject } from "./projects";
+import { checkRuntimeSupport } from "./runner";
 import { STARTERS, starterById } from "./starters";
 
 export default function AppStudioScreen() {
@@ -53,19 +47,14 @@ export default function AppStudioScreen() {
   const metaQuery = useQuery({
     queryKey: ["app-studio", "projects", ws, foldersKey],
     enabled: entries.data !== undefined,
+    meta: { topics: ["files"] },
     refetchOnMount: "always",
     queryFn: async () => {
-      const loaded: ProjectMeta[] = [];
+      const loaded: Awaited<ReturnType<typeof identifyProject>>["meta"][] = [];
       for (const folder of folders) {
         try {
-          const read = await engine.call(
-            "files.read",
-            { path: projectMetaPath(folder.name) },
-            { workspace: ws },
-          );
-          const parsed = parseProjectMeta(read.text ?? "");
-          // A copied folder still names the project it came from. Listing it would open that one.
-          if (parsed.ok && parsed.meta.slug === folder.name) loaded.push(parsed.meta);
+          const { meta } = await identifyProject(engine, ws, folder.name);
+          loaded.push(meta);
         } catch {
           // Ignore folders that are not App Studio projects.
         }
@@ -103,22 +92,25 @@ export default function AppStudioScreen() {
         </Empty>
       ) : (
         <List>
-          {projects.map((p) => (
-            <Row
-              key={p.slug}
-              to={`/app-studio/${p.slug}`}
-              lead={<AppWindow size={16} aria-hidden className="text-fg2" />}
-              title={p.name}
-              sub={p.description || starterById(p.starterId).summary}
-              meta={
-                <span className="flex flex-wrap items-center gap-2">
-                  <Tag>{p.runtime === "declarative" ? t("Local app") : p.runtimeName || p.runtime}</Tag>
-                  <Time at={p.updatedAt} />
-                </span>
-              }
-              stack
-            />
-          ))}
+          {projects.map((p) => {
+            const support = checkRuntimeSupport(p);
+            return (
+              <Row
+                key={p.slug}
+                to={`/app-studio/${p.slug}`}
+                lead={<AppWindow size={16} aria-hidden className="text-fg2" />}
+                title={p.name}
+                sub={support.supported ? p.description || starterById(p.starterId).summary : support.reason}
+                meta={
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Tag>{support.supported ? t("Local app") : support.runtime}</Tag>
+                    <Time at={p.updatedAt} />
+                  </span>
+                }
+                stack
+              />
+            );
+          })}
         </List>
       )}
 

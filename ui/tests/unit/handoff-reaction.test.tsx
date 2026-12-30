@@ -2,7 +2,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatBrowserHandoff } from "@/engine/ops";
-import { BrowserHandoffs } from "@/features/chat/browser-handoff";
+import { useBrowserHandoffs } from "@/features/chat/browser-handoff";
 import { dispatch, Document } from "./fake-dom";
 
 const { call, openPanel, refetch, scope } = vi.hoisted(() => ({
@@ -110,6 +110,10 @@ afterEach(async () => {
   root = undefined;
   vi.unstubAllGlobals();
 });
+
+function BrowserHandoffs(props: Parameters<typeof useBrowserHandoffs>[0]) {
+  return useBrowserHandoffs(props).cards;
+}
 
 async function mount() {
   const page = new Document();

@@ -10,10 +10,18 @@ type Draft = {
   sent?: string;
   error?: EngineError;
   checked?: boolean;
+  unverified?: boolean;
 };
 
 export function questionScope(reader: string, m: Message) {
-  return JSON.stringify([reader, m.workspace_id, m.conversation_id, m.id, m.run_id]);
+  return JSON.stringify([
+    reader,
+    m.workspace_id,
+    m.conversation_id,
+    m.id,
+    m.run_id,
+    m.sender.kind === "agent" ? m.sender.agent_id : null,
+  ]);
 }
 
 export const emptyAnswer: Draft = { own: "", picked: [] };
@@ -32,7 +40,24 @@ export function useAnswerDraft(key: string) {
     if (current) return current;
     const next = store(null, emptyAnswer);
     drafts.set(key, next);
-    if (drafts.size > 64) drafts.delete(drafts.keys().next().value!);
+    // Scrolling through old, answered cards must not evict an unfinished
+    // answer or split two mounted views of the same in-flight submission.
+    if (drafts.size > 64) {
+      for (const [id, draft] of drafts) {
+        const value = draft.get();
+        if (
+          id !== key &&
+          !value.own &&
+          !value.picked.length &&
+          !value.sending &&
+          !value.error &&
+          !value.unverified
+        ) {
+          drafts.delete(id);
+          break;
+        }
+      }
+    }
     return next;
   }, [client, key]);
 }

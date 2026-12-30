@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 pub(super) const MAX_BLUEPRINT: u64 = 128 * 1024;
-const MAX_METADATA: u64 = 16 * 1024;
+pub(super) const MAX_METADATA: u64 = 16 * 1024;
 
 pub(super) fn valid_slug(slug: &str) -> bool {
     !slug.is_empty()
@@ -140,22 +140,26 @@ pub(super) struct Guard {
     files: [File; 2],
 }
 
+/// Compare the bytes as well as the row. A same-size edit can keep the disk timestamp.
+pub(super) fn current_file(db: &Connection, ws: &str, roots: &Roots, file: &File) -> Result<bool> {
+    let matches: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM files WHERE workspace_id=? AND id=? AND path=?
+           AND version=? AND sha256=? AND state='live' AND draft=? AND withheld IS NULL)",
+        params![ws, file.id, file.path, file.version, file.sha256, file.draft],
+        |row| row.get(0),
+    )?;
+    let path = roots.resolve(&RelPath::parse(&file.path)?)?.disk;
+    Ok(matches
+        && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == file.size)
+        && hash_file(&path).is_ok_and(|(sha, size)| sha == file.sha256 && size == file.size))
+}
+
 impl Guard {
     pub fn check(&self, db: &Connection) -> Result<Conversation> {
         active(&self.context)?;
         let chat = project_chat(db, &self.ws, &self.slug, &self.conversation)?;
         for file in &self.files {
-            let matches = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM files WHERE workspace_id=? AND id=? AND path=?
-                   AND version=? AND sha256=? AND state='live' AND withheld IS NULL)",
-                params![self.ws, file.id, file.path, file.version, file.sha256],
-                |row| row.get::<_, bool>(0),
-            )?;
-            let path = self.roots.resolve(&RelPath::parse(&file.path)?)?.disk;
-            if !matches
-                || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == file.size)
-                || !hash_file(&path).is_ok_and(|(sha, size)| sha == file.sha256 && size == file.size)
-            {
+            if !current_file(db, &self.ws, &self.roots, file)? {
                 return Err(stale(self.files[1].version));
             }
         }

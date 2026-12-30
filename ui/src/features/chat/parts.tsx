@@ -64,6 +64,10 @@ export function blocksOf(parts: Part[]): Block[] {
   // infer a shared account from a service name alone.
   const shown = new Set<string>();
   for (const p of parts) {
+    if (p.type === "question" && p.id.startsWith("qst_")) {
+      if (shown.has(p.id)) continue;
+      shown.add(p.id);
+    }
     if (
       p.type === "card" &&
       typeof p.id === "string" &&
@@ -239,6 +243,15 @@ export function Parts({
       messageId ? (
         <SideResult key={i} id={messageId} />
       ) : null
+    ) : b.part.type === "card" && b.part.kind === "approval" ? (
+      activityMessage?.sender.kind === "agent" &&
+      activityMessage.run_id &&
+      typeof b.part.id === "string" &&
+      b.part.id ? (
+        <div className="my-3" key={b.part.id}>
+          <ApprovalById id={b.part.id} said message={activityMessage} />
+        </div>
+      ) : null
     ) : b.part.type === "card" && b.part.kind === "connection" && activityMessage ? (
       typeof b.part.id === "string" && requested(b.part.id) ? (
         <ChatConnectionRequest
@@ -386,12 +399,6 @@ function One({
 function Card({ kind, id }: { kind: CardKind; id: string }) {
   if (kind === "connection") return <RequiredConnection target={id} />;
   if (kind === "routine") return <RoutineCard id={id} />;
-  if (kind === "approval")
-    return (
-      <div className="my-3">
-        <ApprovalById key={id} id={id} said />
-      </div>
-    );
   if (drawn.includes(kind)) return <Attached kind={kind} id={id} />;
   if (!canOpen(kind)) return null;
   return (

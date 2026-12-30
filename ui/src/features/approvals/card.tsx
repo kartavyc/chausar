@@ -431,6 +431,8 @@ export function ApprovalCard({
 
   return (
     <article
+      data-chat-approval={said ? a.id : undefined}
+      tabIndex={said ? -1 : undefined}
       aria-label={heading(a, fresh ? facts.summary : null)}
       className={cx(
         "@container/approval min-w-0 rounded-lg border bg-surface wrap-anywhere [&_button]:max-w-full [&_button]:whitespace-normal! [&_button]:wrap-anywhere [&_button:not([role=checkbox])]:h-auto! [&_button:not([role=checkbox])]:min-h-8",

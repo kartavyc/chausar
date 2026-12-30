@@ -10,6 +10,7 @@ type PowerState = {
   mode: Mode;
   supply: "unknown" | "plugged" | "battery";
   active: boolean;
+  display?: "idle" | "active" | "unavailable";
   unsaved: boolean;
 };
 type Shell = {
@@ -101,7 +102,7 @@ export function Awake() {
             onChange={(on) => change(on ? "plugged" : "off")}
             label={t("Keep this Mac awake")}
             hint={t(
-              "Keep agents and routines running when the Mac is idle. The display can turn off. Closing the lid may still put the Mac to sleep.",
+              "Keep agents and routines running when the Mac is idle. Chausar keeps the display on only while an agent controls this Mac. Closing the lid may still put it to sleep.",
             )}
           />
           {enabled && (
@@ -117,6 +118,14 @@ export function Awake() {
             <Icon aria-hidden size={16} className="mt-0.5 shrink-0" />
             <div>
               <p>{stateLabel(status)}</p>
+              {status.active && status.display === "active" && (
+                <p>{t("The display can sleep again when you take control or the last session ends.")}</p>
+              )}
+              {status.active && status.display === "unavailable" && (
+                <p>
+                  {t("Chausar could not keep the display on. It may go to sleep during computer control.")}
+                </p>
+              )}
               {enabled && (
                 <p className="mt-1 text-mute">
                   {t(

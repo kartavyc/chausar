@@ -11,10 +11,11 @@ import { SavedTests, TestsPanel } from "@/features/app-studio/tests-panel";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
-const files = vi.hoisted(() => ({ get: vi.fn() }));
+const files = vi.hoisted(() => ({ get: vi.fn(), call: vi.fn() }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useOp: files.get,
+  useEngine: () => ({ call: files.call }),
 }));
 
 // The test document has no Radix portals or native input change tracking.
@@ -341,7 +342,32 @@ it("rechecks both file identities on run and removes a pass when the project is 
   const metadata = { ...app, id: "project", path: "App Studio/tea/project.json" };
   const appRead = { data: app, refetch: vi.fn().mockResolvedValue({ data: app }) };
   const metaRead = { data: metadata, refetch: vi.fn().mockResolvedValue({ data: metadata }) };
+  const directory = {
+    data: [] as { kind: string; name: string }[],
+    refetch: vi.fn().mockResolvedValue({ data: [] }),
+  };
+  const bp = order();
+  files.call.mockImplementation(
+    (op: string, input: { check_id?: string; steps?: TestStep[]; source: unknown }) => {
+      expect(op).toBe("app_studio.test");
+      const saved = bp.checks.find((c) => c.id === input.check_id);
+      const run = runInteractionCheck(bp, saved ?? check(input.steps ?? []), build);
+      return Promise.resolve({
+        slug: build.slug,
+        source: input.source,
+        status: run.passed ? "passed" : "steps_completed",
+        result: {
+          check_id: input.check_id ?? null,
+          steps: run.steps,
+          assertions: run.assertions,
+          final_state: run.finalState,
+          duration_ms: 1,
+        },
+      });
+    },
+  );
   files.get.mockImplementation((op: string, { path }: { path: string }) => {
+    if (op === "files.list") return directory;
     expect(op).toBe("files.get");
     return path === metadata.path ? metaRead : appRead;
   });
@@ -365,6 +391,30 @@ it("rechecks both file identities on run and removes a pass when the project is 
   expect(host.textContent).toContain("Passed");
   expect(appRead.refetch).toHaveBeenCalledOnce();
   expect(metaRead.refetch).toHaveBeenCalledOnce();
+  expect(files.call).toHaveBeenCalledWith(
+    "app_studio.test",
+    {
+      slug: "tea",
+      source: {
+        app: { id: "app", version: 2, sha256: "saved" },
+        metadata: { id: "project", version: 2, sha256: "saved" },
+      },
+      check_id: "check_add_and_count",
+    },
+    { workspace: "shop" },
+  );
+  click("Add step");
+  await act(async () => void dispatch(host, button("Run sequence"), "click"));
+  expect(host.textContent).toContain("Steps completed");
+  expect(host.textContent).toContain("No expected result was set.");
+  directory.data = [{ kind: "file", name: "project.godot" }];
+  render();
+  expect(host.textContent).not.toContain("Passed");
+  expect(host.textContent).not.toContain("Steps completed");
+  directory.data = [];
+  render();
+  await run();
+  expect(host.textContent).toContain("Passed");
 
   metaRead.data = { ...metadata, id: "replacement" };
   render();

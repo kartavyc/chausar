@@ -73,7 +73,7 @@ function prepare(action: Action, block: AppBlock, value: string): TestStep | nul
   }
 }
 
-function describe(step: TestStep, blocks: AppBlock[]) {
+export function describe(step: TestStep, blocks: AppBlock[]) {
   const block = blocks.find((b) => b.id === step.blockId);
   const name = actions()[step.kind === "press_key" ? step.key : step.kind];
   const details = [name, block?.label || step.blockId];

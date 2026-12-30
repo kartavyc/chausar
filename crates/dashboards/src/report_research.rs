@@ -22,7 +22,7 @@ pub(crate) fn changed() -> Error {
 
 // Match reportText on the whole citation. Its fixed prefix means the
 // Markdown escapes for a leading dash or number can never apply here.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let mut out = String::new();
     for ch in text.chars() {
         match ch {

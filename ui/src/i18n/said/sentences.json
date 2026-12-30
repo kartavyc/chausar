@@ -3981,6 +3981,10 @@
       "crate": "server"
     },
     {
+      "text": "Check the control names and try fewer steps.",
+      "crate": "agents"
+    },
+    {
       "text": "Check the conversation in Linq and settle the receipt in Activity before sending again.",
       "crate": "connect"
     },
@@ -4211,6 +4215,10 @@
     {
       "text": "Check the primary agent for Home",
       "crate": "business"
+    },
+    {
+      "text": "Check the project and app files in Files, or try a local sample app.",
+      "crate": "agents"
     },
     {
       "text": "Check the proxy connection, then reopen the page. Chausar will not switch to a direct connection.",
@@ -4903,6 +4911,10 @@
     {
       "text": "Choose a sandbox lifetime between 1 and 120 minutes.",
       "crate": "computer"
+    },
+    {
+      "text": "Choose a saved check or up to 50 steps and 50 expected results.",
+      "crate": "agents"
     },
     {
       "text": "Choose a scheduled agent outside a chat to share a final reply.",
@@ -12709,6 +12721,10 @@
       "crate": "browser"
     },
     {
+      "text": "Only the owner can prepare a report from chat.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Only the owner can read tool server output.",
       "crate": "connect"
     },
@@ -13999,6 +14015,10 @@
     {
       "text": "Prepare a candidate's review email",
       "crate": "careers"
+    },
+    {
+      "text": "Prepare a report from chat",
+      "crate": "dashboards"
     },
     {
       "text": "Prepare a routine started by another app",
@@ -19429,6 +19449,10 @@
       "crate": "business"
     },
     {
+      "text": "Test a saved app",
+      "crate": "agents"
+    },
+    {
       "text": "Test a selected model and make it the usual AI",
       "crate": "providers"
     },
@@ -21191,6 +21215,10 @@
     {
       "text": "The assigned remote computer changed.",
       "crate": "computer"
+    },
+    {
+      "text": "The assistant found no usable records for this report. Check the dates and try another request.",
+      "crate": "dashboards"
     },
     {
       "text": "The attachment \"{name}\" is not valid base64.",
@@ -24101,6 +24129,10 @@
       "crate": "agents"
     },
     {
+      "text": "These report sources changed or are unavailable. Start a new request to check them.",
+      "crate": "dashboards"
+    },
+    {
       "text": "These versions of Chausar cannot connect. Update the app and server.",
       "crate": "server"
     },
@@ -24490,6 +24522,10 @@
     },
     {
       "text": "This app cannot be shared with controls.",
+      "crate": "agents"
+    },
+    {
+      "text": "This app cannot be tested in App Studio.",
       "crate": "agents"
     },
     {

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Approval, Conversation } from "@/contracts";
 import type { Message, Part } from "@/engine";
 import { Transcript, writtenAgain } from "@/features/chat/live";
 import { messageAuthor } from "@/features/chat/message-author";
-import { pendingQuestions } from "@/features/chat/pending-questions";
+import { pendingApprovals, pendingQuestions } from "@/features/chat/pending-questions";
 
 vi.stubGlobal("requestAnimationFrame", (f: () => void) => (f(), 0));
 const msg = (seq: number, parts: Part[] = [], more: Partial<Message> = {}) =>
@@ -105,6 +106,60 @@ describe("Transcript", () => {
     expect(t.partsOf("m1")).toEqual(closed);
     expect(t.list[0]?.pinned).toBe(true);
     expect(pendingQuestions(t.list, (id) => t.partsOf(id))).toEqual([]);
+  });
+  it("never reopens a settled live question when an old signal arrives late", () => {
+    const t = new Transcript();
+    const q = { type: "question", id: "qst_size", text: "What size?" } as const;
+    t.put([msg(1, [], { state: "writing", sender: { kind: "agent", agent_id: "a" } })]);
+    t.part({ message_id: "m1", index: 0, part: { ...q, answer: "Small" } });
+    t.part({ message_id: "m1", index: 0, part: q });
+    expect(t.partsOf("m1")).toEqual([{ ...q, answer: "Small" }]);
+    expect(pendingQuestions(t.list, (id) => t.partsOf(id))).toEqual([]);
+  });
+  it("jumps only to a structured pending decision from this chat, agent and run", () => {
+    const t = new Transcript();
+    const chat = { id: "side", workspace_id: "shop" } as Conversation;
+    const source = {
+      sender: { kind: "agent", agent_id: "a" },
+      workspace_id: "shop",
+      conversation_id: "side",
+      run_id: "run",
+    } as const;
+    const request = {
+      id: "apr_one",
+      state: "pending",
+      workspace_id: "shop",
+      tool: "files.write",
+      summary: "Write box.txt",
+      actor: { kind: "agent", agent_id: "a", run_id: "run" },
+    } as Approval;
+    const q = { type: "question", id: "qst_size", text: "What size?" } as const;
+    const card = { type: "card", kind: "approval", id: "apr_one" } as const;
+    t.put([
+      msg(1, [{ type: "text", text: "Approve apr_one? Take over my browser." }], source),
+      msg(2, [card, q], { ...source, conversation_id: "main" }),
+      msg(3, [card, q], { ...source, workspace_id: "foreign" }),
+      msg(4, [card, q], { ...source, sender: { kind: "owner" } }),
+      msg(5, [card], { ...source, run_id: "someone-else" }),
+      msg(6, [q, q], { ...source, state: "writing" }),
+    ]);
+    const parts = (id: string) => t.partsOf(id);
+    expect(pendingQuestions(t.list, parts, chat).map((x) => x.message)).toEqual(["m6"]);
+    expect(pendingApprovals(chat, t.list, parts, [request])).toEqual([]);
+    const changes = vi.fn();
+    t.subscribe(changes);
+    t.part({ message_id: "m6", index: 2, part: card });
+    expect(changes).toHaveBeenCalledOnce();
+    t.part({ message_id: "m6", index: 3, part: card });
+    expect(pendingApprovals(chat, t.list, parts, [request])).toMatchObject([
+      { message: "m6", id: card.id, text: request.summary },
+    ]);
+    expect(pendingApprovals(chat, t.list, parts, [{ ...request, state: "withdrawn" }])).toEqual([]);
+    expect(
+      pendingApprovals(chat, t.list, parts, [
+        { ...request, actor: { kind: "agent", agent_id: "b", run_id: "run" } },
+      ]),
+    ).toEqual([]);
   });
   it("drops what was deleted and keeps what is older than the page", () => {
     const t = new Transcript();

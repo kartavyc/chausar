@@ -17,6 +17,8 @@ import { browserTakeovers } from "./joined-notice-access";
 import { clickFor, useOpenNotice } from "./notice-open";
 
 const EVERY = 30_000;
+type Showing = Map<string, { note: Notification; revision: string }>;
+const revision = (line: NoticeLine) => JSON.stringify([line.kind, line.at, line.path, line.things]);
 
 export function NoticesPoll() {
   const on = useStore(prefs, (p) => p.desktopNotices);
@@ -89,17 +91,17 @@ export function NoticesPoll() {
   // A workspace may fail its first read while others succeed. Baseline it only
   // once its own first snapshot arrives. Keep revisions through reconnects.
   const told = useRef(new Map<string, Set<string>>());
-  const showing = useRef(new Map<string, Notification>());
+  const showing = useRef<Showing>(new Map());
   useEffect(() => {
     const open = showing.current;
     return () => {
-      for (const note of open.values()) note.close();
+      for (const { note } of open.values()) note.close();
       open.clear();
     };
   }, [on, previews, muted]);
 
   const stamp = JSON.stringify(
-    all.map((n) => [n.workspace_id, n.quiet, n.list.map((l) => [l.kind, l.key, l.things])]),
+    all.map((n) => [n.workspace_id, n.quiet, n.list.map((l) => [l.key, revision(l)])]),
   );
 
   // A poll starting with unchanged data must not discard a claim already in flight.
@@ -114,12 +116,12 @@ export function NoticesPoll() {
 
   useEffect(() => {
     if (!ready) {
-      for (const note of showing.current.values()) note.close();
+      for (const { note } of showing.current.values()) note.close();
       showing.current.clear();
       return;
     }
     if (fetching) return;
-    const open = new Set<string>();
+    const open = new Map<string, string>();
     const allowed = canNotify();
     const attempt = generation.current;
     for (const now of all) {
@@ -129,7 +131,7 @@ export function NoticesPoll() {
       for (const n of now.list) {
         const signIn = n.kind === "ai_sign_in";
         const tag = signIn ? `${n.key}:${n.things[0]}` : `${now.workspace_id}:${n.key}`;
-        open.add(tag);
+        if (!now.quiet) open.set(tag, revision(n));
         const things = n.things;
         const news = things.some((t) => !seen.has(t));
         // Do not replay an existing backlog or build one while notices are off.
@@ -167,9 +169,10 @@ export function NoticesPoll() {
         } else show();
       }
     }
-    // A thing that is settled takes its notice with it.
-    for (const [tag, note] of showing.current) {
-      if (!open.has(tag)) {
+    // A group can shrink to one remaining question in a different chat.
+    // Retire the old click without announcing the remaining work again.
+    for (const [tag, { note, revision }] of showing.current) {
+      if (open.get(tag) !== revision) {
         note.close();
         showing.current.delete(tag);
       }
@@ -183,7 +186,7 @@ function tell(
   n: NoticeLine,
   tag: string,
   allowed: boolean,
-  showing: Map<string, Notification>,
+  showing: Showing,
   open: () => void,
 ) {
   // The engine writes a request's summary in English; a Hindi screen reads it in Hindi where it can.
@@ -197,13 +200,13 @@ function tell(
   const note = browserNotice(title, body, tag, n.kind);
   if (!note) return;
   note.onclick = () => {
-    window.focus();
-    if (showing.get(tag) === note) {
+    if (showing.get(tag)?.note === note) {
+      window.focus();
       showing.delete(tag);
       if (canNotify()) open();
     }
     note.close();
   };
-  showing.get(tag)?.close();
-  showing.set(tag, note);
+  showing.get(tag)?.note.close();
+  showing.set(tag, { note, revision: revision(n) });
 }

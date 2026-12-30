@@ -1,4 +1,33 @@
 export const teamAdminHi = {
+  "Review history access": "इतिहास की पहुँच जाँचें",
+  "Allow history reading": "इतिहास पढ़ने दें",
+  "End history access": "इतिहास की पहुँच हटाएँ",
+  "Can read history only · {name}": "सिर्फ़ इतिहास पढ़ सकते हैं · {name}",
+  "End history access before choosing a team admin.": "टीम एडमिन चुनने से पहले इतिहास की पहुँच हटाएँ।",
+  "You can read this team’s access history. You cannot change anyone’s access.":
+    "आप इस टीम की पहुँच का इतिहास पढ़ सकते हैं। आप किसी की पहुँच बदल नहीं सकते।",
+  "This device loses access to team history and keeps its member access.":
+    "इस डिवाइस से टीम का इतिहास नहीं पढ़ सकेंगे। सदस्य की पहुँच बनी रहेगी।",
+  "This device can read the latest 500 access changes for confirmed team devices here, including earlier changes and any made later.":
+    "इस डिवाइस पर यहाँ टीम के सत्यापित डिवाइस की पहुँच में हुए सबसे हाल के 500 बदलाव पढ़ सकेंगे। इनमें पहले के और आगे होने वाले बदलाव शामिल हैं।",
+  "The history shows team members, devices, roles and agent access. It leaves out private workspaces and other businesses. This gives no power to change access.":
+    "इतिहास में टीम के सदस्य, डिवाइस, भूमिकाएँ और एजेंटों की पहुँच दिखती है। निजी कार्यक्षेत्र और दूसरे कारोबार नहीं दिखते। इससे किसी की पहुँच बदलने का अधिकार नहीं मिलता।",
+  "Renaming this device, changing its role or workspaces, or restricting its agents here ends history access.":
+    "इस डिवाइस का नाम, भूमिका या कार्यक्षेत्र बदलने या यहाँ एजेंटों की पहुँच सीमित करने पर इतिहास की पहुँच हट जाएगी।",
+  "Team history reading allowed": "टीम का इतिहास पढ़ने की अनुमति मिली",
+  "Team history reading ended": "टीम का इतिहास पढ़ने की अनुमति खत्म हुई",
+  "This device could read team history without changing access.":
+    "इस डिवाइस से टीम का इतिहास पढ़ सकते थे, किसी की पहुँच बदल नहीं सकते थे।",
+  "This device lost permission to read team history.": "इस डिवाइस से टीम का इतिहास पढ़ने की अनुमति हट गई।",
+  "This device could only read chats for agents it could see.":
+    "इस डिवाइस पर जिन एजेंटों की पहुँच थी, उनकी चैट सिर्फ़ पढ़ सकते थे।",
+  "This device could work with agents within its assigned limits.":
+    "इस डिवाइस से तय सीमाओं के अंदर एजेंटों के साथ काम कर सकते थे।",
+  "This device gained full control of the server and all workspaces.":
+    "इस डिवाइस को सर्वर और सभी कार्यक्षेत्रों का पूरा नियंत्रण मिला।",
+  "Changes {first} to {last} of {total}": "कुल {total} में से बदलाव {first} से {last} तक",
+  "Newer changes": "नए बदलाव",
+  "Older changes": "पुराने बदलाव",
   "Find a teammate, device or agent": "साथी, डिवाइस या एजेंट खोजें",
   "Devices selected across all results · {count}": "सभी नतीजों में चुने गए डिवाइस · {count}",
   "Team admin": "टीम एडमिन",
@@ -10,8 +39,8 @@ export const teamAdminHi = {
     "एडमिन चुनने के लिए सहेजी गई टीम का साझा कार्यक्षेत्र खोलें।",
   "Could not confirm team access. Refresh before making another change.":
     "टीम की पहुँच की पुष्टि नहीं हो सकी। अगला बदलाव करने से पहले पेज फिर से लोड करें।",
-  "Choose one confirmed member device with both team workspaces and unrestricted agent access here. Other devices keep their current rights.":
-    "सदस्य का ऐसा एक सत्यापित डिवाइस चुनें जिस पर टीम के दोनों कार्यक्षेत्र और यहाँ सभी एजेंटों की पूरी पहुँच हो। अन्य डिवाइस के अधिकार वही रहेंगे।",
+  "Choose one confirmed member device with both team workspaces and unrestricted agent access here. Only one device can hold this grant at a time.":
+    "सदस्य का ऐसा एक सत्यापित डिवाइस चुनें जिस पर टीम के दोनों कार्यक्षेत्र और यहाँ सभी एजेंटों की पूरी पहुँच हो। एक समय में सिर्फ़ एक डिवाइस को यह अनुमति मिल सकती है।",
   "Current team admin · {name}": "मौजूदा टीम एडमिन · {name}",
   "No team admin assigned": "कोई टीम एडमिन नहीं चुना गया है",
   "End admin access": "एडमिन की पहुँच हटाएँ",

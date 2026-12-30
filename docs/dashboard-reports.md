@@ -14,6 +14,14 @@ In **Dashboards → Reports and briefings**, choose **Business figures**, **Plan
 
 Writing on a dashboard uses no model. **Open as draft** is a separate option for chat. It copies your request and context, leaves records behind and waits for you to review the message. Opening a starter never searches the web, reads your mail or sends a message.
 
+## Prepare a report with an assistant
+
+With a saved dashboard, choose a starter and enter any details it asks for. Choose **Prepare with AI** to review the assistant, request and available tools. You can choose an installed agent such as Weekly reporter. Only **Ask in chat** starts the AI request, which may cost money. Its read tools can return other matching workspace records beyond the examples on screen.
+
+In the finished chat, choose **Review report** and a dashboard. Business figures uses this month’s invoiced sales before tax, receipts, refunds and expenses, plus the current balance across all open invoices. Other starters show up to five matching records the assistant retrieved. Day planning covers booked appointments and due promises and tasks. Meeting preparation uses booked appointments through the next seven days. Status uses tasks. Research uses saved evidence. This request has no web, calendar sync, email, sending or dashboard writing tools.
+
+Remove any private lines and add your own notes under **Fill in the sections**. The assistant’s advice stays in chat. Preview and save both check the original sources. If a record changes or the workspace day ends, make a fresh request. When the assistant found no usable records, check the date and details or write the report yourself. To return after restarting, select the same starter and choose **Reopen today’s report chat**. This finds the latest matching request among the last 30 completed runs and does not ask the AI again. Unsaved edits are local to the open editor.
+
 ## Preview and save with operations
 
 Use `dashboards.report_preview` with `format` set to `html` or `markdown` and the whole page as `body`. Preview uses the same checks as saving. Fix any error and preview again. A rejected edit leaves the saved version unchanged. Read the latest dashboard with `dashboards.get`, then call `dashboards.report_save` with the same body, format, dashboard id, version and a title. Include the report’s page id in `page` to update that tab. Only its original agent or the owner can change it. Saving an identical report keeps the same version.

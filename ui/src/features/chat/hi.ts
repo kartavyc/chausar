@@ -138,6 +138,8 @@ export const hi = {
     "तुरंत जवाब देने के लिए कोई विकल्प चुनें या अपना जवाब लिखें।",
   "This question is still open. Review your answer before sending it again.":
     "इस सवाल का जवाब अभी बाकी है। फिर से भेजने से पहले अपना जवाब जाँच लें।",
+  "Could not check this question. Reconnect and check again before answering.":
+    "इस सवाल की स्थिति जाँची नहीं जा सकी। जवाब देने से पहले फिर से जुड़ें और दोबारा जाँचें।",
   "Check for an answer": "देखें कि जवाब मिला या नहीं",
   "Checking whether this question was answered": "देख रहे हैं कि इस सवाल का जवाब मिला या नहीं",
   "Continue writing here to use the tab beside this chat.":
@@ -858,6 +860,10 @@ export const hi = {
   "More for this conversation": "इस बातचीत के लिए और",
   "Side question": "अलग सवाल",
   "Side questions": "अलग सवाल",
+  "Open requests": "बाकी अनुरोध",
+  "Review approval · {target}": "मंज़ूरी जाँचें · {target}",
+  "This tab request changed or ended. Check the current request before continuing.":
+    "इस टैब का अनुरोध बदल गया है या खत्म हो गया है। आगे बढ़ने से पहले मौजूदा अनुरोध जाँचें।",
   "Open questions": "जिन सवालों के जवाब बाकी हैं",
   "Chausar doesn’t save these questions or answers. The AI provider may keep them.":
     "चौसर ये सवाल या जवाब सेव नहीं करता। एआई सेवा देने वाली कंपनी इन्हें रख सकती है।",

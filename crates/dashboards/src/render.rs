@@ -18,7 +18,7 @@ pub enum ReportLanguage {
 }
 
 impl ReportLanguage {
-    fn text(self, en: &'static str, hi: &'static str) -> &'static str {
+    pub(crate) fn text(self, en: &'static str, hi: &'static str) -> &'static str {
         match self {
             Self::En => en,
             Self::Hi => hi,

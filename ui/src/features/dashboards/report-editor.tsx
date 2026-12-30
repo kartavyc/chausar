@@ -31,6 +31,7 @@ import { ReportCalendar, CalendarNotice, useReportCalendar } from "./report-cale
 import { ReportInbox, useReportInbox, withInbox } from "./report-inbox";
 import { ReviewMoney, useMoneyCheck } from "./report-money";
 import { useResearchCheck } from "./report-research";
+import { type CheckedReport, CheckedSources, useCheckedReport } from "./report-run";
 import { ReportBuilder } from "./report-builder";
 import { outlineFor, workspaceDay, type Notes, type Topic } from "./report-starters";
 import { ReportDetails, SourceChanges } from "./report-changes";
@@ -39,7 +40,13 @@ import { PreviewNote, staticNote } from "./report-reading";
 import { ReportFrame } from "./report-view";
 
 type Format = "markdown" | "html";
-export type ReportDraft = { base: Dashboard; page?: Page; copy?: ReportCopy; topic?: Topic };
+export type ReportDraft = {
+  base: Dashboard;
+  page?: Page;
+  copy?: ReportCopy;
+  topic?: Topic;
+  brief?: CheckedReport;
+};
 
 export function useReportAccess() {
   const owner = useOwner();
@@ -133,6 +140,7 @@ export function ReportEditor({
   done: (id: string) => void;
 }) {
   const { base, page, copy } = draft;
+  const brief = useCheckedReport(draft.brief);
   const original = sourceOf(page ?? copy?.page);
   const initial = original?.body ?? "";
   const kind = original?.format === "html" ? "html" : "markdown";
@@ -143,7 +151,7 @@ export function ReportEditor({
   const [title, rename] = useState(() =>
     copy
       ? [...t("Copy of {name}", { name: copy.page.title })].slice(0, 120).join("")
-      : (page?.title ?? outline?.title ?? ""),
+      : (page?.title ?? brief?.report.draft.title ?? outline?.title ?? ""),
   );
   const [format, choose] = useState<Format>(kind);
   const [manual, write] = useState(initial);
@@ -152,14 +160,15 @@ export function ReportEditor({
   const money = useMoneyCheck();
   const research = useResearchCheck(outline?.topic === "research" ? outline.notes.records : undefined);
   const [error, fail] = useState<EngineError>();
-  const calendar = useReportCalendar(withInbox(outline?.body ?? manual, inbox.selected), () =>
+  const calendar = useReportCalendar(withInbox(brief?.body ?? outline?.body ?? manual, inbox.selected), () =>
     fail(undefined),
   );
   const { body } = calendar;
-  const checked = !!calendar.check || !!research.check || !!inbox.selected.length || !!money.item;
+  const checked = !!brief || !!calendar.check || !!research.check || !!inbox.selected.length || !!money.item;
   const content = {
     format,
     body,
+    ...(brief && { brief: brief.check }),
     ...(calendar.check && { calendar: calendar.check }),
     ...(research.check && { research: research.check }),
   };
@@ -192,7 +201,8 @@ export function ReportEditor({
   const stale = current.version !== base.version || conflict;
   const dirty = !!copy || title !== (page?.title ?? "") || format !== kind || body !== initial;
   const long = new TextEncoder().encode(body).length > 65536;
-  const invalid = !title.trim() || [...title.trim()].length > 120 || long || !body.trim();
+  const invalid =
+    brief?.check.rows.length === 0 || !title.trim() || [...title.trim()].length > 120 || long || !body.trim();
   const closeDraft = async () => {
     if (pending.current) return;
     if (
@@ -246,7 +256,10 @@ export function ReportEditor({
     } catch (e) {
       if (!guard.signal.aborted) {
         const issue = asError(e);
-        if (issue.get("source") === "calendar") {
+        if (issue.get("source") === "run") {
+          review(undefined);
+          fail(issue);
+        } else if (issue.get("source") === "calendar") {
           review(undefined);
           await calendar.q.refetch();
           if (!guard.signal.aborted) fail(issue);
@@ -312,7 +325,7 @@ export function ReportEditor({
             )}
           </p>
         )}
-        {draft.topic && (
+        {(draft.topic || brief) && (
           <p className="text-sm font-medium wrap-anywhere">
             {t("Dashboard · {name}", { name: t(base.title) })}
           </p>
@@ -393,21 +406,27 @@ export function ReportEditor({
           </>
         ) : (
           <>
-            {!page && format === "markdown" && (!body || (outline && !started)) && !busy && !stale && (
-              <div className="space-y-2">
-                <h3 className="font-medium">{t("Start with an outline")}</h3>
-                <StarterChoices
-                  selected={outline?.topic}
-                  choose={(topic) => {
-                    calendar.choose(undefined);
-                    const next = startOutline(topic, timezone);
-                    fail(undefined);
-                    if (!title.trim() || title === outline?.title) rename(next.title);
-                    pick(next);
-                  }}
-                />
-              </div>
-            )}
+            {brief && !busy && <CheckedSources review={brief} />}
+            {!brief &&
+              !page &&
+              format === "markdown" &&
+              (!body || (outline && !started)) &&
+              !busy &&
+              !stale && (
+                <div className="space-y-2">
+                  <h3 className="font-medium">{t("Start with an outline")}</h3>
+                  <StarterChoices
+                    selected={outline?.topic}
+                    choose={(topic) => {
+                      calendar.choose(undefined);
+                      const next = startOutline(topic, timezone);
+                      fail(undefined);
+                      if (!title.trim() || title === outline?.title) rename(next.title);
+                      pick(next);
+                    }}
+                  />
+                </div>
+              )}
             {outline && format === "markdown" && !busy && connected && !stale && (
               <ReportBuilder
                 key={outline.topic}
@@ -425,7 +444,8 @@ export function ReportEditor({
                 }}
               />
             )}
-            {format === "markdown" &&
+            {!brief &&
+              format === "markdown" &&
               connected &&
               !stale &&
               !busy &&
@@ -442,7 +462,7 @@ export function ReportEditor({
                   }}
                 />
               )}
-            {format === "markdown" && connected && !stale && !busy && (
+            {!brief && format === "markdown" && connected && !stale && !busy && (
               <>
                 {outline?.topic !== "research" && outline?.topic !== "figures" && (
                   <ReportCalendar calendar={calendar} topic={outline?.topic} day={outline?.day} />
@@ -499,7 +519,7 @@ export function ReportEditor({
               <Textarea
                 disabled={busy}
                 value={body}
-                readOnly={!!calendar.check}
+                readOnly={!!brief || !!calendar.check}
                 onChange={(e) => editText(e.target.value)}
                 spellCheck={false}
                 className="min-h-48 font-mono text-sm leading-relaxed"

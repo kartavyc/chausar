@@ -37,7 +37,7 @@ const STEP: Duration = Duration::from_millis(500);
 const SESSION_ITEM: &str = "tray-session-";
 const STOP_ITEM: &str = "tray-stop-session-";
 const REFRESH: &str = "tray-refresh-sessions";
-const MAX_AGE: Duration = Duration::from_secs(10);
+pub(crate) const MAX_AGE: Duration = Duration::from_secs(10);
 
 struct Snapshot {
     connection: Arc<Conn>,
@@ -184,7 +184,7 @@ fn snapshot(
 ) -> Option<Snapshot> {
     let connection = connection?;
     engine.while_connected(&connection, || ())?;
-    let reading = Reading::read(status?, || engine.call("workspaces.list", json!({})))?;
+    let reading = Reading::read(status?, || engine.call_on(&connection, "workspaces.list", json!({}), None))?;
     // Recheck after both reads. A lock or disconnect while reading wins.
     #[cfg(desktop)]
     if !crate::screen_key::unlocked() {
@@ -194,8 +194,22 @@ fn snapshot(
     Some(Snapshot { connection, reading, checked })
 }
 
-pub fn observe(app: &AppHandle, connection: Option<Arc<Conn>>, status: Option<&Value>, checked: Instant) {
+// Both the supervisor and manual refresh use the same host-checked reading.
+// Power checks run on their worker, outside the main thread and menu lock.
+fn refresh(
+    app: &AppHandle,
+    connection: Option<Arc<Conn>>,
+    status: Option<&Value>,
+    checked: Instant,
+) -> Option<Snapshot> {
     let next = snapshot(&app.state::<Arc<Engine>>(), connection, status, checked);
+    #[cfg(target_os = "macos")]
+    crate::awake::mac::observe(app, checked, next.as_ref().map(|s| (&s.connection, &s.reading.agents)));
+    next
+}
+
+pub fn observe(app: &AppHandle, connection: Option<Arc<Conn>>, status: Option<&Value>, checked: Instant) {
+    let next = refresh(app, connection, status, checked);
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         let next = next.filter(|s| s.current(&a));
@@ -262,6 +276,10 @@ fn stop_session(app: &AppHandle, connection: Arc<Conn>, starts: u64, session: Se
                     )
                     .is_some_and(|r| r["ok"] == true && r["state"] == "stopped")
         });
+        #[cfg(target_os = "macos")]
+        if let Some(revision) = session.revision {
+            crate::awake::mac::stopped(&app, &connection, Some((&session.workspace, revision)));
+        }
         if !stopped {
             crate::computer::stop_unconfirmed(&app);
         }
@@ -293,11 +311,9 @@ fn check(app: &AppHandle, connection: Option<Arc<Conn>>, action: Action) {
     }
     std::thread::spawn(move || {
         let engine = app.state::<Arc<Engine>>();
-        let status = connection
-            .as_ref()
-            .and_then(|conn| engine.while_connected(conn, || ()))
-            .and_then(|()| engine.call("computer.sessions", json!({})));
-        let next = snapshot(&engine, connection, status.as_ref(), checked);
+        let status =
+            connection.as_ref().and_then(|conn| engine.call_on(conn, "computer.sessions", json!({}), None));
+        let next = refresh(&app, connection, status.as_ref(), checked);
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
             let menu = a.state::<ComputerMenu>();
@@ -399,6 +415,8 @@ pub fn run(app: AppHandle) {
     let mut reduced = reduced_motion();
     let mut checked = std::time::Instant::now();
     loop {
+        #[cfg(target_os = "macos")]
+        crate::awake::mac::expire(&app);
         expire(&app);
         recent::expire(&app);
         if checked.elapsed() > Duration::from_secs(10) {

@@ -476,6 +476,7 @@ fn supervise(app: AppHandle, mut launch_page: Option<String>) {
             Ok(None) | Err(Problem::Other(_)) => {}
             Err(Problem::Damaged) => database_recovery::damaged(&app),
         }
+        let health_checked = std::time::Instant::now();
         if let Some(h) = e.call("system.health", json!({})) {
             let jobs = &h["jobs"];
             let running = jobs["running"].as_u64().unwrap_or(0);
@@ -485,7 +486,8 @@ fn supervise(app: AppHandle, mut launch_page: Option<String>) {
             let hindi = locale::hindi(&app);
             let checked = std::time::Instant::now();
             let connection = e.connection();
-            let sessions = e.call("computer.sessions", json!({}));
+            let sessions =
+                connection.as_ref().and_then(|c| e.call_on(c, "computer.sessions", json!({}), None));
             tray::observe(&app, connection, sessions.as_ref(), checked);
             #[cfg(target_os = "macos")]
             if let Some(reading) = sessions.as_ref() {
@@ -542,7 +544,7 @@ fn supervise(app: AppHandle, mut launch_page: Option<String>) {
                 Status::Message(message).publish(&app);
             }
             badge::needs(&app, 0);
-            tray::observe(&app, None, None, std::time::Instant::now());
+            tray::observe(&app, None, None, health_checked);
             #[cfg(target_os = "macos")]
             activity::mac::publish(&app, None);
         }
@@ -662,7 +664,7 @@ pub fn run() {
             quit_guard::install(app.handle());
             let h = app.handle().clone();
             #[cfg(target_os = "macos")]
-            app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
+            app.manage(awake::mac::Control::new(app.state::<Arc<Engine>>().inner()));
             let labels = menu::Builder::default();
             let status = MenuItem::with_id(app, "status", "Starting", false, None::<&str>)?;
             app.manage(database_recovery::Recovery::new(status.clone()));

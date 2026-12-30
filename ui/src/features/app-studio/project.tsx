@@ -34,16 +34,15 @@ import {
   appBlueprintPath,
   isValidSlug,
   parseAppBlueprint,
-  parseProjectMeta,
   projectMetaPath,
   serializeBlueprint,
   serializeProjectMeta,
 } from "./model";
 import { appChangeError, changeApp, projectCall } from "./operations";
 import { AppPreview } from "./preview";
-import { createProjectChat } from "./projects";
+import { createProjectChat, identifyProject } from "./projects";
 import { ProjectVersionsPanel } from "./project-versions";
-import { checkRuntimeSupport } from "./runner";
+import { ImportedProject } from "./imported-project";
 import { SharePanel } from "./share-panel";
 import { SavedTests } from "./tests-panel";
 import { type HistoricalPreview, VersionsPanel } from "./versions";
@@ -96,31 +95,19 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
   // Also observe sibling projects for quick switching.
   const siblings = useOp("files.list", { path: "App Studio" }, { topics: ["files"] });
 
-  const projectQuery = useQuery<LoadedProject, Error>({
+  const projectQuery = useQuery<
+    LoadedProject | { imported: Awaited<ReturnType<typeof identifyProject>>["meta"] },
+    Error
+  >({
     queryKey: ["app-studio", "project", ws, slug],
     // Files may have changed while the project was closed.
     refetchOnMount: "always",
     queryFn: async () => {
-      const metaRead = await engine.call("files.read", { path: projectMetaPath(slug) }, { workspace: ws });
-      const parsedMeta = parseProjectMeta(metaRead.text ?? "");
-      if (!parsedMeta.ok) throw new Error(parsedMeta.error);
-      const meta = parsedMeta.meta;
-      const metaFile = metaRead.file;
-      // Checked before anything is written: a copied folder still names the project it came from.
-      if (meta.slug !== slug) throw new Error(t("This folder holds a copy of another app project."));
-
-      // An imported project may have no App Studio blueprint at all.
-      const support = checkRuntimeSupport(meta);
-      const appRead = await engine
-        .call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws })
-        .catch((error: unknown) => {
-          if (!support.supported && (error as { code?: string })?.code === "not_found")
-            throw new Error(support.reason + " " + support.recovery);
-          throw error;
-        });
+      const { meta, metaFile } = await identifyProject(engine, ws, slug);
+      if (!metaFile || meta.runtime !== "declarative") return { imported: meta };
+      const appRead = await engine.call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws });
       const parsedApp = parseAppBlueprint(appRead.text ?? "");
-      if (!parsedApp.ok)
-        throw new Error(support.supported ? t(parsedApp.error) : support.reason + " " + support.recovery);
+      if (!parsedApp.ok) throw new Error(t(parsedApp.error));
 
       return {
         meta,
@@ -133,7 +120,8 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
   });
 
   // Keep both file identities pinned to the first edit, including an incomplete JSON draft.
-  const loaded = draftOverride?.base ?? projectQuery.data ?? null;
+  const loaded =
+    draftOverride?.base ?? (projectQuery.data && "blueprint" in projectQuery.data ? projectQuery.data : null);
   const draft = draftOverride?.blueprint ?? loaded?.blueprint ?? null;
   const setDraft = (next: AppBlueprint) => {
     if (loaded) setDraftOverride({ base: loaded, blueprint: next });
@@ -264,13 +252,16 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
     );
   }
 
+  if (!draftOverride && !projectQuery.error && projectQuery.data && "imported" in projectQuery.data)
+    return <ImportedProject meta={projectQuery.data.imported} />;
+
   if ((projectQuery.error && !draftOverride) || !loaded || !draft) {
     return (
       <Page title={t("App Studio")} up={{ to: "/app-studio", label: t("App Studio") }}>
         <ErrorNote
           error={{
             message: projectQuery.error?.message || t("Could not open this app project."),
-            recovery: t("Return to App Studio and choose a project."),
+            recovery: t("Check the project and app files in Files, or try a local sample app."),
           }}
           action={<Button onClick={() => go("/app-studio")}>{t("Back to App Studio")}</Button>}
         />

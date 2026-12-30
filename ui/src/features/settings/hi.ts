@@ -437,8 +437,12 @@ export const hi = {
   "Chausar could not change the sleep setting. Try again from this Mac.":
     "Chausar स्लीप सेटिंग नहीं बदल पाया। इस Mac से दोबारा कोशिश करें।",
   "Keep this Mac awake": "इस Mac को जागता रखें",
-  "Keep agents and routines running when the Mac is idle. The display can turn off. Closing the lid may still put the Mac to sleep.":
-    "Mac इस्तेमाल न करने पर भी एजेंट और नियमित काम चलते रहें। स्क्रीन बंद हो सकती है। ढक्कन बंद करने पर Mac स्लीप में जा सकता है।",
+  "Keep agents and routines running when the Mac is idle. Chausar keeps the display on only while an agent controls this Mac. Closing the lid may still put it to sleep.":
+    "Mac इस्तेमाल न करने पर भी एजेंट और नियमित काम चलते रहें। Chausar स्क्रीन तभी चालू रखता है जब कोई एजेंट इस Mac को नियंत्रित कर रहा हो। ढक्कन बंद करने पर Mac स्लीप में जा सकता है।",
+  "The display can sleep again when you take control or the last session ends.":
+    "जब आप नियंत्रण वापस लेते हैं या आखिरी सत्र खत्म होता है, तब स्क्रीन फिर से बंद हो सकती है।",
+  "Chausar could not keep the display on. It may go to sleep during computer control.":
+    "Chausar स्क्रीन चालू नहीं रख पाया। कंप्यूटर नियंत्रण के दौरान स्क्रीन बंद हो सकती है।",
   "Also on battery": "बैटरी पर भी",
   "Uses more power. Leave off to pause when unplugged.":
     "इसमें ज़्यादा बिजली लगती है। चार्जर हटाने पर इस सुविधा को रोकने के लिए इसे बंद रखें।",

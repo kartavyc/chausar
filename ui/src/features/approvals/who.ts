@@ -1,6 +1,17 @@
-import { fixedApprovalTools, type Approval, type Facts, type WriteIn } from "@/contracts";
+import { fixedApprovalTools, type Approval, type Facts, type Message, type WriteIn } from "@/contracts";
 import { language, t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
+
+export function requestedHere(a: Approval, message: Message) {
+  return (
+    a.workspace_id === message.workspace_id &&
+    a.actor.kind === "agent" &&
+    message.sender.kind === "agent" &&
+    a.actor.agent_id === message.sender.agent_id &&
+    !!message.run_id &&
+    a.actor.run_id === message.run_id
+  );
+}
 
 /** A request to save or take away a permission. The card spells the whole rule out. */
 export const aboutPermission = (tool: string) => tool === "permissions.save" || tool === "permissions.remove";

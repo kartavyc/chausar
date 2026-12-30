@@ -1,4 +1,5 @@
 import { CircleQuestionMark, CircleSlash, Clock } from "lucide-react";
+import { ChatOrigin } from "@/features/chat/decision-chat";
 import type { ReactNode } from "react";
 import type { Approval, Effect, Receipt } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
@@ -102,13 +103,24 @@ function RequestChat({ runId, agent, directChat }: { runId: string; agent: strin
   )
     return null;
   return (
-    <Link
-      className="text-sm text-link hover:underline"
-      to={`/chat/${encodeURIComponent(run.conversation_id)}`}
-    >
-      {t("See the conversation")}
-    </Link>
+    <>
+      {directChat && run.kind === "chat" && <RequestOrigin id={run.conversation_id} />}
+      <Link
+        className="text-sm text-link hover:underline"
+        to={`/chat/${encodeURIComponent(run.conversation_id)}`}
+      >
+        {t("See the conversation")}
+      </Link>
+    </>
   );
+}
+
+function RequestOrigin({ id }: { id: string }) {
+  const workspace = useWorkspace().id;
+  const { data, error } = useOp("conversations.get", { id });
+  if (error || data?.id !== id || data.workspace_id !== workspace || data.agent_access === "none")
+    return null;
+  return <ChatOrigin chat={data} />;
 }
 
 export function Summary({
@@ -139,6 +151,7 @@ export function Summary({
   const price = amount && money(amount, { exact: true }) + " " + amount.currency;
   return (
     <header className="min-w-0 space-y-1.5">
+      {inChat && pending && <ChatOrigin />}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="min-w-0 flex-1 basis-52 text-base font-semibold wrap-anywhere">{title}</h3>
         {pending && !checking && price && (

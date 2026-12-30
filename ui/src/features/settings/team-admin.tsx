@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AdminCandidate as Candidate } from "@/contracts";
-import { useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
+import { useCall, useCurrentServer, useEvents, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { useNarrow } from "@/shell/layout";
 import { Button, Dialog, Section, Time, Waiting } from "@/kit";
@@ -25,16 +25,20 @@ export function TeamAdmin() {
   const status = useStatus();
   if (status.state !== "online" || me.error || !me.data) return <Waiting />;
   const host = me.data.host_owner === true;
-  if (
-    !host &&
-    (!me.data.may?.includes("team_access.limit") || !me.data.may.includes("team_access.history"))
-  ) {
+  if (!host && !me.data.may?.includes("team_access.history")) {
     return <p>{t("Open this team on the owner’s computer to choose an admin.")}</p>;
   }
-  return <Access key={JSON.stringify([server.id, workspace.id, me.data.device_id, host])} host={host} />;
+  const manager = me.data.may?.includes("team_access.limit") === true;
+  return (
+    <Access
+      key={JSON.stringify([server.id, workspace.id, me.data.device_id, host, manager])}
+      host={host}
+      manager={manager}
+    />
+  );
 }
 
-function Access({ host }: { host: boolean }) {
+function Access({ host, manager }: { host: boolean; manager: boolean }) {
   const call = useCall();
   const narrow = useNarrow();
   const Heading = narrow ? "h2" : "h3";
@@ -45,9 +49,10 @@ function Access({ host }: { host: boolean }) {
   const [editing, setEditing] = useState(false);
   const [choice, choose] = useState<Candidate | null>();
   const [choices, setChoices] = useState<Choices>({});
+  const [reader, setReader] = useState(false);
   const [preview, setPreview] = useState(false);
   const options = choice && review ? availableTargets(review, choice) : [];
-  const scoped = options.length > 0;
+  const scoped = !reader && options.length > 0;
   const selected = chosenTargets(options, choices);
   const prior = review?.current_targets;
   const unchanged =
@@ -65,7 +70,8 @@ function Access({ host }: { host: boolean }) {
         d.agents.every((agent, j) => agent.id === old.agents[j]?.id)
       );
     });
-  const start = (candidate: Candidate | null) => {
+  const start = (candidate: Candidate | null, historyOnly = false) => {
+    setReader(historyOnly);
     setChoices(
       candidate && review && candidate.device_id === review.current
         ? retainedChoices(availableTargets(review, candidate), review.current_targets ?? [])
@@ -81,6 +87,12 @@ function Access({ host }: { host: boolean }) {
     choose(undefined);
     setAttempt((n) => n + 1);
   };
+  useEvents((event) => {
+    // Another owner window or a change to the device can end the grant.
+    // Never swap the revision underneath an open confirmation.
+    if (!host || busy || choice !== undefined || event.topic !== "devices") return;
+    if (event.kind.startsWith("team_admin_")) refresh();
+  });
   useEffect(() => {
     if (!host) return;
     const request = new AbortController();
@@ -101,13 +113,14 @@ function Access({ host }: { host: boolean }) {
 
   const save = async () => {
     if (!review || choice === undefined || busy) return;
-    if (choice && !scoped && !canUseLegacyGrant(review, choice)) return;
+    if (choice && !reader && !scoped && !canUseLegacyGrant(review, choice)) return;
     setBusy(true);
     try {
       if (scoped && (!preview || !selected.length)) return;
       const input = {
         revision: review.revision,
         device_id: choice?.device_id,
+        history_only: reader || undefined,
         targets: scoped ? grants(selected) : undefined,
       };
       await call("devices.set_team_admin", input);
@@ -120,6 +133,9 @@ function Access({ host }: { host: boolean }) {
     }
   };
   const current = review?.candidates.find((c) => c.device_id === review.current);
+  const endLabel = review?.history_only ? t("End history access") : t("End admin access");
+  const reviewLabel = reader ? t("Review history access") : t("Review admin access");
+  const confirmLabel = reader ? t("Allow history reading") : t("Give admin access");
   return (
     <Section title={narrow ? undefined : t("Team admin")}>
       <div className="space-y-4 wrap-anywhere">
@@ -139,32 +155,39 @@ function Access({ host }: { host: boolean }) {
               <>
                 <p>
                   {t(
-                    "Choose one confirmed member device with both team workspaces and unrestricted agent access here. Other devices keep their current rights.",
+                    "Choose one confirmed member device with both team workspaces and unrestricted agent access here. Only one device can hold this grant at a time.",
                   )}
                 </p>
                 <p role="status" className="font-medium">
                   {current
-                    ? t("Current team admin · {name}", { name: current.member })
+                    ? review.history_only
+                      ? t("Can read history only · {name}", { name: current.member })
+                      : t("Current team admin · {name}", { name: current.member })
                     : t("No team admin assigned")}
                 </p>
+                {review.history_only && <p>{t("End history access before choosing a team admin.")}</p>}
                 {review.candidates.map((c) => (
                   <div
                     key={c.device_id}
                     className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"
                   >
                     <Device candidate={c} />
-                    {c.device_id === review.current ? (
-                      <div className="flex flex-wrap gap-2">
-                        {!!availableTargets(review, c).length && (
-                          <Button onClick={() => start(c)}>{t("Change admin access")}</Button>
-                        )}
-                        <Button onClick={() => start(null)}>{t("End admin access")}</Button>
-                      </div>
-                    ) : canUseLegacyGrant(review, c) || availableTargets(review, c).length ? (
-                      <Button onClick={() => start(c)}>{t("Review admin access")}</Button>
-                    ) : (
-                      <p>{t("Check the member’s devices in Phones and computers.")}</p>
-                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {review.history_only !== undefined && !(review.history_only && c === current) && (
+                        <Button onClick={() => start(c, true)}>{t("Review history access")}</Button>
+                      )}
+                      {!review.history_only &&
+                        (c === current ? (
+                          !!availableTargets(review, c).length && (
+                            <Button onClick={() => start(c)}>{t("Change admin access")}</Button>
+                          )
+                        ) : canUseLegacyGrant(review, c) || availableTargets(review, c).length ? (
+                          <Button onClick={() => start(c)}>{t("Review admin access")}</Button>
+                        ) : (
+                          <p>{t("Check the member’s devices in Phones and computers.")}</p>
+                        ))}
+                      {c === current && <Button onClick={() => start(null)}>{endLabel}</Button>}
+                    </div>
                   </div>
                 ))}
                 {!review.candidates.length && (
@@ -173,7 +196,7 @@ function Access({ host }: { host: boolean }) {
                 {choice !== undefined && (
                   <Dialog
                     open
-                    title={choice ? t("Review admin access") : t("End admin access")}
+                    title={choice ? reviewLabel : endLabel}
                     onOpenChange={(open) => {
                       if (!open && !busy) choose(undefined);
                     }}
@@ -197,7 +220,7 @@ function Access({ host }: { host: boolean }) {
                           </Button>
                         ) : (
                           <Button kind="danger" busy={busy} onClick={() => void save()}>
-                            {choice ? t("Give admin access") : t("End admin access")}
+                            {choice ? confirmLabel : endLabel}
                           </Button>
                         )}
                       </>
@@ -213,6 +236,8 @@ function Access({ host }: { host: boolean }) {
                     ) : (
                       <AdminDecision
                         current={current}
+                        wasReader={review.history_only}
+                        reader={reader}
                         choice={choice}
                         workspace={review.workspace_name}
                         prior={review.current_targets}
@@ -223,7 +248,10 @@ function Access({ host }: { host: boolean }) {
                 )}
               </>
             )}
-            {!host && (
+            {!host && !manager && (
+              <p>{t("You can read this team’s access history. You cannot change anyone’s access.")}</p>
+            )}
+            {!host && manager && (
               <>
                 <p>
                   {t(
@@ -282,6 +310,8 @@ function Device({ candidate: c }: { candidate: Candidate }) {
 
 export function AdminDecision({
   current,
+  wasReader,
+  reader,
   choice,
   workspace,
   prior,
@@ -290,16 +320,24 @@ export function AdminDecision({
   prior?: Target[] | null;
   targets?: Target[];
   current?: Candidate;
+  wasReader?: boolean;
+  reader?: boolean;
   choice: Candidate | null;
   workspace: string;
 }) {
   return (
     <div className="space-y-3 wrap-anywhere">
       <h3 className="font-semibold">{workspace}</h3>
-      {current && (
+      {current && wasReader && (
+        <>
+          <p>{t("This device loses access to team history and keeps its member access.")}</p>
+          <Device candidate={current} />
+        </>
+      )}
+      {current && !wasReader && (
         <>
           <p>
-            {choice?.device_id === current.device_id
+            {!reader && choice?.device_id === current.device_id
               ? t("The new choices replace this device’s previous admin access.")
               : t("This device loses admin access and keeps its member access.")}
           </p>
@@ -317,7 +355,27 @@ export function AdminDecision({
           <p>{t("Ending admin access does not undo earlier restrictions.")}</p>
         </>
       )}
-      {choice && (
+      {choice && reader && (
+        <>
+          <Device candidate={choice} />
+          <p>
+            {t(
+              "This device can read the latest 500 access changes for confirmed team devices here, including earlier changes and any made later.",
+            )}
+          </p>
+          <p>
+            {t(
+              "The history shows team members, devices, roles and agent access. It leaves out private workspaces and other businesses. This gives no power to change access.",
+            )}
+          </p>
+          <p>
+            {t(
+              "Renaming this device, changing its role or workspaces, or restricting its agents here ends history access.",
+            )}
+          </p>
+        </>
+      )}
+      {choice && !reader && (
         <>
           <p>{t("This device gets team admin access.")}</p>
           <Device candidate={choice} />

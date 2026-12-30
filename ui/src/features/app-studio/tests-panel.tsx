@@ -1,12 +1,20 @@
 /** Local interaction checks always start from a fresh copy of one saved version. */
 import { Play } from "lucide-react";
 import { useState } from "react";
-import { useOp } from "@/engine";
+import { EngineError, useEngine, useOp } from "@/engine";
 import { language, t, tn } from "@/i18n";
 import { Button, Empty, Section, Status } from "@/kit";
 import { CustomSteps } from "./custom-steps";
-import { type AppBlueprint, type ProjectMeta, computeMetricValue } from "./model";
+import {
+  type AppBlueprint,
+  type ProjectMeta,
+  type InteractionCheck,
+  computeMetricValue,
+  projectDir,
+} from "./model";
 import { type CheckRunResult, checkRuntimeSupport, runInteractionCheck } from "./runner";
+import { testSaved } from "./test-report";
+import { appChangeError } from "./operations";
 import { type Source, sameFile } from "./sharing";
 
 type PanelProps = {
@@ -24,10 +32,13 @@ export function SavedTests({
   reload,
   ...props
 }: PanelProps & Source & { reload: () => Promise<void> }) {
+  const engine = useEngine();
+  const folder = useOp("files.list", { path: projectDir(props.build.slug) });
   const current = useOp("files.get", { path: app.path });
   const project = useOp("files.get", { path: metadata.path });
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [error, setError] = useState<ReturnType<typeof appChangeError> | null>(null);
   const matches = (a: typeof current, m: typeof project) =>
     !!a.data &&
     !!m.data &&
@@ -38,23 +49,34 @@ export function SavedTests({
     a.data.path === app.path &&
     m.data.path === metadata.path;
   if (props.meta.runtime !== "declarative") return <TestsPanel {...props} />;
-  if (current.isLoading || project.isLoading)
+  if (current.isLoading || project.isLoading || folder.isLoading)
     return (
       <p role="status" className="p-4">
         {t("Checking the saved version…")}
       </p>
     );
-  if (changed || !matches(current, project))
+  if (
+    error ||
+    changed ||
+    !matches(current, project) ||
+    folder.error ||
+    folder.data?.some((f) => f.kind === "file" && f.name === "project.godot")
+  )
     return (
       <div className="space-y-2 p-4">
-        <p role="status">{t("The saved app changed or could not be verified. Reload it before testing.")}</p>
+        <p role="status">
+          {error
+            ? [error.message, error.recovery].join(" ")
+            : t("The saved app changed or could not be verified. Reload it before testing.")}
+        </p>
         <Button
           busy={busy}
           onClick={async () => {
             setBusy(true);
             try {
-              await Promise.all([current.refetch(), project.refetch(), reload()]);
+              await Promise.all([current.refetch(), project.refetch(), folder.refetch(), reload()]);
               setChanged(false);
+              setError(null);
             } catch {
               setChanged(true);
             } finally {
@@ -66,23 +88,44 @@ export function SavedTests({
         </Button>
       </div>
     );
-  async function verify(run: () => void) {
+  const verify: Verify = async (checks, apply, custom) => {
     if (busy) return;
     setBusy(true);
     try {
-      const [a, m] = await Promise.all([current.refetch(), project.refetch()]);
-      if (matches(a, m)) run();
+      const results: CheckRunResult[] = [];
+      for (const check of checks) {
+        results.push(
+          props.onExitHistorical
+            ? runInteractionCheck(props.blueprint, check, props.build)
+            : await testSaved(engine, { app, metadata }, props.blueprint, props.build, check, custom),
+        );
+      }
+      // An edit while running a batch also retires checks that finished earlier.
+      const [a, m, dir] = await Promise.all([current.refetch(), project.refetch(), folder.refetch()]);
+      if (
+        matches(a, m) &&
+        dir.data &&
+        !dir.error &&
+        !dir.data.some((f) => f.kind === "file" && f.name === "project.godot")
+      )
+        apply(results);
       else setChanged(true);
-    } catch {
-      setChanged(true);
+    } catch (e) {
+      if (e instanceof EngineError && e.code !== "conflict") setError(appChangeError(e));
+      else setChanged(true);
     } finally {
       setBusy(false);
     }
-  }
+  };
   return <TestsPanel {...props} busy={busy} verify={verify} />;
 }
 
-type RunProps = PanelProps & { busy?: boolean; verify?: (run: () => void) => void };
+type Verify = (
+  checks: InteractionCheck[],
+  apply: (results: CheckRunResult[]) => void,
+  custom?: boolean,
+) => void;
+type RunProps = PanelProps & { busy?: boolean; verify?: Verify };
 export function TestsPanel(props: RunProps) {
   const support = checkRuntimeSupport(props.meta);
   if (!support.supported)
@@ -90,11 +133,7 @@ export function TestsPanel(props: RunProps) {
       <div className="p-4">
         <div className="wrap-anywhere rounded-lg border border-line bg-surface p-4" role="status">
           <Status tone="needs">{t("Testing not supported here")}</Status>
-          <p className="mt-2 font-medium">
-            {t("Cannot run simulated input tests for {runtime} on this computer.", {
-              runtime: support.runtime,
-            })}
-          </p>
+          <p className="mt-2 font-medium">{support.reason}</p>
           <p className="mt-1 text-sm text-fg2">{support.recovery}</p>
         </div>
       </div>
@@ -108,15 +147,15 @@ export function TestsPanel(props: RunProps) {
   );
 }
 
-function LocalChecks({ blueprint, build, onExitHistorical, busy, verify = (run) => run() }: RunProps) {
+function LocalChecks({ blueprint, build, onExitHistorical, busy, verify }: RunProps) {
+  const run: Verify =
+    verify ?? ((checks, apply) => apply(checks.map((check) => runInteractionCheck(blueprint, check, build))));
   const [results, setResults] = useState<Record<string, CheckRunResult>>({});
   const [customResult, setCustomResult] = useState<CheckRunResult | null>(null);
   const runAll = () =>
-    verify(() => {
-      const next: Record<string, CheckRunResult> = {};
-      for (const check of blueprint.checks) next[check.id] = runInteractionCheck(blueprint, check, build);
-      setResults(next);
-    });
+    run(blueprint.checks, (completed) =>
+      setResults(Object.fromEntries(completed.map((r) => [r.checkId, r]))),
+    );
   return (
     <fieldset disabled={busy} aria-busy={busy} className="flex min-w-0 flex-col gap-6 wrap-anywhere p-4">
       <legend className="sr-only">{t("Tests")}</legend>
@@ -168,9 +207,8 @@ function LocalChecks({ blueprint, build, onExitHistorical, busy, verify = (run) 
                       icon={Play}
                       aria-label={t("Run check · {name}", { name: check.name })}
                       onClick={() =>
-                        verify(() => {
-                          const result = runInteractionCheck(blueprint, check, build);
-                          setResults((prev) => ({ ...prev, [check.id]: result }));
+                        run([check], ([result]) => {
+                          if (result) setResults((prev) => ({ ...prev, [check.id]: result }));
                         })
                       }
                     >
@@ -194,15 +232,11 @@ function LocalChecks({ blueprint, build, onExitHistorical, busy, verify = (run) 
             blueprint={blueprint}
             onEdit={() => setCustomResult(null)}
             onRun={(steps) =>
-              verify(() => {
-                setCustomResult(
-                  runInteractionCheck(
-                    blueprint,
-                    { id: "custom_run", name: t("Custom interaction sequence"), steps, assertions: [] },
-                    build,
-                  ),
-                );
-              })
+              run(
+                [{ id: "custom_run", name: t("Custom interaction sequence"), steps, assertions: [] }],
+                ([result]) => setCustomResult(result ?? null),
+                true,
+              )
             }
           />
           <div aria-live="polite">

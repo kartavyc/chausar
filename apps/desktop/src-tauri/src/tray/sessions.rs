@@ -1,5 +1,6 @@
 //! Keep only the workspace and control state needed by the native tray.
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
 
 const LIMIT: usize = 10;
 
@@ -7,6 +8,7 @@ const LIMIT: usize = 10;
 pub(super) struct Reading {
     pub starts: u64,
     pub sessions: Vec<Session>,
+    pub agents: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -48,31 +50,39 @@ impl Reading {
         }
         let starts = status["starts"].as_u64()?;
         let active = status["active"].as_array()?;
-        let mut sessions: Vec<Session> = Vec::new();
+        let mut sessions = Vec::new();
+        let mut agents = BTreeMap::new();
         if !active.is_empty() {
             let spaces = workspaces()?;
-            let spaces = spaces.as_array()?;
+            let mut allowed: HashSet<_> = spaces
+                .as_array()?
+                .iter()
+                .filter(|space| space["state"] == "active")
+                .filter_map(|space| space["id"].as_str())
+                .collect();
+            // The engine gives a human handover priority across the whole host.
+            let handed_over = active.iter().any(|row| row["state"] == "person");
             for row in active {
                 let Some(id) = row["workspace_id"].as_str().filter(|id| workspace_id(id)) else { continue };
-                if sessions.iter().any(|session| session.workspace == id) {
-                    continue;
-                }
                 let person = match row["state"].as_str() {
                     Some("person") => true,
                     Some("agent") => false,
                     _ => continue,
                 };
-                if !spaces.iter().any(|space| space["id"] == id && space["state"] == "active") {
+                if !allowed.remove(id) {
                     continue;
                 }
                 let revision = row["revision"].as_i64().filter(|n| *n >= 0);
-                sessions.push(Session { workspace: id.into(), person, revision });
-                if sessions.len() == LIMIT {
-                    break;
+                // The menu cap is visual. A later workspace can still be using the display.
+                if !handed_over && let Some(revision) = revision {
+                    agents.insert(id.to_owned(), revision);
+                }
+                if sessions.len() < LIMIT {
+                    sessions.push(Session { workspace: id.into(), person, revision });
                 }
             }
         }
-        Some(Self { starts, sessions })
+        Some(Self { starts, sessions, agents })
     }
 
     pub fn contains(&self, starts: u64, session: &Session) -> bool {
@@ -182,6 +192,50 @@ mod tests {
         assert_eq!(reading.sessions.len(), 2);
         assert_eq!(reading.sessions[0].label(0, false), "Session 1 · An agent is in control");
         assert_eq!(reading.sessions[1].label(1, true), "सत्र 2 · आपको सौंपा गया");
+    }
+
+    #[test]
+    fn display_requires_a_revision_and_active_workspace_even_for_a_busy_host() {
+        let status = json!({"view_role":"host","starts":7,"view":{"state":"live"},"active":[
+            {"workspace_id":"active","state":"agent","revision":3},
+            {"workspace_id":"other","state":"agent","revision":5},
+            {"workspace_id":"stopped","state":"stopped","revision":6},
+            {"workspace_id":"legacy","state":"agent"},
+            {"workspace_id":"invalid","state":"agent","revision":-1},
+            {"workspace_id":"archived","state":"agent","revision":7},
+            {"workspace_id":"missing","state":"agent","revision":8}
+        ]});
+        let spaces = || {
+            Some(json!([
+                {"id":"active","state":"active"}, {"id":"other","state":"active"},
+                {"id":"stopped","state":"active"}, {"id":"legacy","state":"active"},
+                {"id":"invalid","state":"active"}, {"id":"archived","state":"archived"}
+            ]))
+        };
+        let reading = Reading::read(&status, spaces).unwrap();
+        assert_eq!(reading.agents, BTreeMap::from([("active".into(), 3), ("other".into(), 5)]));
+        let mut handed_over = status;
+        handed_over["active"][0]["state"] = json!("person");
+        assert!(Reading::read(&handed_over, spaces).unwrap().agents.is_empty());
+        let idle = json!({"view_role":"host","starts":8,"jobs":{"running":5},"active":[]});
+        assert!(Reading::read(&idle, || panic!("idle")).unwrap().agents.is_empty());
+    }
+
+    #[test]
+    fn display_tracks_work_beyond_the_menu_limit() {
+        let mut active = vec![];
+        let mut spaces = vec![];
+        for n in 0..=LIMIT {
+            let id = format!("workspace_{n}");
+            active.push(json!({"workspace_id":id,"state":"agent","revision":n}));
+            spaces.push(json!({"id":id,"state":"active"}));
+        }
+        let reading =
+            Reading::read(&json!({"view_role":"host","starts":20,"active":active}), || Some(json!(spaces)))
+                .unwrap();
+        assert_eq!(reading.sessions.len(), LIMIT);
+        assert_eq!(reading.agents.len(), LIMIT + 1);
+        assert_eq!(reading.agents["workspace_10"], 10);
     }
 
     #[test]

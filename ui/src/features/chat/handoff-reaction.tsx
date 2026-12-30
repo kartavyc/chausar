@@ -1,3 +1,4 @@
+import { ChatOrigin } from "./decision-chat";
 import { useState } from "react";
 import type { ChatBrowserHandoff } from "@/engine/ops";
 import { language, t } from "@/i18n";
@@ -41,6 +42,7 @@ export function HandoffReaction({
             </>
           }
         >
+          <ChatOrigin />
           <p>
             {hi
               ? "इस चैट में एजेंट को इस टैब का नियंत्रण वापस दें।"

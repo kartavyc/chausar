@@ -1,4 +1,9 @@
 export const hi = {
+  "Godot is unavailable in App Studio. No test ran.": "ऐप स्टूडियो में Godot उपलब्ध नहीं है। कोई जाँच नहीं चली।",
+  "App Studio cannot test this kind of project. No test ran.":
+    "ऐप स्टूडियो में इस तरह के प्रोजेक्ट की जाँच नहीं हो सकती। कोई जाँच नहीं चली।",
+  "Check the project and app files in Files, or try a local sample app.":
+    "फ़ाइलों में प्रोजेक्ट और ऐप की फ़ाइलें जाँचें या कोई नमूना ऐप आज़माएँ।",
   "New or changed controls since shared version {n}": "साझा संस्करण {n} के बाद नए या बदले हुए नियंत्रण",
   "Check each change to update the link. Cancel to keep the previous version. Changes stay in each reader’s tab.":
     "लिंक अपडेट करने के लिए हर बदलाव को मंज़ूरी दें। पिछला संस्करण रखने के लिए रद्द करें। बदलाव हर पाठक के अपने टैब में रहते हैं।",
