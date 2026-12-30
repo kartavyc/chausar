@@ -182,7 +182,6 @@ const ANY_INPUT: &[&str] = &[
     "insights.scan",
     "money.recurring_revenue",
     "money.recurring_run",
-    "objects.types",
     "watches.list",
 ];
 

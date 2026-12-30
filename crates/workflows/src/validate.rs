@@ -128,7 +128,7 @@ impl Catalog {
         }
         let agents = list("agents.list", json!({})).await;
         let connectors = list("connectors.list", json!({})).await.unwrap_or_default();
-        let types = list("objects.types", json!({})).await.unwrap_or_default();
+        let types = list("objects.types", json!({"include_archived":true})).await.unwrap_or_default();
         let (workflows, timezone) = ctx.read(|c| {
             let mut q =
                 c.prepare("SELECT id, title FROM workflows WHERE workspace_id=? AND state<>'archived'")?;

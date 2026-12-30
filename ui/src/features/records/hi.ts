@@ -1,4 +1,24 @@
 export const hi = {
+  "Archive table": "तालिका संग्रह में रखें",
+  "Archive table?": "तालिका संग्रह में रखें?",
+  "Restore table": "तालिका वापस लाएँ",
+  "Restore table?": "तालिका वापस लाएँ?",
+  "Archived tables": "संग्रह में रखी तालिकाएँ",
+  "Table archived": "तालिका संग्रह में रखी गई",
+  "Table restored": "तालिका वापस लाई गई",
+  "This table returns to active lists. You can change fields and share new links again.":
+    "यह तालिका फिर से सक्रिय सूचियों में दिखेगी। आप फ़ील्ड बदल सकेंगे और नए लिंक साझा कर सकेंगे।",
+  "This hides the table from active lists and pauses field changes and new sharing until you restore it.":
+    "तालिका सक्रिय सूचियों से हट जाएगी। इसे वापस लाने तक फ़ील्ड बदलना और नए लिंक साझा करना बंद रहेगा।",
+  "Active records · {n}": "सक्रिय रिकॉर्ड · {n}",
+  "Archived records · {n}": "संग्रह में रखे रिकॉर्ड · {n}",
+  "Saved agent links · {n}": "एजेंट के सहेजे गए लिंक · {n}",
+  "Agents unavailable or without record access · {n}": "अनुपलब्ध या रिकॉर्ड की पहुँच के बिना एजेंट · {n}",
+  "Records, history, links and permissions stay in place. Dashboards and workflows can still read or change records as allowed.":
+    "रिकॉर्ड, इतिहास, लिंक और अनुमतियाँ बनी रहेंगी। डैशबोर्ड और वर्कफ़्लो अपनी अनुमतियों के अनुसार अब भी रिकॉर्ड पढ़ या बदल सकते हैं।",
+  "This table is archived. Restore it to show it in active lists.":
+    "यह तालिका संग्रह में है। इसे सक्रिय सूचियों में दिखाने के लिए वापस लाएँ।",
+  "Links are paused. You can still remove them.": "लिंक अभी बंद हैं। आप इन्हें अब भी हटा सकते हैं।",
   "Agent no longer here": "एजेंट अब यहाँ नहीं है",
   "People and agents in {workspace} can read or change records as their permissions allow.":
     "{workspace} में लोग और एजेंट अपनी अनुमतियों के अनुसार रिकॉर्ड पढ़ या बदल सकते हैं।",

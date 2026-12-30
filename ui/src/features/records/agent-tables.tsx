@@ -1,7 +1,7 @@
 import { MessageSquarePlus, Table2 } from "lucide-react";
 import { useState } from "react";
 import type { TypeDef } from "@/contracts";
-import { useHasAll } from "@/engine";
+import { useHasAll, useStatus, useWorkspace } from "@/engine";
 import { draftStore, useDraftKey, useHasDraft } from "@/features/chat/drafts";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
@@ -9,6 +9,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, SearchField } from "@/kit";
 import { agentName } from "../agents/names";
 import { useAgents } from "../agents/use-agents";
+import { ArchivedTables, useArchiveSupport } from "./table-archive";
 import { AddRecords } from "../dashboards/add-records";
 
 function useMaker() {
@@ -47,8 +48,12 @@ export function AgentTables({ kinds, onKind }: { kinds: TypeDef[]; onKind: (name
     can("conversations.create") &&
     can("messages.send") &&
     can("objects.type_save");
+  const workspace = useWorkspace();
+  const hasAgents = useHasAll(["agents.list", "objects.types", "objects.get", "objects.query"]);
+  const online = useStatus().state === "online";
+  const canRestore = useArchiveSupport() && hasAgents && online;
   const any = kinds.some((k) => k.schema_agent_id);
-  if (!any && !start) return null;
+  if (!any && !start && !canRestore) return null;
   const rows = kinds.filter(
     (k) =>
       k.schema_agent_id &&
@@ -117,6 +122,7 @@ export function AgentTables({ kinds, onKind }: { kinds: TypeDef[]; onKind: (name
               ))}
             </div>
           )}
+          {canRestore && <ArchivedTables key={workspace.id} />}
         </Dialog>
       )}
     </>

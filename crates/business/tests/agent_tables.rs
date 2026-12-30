@@ -64,6 +64,16 @@ async fn other_writers_can_add_and_edit_records_but_cannot_change_the_table() {
         };
         assert_eq!(saved["schema_agent_id"], "agt_maker");
         assert_eq!(saved["origin"], "agent:agt_maker");
+        let target = json!({"workspace_id":ws, "table":"booking", "creator_id":"agt_maker",
+            "creator_name":"Maker", "version":1, "restore":false});
+        for who in [&maker, &other, &member] {
+            for (name, input) in [
+                ("objects.preview_table_archive", target.clone()),
+                ("objects.set_table_archive", json!({"target":target,"revision":"old"})),
+            ] {
+                assert!(who.call(name, input).await.is_err());
+            }
+        }
         let mut change = table("booking");
         change["agent_owned"] = json!(false);
         change["plural"] = json!("Reservations");

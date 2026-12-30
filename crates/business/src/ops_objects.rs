@@ -99,6 +99,14 @@ pub struct Merge {
     /// Duplicates to fold into it.
     pub from: Vec<String>,
 }
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ListRecordTypes {
+    /// Also include agent tables the owner removed from active lists.
+    #[serde(default)]
+    include_archived: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct TypeName {
     pub name: String,
@@ -202,12 +210,16 @@ fn update_record(
 
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
-    o.add(Op::read("objects.types", "List record types").facts_in(crate::says::of("objects.types")).describe("Every type of business record here, with fields, links, lifecycle and actions. Read this before querying or creating records. shared_with_me highlights tables the owner picked for you. Usual permissions apply."), |c: Ctx, _: chausar_kernel::Empty| async move {
+    o.add(Op::read("objects.types", "List record types").facts_in(crate::says::of("objects.types")).describe("Active record types with fields, links, lifecycle and actions. Use include_archived to include retired agent tables. Read this before querying or creating records. shared_with_me highlights tables the owner picked for you. Usual permissions apply."), |c: Ctx, i: ListRecordTypes| async move {
         let ws = c.workspace()?.to_string();
         c.read(|db| {
-            let mut out = types::list(db, &ws)?;
+            let snapshot = db.unchecked_transaction()?;
+            let mut out = types::list(&snapshot, &ws)?;
+            if !i.include_archived {
+                out.retain(|t| t.table_archived_at.is_none());
+            }
             if let Some(agent) = c.actor.agent_id() {
-                crate::table_links::highlight(db, &ws, agent, &mut out)?;
+                crate::table_links::highlight(&snapshot, &ws, c.k.now(), agent, &mut out)?;
             }
             Ok(out)
         })

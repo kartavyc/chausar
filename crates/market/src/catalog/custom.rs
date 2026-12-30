@@ -440,7 +440,7 @@ fn invented(address: &str) -> bool {
 pub async fn held(c: &Ctx) -> std::result::Result<Vec<(String, String)>, String> {
     const PAGE: usize = 500;
     let mut out = vec![];
-    let types = c.call("objects.types", json!({})).await.map_err(|e| e.message)?;
+    let types = c.call("objects.types", json!({"include_archived":true})).await.map_err(|e| e.message)?;
     for t in types.as_array().into_iter().flatten() {
         let Some(name) = t["name"].as_str() else { continue };
         let fields: Vec<&str> = t["fields"]

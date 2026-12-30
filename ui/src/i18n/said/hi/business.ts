@@ -13,6 +13,11 @@ export const hi: Words = {
   "Change an agent table link": "एजेंट की तालिका का लिंक बदलें",
   "Review agent table links": "एजेंट की तालिकाओं के लिंक जाँचें",
   "Only the workspace owner can manage table links.": "सिर्फ़ कार्यक्षेत्र के मालिक तालिकाओं के लिंक सँभाल सकते हैं।",
+  "Only the owner on this computer can archive or restore tables.":
+    "सिर्फ़ इस कंप्यूटर पर मालिक तालिकाएँ संग्रह में रख सकते हैं या वापस ला सकते हैं।",
+  "Review archiving or restoring an agent table": "एजेंट की तालिका को संग्रह में रखने या वापस लाने से पहले जाँचें",
+  "Archive or restore an agent table": "एजेंट की तालिका संग्रह में रखें या वापस लाएँ",
+  "Restore this table before changing its fields.": "फ़ील्ड बदलने से पहले यह तालिका वापस लाएँ।",
   "The table, agent or sharing settings changed. Open the table again to review them.":
     "तालिका, एजेंट या साझा करने की सेटिंग में बदलाव हुआ है। जाँचने के लिए तालिका फिर से खोलें।",
   "The matching payments changed. Check the entries again.":

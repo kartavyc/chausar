@@ -6,12 +6,16 @@ import { t } from "@/i18n";
 import { Button, Empty, ErrorNote, Waiting } from "@/kit";
 import { Link, useQueryValue } from "@/shell/router";
 import { RecordTable } from "./screen";
+import { TableArchive, useArchiveSupport } from "./table-archive";
 import { TableSharing } from "./table-sharing";
 
 export function AgentRecords({ agent }: { agent: Agent }) {
   const workspace = useWorkspace();
   const [selected] = useQueryValue("table");
-  const types = useOp("objects.types", {}, { topics: ["object_types", "devices"] });
+  const archive = useArchiveSupport();
+  const types = useOp("objects.types", archive ? { include_archived: true } : {}, {
+    topics: ["object_types", "devices"],
+  });
   const agents = useOp("agents.list", { include_archived: true }, { topics: ["agents", "devices"] });
   const supported = useHas("objects.table_links");
   const review = useOp(
@@ -33,11 +37,17 @@ export function AgentRecords({ agent }: { agent: Agent }) {
     return <Empty title={t("Agent settings are unavailable here.")} />;
 
   const links = (kind: TypeDef) => review.data?.tables[kind.name]?.recipients ?? [];
-  const owned = types.data.filter((k) => k.schema_agent_id === here.id);
+  const made = types.data.filter((k) => k.schema_agent_id === here.id);
+  const owned = made.filter((k) => k.table_archived_at == null);
+  const archived = made.filter((k) => k.table_archived_at != null);
   const shared = types.data.filter(
-    (k) => k.schema_agent_id && k.schema_agent_id !== here.id && links(k).includes(here.id),
+    (k) =>
+      k.table_archived_at == null &&
+      k.schema_agent_id &&
+      k.schema_agent_id !== here.id &&
+      links(k).includes(here.id),
   );
-  const all = [...owned, ...shared];
+  const all = [...made, ...shared];
   const label = (k: TypeDef) =>
     all.some((v) => v.name !== k.name && v.plural === k.plural) ? k.plural + " · " + k.name : k.plural;
   const who = agentLabel(here.id);
@@ -86,12 +96,12 @@ export function AgentRecords({ agent }: { agent: Agent }) {
     return (
       <div className="space-y-5">
         {visibility}
-        {owned.length ? (
-          list(t("Made by {who}", { who }), owned)
-        ) : (
+        {owned.length > 0 && list(t("Made by {who}", { who }), owned)}
+        {made.length === 0 && (
           <p className="text-sm text-fg2 wrap-anywhere">{t("{who} has not made any tables yet.", { who })}</p>
         )}
         {shared.length > 0 && list(t("Shared with {who}", { who }), shared)}
+        {archived.length > 0 && list(t("Archived tables"), archived)}
         <Button asChild size="sm">
           <Link to="/records">{t("All workspace tables")}</Link>
         </Button>
@@ -115,8 +125,27 @@ export function AgentRecords({ agent }: { agent: Agent }) {
               <bdi>{label(kind)}</bdi>
             </h2>
             <p className="text-sm">{t("Made by {who}", { who: agentLabel(kind.schema_agent_id!) })}</p>
-            {visibility}
+            {kind.table_archived_at == null ? (
+              visibility
+            ) : (
+              <p className="text-sm text-fg2">
+                {t("This table is archived. Restore it to show it in active lists.")}
+              </p>
+            )}
           </div>
+          {kind.schema_agent_id === here.id && (
+            <TableArchive
+              key={JSON.stringify([workspace.id, here.id, kind.name, kind.table_archived_at])}
+              kind={kind}
+              creator={here}
+              who={who}
+              ready={!types.isFetching && !agents.isFetching && !review.isFetching}
+              refresh={() => {
+                void types.refetch();
+                if (supported) void review.refetch();
+              }}
+            />
+          )}
           {review.data && (
             <TableSharing
               key={"links:" + kind.name}
@@ -130,7 +159,7 @@ export function AgentRecords({ agent }: { agent: Agent }) {
               refresh={() => void review.refetch()}
             />
           )}
-          <RecordTable key={kind.name} kind={kind} />
+          {kind.table_archived_at == null && <RecordTable key={kind.name} kind={kind} />}
         </>
       )}
     </div>

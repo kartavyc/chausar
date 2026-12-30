@@ -257,6 +257,9 @@ pub struct TypeDef {
     /// This never gives access to a record or to the operation itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_agent_id: Option<String>,
+    /// When the owner took this table out of the active catalog. Rows keep their own archive dates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_archived_at: Option<i64>,
     /// Highlighted for the calling agent in objects.types. This is not a permission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_with_me: Option<bool>,
@@ -441,6 +444,7 @@ fn ty(
         title_field: title_field.into(),
         origin: Some("builtin".into()),
         schema_agent_id: None,
+        table_archived_at: None,
         shared_with_me: None,
         builtin: true,
         managed: false,
@@ -1196,16 +1200,18 @@ pub fn builtin(name: &str) -> Option<TypeDef> {
 }
 
 fn stored(c: &Connection, ws: &str, name: &str) -> Result<Option<TypeDef>> {
-    let row: Option<(String, u32)> = c
+    let row: Option<(String, u32, Option<i64>)> = c
         .query_row(
-            "SELECT def, version FROM object_types WHERE workspace_id=? AND name=?",
+            "SELECT def, version, agent_links->>'$.archived_at' FROM object_types WHERE workspace_id=? AND name=?",
             params![ws, name],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    row.map(|(d, v)| {
+    row.map(|(d, v, archived_at)| {
         let mut t: TypeDef = serde_json::from_str(&d)?;
         t.version = v;
+        // Catalog membership travels with the links, independently of schema revisions.
+        t.table_archived_at = t.schema_agent_id.as_ref().and(archived_at);
         // Only live links for the calling agent can supply this hint.
         t.shared_with_me = None;
         Ok(t)
@@ -1286,6 +1292,9 @@ pub fn schema_agent(actor: &Actor, i: &TypeSave, old: Option<&TypeDef>) -> Resul
                     "Only the agent that made this table or the workspace owner can change its fields.",
                 ));
             }
+            if old.is_some_and(|t| t.table_archived_at.is_some()) {
+                return Err(Error::conflict("Restore this table before changing its fields."));
+            }
             if i.version.is_none() {
                 return Err(Error::conflict(
                     "Open the latest version of this table before changing its fields.",
@@ -1346,6 +1355,7 @@ pub(crate) fn save_checked(
             .or(i.origin)
             .or_else(|| Some("owner".into())),
         schema_agent_id,
+        table_archived_at: None,
         shared_with_me: None,
         builtin: base.is_some(),
         managed: base.as_ref().is_some_and(|b| b.managed),

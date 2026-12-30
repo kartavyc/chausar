@@ -1997,6 +1997,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Archive or restore an agent table",
+      "crate": "business"
+    },
+    {
       "text": "Archive the workflow, then delete it.",
       "crate": "workflows"
     },
@@ -12881,6 +12885,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the owner on this computer can archive or restore tables.",
+      "crate": "business"
+    },
+    {
       "text": "Only the owner on this computer can change local script access.",
       "crate": "agents"
     },
@@ -15693,6 +15701,10 @@
       "crate": "agents"
     },
     {
+      "text": "Restore this table before changing its fields.",
+      "crate": "business"
+    },
+    {
       "text": "Restore this workspace before using phone calls.",
       "crate": "connect"
     },
@@ -15923,6 +15935,10 @@
     {
       "text": "Review approved Discord mentions and direct messages, and post updates.",
       "crate": "connect"
+    },
+    {
+      "text": "Review archiving or restoring an agent table",
+      "crate": "business"
     },
     {
       "text": "Review changes to device access",

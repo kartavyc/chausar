@@ -232,5 +232,87 @@ test("a paired member following the owner’s settings link sees no table contro
   await expect(page.getByText("Agent settings are unavailable here.")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Agent tables" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Share table" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Archive table|Restore table/ })).toHaveCount(0);
   await expect(page.getByText("Red Studio")).toHaveCount(0);
+});
+
+test("the owner reviews a table archive and restores it after restart on a narrow screen", async ({
+  app,
+  page,
+}) => {
+  test.setTimeout(90000);
+  const { ws, maker } = await studio(app);
+  const recipient = (await app.call("agents.create", { name: "Meera", role: "Accounts" }, ws)) as Agent;
+  const path = (id: string) => `/agents/${id}?tab=tables&table=partner`;
+  await app.call(
+    "objects.set_table_link",
+    {
+      workspace_id: ws,
+      table: "partner",
+      creator_id: maker.id,
+      creator_name: maker.name,
+      recipient_id: recipient.id,
+      recipient_name: recipient.name,
+      version: 1,
+      revision: "",
+      share: true,
+    },
+    ws,
+  );
+  const old = (await app.call("objects.create", { type: "partner", fields: { name: "Earlier" } }, ws)) as {
+    id: string;
+  };
+  await app.call("objects.archive", { id: old.id }, ws);
+  await app.open(page, path(recipient.id), ws);
+  const table = page.getByRole("table", { name: "Partners" });
+  await expect(table).toContainText("Red Studio");
+  const archive = page.getByRole("button", { name: "Archive table", exact: true });
+  await expect(archive).toHaveCount(0);
+  await page.goto(app.url + path(maker.id));
+  await archive.click();
+  const dialog = page.getByRole("dialog", { name: "Archive table?" });
+  await expect(dialog).toContainText(maker.id.slice(-6));
+  await expect(dialog).toContainText("Active records · 1");
+  await expect(dialog).toContainText("Archived records · 1");
+  await expect(dialog).toContainText("Saved agent links · 1");
+  await app.call("objects.create", { type: "partner", fields: { name: "New Studio" } }, ws);
+  await expect(dialog.getByRole("alert")).toContainText("Close this window and review again.");
+  const confirm = dialog.getByRole("button", { name: "Archive table" });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(table).toContainText("New Studio");
+  await archive.click();
+  await expect(dialog).toContainText("Active records · 2");
+  await confirm.click();
+  await expect(page.getByText("This table is archived.", { exact: false })).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Share table" })).toHaveCount(0);
+  await page.goto(app.url + path(recipient.id));
+  await expect(page.getByText("This table is unavailable.")).toBeVisible();
+  await page.goto(app.url + "/records?type=partner");
+  await expect(page.getByText("This table is unavailable.")).toBeVisible();
+  await page.getByRole("button", { name: "Agent tables" }).click();
+  await expect(page.getByRole("region", { name: "Archived tables" })).toContainText("Partners");
+  await page.goto("about:blank");
+  await app.kill();
+  await app.restart();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await page.goto(app.url + `/agents/${maker.id}?tab=tables`);
+  const archived = page.getByRole("region", { name: "संग्रह में रखी तालिकाएँ" });
+  await archived.getByRole("link", { name: /Partners/ }).click();
+  await page.getByRole("button", { name: "तालिका वापस लाएँ" }).click();
+  const restore = page.getByRole("dialog", { name: "तालिका वापस लाएँ?" });
+  await expect(restore).toContainText("सक्रिय रिकॉर्ड · 2");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await restore.getByRole("button", { name: "तालिका वापस लाएँ" }).click();
+  await expect(table).toContainText("Red Studio");
+  await expect(table).toContainText("New Studio");
+  await expect(table).not.toContainText("Earlier");
+  await page.goto(app.url + path(recipient.id));
+  await expect(table).toContainText("Red Studio");
+  expect(await app.call("objects.type_get", { name: "partner" }, ws)).toMatchObject({
+    schema_agent_id: maker.id,
+    version: 1,
+  });
 });

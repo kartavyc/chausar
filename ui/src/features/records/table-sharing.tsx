@@ -35,6 +35,7 @@ export function TableSharing({
   const [pending, setPending] = useState<Change>();
   const creator = kind.schema_agent_id!;
   const mine = here.id === creator;
+  const archived = kind.table_archived_at != null;
   const details = review.tables[kind.name];
   const recipients = details?.recipients ?? [];
   const person = (id: string) => team.find((a) => a.id === id);
@@ -42,6 +43,7 @@ export function TableSharing({
   const candidates = team.filter(
     (a) =>
       mine &&
+      !archived &&
       a.id !== creator &&
       !recipients.includes(a.id) &&
       canChange(a.id) &&
@@ -105,15 +107,15 @@ export function TableSharing({
           </Button>
         )}
       </div>
-      <p className="text-fg2">{about}</p>
+      <p className="text-fg2">{archived ? t("Links are paused. You can still remove them.") : about}</p>
       {!names.length && <p className="text-mute">{t("No links shared yet.")}</p>}
-      {mine && writable && !candidates.length && (
+      {mine && !archived && writable && !candidates.length && (
         <p className="text-mute">{t("No more agents are available to share with.")}</p>
       )}
       {names.map((id) => (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2" key={id}>
           <div className="min-w-0 wrap-anywhere">
-            {mine && person(id) ? (
+            {mine && !archived && person(id) ? (
               <Link className="underline underline-offset-2" to={tablePath(id, kind.name)}>
                 <bdi>{agentLabel(id)}</bdi>
               </Link>
