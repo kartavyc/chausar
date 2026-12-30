@@ -108,7 +108,11 @@ test("Telegram receives after a reply while Discord resumes on the same restarte
     expect(b.discord[0]!.after).toBeNull();
     const first = update(10, "Before restart");
     answer(b.telegram[0]!.response, { ok: true, result: [first] });
-    answer(b.discord[0]!.response, [{ id: "50" }]);
+    answer(b.discord[0]!.response, [
+      { id: "50", channel_id: "7" },
+      { id: "55", channel_id: "8" },
+      { id: "56" },
+    ]);
     await expect.poll(async () => (await b.connection(dc)).last_used_at).toBeTruthy();
     await expect.poll(() => b.threads("telegram")).toMatchObject([{ connection_id: tg }]);
     const thread = (await b.threads("telegram"))[0]!.id;
@@ -122,6 +126,7 @@ test("Telegram receives after a reply while Discord resumes on the same restarte
     answer(b.discord[1]!.response, [
       {
         id: "51",
+        channel_id: "7",
         author: { id: "77", username: "Mira" },
         mentions: [{ id: "99" }],
         content: "Discord after restart",
@@ -199,6 +204,37 @@ test("only a current Discord poll can expire the repaired channel connection", a
     expect(await b.connection(id)).toMatchObject({ state: "ready", problem: null });
     answer(b.discord[1]!.response, {}, 401);
     await expect.poll(async () => (await b.connection(id)).state).toBe("expired");
+  } finally {
+    await b.stop();
+  }
+});
+
+test("the first post in a previously empty Discord channel is filed and older pages cannot rewind it", async ({
+  fresh,
+}) => {
+  test.setTimeout(45000);
+  const b = await bots(fresh);
+  try {
+    await b.connect("discord");
+    const next = async (index: number, after: string | null) => {
+      await expect.poll(() => b.discord[index]?.after, { timeout: 15000 }).toBe(after);
+      return b.discord[index]!.response;
+    };
+    answer(await next(0, null), []);
+    const post = {
+      id: "51",
+      channel_id: "7",
+      author: { id: "77", username: "Mira" },
+      mentions: [{ id: "99" }],
+      content: "First order",
+      timestamp: new Date().toISOString(),
+    };
+    answer(await next(1, "0"), [post]);
+    answer(await next(2, "51"), [{ ...post, id: "50", content: "Stale post" }]);
+    await next(3, "51");
+    const threads = await b.threads("discord");
+    expect(threads).toMatchObject([{ preview: "First order" }]);
+    expect((await b.thread(threads[0]!.id)).messages).toHaveLength(1);
   } finally {
     await b.stop();
   }

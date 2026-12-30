@@ -316,9 +316,23 @@ impl Connector for Discord {
             }
             let request = c.http().get(format!("{}/channels/{ch}/messages", c.base())).query(&q);
             let v = discord_get(c, request).await?;
-            let mut msgs = v.as_array().cloned().unwrap_or_default();
-            // A message from another channel cannot advance this channel's cursor either.
-            msgs.retain(|m| m["channel_id"] == ch && m["id"].as_str().is_some_and(discord::valid_id));
+            let Some(mut msgs) = v.as_array().cloned() else { continue };
+            // An empty initial history is still a completed baseline. Otherwise
+            // the first real post becomes the baseline and is never filed.
+            if after.is_none() && msgs.is_empty() {
+                cur[&ch] = json!("0");
+                continue;
+            }
+            // Stale pages and messages from another channel cannot alter the cursor.
+            let floor = after.as_deref().and_then(|id| id.parse::<u64>().ok()).unwrap_or(0);
+            msgs.retain(|m| {
+                m["channel_id"] == ch
+                    && m["id"]
+                        .as_str()
+                        .filter(|id| discord::valid_id(id))
+                        .and_then(|id| id.parse::<u64>().ok())
+                        .is_some_and(|id| id > floor)
+            });
             msgs.sort_by_key(|m| m["id"].as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
             if let Some(last) = msgs.last() {
                 cur[&ch] = last["id"].clone();
