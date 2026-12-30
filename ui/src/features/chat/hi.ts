@@ -190,6 +190,20 @@ export const hi = {
   "Increase quantity": "मात्रा बढ़ाएँ",
   "Remove {name} from cart": "{name} कार्ट से हटाएँ",
   "Out of stock": "स्टॉक में नहीं है",
+  "Choose a saved {service} account": "{service} का सहेजा हुआ खाता चुनें",
+  "Only the owner can choose an account on the host computer.": "सिर्फ़ मालिक ही मुख्य कंप्यूटर पर खाता चुन सकते हैं।",
+  "Your sign-in stays private. Choosing an account gives no new permissions.":
+    "आपकी साइन इन जानकारी निजी रहती है। खाता चुनने से कोई नई अनुमति नहीं मिलती।",
+  "Review saved accounts": "सहेजे हुए खाते देखें",
+  "Choose this account": "यह खाता चुनें",
+  "For {agent} in {workspace}": "{workspace} में {agent} के लिए",
+  "No saved account is available for this request. You can decline and continue the chat.":
+    "इस अनुरोध के लिए कोई सहेजा हुआ खाता उपलब्ध नहीं है। आप मना करके चैट जारी रख सकते हैं।",
+  "The agent gets only the account ID for this request. Passwords and keys stay private. Nothing is sent from the account.":
+    "इस अनुरोध के लिए एजेंट को सिर्फ़ खाते की आईडी मिलेगी। पासवर्ड और कुंजियाँ निजी रहेंगी। खाते से कुछ नहीं भेजा जाएगा।",
+  "Choose by {time}.": "{time} तक चुनें।",
+  "The account or access changed. Check again before choosing.":
+    "खाता या अनुमति बदल गई है। चुनने से पहले दोबारा जाँचें।",
   "Local file request": "स्थानीय फ़ाइल का अनुरोध",
   "Choose local file": "स्थानीय फ़ाइल चुनें",
   "Decline request": "अनुरोध अस्वीकार करें",

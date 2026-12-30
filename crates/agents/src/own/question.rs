@@ -128,7 +128,8 @@ pub(super) struct Question {
 
 pub(super) fn open(db: &Connection, ws: &str, id: &str) -> Result<Question> {
     let missing = || Error::not_found("question", id);
-    if !id.starts_with("qst_") && !super::local_file::is_request(id) {
+    if !id.starts_with("qst_") && !super::local_file::is_request(id) && !super::saved_account::is_request(id)
+    {
         return Err(missing());
     }
     let (wait, run, message, index, part) = db
@@ -211,9 +212,9 @@ pub(crate) fn close(tx: &Tx, run: &str, key: &str) -> Result<()> {
 }
 
 pub(super) fn close_with(tx: &Tx, run: &str, key: &str, reason: &str) -> Result<()> {
-    let Some(id) =
-        key.strip_prefix("question:").filter(|s| s.starts_with("qst_") || super::local_file::is_request(s))
-    else {
+    let Some(id) = key.strip_prefix("question:").filter(|s| {
+        s.starts_with("qst_") || super::local_file::is_request(s) || super::saved_account::is_request(s)
+    }) else {
         return Ok(());
     };
     let found = tx
@@ -312,7 +313,7 @@ fn permitted(db: &Connection, c: &Ctx, id: &str) -> Result<Question> {
 }
 
 fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
-    if super::local_file::is_request(&i.id) {
+    if super::local_file::is_request(&i.id) || super::saved_account::is_request(&i.id) {
         return Err(Error::not_found("question", &i.id));
     }
     if !teammate && plan::is_one(&i.id) {

@@ -45,6 +45,7 @@ import { SaveMedia } from "./save-media";
 import { GeneratedMedia } from "./generated-media";
 import { PaidOrder } from "./paid-media";
 import { useMay } from "@/shell/role";
+import { SavedAccountRequest } from "./saved-account-request";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
 import { RoomDigest } from "./room-digest";
@@ -252,6 +253,10 @@ export function Parts({
     ) : b.part.type === "card" && b.part.kind === "package" ? (
       visual && messageId && typeof b.part.id === "string" ? (
         <Suggestion key={i} reference={b.part.id} message={messageId} />
+      ) : null
+    ) : b.part.type === "question" && b.part.id.startsWith("sar_") ? (
+      requestingChat && messageId ? (
+        <SavedAccountRequest key={b.part.id} part={b.part} chat={requestingChat} message={messageId} />
       ) : null
     ) : b.part.type === "question" && b.part.id.startsWith("lfr_") ? (
       requestingChat && messageId ? (

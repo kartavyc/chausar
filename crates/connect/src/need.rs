@@ -5,6 +5,7 @@
 use crate::connection::{self, ConnectionState};
 use crate::hub::Hub;
 use crate::manifest::{Manifest, ScopeNote, SignInKind, Verification};
+use chausar_kernel::kernel::{RequestSavedAccount, SavedAccount, SavedAccounts};
 use chausar_kernel::{ById, Ctx, Effect, Error, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -248,6 +249,10 @@ fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {
 #[serde(deny_unknown_fields)]
 pub struct RequestConnection {
     pub connector: String,
+    /// Ask the host owner to choose an existing saved account in a direct chat.
+    /// Do not include connection_id. End the turn and wait for their choice or refusal.
+    #[serde(default)]
+    pub choose_saved: bool,
     /// Keep repair of a specific account tied to that account, even if others work.
     #[serde(default)]
     pub connection_id: Option<String>,
@@ -259,11 +264,27 @@ pub struct ConnectionAvailability {
     pub needs_account: bool,
     /// An empty list for tools that do not require a sign-in. Never guess between accounts.
     pub ready_accounts: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_for_owner: Option<bool>,
 }
 
 fn request(ctx: &Ctx, i: RequestConnection) -> Result<ConnectionAvailability> {
     let ws = ctx.workspace()?;
     let (_, m) = hub(ctx)?.connector(&i.connector)?;
+    if i.choose_saved {
+        let unavailable = || Error::invalid("Ask for a saved account in a direct chat with the owner.");
+        if i.connection_id.is_some() || !m.needs_account() {
+            return Err(unavailable());
+        }
+        let ask = ctx.k.ext::<RequestSavedAccount>().ok_or_else(unavailable)?;
+        (ask.0)(ctx, &m.id, &m.name)?;
+        return Ok(ConnectionAvailability {
+            connector: m.id.clone(),
+            needs_account: true,
+            ready_accounts: vec![],
+            waiting_for_owner: Some(true),
+        });
+    }
     let accounts = ctx.read(|c| connection::list(c, ws, Some(&m.id)))?;
     let mut matching = accounts
         .iter()
@@ -291,12 +312,58 @@ fn request(ctx: &Ctx, i: RequestConnection) -> Result<ConnectionAvailability> {
         }
         return Err(error);
     }
-    Ok(ConnectionAvailability { connector: m.id.clone(), needs_account: m.needs_account(), ready_accounts })
+    Ok(ConnectionAvailability {
+        connector: m.id.clone(),
+        needs_account: m.needs_account(),
+        ready_accounts,
+        waiting_for_owner: None,
+    })
+}
+
+// The caller supplies the transaction so a changed sign-in cannot win a race
+// between checking the reviewed reference and settling the owner's question.
+fn saved_accounts(
+    ctx: &Ctx,
+    db: &chausar_kernel::rusqlite::Connection,
+    connector: &str,
+    now: chausar_kernel::Ms,
+) -> Result<Vec<SavedAccount>> {
+    let ws = ctx.workspace()?;
+    let hub = hub(ctx)?;
+    let Ok((_, manifest)) = hub.connector(connector) else { return Ok(vec![]) };
+    if crate::mcp::restrictions::require_personal(db, ws).is_err() {
+        return Ok(vec![]);
+    }
+    let Some(review) = crate::removal::Review::scoped(ctx, db, None)? else { return Ok(vec![]) };
+    let mut accounts = vec![];
+    for row in connection::list(db, ws, Some(connector))? {
+        if row.state != ConnectionState::Ready
+            || !connection::free(&row)
+            || row.account.is_none()
+            || row.expires_at.is_some_and(|at| at <= now)
+            || !manifest.sign_in.iter().any(|s| {
+                s.kind == row.method
+                    && (matches!(s.kind, SignInKind::Oauth | SignInKind::DeviceCode)
+                        || s.fields.iter().any(|f| f.secret && f.required))
+            })
+            || connection::missing_sign_in(db, &hub, &row)?
+        {
+            continue;
+        }
+        accounts.push(SavedAccount {
+            revision: review.connection(&row)?,
+            label: crate::who::account_name(&row),
+            added_at: row.created_at,
+            id: row.id,
+        });
+    }
+    Ok(accounts)
 }
 
 pub fn register(s: &mut Setup) {
+    s.provide(Arc::new(SavedAccounts(saved_accounts)));
     s.ops.add(Op::read("connections.request","Ask the owner to connect an app")
-        .describe("When a task needs a specific direct account, check it before using any tool. If missing, the owner sees its private setup card and your work waits. This never opens a sign-in, sends anything, or returns keys. Use the connector ID from connectors.list. For a particular account include connection_id. Ask before choosing between multiple ready accounts."),
+        .describe("When a task needs a specific direct account, check it before using any tool. If missing, the owner sees its private setup card and your work waits. This never opens a sign-in, sends anything, or returns keys. Use the connector ID from connectors.list. For a particular account include connection_id. To ask which saved account to use in the owner's direct chat, pass choose_saved:true instead of connection_id. End your turn. Only the chosen reference comes back and it grants no permission."),
         |c:Ctx,i:RequestConnection|async move {request(&c,i)});
     s.ops.add(
         Op::read("connectors.list", "Find a connector")

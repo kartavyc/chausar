@@ -52,6 +52,7 @@ pub enum WaitKind {
 /// Kinds of input a run can be given. Stored as text because it is also what the agent reads.
 pub mod kind {
     pub const MESSAGE: &str = "message";
+    pub const SAVED_ACCOUNT: &str = "saved_account";
     pub const LOCAL_FILE: &str = "local_file";
     /// A pointer to an open question, never a message that resets the unattended turn limit.
     pub const QUESTION: &str = "teammate_question";
@@ -402,6 +403,18 @@ impl JobHandler for Timer {
                         until: Some(next),
                     });
                 }
+            }
+            if key.strip_prefix("question:").is_some_and(crate::own::saved_account::is_request) {
+                crate::own::saved_account::expire(tx, &run, &key)?;
+                tx.advance::<WaitMachine>(&id, WaitEvent::Drop, None)?;
+                tell(
+                    tx,
+                    &run,
+                    kind::STATUS,
+                    Some(&key),
+                    "The saved account request expired. No account was selected.",
+                )?;
+                return Outcome::done();
             }
             if local_file {
                 crate::own::local_file::expire(tx, &run, &key)?;

@@ -1805,6 +1805,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Answer a saved account request",
+      "crate": "agents"
+    },
+    {
       "text": "Answer a teammate's question",
       "crate": "agents"
     },
@@ -2062,6 +2066,10 @@
     },
     {
       "text": "Ask for a reply suggestion",
+      "crate": "connect"
+    },
+    {
+      "text": "Ask for a saved account in a direct chat with the owner.",
       "crate": "connect"
     },
     {
@@ -15753,6 +15761,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Review a saved account request",
+      "crate": "agents"
+    },
+    {
       "text": "Review a server transfer",
       "crate": "server"
     },
@@ -16651,6 +16663,14 @@
     {
       "text": "Save your private shared page notes",
       "crate": "dashboards"
+    },
+    {
+      "text": "Saved account request declined.",
+      "crate": "agents"
+    },
+    {
+      "text": "Saved account selected.",
+      "crate": "agents"
     },
     {
       "text": "Saved pages, storage and cache: {mb} MB",
@@ -20322,6 +20342,10 @@
     },
     {
       "text": "That run no longer exists.",
+      "crate": "agents"
+    },
+    {
+      "text": "That saved account changed. Review the accounts again.",
       "crate": "agents"
     },
     {
@@ -25651,6 +25675,14 @@
     {
       "text": "This run was left out. The next scheduled time stays the same.",
       "crate": "workflows"
+    },
+    {
+      "text": "This saved account request expired.",
+      "crate": "agents"
+    },
+    {
+      "text": "This saved account request is no longer open.",
+      "crate": "agents"
     },
     {
       "text": "This saved reply will be removed for your team. Nothing is sent.",

@@ -48,6 +48,12 @@ impl<'a> Review<'a> {
         } else {
             None
         };
+        Self::scoped(ctx, db, grant)
+    }
+
+    // The chat picker binds its own request and recipient separately. Reuse
+    // the same account fingerprint when rechecking a queued choice.
+    pub(crate) fn scoped(ctx: &'a Ctx, db: &'a Db, grant: Option<String>) -> Result<Option<Self>> {
         let ws = base::workspace(db, ctx.workspace()?)?;
         if ws.state != base::WorkspaceState::Active {
             return Ok(None);

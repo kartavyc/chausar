@@ -28,6 +28,17 @@ use tokio_util::sync::CancellationToken;
 pub struct AppSignIn(pub Box<dyn Fn() -> bool + Send + Sync>);
 pub struct AiSignIn(pub Box<dyn Fn() -> bool + Send + Sync>);
 
+/// The agents module owns the chat wait. Connect owns the eligible accounts and their
+/// revisions. Neither hook reads credentials or dispatches a connector tool.
+pub struct RequestSavedAccount(pub fn(&Ctx, &str, &str) -> Result<()>);
+pub struct SavedAccount {
+    pub id: String,
+    pub label: String,
+    pub added_at: Ms,
+    pub revision: String,
+}
+pub struct SavedAccounts(pub fn(&Ctx, &Connection, &str, Ms) -> Result<Vec<SavedAccount>>);
+
 /// Installed by the server. True if another person can read this workspace
 /// now or redeem a live invitation for it.
 pub struct SharedWorkspace(pub fn(&Connection, &str, crate::Ms) -> Result<bool>);

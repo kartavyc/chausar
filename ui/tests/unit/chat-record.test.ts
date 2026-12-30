@@ -319,6 +319,13 @@ describe("chat Markdown", () => {
           },
           {
             type: "question",
+            id: "sar_private",
+            text: "private-account",
+            answer: "private-account-answer",
+            answered_by: owner,
+          },
+          {
+            type: "question",
             id: "lfr_private",
             text: "private-filename",
             answer: "private-file-answer",

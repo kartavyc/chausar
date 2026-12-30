@@ -352,3 +352,125 @@ test("a saved-key review sends only its reference and a stopped turn retires the
   expect(retained).not.toContain(discarded);
   expect(attempts).toHaveLength(1);
 });
+
+for (const language of ["en", "hi"] as const) {
+  test(`only a reviewed saved account reference returns to its original chat (${language})`, async ({
+    app,
+    page,
+  }) => {
+    const hi = language === "hi";
+    await desktop(page, app, language);
+    const ws = await app.workspace("Paper studio");
+    const chat = (await app.call("conversations.create", { title: "Paper sizes" }, ws)) as Conversation;
+    async function account(label: string) {
+      const row = (await app.call(
+        "connections.start",
+        { connector: "openai", label, config: { base_url: app.ai.url } },
+        ws,
+      )) as { connection_id: string };
+      const current = (await app.call("connections.get", { id: row.connection_id }, ws)) as Connection;
+      expect(current.config).toEqual({ base_url: app.ai.url });
+      await app.call(
+        "connections.finish",
+        { connection_id: row.connection_id, values: { token: KEYS.noCredit } },
+        ws,
+      );
+      return row.connection_id;
+    }
+    const chosen = await account("Blue paper");
+    const other = await account("Pink paper");
+    const prompt = hi ? "सहेजा हुआ खाता चुनने को कहें" : "Ask me which saved account to use";
+    const second = hi ? "दूसरी सेवा के लिए भी पूछें" : "Ask about another service";
+    const result = hi ? "खाता चुन लिया गया है।" : "Account choice received.";
+    const declined = hi ? "बिना खाते के आगे बढ़ेंगे।" : "Continuing without an account.";
+    const ask = (connector: string) => ({
+      tool: { name: "connections.request", input: { connector, choose_saved: true } },
+    });
+    app.ai.asked = [];
+    app.ai.turns = [
+      {
+        when: prompt,
+        steps: [() => ask("openai"), () => ({ text: hi ? "कौन सा खाता?" : "Which account?" })],
+      },
+      { when: "The owner selected connection_id " + chosen, steps: [() => ({ text: result })] },
+      {
+        when: second,
+        steps: [() => ask("gemini"), () => ({ text: hi ? "दूसरा खाता?" : "Another account?" })],
+      },
+      { when: "Saved account request declined.", steps: [() => ({ text: declined })] },
+    ];
+    const answers: {
+      choice?: string;
+      request: { id: string; conversation_id: string; message_id: string };
+    }[] = [];
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const host = socket.connectToServer();
+      socket.onMessage((msg) => {
+        const { op, input } = JSON.parse(String(msg));
+        if (op === "messages.answer_saved_account") answers.push(input);
+        host.send(msg);
+      });
+      host.onMessage((msg) => socket.send(msg));
+    });
+    await app.open(page, "/chat/" + chat.id, ws);
+    const composer = page.locator("textarea[data-message]");
+    const send = async (text: string) => {
+      await composer.fill(text);
+      await composer.press("Enter");
+    };
+    await send(prompt);
+    const log = page.getByRole("log");
+    const review = log.getByRole("button", { name: hi ? "सहेजे हुए खाते देखें" : "Review saved accounts" });
+    const dialog = page.getByRole("dialog");
+    const pick = dialog.getByRole("button", { name: hi ? "यह खाता चुनें" : "Choose this account" });
+    const blue = dialog.getByRole("radio", { name: "Blue paper" });
+    await review.click();
+    await expect(dialog.getByRole("radio")).toHaveCount(2);
+    await expect(pick).toBeDisabled();
+    await blue.check();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(answers).toHaveLength(0);
+    await page.reload();
+    await review.click();
+    await expect(blue).not.toBeChecked();
+    await expect(dialog).not.toContainText(chosen);
+    await blue.check();
+    await pick.click();
+    await expect(log.getByText(result, { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(review).toHaveCount(0);
+    await expect(
+      log.getByText(hi ? "आपने सहेजा हुआ खाता चुन लिया।" : "Saved account selected.", { exact: true }),
+    ).toBeVisible();
+    expect(answers).toEqual([
+      {
+        request: {
+          id: expect.stringMatching(/^sar_/),
+          conversation_id: chat.id,
+          message_id: expect.any(String),
+        },
+        choice: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    ]);
+    await send(second);
+    await review.click();
+    await expect(dialog).toContainText(hi ? "कोई सहेजा हुआ खाता उपलब्ध नहीं" : "No saved account is available");
+    await expect(pick).toHaveCount(0);
+    await dialog.getByRole("button", { name: hi ? "अनुरोध अस्वीकार करें" : "Decline request" }).click();
+    await expect(log.getByText(declined, { exact: true })).toBeVisible();
+    expect(answers).toHaveLength(2);
+    expect(answers[1]).not.toHaveProperty("choice");
+    const history = await app.call("messages.list", { conversation_id: chat.id }, ws);
+    const saved = JSON.stringify([
+      history,
+      await page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]),
+    ]);
+    expect(saved).not.toContain(chosen);
+    for (const marker of [answers[0]!.choice!, other, "Blue paper", "Pink paper", KEYS.noCredit]) {
+      expect(saved).not.toContain(marker);
+      expect(JSON.stringify(app.ai.asked)).not.toContain(marker);
+    }
+    expect(JSON.stringify(app.ai.asked)).toContain(chosen);
+  });
+}

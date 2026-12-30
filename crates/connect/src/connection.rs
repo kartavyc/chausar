@@ -263,7 +263,7 @@ pub fn works(c: &Connection) -> bool {
 
 /// Workspace transfers carry the account, but the vault stays on its engine.
 /// Check only names, in the same transaction as expiry, so a local repair wins.
-fn missing_sign_in(tx: &Tx, hub: &crate::Hub, c: &Connection) -> Result<bool> {
+pub(crate) fn missing_sign_in(tx: &rusqlite::Connection, hub: &crate::Hub, c: &Connection) -> Result<bool> {
     if !works(c) || c.method == SignInKind::None {
         return Ok(false);
     }

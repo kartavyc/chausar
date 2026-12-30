@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod local_file;
 pub(crate) mod private_input;
 pub(crate) mod question;
+pub(crate) mod saved_account;
 pub(crate) mod teammate;
 
 /// What to do next, in words a model can act on.
@@ -102,6 +103,7 @@ pub(crate) fn show(c: &Ctx, run: &Run, item: Option<&str>, part: Part) -> Result
 
 pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(local_file::PendingFiles::default()));
+    saved_account::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("runs.plan", "Set your plan").describe("Show your steps to the owner and keep them current. Pass the whole list each time, with one step `active`. If the owner requires a plan first, this asks for their yes, and nothing that changes anything works until they give it."),

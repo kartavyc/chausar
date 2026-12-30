@@ -1049,6 +1049,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         });
     }
     let mut prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
+    crate::own::saved_account::deliver(ctx, tx, &run, &r.provider_id, &mut inputs, &mut prompt_guard)?;
     let voice = crate::queue::voice::take(ctx, tx, &run, r, &inputs, &mut prompt_guard)?;
     let handoff_files = crate::task::handoff_files::take(tx, &run, &mut inputs)?;
     // A tool-free Inbox review has no room transcript. Its approved notes,

@@ -154,8 +154,8 @@ function checklist(items: readonly string[], selected: readonly string[]) {
 }
 
 function question(q: Extract<Part, { type: "question" }>, names: RecordNames) {
-  // A local file review has a separate audience and may name a file on someone else's device.
-  if (q.id.startsWith("lfr_")) return "";
+  // Private reviews have their own audience.
+  if (q.id.startsWith("lfr_") || q.id.startsWith("sar_")) return "";
   const plan = q.id.startsWith("pln");
   const closed = q.gone;
   const answer = !closed && q.answered_by && q.answer ? q.answer : undefined;
