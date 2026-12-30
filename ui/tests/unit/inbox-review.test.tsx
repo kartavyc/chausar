@@ -405,3 +405,129 @@ it("keeps a team draft tied to its group and withdraws review when the link expi
   expect(button("Send this reply")).toBeUndefined();
   expect(send).not.toHaveBeenCalled();
 });
+
+const mailbox = {
+  account_id: "office@example.test",
+  email: "office@example.test",
+  updated_at: 42,
+  binding: "original-login",
+};
+const imap = { ...view, thread: { ...view.thread, channel: "mail" }, mail_sender: mailbox };
+
+it("withdraws an open review when the underlying mailbox changes behind the same address", async () => {
+  const saved = [{ ...draft, meta: { ...(draft.meta as object), mail_binding: mailbox.binding } }];
+  await show({ view: imap, saved });
+  await click("Review draft");
+  expect(button("Send this reply")).toBeDefined();
+  await show({ view: { ...imap, mail_sender: { ...mailbox, binding: "another-login" } }, saved });
+  expect(button("Send this reply")).toBeUndefined();
+  expect(button("Copy text only")).toBeUndefined();
+  expect(page.body.textContent).toContain("The conversation changed");
+  expect(send).not.toHaveBeenCalled();
+  expect(put).not.toHaveBeenCalled();
+});
+
+it.each(["mailbox", "alias", "recipient", "copies"])(
+  "recovers only the words after a change of %s",
+  async (change) => {
+    const saved = [
+      {
+        ...draft,
+        id: "msg_cc_old",
+        meta: {
+          ...(draft.meta as object),
+          mail_binding: mailbox.binding,
+          sending_account_id: mailbox.email,
+          files: ["original"],
+          cc_review: "approved-before",
+          owner_cc: { addresses: "old@example.test", mailbox_updated_at: 42 },
+        },
+      },
+    ];
+    const sender = change === "alias" ? "new@example.test" : mailbox.email;
+    const recipient = change === "recipient" ? "buyer@example.test" : "meera@example.test";
+    const mail_sender = {
+      ...mailbox,
+      email: sender,
+      binding: change === "mailbox" ? "new-login" : mailbox.binding,
+      updated_at: change === "copies" ? 43 : 42,
+    };
+    const props = {
+      view: { ...imap, mail_sender },
+      sender,
+      recipient,
+      saved,
+      route: change === "recipient" ? "changed" : "office-to-meera",
+    };
+    await show({ ...props, drafts: local });
+    await click("Review files");
+    expect(button("Copy text only")?.getAttribute("disabled")).toBe("");
+    await show(props);
+    expect(page.body.textContent).toContain("New reply from " + sender + " to " + recipient);
+    expect(page.body.textContent).not.toContain("old@example.test");
+    expect(button("Send email with Cc")).toBeUndefined();
+    expect(button("Edit a copy")).toBeUndefined();
+    await click("Copy text only");
+    expect(put).toHaveBeenCalledWith("one", {
+      key: expect.any(String),
+      text: draft.text,
+      source_draft: saved[0]!.id,
+      revision: "first",
+      files: undefined,
+      subject: undefined,
+      cc: undefined,
+      parent: undefined,
+      before: undefined,
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  },
+);
+
+it("retains Cancel and exact Cc approval for a new letter while offering a separate plain text copy", async () => {
+  const pin = { id: "price", name: "price.txt", path: "price.txt", version: 3, sha256: "d".repeat(64) };
+  const owner_cc = { addresses: "office-copy@example.test", mailbox_updated_at: 42 };
+  const letter = {
+    ...draft,
+    id: "msg_cc_letter",
+    meta: {
+      ...(draft.meta as object),
+      files: [pin.id],
+      expect: [pin],
+      file_review: "original",
+      owner_cc,
+      cc_review: "letters",
+      sending_account_id: mailbox.email,
+      mail_binding: mailbox.binding,
+    },
+  };
+  await show({ view: imap, saved: [letter] });
+  await click("Review files");
+  await click("Cancel");
+  expect(put).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  await click("Review files");
+  expect(button("Copy text only")).toBeDefined();
+  expect(button("Edit a copy")).toBeUndefined();
+  await click("Send email with Cc");
+  expect(send.mock.calls[0]![0]).toMatchObject({
+    owner_cc: { ...owner_cc, review: "letters" },
+    files: [pin.id],
+    expect: [pin],
+    draft_id: letter.id,
+  });
+});
+
+it("asks for a fresh review of a saved IMAP letter with no original mailbox identity in Hindi", async () => {
+  prefs.set({ ...original, language: "hi" });
+  await show({ view: imap });
+  await click("मसौदा देखें");
+  expect(page.body.textContent).toContain("यह ड्राफ़्ट ऐसे नहीं भेजा जा सकता।");
+  expect(page.body.textContent).toContain("नया जवाब office@example.test से meera@example.test को");
+  await click("सिर्फ़ लिखे शब्द कॉपी करें");
+  expect(put).toHaveBeenCalledWith(
+    "one",
+    expect.objectContaining({ text: draft.text, subject: undefined, files: undefined, cc: undefined }),
+  );
+  expect(send).not.toHaveBeenCalled();
+});

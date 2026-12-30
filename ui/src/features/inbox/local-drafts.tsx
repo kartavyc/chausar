@@ -114,8 +114,19 @@ export function LocalDrafts({
   const duplicate = rows.some((row) => matches(row) && (!canRename || !active(row)));
   const full = rows.filter((row) => row.local_id).length >= 20;
   const invalid = !label || duplicate || /[\p{Cc}\p{Bidi_Control}]/u.test(label);
-  const save = (create: boolean) =>
+  const canCopyText =
+    canRename &&
+    !!choices?.reply?.text.trim() &&
+    !!(
+      choices.reply.files?.length ||
+      choices.reply.cc ||
+      choices.reply.parent ||
+      choices.reply.subject != null
+    );
+  const save = (action: "rename" | "new" | "copy") =>
     run(async ({ editor, version, reply, select }, signal) => {
+      const source = version;
+      const create = action !== "rename";
       const target = { ...editor };
       if (create) {
         target.local_id = crypto.randomUUID().replaceAll("-", "");
@@ -125,11 +136,22 @@ export function LocalDrafts({
         version = fresh.version;
       }
       const saved = {
-        ...(create || !reply ? { text: "", revision: editor.reply_revision } : reply),
+        ...(create || !reply
+          ? { text: action === "copy" && reply ? reply.text : "", revision: editor.reply_revision }
+          : reply),
         key: crypto.randomUUID(),
         name: label,
       };
-      const result = await call("inbox.keep_mail_reply", { editor: target, version, reply: saved }, signal);
+      const result = await call(
+        "inbox.keep_mail_reply",
+        {
+          editor: target,
+          version,
+          reply: saved,
+          ...(action === "copy" && { copy_text_from: source }),
+        },
+        signal,
+      );
       if (signal.aborted) return;
       continuing.current = true;
       select(target, result.version, saved, false);
@@ -221,18 +243,33 @@ export function LocalDrafts({
                 </Field>
                 <div className="flex flex-wrap gap-2">
                   {canRename && (
-                    <Button disabled={busy || invalid || label === name} onClick={() => void save(false)}>
+                    <Button disabled={busy || invalid || label === name} onClick={() => void save("rename")}>
                       {t("Save name")}
                     </Button>
                   )}
                   <Button
                     kind="primary"
                     disabled={busy || invalid || full || rows.some(matches)}
-                    onClick={() => void save(true)}
+                    onClick={() => void save("new")}
                   >
                     {t("New draft")}
                   </Button>
                 </div>
+                {canCopyText && (
+                  <div className="space-y-1">
+                    <p className="text-sm text-fg2">
+                      {t(
+                        "Give the copy a new name. It will keep only the message text. The original draft and its files stay unchanged.",
+                      )}
+                    </p>
+                    <Button
+                      disabled={busy || invalid || full || rows.some(matches)}
+                      onClick={() => void save("copy")}
+                    >
+                      {t("Copy text only")}
+                    </Button>
+                  </div>
+                )}
                 {full && <p className="text-sm">{t("Discard a local draft before creating another one.")}</p>}
                 {busy && (
                   <p role="status" className="text-sm">

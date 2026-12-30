@@ -6,6 +6,13 @@ export const mailboxDraftHi = {
   "Discard from mailbox": "मेलबॉक्स से हटाएँ",
   "Discard this mailbox draft?": "मेलबॉक्स का यह ड्राफ़्ट हटाएँ?",
   "Discard mailbox draft": "मेलबॉक्स का ड्राफ़्ट हटाएँ",
+  "The mailbox, recipients or conversation changed. This draft cannot be sent as it is.":
+    "मेल खाता, पाने वाले या बातचीत बदल गए हैं। यह ड्राफ़्ट ऐसे नहीं भेजा जा सकता।",
+  "New reply from {account} to {person}": "नया जवाब {account} से {person} को",
+  "Only the message text will be copied. Check the subject, Cc and files again. The original draft stays unchanged.":
+    "सिर्फ़ संदेश के शब्द कॉपी होंगे। विषय, प्रतिलिपि (Cc) और फ़ाइलें फिर से जाँचें। मूल ड्राफ़्ट वैसा ही रहेगा।",
+  "Give the copy a new name. It will keep only the message text. The original draft and its files stay unchanged.":
+    "कॉपी को नया नाम दें। इसमें सिर्फ़ संदेश के शब्द रहेंगे। मूल ड्राफ़्ट और उसकी फ़ाइलें वैसी ही रहेंगी।",
   "Copy to reply": "जवाब में कॉपी करें",
   "Waiting for the mailbox…": "मेलबॉक्स के जवाब का इंतज़ार है…",
   "Current mailbox draft": "मेलबॉक्स में मौजूदा ड्राफ़्ट",

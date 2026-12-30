@@ -67,7 +67,8 @@ function Draft({
   review: (thread: string) => void;
 }) {
   const call = useCall();
-  const [selected, choose] = useState<string>();
+  // null means a previously chosen mailbox needs a fresh choice.
+  const [selected, choose] = useState<string | null>();
   const [error, fail] = useState<EngineError>();
   const [busy, wait] = useState(false);
   const [to, setTo] = useState("");
@@ -79,6 +80,9 @@ function Draft({
   const pending = useRef<AbortController | null>(null);
   const last = useRef<SendInput | null>(null);
   const sender = choices.find((c) => senderRevision(c) === selected);
+  // Losing and regaining the same alias must not revive an earlier choice
+  // or a dictation recorded for that mailbox.
+  if (selected && !sender) choose(null);
   const canCopy = sender?.connector === "mail" && !host.error && host.data?.host_owner === true;
   const addresses = cc?.trim() ?? "";
   const copying = !!addresses;
@@ -89,8 +93,9 @@ function Draft({
       ? t("Choose an IMAP mailbox and add Cc, or remove the copies and files.")
       : undefined);
   const blocked = !!warning || !!selection.blocked;
-  const { voice, listening, allowed } = useDraftVoice(JSON.stringify([selected, to, cc]), (words) =>
-    write((body) => appendWords(body, words)),
+  const { voice, listening, allowed } = useDraftVoice(
+    selected !== undefined && !sender ? null : JSON.stringify([selected, to, cc]),
+    (words) => write((body) => appendWords(body, words)),
   );
   useLayoutEffect(
     () => () => {
@@ -167,7 +172,7 @@ function Draft({
             }}
           />
         </Field>
-        {!sender && selected && (
+        {!sender && selected !== undefined && (
           <p role="alert" className="text-sm text-wait-strong">
             {t("The mailbox changed. Choose the sender again.")}
           </p>

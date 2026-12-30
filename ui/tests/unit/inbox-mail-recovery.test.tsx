@@ -631,3 +631,102 @@ it.each([false, true])(
     expect(manual).toHaveBeenCalledTimes(1);
   },
 );
+
+it("finishes later typing in the same named draft before a quick return can read it", async () => {
+  const first = Promise.withResolvers<{ version: string }>();
+  const last = Promise.withResolvers<{ version: string }>();
+  call.mockResolvedValueOnce(retail).mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
+  await show();
+  await act(() => type("First edit"));
+  await advance();
+  await act(() => type("Final price ₹200"));
+  await act(() => root.render(<Inbox key={token} hidden />));
+  await show();
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => first.resolve({ version: "confirmed-first" }));
+  expect(call).toHaveBeenCalledTimes(3);
+  const tail = call.mock.calls[2]![1];
+  expect(call.mock.calls[2]![0]).toBe("inbox.keep_mail_reply");
+  expect(tail).toMatchObject({
+    version: "confirmed-first",
+    editor: { thread_id: "order", local_id: second.local_id, mail_edit: "bound" },
+    reply: { text: "Final price ₹200", name: second.name },
+  });
+  call.mockResolvedValueOnce({ ...retail, version: "confirmed-last", reply: tail.reply });
+  await act(async () => last.resolve({ version: "confirmed-last" }));
+  expect(call.mock.calls[3]![0]).toBe("inbox.mail_recovery");
+  expect(page.body.textContent).toContain("Final price ₹200");
+  expect(page.body.textContent).toContain("Saved on this computer");
+  await advance();
+  expect(call).toHaveBeenCalledTimes(4);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("never chains another save after an unconfirmed write while leaving a thread", async () => {
+  const pending = Promise.withResolvers<{ version: string }>();
+  call.mockResolvedValueOnce({ version: "empty" }).mockReturnValueOnce(pending.promise);
+  await show();
+  await act(() => type("One"));
+  await advance();
+  await act(() => type("Two"));
+  await act(() => root.render(<Inbox key={token} hidden />));
+  await act(async () => pending.reject({ code: "conflict" }));
+  await advance();
+  expect(call).toHaveBeenCalledTimes(2);
+  call.mockResolvedValueOnce({ version: "other", reply: saved });
+  await show();
+  expect(page.body.textContent).toContain("Two");
+  expect(page.body.textContent).toContain("Save a separate draft");
+  expect(button("Send").getAttribute("disabled")).toBe("");
+  await advance();
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("keeps the original Cc and files in place when making a named text-only copy in Hindi", async () => {
+  prefs.set({ ...original, language: "hi" });
+  call
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce({ version: "empty" })
+    .mockResolvedValueOnce({ version: "new" });
+  await show();
+  await click("Local drafts");
+  expect(page.body.textContent).toContain("मूल ड्राफ़्ट और उसकी फ़ाइलें वैसी ही रहेंगी।");
+  expect(button("Copy text only").getAttribute("disabled")).toBe("");
+  await act(() => nameDraft("नया दाम"));
+  await click("Copy text only");
+  const input = call.mock.calls.at(-1)![1];
+  expect(input.editor.local_id).toMatch(/^[a-f0-9]{32}$/);
+  expect(input).toMatchObject({ version: "empty", copy_text_from: listed.version });
+  expect(input.reply).toEqual({
+    name: "नया दाम",
+    text: saved.text,
+    revision: "first",
+    key: expect.any(String),
+  });
+  expect(input.reply.key).not.toBe(saved.key);
+  expect(page.body.textContent).toContain(saved.text);
+  expect(page.body.textContent).not.toContain(saved.cc.value);
+  expect(page.body.textContent).not.toContain(file.path);
+  expect(page.body.textContent).not.toContain(saved.subject);
+  expect(manual).not.toHaveBeenCalled();
+});
+
+it("keeps the original editor visible if the source changed while copying only its text", async () => {
+  call
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce(listed)
+    .mockResolvedValueOnce({ version: "empty" })
+    .mockRejectedValueOnce({ code: "conflict" });
+  await show();
+  await click("Local drafts");
+  await act(() => nameDraft("Revised"));
+  await click("Copy text only");
+  expect(page.body.textContent).toContain("Could not confirm this draft");
+  expect(page.body.textContent).toContain(saved.cc.value);
+  expect(page.body.textContent).toContain(file.path);
+  await advance();
+  expect(call).toHaveBeenCalledTimes(4);
+  expect(manual).not.toHaveBeenCalled();
+});

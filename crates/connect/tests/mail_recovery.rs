@@ -1,5 +1,7 @@
 //! Local rows only. No account, provider, SMTP, IMAP or real key store.
 mod common;
+#[path = "mail_recovery/continuity.rs"]
+mod continuity;
 
 use chausar_connect::{Connect, Inbound, connection, inbox};
 use chausar_kernel::{Actor, Autonomy, Clock, Code, Ctx, Kernel, Module, Role, Setup, testkit};
@@ -251,6 +253,7 @@ async fn private_at_every_autonomy_level_even_with_an_exact_request() {
             other.call(KEEP, variant(&e, &saved["version"], "Local terms", "overwrite")).await.unwrap_err();
             if let Ok(v) = other.call("inbox.thread", json!({"id":id})).await {
                 assert!(v.get("mail_edit").is_none());
+                assert!(v.get("mail_sender").is_none());
                 assert!(!v.to_string().contains("निजी"));
             }
         }

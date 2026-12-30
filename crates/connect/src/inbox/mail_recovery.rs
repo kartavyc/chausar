@@ -7,6 +7,8 @@ use chausar_kernel::{Ctx, Op, Secret, Tx, Vault, base, new_id, people::nothing_h
 use rusqlite::Connection as Db;
 use serde_json::json;
 
+mod choices;
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MailRecoveryVersion {
@@ -94,11 +96,27 @@ struct MailRecovery {
 struct KeepMailReply {
     editor: MailEditor,
     version: String,
+    /// For a new named text-only copy, the version of the local draft being copied.
+    #[serde(default)]
+    copy_text_from: Option<String>,
     /// Absent to discard the exact version, including an edit cleared by typing.
     reply: Option<UnfinishedReply>,
 }
 
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct MailEditorSender {
+    pub account_id: String,
+    pub email: String,
+    pub updated_at: Ms,
+    /// Also covers the IMAP login and SMTP server, which can change independently of From.
+    pub binding: String,
+}
+
 pub(super) fn binding(c: &Ctx, db: &Db, t: &Thread) -> Result<String> {
+    Ok(editor(c, db, t)?.0)
+}
+
+pub(super) fn editor(c: &Ctx, db: &Db, t: &Thread) -> Result<(String, MailEditorSender)> {
     if !send::EMAIL.contains(&t.channel.as_str())
         || t.group_chat
         || t.person_id.is_none()
@@ -126,7 +144,17 @@ pub(super) fn binding(c: &Ctx, db: &Db, t: &Thread) -> Result<String> {
         params![t.workspace_id, row.id],
         |r| r.get(0),
     )?;
-    Ok(content_hash(&json!([route, t.external_thread, email::binding(&row), epoch])))
+    let binding = email::binding(&row);
+    let account = row.account.ok_or_else(nothing_here)?;
+    Ok((
+        content_hash(&json!([route, t.external_thread, binding, epoch])),
+        MailEditorSender {
+            account_id: account.id,
+            email: account.email.ok_or_else(nothing_here)?,
+            updated_at: row.updated_at,
+            binding,
+        },
+    ))
 }
 
 struct Slot {
@@ -281,49 +309,6 @@ fn copies(c: &Ctx, db: &Db, t: &Thread, s: &Slot) -> Result<Vec<LocalCopy>> {
     Ok(items)
 }
 
-fn check_name(c: &Ctx, db: &Db, t: &Thread, s: &Slot, reply: &UnfinishedReply) -> Result<()> {
-    if let Some(name) = &reply.name {
-        let hidden = |ch: char| {
-            ch.is_control()
-                || matches!(ch, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-        };
-        if name.is_empty() || name.trim() != name || name.chars().count() > 60 || name.chars().any(hidden) {
-            return Err(Error::invalid("Choose a draft name of up to 60 characters."));
-        }
-        pairing::leave_out(name)?;
-    } else if s.id != s.root {
-        return Err(assist::changed());
-    }
-    // Body-only autosaves need not decrypt every sibling under the write lock.
-    if let Some((previous, _)) = c.k.vault().versioned_in(db, &s.name())? {
-        let before: UnfinishedReply =
-            serde_json::from_str(previous.expose()).map_err(|_| assist::changed())?;
-        if before.key == reply.key && serde_json::to_vec(&before)? != serde_json::to_vec(reply)? {
-            return Err(assist::changed());
-        }
-        if before.name == reply.name {
-            return Ok(());
-        }
-    }
-    let items = copies(c, db, t, s)?;
-    if s.id != s.root && items.iter().filter(|item| item.id != s.root && item.id != s.id).count() >= 20 {
-        return Err(Error::invalid("Discard a local draft before creating another one."));
-    }
-    for LocalCopy { id, reply: other, .. } in items {
-        if id != s.id {
-            if other.key == reply.key {
-                return Err(assist::changed());
-            }
-            if let (Some(a), Some(b)) = (&reply.name, other.name)
-                && a.to_lowercase() == b.to_lowercase()
-            {
-                return Err(Error::conflict("Choose a different draft name for this conversation."));
-            }
-        }
-    }
-    Ok(())
-}
-
 fn submitted(db: &Db, t: &Thread, key: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM inbox_outbox WHERE workspace_id=? AND key=?)",
@@ -376,7 +361,7 @@ fn keep(c: &Ctx, i: KeepMailReply) -> Result<MailRecovery> {
     c.write(|tx| {
         let t = thread(tx, c.workspace()?, &i.editor.thread_id)?;
         let mut s = slot(c, tx, &t, &i.editor)?;
-        if i.editor.resume || i.version != s.version() {
+        if i.editor.resume || i.version != s.version() || (i.copy_text_from.is_some() && i.reply.is_none()) {
             return Err(assist::changed());
         }
         if let Some(reply) = &i.reply {
@@ -387,7 +372,7 @@ fn keep(c: &Ctx, i: KeepMailReply) -> Result<MailRecovery> {
                 ));
             }
             validate(tx, &t, &i.editor, reply)?;
-            check_name(c, tx, &t, &s, reply)?;
+            choices::check(c, tx, &t, &s, reply, i.copy_text_from.as_deref())?;
             c.k.vault().put(tx, &s.name(), &Secret::new(text))?;
         } else {
             Vault::remove_named(tx, &s.name())?;

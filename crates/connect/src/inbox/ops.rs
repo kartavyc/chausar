@@ -66,6 +66,9 @@ pub struct ThreadView {
     /// Host-only identity of the mailbox, conversation and reply address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mail_edit: Option<String>,
+    /// Sender read with the host editor, to compare with the separate list of connections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mail_sender: Option<mail_recovery::MailEditorSender>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_copies: Option<send::cc::ReplyCopies>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -404,6 +407,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         slack_review,
         slack_channel,
         mail_edit,
+        mail_sender,
     ) = ctx.read(|c| {
         let t = super::thread(c, &ws, id)?;
         if t.channel == crate::adapters::linq::ID && !ctx.is_host_owner() {
@@ -465,7 +469,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         let channel = if ctx.is_host_owner() { slack::channel::view(c, &t)? } else { None };
         let copies =
             if ctx.is_host_owner() && t.channel == "mail" { send::cc::offer(c, &t).ok() } else { None };
-        let mail_edit = mail_recovery::binding(ctx, c, &t).ok();
+        let (mail_edit, mail_sender) = mail_recovery::editor(ctx, c, &t).ok().unzip();
         Ok((
             t,
             p,
@@ -482,6 +486,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             review,
             channel,
             mail_edit,
+            mail_sender,
         ))
     })?;
     let mut customer = None;
@@ -493,6 +498,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
     }
     Ok(ThreadView {
         mail_edit,
+        mail_sender,
         slack_channel,
         slack_review,
         reply_watches,

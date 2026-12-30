@@ -8,6 +8,7 @@ import { dispatch, Document } from "./fake-dom";
 
 const original = prefs.get();
 const call = vi.fn(),
+  copyText = vi.fn(),
   reopen = vi.fn();
 let page: Document, root: Root;
 vi.mock("@/engine", () => ({
@@ -88,6 +89,7 @@ const show = (occupied = true, key = "one", files: (typeof pin)[] = [], blocked?
         selection={makeSelection(files, blocked)}
         occupied={occupied}
         disabled={false}
+        copyText={copyText}
         reopen={reopen}
       />,
     );
@@ -186,6 +188,9 @@ it("keeps an earlier reply visible without putting its recipients into a later r
   await click("Mailbox draft");
   expect(button("Copy to reply")).toBeUndefined();
   expect(page.body.textContent).toContain("This draft replies to an earlier email.");
+  await click("Copy text only");
+  expect(copyText).toHaveBeenCalledWith(previous.text);
+  expect(call).toHaveBeenCalledTimes(1);
   expect(reopen).not.toHaveBeenCalled();
 });
 
@@ -225,6 +230,32 @@ it("keeps missing originals visible without copying an incomplete reply", async 
   expect(page.body.textContent).toContain("Some original files are unavailable");
   expect(button("Copy to reply")).toBeUndefined();
   expect(button("Discard from mailbox")).toBeDefined();
+  expect(page.body.textContent).toContain("The original draft stays unchanged.");
+  await click("Copy text only");
+  expect(copyText).toHaveBeenCalledWith(previous.text);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(reopen).not.toHaveBeenCalled();
+});
+
+it("offers a Hindi text handoff only into an empty editor and retires it on a mailbox switch", async () => {
+  prefs.set({ ...original, language: "hi" });
+  call.mockResolvedValue({ ...shown, previous_files: [{ name: pin.name, size: 6, mime: "text/plain" }] });
+  await show(true);
+  await click("Mailbox draft");
+  expect(button("Copy text only")).toBeUndefined();
+  await show(false, "empty");
+  await click("Mailbox draft");
+  expect(page.body.textContent).toContain("मूल ड्राफ़्ट वैसा ही रहेगा।");
+  expect(button("Copy text only")).toBeDefined();
+  await show(false, "other-mailbox");
+  expect(button("Copy text only")).toBeUndefined();
+  expect(page.body.textContent).not.toContain(previous.text);
+  expect(copyText).not.toHaveBeenCalled();
+  expect(reopen).not.toHaveBeenCalled();
+  expect(call.mock.calls.map(([op]) => op)).toEqual([
+    "inbox.mailbox_draft_review",
+    "inbox.mailbox_draft_review",
+  ]);
 });
 
 it("separates a discard from a pending replacement and shows when files would be removed", async () => {

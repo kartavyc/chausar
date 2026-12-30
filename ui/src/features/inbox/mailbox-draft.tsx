@@ -41,6 +41,7 @@ export function MailboxDraft({
   disabled,
   occupied,
   selection,
+  copyText,
   reopen,
 }: {
   request: MailboxDraftRequest;
@@ -48,6 +49,7 @@ export function MailboxDraft({
   disabled: boolean;
   occupied: boolean;
   selection: ReturnType<typeof useSelection>;
+  copyText: (words: string) => void;
   reopen: (letter: MailboxLetter, files: Picked[]) => void;
 }) {
   const available = useHasAll([review, save, discard]);
@@ -79,6 +81,7 @@ export function MailboxDraft({
   const oldSelection = useSelection(complete ? restored : [], selection.enabled, true);
   if (!available) return null;
   const old = reviewed?.shown.previous;
+  const wordsOnly = !occupied && !!old && (old.parent !== latest || previous.length > 0);
   const proposed = reviewed?.request.reply;
   const selected = selection.rows.map(({ pin }) => pin);
   const read = { ...request, reply: null };
@@ -199,6 +202,17 @@ export function MailboxDraft({
                   >
                     {t("Discard from mailbox")}
                   </Button>
+                  {wordsOnly && (
+                    <Button
+                      disabled={busy || disabled}
+                      onClick={() => {
+                        close();
+                        copyText(old.text);
+                      }}
+                    >
+                      {t("Copy text only")}
+                    </Button>
+                  )}
                   {!occupied && old.parent === latest && complete && (
                     <Button
                       disabled={busy || disabled || !!oldSelection.blocked}
@@ -281,6 +295,13 @@ export function MailboxDraft({
                   </>
                 )}
                 {!proposed && !removing && selection.blocked && <p role="status">{selection.blocked}</p>}
+                {!removing && wordsOnly && (old.parent !== latest || !complete || oldSelection.blocked) && (
+                  <p>
+                    {t(
+                      "Only the message text will be copied. Check the subject, Cc and files again. The original draft stays unchanged.",
+                    )}
+                  </p>
+                )}
                 {!removing && old && old.parent !== latest && (
                   <p>
                     {t(
@@ -288,7 +309,7 @@ export function MailboxDraft({
                     )}
                   </p>
                 )}
-                {!proposed && !removing && old?.parent === latest && occupied && (
+                {!proposed && !removing && old && occupied && (
                   <p>{t("Save or clear your local reply before copying this draft.")}</p>
                 )}
                 {!removing && !request.reply && (

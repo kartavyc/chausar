@@ -54,7 +54,17 @@ export function SavedDraft({
   const hasCopies = !!copies || draft.id.startsWith("msg_cc_") || m.owner_cc != null || m.cc_review != null;
   const revision = typeof m.reply_revision === "string" ? m.reply_revision : undefined;
   const team = draft.id.startsWith("msg_team_");
+  const email = mailChannel(view.thread.channel);
+  const mailbox = view.mail_sender;
+  const sameMailbox =
+    !email ||
+    (!!sender &&
+      (!mailbox ||
+        (mailbox.email === sender &&
+          (view.thread.channel !== "mail" || m.mail_binding === mailbox.binding) &&
+          (!copies || copies.mailbox_updated_at === mailbox.updated_at))));
   const current =
+    sameMailbox &&
     (!team || m.team_current === true) &&
     (!hasCopies ||
       (!!copies &&
@@ -67,6 +77,7 @@ export function SavedDraft({
         view.thread.channel === "mail")) &&
     m.reply_route === route &&
     (m.reply_revision === undefined || revision === view.reply_revision);
+  const recover = email && !team && !current;
   const by = team
     ? t("Reply from the team")
     : draft.author === "owner"
@@ -79,6 +90,10 @@ export function SavedDraft({
       sender,
       recipient,
       view.reply_revision,
+      view.mail_edit,
+      mailbox,
+      current,
+      m.mail_binding,
       view.thread.connection_id,
       view.thread.channel,
       draft.id,
@@ -99,32 +114,38 @@ export function SavedDraft({
   const label = files ? t("Review files") : t("Review draft");
   const copy = (withFiles?: Picked[]) => {
     if (team) return null;
-    if (hasCopies && (!copies?.reply_source || !current))
-      return withFiles ? null : (
-        <Button size="sm" onClick={() => show(undefined)}>
-          {t("Cancel")}
-        </Button>
-      );
-    return (
-      <Button
-        size="sm"
-        disabled={busy}
-        why={occupied ? t("Finish your reply first") : undefined}
-        onClick={() => {
-          reuse(
-            revision ?? view.reply_revision,
-            withFiles,
-            current && (!files || !!withFiles),
-            parent,
-            files && !withFiles ? undefined : copies?.addresses,
-          );
-          editing.current = true;
-          show(undefined);
-          if (review === undefined) focusEditor?.();
-        }}
-      >
-        {files && !withFiles ? t("Copy text only") : current ? t("Edit a copy") : t("Use text in new reply")}
+    const wordsOnly = recover || (!!files && !withFiles);
+    const separateLetter = hasCopies && !copies?.reply_source;
+    if (separateLetter && withFiles) return null;
+    const cancel = separateLetter && (
+      <Button size="sm" onClick={() => show(undefined)}>
+        {t("Cancel")}
       </Button>
+    );
+    if (separateLetter && !wordsOnly) return cancel;
+    return (
+      <>
+        {cancel}
+        <Button
+          size="sm"
+          disabled={busy || (email && !sender)}
+          why={occupied ? t("Finish your reply first") : undefined}
+          onClick={() => {
+            reuse(
+              revision ?? view.reply_revision,
+              wordsOnly ? undefined : withFiles,
+              current && !wordsOnly,
+              wordsOnly ? undefined : parent,
+              wordsOnly ? undefined : copies?.addresses,
+            );
+            editing.current = true;
+            show(undefined);
+            if (review === undefined) focusEditor?.();
+          }}
+        >
+          {wordsOnly ? t("Copy text only") : current ? t("Edit a copy") : t("Use text in new reply")}
+        </Button>
+      </>
     );
   };
   return (
@@ -143,7 +164,7 @@ export function SavedDraft({
           </p>
         )}
       </div>
-      {!current && !files && !hasCopies ? (
+      {!current && !recover && !files && !hasCopies ? (
         copy()
       ) : (
         <Button
@@ -182,8 +203,29 @@ export function SavedDraft({
             }
           }}
         >
-          {changed || ((hasCopies || team) && !current) ? (
+          {changed || (team && !current) ? (
             <p role="status">{t("The conversation changed. Check it and review the reply again.")}</p>
+          ) : recover ? (
+            <div className="space-y-3 wrap-anywhere">
+              <p role="status">
+                {t("The mailbox, recipients or conversation changed. This draft cannot be sent as it is.")}
+              </p>
+              <p className="whitespace-pre-wrap" dir="auto">
+                {draft.text}
+              </p>
+              <p className="font-medium">
+                {t("New reply from {account} to {person}", {
+                  account: sender ?? t("Account unavailable"),
+                  person: recipient,
+                })}
+              </p>
+              <p>
+                {t(
+                  "Only the message text will be copied. Check the subject, Cc and files again. The original draft stays unchanged.",
+                )}
+              </p>
+              {copy()}
+            </div>
           ) : (
             <div className="flex min-w-0 flex-col gap-3">
               <Facts

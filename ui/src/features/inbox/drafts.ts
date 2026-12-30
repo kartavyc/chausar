@@ -1,7 +1,7 @@
 import type { Connection, ThreadView } from "@/contracts";
 import type { ReplyCc } from "./copies";
 import { useState } from "react";
-import { store, useStore, type Store } from "@/kit/store";
+import { store, useStore } from "@/kit/store";
 import { appendWords } from "./dictation";
 import type { Picked } from "./files";
 
@@ -22,13 +22,14 @@ export type Draft = {
   before?: { text: string; revision?: string; saved?: boolean };
 };
 
-export type EditorProps = Omit<ReturnType<typeof useReplyDrafts>, "checkpoint"> &
-  Partial<Pick<ReturnType<typeof useReplyDrafts>, "checkpoint">>;
+export type EditorProps = Omit<ReturnType<typeof useReplyDrafts>, "checkpoint" | "writes"> &
+  Partial<Pick<ReturnType<typeof useReplyDrafts>, "checkpoint" | "writes">>;
 
 // A label or an internal connection id is not a sending address. When the two
 // reads disagree, wait for the current account before reopening private words.
 export function replySender(view: ThreadView, accounts: Connection[]) {
-  const { thread, reply_copies } = view;
+  if (view.draft_block === "account") return;
+  const { thread, reply_copies, mail_sender } = view;
   const account = accounts.find(
     (row) =>
       row.id === thread.connection_id &&
@@ -39,22 +40,32 @@ export function replySender(view: ThreadView, accounts: Connection[]) {
   );
   const sender = account?.account?.email;
   if (!sender?.trim() || (reply_copies && reply_copies.sender !== sender)) return;
+  if (
+    mail_sender &&
+    (mail_sender.email !== sender ||
+      mail_sender.account_id !== account?.account?.id ||
+      mail_sender.updated_at !== account?.updated_at)
+  )
+    return;
   return sender;
 }
 
 type Replies = Record<string, Draft>;
 // Only the owner’s email editor survives leaving Inbox. A new login gets a new engine.
 // Keep the words and reviewed file identities out of browser storage and query data.
-const sessions = new WeakMap<object, Store<Replies>>();
+function sessionDrafts() {
+  return { replies: store<Replies>(null, {}), writes: new Map<string, Promise<void>>() };
+}
+const sessions = new WeakMap<object, ReturnType<typeof sessionDrafts>>();
 
 export function useReplyDrafts(session?: object) {
-  const [local] = useState(() => store<Replies>(null, {}));
+  const [local] = useState(sessionDrafts);
   let memory = session && sessions.get(session);
   if (!memory && session) {
-    memory = store<Replies>(null, {});
+    memory = sessionDrafts();
     sessions.set(session, memory);
   }
-  const current = memory ?? local;
+  const { replies: current, writes } = memory ?? local;
   const drafts = useStore(current);
   const setDrafts = (update: (was: Replies) => Replies) =>
     current.set((was) => {
@@ -124,5 +135,5 @@ export function useReplyDrafts(session?: object) {
       if (!draft || draft.checkpoint !== previous) return was;
       return { ...was, [id]: { ...draft, checkpoint: key } };
     });
-  return { drafts, put, append, clear, checkpoint };
+  return { drafts, put, append, clear, checkpoint, writes };
 }

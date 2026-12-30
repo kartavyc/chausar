@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import type { MailEditor, MailRecoveryVersion, UnfinishedReply } from "@/contracts";
 import { useCall, useCurrentServer } from "@/engine";
 import { t } from "@/i18n";
@@ -8,6 +8,7 @@ import type { LocalChoices } from "./local-drafts";
 import type { Draft } from "./drafts";
 
 type Props = ComponentProps<typeof Composer>;
+type Autosave = { key?: string; onLeave?: { reply?: UnfinishedReply } };
 type State = {
   editor?: MailEditor;
   version?: string;
@@ -76,7 +77,8 @@ function reopen(reply: UnfinishedReply, local_id?: string | null): Draft {
 }
 
 export function MailComposer(props: Props) {
-  const { scope, view, thread, drafts, put, clear, refresh } = props;
+  const { scope, view, thread, drafts, put, clear, refresh, writes } = props;
+  const saving = useRef<Autosave>(undefined);
   const draft = drafts[scope];
   const { token } = useCurrentServer();
   const call = useCall();
@@ -148,6 +150,10 @@ export function MailComposer(props: Props) {
     void (async () => {
       try {
         const login = await mailLogin(token);
+        // A quick return must see the last confirmed save, not the intermediate
+        // version that was still being written when the owner left.
+        const pending = writes?.get(scope);
+        if (pending) await pending;
         if (!live) return;
         const editor = { thread_id: thread, mail_edit: identity, reply_revision: revision, login };
         // A follow-up in this open thread invalidates the save version, not
@@ -197,9 +203,9 @@ export function MailComposer(props: Props) {
     return () => {
       live = false;
     };
-  }, [attempt, token, thread, identity, revision, call, missingSource]);
+  }, [attempt, token, thread, identity, revision, call, missingSource, scope, writes]);
 
-  const write = async (reply?: UnfinishedReply, discardKey?: string) => {
+  const write = async (reply?: UnfinishedReply, discardKey?: string, savingEdit?: Autosave) => {
     const { editor, version } = state;
     if (!editor || !version) return;
     const writing: State = { ...state, status: "writing" };
@@ -211,6 +217,14 @@ export function MailComposer(props: Props) {
         if (editor.local_id) return check();
       }
       props.checkpoint?.(scope, stored, reply?.key);
+      if (savingEdit?.onLeave) {
+        // Only chain onto a confirmed save. A conflict or lost answer leaves
+        // the newer edit in memory for comparison on the next visit.
+        const last = savingEdit.onLeave.reply;
+        await call("inbox.keep_mail_reply", { editor, version: result.version, reply: last });
+        props.checkpoint?.(scope, reply?.key, last?.key);
+        return;
+      }
       set((was) =>
         was === writing ? { editor, version: result.version, stored: reply?.key, status: "ready" } : was,
       );
@@ -227,12 +241,29 @@ export function MailComposer(props: Props) {
           current.cc.updated !== view.reply_copies?.mailbox_updated_at)));
   const ready =
     changed && !stale && !missingSource && (state.status === "ready" || state.status === "restored");
-  const save = useEffectEvent(() => {
-    if (ready) void write(current);
+  const save = useEffectEvent((leaving = false) => {
+    const active = saving.current;
+    if (active) {
+      if (
+        leaving &&
+        active.key !== editKey &&
+        !stale &&
+        !missingSource &&
+        state.editor?.reply_revision === revision
+      )
+        active.onLeave = { reply: current };
+      return;
+    }
+    if (!ready) return;
+    const edit = { key: editKey };
+    saving.current = edit;
+    const done = write(current, undefined, edit).finally(() => {
+      saving.current = undefined;
+      if (writes?.get(scope) === done) writes.delete(scope);
+    });
+    writes?.set(scope, done);
   });
-  // Don't leave a long-lived memory-only edit when the owner promptly
-  // switches to another conversation. The call stays on its original engine.
-  useEffect(() => () => save(), []);
+  useEffect(() => () => save(true), []);
   useEffect(() => {
     if (!ready) return;
     const timer = setTimeout(save, editKey ? 650 : 0);

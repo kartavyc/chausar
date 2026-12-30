@@ -205,7 +205,9 @@ export function Composer({
               view={view}
               primary={!uncertain && index === 0 && !occupied}
               busy={busy || listening}
-              occupied={occupied}
+              occupied={
+                occupied || !!before || !!recovery?.pending || !!recovery?.conflict || !!recovery?.mustCheck
+              }
               blocked={matches(d.text) ? (missing ? noConfirmation : checkBeforeRepeating(email)) : undefined}
               send={(picked, copies) =>
                 send.mutate(
@@ -227,6 +229,7 @@ export function Composer({
                 put(scope, {
                   key: crypto.randomUUID(),
                   text: d.text,
+                  before: undefined,
                   source_draft: d.id,
                   revision: rev,
                   files: picked,
@@ -511,6 +514,19 @@ export function Composer({
               latest={offer.message_id}
               selection={selection}
               occupied={occupied || !!before}
+              copyText={(words) =>
+                put(scope, {
+                  key: crypto.randomUUID(),
+                  text: words,
+                  revision: view.reply_revision,
+                  files: [],
+                  cc: undefined,
+                  parent: undefined,
+                  subject: undefined,
+                  before: undefined,
+                  source_draft: undefined,
+                })
+              }
               reopen={(letter, restored) =>
                 put(scope, {
                   key: crypto.randomUUID(),

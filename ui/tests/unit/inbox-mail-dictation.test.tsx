@@ -51,6 +51,7 @@ let page: Document;
 let allowed: boolean;
 let supported: boolean;
 let workspace: string;
+let deskAvailable = true;
 let changeCc: (value: string) => void;
 let changeTo: (value: string) => void;
 let changeBody: (value: string) => void;
@@ -66,7 +67,7 @@ vi.mock("@/engine", () => ({
     if (op === "people.me") return { data: { host_owner: true } };
     if (op === "connections.list")
       return {
-        data: ["desk", "sales"].map((id) => ({
+        data: (deskAvailable ? ["desk", "sales"] : ["sales"]).map((id) => ({
           id,
           workspace_id: workspace,
           connector: "mail",
@@ -168,6 +169,7 @@ beforeEach(() => {
   page.defaultView = window;
   root = createRoot(page.body as unknown as HTMLElement);
   workspace = "shop";
+  deskAvailable = true;
   allowed = supported = true;
   vi.spyOn(Ear.prototype, "start").mockResolvedValue(undefined);
   vi.spyOn(Ear.prototype, "stop").mockImplementation(() => {});
@@ -506,6 +508,17 @@ it("only restores the sender from a matching connected account and current reply
   } as Connection;
   const current = { ...view, thread: { ...view.thread, workspace_id: "shop" } };
   expect(replySender(current, [mailbox])).toBe(sender);
+  const bound = {
+    ...current,
+    mail_sender: { account_id: "shop-id", email: sender, updated_at: 42, binding: "mail" },
+  };
+  const exact = { ...mailbox, account: { ...mailbox.account!, id: "shop-id" }, updated_at: 42 };
+  expect(replySender(bound, [exact])).toBe(sender);
+  expect(replySender(bound, [{ ...exact, updated_at: 43 }])).toBeUndefined();
+  expect(replySender(bound, [{ ...exact, account: { ...exact.account, id: "different" } }])).toBeUndefined();
+  expect(
+    replySender(bound, [{ ...exact, account: { ...exact.account, email: "alias@example.test" } }]),
+  ).toBeUndefined();
   for (const change of [
     { id: "other" },
     { account: null },
@@ -524,4 +537,28 @@ it("only restores the sender from a matching connected account and current reply
       [mailbox],
     ),
   ).toBeUndefined();
+});
+
+it("keeps the words but requires a fresh choice when the same sending alias disappears and returns", async () => {
+  await show(<NewEmail />);
+  await click("New email draft");
+  await click(sender);
+  await act(() => {
+    changeTo(recipient);
+    changeSubject(subject);
+    changeBody("Friday price");
+  });
+  const late = await dictate();
+  deskAvailable = false;
+  await show(<NewEmail />);
+  deskAvailable = true;
+  await show(<NewEmail />);
+  await late("Old account");
+  expect(output()).toEqual([recipient, subject, "Friday price"]);
+  expect(page.body.textContent).toContain("The mailbox changed. Choose the sender again.");
+  expect(button("Save and review in Inbox")?.getAttribute("disabled")).toBe("");
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["voice.hear"]);
+  await click(sender);
+  expect(button("Save and review in Inbox")?.getAttribute("disabled")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
 });

@@ -309,3 +309,75 @@ test("a discard review cannot remove a draft replaced by another client", async 
     await mailbox.stop();
   }
 });
+
+test("a changed file leaves both originals intact when copying just the words", async ({
+  app,
+  page,
+  browser,
+}) => {
+  test.setTimeout(65_000);
+  const mailbox = await draftMailbox();
+  try {
+    const { ws, path, otherPath, nothingSent } = await orders(app, mailbox);
+    const local = await openReply(app, page, ws, path);
+    const file = "Rates.txt";
+    const words = "See the estimate for 120 diaries.";
+    await app.call("files.write", { path: file, text: "Price per diary" }, ws);
+    await local.button("Attach a file").click();
+    await local.dialog.getByRole("button", { name: /Rates.txt/ }).click();
+    await local.button("Attach this version").click();
+    await local.copies.fill(cc);
+    await local.type(words);
+    await local.review(words);
+    await local.save();
+    await local.close();
+    const original = mailbox.drafts.get(11)!;
+    expect(original).toContain(file);
+    await app.call("files.write", { path: file, expect_version: 1, text: "Different price" }, ws);
+    await expect(page.getByText(/This file changed/)).toBeVisible();
+    await expect(local.button("Save as draft")).toBeDisabled();
+    await page.getByRole("button", { name: /^Local drafts/ }).click();
+    await local.dialog.getByRole("textbox", { name: "Draft name" }).fill("Recheck");
+    await local.button("Copy text only").click();
+    await expect(local.editor).toHaveValue(words);
+    await expect(local.copies).toHaveValue("");
+    await expect(local.button("Remove Rates.txt from reply")).toHaveCount(0);
+    await local.type("Recheck the price before quoting.");
+    await app.kill();
+    await page.close();
+    await app.restart();
+    const fresh = await browser.newPage();
+    try {
+      const reply = await openReply(app, fresh, ws, otherPath);
+      await expect(reply.button("Mailbox draft")).toBeEnabled();
+      await expect(reply.editor).toHaveValue("");
+      await fresh.goto(app.url + path);
+      await expect(reply.editor).toHaveValue("Recheck the price before quoting.");
+      await expect(reply.copies).toHaveValue("");
+      await fresh.getByRole("button", { name: /^Local drafts/ }).click();
+      await reply.button("Continue Unnamed draft").click();
+      await expect(reply.editor).toHaveValue(words);
+      await expect(reply.copies).toHaveValue(cc);
+      await expect(fresh.getByText(/This file changed/)).toBeVisible();
+      await fresh.getByRole("button", { name: /^Local drafts/ }).click();
+      await reply.dialog.getByRole("textbox", { name: "Draft name" }).fill("From mailbox");
+      await reply.button("New draft").click();
+      await expect(reply.editor).toHaveValue("");
+      await reply.inspect();
+      await expect(reply.dialog).toContainText("Some original files are unavailable");
+      await expect(reply.button("Copy to reply")).toHaveCount(0);
+      await reply.button("Copy text only").click();
+      await expect(reply.editor).toHaveValue(words);
+      await expect(reply.copies).toHaveValue("");
+      await expect(reply.button("Remove Rates.txt from reply")).toHaveCount(0);
+      await expect(fresh.getByText("Saved on this computer. Nothing sent.", { exact: true })).toBeVisible();
+      expect(mailbox.writes()).toEqual([append]);
+      expect(mailbox.drafts.get(11)).toBe(original);
+      await nothingSent();
+    } finally {
+      await fresh.close();
+    }
+  } finally {
+    await mailbox.stop();
+  }
+});

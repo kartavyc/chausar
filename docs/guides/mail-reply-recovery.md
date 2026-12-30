@@ -11,6 +11,14 @@ When you reply in Inbox on the computer running Chausar, pause until you see **S
 
 **Save as draft** moves just the current version into Inbox for review. A failed send can also leave that message in the outbox. Check its status there before trying again. A queued or uncertain send can pause access to local drafts until delivery is resolved.
 
+## Keep the words when a file or mailbox changes
+
+- For a saved local reply, open **Local drafts**, give the copy a new name and choose **Copy text only**. The original keeps its file versions and Cc. If another window changed that draft, choose **Check again** and review it first.
+- For a draft in Inbox, choose **Review draft** or **Review files**. If the mailbox or recipient changed, check the addresses shown for the new reply before choosing **Copy text only**. Leave the original draft alone if you want to return to its mailbox.
+- For a mailbox draft with missing files or an earlier email, open **Mailbox draft** from an empty reply. Choose **Copy text only** to leave the mailbox copy intact. You can create an empty named draft first if you already have a reply open.
+
+The new reply uses the current conversation. Check the sender, recipient and subject, add any Cc addresses and choose each file again. Copying sends nothing.
+
 ## Save a copy in your mailbox
 
 For a connected IMAP account, choose **Mailbox draft**. Check the mailbox, recipients, subject, message and files. Saving copies the reviewed text and selected attachments to the mailbox. It sends no email. The local name stays on this computer. Switching, saving or discarding local versions leaves the mailbox alone.
@@ -34,10 +42,10 @@ Chausar seals the contents in its local vault. The recovery record stays on this
 
 ## Implementation and local checks
 
-The host owner's `inbox.thread` response supplies a mailbox and route fingerprint in `mail_edit`. The UI derives a separate login fingerprint from its current credential. It uses direct operation calls outside the query cache. The engine checks host access, workspace, account, recipient, thread and conversation revision on each call.
+The host owner's `inbox.thread` response supplies a mailbox and route fingerprint in `mail_edit`. Its `mail_sender` identifies the provider account, address, update time and mailbox binding for comparison with the connection list and saved IMAP drafts. The UI derives a separate login fingerprint from its current credential. It uses direct operation calls outside the query cache. The engine checks host access, workspace, account, recipient, thread and conversation revision on each call.
 
 - `inbox.mail_recovery` reads the selected version, its working copy and the private list of previews. It creates no rows.
-- `inbox.keep_mail_reply` compares the selected draft’s expected version inside a write transaction. An omitted reply clears the sealed value and leaves an empty generation to reject late writes. Saved and discarded outbox entries participate in the version even when they do not change the conversation revision.
+- `inbox.keep_mail_reply` compares the selected draft’s expected version inside a write transaction. An omitted reply clears the sealed value and leaves an empty generation to reject late writes. Saved and discarded outbox entries participate in the version even when they do not change the conversation revision. For a text-only copy, `copy_text_from` names the source version. The engine checks the exact text, current conversation, unused named destination and absence of other copied fields in the same transaction.
 - `inbox.draft` and `inbox.send` accept an optional `mail_recovery` version. The engine checks it and removes that working copy in the same transaction that creates the outbox entry. Ordinary routing, approval, file, Cc and delivery checks still apply.
 
 The synthetic kernel tests are in `crates/connect/tests/mail_recovery.rs`. The editor tests are in `ui/tests/unit/inbox-mail-recovery.test.tsx`. Neither needs a live mailbox.
