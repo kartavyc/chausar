@@ -123,7 +123,7 @@ beforeEach(() => {
   Object.assign(world, { saved: base, reviewer: null, asked: [], picked: small });
   world.providers = [
     account("desk"),
-    account("studio"),
+    account("studio", { name: "Studio" }),
     account("elsewhere", { works_here: false }),
     account("off", { connected: false }),
   ];
@@ -254,7 +254,7 @@ it("requires a named scope and a priced preview, and renews consent after a chan
   expect(off(both)).toBe(true);
   world.reviewer = { ...reviewer, comparison };
   await show();
-  expect(host.textContent).toContain("Studio · studio · small");
+  expect(host.textContent).toContain("Studio · small");
   expect(host.textContent).toContain("16,000 bytes");
   expect(host.textContent).toContain("$0.002");
   await press(both);
@@ -286,6 +286,32 @@ it("restores the saved scope in Hindi and keeps the manual choice when leaving t
   await act(async () => prefs.set({ ...prefs.get(), language: "hi" }));
   await show();
   expect(on(memoryReviewAiHi[automatic])).toBe(true);
+  expect(host.textContent).toContain("Studio · small");
   expect(host.textContent).toContain("बाइट");
   expect(host.textContent).toContain("मिटाने से पहले");
+});
+
+it("disambiguates the reviewed account and refuses a stale preview", async () => {
+  world.saved = {
+    ...base,
+    memory_ai: { ...base.memory_ai, lower_cost: true, choice: { provider_id: "studio" } },
+  };
+  world.providers.push(account("other", { name: "Studio", works_here: false }));
+  world.reviewer = { ...reviewer, comparison };
+  await show();
+  expect(host.textContent).toContain("Studio · studio · small");
+  await press(both);
+  expect(off(allow)).toBe(false);
+  world.providers = [account("studio", { name: "Changed" })];
+  await show();
+  expect(off(allow)).toBe(true);
+  expect(host.textContent).not.toContain("Studio ·");
+  world.reviewer = { ...reviewer, provider: "Changed", comparison: { ...comparison, provider_id: "other" } };
+  await show();
+  expect(off(allow)).toBe(true);
+  world.providers = [account("studio", { name: "" })];
+  world.reviewer = { ...reviewer, provider: "", comparison, seen: "blank" };
+  await show();
+  expect(host.textContent).toContain("studio · small");
+  expect(on(both)).toBe(false);
 });

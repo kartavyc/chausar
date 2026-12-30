@@ -3,6 +3,7 @@ import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import type { Choice, EnableReviews, ReadReviews, ReviewStatus } from "@/contracts";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
+import { works } from "@/features/ai/ask";
 import { locale, t } from "@/i18n";
 import { Button, Checkbox, Field, Input, Load, Section, Select } from "@/kit";
 import { useOwner } from "@/shell/role";
@@ -73,10 +74,19 @@ function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }
   const viewed = useOp("agents.background_reviews", asked, { enabled: !!id, topics });
   const choice = viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
   const viewedMemory = separate && viewed.isSuccess && !viewed.isFetching ? viewed.data.memory_ai : undefined;
+  const providers = useOp("providers.list", {}, { enabled: supportsMemoryAi && !!id });
+  const preview = viewedMemory?.selection;
+  const account = automatic ? providers.data?.find((p) => p.id === scope.provider_id) : undefined;
   const reviewer =
-    automatic && viewedMemory?.selection?.comparison?.provider_id !== scope.provider_id
+    automatic &&
+    (!account ||
+      providers.isError ||
+      providers.isFetching ||
+      !works(account) ||
+      preview?.comparison?.provider_id !== account.id ||
+      preview.provider !== account.name)
       ? undefined
-      : viewedMemory?.selection;
+      : preview;
   // One agreement for everything shown. A change to either account asks again.
   const terms =
     !choice || (automatic && !separate) || (separate && !reviewer)
@@ -141,6 +151,7 @@ function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }
       ) : null}
       {supportsMemoryAi && !!id && (
         <MemoryReviewAi
+          providers={providers}
           value={memoryAi}
           automatic={automatic}
           onAutomatic={
@@ -151,7 +162,7 @@ function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }
                   agree(undefined);
                 }
           }
-          checking={!viewed.isSuccess || viewed.isFetching}
+          checking={!viewed.isSuccess || viewed.isFetching || (automatic && providers.isFetching)}
           selection={reviewer}
           onChange={(next) => {
             if (automatic) pickScope(next);

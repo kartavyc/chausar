@@ -5,12 +5,12 @@ import { works } from "@/features/ai/ask";
 import { choiceLabels } from "@/features/ai/catalogue";
 import { ReviewCost } from "@/features/ai/review-cost";
 import { ModelPick } from "@/features/ai/model-pick";
-import { useProviders } from "@/features/ai/use-providers";
 import { t } from "@/i18n";
 import { Checkbox, ErrorNote, Field, Select } from "@/kit";
 
 /** The owner's separate AI for automatic memory reviews. An empty choice keeps the agent's own. */
 export function MemoryReviewAi({
+  providers: query,
   value,
   automatic,
   onAutomatic,
@@ -18,6 +18,7 @@ export function MemoryReviewAi({
   selection,
   onChange,
 }: {
+  providers: ReturnType<typeof useOp<"providers.list">>;
   value: Choice;
   automatic: boolean;
   onAutomatic?: (on: boolean) => void;
@@ -25,10 +26,10 @@ export function MemoryReviewAi({
   selection?: ReviewSelection | null;
   onChange: (choice: Choice) => void;
 }) {
-  const { query, list } = useProviders();
+  const list = query.data ?? [];
   const usual = useOp("providers.choices", {}, { topics: ["providers"] }).data?.default;
   const ready = list.filter(works);
-  const labels = choiceLabels(ready);
+  const labels = choiceLabels(list);
   return (
     <fieldset className="grid gap-2">
       <legend className="mb-2 font-medium">{t("AI for memory reviews")}</legend>
@@ -70,7 +71,7 @@ export function MemoryReviewAi({
               <p className="text-fg2">
                 {t("Memory reviews use {account} · {model}", {
                   account: automatic
-                    ? [selection.provider, value.provider_id].join(" · ")
+                    ? (labels.get(value.provider_id) ?? value.provider_id)
                     : selection.provider,
                   model: selection.model,
                 })}

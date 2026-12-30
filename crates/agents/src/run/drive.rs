@@ -208,8 +208,9 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                         live::signal(k, &r, None);
                         return Ok(());
                     }
-                    // A crash left no proof that a routine prompt was never accepted.
-                    if super::reopen::routine(&run) {
+                    // An interrupted opening may already have reached the account.
+                    // As for routine prompts, do not replay an ambiguous dispatch.
+                    if super::reopen::routine(&run) || super::pool::opening(&run) {
                         let settled = k.db().write(|tx| {
                             if !super::holds(tx, id, run.turn)? {
                                 return Ok(None);

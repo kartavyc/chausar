@@ -5,7 +5,7 @@ use crate::agent;
 use crate::context::{Assembled, Session};
 use crate::conversation::folder_access;
 use crate::redact;
-use crate::run::{holds, live, routine_report};
+use crate::run::{holds, live, pool, routine_report};
 use crate::toolbox;
 use crate::types::*;
 use chausar_kernel::{Code, Error, Result};
@@ -45,6 +45,10 @@ impl Turn<'_> {
         }
         // Even a partial stream rules out a clean, unanswered restore.
         self.reopen = None;
+        if !self.accepted && pool::opening(&self.run) && pool::acknowledges(&e) {
+            self.k.db().write(|tx| pool::accepted(tx, &self.run))?;
+            self.accepted = true;
+        }
         match e {
             TurnEvent::PrivateInput => crate::own::private_input::show(&self.writer)?,
             TurnEvent::ToolActivity => self.tool_activity = true,

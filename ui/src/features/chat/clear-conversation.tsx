@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Agent } from "@/contracts";
 import { useAction, useOp } from "@/engine";
+import { works } from "@/features/ai/ask";
+import { choiceLabels } from "@/features/ai/catalogue";
 import { ReviewCost } from "@/features/ai/review-cost";
 import { useProviders } from "@/features/ai/use-providers";
 import { t } from "@/i18n";
@@ -57,7 +59,7 @@ function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; cleari
     { id },
     { topics: ["jobs", "runs", "workspaces", "messages", "providers", "background_reviews"] },
   );
-  const { list } = useProviders();
+  const { list, query: providers } = useProviders();
   const [starting, setStarting] = useState(false);
   /** When the last review had finished, as this one was started. */
   const [before, setBefore] = useState<number>();
@@ -67,7 +69,15 @@ function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; cleari
   const selection = automatic?.selection;
   const account = automatic ? selection?.comparison?.provider_id : status?.provider_id;
   const provider = list.find((p) => p.id === account);
-  const key = automatic ? account && automatic.key : status?.key;
+  const key = automatic
+    ? provider &&
+      works(provider) &&
+      !providers.isError &&
+      !providers.isFetching &&
+      !query.isFetching &&
+      provider.name === selection?.provider &&
+      automatic.key
+    : status?.key;
   const ended = before !== undefined && !!status && !status.pending;
   const finished = ended && (status.reviewed_at ?? 0) > before;
 
@@ -124,7 +134,7 @@ function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; cleari
                 agent={agent}
                 provider={
                   selection && provider
-                    ? { ...provider, name: [selection.provider, account].join(" · ") }
+                    ? { ...provider, name: choiceLabels(list).get(provider.id) ?? provider.id }
                     : provider
                 }
               />

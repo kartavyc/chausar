@@ -258,3 +258,82 @@ async fn a_restored_request_with_no_remaining_grant_does_not_use_the_default() {
     }
     c.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_withdrawn_opening_cannot_become_a_pin_on_the_next_send_or_restart() {
+    let (c, other, id) = setup().await;
+    enable(&c, &id).await;
+    let fresh = chat(&c, &id).await;
+    // Simulate a restore between committing the login and taking the turn.
+    c.write(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER withdraw_after_binding AFTER UPDATE OF ai_choice ON conversations
+             WHEN NEW.ai_choice->>'$.pool_revision' IS NOT NULL
+             BEGIN DELETE FROM settings WHERE key GLOB 'account:primary-pool:*'; END;",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    for _ in 0..2 {
+        let blocked = send(&c, &fresh).await;
+        assert_eq!(blocked.choice.provider_id.as_ref(), Some(&other));
+        assert_eq!(blocked.state, RunState::Failed, "{blocked:?}");
+        assert_eq!(blocked.turn, 0);
+    }
+    let home = c.k.home().clone();
+    c.k.shutdown().await;
+    let c = open(home).await;
+    // Reviewing the same selection again creates a different grant.
+    enable(&c, &id).await;
+    assert_eq!(send(&c, &fresh).await.state, RunState::Failed);
+    for login in [MAIN, &other] {
+        assert_eq!(calls(&c, login, "turn/start"), 1);
+    }
+    let previous = c.call("conversations.get", json!({"id":fresh})).await.unwrap()["choice"].clone();
+    c.call("conversations.choose_ai", json!({"id":fresh,"previous":previous,"choice":{"provider_id":MAIN}}))
+        .await
+        .unwrap();
+    assert_eq!(send(&c, &fresh).await.result.as_deref(), Some("Reply for codex"));
+    assert_eq!(calls(&c, MAIN, "turn/start"), 2);
+    assert_eq!(calls(&c, &other, "turn/start"), 1);
+    c.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stale_opening_stays_on_the_selected_login_until_it_can_accept() {
+    let (c, other, id) = setup().await;
+    enable(&c, &id).await;
+    let fresh = chat(&c, &id).await;
+    let limits: String = c
+        .read(|db| Ok(db.query_row("SELECT limits FROM providers WHERE id=?", [&other], |r| r.get(0))?))
+        .unwrap();
+    c.write(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER expire_after_binding AFTER UPDATE OF ai_choice ON conversations
+             WHEN NEW.ai_choice->>'$.pool_revision' IS NOT NULL
+             BEGIN UPDATE providers SET limits='[]' WHERE id=NEW.ai_choice->>'$.provider_id'; END;",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    for _ in 0..2 {
+        let blocked = send(&c, &fresh).await;
+        assert_eq!(blocked.choice.provider_id.as_ref(), Some(&other));
+        assert_eq!(blocked.state, RunState::Failed, "{blocked:?}");
+        assert_eq!(blocked.turn, 0);
+    }
+    c.write(|tx| {
+        tx.execute_batch("DROP TRIGGER expire_after_binding")?;
+        tx.execute("UPDATE providers SET limits=? WHERE id=?", [&limits, &other])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(send(&c, &fresh).await.result, Some(format!("Reply for {other}")));
+    let saved = read(&c, &id).await;
+    c.call("agents.set_ai_pool", json!({"id":id,"revision":saved["revision"],"reviewed":[]})).await.unwrap();
+    c.k.clock().advance(MINUTE);
+    assert_eq!(send(&c, &fresh).await.result, Some(format!("Reply for {other}")));
+    assert_eq!(calls(&c, MAIN, "turn/start"), 1);
+    assert_eq!(calls(&c, &other, "turn/start"), 3);
+    c.k.shutdown().await;
+}

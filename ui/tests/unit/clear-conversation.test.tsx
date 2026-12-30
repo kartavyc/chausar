@@ -19,6 +19,7 @@ const { world } = vi.hoisted(() => ({
     calls: [] as [string, unknown][],
     refuses: new Set<string>(),
     connected: true,
+    names: ["Desk account"],
   },
 }));
 
@@ -50,7 +51,16 @@ vi.mock("@/engine", async (original) => {
   };
 });
 vi.mock("@/features/ai/use-providers", () => ({
-  useProviders: () => ({ list: [{ id: "desk", name: "Desk account", connected: world.connected }] }),
+  useProviders: () => ({
+    query: { isError: false },
+    list: world.names.map((name, i) => ({
+      id: i ? "sibling" : "desk",
+      name,
+      connected: world.connected,
+      answered_at: 1,
+      state: "ready",
+    })),
+  }),
 }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
@@ -91,7 +101,7 @@ let closed = vi.fn();
 
 beforeEach(() => {
   Object.assign(world, { status: ready, next: undefined, problem: null, memories: [], connected: true });
-  Object.assign(world, { read: [], calls: [], refuses: new Set() });
+  Object.assign(world, { read: [], calls: [], refuses: new Set(), names: ["Desk account"] });
   closed = vi.fn();
   prefs.set({ ...before, language: "en" });
   const page = new Document();
@@ -267,7 +277,7 @@ it("shows the priced destination and submits only its own key when asked", async
     before_clear: { key: "lower", selection },
   } as LearningReview;
   await show();
-  says("Desk account · desk · tiny");
+  says("Desk account · tiny");
   says("$0.002");
   silent("large");
   expect(world.calls).toEqual([]);
@@ -283,4 +293,29 @@ it("never substitutes the original model when the lower-cost choice is paused", 
   expect(named(REVIEW)).toBeUndefined();
   await press(CLEAR);
   expect(world.calls).toEqual([["conversations.clear", { id: "chat" }]]);
+});
+
+it("keeps lower-cost labels distinct in Hindi and blocks a changed account", async () => {
+  const selection = {
+    provider: "Desk account",
+    model: "tiny",
+    seen: "scope",
+    comparison: { provider_id: "desk", input_bytes: 16000, agent_micros: 10000, review_micros: 2000 },
+  };
+  world.status = { ...ready, before_clear: { key: "lower", selection } } as LearningReview;
+  world.names = ["Desk account", "Desk account"];
+  prefs.set({ ...before, language: "hi" });
+  await show();
+  says("Desk account · desk · tiny");
+  says("बाइट");
+  world.names = ["Changed", "Desk account"];
+  await show();
+  silent("tiny");
+  silent("large");
+  says(
+    clearConversationHi[
+      "The lower-cost review is unavailable. Check the account and prices in Background reviews or clear without a review."
+    ],
+  );
+  expect(world.calls).toEqual([]);
 });

@@ -1211,6 +1211,9 @@ impl Turn<'_> {
                 // success. A goal check can keep the message open across jobs.
                 message::index(tx, id)?;
             }
+            if !self.accepted {
+                super::pool::accepted(tx, &run)?;
+            }
             super::model_route::answered(tx, hub, &run, &self.r, self.began_at)?;
             let seen = seen_upto(tx, &run, &self.agent.id, told.upto)?;
             let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);

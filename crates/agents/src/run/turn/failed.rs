@@ -31,6 +31,9 @@ pub(super) fn failed(
     } else if run.reopen.is_some() && chausar_providers::codex::recovery::reopen_timeout(&e) {
         Error { code: Code::Conflict, data: None, ..e }
     } else if run.reopen.is_some()
+        || crate::run::pool::opening(run)
+            && run.turn_open
+            && matches!(e.code, Code::Timeout | Code::Unavailable | Code::Internal)
         || reopen::routine(run)
             && client.is_some()
             && (matches!(e.code, Code::Timeout | Code::Unavailable | Code::Internal)
