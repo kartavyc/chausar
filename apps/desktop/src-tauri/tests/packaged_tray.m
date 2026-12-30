@@ -58,9 +58,10 @@ static IMP replace(Class type, SEL selector, id block) {
     return original;
 }
 
+static BOOL (*policyForProof)(NSApplication *, SEL, NSApplicationActivationPolicy);
 static void isolate(void) {
     replace(NSApplication.class, @selector(activateIgnoringOtherApps:), ^(__unused id app, __unused BOOL flag) {});
-    replace(NSApplication.class, @selector(setActivationPolicy:), ^BOOL(__unused id app, __unused NSInteger policy) {
+    policyForProof = (void *)replace(NSApplication.class, @selector(setActivationPolicy:), ^BOOL(__unused id app, __unused NSInteger policy) {
         return NO;
     });
     if (@available(macOS 14.0, *)) replace(NSApplication.class, @selector(activate), ^(__unused id app) {});
@@ -161,12 +162,18 @@ static void observeQuit(void) {
         require(quitting && !exists(@"confirmed") && [alert.messageText isEqual:@"Quit Chausar"] &&
                 [[alert.buttons valueForKey:@"title"] isEqual:@[@"Cancel", @"Keep work running", @"Stop server"]],
                 "wrong quit choices");
-        NSTimer *timer = [NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(__unused NSTimer *tick) {
-            require(NSApp.modalWindow == alert.window && !NSApp.active, "wrong modal");
+        // AppKit may enter the modal run loop before it attaches the window.
+        NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 3;
+        NSTimer *timer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *tick) {
+            require(!NSApp.active, "unexpected activation in quit dialog");
+            if (!NSApp.modalWindow && NSProcessInfo.processInfo.systemUptime < deadline) return;
+            require(NSApp.modalWindow && NSApp.modalWindow == alert.window, "wrong modal");
+            [tick invalidate];
             [alert.buttons.lastObject performClick:nil];
         }];
         [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
         NSModalResponse result = modal(alert, @selector(runModal));
+        [timer invalidate];
         mark(@"confirmed");
         return result;
     });
@@ -317,6 +324,10 @@ static void step(void) {
         case Quit:
             if (!exists(@"quit")) return;
             quitting = YES;
+            // AppKit can implicitly activate a UI agent when starting a modal.
+            // Prevent the isolated test process from stealing desktop focus.
+            require(policyForProof(NSApp, @selector(setActivationPolicy:), NSApplicationActivationPolicyProhibited),
+                    "could not keep the quit panel in the background");
             click(tray, @"Quit Chausar");
             break;
     }
