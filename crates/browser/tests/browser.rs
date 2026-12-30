@@ -479,7 +479,9 @@ async fn screenshots_notes_recording_and_restore() {
 
     // The browser goes away (a crash, a restart, idle): the tab comes back at its address.
     let h = chausar_browser::hub::Hub::of(&k).unwrap();
-    k.clock().advance(11 * chausar_kernel::MINUTE);
+    // Replay uses a separate agent identity. Let both the ten-minute
+    // profile timeout and the fifteen-minute agent tab grace period elapse.
+    k.clock().advance(16 * chausar_kernel::MINUTE);
     h.sweep(&k, 10 * chausar_kernel::MINUTE).await;
     assert!(h.running_profiles().is_empty(), "idle browser stopped");
     let s = snap(&owner, t2).await;
