@@ -1,7 +1,7 @@
 //! A retry carries the same key. Two deliberate purchases can have identical prompts.
 //! The lookup, limits, generation, job and any approval result commit together.
 use super::{
-    GenerateInput, GenerateOutcome, Generation, JOB, Provider, Quote, chat, get, not_connected, pin,
+    GenerateInput, GenerateOutcome, Generation, JOB, Provider, Quote, chat, direct, get, not_connected, pin,
     recovery, review, spend,
 };
 use chausar_kernel::{
@@ -10,7 +10,7 @@ use chausar_kernel::{
 };
 use serde_json::{Value, json};
 
-fn key(c: &Ctx, key: Option<String>) -> Result<Option<String>> {
+fn key(c: &Ctx, key: Option<&str>) -> Result<Option<String>> {
     let Some(key) = key else {
         // A workflow can lose the reply after this transaction but before it
         // journals the step. Its tag includes the loop pass. A different pass
@@ -25,7 +25,7 @@ fn key(c: &Ctx, key: Option<String>) -> Result<Option<String>> {
             ])
         }));
     };
-    let uuid = uuid::Uuid::parse_str(&key).map_err(|_| Error::invalid("Use a UUID for the order key."))?;
+    let uuid = uuid::Uuid::parse_str(key).map_err(|_| Error::invalid("Use a UUID for the order key."))?;
     Ok(Some(pin::digest(&[
         c.actor.to_string(),
         c.actor.run_id().unwrap_or_default().into(),
@@ -70,7 +70,15 @@ pub(super) fn place(
     q: &Quote,
 ) -> Result<GenerateOutcome> {
     let supplied = i.order_key.take();
-    let key = if q.paid { key(c, supplied)? } else { None };
+    let direct_key = supplied.as_deref().filter(|k| direct::is_direct(k));
+    let key = if !q.paid {
+        None
+    } else if let Some(k) = direct_key {
+        i.model = Some(q.model.clone());
+        Some(direct::stored(c, k)?)
+    } else {
+        key(c, supplied.as_deref())?
+    };
     let mut input = serde_json::to_value(&i)?;
     let outcome = |generation| GenerateOutcome {
         needs_confirmation: false,
@@ -89,6 +97,9 @@ pub(super) fn place(
                 && let Some(g) = existing(tx, ws, key, &i, &input["_account"], q)?
             {
                 return Ok(outcome(g));
+            }
+            if let Some(key) = direct_key {
+                direct::bind(tx, c, &i, q, key, &mut input)?;
             }
         }
         let units = spend::reserve(tx, ws, run, &i, q)?;

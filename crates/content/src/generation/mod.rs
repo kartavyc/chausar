@@ -4,6 +4,7 @@
 
 pub mod adapters;
 mod chat;
+mod direct;
 mod draft;
 mod options;
 mod orders;
@@ -305,7 +306,7 @@ pub struct GenerateInput {
     /// The quote viewed before confirming. A change requires a fresh decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_quote: Option<Quote>,
-    /// One UUID per paid order. Reuse it only to retry that order, including after a lost reply.
+    /// One UUID per paid order, or a direct key from content.generation_review. Reuse only for that order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order_key: Option<String>,
 }
@@ -558,6 +559,9 @@ pub async fn generate(c: &Ctx, mut i: GenerateInput) -> Result<GenerateOutcome> 
     if i.needs_confirmation(&q) {
         return Ok(GenerateOutcome { needs_confirmation: true, quote: q, generation: None });
     }
+    if i.order_key.as_deref().is_some_and(direct::is_direct) && (!q.paid || i.expected_quote.is_none()) {
+        return Err(direct::changed());
+    }
     i.expected_quote = None;
     orders::place(c, &ws, i, &p, &q)
 }
@@ -571,11 +575,12 @@ impl JobHandler for Generate {
         let ws = job.workspace()?.to_string();
         let id = job.job.payload.get("generation_id").and_then(Value::as_str).unwrap_or_default().to_string();
         let g = job.read(|c| get(c, &ws, &id))?;
-        let input: GenerateInput = job.read(|c| {
+        let saved: Value = job.read(|c| {
             Ok(c.query_row("SELECT input FROM content_generations WHERE id=?", [&id], |r| {
                 json_col(r, "input")
             })?)
         })?;
+        let input = GenerateInput::deserialize(&saved)?;
         let p = provider(&g.provider)?;
         let queue = match p.id {
             "higgsfield" => Some(Queue::Higgsfield),
@@ -630,7 +635,7 @@ impl JobHandler for Generate {
         let generation = &g;
         // Recheck old queued requests on the first dispatch only. An existing receipt
         // must still resume from its result even if the supported options changed.
-        let valid = p.check(&input);
+        let valid = p.check(&input).and_then(|()| direct::check_sources(&saved, &req.refs));
         let receipt = job
             .external("content.generate", &format!("content-gen:{id}"), &summary, request, || async move {
                 if let Err(e) = valid {
@@ -799,6 +804,7 @@ pub fn register(s: &mut Setup) {
     spend::register(s);
     chat::register(s);
     draft::register(s);
+    direct::register(s);
     s.job(JOB, Generate);
     let o = &mut s.ops;
     o.add(

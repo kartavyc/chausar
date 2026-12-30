@@ -1,4 +1,18 @@
 export const spendHi = {
+  "Use this result": "इस नतीजे का इस्तेमाल करें",
+  "Check previous orders": "पिछले ऑर्डर देखें",
+  "Check this order": "यह ऑर्डर जाँचें",
+  "Review a separate order": "अलग ऑर्डर का दाम देखें",
+  "This is a separate order. The provider can charge you again.":
+    "यह अलग ऑर्डर है। सेवा देने वाली कंपनी फिर से शुल्क ले सकती है।",
+  "Update the connected server to check previous orders before paying.":
+    "भुगतान से पहले पिछले ऑर्डर जाँचने के लिए जुड़े हुए सर्वर को अपडेट करें।",
+  "We could not confirm this order. Check it before paying again. Checking won’t send another request.":
+    "इस ऑर्डर की पुष्टि नहीं हो पाई। दोबारा भुगतान करने से पहले इसे जाँचें। जाँच करने से नया अनुरोध नहीं भेजा जाएगा।",
+  "No order has appeared yet. Check again or review the price before deciding whether to send it.":
+    "अभी तक ऑर्डर नहीं दिखा है। फिर से जाँचें या दाम देखकर तय करें कि अनुरोध भेजना है या नहीं।",
+  "You already ordered this. No new request was sent.":
+    "आप यह ऑर्डर पहले ही दे चुके हैं। कोई नया अनुरोध नहीं भेजा गया।",
   "No charge recorded.": "कोई शुल्क दर्ज नहीं है।",
   "No charge recorded. This order is no longer pending.": "कोई शुल्क दर्ज नहीं है। यह ऑर्डर अब लंबित नहीं है।",
   "Check the provider’s bill for the final cost.": "अंतिम खर्च के लिए प्रदाता का बिल जाँचें।",

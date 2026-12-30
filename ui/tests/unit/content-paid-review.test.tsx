@@ -1,3 +1,4 @@
+import { Tooltip } from "radix-ui";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,7 +8,27 @@ import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
 const costs = { actual: [], estimates: [], limit: 0, outstanding: 0, unpriced: 0 };
+const quote = { provider: "fal", model: "fixture", paid: true, basis: "Fixture", amount: null };
+const placed = {
+  id: "gen_one",
+  prompt: "Woven cloth",
+  kind: "image",
+  provider: "fal",
+  model: "fixture",
+  state: "queued",
+  quote,
+  asset_ids: [],
+  receipt_id: "receipt_one",
+};
 const fixture = {
+  server: "local",
+  workspace: "shop",
+  device: "screen",
+  supported: true,
+  review: vi.fn(),
+  submit: vi.fn(),
+  get: vi.fn(),
+  go: vi.fn(),
   owner: true,
   data: { ...costs, always_ask: false, revision: "one" } as typeof costs & {
     open_limit?: number | null;
@@ -20,12 +41,23 @@ const fixture = {
   },
   write: vi.fn(),
 };
-vi.mock("@/shell/role", () => ({ useOwner: () => fixture.owner }));
+vi.mock("@/shell/role", () => ({ useOwner: () => fixture.owner, useCan: () => () => true }));
+vi.mock("@/shell/router", () => ({ go: (path: string) => fixture.go(path) }));
 vi.mock("@/shell/panel", () => ({ openPanel: vi.fn() }));
 vi.mock("@/features/content/common", () => ({ TOPICS: ["content"], Pick: () => null }));
 vi.mock("@/features/chat/spoken-text", () => ({ SpokenText: () => null }));
 vi.mock("@/engine", () => ({
-  useHas: () => true,
+  asError: (e: unknown) => e,
+  useCurrentServer: () => ({ id: fixture.server }),
+  useWorkspace: () => ({ id: fixture.workspace }),
+  useHas: (op: string) => op !== "content.generation_review" || fixture.supported,
+  useCall: () => async (op: string, input: unknown) => {
+    if (op === "content.generate_quote") return quote;
+    if (op === "content.generation_review") return fixture.review(input);
+    if (op === "content.generate") return fixture.submit(input);
+    if (op === "content.generation_get") return fixture.get(input);
+    throw new Error(op);
+  },
   useOp: (op: string) => ({
     data:
       op === "content.providers"
@@ -40,19 +72,15 @@ vi.mock("@/engine", () => ({
               options: [{ kind: "image", max_count: 1, aspects: [], seconds: [] }],
             },
           ]
-        : fixture.data,
+        : op === "people.me"
+          ? { role: "owner", device_id: fixture.device }
+          : fixture.data,
     refetch: vi.fn(),
   }),
   useAction: (op: string, opts: { onSuccess: (output?: unknown, input?: unknown) => void }) => ({
     mutate: (input: unknown) => {
       fixture.write(op, input);
-      if (op === "content.generate_quote") {
-        opts.onSuccess(
-          { provider: "fal", model: "fixture", paid: true, basis: "Fixture", amount: null },
-          input,
-        );
-      } else if (op !== "content.generate") opts.onSuccess();
-      // Lose the generation reply. Another click must use the original key.
+      opts.onSuccess();
     },
   }),
 }));
@@ -76,7 +104,12 @@ beforeEach(() => {
   const create = doc.createElement.bind(doc);
   // Radix checks whether the checkbox is inside a form.
   doc.createElement = (name) => Object.assign(create(name), { closest: () => null, scrollIntoView: vi.fn() });
-  doc.defaultView = Object.assign(new EventTarget(), { document: doc, HTMLIFrameElement: class {} });
+  doc.defaultView = Object.assign(new EventTarget(), {
+    document: doc,
+    HTMLIFrameElement: class {},
+    clearTimeout,
+    setTimeout,
+  });
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
   vi.stubGlobal("HTMLFormElement", class {});
@@ -89,6 +122,14 @@ beforeEach(() => {
   fixture.data = { ...costs, always_ask: false, revision: "one" };
   fixture.owner = true;
   fixture.write.mockClear();
+  fixture.go.mockClear();
+  fixture.server = "local";
+  fixture.workspace = "shop";
+  fixture.device = "screen";
+  fixture.supported = true;
+  fixture.review.mockReset().mockResolvedValue({ order_key: "direct:first" });
+  fixture.get.mockReset().mockResolvedValue(placed);
+  fixture.submit.mockReset().mockRejectedValue(new Error("Lost reply"));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -219,12 +260,13 @@ it("preserves a workspace zero and blocks a stale disable across screens", async
   expect(fixture.write).toHaveBeenCalledTimes(1);
 });
 
-it("retains a direct confirmation key when the reply is lost and starts fresh for a new order", async () => {
+const show = (key: number, close = vi.fn()) =>
+  act(async () =>
+    root.render(<Form key={key} fixedKind="image" initialPrompt="Woven cloth" onClose={close} />),
+  );
+
+it("checks a lost reply without paying and recovers the original receipt after remount", async () => {
   fixture.data = { ...fixture.data, open_units: 1, open_limit: 3, ask_kinds: ["image"] };
-  const show = (key: number) =>
-    act(async () =>
-      root.render(<Form key={key} fixedKind="image" initialPrompt="Woven cloth" onClose={vi.fn()} />),
-    );
   await show(1);
   await click(button("See the price"));
   expect(container.textContent).toContain("1 of 3");
@@ -232,31 +274,132 @@ it("retains a direct confirmation key when the reply is lost and starts fresh fo
   expect(container.textContent).toContain("The price is not known");
   expect(container.textContent).toContain("charge your account without an estimate");
   expect(container.textContent).toContain("Your confirmation here covers this order only");
-  expect(fixture.write).toHaveBeenCalledTimes(1);
-  await click(button("Agree and make it"));
+  expect(fixture.submit).not.toHaveBeenCalled();
+  const confirm = button("Agree and make it")!;
+  await act(async () => {
+    dispatch(container, confirm, "click", { button: 0 });
+    dispatch(container, confirm, "click", { button: 0 });
+  });
+  expect(fixture.submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      order_key: "direct:first",
+      confirm_cost: true,
+      expected_quote: quote,
+    }),
+  );
+  expect(button("Agree and make it")).toBeUndefined();
+  expect(container.textContent).toContain("Checking won’t send");
+  fixture.review.mockResolvedValue({ previous: placed });
+  await click(button("Check this order"));
+  expect(fixture.review).toHaveBeenLastCalledWith(expect.objectContaining({ order_key: "direct:first" }));
+  expect(button("Receipt")).toBeDefined();
   fixture.data.open_units = 3;
-  await show(1);
-  expect(container.textContent).toContain("no room for this new order");
-  await click(button("Agree and make it"));
-  const first = fixture.write.mock.calls[1]!;
-  expect(first).toMatchObject([
-    "content.generate",
-    { order_key: expect.any(String), confirm_cost: true, expected_quote: { amount: null } },
-  ]);
-  expect(fixture.write.mock.calls[2]).toEqual(first);
   await show(2);
   await click(button("See the price"));
+  expect(container.textContent).toContain("You already ordered this");
+  expect(container.textContent).toContain("In line");
+  expect(button("Review a separate order")).toBeUndefined();
+  expect(button("Agree and make it")).toBeUndefined();
+  expect(fixture.submit).toHaveBeenCalledTimes(1);
+  fixture.get.mockResolvedValue({ ...placed, state: "done" });
+  fixture.review.mockResolvedValue({ previous: { ...placed, state: "done" }, order_key: "direct:second" });
+  await click(button("Check this order"));
+  expect(fixture.get).toHaveBeenCalledExactlyOnceWith({ id: "gen_one" });
+  expect(button("Agree and make it")).toBeUndefined();
+  await click(button("Review a separate order"));
+  expect(container.textContent).toContain("can charge you again");
+  expect(container.textContent).toContain("no room for this new order");
+  expect(fixture.submit).toHaveBeenCalledTimes(1);
   await click(button("Agree and make it"));
-  expect(fixture.write.mock.calls[4]![1].order_key).not.toEqual(first[1].order_key);
+  expect(fixture.submit.mock.calls[1]?.[0].order_key).toBe("direct:second");
 });
 
-it("omits new order fields when connected to a per-run-only engine", async () => {
-  await act(async () =>
-    root.render(<Form fixedKind="image" initialPrompt="Woven cloth" onClose={vi.fn()} />),
-  );
+it("keeps an absent order safe if the first request is still in flight", async () => {
+  await show(1);
   await click(button("See the price"));
   await click(button("Agree and make it"));
-  expect(fixture.write.mock.calls[1]![1]).not.toHaveProperty("order_key");
+  fixture.review.mockResolvedValueOnce({});
+  await click(button("Check this order"));
+  expect(container.textContent).toContain("No order has appeared yet");
+  expect(button("Agree and make it")).toBeUndefined();
+  await show(2);
+  await click(button("See the price"));
+  expect(fixture.submit).toHaveBeenCalledTimes(1);
+  await click(button("Agree and make it"));
+  expect(fixture.submit.mock.calls[1]).toEqual(fixture.submit.mock.calls[0]);
+});
+
+it("requires new consent for a changed quote and discards quotes when the screen changes", async () => {
+  const updated = { ...quote, model: "changed" };
+  fixture.submit.mockResolvedValueOnce({ needs_confirmation: true, quote: updated });
+  await show(1);
+  await click(button("See the price"));
+  fixture.review.mockResolvedValueOnce({ order_key: "direct:changed" });
+  await click(button("Agree and make it"));
+  expect(container.textContent).toContain("The quote changed");
+  expect(fixture.review).toHaveBeenLastCalledWith(expect.objectContaining({ expected_quote: updated }));
+  expect(fixture.submit).toHaveBeenCalledTimes(1);
+  await click(button("Agree and make it"));
+  expect(fixture.submit.mock.calls[1]?.[0]).toMatchObject({
+    expected_quote: updated,
+    order_key: "direct:changed",
+  });
+  for (const scope of ["workspace", "server", "device"] as const) {
+    fixture[scope] += "-new";
+    await show(1);
+    expect(button("Agree and make it")).toBeUndefined();
+    expect(button("Check this order")).toBeUndefined();
+    await click(button("See the price"));
+    expect(button("Agree and make it")).toBeDefined();
+  }
+});
+
+it("finds orders from a blank editor and ignores a late response after navigation", async () => {
+  const late = Promise.withResolvers<unknown>();
+  fixture.submit.mockReturnValueOnce(late.promise);
+  const close = vi.fn();
+  await show(1, close);
+  await click(button("See the price"));
+  await click(button("Agree and make it"));
+  await act(async () =>
+    root.render(
+      <Tooltip.Provider>
+        <Form key={2} fixedKind="image" onClose={vi.fn()} />
+      </Tooltip.Provider>,
+    ),
+  );
+  await act(async () => late.resolve({ generation: placed }));
+  expect(close).not.toHaveBeenCalled();
+  await click(button("Check previous orders"));
+  expect(fixture.go).toHaveBeenCalledWith("/content?view=generations");
+  expect(fixture.submit).toHaveBeenCalledTimes(1);
+});
+
+it("shows an uncertain order in Hindi without another payment action", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  fixture.review.mockResolvedValue({ previous: { ...placed, state: "uncertain" } });
+  await show(1);
+  await click(button("कीमत देखें"));
+  expect(container.textContent).toContain("आप यह ऑर्डर पहले ही दे चुके हैं");
+  expect(button("यह ऑर्डर जाँचें")).toBeDefined();
+  expect(button("सहमति देकर बनवाएँ")).toBeUndefined();
+  expect(button("अलग ऑर्डर का दाम देखें")).toBeUndefined();
+  expect(fixture.submit).not.toHaveBeenCalled();
+});
+
+it("allows a price preview but no unprotected purchase on an older server or a failed check", async () => {
+  fixture.supported = false;
+  await show(1);
+  await click(button("See the price"));
+  expect(container.textContent).toContain("Update the connected server");
+  expect(button("Agree and make it")).toBeUndefined();
+  fixture.supported = true;
+  fixture.review.mockRejectedValue(new Error("Check unavailable"));
+  await show(2);
+  await click(button("See the price"));
+  expect(container.textContent).toContain("Check unavailable");
+  expect(button("Agree and make it")).toBeUndefined();
+  expect(fixture.submit).not.toHaveBeenCalled();
 });
 
 it("previews selected types, retains them under the global rule and clears them explicitly", async () => {

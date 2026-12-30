@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check a direct media order": "मीडिया का सीधा ऑर्डर जाँचें",
+  "Only a person can check a direct media order.": "मीडिया का सीधा ऑर्डर सिर्फ़ कोई व्यक्ति जाँच सकता है।",
+  "The order details changed. Check the pictures, account and price again.":
+    "ऑर्डर का विवरण बदल गया है। तस्वीरें, खाता और दाम फिर से जाँचें।",
   "Choose a model that makes this type of media.": "इस तरह का मीडिया बनाने वाला मॉडल चुनें।",
   "Use a UUID for the order key.": "ऑर्डर की पहचान के लिए UUID दें।",
   "This order key was already used for a different request, price or account.":

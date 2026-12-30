@@ -3,7 +3,7 @@ import type { Generation } from "@/contracts";
 import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, ErrorNote, Load, StateLabel } from "@/kit";
+import { Button, Dialog, ErrorNote, Load, StateLabel, clock, date } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Player, Download } from "./assets";
 import { TOPICS } from "./common";
@@ -70,6 +70,7 @@ export function GenerationDetails({
         <p className="line-clamp-2 font-medium wrap-anywhere">{g.prompt}</p>
         <p className="text-sm text-fg2 wrap-anywhere">
           {g.provider} · {g.model}
+          {g.created_at != null && ` · ${date(g.created_at)} · ${clock(g.created_at)}`}
         </p>
         {g.provider_job_id && (
           <details className="mt-1 text-xs text-fg2">

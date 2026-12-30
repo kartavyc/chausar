@@ -6,7 +6,7 @@ import { SpokenText } from "@/features/chat/spoken-text";
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import type { GenKind, GenerateInput, Generation, GenerationProvider, Quote } from "@/contracts";
-import { useAction, useOp, useHas, useCall, asError, EngineError } from "@/engine";
+import { useOp, useHas, useCall, asError, useWorkspace, useCurrentServer } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, money, toast } from "@/kit";
@@ -14,7 +14,9 @@ import { openPanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
 import { Pick, Thumb, TOPICS } from "./common";
 import { needsReview } from "./media-approval";
-import { openOrders, OrderLimits, OrderWarning } from "./order-limits";
+import { OrderLimits, OrderWarning } from "./order-limits";
+import { useDirectOrder } from "./direct-order";
+import { FindOrders, OrderRecovery } from "./order-recovery";
 
 const KIND: Record<GenKind, string> = {
   image: "Picture",
@@ -96,7 +98,22 @@ function Reference({ id, remove }: { id: string; remove: () => void }) {
   );
 }
 
-export function Form({
+export function Form(props: Parameters<typeof Editor>[0]) {
+  const server = useCurrentServer();
+  const workspace = useWorkspace();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] }).data;
+  const scope = JSON.stringify([
+    server.id,
+    server.url,
+    server.login?.key,
+    workspace.id,
+    me?.device_id,
+    me?.role,
+  ]);
+  return <Editor key={scope} {...props} />;
+}
+
+function Editor({
   original,
   onClose,
   initialKind,
@@ -129,12 +146,6 @@ export function Form({
   );
   const [voice, setVoice] = useState(original?.voice ?? "");
   const [refs, setRefs] = useState<string[]>(original?.refs ?? (initialPicture ? [initialPicture] : []));
-  const [priced, setPriced] = useState<{
-    request: string;
-    quote: Quote;
-    key?: string;
-    changed?: boolean;
-  } | null>(null);
   const usable = (providers.data ?? []).filter((p) => p.kinds.includes(kind) && p.connected);
   const other = (providers.data ?? []).filter((p) => p.kinds.includes(kind) && !p.connected);
   const chosen = provider ? usable.find((p) => p.id === provider) : usable[0];
@@ -177,7 +188,11 @@ export function Form({
     refs: kind === "voice" ? [] : refs,
   };
   // A delayed response for another prompt or a disconnected provider cannot authorise the new one.
-  const quote = priced?.request === JSON.stringify(input) ? priced.quote : null;
+  const order = useDirectOrder(input, onClose, onMade);
+  const priced = order.current;
+  const quote = priced?.quote;
+  const previous = priced?.previous && !priced.another;
+  const canConfirm = quote && (!quote.paid || (order.supported && priced.key && !previous && !priced.lost));
   const hasSpend = useHas("content.spend");
   const spending = useOp(
     "content.spend",
@@ -191,54 +206,14 @@ export function Form({
   // estimate into view too, especially on a phone or after selecting photos.
   const cost = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (quote) cost.current?.scrollIntoView({ block: "nearest" });
-  }, [quote]);
-  const ask = useAction("content.generate_quote", {
-    quiet: true,
-    onSuccess: (quote, request) =>
-      setPriced({
-        request: JSON.stringify(request),
-        quote,
-        key: quote.paid ? crypto.randomUUID() : undefined,
-      }),
-  });
-  const make = useAction("content.generate", {
-    quiet: true,
-    onSuccess: (r, submitted) => {
-      if (r.needs_confirmation) {
-        // The price changed since it was shown; show the new one and ask again.
-        setPriced({
-          request: JSON.stringify({
-            ...submitted,
-            confirm_cost: undefined,
-            expected_quote: undefined,
-            order_key: undefined,
-          }),
-          key: priced?.key ?? crypto.randomUUID(),
-          quote: r.quote,
-          changed: true,
-        });
-        return;
-      }
-      if (!r.generation?.id || r.generation.kind !== submitted.kind)
-        throw new EngineError({ code: "unavailable", message: t("The generation could not be found.") });
-      toast({
-        title:
-          r.generation.state === "queued"
-            ? t("It is being made. It goes to the library when done.")
-            : t("This order is already in Generations. Check its status there."),
-        tone: "done",
-      });
-      onClose();
-      onMade?.(r.generation);
-    },
-  });
+    if (priced) cost.current?.scrollIntoView({ block: "nearest" });
+  }, [priced]);
   // Any change to what is asked for needs a new price.
   const change =
     <T,>(f: (v: T) => void) =>
     (v: T) => {
       f(v);
-      setPriced(null);
+      order.reset();
     };
   return (
     <Dialog
@@ -251,21 +226,13 @@ export function Form({
           <Button kind="ghost" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          {!chosen ? null : quote ? (
+          {!chosen ? null : canConfirm && quote ? (
             <Button
               kind="primary"
-              busy={make.isPending}
+              busy={order.busy}
               why={missing}
               disabled={quote.paid && hasSpend && (spending.isPending || !!spending.error)}
-              onClick={() => {
-                const order = {
-                  ...input,
-                  confirm_cost: true,
-                  expected_quote: quote,
-                  ...(quote.paid && openOrders(spending.data) && { order_key: priced?.key }),
-                };
-                make.mutate(order);
-              }}
+              onClick={order.confirm}
             >
               {quote.paid && quote.amount
                 ? t("Make it for about {amount}", { amount: money(quote.amount, { exact: true }) })
@@ -273,15 +240,18 @@ export function Form({
                   ? t("Agree and make it")
                   : t("Make it")}
             </Button>
-          ) : (
-            <Button kind="primary" busy={ask.isPending} why={missing} onClick={() => ask.mutate(input)}>
+          ) : !quote || (order.supported && !previous && (!priced.lost || priced.missing)) ? (
+            <Button kind="primary" busy={order.busy} why={missing} onClick={() => order.ask()}>
               {t("See the price")}
             </Button>
-          )}
+          ) : null}
         </>
       }
     >
       <div className="flex flex-col gap-4">
+        <div className="flex justify-end">
+          <FindOrders close={onClose} />
+        </div>
         {initialPicture ? (
           <p className="rounded-lg bg-inner p-3 text-sm">
             {t("AI variation")} ·{" "}
@@ -460,46 +430,50 @@ export function Form({
         )}
         {quote && (
           <div ref={cost} className="rounded-lg border border-line p-3 text-sm" role="status">
-            <p className="font-medium">
-              {priced?.changed && (
-                <span className="block">{t("The quote changed. Check it before you confirm.")}</span>
-              )}
-              <Price q={quote} />
-            </p>
-            {quote.paid && (
-              <p className="text-fg2 break-words">
-                {quote.model} · {said(quote.basis)}
-              </p>
-            )}
-            {quote.paid && (kind === "image" || kind === "video") && spending.data && (
+            <OrderRecovery order={order} />
+            {!previous && !priced.lost && (
               <>
-                <OrderLimits report={spending.data} />
-                <OrderWarning report={spending.data} count={input.count ?? 1} />
-                <p className="text-fg2">
-                  {t("The automated run limit does not apply to this direct order.")}
+                <p className="font-medium">
+                  {priced.changed && (
+                    <span className="block">{t("The quote changed. Check it before you confirm.")}</span>
+                  )}
+                  <Price q={quote} />
                 </p>
+                {quote.paid && (
+                  <p className="text-fg2 break-words">
+                    {quote.model} · {said(quote.basis)}
+                  </p>
+                )}
+                {quote.paid && (kind === "image" || kind === "video") && spending.data && (
+                  <>
+                    <OrderLimits report={spending.data} />
+                    <OrderWarning report={spending.data} count={input.count ?? 1} />
+                    <p className="text-fg2">
+                      {t("The automated run limit does not apply to this direct order.")}
+                    </p>
+                  </>
+                )}
+                {quote.paid && !spending.error && needsReview(spending.data, kind) && (
+                  <p className="text-fg2">
+                    {t(
+                      "Agents and workflows need your approval for this type of order. Your confirmation here covers this order only.",
+                    )}
+                  </p>
+                )}
+                {quote.paid && !quote.amount && (
+                  <p className="text-fg2">
+                    {t("If you agree, the provider can charge your account without an estimate.")}
+                  </p>
+                )}
+                {quote.paid && hasSpend && spending.error && (
+                  <ErrorNote error={spending.error} onRetry={() => void spending.refetch()} />
+                )}
+                {quote.paid && <p className="text-fg2">{t("Nothing is sent until you agree.")}</p>}
               </>
             )}
-            {quote.paid && !spending.error && needsReview(spending.data, kind) && (
-              <p className="text-fg2">
-                {t(
-                  "Agents and workflows need your approval for this type of order. Your confirmation here covers this order only.",
-                )}
-              </p>
-            )}
-            {quote.paid && !quote.amount && (
-              <p className="text-fg2">
-                {t("If you agree, the provider can charge your account without an estimate.")}
-              </p>
-            )}
-            {quote.paid && hasSpend && spending.error && (
-              <ErrorNote error={spending.error} onRetry={() => void spending.refetch()} />
-            )}
-            {quote.paid && <p className="text-fg2">{t("Nothing is sent until you agree.")}</p>}
           </div>
         )}
-        {ask.error && <ErrorNote error={ask.error} />}
-        {make.error && <ErrorNote error={make.error} />}
+        {order.error && <ErrorNote error={order.error} />}
       </div>
     </Dialog>
   );

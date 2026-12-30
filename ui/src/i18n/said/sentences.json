@@ -3573,6 +3573,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check a direct media order",
+      "crate": "content"
+    },
+    {
       "text": "Check a generation",
       "crate": "content"
     },
@@ -12091,6 +12095,10 @@
     {
       "text": "Only a person can ask for help writing a reply.",
       "crate": "connect"
+    },
+    {
+      "text": "Only a person can check a direct media order.",
+      "crate": "content"
     },
     {
       "text": "Only a person can confirm how a client's files are read.",
@@ -22307,6 +22315,10 @@
     {
       "text": "The open draft uses a different mailbox. Stop it before preparing a replacement.",
       "crate": "careers"
+    },
+    {
+      "text": "The order details changed. Check the pictures, account and price again.",
+      "crate": "content"
     },
     {
       "text": "The original agent run is unavailable.",
