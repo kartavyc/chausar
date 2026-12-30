@@ -132,3 +132,24 @@ it("drops a dismissed or superseded review without answering, and allows an empt
   );
   expect(dom.body.textContent).toContain("Saved account request declined.");
 });
+
+it.each(["en", "hi"] as const)(
+  "only offers choices that can be distinguished by the visible name and time (%s)",
+  async (language) => {
+    prefs.set((p) => ({ ...p, language }));
+    call.mockResolvedValueOnce({
+      ...review,
+      accounts: [
+        ...review.accounts,
+        { label: "BLUE  paper", added_at: 999, choice: "duplicate" },
+        { label: "Blue paper", added_at: 2000, choice: "later" },
+      ],
+    });
+    await render();
+    await click(language === "hi" ? "सहेजे हुए खाते देखें" : "Review saved accounts");
+    const radios = dom.body.find((e) => e.tagName === "INPUT");
+    expect(radios.map((r) => r.getAttribute("disabled") != null)).toEqual([true, false, true, false]);
+    expect(dom.body.textContent).toContain(language === "hi" ? "एक ही नाम और समय" : "same name and time");
+    expect(call).toHaveBeenCalledTimes(1);
+  },
+);

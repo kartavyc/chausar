@@ -60,6 +60,22 @@ export function SavedAccountRequest({
   );
 }
 
+// A reference distinguishes two connections to the engine, but the owner
+// can only compare the visible name and time. Never make them guess.
+function reviewOptions(info?: Review) {
+  if (!info?.accounts.length) return [];
+  const format = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "medium" });
+  const counts = new Map<string, number>();
+  const options = info.accounts.map((account) => {
+    const label = cleanText(account.label);
+    const added = t("Added {date}", { date: format.format(account.added_at) });
+    const key = JSON.stringify([label.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(), added]);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    return { label, added, key, choice: account.choice };
+  });
+  return options.map((a) => ({ ...a, ambiguous: counts.get(a.key)! > 1 }));
+}
+
 // Fetch labels only while the host owner is reviewing this one question.
 // Keep them out of chat, drafts and the shared query cache.
 function Picker({ request, title }: { request: Request; title: string }) {
@@ -128,8 +144,10 @@ function Picker({ request, title }: { request: Request; title: string }) {
       if (operation.current === attempt) operation.current = null;
     }
   }
+  const options = reviewOptions(info);
+  const chosen = options.find((a) => !a.ambiguous && a.choice === selected);
   async function answer(choice?: string) {
-    if (operation.current || !info || (choice && !info.accounts.some((a) => a.choice === choice))) return;
+    if (operation.current || !info || (choice && choice !== chosen?.choice)) return;
     const attempt = new AbortController();
     operation.current = attempt;
     setBusy(true);
@@ -183,7 +201,7 @@ function Picker({ request, title }: { request: Request; title: string }) {
               </Button>
             )}
             {!!info?.accounts.length && (
-              <Button kind="primary" disabled={!selected || busy} onClick={() => void answer(selected)}>
+              <Button kind="primary" disabled={!chosen || busy} onClick={() => void answer(selected)}>
                 {t("Choose this account")}
               </Button>
             )}
@@ -211,30 +229,31 @@ function Picker({ request, title }: { request: Request; title: string }) {
                     "The agent gets only the account ID for this request. Passwords and keys stay private. Nothing is sent from the account.",
                   )}
                 </p>
+                {options.some((a) => a.ambiguous) && (
+                  <p role="status">
+                    {t(
+                      "Accounts with the same name and time are unavailable. Choose another account or decline this request.",
+                    )}
+                  </p>
+                )}
                 <fieldset disabled={busy}>
                   <legend className="sr-only">{title}</legend>
-                  {info.accounts.map((account) => (
+                  {options.map((account) => (
                     <label
                       key={account.choice}
-                      aria-label={cleanText(account.label)}
-                      className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-line py-2"
+                      aria-label={account.label + ", " + account.added}
+                      className="flex min-h-11 cursor-pointer items-center gap-3 border-b border-line py-2 has-disabled:cursor-default"
                     >
                       <input
                         type="radio"
                         name={group}
-                        checked={selected === account.choice}
+                        disabled={account.ambiguous}
+                        checked={chosen?.choice === account.choice}
                         onChange={() => select(account.choice)}
                       />
                       <span className="min-w-0">
-                        <bdi className="block wrap-anywhere">{cleanText(account.label)}</bdi>
-                        <span className="text-sm text-mute">
-                          {t("Added {date}", {
-                            date: new Intl.DateTimeFormat(locale(), {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            }).format(account.added_at),
-                          })}
-                        </span>
+                        <bdi className="block wrap-anywhere">{account.label}</bdi>
+                        <span className="text-sm text-mute">{account.added}</span>
                       </span>
                     </label>
                   ))}

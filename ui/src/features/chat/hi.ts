@@ -195,6 +195,8 @@ export const hi = {
   "Your sign-in stays private. Choosing an account gives no new permissions.":
     "आपकी साइन इन जानकारी निजी रहती है। खाता चुनने से कोई नई अनुमति नहीं मिलती।",
   "Review saved accounts": "सहेजे हुए खाते देखें",
+  "Accounts with the same name and time are unavailable. Choose another account or decline this request.":
+    "एक ही नाम और समय वाले खाते नहीं चुन सकते। कोई दूसरा खाता चुनें या अनुरोध अस्वीकार करें।",
   "Choose this account": "यह खाता चुनें",
   "For {agent} in {workspace}": "{workspace} में {agent} के लिए",
   "No saved account is available for this request. You can decline and continue the chat.":
