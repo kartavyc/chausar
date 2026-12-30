@@ -88,7 +88,7 @@ export function Summary({
         <p>{tn(unknown, "1 step has no fixed cost yet.", "{n} steps have no fixed cost yet.")}</p>
       )}
       <p className="text-fg2">
-        {t("Reviewing prices does not approve a charge. Provider credits are not reported here.")}
+        {t("Reviewing prices does not approve a charge. Credit estimates are separate from currency totals.")}
       </p>
     </div>
   );

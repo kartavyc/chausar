@@ -90,21 +90,7 @@ export function reviewText(row: Shown, tool?: string) {
   if (tool === "content.generate") {
     if (label === "Open paid pictures and videos across this workspace" && text === "No limit set")
       return t("No limit set");
-    if (label === "How it is priced" && language() === "hi") {
-      const price =
-        /^(\d+) (picture|character|second)s? at (\$[\d.]+) each, from the provider's published prices \(([\d-]+)\)\.$/.exec(
-          text,
-        );
-      if (price)
-        return t("{n} {unit} at {price} each, from the provider’s published prices ({date}).", {
-          n: price[1]!,
-          unit: price[2] === "picture" ? t("Image") : price[2] === "character" ? t("Character") : t("Second"),
-          price: price[3]!,
-          date: price[4]!,
-        });
-      const charge = "The provider charges your account directly.";
-      if (text.endsWith(charge)) return said(text.slice(0, -charge.length).trimEnd()) + " " + t(charge);
-    }
+    if (label === "How it is priced") return priceBasis(text);
     if (["It makes", "Price", "The result goes to", "Sent to"].includes(label)) return said(text);
   }
   return text;
@@ -115,4 +101,22 @@ export function recipientNote(text: string) {
   if (text === "Cannot tell who it goes to yet") return said(text);
   const matches = /^Matches (\d+) records$/.exec(text);
   return matches ? t("Matches {n} records", { n: matches[1]! }) : text;
+}
+
+export function priceBasis(text: string) {
+  if (language() !== "hi") return text;
+  const price =
+    /^(\d+) (picture|character|second)s? at (\$[\d.]+) each, from the provider's published prices \(([\d-]+)\)\.$/.exec(
+      text,
+    );
+  if (price)
+    return t("{n} {unit} at {price} each, from the provider’s published prices ({date}).", {
+      n: price[1]!,
+      unit: price[2] === "picture" ? t("Image") : price[2] === "character" ? t("Character") : t("Second"),
+      price: price[3]!,
+      date: price[4]!,
+    });
+  const charge = "The provider charges your account directly.";
+  if (text.endsWith(charge)) return said(text.slice(0, -charge.length).trimEnd()) + " " + t(charge);
+  return said(text);
 }

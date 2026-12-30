@@ -1,4 +1,5 @@
 import type { Money, Quote, WorkflowNode } from "@/contracts";
+import { isMoney } from "@/kit/view/spec";
 import { later, type MediaRequest } from "./request";
 
 type Values = Record<string, unknown>;
@@ -69,6 +70,33 @@ export function orders(steps: WorkflowNode[], values?: Values): Order[] {
   });
 }
 
+// A literal earlier quote can turn an attempted order into just a price check.
+// Keep its possible approval in the count. Never treat its amount as today's price.
+export function changedQuote(input: unknown, quote?: Quote) {
+  const prior = (input as { expected_quote?: Quote } | undefined)?.expected_quote;
+  if (
+    !quote ||
+    !prior ||
+    typeof prior.provider !== "string" ||
+    typeof prior.model !== "string" ||
+    typeof prior.paid !== "boolean" ||
+    typeof prior.estimate !== "boolean" ||
+    typeof prior.basis !== "string" ||
+    (prior.amount != null && !isMoney(prior.amount)) ||
+    [prior.provider, prior.model, prior.basis].some(later)
+  )
+    return false;
+  return (
+    prior.provider !== quote.provider ||
+    prior.model !== quote.model ||
+    prior.paid !== quote.paid ||
+    prior.estimate !== quote.estimate ||
+    prior.basis !== quote.basis ||
+    prior.amount?.currency !== quote.amount?.currency ||
+    prior.amount?.minor !== quote.amount?.minor
+  );
+}
+
 // Count an order per step, even when two steps share a cached quote. This is a
 // comparison for one use each, never a prediction of which branches will run.
 export function estimate(rows: Order[], read: (row: Order) => Quote | undefined) {
@@ -82,6 +110,7 @@ export function estimate(rows: Order[], read: (row: Order) => Quote | undefined)
     const mode = decision(row.input);
     if (mode === "quote") continue;
     approvals++;
+    if (changedQuote(row.input, quote)) continue;
     const amount = quote?.amount;
     if (!amount || mode === "later") {
       unknown++;

@@ -81,7 +81,7 @@ pub(super) async fn generate(c: Ctx, v: Value) -> Result<Vec<Shown>> {
         Some(n) => out.push(Shown::new("The result goes to", format!("The library, named \"{n}\""))),
         None => out.push(Shown::new("The result goes to", "The library")),
     }
-    out.push(if q.paid && !i.confirm_cost {
+    out.push(if i.needs_confirmation(&q) {
         Shown::new("After your yes", "Nothing is sent yet: the price is shown, and sending is asked again.")
     } else if q.paid {
         Shown::new(

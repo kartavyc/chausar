@@ -7,6 +7,7 @@ import { type StateWords, Status, Time, money } from "@/kit";
 import { clock, date } from "@/kit/format";
 import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
+import { ApprovalCredits } from "../workflow-media/credits";
 import { changedAfterYes } from "./again";
 import { ownPermissionStanding } from "./own-permission";
 import { asRecord, isPaidGeneration } from "./payload";
@@ -49,6 +50,8 @@ export function standing(a: Approval, receipt: Receipt | undefined): Standing {
   ) {
     return ["done", "Email confirmed"];
   }
+  if (a.state === "done" && isPaidGeneration(a) && asRecord(a.result).needs_confirmation === true)
+    return ["quiet", "Price checked. No order placed."];
   // A yes to a generation only places the order. What was charged, if anything, is known later or never.
   const completed =
     a.tool === "mail.move"
@@ -134,6 +137,11 @@ export function Summary({
           </p>
         )}
       </div>
+      {pending &&
+        !checking &&
+        a.workspace_id === workspace &&
+        a.actor.kind === "workflow" &&
+        isPaidGeneration(a) && <ApprovalCredits approval={a} />}
       {pending && !checking && a.effect === "spend" && !price && (
         <Status tone="needs" className="whitespace-normal!">
           {isPaidGeneration(a)

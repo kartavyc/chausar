@@ -21,6 +21,7 @@ import {
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { RunSources } from "@/features/chat/sources";
+import { QuoteResult } from "../workflow-media/result";
 import { passName } from "./current-retry";
 import { Fold } from "./fold";
 import { QuestionCard } from "./question";
@@ -62,6 +63,7 @@ export function StepResult({
       {s.iter && <p className="text-sm text-fg2">{passName(look.run, s.tag)}</p>}
       {s.error && <ErrorNote error={s.error} />}
       <WaitHelp look={look} step={s} />
+      {look.run.mode === "live" && <QuoteResult step={s} />}
       {s.preview && (
         <p className="rounded-md border border-line bg-inner px-3 py-2">
           <span className="block text-sm text-mute">{t("In a real run")}</span>

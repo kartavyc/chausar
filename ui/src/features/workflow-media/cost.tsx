@@ -15,11 +15,13 @@ import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { ErrorNote, money } from "@/kit";
+import { priceBasis } from "../approvals/review-words";
 import { OrderLimits, OrderWarning } from "../content/order-limits";
 import { kindNames } from "../workflows/words";
 import { Part } from "../workflows/rows";
 import { mediaRequest, type MediaRequest } from "./request";
-import { type Order, decision, localCaptions, mediaTool, orderOf, orders } from "./orders";
+import { Credits } from "./credits";
+import { type Order, changedQuote, decision, localCaptions, mediaTool, orderOf, orders } from "./orders";
 import { Prices, type Price, Summary, approvalReason } from "./review";
 
 export function MediaCost({
@@ -102,6 +104,7 @@ function PriceList({
       );
     if (row.captions) return <CaptionCost input={row.input} title={title} />;
     const request = row.request;
+    const changed = !price?.error && changedQuote(row.input, price?.data);
     return (
       <Part title={title ?? t("Cost")}>
         <div className="flex flex-col gap-1" aria-live="polite">
@@ -123,11 +126,24 @@ function PriceList({
           ) : price?.error ? (
             <ErrorNote error={price.error} onRetry={() => void price.refetch()} />
           ) : price?.data ? (
-            <Priced report={report} summary={!single} request={request} q={price.data} />
+            <>
+              <Priced report={report} summary={!single} request={request} q={price.data} />
+              {price.data.paid && (
+                <Credits
+                  input={row.input}
+                  service={request.provider.title}
+                  model={price.data.model}
+                  basis={price.data.basis}
+                  amount={price.data.amount}
+                  editable={single}
+                />
+              )}
+            </>
           ) : (
             <p className="text-mute">{t("Working out the price")}</p>
           )}
           {report &&
+            !changed &&
             !price?.error &&
             price?.data?.paid &&
             request?.ask &&
@@ -135,12 +151,20 @@ function PriceList({
             (request.ask.kind === "image" || request.ask.kind === "video") && (
               <OrderWarning report={report} count={request.ask.count ?? 1} automated />
             )}
-          {(price?.error || !price?.data || price.data.paid) && (
-            <Decision
-              input={row.input}
-              reason={approvalReason(row, price?.error ? undefined : price?.data, report)}
-              unavailable={!report}
-            />
+          {changed ? (
+            <p className="text-sm text-fg2">
+              {t(
+                "The saved quote differs. This step will only check the new price. Review the quote before ordering.",
+              )}
+            </p>
+          ) : (
+            (price?.error || !price?.data || price.data.paid) && (
+              <Decision
+                input={row.input}
+                reason={approvalReason(row, price?.error ? undefined : price?.data, report)}
+                unavailable={!report}
+              />
+            )
           )}
         </div>
       </Part>
@@ -259,7 +283,7 @@ function Priced({
       </p>
       {q.paid && (
         <p className="text-sm text-fg2 wrap-anywhere">
-          {q.amount ? said(q.basis) : said(provider.cost_note)}
+          {q.amount ? priceBasis(q.basis) : said(provider.cost_note)}
         </p>
       )}
       {!summary && q.paid && (

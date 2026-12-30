@@ -10,6 +10,13 @@ vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useOp: env.read,
   useHas: () => env.has,
+  useWorkspace: () => ({ id: "tea" }),
+  useHasAll: () => false,
+}));
+
+vi.mock("@/shell/role", async (original) => ({
+  ...(await original<typeof import("@/shell/role")>()),
+  useOwner: () => true,
 }));
 
 const made = (id: string, over: Partial<GenerationProvider> = {}): GenerationProvider => ({

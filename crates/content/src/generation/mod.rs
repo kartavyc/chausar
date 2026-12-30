@@ -242,14 +242,19 @@ pub fn quote(i: &GenerateInput) -> Result<Quote> {
         _ => count,
     };
     let cents = (micros * units + 9_999) / 10_000;
+    // Keep the list rate exact. Rounding to four places would show some voices as $0.0000.
+    let rate = if micros % 100 == 0 {
+        format!("{}.{:04}", micros / 1_000_000, micros % 1_000_000 / 100)
+    } else {
+        format!("{}.{:06}", micros / 1_000_000, micros % 1_000_000)
+    };
     Ok(Quote {
         provider: p.id.into(),
         model,
         amount: Some(Money::new(cents, "USD")?),
         basis: format!(
-            "{units} {unit}{} at ${:.4} each, from the provider's published prices (2026-12-16).",
+            "{units} {unit}{} at ${rate} each, from the provider's published prices (2026-12-16).",
             if units == 1 { "" } else { "s" },
-            micros as f64 / 1e6
         ),
         estimate: true,
         paid: true,
@@ -303,6 +308,13 @@ pub struct GenerateInput {
     /// One UUID per paid order. Reuse it only to retry that order, including after a lost reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order_key: Option<String>,
+}
+
+impl GenerateInput {
+    // The review and the operation must agree about whether a yes could place an order.
+    fn needs_confirmation(&self, current: &Quote) -> bool {
+        (current.paid && !self.confirm_cost) || self.expected_quote.as_ref().is_some_and(|q| q != current)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -543,9 +555,10 @@ pub async fn generate(c: &Ctx, mut i: GenerateInput) -> Result<GenerateOutcome> 
         }
     }
     let q = quote(&i)?;
-    if (q.paid && !i.confirm_cost) || i.expected_quote.take().is_some_and(|prior| prior != q) {
+    if i.needs_confirmation(&q) {
         return Ok(GenerateOutcome { needs_confirmation: true, quote: q, generation: None });
     }
+    i.expected_quote = None;
     orders::place(c, &ws, i, &p, &q)
 }
 

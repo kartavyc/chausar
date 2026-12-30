@@ -1,4 +1,20 @@
 export const hi = {
+  "The saved quote differs. This step will only check the new price. Review the quote before ordering.":
+    "सहेजी गई कीमत अलग है। यह कदम सिर्फ़ नई कीमत जाँचेगा। ऑर्डर देने से पहले कीमत देख लें।",
+  "Check the new price": "नई कीमत जाँचें",
+  "Your estimate · 1 provider credit per order": "आपका अनुमान · हर ऑर्डर पर प्रदाता का 1 क्रेडिट",
+  "Price checked. No order placed.": "कीमत जाँची गई। कोई ऑर्डर नहीं दिया गया।",
+  "Provider credits unknown": "प्रदाता के क्रेडिट का खर्च पता नहीं है",
+  "Your estimate · {credits} provider credits per order": "आपका अनुमान · हर ऑर्डर पर प्रदाता के {credits} क्रेडिट",
+  "Add credit estimate": "क्रेडिट का अनुमान जोड़ें",
+  "Change credit estimate": "क्रेडिट का अनुमान बदलें",
+  "Provider credits for one order": "एक ऑर्डर के लिए प्रदाता के क्रेडिट",
+  "Enter the credits shown by the provider. This note applies to matching requests in this workspace. It does not set a spending limit.":
+    "प्रदाता ने जितने क्रेडिट दिखाए हैं, वे लिखें। यह नोट इस कार्यक्षेत्र में एक जैसे अनुरोधों के लिए है। इससे खर्च की सीमा तय नहीं होती।",
+  "Enter a positive number with up to 9 digits and 6 decimal places.":
+    "शून्य से बड़ी संख्या लिखें। दशमलव से पहले अधिकतम 9 और बाद में 6 अंक लिख सकते हैं।",
+  "Save estimate": "अनुमान सहेजें",
+  "Remove estimate": "अनुमान हटाएँ",
   "This choice only applies to paid services. Work on this computer is free.":
     "यह चुनाव सिर्फ़ पैसे वाली सेवाओं पर लागू होता है। इस कंप्यूटर पर काम मुफ़्त है।",
   "Choose a service that can make this type of media.": "ऐसी सेवा चुनें जो इस तरह का मीडिया बना सके।",
@@ -66,8 +82,8 @@ export const hi = {
   "Estimated total for one use each · {amount}": "हर कदम एक बार चले तो अनुमानित खर्च · {amount}",
   "1 step has no fixed cost yet.": "1 कदम का खर्च अभी तय नहीं है।",
   "{n} steps have no fixed cost yet.": "{n} कदमों का खर्च अभी तय नहीं है।",
-  "Reviewing prices does not approve a charge. Provider credits are not reported here.":
-    "कीमत देखने से खर्च की मंज़ूरी नहीं मिलती। यहाँ प्रोवाइडर के क्रेडिट की जानकारी उपलब्ध नहीं है।",
+  "Reviewing prices does not approve a charge. Credit estimates are separate from currency totals.":
+    "कीमत देखने से खर्च की मंज़ूरी नहीं मिलती। क्रेडिट के अनुमान को रकम के जोड़ से अलग रखा जाता है।",
   "The decision to place a paid order is set when this step runs. Check the cost setting before publishing.":
     "पैसे वाला ऑर्डर देना है या नहीं, यह कदम चलने पर तय होगा। चालू करने से पहले खर्च की सेटिंग जाँचें।",
   "Review {step}": "{step} जाँचें",

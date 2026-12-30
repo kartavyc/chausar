@@ -296,6 +296,25 @@ async fn every_adapter_works_against_its_documented_shape() {
     assert!(q["amount"].is_null() && q["basis"].as_str().unwrap().contains("not published"), "{q}");
 }
 
+#[tokio::test]
+async fn media_quotes_show_the_exact_rate_even_below_a_hundredth_of_a_cent() {
+    let k = kernel().await;
+    let c = owner(&k);
+    for (model, rate, cents) in
+        [("eleven_flash_v2_5", "$0.000040", 1), ("eleven_multilingual_v2", "$0.000080", 2)]
+    {
+        let request = json!({
+            "kind":"voice", "voice":"sample", "provider":"elevenlabs", "model":model,
+            "prompt":"च".repeat(250), "confirm_cost":true
+        });
+        let price = call(&c, "content.generate_quote", request.clone()).await;
+        assert_eq!(price["amount"], json!({"minor":cents, "currency":"USD"}));
+        assert!(price["basis"].as_str().unwrap().starts_with(&format!("250 characters at {rate} each")));
+        let (_, facts) = c.facts("content.generate", &request).await.unwrap();
+        assert_eq!(json!(facts.amount), price["amount"]);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn agents_need_approval_to_spend_but_can_ask_for_a_quote() {
     let f = serve().await;

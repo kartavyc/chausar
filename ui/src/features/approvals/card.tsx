@@ -87,7 +87,15 @@ export function yesLabel(
   if (aboutProfile(a.tool))
     return t(hasRemainingProfileChanges(a) ? "Save reviewed changes" : "Save changes");
   if (a.tool === "mail.move") return t("Move emails");
-  if (isPaidGeneration(a)) return t("Approve order");
+  if (isPaidGeneration(a)) {
+    const quoteOnly = a.facts.shown?.some(
+      (row) =>
+        !row.written &&
+        row.label === "After your yes" &&
+        row.text === "Nothing is sent yet: the price is shown, and sending is asked again.",
+    );
+    return quoteOnly ? t("Check the new price") : t("Approve order");
+  }
   const verbs: Partial<Record<Effect, string>> = {
     send: "Send it",
     publish: "Publish it",

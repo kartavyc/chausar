@@ -421,3 +421,38 @@ async fn lowering_the_run_limit_before_dispatch_stops_automated_orders_but_keeps
 
 #[path = "categories.rs"]
 mod categories;
+
+#[tokio::test]
+async fn changed_workflow_quote_shows_the_new_cost_and_returns_it_without_an_order() {
+    let k = open(testkit::temp_home());
+    let c = owner(&k);
+    let f = serve().await;
+    connect(&k, "fal", &f.base(), "fal");
+    let mut request = order("fal", 1);
+    let previous = call(&c, "content.generate_quote", request.clone()).await;
+    assert_eq!(previous["amount"]["minor"], 1);
+    request["expected_quote"] = previous;
+    request["model"] = json!("fal-ai/flux/dev");
+    let id = asked(&catalog_workflow(&c), request, "content.generate").await;
+    let review = k.db().read(|db| chausar_kernel::approval::get(db, &id)).unwrap();
+    assert_eq!(review.facts.amount.unwrap().minor, 3);
+    assert!(
+        review
+            .facts
+            .shown
+            .iter()
+            .any(|s| s.label == "After your yes" && s.text.starts_with("Nothing is sent yet"))
+    );
+    chausar_kernel::approval::answer(&c, approval_ask(&id)).await.unwrap();
+    k.start().await.unwrap();
+    let reviewed = || k.db().read(|db| chausar_kernel::approval::get(db, &id)).unwrap();
+    testkit::eventually("the updated quote", || reviewed().result.is_some()).await;
+    let result = reviewed().result.unwrap();
+    assert_eq!(result["needs_confirmation"], true);
+    assert_eq!(result["quote"]["amount"], json!({"minor":3,"currency":"USD"}));
+    assert!(result["generation"].is_null());
+    assert_eq!(call(&c, "content.generations", json!({})).await, json!([]));
+    assert_eq!(spend(&c).await["open_units"], 0);
+    assert!(f.hits.lock().unwrap().is_empty());
+    k.shutdown().await;
+}
