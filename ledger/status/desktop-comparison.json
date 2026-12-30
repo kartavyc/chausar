@@ -131,15 +131,15 @@
       },
       {
         "id": "OB-agents-022",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-bot-import.spec.ts",
-        "note": "Import selected profiles from OpenBot v1 archives after reviewing names, roles and instructions. A local test confirms files are excluded and no work starts. Joined server and full workspace transfer remain open."
+        "note": "Owners can review, edit and add selected profiles from an OpenBot v1 ZIP on this computer or a joined server. Tests on two local engines verified the destination and confirmed no files, skills, routines, tool grants or runs came with the profile."
       },
       {
         "id": "OB-agents-023",
         "status": "partial",
         "file": "ui/tests/e2e/instance-transfer.spec.ts",
-        "note": "An owner can move custom agents, reviewed skills and paused routines. Browser language and server guidance are separate review choices. Other server settings and joined hosts remain open."
+        "note": "On a joined server, owners can distinguish namesakes by business and instructions, review skill copies and move selected recurring prompts. Schedules require opt-in and import paused. Browser language and shared guidance are separate choices. Other settings and delegated administrator transfers remain open."
       },
       {
         "id": "OB-agents-024",
@@ -547,7 +547,7 @@
         "id": "OB-workspace-024",
         "status": "partial",
         "file": "ui/tests/e2e/app-studio.spec.ts",
-        "note": "Run bounded input checks against local starter controls and report unsupported Godot projects. An agent cannot drive an arbitrary runtime or inspect a native game."
+        "note": "Bounded tests follow the local preview’s keyboard and pointer controls. A saved change to either project file retires the result. Completing custom steps is separate from passing assertions. External runtimes and native games remain unsupported."
       },
       {
         "id": "OB-workspace-025",
@@ -1183,7 +1183,7 @@
         "id": "OB-remote-008",
         "status": "partial",
         "file": "crates/engine/tests/teammates/team_admin_scope.rs",
-        "note": "The owner can delegate reductions for reviewed agents and devices. The server supplies eligible devices for each manager even when names coincide. Tests cover stale selections, cancellation and revoked sessions. Host ownership transfer and wider administration remain open."
+        "note": "On two local engines, changing or withdrawing a reviewed role closed the affected session. Namesakes remained distinct, and reviewed agent levels controlled what each member could do. Host ownership transfer and wider administration remain open."
       },
       {
         "id": "OB-remote-009",

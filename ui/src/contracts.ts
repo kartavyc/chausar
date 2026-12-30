@@ -7789,6 +7789,10 @@ export type InstallInput = {
 };
 
 export type InstanceAgent = {
+  business?: string | null;
+  description: string;
+  instructions: string;
+  personality: string;
   key: string;
   name: string;
   role: string;
@@ -7796,6 +7800,7 @@ export type InstanceAgent = {
 };
 
 export type InstanceApplied = {
+  routines?: string[];
   agents: string[];
   skills: string[];
   settings: string[];
@@ -7805,6 +7810,8 @@ export type InstanceApply = {
   file_id: string;
   seen: string;
   keys: string[];
+  /** Select each routine separately, together with the agent it will ask. */
+  routine_keys?: string[];
   /** Browser language only, including for older clients. */
   include_settings: boolean;
   /** Separately opt in to server instructions and reply style. */
@@ -7812,6 +7819,8 @@ export type InstanceApply = {
 };
 
 export type InstanceExport = {
+  /** Include eligible repeating prompts for review. Off by default. */
+  include_routines?: boolean;
   /** Browser language only, including for older clients. */
   include_settings: boolean;
   /** Separately opt in to server instructions and reply style. */
@@ -7827,6 +7836,8 @@ export type InstanceExported = {
   settings: string[];
   server_guidance?: InstanceGuidance | null;
   skipped: number;
+  routines?: InstanceRoutine[];
+  skipped_routines?: number | null;
 };
 
 export type InstanceGuidance = {
@@ -7842,6 +7853,26 @@ export type InstancePreview = {
   settings: string[];
   server_guidance?: InstanceGuidance | null;
   skipped: number;
+  routines?: InstanceRoutine[];
+  skipped_routines?: number | null;
+};
+
+export type InstanceRoutine = {
+  key: string;
+  agent_key: string;
+  agent_name: string;
+  business?: string | null;
+  title: string;
+  prompt: string;
+  schedule: InstanceSchedule;
+  quiet: boolean;
+};
+
+export type InstanceSchedule = {
+  cron?: string | null;
+  crons?: string[] | null;
+  every?: string | null;
+  timezone: string;
 };
 
 export type InstructionHistory = {

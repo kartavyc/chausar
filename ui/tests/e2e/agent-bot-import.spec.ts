@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
-import type { Agent } from "../../src/contracts";
+import type { Page } from "@playwright/test";
+import type { Agent, Pairing } from "../../src/contracts";
 import { archive } from "../agent-zip";
-import { expect, test } from "./fixtures";
+import { expect, test, type Stage } from "./fixtures";
+import { desktopComputers } from "./computers";
+import { openSidebarTools } from "./sidebar-tools";
 
 const rakazo = {
   version: 1,
@@ -355,8 +358,52 @@ test("imports a selected OpenBot profile without attaching workspace files or st
   page,
 }) => {
   const ws = await app.workspace("OpenBot profiles");
-  const agents = async () => (await app.call("agents.list", {}, ws)) as Agent[];
   await app.open(page, "/agents", ws);
+  await importProofReader(app, page, ws);
+});
+
+test("the owner can import one OpenBot profile on a joined computer without changing the local team", async ({
+  fresh,
+  second,
+  page,
+}) => {
+  const local = await fresh.workspace("Local printers");
+  const remote = await second.workspace("Proofing room");
+  const pairing = (await second.call("devices.pair_start", {
+    name: "Proofing owner",
+    role: "owner",
+    every: true,
+    origin: second.url,
+  })) as Pairing;
+  await desktopComputers(page, fresh, local, []);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const workspaces = page.getByRole("button", { name: /^Workspace: / });
+  await page.goto("http://tauri.localhost/");
+  await button("Look around first").click();
+  await workspaces.click();
+  const here = () => fresh.call("agents.list", {}, local);
+  const before = await here();
+  await page.getByRole("menuitem", { name: "Join by invitation" }).click();
+  await page.getByLabel("One-time invitation link").fill(pairing.url!);
+  await button("Review invitation").click();
+  await expect(page.getByText("Owner · You will have full administrative access.")).toBeVisible();
+  await button("Join server").click();
+  await button("Look around first").click();
+  await workspaces.click();
+  await page.getByRole("menuitemcheckbox", { name: "Proofing room", exact: true }).click();
+  await expect(button("Workspace: Proofing room")).toBeVisible();
+  await openSidebarTools(page);
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Agents", exact: true })
+    .click();
+  await importProofReader(second, page, remote);
+  expect(await here()).toEqual(before);
+  expect(await fresh.call("runs.list", {}, local)).toEqual([]);
+});
+
+async function importProofReader(app: Stage, page: Page, ws: string) {
+  const agents = async () => (await app.call("agents.list", {}, ws)) as Agent[];
   await expect.poll(async () => (await agents()).some((agent) => agent.lead)).toBe(true);
   const before = await agents();
   const manifest = {
@@ -411,4 +458,6 @@ test("imports a selected OpenBot profile without attaching workspace files or st
     plan_first: true,
   });
   expect(await app.call("runs.list", {}, ws)).toEqual([]);
-});
+  expect(await app.call("routines.list", {}, ws)).toEqual([]);
+  expect(await app.call("files.list", {}, ws)).toEqual([]);
+}
