@@ -414,7 +414,14 @@ impl Runtime for Codex {
         if let Some(model) = model {
             p["model"] = model.into();
         }
-        let resumed = s.call_guarded("thread/resume", p, &dispatch).await.map_err(|e| failed(e, &s.peer))?;
+        let resumed = match s.call_guarded("thread/resume", p, &dispatch).await {
+            Ok(reply) => reply,
+            Err(e @ (CallError::Refused(_) | CallError::Blocked(_))) => {
+                guard.unopened();
+                return Err(failed(e, &s.peer));
+            }
+            Err(e) => return Err(failed(e, &s.peer)),
+        };
         if model.is_some_and(|want| resumed["model"] != want) {
             return Err(fault::no_model(ID, NAME, model));
         }

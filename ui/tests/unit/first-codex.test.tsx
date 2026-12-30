@@ -360,7 +360,10 @@ it("checks a missing app without launching it and recovers from an inconclusive 
   await until(() => expect(button(plan)?.textContent).toContain("Install Codex first"));
   await click(plan);
   expect(recheck).not.toHaveBeenCalled();
-  button(check)!.focus();
+  await act(() => {
+    button(check)!.focus();
+    dispatch(host, button(check)!, "focusin");
+  });
   await click(check);
   await until(() => expect(host.textContent).toContain("Looking for Codex"));
   await click(check);

@@ -317,7 +317,14 @@ async fn refusal_and_uncertain_unload_do_not_replay_or_use_old_settings() {
     assert_eq!(count(home, "thread/resume"), 0);
     fs::write(home.join("denied"), "").unwrap();
     assert!(c.turn(ask(home, "private", Some(&first)), collect().0).await.is_err());
-    assert_eq!(count(home, "thread/resume"), 1);
+    assert!(c.compact(&first).await.is_err());
+    assert_eq!(count(home, "thread/resume"), 2);
+    assert_eq!(count(home, "thread/compact/start"), 0);
+    // The refused resume did not open a thread. An immediate retry should reach the same
+    // server and receive its decision, without retiring it over an unnecessary unsubscribe.
+    assert!(c.compact(&first).await.is_err());
+    assert_eq!(count(home, "thread/resume"), 3);
+    assert_eq!(count(home, "thread/unsubscribe"), 1);
     assert_eq!(count(home, "saved-on-exit"), 1);
     assert_eq!(count(home, "initialize"), 2);
     assert_eq!(count(home, "thread/start"), 1);

@@ -184,7 +184,7 @@ export function CheckInstallation({ p }: { p: Provider }) {
   const has = useHas("providers.recheck");
   const may = useMay("providers.recheck");
   const client = useQueryClient();
-  const control = useRef<HTMLButtonElement>(null);
+  const [focused, setFocused] = useState(false);
   const result = useRef<HTMLParagraphElement>(null);
   const check = useAction("providers.recheck", {
     quiet: true,
@@ -194,14 +194,17 @@ export function CheckInstallation({ p }: { p: Provider }) {
   const found = !missing && p.state === "off";
   const status = check.data?.find((item) => item.id === p.id)?.status;
   useLayoutEffect(() => {
-    if (found && control.current === document.activeElement) result.current?.focus();
-  }, [found]);
+    if (found && focused && check.isSuccess) result.current?.focus();
+  }, [found, focused, check.isSuccess]);
   if (!has || !may || p.connected || (!missing && (!found || check.isIdle))) return null;
   return (
     <div className="text-sm text-fg2">
       <Button
-        ref={control}
-        hidden={!missing && !check.isPending}
+        // Keep the control visible until focus moves to the result. Hiding it first
+        // would send the keyboard back to the start of the document.
+        hidden={!missing && !check.isPending && !focused}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         size="sm"
         kind="ghost"
         icon={RefreshCw}

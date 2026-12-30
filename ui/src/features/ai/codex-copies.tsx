@@ -208,16 +208,17 @@ export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boole
         </p>
       )
     );
+  const getCopy = p.state === "not_installed" && !current && (inline || !progress);
   const error = issue && <ErrorNote error={issue} onRetry={q.error ? () => void q.refetch() : undefined} />;
   return (
     <>
       <Button
         size="sm"
-        kind={p.state === "not_installed" ? "plain" : "ghost"}
-        aria-expanded={inline ? open : undefined}
+        kind={getCopy ? "plain" : "ghost"}
+        aria-expanded={open}
         onClick={() => show(inline ? !open : true)}
       >
-        {p.state === "not_installed" && (inline || !progress) ? t("Get Codex") : t("Manage Codex")}
+        {getCopy ? t("Get Codex") : t("Manage Codex")}
         {!inline && progress && (
           <span aria-hidden className="tabular-nums">
             {Math.floor((100 * progress.received) / progress.total)}%
