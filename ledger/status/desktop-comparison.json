@@ -499,7 +499,7 @@
         "id": "OB-workspace-016",
         "status": "partial",
         "file": "crates/content/tests/site_publish.rs",
-        "note": "Published snapshots include localized link previews with public images on a configured domain. Owners can see hosting usage. Publishing checks free space. Account plans and hosted infrastructure remain open."
+        "note": "The owner can cap live links across businesses on this server. Tests cover a final slot, existing links, ownership, version checks, free space and localized link previews. Provisioning a hosted domain and billing a plan remain external."
       },
       {
         "id": "OB-workspace-017",
@@ -577,7 +577,7 @@
         "id": "OB-providers-004",
         "status": "partial",
         "file": "ui/tests/e2e/ai-programs.spec.ts",
-        "note": "On Mac an owner can review a pinned OpenCode copy, download, select, switch back or check for a newer version. Local fixtures cover program changes, no-key model choices, separate Go access and session compaction. Vendor downloads and live sessions remain unverified."
+        "note": "Local fixtures cover OpenCode account changes, model choices, package selection and compaction. The managed package path is restricted to supported Mac builds. Windows and Linux installation and real free-model access need vendor checks."
       },
       {
         "id": "OB-providers-005",
@@ -588,20 +588,20 @@
       {
         "id": "OB-providers-006",
         "status": "partial",
-        "file": "crates/providers/src/acp/catalog.rs",
-        "note": "All six programs have launch entries. Installation and version selection remain with the user."
+        "file": "crates/providers/tests/parity_batch1.rs",
+        "note": "Settings checks installed program paths without running installers or importing logins. The ACP roster covers Cursor, Cline, Kimi, Devin, Copilot and Mistral Vibe. Automatic installation, version pinning and live sign-in are incomplete."
       },
       {
         "id": "OB-providers-007",
         "status": "partial",
         "file": "crates/providers/tests/acp_hermes.rs",
-        "note": "A reviewed Hermes ACP connection lists models before sending a test prompt. The desktop can filter a long list by provider and clears an earlier test selection. Local checks use a synthetic program. Installation, discovery of all live accounts and reuse of Hermes memory, skills and SOUL.md remain unverified."
+        "note": "A local synthetic program exercises Hermes ACP. Owners can inspect counts of local guidance, memory and skills. The scan does not copy content. Live account discovery and using those files as active memory are unverified."
       },
       {
         "id": "OB-providers-008",
         "status": "partial",
         "file": "crates/providers/tests/openrouter.rs",
-        "note": "Local API tests exercised Fast and Ultrafast on explicitly selected OpenRouter models. A custom endpoint cannot opt into paid routing by claiming a model name. Actual billing, errors at a live limit and equivalence across providers remain open."
+        "note": "DeepSeek, Inception and OpenRouter have named account types. A custom endpoint cannot opt into paid routing by claiming a model name. Pi and Muse, live billing and cross-provider equivalence remain open."
       },
       {
         "id": "OB-providers-009",
@@ -613,19 +613,19 @@
         "id": "OB-providers-010",
         "status": "partial",
         "file": "crates/providers/src/manage/registry/tests.rs",
-        "note": "Review a catalog entry before installing a checksum-pinned native archive without enabling the provider. Tests use local fixtures. Package runner formats and actual remote downloads remain open."
+        "note": "The registry supports checksum-pinned native archives with a separate activation step. Settings checks installed programs. Package runner formats, third-party downloads and real sign-in remain open."
       },
       {
         "id": "OB-providers-011",
         "status": "partial",
         "file": "ui/tests/e2e/codex-update-consent.spec.ts",
-        "note": "Managed Mac copies of Codex and OpenCode keep hourly checks, downloading and activation separate. Local fixtures cover review, interruption, restart, selection and switching back. Other programs and live vendor downloads remain unverified."
+        "note": "Supported Mac programs retain separate review, install, select and rollback actions. The inventory identifies supported installed copies. Other platforms, vendor downloads and updates need verification."
       },
       {
         "id": "OB-providers-012",
         "status": "partial",
         "file": "ui/tests/e2e/settings-accounts.spec.ts",
-        "note": "Distinguish accounts with the same name and review the business, model and connection before changing the default. Tests include stale choices, expired logins, usage, conversation summaries and optional Claude caching. Settings, Usage and the sidebar show the same remaining allowance and workspace reset time. Other program downloads and live readings remain unverified."
+        "note": "Settings exposes owner-only program discovery and individual account windows in English and Hindi. Local checks exercise real account settings with fixture readings. Cross-provider installation and live accounts remain open."
       },
       {
         "id": "OB-providers-013",
@@ -637,7 +637,7 @@
         "id": "OB-providers-014",
         "status": "partial",
         "file": "ui/tests/e2e/rail-plan.spec.ts",
-        "note": "The sidebar shows recent short and weekly readings for the selected account and gives the reset time. Tests cover separate logins, offline and stale data, timed refresh and rechecks before waiting work resumes. Automatic readings cover supported Codex accounts only. Other plans and live usage remain unverified."
+        "note": "Five-hour and weekly plan readings are paced per account and rechecked before resuming eligible work. Automatic plan data is limited to supported accounts. Live reset times and additional providers need verification."
       },
       {
         "id": "OB-providers-015",
@@ -661,7 +661,7 @@
         "id": "OB-providers-018",
         "status": "partial",
         "file": "ui/tests/e2e/requested-account.spec.ts",
-        "note": "The agent can request setup for supported services. Credentials stay out of the chat. Chausar does not give agents a file containing keys."
+        "note": "A service request opens a private owner setup card and returns a supported connection reference. Agents do not receive key files. Live connector setup remains unverified."
       },
       {
         "id": "OB-providers-019",
@@ -744,8 +744,8 @@
       {
         "id": "OB-browser-006",
         "status": "partial",
-        "file": "crates/browser/tests/checkout_takeover.rs",
-        "note": "Private checkout blocks agent inspection while the owner has the tab. Local tests cover relocking and private capture controls. Protected agent entry of saved credentials remains open."
+        "file": "crates/browser/src/saved_signins/tests.rs",
+        "note": "An unlocked local owner can choose one field on a matching HTTPS sign-in form in a private tab. Page identity and form type are rechecked before fill. The owner submits and handles challenges. Agents cannot read or fill the credential. Live sites and OS unlock need confirmation."
       },
       {
         "id": "OB-browser-007",
@@ -793,7 +793,7 @@
         "id": "OB-browser-014",
         "status": "partial",
         "file": "crates/browser/tests/language.rs",
-        "note": "Managed Chrome supports the device default, English and Hindi. Local macOS checks cover request language, visible language, temporary browsing and retaining cookies. Other platforms and website overrides remain unverified."
+        "note": "The browser uses standard Chrome behavior and explicit language choices. Tests cover language and cookie retention. Cross-platform checks remain open. Identity masking and attempts to evade site checks are excluded."
       },
       {
         "id": "OB-browser-015",
@@ -857,15 +857,15 @@
       },
       {
         "id": "OB-computer_use-003",
-        "status": "partial",
+        "status": "tested",
         "file": "apps/desktop/src-tauri/src/awake/mac/tests.rs",
-        "note": "Mac tray controls stop one session or all sessions. With owner permission, verified computer work keeps the display awake. Battery use requires separate permission. Native tests use a stand-in power helper. The tray uses session numbers and physical display behaviour remains unverified."
+        "note": "The tray stops one or all sessions, uses optional agent names only during verified control and respects explicit power and battery choices. Native tests simulate activity, revocation and power. Verify menu delivery and sleep behavior on hardware."
       },
       {
         "id": "OB-computer_use-004",
         "status": "partial",
-        "file": "crates/computer/tests/computer.rs",
-        "note": "Computer control has instructions and Mac settings links for each permission. It has no separate setup helper. Real permissions and live computer access were outside these tests."
+        "file": "ui/tests/e2e/mac-permissions.spec.ts",
+        "note": "The bilingual Mac guide checks chosen permissions, opens the relevant system setting and ignores stale responses without starting control. Tests exercise denial, recheck and unavailable links. A separate helper app and real OS approval prompts remain unverified."
       },
       {
         "id": "OB-computer_use-005",
@@ -893,9 +893,9 @@
       },
       {
         "id": "OB-computer_use-009",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/client_activity.rs",
-        "note": "The host owner can review agent work and local file requests from linked computers. Two simulated clients cover pagination, restart, revoked access and separate businesses. This is not a live summary of remote desktop control or idle time."
+        "note": "The host owner can see open and recent agent requests per linked computer. Local tests cover two clients, simultaneous work, pagination, the last connection closing, restart, workspace separation, revocation and late events. Activity describes server work and file requests, without tracking unrelated desktop use."
       },
       {
         "id": "OB-computer_use-010",
@@ -967,7 +967,7 @@
         "id": "OB-marketplace-007",
         "status": "partial",
         "file": "ui/tests/e2e/teach-correction.spec.ts",
-        "note": "Owners can turn reviews off, teach a correction directly or ask for suggestions after work. Suggestions still need a person to accept them. Automatic skill changes are not enabled."
+        "note": "Owners can teach a correction or review an AI skill proposal from a recorded browser lesson. Tests cover cancellation and a stale proposal. Automatic skill changes without review are excluded."
       },
       {
         "id": "OB-marketplace-008",
@@ -985,7 +985,7 @@
         "id": "OB-marketplace-010",
         "status": "partial",
         "file": "crates/connect/src/adapters/dev.rs",
-        "note": "GitHub sign-in by device code exists alongside Google tools. The password managers, wallet and T3 Code connections are missing."
+        "note": "GitHub device sign-in and Google tools are available. Local login import is separate from an MCP connector. Wallet, direct manager and T3 Code connectors are absent."
       },
       {
         "id": "OB-marketplace-011",
@@ -1009,7 +1009,7 @@
         "id": "OB-communications-002",
         "status": "partial",
         "file": "crates/connect/tests/discord_access.rs",
-        "note": "A loopback Discord gateway routes guild mentions and direct messages to approved agents with attachment names, types and sizes. Tests revoke guild access, replace a stopped poll and discard an unfinished batch when listening stops. Team drafts require a current grant and a new review after the audience changes. Downloading attachment contents and live Discord delivery remain unverified."
+        "note": "Discord posts and team drafts require current channel and audience grants. Local tests reject stale, empty or wrong-channel pages without moving the cursor. Attachment contents and live delivery remain open."
       },
       {
         "id": "OB-communications-003",
@@ -1087,7 +1087,7 @@
         "id": "OB-communications-015",
         "status": "partial",
         "file": "ui/tests/e2e/obsidian.spec.ts",
-        "note": "Obsidian shares a note or selection with a paired local engine. It cannot connect through an account relay."
+        "note": "The Obsidian panel shares a reviewed note or selection. A loopback HTTPS test checks pairing to an approved origin and local credential handling. No hosted relay or installed Obsidian device was exercised."
       },
       {
         "id": "OB-communications-016",
@@ -1140,8 +1140,8 @@
       {
         "id": "OB-remote-001",
         "status": "partial",
-        "file": "ui/src/engine/client.ts",
-        "note": "A single connection carries calls and event replay. It does not negotiate separate streams for files and desktop video."
+        "file": "crates/server/tests/parity_batch3.rs",
+        "note": "Authenticated HTTP and WebSocket calls support revocable short-lived route guards and ordered reconnect. WebRTC negotiation, separate video streams and a hosted signalling service are absent."
       },
       {
         "id": "OB-remote-002",
@@ -1152,8 +1152,8 @@
       {
         "id": "OB-remote-003",
         "status": "partial",
-        "file": "scripts/remote-proof.sh",
-        "note": "A local test checks ordered replay after disconnection and a server restart. It does not sync collection changes to an encrypted mobile cache."
+        "file": "crates/server/tests/parity_batch3.rs",
+        "note": "Version hashes return changed and removed visible workspaces. A phone session consumes these deltas in memory. Event replay was tested across disconnects and restart. There is no encrypted offline archive of conversations."
       },
       {
         "id": "OB-remote-004",
@@ -1165,13 +1165,13 @@
         "id": "OB-remote-005",
         "status": "partial",
         "file": "ui/tests/e2e/agent-computers.spec.ts",
-        "note": "The desktop presents the Linux service, pairing and recovery steps in English and Hindi. Keyboard entry from the computer picker passed locally. A live systemd installation, tunnel and remote host remain unverified."
+        "note": "A temporary host installation served the web and phone clients. Local checks covered install, upgrade with backup, manual and automatic rollback, and restore. The desktop explains Linux setup in English and Hindi. Actual systemd, a tunnel and a remote machine remain unverified."
       },
       {
         "id": "OB-remote-006",
         "status": "partial",
-        "file": "deploy/Containerfile",
-        "note": "A container definition exists. I found no matching service stack, AWS or Umbrel bundle, or Nix desktop build."
+        "file": "scripts/deploy_bundles_test.py",
+        "note": "Compose, a single-host ECS deployment, Umbrel service and Nix desktop packaging have checked templates. A local staging test uses a synthetic package. Verify installation, resource limits, persistence and upgrades on each actual host."
       },
       {
         "id": "OB-remote-007",
@@ -1194,8 +1194,8 @@
       {
         "id": "OB-remote-010",
         "status": "partial",
-        "file": "crates/server/tests/devices/scim.rs",
-        "note": "A directory can provision members for one workspace. The owner reviews pairing and removal revokes directory access. Company sign-in, SCIM groups and live directory testing remain open."
+        "file": "crates/server/tests/parity_batch3.rs",
+        "note": "A local directory fixture creates SCIM users and groups, handles group changes and ends access after last-group removal. Enterprise identity-provider login, production directory behavior and hosted administration remain open."
       },
       {
         "id": "OB-remote-011",
@@ -1225,13 +1225,13 @@
         "id": "OB-remote-015",
         "status": "partial",
         "file": "crates/cli/tests/database_check.rs",
-        "note": "After a failed local startup check, the desktop offers inspection, retry, backup restore or a fresh start in English and Hindi. Tests cover read-only checks, busy or changed files, guarded replacement and retaining the damaged original. Verify the native dialog through restart and safe-mode status for signed-in remote clients while normal services stay stopped."
+        "note": "A failed start opens bilingual recovery with guarded inspection, retry, older backup selection and explicit fresh-start confirmation. Mac routing tests preserve the original through a second failure. Installed dialogs, remote status and a real backup through restart still need validation."
       },
       {
         "id": "OB-remote-016",
         "status": "partial",
-        "file": "crates/server/src/pwa.rs",
-        "note": "A shared browser client is served at the site root. Sign-in is by device pairing and there is no hosted account login at the app route."
+        "file": "crates/server/tests/parity_batch3.rs",
+        "note": "The full web shell is served under /app and nested routes. The companion at /phone/ offers reviewed member chat. Hosted account login, mobile app transfer and public routing remain unverified."
       },
       {
         "id": "OB-remote-017",
@@ -1279,7 +1279,7 @@
         "id": "OB-workflows-006",
         "status": "partial",
         "file": "crates/workflows/tests/github_own_actions.rs",
-        "note": "Signed GitHub events run in order per issue or pull request. Reviews pin the commit and label decisions deduplicate. Self-trigger suppression uses confirmed local receipts. Live GitHub App identity, lost replies and Discord attachments remain open."
+        "note": "After an interrupted GitHub issue, comment or review request the owner can reconcile provider evidence without posting twice. A changed account, attempt, commit or decision blocks settlement. Live GitHub App identity and Discord file attachments remain open."
       },
       {
         "id": "OB-workflows-007",
@@ -1338,8 +1338,8 @@
       {
         "id": "OB-dashboards-003",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-present.spec.ts",
-        "note": "A dashboard link can be opened, protected by a passcode and revoked. Public hosted domains and account plans differ."
+        "file": "crates/dashboards/tests/publish.rs",
+        "note": "A reviewed snapshot publishes with localized link metadata. Passcode pages withhold the private title and description. Public domain provisioning and plan enforcement remain open."
       },
       {
         "id": "OB-dashboards-004",
@@ -1355,9 +1355,9 @@
       },
       {
         "id": "OB-dashboards-006",
-        "status": "deferred",
+        "status": "partial",
         "file": "ui/tests/e2e/dashboard-present.spec.ts",
-        "note": "The browser test covers a phone-sized screen. A native phone dashboard with adjustable widgets remains separate work."
+        "note": "The shared web interface presents dashboards at phone width. Native resizing and editing of widgets remain open."
       },
       {
         "id": "OB-dashboards-007",
@@ -1475,9 +1475,9 @@
       },
       {
         "id": "OB-automation-012",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/browser-lesson.spec.ts",
-        "note": "The chat tools menu starts a live browser demonstration. The owner can correct steps, propose a skill and prepare a chat request. A sample stock exercise rehearses a draft without making changes. Automatic conversion by an agent and arbitrary desktop demonstrations remain open."
+        "note": "A chat action records a browser lesson. The owner selects steps and can ask an agent for an editable, resumable skill draft. Tests cover interruption, isolation, review, cancellation and a narrow Hindi screen. No installation or send happens without review. General desktop recording is outside this flow."
       },
       {
         "id": "OB-automation-013",
@@ -1571,9 +1571,9 @@
       },
       {
         "id": "OB-memory-003",
-        "status": "partial",
-        "file": "ui/tests/e2e/outside-notes.spec.ts",
-        "note": "A person can select a note from Mem0 or Hindsight and save it to an agent. Provider sign-in and searches were simulated. Continuous external memory is unavailable."
+        "status": "tested",
+        "file": "crates/agents/tests/memory_provider.rs",
+        "note": "A per-agent outside-only preference can recall provider notes without falling back to local notes. Local tests cover grants, revocation while a request is in flight and isolation. Live provider access and automatic write-back remain unverified."
       },
       {
         "id": "OB-memory-004",
@@ -1631,15 +1631,15 @@
       },
       {
         "id": "OB-onboarding-006",
-        "status": "partial",
-        "file": "ui/tests/e2e/device-media.spec.ts",
-        "note": "Device settings include microphone choice, a local level check, and a guide to screen access. Dictation uses the selected input. Permission cases were simulated. Real hardware and first-run system prompts remain open."
+        "status": "tested",
+        "file": "ui/tests/e2e/first-start.spec.ts",
+        "note": "First start shows the screen question shortcut, explains a conflict and checks recording permission only on request. Tests use a local desktop bridge. Installed shortcuts and the actual OS prompt still need verification."
       },
       {
         "id": "OB-onboarding-007",
         "status": "partial",
         "file": "ui/tests/e2e/try-example.spec.ts",
-        "note": "Try a sample schedule, compare conflicts and preview an unsent reply before choosing an AI. A real request opens as a draft for the selected business without replacing existing work. The demo is in the app. A standalone hosted demo remains unavailable."
+        "note": "The standalone English and Hindi demo builds as static files. Chromium tests exercise an appointment conflict, draft review, reset and narrow dark mode without external requests. Public hosting and the machine illustration remain open."
       },
       {
         "id": "OB-onboarding-008",
@@ -1753,7 +1753,7 @@
         "id": "OB-desktop_shell-001",
         "status": "partial",
         "file": "ui/tests/e2e/mac-menu.spec.ts",
-        "note": "The Mac menu provides editing, Settings, update checks and remembered zoom. The inspector is limited to debug builds. Equivalent Windows menu commands and installed keyboard behavior remain open."
+        "note": "Mac and Windows share edit, settings, zoom and update commands. A simulated Windows desk checks focus and draft editing. Developer inspection is debug-only. Installed OS keyboard behavior and signed updates remain unverified."
       },
       {
         "id": "OB-desktop_shell-002",
@@ -1782,8 +1782,8 @@
       {
         "id": "OB-desktop_shell-006",
         "status": "partial",
-        "file": "ui/tests/e2e/market-desktop-link.spec.ts",
-        "note": "Desktop links reach chats, pages, plugins and integrations. A pairing link routes to Devices. The invitation test uses a separate join flow. Linux registers the scheme at startup, but installed delivery and joining from a scheme link remain unverified."
+        "file": "ui/tests/e2e/invitation.spec.ts",
+        "note": "A desktop join link opens a memory-only invitation for review before connection. Tests cover parsing, re-opening and the plugin link. OS scheme registration, installed delivery and more integration destinations remain open."
       },
       {
         "id": "OB-desktop_shell-007",
@@ -1794,14 +1794,14 @@
       {
         "id": "OB-desktop_shell-008",
         "status": "partial",
-        "file": ".github/workflows/release.yml",
-        "note": "Release jobs target Mac disk images, Windows installers and Linux packages including AppImage. No supplied result verifies both Mac architectures, notarization, Windows signing or Linux installation. Nix packaging remains missing."
+        "file": "deploy/nix/test-stage.sh",
+        "note": "The existing release workflow covers app bundles and installers. A flake stages a supplied desktop package and checks its paths. Real Nix builds, both Mac architectures, notarization, Windows signing and Linux installation remain unverified."
       },
       {
         "id": "OB-desktop_shell-009",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/tests/appearance.m",
-        "note": "Main and agent windows have a 380-pixel minimum width. Mac tests with stand-in views cover translucent and blurred backgrounds, restoration to solid and repositioning after a display disappears. Verify real display changes and reading panes in a packaged app. Linux tiling and Hyprland integration remain open."
+        "file": "apps/desktop/src-tauri/src/placement_policy.rs",
+        "note": "A native policy test keeps placement under compositor control on tiling desktops including Hyprland and restores size only on Wayland. Real monitors, compositor behavior, Mac backdrops and packaged reading panes need verification."
       },
       {
         "id": "OB-desktop_shell-010",
@@ -1823,15 +1823,15 @@
       },
       {
         "id": "OB-mobile-001",
-        "status": "deferred",
-        "file": "docs/desktop.md",
-        "note": "The installable phone client uses the browser. Native iOS and Android projects remain unbuilt."
+        "status": "partial",
+        "file": "ui/tests/e2e/phone-member.spec.ts",
+        "note": "The installable member web client reviews a one-use invitation, lists authorized businesses, opens conversations and sends text. It runs against the same server. No native iOS or Android build, device test or store submission."
       },
       {
         "id": "OB-mobile-002",
-        "status": "deferred",
-        "file": "ui/src/features/settings/devices.tsx",
-        "note": "Phones can use a pairing link or QR code. Nearby server discovery and buying a hosted server from the phone remain open."
+        "status": "partial",
+        "file": "ui/tests/e2e/phone-member.spec.ts",
+        "note": "A member link uses a fragment removed on arrival. The recipient sees the exact business list before joining. Changed invitations and other roles cannot be used. The standard QR path remains available. Nearby discovery and purchasing from the phone are open."
       },
       {
         "id": "OB-mobile-003",
@@ -1841,21 +1841,21 @@
       },
       {
         "id": "OB-mobile-004",
-        "status": "deferred",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "Browser tests cover queue recipients and team tasks. The native queue, reasoning steps and error views are untested."
+        "note": "Phone chat renders text parts and checks one accepted send on the engine. Existing full web chat covers queue recipients and team tasks. Native queue and reasoning controls are absent."
       },
       {
         "id": "OB-mobile-005",
-        "status": "deferred",
+        "status": "partial",
         "file": "ui/tests/e2e/chat-controls.spec.ts",
-        "note": "People can find archived chats in the web client. Native channel management and grouping chats by agent remain open."
+        "note": "The companion lists conversations in a selected authorized business. Full web chat supports archived conversations. Native channel management and grouping by agent remain open."
       },
       {
         "id": "OB-mobile-006",
-        "status": "deferred",
+        "status": "partial",
         "file": "ui/tests/e2e/voice.spec.ts",
-        "note": "Browser voice conversations are covered. There is no in-car client or verified speech model running on the phone."
+        "note": "The full web client exercises dictation, interruption and microphone release using synthetic audio. The browser run includes 390-pixel layouts. Native car displays, telephone microphones and on-device models still need implementation or device checks."
       },
       {
         "id": "OB-mobile-007",
@@ -1865,15 +1865,15 @@
       },
       {
         "id": "OB-mobile-008",
-        "status": "deferred",
-        "file": "",
-        "note": "Native widgets, phone shortcuts and sending content from a share sheet remain open."
+        "status": "partial",
+        "file": "ui/tests/e2e/phone-member.spec.ts",
+        "note": "The installable web client advertises chat and join shortcuts and accepts a text share. A local browser form tests review, text escaping and preserving a draft without sending. OS share registration, files, native widgets and extensions remain open."
       },
       {
         "id": "OB-mobile-009",
-        "status": "deferred",
-        "file": "ui/src/features/settings/notices.tsx",
-        "note": "The web app can hide notification previews. It lacks biometric or PIN locking and phone vibration settings."
+        "status": "partial",
+        "file": "ui/tests/e2e/phone-member.spec.ts",
+        "note": "An optional session passphrase locks the in-memory credential when chats are hidden. Tests cover a wrong passphrase, switching screens, interrupted unlock and explicit sign-out. Without a passphrase hiding only clears the view. No native biometrics or haptics."
       },
       {
         "id": "OB-mobile-010",
@@ -1883,9 +1883,9 @@
       },
       {
         "id": "OB-mobile-011",
-        "status": "deferred",
-        "file": "",
-        "note": "There is no phone flow to buy or transfer credits or manage server subscriptions."
+        "status": "partial",
+        "file": "ui/tests/e2e/billing.spec.ts",
+        "note": "In the full web client a host owner can inspect credits and review a subscription link. Local 360-pixel checks verify the provider address and scope in English and Hindi without navigating or paying. Native purchases and real transfers are unverified."
       },
       {
         "id": "OB-mobile-012",
@@ -1895,15 +1895,15 @@
       },
       {
         "id": "OB-mobile-013",
-        "status": "deferred",
+        "status": "partial",
         "file": "ui/tests/e2e/mobile-recovery.spec.ts",
-        "note": "The phone reconnects and clears stale private caches. It cannot open encrypted workspace history offline."
+        "note": "An open phone page uses server workspace versions and refreshes on request. Hiding clears the visible data and cached workspace list. A cold launch has no private offline archive. Persistent encrypted history is still absent."
       },
       {
         "id": "OB-mobile-014",
-        "status": "deferred",
+        "status": "partial",
         "file": "ui/tests/e2e/usage-plans.spec.ts",
-        "note": "A narrow Hindi browser check shows the selected account’s limits and reset times. The native phone screen remains unverified."
+        "note": "The full web client shows account limits and resets at narrow width in Hindi. Real mobile readings, native plan screens and the simpler member chat view do not have equivalent coverage."
       },
       {
         "id": "OB-account-001",
@@ -1914,8 +1914,8 @@
       {
         "id": "OB-account-002",
         "status": "partial",
-        "file": "ui/tests/e2e/account-access.spec.ts",
-        "note": "A member can inspect and end a device login. There is no shared personal account profile or avatar across hosts."
+        "file": "ui/tests/e2e/account-email.spec.ts",
+        "note": "The local host owner can update a versioned profile, avatar reference and color and inspect or revoke device access. Tests cover stale edits, expiry and the bilingual UI. Cross-host identity sync and native phone profile editing are open."
       },
       {
         "id": "OB-account-003",
@@ -1951,7 +1951,7 @@
         "id": "OB-account-008",
         "status": "partial",
         "file": "crates/billing/tests/billing.rs",
-        "note": "An owner can refresh a scoped subscription report and receive provider changes while it is open. Synchronizing all account sessions and entitlements is still open."
+        "note": "A scoped subscription report refreshes provider changes. Local session updates and expiring machine connections have independent checks. There is no shared cross-host entitlement stream."
       },
       {
         "id": "OB-account-009",
@@ -1961,15 +1961,15 @@
       },
       {
         "id": "OB-developer-001",
-        "status": "partial",
-        "file": "crates/market/tests/catalogue/every.rs",
-        "note": "Tests exercise the bundled catalogue. I found no matching build that signs the complete catalogue and locks skill versions."
+        "status": "tested",
+        "file": "scripts/catalog-signature.test.mjs",
+        "note": "CI recomputes package and skill locks. The configured release workflow signs both ledgers and checks the selected public key. An ephemeral local key verified the complete edition, changed package or skill data and a wrong signer. Production release credentials and a real tag run remain unverified."
       },
       {
         "id": "OB-developer-002",
         "status": "partial",
-        "file": "crates/providers/tests/codex_live.rs",
-        "note": "Live tests cover Codex. Equivalent simulated and live benchmark coverage for every provider is unverified."
+        "file": "scripts/provider_fakes_harness.py",
+        "note": "The offline runner exercises eleven adapter suites against synthetic processes and services. Live account tests, comparable benchmarks and complete coverage of every provider remain open."
       },
       {
         "id": "OB-developer-003",
@@ -1993,7 +1993,7 @@
         "id": "OB-developer-006",
         "status": "partial",
         "file": "crates/engine/tests/layout.rs",
-        "note": "Tests detect changes to released database updates. The rules for keeping parts of the code separate differ."
+        "note": "CI checks resolved Cargo dependencies including renamed and target-specific entries. Rust tests verify the released migration hashes. The repository uses its existing UI lint and Rust module rules. Coverage differs from the reference application."
       },
       {
         "id": "OB-developer-007",
@@ -2005,13 +2005,13 @@
         "id": "OB-security-001",
         "status": "partial",
         "file": "apps/desktop/src-tauri/src/saved_signins/import/tests/engine.rs",
-        "note": "The native client imported a synthetic CSV into an encrypted profile on an authenticated local engine. Reconnecting relocked the list and invalidated a previous ticket. Contacts are separately protected. Card storage, agent-mediated filling and the OS picker still need verification or implementation."
+        "note": "Local checks cover scoped unlock, single-use import, cleanup after account removal and matching-origin private form fill by the foreground owner. Card storage, the installed OS picker and real sign-in pages remain open."
       },
       {
         "id": "OB-security-002",
         "status": "partial",
-        "file": "ui/tests/e2e/secure-key.spec.ts",
-        "note": "On Mac a protected field can accept pasted keys for selected services. Direct third-party vault discovery and filling are unavailable."
+        "file": "crates/browser/src/saved_signins/import/csv.rs",
+        "note": "A reviewed Bitwarden CSV can supply login URI, name and password. Other fields are ignored and mixed schemas rejected. This is a local import. Direct 1Password, Bitwarden and Proton Pass connectors and remote filling remain absent."
       },
       {
         "id": "OB-security-003",
@@ -2023,13 +2023,13 @@
         "id": "OB-security-004",
         "status": "partial",
         "file": "crates/market/tests/catalogue/custom.rs",
-        "note": "Publishing checks catch secrets in files and names. I could not establish the same coverage for every log, error and saved card."
+        "note": "Shared filtering covers diagnostic text and saved agent steps. Catalog checks still reject secrets while allowing content hashes. No claim of complete coverage across arbitrary third-party output or every stored card."
       },
       {
         "id": "OB-security-005",
         "status": "partial",
         "file": "crates/content/tests/site_publish.rs",
-        "note": "Site tests check owner review, pinned files and workspace boundaries. Standing grants cannot publish, even with broad agent access."
+        "note": "A publish, replace or removal needs owner review even with a standing grant. Tests check ownership, pinned files, workspace isolation and quota enforcement. Full-access automatic publication is excluded."
       },
       {
         "id": "OB-security-006",
@@ -2047,25 +2047,25 @@
         "id": "OB-security-008",
         "status": "partial",
         "file": "scripts/docker_engine_test.py",
-        "note": "The headless Docker launcher requires seccomp and AppArmor profiles. Local fixtures check that it refuses unsupported setups. Linux kernel enforcement and graphical sandbox behavior still need verification."
+        "note": "Local policy tests exercise restricted Docker startup, profiles and unsupported-host refusal. The deployment templates drop capabilities and require protected mounts. Linux kernel enforcement, graphical sandboxing and actual container runs remain unverified."
       },
       {
         "id": "OB-security-009",
         "status": "partial",
-        "file": "crates/server/tests/devices.rs",
-        "note": "Pairing codes expire and attempts are limited. Device revocation closes open sessions. There is no hosted sign-in challenge or route ticket service."
+        "file": "crates/server/tests/parity_batch3.rs",
+        "note": "Existing pairing limits and device revocation are joined by expiring, revocable route guards and scoped machine credentials. HTTP and open sockets are exercised. Hosted identity challenges, a public relay and production account revocation still need verification."
       },
       {
         "id": "OB-security-010",
         "status": "partial",
         "file": "crates/agents/tests/codex_recovery/accounts.rs",
-        "note": "Named Codex sign-ins use separate local folders. Tests reject a changed login, retain the folder on disconnect and remove only that login’s folder on deletion. Chausar does not reuse the usual CLI login. Verify that session tokens stay out of persistent storage across providers."
+        "note": "Provider folders remain separate. Discovery checks program locations and counts approved Hermes entries without copying login contents. Recovery tests exercise per-account cleanup. Live credential lifecycles across all vendors remain unverified."
       },
       {
         "id": "OB-security-011",
         "status": "partial",
         "file": "ui/tests/e2e/browser-private.spec.ts",
-        "note": "The session and approval previews are owner-only. Fresh preview images expire and stay out of shared Files. Previously shared files remain shared. No independent security review."
+        "note": "The private handoff limits inspection, previews and credential entry to the owner. Private previews expire and previously shared files remain shared. Broader live-site redirect behavior and independent device review remain unverified."
       }
     ]
   },
