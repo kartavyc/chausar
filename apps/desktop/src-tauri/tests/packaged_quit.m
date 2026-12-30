@@ -29,6 +29,7 @@ static IMP replace(Class type, SEL selector, id block) {
 static NSString *directory;
 static NSString *answer;
 static NSWindow *desk;
+static BOOL (*policyForProof)(NSApplication *, SEL, NSApplicationActivationPolicy);
 
 static void mark(NSString *name) {
     NSString *path = [directory stringByAppendingPathComponent:name];
@@ -96,6 +97,10 @@ static void step(void) {
     for (NSString *button in @[@"Cancel", @"Keep work running", @"Stop server"]) {
         if (!requested(button)) continue;
         require(!answer && (desk.visible == [button isEqual:@"Stop server"]), "unexpected quit or visibility");
+        // As in the tray proof, keep the test panel from activating its process.
+        require(NSApp.activationPolicy == NSApplicationActivationPolicyProhibited ||
+                policyForProof(NSApp, @selector(setActivationPolicy:), NSApplicationActivationPolicyProhibited),
+                "could not keep the quit panel in the background");
         answer = button;
         if ([answer isEqual:@"Keep work running"]) menu_quit();
         else [NSApp terminate:nil];
@@ -114,7 +119,7 @@ __attribute__((constructor)) static void install(void) {
 
         // Keep the test non-interactive. Preserve actual visibility and ordering transitions.
         replace(NSApplication.class, @selector(activateIgnoringOtherApps:), ^(__unused id app, __unused BOOL flag) {});
-        replace(NSApplication.class, @selector(setActivationPolicy:), ^BOOL(__unused id app, __unused NSInteger policy) {
+        policyForProof = (void *)replace(NSApplication.class, @selector(setActivationPolicy:), ^BOOL(__unused id app, __unused NSInteger policy) {
             return NO;
         });
         if (@available(macOS 14.0, *)) replace(NSApplication.class, @selector(activate), ^(__unused id app) {});
@@ -133,12 +138,18 @@ __attribute__((constructor)) static void install(void) {
                     [titles isEqual:@[@"Cancel", @"Keep work running", @"Stop server"]],
                     "unrequested dialog or wrong quit choices");
             NSButton *button = alert.buttons[[titles indexOfObject:answer]];
-            NSTimer *click = [NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(__unused NSTimer *timer) {
-                require(NSApp.modalWindow == alert.window && !NSApp.active, "wrong modal window");
+            // The modal loop may start before AppKit attaches the alert.
+            NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 3;
+            NSTimer *click = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {
+                require(!NSApp.active, "unexpected activation in quit dialog");
+                if (!NSApp.modalWindow && NSProcessInfo.processInfo.systemUptime < deadline) return;
+                require(NSApp.modalWindow && NSApp.modalWindow == alert.window, "wrong modal window");
+                [timer invalidate];
                 [button performClick:nil];
             }];
             [NSRunLoop.mainRunLoop addTimer:click forMode:NSModalPanelRunLoopMode];
             NSModalResponse result = modal(alert, @selector(runModal));
+            [click invalidate];
             mark([answer stringByAppendingString:@".chosen"]);
             answer = nil;
             return result;
