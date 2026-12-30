@@ -1,6 +1,10 @@
+import { readFile } from "node:fs/promises";
+import { caller } from "./seed";
 import type {
   AccessChange,
   Agent,
+  ChatAudience,
+  Conversation,
   Device,
   Pairing,
   Task,
@@ -54,24 +58,41 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
       data: {},
     });
     const { ok: people } = (await reply.json()) as { ok: TaskPerson[] };
-    return { person: people.find((p) => p.mine)!, id: ok.device_id };
+    return { person: people.find((p) => p.mine)!, id: ok.device_id, call: caller(host.url, ok.token) };
   }
   await pair(second, elsewhere, "Delivery only");
   // A third Lee is on the old team but has no work to bring over.
   await pair(fresh, ws, "Lee");
+  const bot = (await fresh.call("agents.create", { name: "Stock clerk", wait_for_ai: true }, ws)) as Agent;
+  const chat = (await fresh.call(
+    "conversations.create",
+    { kind: "group", title: "Shop notes", agent_ids: [bot.id] },
+    ws,
+  )) as Conversation;
   for (const title of ["Red proof", "Blue proof"]) {
-    const { person, id } = await pair(fresh, ws, "Lee", title === "Red proof" ? {} : undefined);
+    const { person, id, call } = await pair(fresh, ws, "Lee", title === "Red proof" ? {} : undefined);
     if (title === "Red proof") {
       const linked = await pair(fresh, ws, "Lee", { sponsor: id });
       expect(linked.person.key).toBe(person.key);
     }
+    const [audience] = (await call("people.audiences", { for_post: true }, ws)) as ChatAudience[];
+    await call(
+      "messages.post_to_team",
+      {
+        conversation_id: chat.id,
+        text: title + " ready",
+        request_id: crypto.randomUUID(),
+        expected_agents: [bot.id],
+        expected_access: audience!.review!.revision,
+      },
+      ws,
+    );
     await fresh.call(
       "tasks.create_for_person",
       { task: { title }, person: { name: person.name, key: person.key } },
       ws,
     );
   }
-  const bot = (await fresh.call("agents.create", { name: "Stock clerk", wait_for_ai: true }, ws)) as Agent;
   await fresh.call(
     "routines.save",
     {
@@ -231,4 +252,22 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
   expect((await tasks()).some((task) => task.responsibility?.person_key === replacement.person.key)).toBe(
     false,
   );
+
+  // After matching, renaming and replacing a teammate, each post still
+  // belongs to the earlier writer, both on screen and in the saved copy.
+  await page.goto(second.url + "/chat/" + chat.id);
+  for (const [index, title] of ["Red proof", "Blue proof"].entries()) {
+    const post = page.getByRole("article").filter({ hasText: title + " ready" });
+    await expect(post).toContainText(`Earlier writer ${index + 1} · Lee`);
+  }
+  await page.getByRole("button", { name: "More for this conversation" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: /Download conversation/ }).click();
+  const copy = await readFile(await (await download).path(), "utf8");
+  expect(copy).toMatch(/## Earlier writer 1 · Lee .*?\n+~~~\nRed proof ready/);
+  expect(copy).toMatch(/## Earlier writer 2 · Lee .*?\n+~~~\nBlue proof ready/);
+  expect(copy).not.toMatch(/author_|dev_|Lee at the bench/);
+  await setLanguage("hi");
+  await expect(page.getByText("पहले लिखने वाले 1 · Lee", { exact: true })).toBeVisible();
+  await expect(page.getByText("पहले लिखने वाले 2 · Lee", { exact: true })).toBeVisible();
 });

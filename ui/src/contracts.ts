@@ -7373,6 +7373,12 @@ export type HelperScope = {
   offset: number;
 };
 
+export type HistoricalAuthor = {
+  name: string;
+  /** Order of first appearance among transferred writers in this chat only. */
+  number: number;
+};
+
 export type HistoryItem = {
   actor: string;
   app?: string | null;
@@ -10770,6 +10776,8 @@ export type Message = {
   workspace_id: string;
   conversation_id: string;
   sender: Sender;
+  /** Display only on shared chat reads. Never part of the sender's authority. */
+  historical_author?: HistoricalAuthor | null;
   state: MessageState;
   parts: Part[];
   reply_to?: string | null;
