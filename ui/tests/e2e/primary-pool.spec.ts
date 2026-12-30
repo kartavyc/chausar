@@ -45,7 +45,7 @@ for (const language of ["en", "hi"]) {
       await connect(second.id, "ira@example.test", 15);
       const agent = (await app.call("agents.lead", {}, ws)) as Agent;
       const asked = (id: string) => readFileSync(join(home, id + ".asked"), "utf8").length;
-      const baseline = [asked("codex"), asked(second.id)];
+      const baseline = [asked("codex"), asked(second.id)] as const;
       const { origin } = new URL(app.url);
       await page.route(/.*/, (r) =>
         new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
