@@ -155,6 +155,9 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
                 lead
             }
         };
+        if let Some(id) = routine_run(&c.actor) {
+            agent::script_access::check_routine(&c.k, tx, &ws, id, &a.id)?;
+        }
         let review = crate::task::review::target(c, tx)?;
         if let Some(agent) = &review
             && (*agent != a.id || i.conversation_id.is_some() || !keyed || tools.as_deref() != Some(&[]))
@@ -334,7 +337,18 @@ fn outcome(r: &Run) -> Option<Result<Answer>> {
 pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_server::RoutineScriptAgent(|db, ws, agent_id| {
         match agent_id.filter(|id| !id.is_empty()) {
-            Some(who) => Ok(agent::find(db, ws, who)?.id),
+            Some(who) => {
+                let resolved = agent::find(db, ws, who)?;
+                // A name may be used, but cannot take over a saved ID after archival.
+                if resolved.id != who
+                    && db
+                        .prepare_cached("SELECT 1 FROM agents WHERE workspace_id=? AND id=?")?
+                        .exists([ws, who])?
+                {
+                    return Err(Error::not_found("agent", who));
+                }
+                Ok(resolved.id)
+            }
             None => agent::lead_id(db, ws)?.ok_or_else(|| Error::not_found("agent", "Chausar")),
         }
     })));

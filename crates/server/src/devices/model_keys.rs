@@ -1,6 +1,7 @@
 //! Client keys delegate text-only work as one current reader, in one workspace, with named agents.
 
 use super::{Reach, Sessions, hash, key_requests, random_bytes, task_people};
+use crate::script_access::Policy;
 use base64::Engine;
 use chausar_kernel::people::agents::{AgentInWorkspace, AgentLevel};
 use chausar_kernel::rusqlite::{Connection, Row, params};
@@ -103,6 +104,8 @@ struct ClientKeyReader {
 
 #[derive(Serialize, JsonSchema)]
 struct ClientKeySettings {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scripts_off: Vec<String>,
     requests_per_hour: u32,
     /// Requests one key can make in a rolling minute, including reads.
     requests_per_minute: u32,
@@ -182,6 +185,7 @@ impl Credential {
 
     pub(crate) fn permits_bot(&self, k: &Kernel, db: &Connection, bot: &str) -> Result<bool> {
         Ok(self.bot_ids.contains(bot)
+            && Policy::read(db)?.enabled(bot)
             && k.scope_in(db, &self.device_id, &self.workspace_id)?
                 .is_none_or(|s| s.level(bot) >= AgentLevel::Chat))
     }
@@ -235,11 +239,13 @@ fn issue(c: &Ctx, i: Issue, audience: Audience) -> Result<Issued> {
             .ok_or_else(|| Error::invalid("Choose a connected member device with access to this workspace."))?;
         let validate = c.k.ext::<AgentInWorkspace>();
         let scope = c.k.scope_in(tx, &i.device_id, &i.workspace_id)?;
+        let scripts = Policy::read(tx)?;
         for bot in &i.bot_ids {
             let exists = validate.as_ref().map(|f| (f.0)(tx, &i.workspace_id, bot)).transpose()?.unwrap_or(false);
             if !exists || scope.as_ref().is_some_and(|s| s.level(bot) < AgentLevel::Chat) {
                 return Err(Error::invalid("Choose bots this member can chat with in this workspace."));
             }
+            scripts.require(bot)?;
         }
         tx.execute(
             "INSERT INTO model_client_keys(id,name,device_id,workspace_id,bot_ids,reader_grant,token_hash,created_at,audience)
@@ -310,7 +316,19 @@ fn settings(c: &Ctx, reach: &Reach) -> Result<ClientKeySettings> {
             });
             readers.push(ClientKeyReader { id, name: row.get("name")?, chat_agents });
         }
+        let scripts = Policy::read(db)?;
+        let mut scripts_off = Vec::new();
+        if scripts.configured() {
+            let mut agents = db.prepare_cached("SELECT id FROM agents WHERE workspace_id=? ORDER BY id")?;
+            for id in agents.query_map([ws], |row| row.get::<_, String>(0))? {
+                let id = id?;
+                if !scripts.enabled(&id) {
+                    scripts_off.push(id);
+                }
+            }
+        }
         Ok(ClientKeySettings {
+            scripts_off,
             requests_per_hour: crate::client_requests::limit(db)?,
             requests_per_minute: key_requests::PER_MINUTE,
             key_limit: key_requests::MAX_KEYS,
@@ -336,6 +354,7 @@ pub(crate) fn mcp_credential(db: &Connection, id: &str, ws: &str) -> Result<Opti
 pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Result<bool> {
     let Some(key) = mcp_credential(tx, id, ws)? else { return Ok(false) };
     Ok(key.bot_ids.contains(agent)
+        && Policy::read(tx)?.enabled(agent)
         && tx
             .agent_scope(&key.device_id, &key.workspace_id)?
             .is_none_or(|s| s.level(agent) >= AgentLevel::Chat))

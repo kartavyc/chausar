@@ -15,6 +15,12 @@ return { wake: input.changed && order.packed, result: order.batch };"#;
 const REPORT: &str = "The packed batch is ready for collection.";
 
 async fn open(home: Home, clock: Clock, model: &Arc<Scripted>) -> Ctx {
+    let c = before_workers(home, clock, model);
+    c.k.start().await.unwrap();
+    c
+}
+
+fn before_workers(home: Home, clock: Clock, model: &Arc<Scripted>) -> Ctx {
     let k = testkit::open(
         home,
         clock,
@@ -25,7 +31,6 @@ async fn open(home: Home, clock: Clock, model: &Arc<Scripted>) -> Ctx {
             Box::new(Workflows),
         ],
     );
-    k.start().await.unwrap();
     testkit::owner(&k)
 }
 
@@ -395,11 +400,89 @@ async fn a_direct_chat_allows_another_agent_but_neither_may_be_archived() {
     // An agent name matching the saved ID must not take over the approval.
     call(&c, "agents.create", json!({"name":mira["id"]})).await;
     blocked_report(&c, &request).await;
+    assert_eq!(
+        c.call("routines.run_now", json!({"id":request["id"]})).await.unwrap_err().code,
+        Code::NotFound
+    );
     call(&c, "agents.restore", json!({"id":mira["id"]})).await;
     call(&c, "conversations.archive", json!({"id":chat["id"]})).await;
     blocked_report(&c, &request).await;
     call(&c, "conversations.restore", json!({"id":chat["id"]})).await;
     assert_eq!(call(&c, "routines.resume", request).await["state"], "active");
+    assert!(model.seen().is_empty());
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn script_preferences_do_not_supply_approval_or_run_a_disabled_check() {
+    let model = Scripted::new([answer(REPORT)]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    let id = draft(&c, "orchid-24", true).await;
+    let lead = call(&c, "agents.lead", json!({})).await;
+    let change = |agent: Value, choice: &'static str| {
+        let c = c.clone();
+        async move {
+            let previous = call(&c, "agents.script_access", json!({"agent_id":agent})).await;
+            call(&c, "agents.set_script_access", json!({"previous":previous,"choice":choice})).await
+        }
+    };
+    let stale = review(&c, &id).await;
+    change(Value::Null, "off").await;
+    assert_eq!(
+        c.call("routines.script_approve", approval(&id, &stale)).await.unwrap_err().code,
+        Code::Denied
+    );
+    change(lead["id"].clone(), "on").await;
+    let request = json!({"id":id});
+    assert_eq!(c.call("routines.run_now", request.clone()).await.unwrap_err().code, Code::Conflict);
+    let seen = review(&c, &id).await;
+    assert_eq!(seen["state"], "unreviewed");
+    enable(&c, &id, &seen).await;
+    change(lead["id"].clone(), "default").await;
+    assert_eq!(review(&c, &id).await["state"], "approved");
+    for op in ["routines.run_now", "routines.test"] {
+        assert_eq!(c.call(op, request.clone()).await.unwrap_err().code, Code::Denied);
+    }
+    clock.advance(HOUR);
+    let log = settled(&c, &id, "schedule", c.k.now()).await;
+    assert_eq!(log["outcome"], "failed");
+    assert_eq!(log["note"], "Local scripts are off for this agent.");
+    assert_work(&c, 0);
+    assert!(model.seen().is_empty());
+
+    change(Value::Null, "on").await;
+    write(&c, SCRIPT, "return {wake:true};").await;
+    assert_eq!(c.call("routines.run_now", request).await.unwrap_err().code, Code::Conflict);
+    assert_work(&c, 0);
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn replacing_approval_at_the_same_time_does_not_revive_a_queued_check() {
+    let model = Scripted::new([answer(REPORT)]);
+    let c = before_workers(testkit::temp_home(), Clock::manual(testkit::START), &model);
+    // Normally created by the startup hooks before workers can dequeue a check.
+    call(&c, "agents.lead", json!({})).await;
+    let id = draft(&c, "orchid-26", true).await;
+    let seen = review(&c, &id).await;
+    call(&c, "routines.script_approve", approval(&id, &seen)).await;
+    let queued = call(&c, "routines.run_now", json!({"id":id})).await;
+    let live = review(&c, &id).await;
+    call(&c, "routines.script_withdraw", json!({"id":id,"expected":live["revision"]})).await;
+    let fresh = review(&c, &id).await;
+    call(&c, "routines.script_approve", approval(&id, &fresh)).await;
+    assert_eq!(review(&c, &id).await["approved_at"], live["approved_at"]);
+    c.k.start().await.unwrap();
+    testkit::eventually("queued check lost its original approval", || {
+        c.read(|db| {
+            Ok(db
+                .prepare("SELECT 1 FROM workflow_runs WHERE id=? AND state='failed'")?
+                .exists([queued["id"].as_str().unwrap()])?)
+        })
+        .unwrap()
+    })
+    .await;
     assert!(model.seen().is_empty());
     c.k.shutdown().await;
 }

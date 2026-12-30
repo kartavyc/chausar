@@ -318,6 +318,17 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             if super::desktop_question::stop_if_revoked(k, tx, &current)? {
                 return Ok(None);
             }
+            if current.state.is_open()
+                && let Some(id) = crate::ask::routine_run(&current.actor)
+            {
+                crate::agent::script_access::check_routine(
+                    k,
+                    tx,
+                    &current.workspace_id,
+                    id,
+                    &current.agent_id,
+                )?;
+            }
             if current.state.is_open() && !crate::access::run_is_allowed(tx, &current)? {
                 flow::stop(tx, &run.id, crate::access::ACCESS_CHANGED, false)?;
                 return Ok(None);

@@ -71,7 +71,7 @@ export function ClientKeys() {
     "devices.client_key_settings",
     {},
     {
-      topics: ["model_client_keys", "workspaces", "devices", "holds"],
+      topics: ["settings", "model_client_keys", "workspaces", "devices", "holds"],
     },
   );
   const name = workspaceName(workspace, spaces.data);
@@ -109,6 +109,7 @@ export function ClientKeys() {
                   <KeyGroup
                     audience={audience}
                     group={data[audience]}
+                    scriptsOff={(data as Settings).scripts_off}
                     readers={data.readers}
                     agents={agents.data}
                     workspace={name}
@@ -186,6 +187,7 @@ export function KeyGroup({
   agents,
   workspace,
   agent,
+  scriptsOff = [],
   enabled = true,
   limits,
   refresh,
@@ -197,6 +199,7 @@ export function KeyGroup({
   agents: Agent[] | undefined;
   workspace: string;
   agent?: Agent;
+  scriptsOff?: string[];
   enabled?: boolean;
   limits?: ClientKeyLimits;
   refresh?: () => void;
@@ -206,10 +209,11 @@ export function KeyGroup({
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<Key>();
   const active = (agent ? [agent] : agents)?.filter((a) => a.state === "active" && !a.hidden) ?? [];
+  const eligible = active.filter((a) => !scriptsOff.includes(a.id));
   const options = readers
     .map((reader) => ({
       ...reader,
-      agents: active.filter((agent) => reader.chat_agents?.includes(agent.id) ?? true),
+      agents: eligible.filter((agent) => reader.chat_agents?.includes(agent.id) ?? true),
     }))
     .filter((reader) => reader.agents.length > 0);
   const names = new Map(agents?.map(({ id, name }) => [id, name]));
@@ -249,6 +253,9 @@ export function KeyGroup({
           >
             {t(spec.create)}
           </Button>
+          {active.length > eligible.length && (
+            <p className="mt-2 text-sm text-fg2">{t("Only agents with local scripts on can get a key.")}</p>
+          )}
           {atLimit && capacity && (!agent || active.length > 0) ? (
             <p className="mt-2 text-sm text-fg2" role="status">
               {clientKeyLimitReached(capacity)}
@@ -256,7 +263,7 @@ export function KeyGroup({
           ) : (
             agents &&
             options.length === 0 &&
-            (!agent || active.length > 0) && (
+            (eligible.length > 0 || (!agent && active.length === 0)) && (
               <p className="mt-2 text-sm text-fg2">
                 {t(
                   agent
@@ -280,7 +287,15 @@ export function KeyGroup({
                     </div>
                     <div className="flex flex-wrap gap-x-2">
                       <dt className="font-medium">{t("Agents")}</dt>
-                      <dd>{key.bot_ids.map((id) => names.get(id) ?? id).join(", ")}</dd>
+                      <dd>
+                        {key.bot_ids
+                          .map((id) =>
+                            scriptsOff.includes(id)
+                              ? t("{agent} (scripts off)", { agent: names.get(id) ?? id })
+                              : (names.get(id) ?? id),
+                          )
+                          .join(", ")}
+                      </dd>
                     </div>
                   </dl>
                   <p className="text-sm text-fg2">
@@ -399,7 +414,15 @@ function CreateKey({
   const trimmed = name.trim();
   const nameTooLong = Array.from(trimmed).length > 80;
   const atLimit = capacity?.atLimit ?? false;
-  const ready = enabled && !atLimit && !!reader && botIds.length > 0 && trimmed.length > 0 && !nameTooLong;
+  const selectionCurrent = agent ? botIds.length === 1 : botIds.length === selected.length;
+  const ready =
+    enabled &&
+    !atLimit &&
+    !!reader &&
+    selectionCurrent &&
+    botIds.length > 0 &&
+    trimmed.length > 0 &&
+    !nameTooLong;
   async function create() {
     if (pending.current || !ready) return;
     const request = new AbortController();
@@ -483,6 +506,11 @@ function CreateKey({
     >
       <div className="space-y-4">
         {error && <ErrorNote error={error} />}
+        {device && (!reader || !selectionCurrent) && (
+          <p role="alert" className="text-sm text-fg2">
+            {t("Agent access changed. Close this window and choose again.")}
+          </p>
+        )}
         {!error && atLimit && capacity && (
           <p role="status" className="text-sm text-fg2">
             {clientKeyLimitReached(capacity)}

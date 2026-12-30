@@ -353,6 +353,7 @@ pub(crate) fn register(s: &mut Setup) {
     chausar_kernel::agent_limit::register(s);
     super::defaults::register(s);
     super::opening::register(s);
+    super::script_access::register(s);
     super::required_ai::register(s);
     super::guidance::register(s);
     super::server_guidance::register(s);

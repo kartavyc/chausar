@@ -226,6 +226,23 @@ describe.each(["en", "hi"] as const)("server settings search in %s", (language) 
     await render();
   });
 
+  it("takes only the online host owner to the local script default", async () => {
+    const label = t("Local scripts by default on this server");
+    const query = language === "hi" ? "स्थानीय स्क्रिप्ट" : "local scripts";
+    state.me = { role: "owner", host_owner: true };
+    await render();
+    expect((await search(query))[0]).toContain(label);
+    await open();
+    expect(state.go.mock.lastCall?.[0]).toBe("/settings/servers?show=script-access");
+    state.me = { role: "owner", host_owner: false };
+    await render();
+    expect((await search(query)).join(" ")).not.toContain(label);
+    state.me = { role: "owner", host_owner: true };
+    state.online = false;
+    await render();
+    expect((await search(query)).join(" ")).not.toContain(label);
+  });
+
   it("finds each panel by its name, once, and opens it", async () => {
     for (const [, title, to] of panels) {
       const label = t(title);

@@ -49,6 +49,18 @@ export const preferencesHi = {
     "सहेजी हुई आवाज़ उपलब्ध न होने पर जवाब की भाषा के अनुसार आवाज़ चुनी जाती है।",
   "Playback uses the default live voice while the saved voice is unavailable.":
     "सहेजी हुई आवाज़ उपलब्ध न होने पर डिफ़ॉल्ट लाइव आवाज़ इस्तेमाल होती है।",
+  "Agent access changed. Close this window and choose again.":
+    "एजेंट की पहुँच बदल गई है। यह विंडो बंद करें और फिर से चुनें।",
+  "Local scripts for this agent": "इस एजेंट के लिए स्थानीय स्क्रिप्ट",
+  "Local scripts by default on this server": "इस सर्वर पर स्थानीय स्क्रिप्ट की डिफ़ॉल्ट सेटिंग",
+  "Off stops script tasks and blocks client keys, local routine requests and routine check scripts for affected agents. Ordinary chats stay available.":
+    "बंद करने पर इन एजेंटों के स्क्रिप्ट वाले काम रुक जाते हैं। क्लाइंट कुंजियाँ, रूटीन के स्थानीय अनुरोध और रूटीन की जाँच स्क्रिप्ट काम नहीं करतीं। सामान्य चैट चालू रहती है।",
+  "Turning this on lets existing keys and approved scripts work again. Permissions, approvals and request limits still apply.":
+    "चालू करने पर मौजूदा कुंजियाँ और मंज़ूर की गई स्क्रिप्ट फिर से काम कर सकती हैं। अनुमतियाँ, मंज़ूरी और अनुरोध की सीमाएँ लागू रहती हैं।",
+  "Local scripts are off": "स्थानीय स्क्रिप्ट बंद हैं",
+  "Only agents with local scripts on can get a key.":
+    "कुंजी सिर्फ़ उन एजेंटों के लिए बन सकती है जिनकी स्थानीय स्क्रिप्ट चालू हैं।",
+  "{agent} (scripts off)": "{agent} (स्क्रिप्ट बंद हैं)",
   "Local scripts": "इस कंप्यूटर की स्क्रिप्ट",
   "Scripts can start text tasks through client keys. Each key uses a paired member’s chat access to the selected agents.":
     "स्क्रिप्ट क्लाइंट कुंजी से लिखित काम शुरू कर सकती हैं। हर कुंजी चुने हुए एजेंटों से चैट करने के लिए जुड़े हुए सदस्य की पहुँच इस्तेमाल करती है।",

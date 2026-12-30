@@ -31,6 +31,7 @@ pub mod resources;
 mod routine_feed;
 pub use routine_feed::RoutineCalendar;
 mod saved_signins;
+pub mod script_access;
 pub mod servers;
 pub mod teammates;
 pub mod tls;

@@ -10,7 +10,7 @@
 //! whole check, so another file, another edit or another thing to read each need a new look. It is
 //! kept sealed on this engine and does not travel with a copied or moved workspace.
 
-use super::{OnlyIf, Routine, RoutineCheck, checker, get, tick};
+use super::{OnlyIf, Routine, RoutineCheck, checker, get, script_access, tick};
 use crate::code;
 use crate::machines::{RoutineEvent, RoutineState};
 use chausar_kernel::event::NewEvent;
@@ -47,6 +47,27 @@ pub(super) struct Approval {
     sha256: String,
     by: String,
     at: Ms,
+    #[serde(default)]
+    revision: String,
+}
+
+impl Approval {
+    pub(super) fn fingerprint(&self) -> Result<String> {
+        Ok(sha(&serde_json::to_vec(self)?))
+    }
+}
+
+pub(super) struct Decision {
+    pub approval: Approval,
+    pub binding: Option<chausar_server::script_access::Binding>,
+}
+
+pub(super) fn check_queued(k: &Kernel, tx: &Tx, r: &Routine, expected: &str) -> Result<()> {
+    let current = approved(r, parse(k.vault().get_in(tx, &key(&r.id))?))?;
+    if current.fingerprint()? != expected {
+        return Err(changed());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -207,17 +228,22 @@ fn state(r: &Routine, saved: Option<Approval>, sha256: &str) -> (ScriptState, Op
 
 /// Under the writer lock, just before the work starts: the approval the script ran under still
 /// stands. Withdrawing it while the script runs stops the start.
-pub(super) fn standing(k: &Kernel, tx: &Tx, r: &Routine, ran: Option<&Approval>) -> Result<()> {
+pub(super) fn standing(k: &Kernel, tx: &Tx, r: &Routine, ran: Option<&Decision>) -> Result<()> {
     if r.body.script().is_none() {
         return Ok(());
     }
     let now = approved(r, parse(k.vault().get_in(tx, &key(&r.id))?))?;
-    if ran == Some(&now) { Ok(()) } else { Err(changed()) }
+    let decision = ran.ok_or_else(changed)?;
+    if decision.approval != now || decision.binding != script_access::target(k, tx, r)? {
+        return Err(changed());
+    }
+    Ok(())
 }
 /// Switching on needs an approval that fits. The file itself is compared before every run.
 pub(crate) fn ready(k: &Kernel, tx: &Tx, r: &Routine) -> Result<()> {
     if r.body.script().is_some() {
         approved(r, parse(k.vault().get_in(tx, &key(&r.id))?))?;
+        script_access::target(k, tx, r)?;
     }
     Ok(())
 }
@@ -232,7 +258,7 @@ pub(super) struct Decided {
     pub result: Value,
     /// A fingerprint of what the script was given.
     pub mark: String,
-    pub approval: Approval,
+    pub approval: Decision,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -280,6 +306,7 @@ pub(super) async fn decide(
 ) -> Result<Decided> {
     validate(check, script)?;
     let approval = approved(r, parse(k.vault().get(&key(&r.id))?))?;
+    let binding = k.db().read(|db| script_access::target(k, db, r))?;
     let ctx = checker(k, &r.workspace_id, &r.id, &r.hands);
     let (text, sha256) = load(&ctx, script).await?;
     if sha256 != approval.sha256 {
@@ -298,7 +325,21 @@ pub(super) async fn decide(
         "scheduled_for": crate::engine::data::iso(at, zone),
         "timezone": zone.name(),
     });
-    let out = tokio::task::spawn_blocking(move || code::decide(&text, &input)).await?.map_err(stopped)?;
+    let approval = Decision { approval, binding };
+    // A busy worker pool or a slow preliminary read can outlive a change to access.
+    let (k, r) = (k.clone(), r.clone());
+    let (out, approval) = tokio::task::spawn_blocking(move || {
+        k.db().write(|tx| {
+            let current = get(tx, &r.workspace_id, &r.id)?;
+            // Manual checks can carry additional callers in r.hands. Compare the saved work.
+            if current.hash != r.hash || current.updated_at != r.updated_at || current.state != r.state {
+                return Err(super::changed());
+            }
+            standing(&k, tx, &current, Some(&approval))
+        })?;
+        code::decide(&text, &input).map(|out| (out, approval)).map_err(stopped)
+    })
+    .await??;
     let (wake, result) = answer(out, found)?;
     Ok(Decided { wake, result, mark, approval })
 }
@@ -341,7 +382,9 @@ async fn approve(ctx: Ctx, i: ScriptApprove) -> Result<Routine> {
         let now = get(tx, ctx.workspace()?, &i.id)?;
         now.check_revision(Some(&i.expected))?;
         let check = now.body.check.as_ref().ok_or_else(unreviewed)?.fingerprint()?;
+        script_access::target(&ctx.k, tx, &now)?;
         let yes = Approval {
+            revision: chausar_kernel::new_id("script_review"),
             workspace: now.workspace_id.clone(),
             check,
             sha256: sha256.clone(),

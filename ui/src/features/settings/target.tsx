@@ -179,6 +179,7 @@ export function useSettingsAccess() {
       naming &&
       (naming.can_manage || (naming.offer && (naming.offer.expires_at ?? 0) > now) || naming.grant),
     ),
+    "script-access": status.state === "online" && me?.host_owner === true,
     "client-request-limit": checkClientKeys && clientKeys.data?.requests_per_hour != null,
   };
   const allowed = (

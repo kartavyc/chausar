@@ -18,6 +18,7 @@ import {
 import { t, tn } from "@/i18n";
 import { ErrorNote, Facts, Load, Section } from "@/kit";
 import { Link } from "@/shell/router";
+import { ScriptChoice } from "./script-choice";
 
 export function ScriptAccess({ agent }: { agent: Agent }) {
   const server = useCurrentServer();
@@ -46,7 +47,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
     {},
     {
       enabled: canManage && online,
-      topics: ["model_client_keys", "workspaces", "devices", "holds"],
+      topics: ["settings", "model_client_keys", "workspaces", "devices", "holds"],
     },
   );
   const refresh = () => void settings.refetch();
@@ -54,6 +55,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
   return (
     <Section title={t("Local scripts")}>
       <div className="space-y-2 text-sm">
+        <ScriptChoice agent={agent} />
         <p className="text-fg2">
           {t(
             "Scripts can start text tasks through client keys. Each key uses a paired member’s chat access to the selected agents.",
@@ -86,6 +88,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
                           key={JSON.stringify([server.id, server.url, workspace.id, agent.id, audience])}
                           audience={audience}
                           group={data[audience]}
+                          scriptsOff={(data as ClientKeySettingsOutput).scripts_off}
                           readers={data.readers}
                           agents={agents.data}
                           agent={agent}
@@ -116,6 +119,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
 }
 
 function keyStatus(data: Output<"devices.client_key_settings">, audience: "mcp" | "model", agent: string) {
+  if ((data as ClientKeySettingsOutput).scripts_off?.includes(agent)) return t("Local scripts are off");
   const group = data[audience];
   if (!group.endpoint) return t("Endpoint off");
   const count = group.keys.filter(

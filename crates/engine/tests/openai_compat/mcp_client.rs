@@ -6,6 +6,8 @@ mod http_tasks;
 mod key_limits;
 #[path = "mcp_task_messages.rs"]
 mod mcp_task_messages;
+#[path = "script_access.rs"]
+mod script_access;
 
 use super::*;
 use reqwest::RequestBuilder;

@@ -3,6 +3,7 @@ import { t, tn } from "@/i18n";
 import { Facts, cx } from "@/kit";
 
 export type ClientKeySettingsOutput = Output<"devices.client_key_settings"> & {
+  scripts_off?: string[];
   requests_per_minute?: number | null;
   key_limit?: number | null;
   keys_in_use?: number | null;

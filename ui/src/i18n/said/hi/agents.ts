@@ -4,6 +4,10 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review local script access": "स्थानीय स्क्रिप्ट की पहुँच देखें",
+  "Change local script access": "स्थानीय स्क्रिप्ट की पहुँच बदलें",
+  "Only the owner on this computer can change local script access.":
+    "इस कंप्यूटर पर सिर्फ़ मालिक स्थानीय स्क्रिप्ट की पहुँच बदल सकते हैं।",
   "Change opening plan preferences": "काम शुरू करने से पहले योजना दिखाने की पसंद बदलें",
   "See opening plan preferences": "काम शुरू करने से पहले योजना दिखाने की पसंद देखें",
   "Allow the reviewed increase in agent access": "एजेंट की जाँची गई अतिरिक्त पहुँच की अनुमति दें",

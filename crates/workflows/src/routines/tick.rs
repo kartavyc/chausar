@@ -4,7 +4,9 @@ use super::history::RoutineScriptStart;
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
-use super::{active, after_hold, deadline, file_watch, history::Provenance, mcp_events, script};
+use super::{
+    active, after_hold, deadline, file_watch, history::Provenance, mcp_events, script, script_access,
+};
 use crate::compare;
 use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
@@ -95,7 +97,7 @@ struct Look {
     /// Whether there is something to do.
     go: bool,
     /// The yes that a script ran under.
-    approval: Option<script::Approval>,
+    approval: Option<script::Decision>,
 }
 /// The part of a result that is looked at.
 pub(super) fn part(mut result: Value, path: Option<&str>) -> Value {
@@ -142,7 +144,7 @@ async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz
 #[derive(Default)]
 struct Starter<'a> {
     hands: Hands,
-    script_agent: Option<&'a str>,
+    script_agent: Option<&'a chausar_server::script_access::Binding>,
 }
 
 fn begin(
@@ -155,8 +157,13 @@ fn begin(
     starter: Starter<'_>,
 ) -> Result<Run> {
     deadline::check_start(r, tx.now)?;
-    let hash = store::keep(tx, &definition_for(&r.body, start.source(), starter.script_agent))?;
     let mut input = Map::new();
+    let agent = script_access::pin(
+        &mut input,
+        starter.script_agent,
+        seen.as_ref().and_then(|l| l.approval.as_ref()),
+    )?;
+    let hash = store::keep(tx, &definition_for(&r.body, start.source(), agent.as_deref()))?;
     if start.source() == Source::Schedule
         && r.body.ends_at.is_some()
         && matches!(r.body.action, RoutineAction::Agent { .. })
@@ -460,18 +467,6 @@ pub async fn run_now(ctx: &Ctx, r: Routine, expected: Option<&str>, request: Opt
     request_run(ctx, r, expected, request, false).await
 }
 
-fn script_agent(ctx: &Ctx, db: &Connection, r: &Routine, trial: bool) -> Result<Option<String>> {
-    if trial || !ctx.is_local_script() {
-        return Ok(None);
-    }
-    let RoutineAction::Agent { agent_id, .. } = &r.body.action else { return Ok(None) };
-    let resolve = ctx
-        .k
-        .ext::<chausar_server::RoutineScriptAgent>()
-        .ok_or_else(|| Error::internal("routine script agent resolver is not registered"))?;
-    (resolve.0)(db, &r.workspace_id, agent_id.as_deref()).map(Some)
-}
-
 fn request_key(request: Option<&str>, trial: bool) -> Option<String> {
     let prefix = if trial { "trial" } else { "request" };
     request
@@ -568,13 +563,15 @@ pub(crate) async fn request_run(
     }
     let starter = hands::caller(ctx, Part::Started).await;
     let at = ctx.k.now();
-    let zone = ctx.read(|db| {
+    let (zone, script_agent) = ctx.read(|db| {
+        let binding =
+            if !trial && ctx.is_local_script() { script_access::target(&ctx.k, db, &r)? } else { None };
         if r.body.check.is_some()
-            && let Some(agent) = script_agent(ctx, db, &r, trial)?
+            && let Some(target) = &binding
         {
-            chausar_server::check_client_request(db, &agent, at)?;
+            chausar_server::check_client_request(db, &target.agent, at)?;
         }
-        r.body.schedule.zone(&base::workspace(db, &r.workspace_id)?.timezone)
+        Ok((r.body.schedule.zone(&base::workspace(db, &r.workspace_id)?.timezone)?, binding))
     })?;
     let seen = match &r.body.check {
         Some(c) => {
@@ -613,9 +610,11 @@ pub(crate) async fn request_run(
             script::standing(&ctx.k, tx, &now, look.approval.as_ref())?;
             file_watch::standing(tx, &now, &look.result)?;
         }
-        let script_agent = script_agent(ctx, tx, &now, trial)?;
         if let Some(agent) = &script_agent {
-            chausar_server::admit_client_request(tx, agent)?;
+            if script_access::target(&ctx.k, tx, &now)?.as_ref() != Some(agent) {
+                return Err(chausar_server::script_access::changed());
+            }
+            chausar_server::admit_client_request(tx, &agent.agent)?;
         }
         // The queued work uses the same agent whose allowance was charged, even if its name changes.
         let run = begin(
@@ -625,7 +624,7 @@ pub(crate) async fn request_run(
             &start,
             key.clone(),
             seen,
-            Starter { hands: starter, script_agent: script_agent.as_deref() },
+            Starter { hands: starter, script_agent: script_agent.as_ref() },
         )?;
         start.log(tx, &r, at, LogOutcome::Started, Some(&run.id), None)?;
         Ok(run)

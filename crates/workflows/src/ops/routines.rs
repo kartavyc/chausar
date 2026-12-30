@@ -316,8 +316,8 @@ fn switch(
                 ));
             }
             routines::script::refuse_unread(&r, read, seen)?;
-            routines::script::ready(&ctx.k, tx, &r)?;
             check_destination(ctx, tx, &ws, &r.body.action)?;
+            routines::script::ready(&ctx.k, tx, &r)?;
             ai::validate(ctx, tx, &r.body)?;
         }
         if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {

@@ -192,10 +192,12 @@ impl Caller {
         let ctx = self.ctx();
         let mut bots: Vec<Bot> = self.call(&ctx, "agents.list", json!({})).await?;
         let scope = self.k.agent_scope(&ctx.actor, Some(ws))?;
+        let scripts = self.k.db().read(crate::script_access::Policy::read)?;
         bots.retain(|bot| {
             bot.workspace_id == *ws
                 && bot.state == "active"
                 && self.key.bot_ids.contains(&bot.id)
+                && scripts.enabled(&bot.id)
                 && scope.as_ref().is_none_or(|s| s.level(&bot.id) >= AgentLevel::Chat)
         });
         self.current()?;

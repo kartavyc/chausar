@@ -1,6 +1,7 @@
 //! Fence open turns when an agent loses native tools, then wait for the programs to stop.
 
 mod approvals;
+pub(crate) use approvals::revoke_script_approvals;
 
 use super::{Run, RunState, drive, live::Live, many, native, write};
 use crate::agent::Agent;

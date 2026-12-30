@@ -15,6 +15,7 @@ pub(crate) mod mcp_events;
 pub(crate) mod page;
 mod reply;
 pub(crate) mod script;
+mod script_access;
 pub(crate) mod task_review;
 mod tick;
 pub(crate) mod timezone;
@@ -29,6 +30,7 @@ pub(crate) use tick::{for_source, request_run};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
+    s.provide(std::sync::Arc::new(chausar_server::script_access::RoutineBinding(script_access::queued)));
     reply::register(s);
     s.provide(std::sync::Arc::new(chausar_kernel::mcp_events::ResolveWatch(mcp_events::resolve)));
     s.job("routines.cutoff", deadline::CutoffJob);

@@ -21,6 +21,7 @@ pub struct RoutineScriptAgent(pub fn(&Connection, &str, Option<&str>) -> Result<
 
 /// Check before running a routine's preliminary read. Admission rechecks in the write transaction.
 pub fn check_client_request(db: &Connection, agent: &str, now: Ms) -> Result<()> {
+    crate::script_access::Policy::read(db)?.require(agent)?;
     let used: u32 = db.query_row(
         "SELECT count(*) FROM client_requests WHERE agent_id=? AND accepted_at>?",
         params![agent, now.saturating_sub(HOUR)],

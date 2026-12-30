@@ -26,6 +26,7 @@ pub(crate) mod portrait;
 pub(crate) mod profile_proposal;
 mod removal;
 pub(crate) mod required_ai;
+pub(crate) mod script_access;
 pub(crate) mod server_guidance;
 pub(crate) mod workspace_rules;
 pub(crate) mod yes;

@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Local scripts are off for this agent.": "इस एजेंट के लिए स्थानीय स्क्रिप्ट बंद हैं।",
+  "Local script access changed. Check the setting again.": "स्थानीय स्क्रिप्ट की पहुँच बदल गई है। सेटिंग फिर से जाँचें।",
   "Review leaving this server": "यह सर्वर छोड़ने से पहले जाँचें",
   "Leave this server": "यह सर्वर छोड़ें",
   "Only a member or viewer can leave this server.": "सिर्फ़ सदस्य या दर्शक ही यह सर्वर छोड़ सकते हैं।",

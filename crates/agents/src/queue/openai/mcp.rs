@@ -120,15 +120,20 @@ impl ToolHost for Questions {
 }
 
 pub(crate) fn run_current(tx: &Tx, run: &run::Run) -> Result<bool> {
-    let key: Option<Option<String>> = tx
+    let (key, task): (Option<String>, bool) = tx
         .prepare_cached(
-            "SELECT r.key FROM runs r JOIN conversations c ON c.id=r.conversation_id
-         WHERE r.id=? AND c.origin GLOB ?",
+            "SELECT r.key, c.origin GLOB ?2 FROM runs r JOIN conversations c ON c.id=r.conversation_id
+             WHERE r.id=?1",
         )?
-        .query_row(params![run.id, format!("{MODEL_CHAT_PREFIX}*{ORIGIN_SUFFIX}")], |r| r.get(0))
-        .optional()?;
-    // Every other private chat still requires an explicit empty tool list.
-    let Some(key) = key else { return Ok(run.tools.as_deref() == Some(&[])) };
+        .query_row(params![run.id, format!("{MODEL_CHAT_PREFIX}*{ORIGIN_SUFFIX}")], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    if !task {
+        // Ordinary private messages have no client request key. Keep them available.
+        return Ok(run.tools.as_deref() == Some(&[])
+            && (!key.as_deref().is_some_and(|s| s.starts_with(MODEL_CHAT_PREFIX))
+                || chausar_server::script_access::Policy::read(tx)?.enabled(&run.agent_id)));
+    }
     let Some((client, request)) = key.as_deref().and_then(binding) else { return Ok(false) };
     if run.tools.as_deref() != Some(&[]) && !(request.starts_with("interactive_") && asks_only(run)) {
         return Ok(false);

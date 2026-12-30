@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent } from "@/contracts";
+import { ScriptChoice } from "@/features/agents/script-choice";
 import { ScriptAccess } from "@/features/agents/script-access";
 import { ClientKeys } from "@/features/settings/client-keys";
 import { type ClientKeySettingsOutput, clientKeyLimits } from "@/features/settings/client-keys-limits";
@@ -16,6 +17,11 @@ const fixture = vi.hoisted(() => ({
   online: true,
   hostOwner: true,
   operations: new Set<string>(),
+  access: {
+    data: {} as Record<string, unknown>,
+    isFetching: false,
+    refetch: vi.fn(),
+  },
   agents: [] as Agent[],
   settings: {
     data: undefined as ClientKeySettingsOutput | undefined,
@@ -47,6 +53,7 @@ vi.mock("@/engine", () => ({
     if (op === "agents.list") return { data: fixture.agents, refetch: vi.fn() };
     if (op === "people.me")
       return { data: { role: "owner", host_owner: fixture.hostOwner }, refetch: vi.fn() };
+    if (op === "agents.script_access") return fixture.access;
     if (op === "devices.client_key_settings") return fixture.settings;
     return { data: undefined, refetch: vi.fn() };
   },
@@ -184,6 +191,7 @@ vi.mock("@/kit", () => ({
     return <input defaultValue={value} data-value={value} />;
   },
   List: ({ children }: { children: ReactNode }) => <ul>{children}</ul>,
+  Waiting: () => <span>Loading</span>,
   Load: ({
     query,
     children,
@@ -299,6 +307,7 @@ beforeEach(() => {
     isFetching: false,
     refetch: vi.fn(),
   };
+  fixture.access = { data: {}, isFetching: false, refetch: vi.fn() };
   fixture.call.mockReset();
   fixture.revokeMutate.mockReset();
   fixture.revokeError = undefined;
@@ -635,5 +644,141 @@ describe("ScriptAccess", () => {
     );
     expect(buttonsNamed("Create MCP key")).toHaveLength(0);
     expect(buttonsNamed("Create model API key")).toHaveLength(0);
+  });
+});
+
+describe("local script access", () => {
+  it.each([
+    [
+      "en",
+      "Local scripts by default on this server",
+      "Local scripts for this agent",
+      "Server default · Off",
+      "Local scripts are off",
+    ],
+    [
+      "hi",
+      "इस सर्वर पर स्थानीय स्क्रिप्ट की डिफ़ॉल्ट सेटिंग",
+      "इस एजेंट के लिए स्थानीय स्क्रिप्ट",
+      "सर्वर की डिफ़ॉल्ट सेटिंग · बंद",
+      "स्थानीय स्क्रिप्ट बंद हैं",
+    ],
+  ] as const)(
+    "shows the inherited choice and sends only the reviewed change in %s",
+    async (language, server, agent, inherited, off) => {
+      prefs.set({ ...prefs.get(), language });
+      fixture.operations.add("agents.script_access");
+      fixture.operations.add("agents.set_script_access");
+      const previous = {
+        agent_id: null,
+        choice: "on",
+        effective_on: true,
+        default_on: true,
+        revision: "initial",
+      };
+      fixture.access.data = previous;
+      await act(async () => root.render(<ScriptChoice />));
+      expect(host.textContent).toContain(server);
+      expect(fixture.selectChange.has("default,on,off")).toBe(false);
+      fixture.selectChange.get("on,off")!("off");
+      expect(fixture.revokeMutate).toHaveBeenCalledExactlyOnceWith("agents.set_script_access", {
+        previous,
+        choice: "off",
+      });
+      expect(fixture.access.refetch).toHaveBeenCalledOnce();
+
+      const own = { ...previous, agent_id: sana.id, default_on: false, revision: "second" };
+      fixture.access.data = own;
+      await renderScriptAccess();
+      expect(host.textContent).toContain(agent);
+      expect(host.textContent).toContain(inherited);
+      fixture.selectChange.get("default,on,off")!("default");
+      expect(fixture.revokeMutate).toHaveBeenLastCalledWith("agents.set_script_access", {
+        previous: own,
+        choice: "default",
+      });
+      fixture.settings.data = makeSettings({ scripts_off: [sana.id] });
+      fixture.access.data = { ...own, choice: "default", effective_on: false, revision: "third" };
+      fixture.access.isFetching = true;
+      await renderScriptAccess();
+      expect(host.textContent).toContain(off);
+      fixture.selectChange.get("default,on,off")!("on");
+      expect(fixture.revokeMutate).toHaveBeenCalledTimes(2);
+      expect(fixture.call).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the host choice out of paired, offline, stale and older views", async () => {
+    fixture.access.data = {
+      agent_id: sana.id,
+      choice: "default",
+      effective_on: true,
+      default_on: true,
+      revision: "",
+    };
+    const hidden = async (agent: Agent) => {
+      await renderScriptAccess(agent);
+      expect(host.textContent).not.toContain("Local scripts for this agent");
+    };
+    await hidden(sana);
+    fixture.operations.add("agents.script_access");
+    fixture.operations.add("agents.set_script_access");
+    fixture.hostOwner = false;
+    await hidden(sana);
+    fixture.hostOwner = true;
+    fixture.online = false;
+    await hidden(sana);
+    fixture.online = true;
+    await hidden({ ...sana, state: "archived" });
+    await hidden({ ...sana, workspace_id: "ws_other" });
+    await hidden({ ...sana, id: "agt_other" });
+    expect(fixture.revokeMutate).not.toHaveBeenCalled();
+  });
+
+  it("blocks a stale key dialog without hiding revocation or silently reducing its scope", async () => {
+    const peer = { ...sana, id: "agt_peer", name: "Priya" };
+    fixture.agents.push(peer);
+    const readers = [{ id: "dev_print", name: "Print reader", chat_agents: [sana.id, peer.id] }];
+    fixture.settings.data = makeSettings({ readers });
+    await renderClientKeys();
+    await clickButton("Create MCP key");
+    await act(async () => {
+      fixture.nameChange({ target: { value: "Paper inventory" } });
+      fixture.selectChange.get("dev_print")!("dev_print");
+    });
+    await act(async () => {
+      fixture.checkboxChange.get(sana.name)!(true);
+      fixture.checkboxChange.get(peer.name)!(true);
+    });
+    expect(isDisabled(buttonsNamed("Create key")[0])).toBe(false);
+    fixture.settings.data = makeSettings({ readers, scripts_off: [sana.id] });
+    await renderClientKeys();
+    expect(isDisabled(buttonsNamed("Create key")[0])).toBe(true);
+    expect(host.textContent).toContain("Agent access changed. Close this window and choose again.");
+    expect(fixture.call).not.toHaveBeenCalled();
+
+    const entry = {
+      id: "mkey_paper",
+      name: "Paper key",
+      device_id: "dev_print",
+      device_name: "Print reader",
+      workspace_id: "ws-print",
+      bot_ids: [sana.id],
+      created_at: 101,
+      revoked_at: null,
+      reader_grant_active: true,
+      callback_enabled: false,
+    };
+    fixture.settings.data = makeSettings({
+      readers,
+      scripts_off: [sana.id],
+      mcp: { endpoint: "http://127.0.0.1:4680/mcp/client", keys: [entry] },
+    });
+    await renderScriptAccess();
+    expect(host.textContent).toContain("Sana (scripts off)");
+    expect(host.textContent).not.toContain("1 key has access");
+    expect(isDisabled(buttonsNamed("Create MCP key")[0])).toBe(true);
+    expect(isDisabled(buttonsNamed("Create model API key")[0])).toBe(true);
+    expect(isDisabled(buttonsNamed("Revoke key")[0])).toBe(false);
   });
 });

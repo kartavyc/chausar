@@ -12,6 +12,7 @@ export type Availability =
   | "screen-shortcut"
   | "team-integration-policy"
   | "shared-workspace-naming"
+  | "script-access"
   | "client-request-limit";
 
 export type Destination = {
@@ -306,6 +307,16 @@ export const destinations = [
     words: "server agent count maximum cap limit एजेंट सर्वर सीमा संख्या",
     owner: true,
     needs: ["servers.list", "agents.server_limit", "agents.set_server_limit"],
+  },
+  {
+    id: "script-access",
+    title: "Local scripts by default on this server",
+    section: "servers",
+    words: "agent client key access script defaults on off एजेंट स्क्रिप्ट पहुँच डिफ़ॉल्ट चालू बंद",
+    aliases: ["local scripts", "script access", "स्थानीय स्क्रिप्ट", "स्क्रिप्ट की पहुँच"],
+    owner: true,
+    needs: ["servers.list", "agents.script_access", "agents.set_script_access"],
+    available: "script-access",
   },
   {
     id: "chat-delivery",

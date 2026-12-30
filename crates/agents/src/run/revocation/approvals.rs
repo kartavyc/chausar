@@ -67,21 +67,42 @@ pub(super) fn revoke(tx: &Tx, before: &Agent, after: &Agent, native_restricted: 
         if !revoked {
             continue;
         }
-        if state == "pending" {
-            tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Withdraw, Some(REVOKED))?;
-        } else if dispatched {
-            tx.emit(NewEvent::new(
-                &after.workspace_id,
-                "approvals",
-                TOOL_REVOKED_WHILE_RUNNING,
-                &id,
-                json!({}),
-            ))?;
-        } else {
-            fail(tx, &id, Error::new(Code::Denied, REVOKED))?;
-        }
-        tx.wake_jobs(&format!("approval:{id}"))?;
+        revoke_request(tx, &after.workspace_id, &id, &state, dispatched)?;
     }
+    Ok(())
+}
+
+/// The same dispatch fence applies even if a script's turn has already ended or delegated work.
+pub(crate) fn revoke_script_approvals(tx: &Tx, roots: &[String]) -> Result<()> {
+    let mut query = tx.prepare_cached(
+        "SELECT a.id, a.workspace_id, a.state, EXISTS (
+            SELECT 1 FROM events e WHERE e.workspace_id=a.workspace_id AND e.entity_id=a.id
+            AND e.topic='approvals' AND e.kind IN (?2,?3)
+         ) FROM approvals a JOIN runs r ON r.id=a.actor->>'$.run_id' AND r.workspace_id=a.workspace_id
+         WHERE a.actor->>'$.kind'='agent' AND a.state IN ('pending','approved')
+         AND r.root_run_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let requests: Vec<(String, String, String, bool)> = query
+        .query_map(
+            params![serde_json::to_string(roots)?, TOOL_DISPATCHED, TOOL_REVOKED_WHILE_RUNNING],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, ws, state, dispatched) in requests {
+        revoke_request(tx, &ws, &id, &state, dispatched)?;
+    }
+    Ok(())
+}
+
+fn revoke_request(tx: &Tx, ws: &str, id: &str, state: &str, dispatched: bool) -> Result<()> {
+    if state == "pending" {
+        tx.advance::<ApprovalMachine>(id, ApprovalEvent::Withdraw, Some(REVOKED))?;
+    } else if dispatched {
+        tx.emit(NewEvent::new(ws, "approvals", TOOL_REVOKED_WHILE_RUNNING, id, json!({})))?;
+    } else {
+        fail(tx, id, Error::new(Code::Denied, REVOKED))?;
+    }
+    tx.wake_jobs(&format!("approval:{id}"))?;
     Ok(())
 }
 

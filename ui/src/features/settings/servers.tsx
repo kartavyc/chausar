@@ -8,6 +8,7 @@ import type { Server, WakeList, Worker } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { Experiments } from "./experiments";
 import { ServerSummarySettings } from "@/features/ai/chat-summary-settings";
+import { ScriptChoice } from "@/features/agents/script-choice";
 import { OpeningPlans } from "@/features/agents/opening-plans";
 import { AgentStartedChats } from "@/features/agents/agent-started-chats";
 import { CommitAttribution } from "@/features/agents/commit-attribution";
@@ -103,6 +104,9 @@ export function Servers() {
       <CommitAttribution />
       <SettingTarget name="chat-delivery">
         <ChatDeliverySetting />
+      </SettingTarget>
+      <SettingTarget name="script-access">
+        <ScriptChoice />
       </SettingTarget>
       <AgentStartedChats />
       <OpeningPlans />
