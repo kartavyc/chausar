@@ -290,7 +290,10 @@ pub fn start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(automatic::START_DELAY).await;
-        let _ = launch_check(&app, consent.revision).await;
+        use tauri::Manager;
+        if app.state::<std::sync::Arc<crate::Engine>>().connection().is_some() {
+            let _ = launch_check(&app, consent.revision).await;
+        }
     });
 }
 

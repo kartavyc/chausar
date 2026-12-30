@@ -47,6 +47,12 @@ pub fn stop_failed(hindi: bool) -> Decision {
     }
 }
 
+impl Decision {
+    pub fn ask(self, app: &AppHandle) -> Answer {
+        self.ask_with(app, self.message.into())
+    }
+}
+
 #[cfg(target_os = "macos")]
 impl Decision {
     fn answer(response: isize) -> Answer {
@@ -60,7 +66,7 @@ impl Decision {
         }
     }
 
-    pub fn ask(self, app: &AppHandle) -> Answer {
+    pub fn ask_with(self, app: &AppHandle, message: String) -> Answer {
         use objc2::MainThreadMarker;
         use objc2_app_kit::NSAlert;
         use objc2_foundation::NSString;
@@ -69,7 +75,7 @@ impl Decision {
             let Some(main) = MainThreadMarker::new() else { return };
             let alert = NSAlert::new(main);
             alert.setMessageText(&NSString::from_str(self.title));
-            alert.setInformativeText(&NSString::from_str(self.message));
+            alert.setInformativeText(&NSString::from_str(&message));
             // AppKit reserves Return for the first button and infers Escape
             // from the English word "Cancel". Bind it explicitly in both languages.
             let cancel = alert.addButtonWithTitle(&NSString::from_str(self.cancel));
@@ -86,11 +92,11 @@ impl Decision {
 
 #[cfg(not(target_os = "macos"))]
 impl Decision {
-    pub fn ask(self, app: &AppHandle) -> Answer {
+    pub fn ask_with(self, app: &AppHandle, message: String) -> Answer {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
         let answer = app
             .dialog()
-            .message(self.message)
+            .message(message)
             .title(self.title)
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::YesNoCancelCustom(

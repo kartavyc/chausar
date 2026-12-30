@@ -52,8 +52,8 @@ impl Home {
         db
     }
 
-    fn run(&self, args: &[&str], code: i32) {
-        let out = Command::new(env!("CARGO_BIN_EXE_chausar"))
+    fn output(&self, args: &[&str]) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_chausar"))
             .env_clear()
             .env("HOME", &self.0)
             .env("CHAUSAR_HOME", &self.0)
@@ -61,7 +61,11 @@ impl Home {
             .env("TOKIO_WORKER_THREADS", "2")
             .args(args)
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn run(&self, args: &[&str], code: i32) {
+        let out = self.output(args);
         assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
         if args != ["backup"] && args != ["start"] {
             assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
@@ -193,4 +197,171 @@ fn an_empty_existing_file_does_not_silently_initialize_a_new_home() {
     home.run(&["start"], 4);
     home.check(7);
     assert_eq!(fs::metadata(home.0.join(DB)).unwrap().len(), 0);
+}
+
+impl Home {
+    // Keep fixture order deterministic even when both copies are made in one millisecond.
+    fn backup_at(&self, at: i64, text: &str) -> PathBuf {
+        fs::create_dir_all(self.0.join("files")).unwrap();
+        fs::write(self.0.join("files/note"), text).unwrap();
+        self.run(&["backup"], 0);
+        let newest = fs::read_dir(self.0.join("backups")).unwrap().flatten().map(|e| e.path()).max().unwrap();
+        let copy = self.0.join(format!("backups/chausar-{at}"));
+        fs::rename(newest, &copy).unwrap();
+        let path = copy.join("manifest.json");
+        let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        m["created_at"] = at.into();
+        fs::write(path, m.to_string()).unwrap();
+        copy
+    }
+
+    fn review(&self, args: &[&str]) -> serde_json::Value {
+        let before = files(&self.0);
+        let out = self.output(args);
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stderr.is_empty());
+        let body = String::from_utf8(out.stdout).unwrap();
+        for private in ["private", "profile-a", "schema", "manifest", "files/note"] {
+            assert!(!body.contains(private), "{body}");
+        }
+        assert_eq!(files(&self.0), before);
+        let result: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(result["review"].as_str().unwrap().len(), 64);
+        result
+    }
+
+    fn damage(&self) -> Vec<u8> {
+        fs::write(self.0.join("engine.lock"), "").unwrap();
+        let mut bytes = fs::read(self.0.join(DB)).unwrap();
+        bytes[4096..8192].fill(0x5a);
+        fs::write(self.0.join(DB), &bytes).unwrap();
+        self.run(&["start"], 4);
+        assert!(!self.0.join("engine.json").exists());
+        bytes
+    }
+}
+
+#[test]
+fn native_review_skips_broken_backups_and_restores_only_the_chosen_date() {
+    let home = Home::new();
+    drop(home.database());
+    fs::write(home.0.join("key.json"), r#"{"check":"profile-a"}"#).unwrap();
+    let older = home.backup_at(1_600_000_000_000, "first");
+    home.backup_at(1_610_000_000_000, "second copy");
+    let broken = home.backup_at(1_620_000_000_000, "third copy with damage");
+    fs::write(broken.join("data/files/note"), "changed").unwrap();
+    let original = home.damage();
+    let summary = home.review(&["database-review"]);
+    assert_eq!(summary["skipped"], true);
+    assert_eq!(summary["at"], 1_610_000_000_000_i64);
+    let choice = home.review(&["database-review", "--before", "1610000000000"]);
+    assert_eq!(choice["at"], 1_600_000_000_000_i64);
+    assert_eq!(choice["files"], 1);
+    assert_eq!(choice["when"].as_str().unwrap().len(), 19);
+    let review = choice["review"].as_str().unwrap();
+    let args = &["database-replace", "--review", review, "--backup", "1600000000000"];
+    let before = files(&home.0);
+    home.run(&["database-replace", "--review", review, "--backup", "1610000000000"], 5);
+    home.run(&["database-replace", "--review", review, "--fresh"], 5);
+    let lock = fs::File::open(home.0.join("engine.lock")).unwrap();
+    lock.try_lock().unwrap();
+    home.run(args, 3);
+    drop(lock);
+    assert_eq!(files(&home.0), before);
+    let manifest = older.join("manifest.json");
+    let bytes = fs::read(&manifest).unwrap();
+    let mut changed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    changed["engine_version"] = "other".into();
+    fs::write(&manifest, changed.to_string()).unwrap();
+    home.run(args, 5);
+    fs::write(manifest, bytes).unwrap();
+    fs::write(home.0.join("key.json"), r#"{"check":"profile-b"}"#).unwrap();
+    home.run(&["database-review"], 12);
+    home.run(args, 12);
+    fs::write(home.0.join("key.json"), r#"{"check":"profile-a"}"#).unwrap();
+    let mut changed = original.clone();
+    changed[4200] ^= 1;
+    fs::write(home.0.join(DB), changed).unwrap();
+    home.run(args, 5);
+    fs::write(home.0.join(DB), &original).unwrap();
+    assert_eq!(files(&home.0), before);
+    let saved = files(&home.0.join("backups"));
+    home.run(args, 0);
+    home.check(0);
+    assert_eq!(fs::read(home.0.join("files/note")).unwrap(), b"first");
+    let kept = fs::read_dir(home.0.join("replaced")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(fs::read(kept.join(DB)).unwrap(), original);
+    assert_eq!(fs::read(kept.join("files/note")).unwrap(), b"third copy with damage");
+    assert_eq!(files(&home.0.join("backups")), saved);
+    home.run(args, 5);
+}
+
+#[test]
+fn review_is_bound_to_one_home_and_never_assumes_a_missing_profile_matches() {
+    let a = Home::new();
+    let b = Home::new();
+    for home in [&a, &b] {
+        drop(home.database());
+        home.backup_at(1_600_000_000_000, "note");
+        home.damage();
+        home.run(&["database-review"], 12);
+    }
+    let empty = a.review(&["database-review", "--fresh"]);
+    let args = &["database-replace", "--review", empty["review"].as_str().unwrap(), "--fresh"];
+    let before = files(&b.0);
+    b.run(args, 5);
+    assert_eq!(files(&b.0), before);
+    let backups = files(&a.0.join("backups"));
+    a.run(args, 0);
+    assert!(!a.0.join(DB).exists());
+    assert_eq!(files(&a.0.join("backups")), backups);
+}
+
+#[test]
+fn startup_recovers_a_missing_original_before_checking_and_never_serves_damaged_data() {
+    let home = Home::new();
+    let kept = home.0.join("replaced/1234");
+    fs::create_dir_all(&kept).unwrap();
+    fs::write(kept.join(DB), "damaged original").unwrap();
+    fs::write(home.0.join("chausar.sqlite.restoring"), "unfinished").unwrap();
+    fs::write(home.0.join("damaged.json"), "{}").unwrap();
+    let journal = home.0.join("restoring.json");
+    fs::write(&journal, "invalid journal").unwrap();
+    home.check(6);
+    for _ in 0..2 {
+        home.run(&["start"], 4);
+        assert!(!home.0.join(DB).exists());
+        assert!(!home.0.join("engine.json").exists());
+        assert_eq!(fs::read(&journal).unwrap(), b"invalid journal");
+    }
+    let restore = |path: &Path| {
+        fs::write(&journal, serde_json::json!({"from":"fixture","kept":path,"trees":[]}).to_string())
+            .unwrap();
+    };
+    let other = Home::new();
+    restore(&other.0.join("replaced/1234"));
+    home.run(&["start"], 4);
+    assert!(journal.exists());
+    restore(&kept);
+    home.run(&["start"], 4);
+    assert_eq!(fs::read(home.0.join(DB)).unwrap(), b"damaged original");
+    assert!(!journal.exists());
+    assert!(!home.0.join("engine.json").exists());
+    assert!(!home.0.join("owner.token").exists());
+    home.check(7);
+}
+
+#[test]
+fn malformed_pending_requests_stay_available_for_recovery_without_starting_services() {
+    let home = Home::new();
+    drop(home.database());
+    fs::write(home.0.join("engine.lock"), "").unwrap();
+    for invalid in ["broken", r#"{"from":"../foreign","before":"chausar-3","asked_at":1}"#] {
+        fs::write(home.0.join("restore-request.json"), invalid).unwrap();
+        let before = files(&home.0);
+        home.check(6);
+        home.run(&["start"], 4);
+        assert_eq!(files(&home.0), before);
+        assert!(!home.0.join("engine.json").exists());
+    }
 }

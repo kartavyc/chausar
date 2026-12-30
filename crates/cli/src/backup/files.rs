@@ -278,18 +278,31 @@ pub fn verify(dir: &Path, s: &Summary) -> anyhow::Result<()> {
     if sum != s.sha256 {
         bail!("the backup's list of files has changed since it was made; it cannot be trusted");
     }
+    let mut count = 0;
+    let mut bytes = 0_u64;
+    let data = dir.join(DATA);
     for e in &listing {
-        let p = dir.join(DATA).join(checked(&e.p)?);
+        let p = data.join(checked(&e.p)?);
+        for parent in p.ancestors().skip(1).take_while(|p| *p != dir) {
+            if !parent.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                bail!("the backup's copy of {} has an unavailable folder", e.p);
+            }
+        }
         let m = std::fs::symlink_metadata(&p).ok();
         match (&e.sha, m) {
             (None, Some(m)) if m.is_dir() => {}
             (Some(sha), Some(m)) if m.is_file() => {
+                count += 1;
+                bytes = bytes.checked_add(m.len()).context("the backup's size is invalid")?;
                 if m.len() != e.size || &super::sha256_file(&p)? != sha {
                     bail!("the backup's copy of {} has changed since it was made", e.p);
                 }
             }
             _ => bail!("the backup's copy of {} is missing", e.p),
         }
+    }
+    if count != s.count || bytes != s.bytes {
+        bail!("the backup's file count or size does not match its contents");
     }
     Ok(())
 }

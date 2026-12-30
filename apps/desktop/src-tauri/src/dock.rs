@@ -49,7 +49,9 @@ pub fn toggle(app: &AppHandle) {
         let _ = hide(&w);
         return;
     }
-    if let Err(e) = open(app) {
+    if crate::ready_to_open(app)
+        && let Err(e) = open(app)
+    {
         eprintln!("Agent dock: {e}");
     }
 }

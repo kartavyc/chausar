@@ -174,10 +174,12 @@ pub async fn watchdog(k: chausar_kernel::Kernel) {
 }
 
 /// Start `chausar serve` for this home in the background and wait until it answers.
-pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<EngineInfo> {
+/// None means the child refused the data before it opened a listener.
+/// Preserve that verdict through the start command for the native dialog.
+pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<Option<EngineInfo>> {
     args.check_reach()?;
     if let Some(info) = running(home) {
-        return reuse_running(info, args);
+        return reuse_running(info, args).map(Some);
     }
     let logs = home.join("logs");
     std::fs::create_dir_all(&logs)?;
@@ -193,11 +195,14 @@ pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<Eng
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_secs(30) {
         if let Some(status) = child.try_wait()? {
+            if status.code() == Some(crate::engine::EXIT_DAMAGED) {
+                return Ok(None);
+            }
             if (args.openai_compat || args.mcp_client)
                 && status.code() == Some(EXIT_RUNNING)
                 && let Some(info) = running(home)
             {
-                return reuse_running(info, args);
+                return reuse_running(info, args).map(Some);
             }
             let tail = crate::admin::tail(&logs.join("engine.out"), 15).unwrap_or_default();
             return Err(anyhow!("the engine stopped straight away ({status}).\n{tail}"));
@@ -205,7 +210,7 @@ pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<Eng
         if let Some(info) = read_info(home).filter(|i| i.pid == child.id())
             && crate::admin::health(&info.url).await.is_ok()
         {
-            return Ok(info);
+            return Ok(Some(info));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

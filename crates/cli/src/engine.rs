@@ -127,6 +127,23 @@ pub enum EngineCmd {
     /// Offline desktop inspection. Only a fixed exit code leaves the check.
     #[command(hide = true)]
     DatabaseCheck,
+    /// Local recovery only. Return one checked copy, never paths or diagnostic text.
+    #[command(hide = true)]
+    DatabaseReview {
+        #[arg(long)]
+        before: Option<i64>,
+        #[arg(long, conflicts_with = "before")]
+        fresh: bool,
+    },
+    #[command(hide = true)]
+    DatabaseReplace {
+        #[arg(long)]
+        review: String,
+        #[arg(long, required_unless_present = "fresh", conflicts_with = "fresh")]
+        backup: Option<i64>,
+        #[arg(long)]
+        fresh: bool,
+    },
     /// Replace the data and files with a backup, after checking it. What was there is kept aside
     /// in <home>/replaced/. A backup made before files were included leaves the files as they are.
     Restore {
@@ -227,11 +244,24 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
     match cmd {
         EngineCmd::Serve(a) => return serve_engine(home, a).await,
         EngineCmd::Start(a) => {
+            // A crash can leave the original in replaced/ with no database at
+            // the normal path. Do not reject it (or initialize a new home)
+            // before the same locked recovery used by serve has run.
+            if backup::restore_pending(&home) {
+                let daemon::Locked::Mine(_lock) = daemon::lock(&home)? else {
+                    return Ok(EXIT_RUNNING);
+                };
+                if !resume_restore(&home) {
+                    return Ok(EXIT_DAMAGED);
+                }
+            }
             if let Err(d) = backup::check_database(&home) {
                 eprintln!("{}", backup::explain(&home, &d));
                 return Ok(EXIT_DAMAGED);
             }
-            let info = daemon::start_detached(&home, &a).await?;
+            let Some(info) = daemon::start_detached(&home, &a).await? else {
+                return Ok(EXIT_DAMAGED);
+            };
             println!("Chausar is running at {} (process {}, version {}).", info.url, info.pid, info.version);
             if a.openai_compat {
                 println!("The OpenAI-compatible API is enabled.");
@@ -314,6 +344,12 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
                 };
                 println!("{}  {} KB  {files}  version {}", b.dir.display(), b.bytes / 1024, m.engine_version);
             }
+        }
+        EngineCmd::DatabaseReview { before, fresh } => {
+            return Ok(backup::review::preview(&home, before, fresh));
+        }
+        EngineCmd::DatabaseReplace { review, backup, fresh } => {
+            return Ok(backup::review::replace(&home, &review, backup, fresh));
         }
         EngineCmd::DatabaseCheck => return Ok(backup::inspection::check(&home) as i32),
         EngineCmd::Restore { if_damaged: true, .. } => {
@@ -423,6 +459,16 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
     Ok(0)
 }
 
+fn resume_restore(home: &Path) -> bool {
+    if crate::restore::on_start(home).is_err()
+        || !matches!(backup::inspection::size(&home.join(backup::RESTORING)), Ok(None))
+    {
+        eprintln!("Chausar could not finish an interrupted restore. Keep the data folder and try again.");
+        return false;
+    }
+    true
+}
+
 async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
     a.check_reach()?;
     let lock = match daemon::lock(&home)? {
@@ -440,7 +486,9 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
     crate::logging::init(Some(&home.join("logs")))?;
     // A restore stopped part way is finished or undone, and one asked for is carried out, before
     // anything opens the database.
-    crate::restore::on_start(&home)?;
+    if !resume_restore(&home) {
+        return Ok(EXIT_DAMAGED);
+    }
     if let Err(d) = backup::check_database(&home) {
         let text = backup::explain(&home, &d);
         tracing::error!(problem = %d.problem, "data file damaged; not starting");

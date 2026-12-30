@@ -1,8 +1,9 @@
 //! Local owner recovery runs before a window or login is available. Only a
 //! failed startup check and the native tray can enter it. No webview command.
 pub(crate) mod check;
+mod dialog;
 
-use crate::engine::Engine;
+use crate::engine::{Conn, Engine, Problem};
 use crate::locale::{
     self,
     decision::{Answer, Decision},
@@ -13,7 +14,6 @@ use check::{Finding, Phase, Snapshot, inspect};
 use std::sync::{Arc, Mutex, atomic::Ordering};
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 pub struct Recovery {
     status: MenuItem<Wry>,
@@ -26,8 +26,32 @@ impl Recovery {
     }
 
     pub fn paused(&self) -> bool {
-        !matches!(*self.phase.lock().unwrap(), Phase::Running)
+        matches!(*self.phase.lock().unwrap(), Phase::Reviewing | Phase::Later(_))
     }
+
+    pub fn poll(&self, engine: &Engine) -> Result<Option<Conn>, Problem> {
+        poll(&self.phase, || engine.ensure())
+    }
+}
+
+// A retry goes through the original supervisor exactly once. Even a
+// different failure (e.g. a failed attachment) must return control to the
+// owner, never leave them with an invisible app retrying in the background.
+fn poll(
+    phase: &Mutex<Phase>,
+    ensure: impl FnOnce() -> Result<Option<Conn>, Problem>,
+) -> Result<Option<Conn>, Problem> {
+    if matches!(*phase.lock().unwrap(), Phase::Reviewing | Phase::Later(_)) {
+        return Ok(None);
+    }
+    let result = ensure();
+    let mut state = phase.lock().unwrap();
+    match &result {
+        Ok(Some(_)) => *state = Phase::Running,
+        Err(Problem::Other(_)) if matches!(*state, Phase::Retrying(_)) => return Err(Problem::Damaged),
+        _ => {}
+    }
+    result
 }
 
 pub fn damaged(app: &AppHandle) {
@@ -42,6 +66,7 @@ fn begin(app: &AppHandle, from_tray: bool) {
     let recovery = app.state::<Recovery>();
     let engine = app.state::<Arc<Engine>>().inner().clone();
     let Some(previous) = recovery.phase.lock().unwrap().begin(from_tray) else { return };
+    let retry = if let Phase::Retrying(hindi) = previous { Some(hindi) } else { None };
     let failed = match previous {
         Phase::Later(snapshot) => snapshot,
         _ => Snapshot::read(&engine.home),
@@ -51,9 +76,11 @@ fn begin(app: &AppHandle, from_tray: bool) {
         let recovery = app.state::<Recovery>();
         let _ = recovery.status.set_enabled(false);
         Status::Message("Database check").publish(&app);
-        if available(&engine) && review(&app, &engine, failed) {
+        let preferred = retry.unwrap_or_else(|| locale::hindi(&app));
+        let result = dialog::review(&engine, failed, preferred, retry.is_some(), |prompt| prompt.ask(&app));
+        if let Some(hindi) = result {
             Status::Message("Starting").publish(&app);
-            *recovery.phase.lock().unwrap() = Phase::Running;
+            *recovery.phase.lock().unwrap() = Phase::Retrying(hindi);
         } else {
             Status::Message("Check database…").publish(&app);
             *recovery.phase.lock().unwrap() = Phase::Later(failed);
@@ -136,6 +163,21 @@ fn failure(hindi: bool, code: Option<i32>) -> &'static str {
             "Chausar couldn't find a local backup. Check that the drive with your backups is connected and try again.",
             "Chausar को स्थानीय बैकअप नहीं मिला। देखें कि बैकअप वाली ड्राइव जुड़ी है, फिर कोशिश करें।",
         ),
+        Some(11) => text(
+            hindi,
+            "The backup is incomplete or has changed. Keep the original data and look for another backup.",
+            "बैकअप अधूरा है या बदल गया है। मूल डेटा सँभालकर रखें और दूसरा बैकअप देखें।",
+        ),
+        Some(12) => text(
+            hindi,
+            "Chausar couldn't match this backup to this profile. Check the original profile and its backups.",
+            "Chausar इस बैकअप का मिलान इस प्रोफ़ाइल से नहीं कर सका। मूल प्रोफ़ाइल और उसके बैकअप जाँचें।",
+        ),
+        Some(13) => text(
+            hindi,
+            "Chausar put the backup in place but couldn't verify the restored database. Keep the backup and the original in the replaced folder. Check the database again.",
+            "बैकअप बहाल हुआ लेकिन डेटाबेस की पुष्टि नहीं हो सकी। बैकअप और replaced फ़ोल्डर में रखा मूल डेटा सँभालकर रखें। डेटाबेस फिर जाँचें।",
+        ),
         Some(10) => text(
             hindi,
             "Chausar couldn't read the database records needed for a safe restore. Keep the original file and backup and get help recovering the data.",
@@ -146,101 +188,6 @@ fn failure(hindi: bool, code: Option<i32>) -> &'static str {
             "Recovery failed. Check available disk space and whether you have a usable backup before trying again.",
             "डेटा वापस नहीं मिला। फिर कोशिश करने से पहले डिस्क में खाली जगह और उपयोगी बैकअप की जाँच करें।",
         ),
-    }
-}
-
-// Run only on the recovery worker. Retry releases the normal supervisor,
-// never a second start process or a write to the user's stop flag.
-fn review(app: &AppHandle, engine: &Engine, failed: Option<Snapshot>) -> bool {
-    let preferred = locale::hindi(app);
-    let Some(hindi) = language(preferred, initial(preferred).ask(app)) else { return false };
-    let t = |en, hi| text(hindi, en, hi);
-    let later = t("Decide later", "बाद में");
-    let retry = t("Try again", "फिर कोशिश करें");
-    loop {
-        if !available(engine) {
-            return false;
-        }
-        let finding = inspect(&engine.home, failed, || engine.check_database());
-        if !available(engine) {
-            return false;
-        }
-        let message = report(hindi, finding);
-        let title = t("Database check", "डेटाबेस जाँच");
-        if !finding.offers_recovery() {
-            if !app
-                .dialog()
-                .message(message)
-                .title(title)
-                .buttons(MessageDialogButtons::OkCancelCustom(retry.into(), later.into()))
-                .blocking_show()
-            {
-                return false;
-            }
-            if matches!(finding, Finding::Healthy | Finding::Changed | Finding::Pending)
-                && Snapshot::read(&engine.home).is_some()
-            {
-                return available(engine);
-            }
-            continue;
-        }
-        let review = Decision {
-            title,
-            message,
-            first: retry,
-            second: t("Recovery options", "डेटा वापस पाएँ"),
-            cancel: later,
-        };
-        match review.ask(app) {
-            Answer::Cancel => return false,
-            Answer::First if Snapshot::read(&engine.home).is_some() => return available(engine),
-            Answer::First => continue,
-            Answer::Second => {}
-        }
-        let replace = Decision {
-            title: "Chausar",
-            message: t(
-                "Both options keep the damaged file. Restoring replaces data and any files included in the latest backup across all local workspaces. Start empty only if you have no usable backup.",
-                "दोनों विकल्पों में खराब फ़ाइल सुरक्षित रहेगी। सबसे हाल के बैकअप से सभी स्थानीय कार्यस्थलों का डेटा और बैकअप में शामिल फ़ाइलें बदल जाएँगी। कोई उपयोगी बैकअप न हो तभी खाली डेटा से शुरू करें।",
-            ),
-            first: t("Restore backup", "बैकअप से बहाल करें"),
-            second: t("Start empty", "खाली डेटा से शुरू करें"),
-            cancel: t("Back", "वापस"),
-        };
-        let restore = match replace.ask(app) {
-            Answer::Cancel => continue,
-            Answer::First => true,
-            Answer::Second => false,
-        };
-        // Other native backends choose the first action by default. Require
-        // a separate non-default choice before replacing anything there.
-        #[cfg(not(target_os = "macos"))]
-        {
-            let confirm = Decision {
-                title: "Chausar",
-                message: t("Replace data in all local workspaces?", "सभी स्थानीय कार्यस्थलों का डेटा बदलें?"),
-                first: t("Back", "वापस"),
-                second: if restore { replace.first } else { replace.second },
-                cancel: locale::cancel(hindi),
-            };
-            if confirm.ask(app) != Answer::Second {
-                continue;
-            }
-        }
-        if !available(engine) || !check::can_replace(&engine.home, failed) {
-            continue;
-        }
-        let code = engine.recover_database(restore);
-        if code == Some(0) {
-            return true;
-        }
-        let message = failure(hindi, code);
-        app.dialog()
-            .message(message)
-            .title("Chausar")
-            .kind(MessageDialogKind::Error)
-            .buttons(locale::ok(hindi))
-            .blocking_show();
     }
 }
 
@@ -296,3 +243,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+mod routing;

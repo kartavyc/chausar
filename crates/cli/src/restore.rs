@@ -106,11 +106,13 @@ fn owner(c: &Ctx) -> Result<()> {
             .recovery("Ask the owner if you need it.")),
     }
 }
+fn backup_id(id: &str) -> bool {
+    id.strip_prefix("chausar-").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn folder(c: &Ctx, id: &str) -> Result<PathBuf> {
-    let ok =
-        id.strip_prefix("chausar-").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     let dir = c.k.home().root().join("backups").join(id);
-    if !ok || !dir.join("manifest.json").exists() {
+    if !backup_id(id) || !dir.join("manifest.json").exists() {
         return Err(Error::new(Code::NotFound, "There is no such backup."));
     }
     Ok(dir)
@@ -317,8 +319,16 @@ pub fn requested(home: &Path) -> bool {
 /// that was stopped part way, then carry out one that was asked for.
 pub fn on_start(home: &Path) -> anyhow::Result<()> {
     let now = chausar_kernel::Clock::System.now();
-    let req: Option<Request> =
-        std::fs::read(home.join(REQUEST)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let request = home.join(REQUEST);
+    let req = match backup::inspection::size(&request) {
+        Ok(None) => None,
+        Ok(Some(1..=16384)) => {
+            let q: Request = serde_json::from_slice(&std::fs::read(&request)?)?;
+            anyhow::ensure!(backup_id(&q.from) && backup_id(&q.before), "invalid restore request");
+            Some(q)
+        }
+        _ => anyhow::bail!("cannot read the restore request"),
+    };
     let created = |id: &str| {
         backup::list(home).into_iter().find(|(b, _)| b.dir.ends_with(id)).map(|(b, _)| b.created_at)
     };
@@ -344,13 +354,12 @@ pub fn on_start(home: &Path) -> anyhow::Result<()> {
                 Restored { problem: Some("It was stopped part way, so nothing was changed.".into()), ..r }
             });
         }
-        let _ = std::fs::remove_file(home.join(REQUEST));
+        if req.is_some() {
+            std::fs::remove_file(request)?;
+        }
         return Ok(());
     }
-    let Some(q) = req else {
-        let _ = std::fs::remove_file(home.join(REQUEST));
-        return Ok(());
-    };
+    let Some(q) = req else { return Ok(()) };
     let dir = home.join("backups").join(&q.from);
     let done = backup::restore_locked(home, &dir);
     if let Err(e) = &done {

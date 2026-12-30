@@ -75,7 +75,16 @@ impl Finding {
     }
 }
 
+pub fn interrupted(home: &Path) -> bool {
+    ["restoring.json", "restore-request.json"].iter().any(
+        |name| !matches!(home.join(name).symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound),
+    )
+}
+
 pub fn inspect(home: &Path, failed: Option<Snapshot>, check: impl FnOnce() -> Option<i32>) -> Finding {
+    if interrupted(home) {
+        return Finding::Pending;
+    }
     let Some(current) = Snapshot::read(home) else { return Finding::Unavailable };
     if Some(current) != failed {
         return Finding::Changed;
@@ -97,13 +106,14 @@ pub fn inspect(home: &Path, failed: Option<Snapshot>, check: impl FnOnce() -> Op
 }
 
 pub fn can_replace(home: &Path, failed: Option<Snapshot>) -> bool {
-    failed.is_some() && Snapshot::read(home) == failed
+    !interrupted(home) && failed.is_some() && Snapshot::read(home) == failed
 }
 
 #[derive(Default)]
 pub enum Phase {
     #[default]
     Running,
+    Retrying(bool),
     Reviewing,
     Later(Option<Snapshot>),
 }
@@ -113,7 +123,9 @@ impl Phase {
     // the prompt and any subsequent action until it returns.
     pub fn begin(&mut self, from_tray: bool) -> Option<Self> {
         match (&*self, from_tray) {
-            (Self::Running, false) | (Self::Later(_), true) => Some(std::mem::replace(self, Self::Reviewing)),
+            (Self::Running | Self::Retrying(_), false) | (Self::Later(_), true) => {
+                Some(std::mem::replace(self, Self::Reviewing))
+            }
             _ => None,
         }
     }

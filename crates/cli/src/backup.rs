@@ -17,6 +17,7 @@ mod browser_signin_tests;
 mod files;
 pub mod inspection;
 pub mod objects;
+pub mod review;
 pub use files::NoRoom;
 
 use anyhow::{Context, anyhow, bail};
@@ -196,7 +197,7 @@ pub fn list(home: &Path) -> Vec<(BackupInfo, Manifest)> {
         .filter_map(|e| {
             let m: Manifest =
                 serde_json::from_slice(&std::fs::read(e.path().join("manifest.json")).ok()?).ok()?;
-            let bytes = m.bytes + m.files.as_ref().map_or(0, |f| f.bytes);
+            let bytes = m.bytes.checked_add(m.files.as_ref().map_or(0, |f| f.bytes))?;
             Some((BackupInfo { dir: e.path(), created_at: m.created_at, bytes }, m))
         })
         .collect();
@@ -219,12 +220,30 @@ pub fn verify(dir: &Path) -> anyhow::Result<Manifest> {
         &std::fs::read(dir.join("manifest.json")).context("this folder is not a Chausar backup")?,
     )
     .context("the backup's manifest is damaged")?;
+    verify_manifest(dir, m)
+}
+
+fn verify_manifest(dir: &Path, m: Manifest) -> anyhow::Result<Manifest> {
     let db = dir.join(DB);
     let sum = sha256_file(&db).context("the backup has no database file")?;
     if sum != m.sha256 {
         bail!("the backup has changed since it was made (checksum differs); it cannot be trusted");
     }
-    let c = open_ro(&db)?;
+    // A finished snapshot is self-contained. SQLite must never create
+    // shared memory or replay sidecars while the owner inspects a copy.
+    for suffix in ["-wal", "-shm", "-journal"] {
+        if !matches!(inspection::size(&dir.join(format!("{DB}{suffix}"))), Ok(None)) {
+            bail!("the backup database has unfinished changes");
+        }
+    }
+    let mut uri = reqwest::Url::from_file_path(db.canonicalize()?)
+        .map_err(|_| anyhow!("cannot open the backup database"))?;
+    uri.set_query(Some("immutable=1"));
+    let c = Connection::open_with_flags(
+        uri.as_str(),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )?;
+    c.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;")?;
     let check: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
     if check != "ok" {
         bail!("the backup's database is damaged: {check}");
@@ -255,6 +274,13 @@ pub fn restore(home: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
 pub const RESTORING: &str = "restoring.json";
 /// Where the backup's files wait, checked, before they are renamed into place.
 const STAGING: &str = "restoring-files";
+
+pub fn restore_pending(home: &Path) -> bool {
+    [RESTORING, crate::restore::REQUEST, "chausar.sqlite.restoring", STAGING]
+        .iter()
+        .any(|name| !matches!(inspection::size(&home.join(name)), Ok(None)))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Journal {
     from: PathBuf,
@@ -279,7 +305,18 @@ fn move_to(from: &Path, to: &Path) -> anyhow::Result<()> {
 }
 /// The steps of a restore; `until` stops after that step as a crash would (for tests).
 fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> {
-    let m = verify(dir)?;
+    restore_verified(home, dir, verify(dir)?, until, || Ok(()))
+}
+
+// Recovery keeps the exact manifest it verified. The staged database and
+// file copies are checked against it again before the first rename.
+fn restore_verified(
+    home: &Path,
+    dir: &Path,
+    m: Manifest,
+    until: u8,
+    unchanged: impl FnOnce() -> anyhow::Result<()>,
+) -> anyhow::Result<PathBuf> {
     if let (Some(k), Ok(cur)) = (&m.key, std::fs::read(home.join("key.json")))
         && let Ok(cur) = serde_json::from_slice::<serde_json::Value>(&cur)
         && cur.get("check") != k.get("check")
@@ -318,8 +355,11 @@ fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> 
     }
     // 2. Written down. 3. The current database moves aside, 4. then the current files. 5. The
     // backup's files take their place, and 6. its database last: once that is in, it is done.
-    let kept = home.join("replaced").join(now().to_string());
-    std::fs::create_dir_all(&kept)?;
+    unchanged().map_err(undo)?;
+    let parent = home.join("replaced");
+    std::fs::create_dir_all(&parent)?;
+    let kept = parent.join(now().to_string());
+    std::fs::create_dir(&kept)?;
     let trees = m.files.as_ref().map(|f| f.trees.clone()).unwrap_or_default();
     let j = Journal { from: dir.to_path_buf(), kept: kept.clone(), trees: trees.clone() };
     crate::daemon::write_atomic(&home.join(RESTORING), &serde_json::to_vec_pretty(&j)?)?;
@@ -550,15 +590,36 @@ pub fn can_come_back(home: &Path, dir: &Path) -> anyhow::Result<()> {
 /// `Some(false)` when one was undone, `None` when there was none.
 pub fn recover(home: &Path) -> anyhow::Result<Option<bool>> {
     let tmp = home.join(format!("{DB}.restoring"));
-    let Ok(bytes) = std::fs::read(home.join(RESTORING)) else {
+    let journal = home.join(RESTORING);
+    if inspection::size(&journal).map_err(|_| anyhow!("cannot inspect the restore journal"))?.is_none() {
         // Stopped while the copies were made, before anything was written down: only copies to drop.
         let _ = std::fs::remove_file(&tmp);
         let _ = std::fs::remove_dir_all(home.join(STAGING));
         return Ok(None);
     };
-    let j: Journal = serde_json::from_slice(&bytes).context("the note of a restore under way is damaged")?;
+    let j: Journal = serde_json::from_slice(&std::fs::read(journal)?)
+        .context("the note of a restore under way is damaged")?;
+    if j.kept.parent() != Some(home.join("replaced").as_path())
+        || !j.kept.file_name().and_then(|s| s.to_str()).is_some_and(|s| s.parse::<u64>().is_ok())
+        || !j.trees.iter().all(|t| files::TREES.contains(&t.as_str()))
+        || j.kept.is_symlink()
+        || j.kept.join(DB).is_symlink()
+        || home.join(DB).is_symlink()
+        || tmp.is_symlink()
+        || home.join("replaced").is_symlink()
+        || home.join(STAGING).is_symlink()
+    {
+        bail!("cannot identify the original data for this restore");
+    }
     let staging = home.join(STAGING);
-    let done = !tmp.exists() && home.join(DB).exists();
+    let done = !tmp.try_exists()? && home.join(DB).try_exists()?;
+    if !done
+        && home.join(DAMAGED).try_exists()?
+        && !home.join(DB).try_exists()?
+        && !j.kept.join(DB).try_exists()?
+    {
+        bail!("the original database is missing during recovery");
+    }
     if !done {
         // Back the way it came: the backup's trees go back to the staging folder (every tree had a
         // folder there, so one missing there is in place), then what was kept aside returns.

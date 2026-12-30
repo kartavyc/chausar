@@ -45,7 +45,7 @@ use deep_link::{PageRequest, app_path, page_request};
 use engine::{Conn, Engine, Problem, local_engines};
 use locale::{menu, text};
 use serde_json::{Value, json};
-use startup::{Milestone, Startup};
+use startup::{Launch, Milestone, Startup};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -262,9 +262,19 @@ fn graphics_help(app: &AppHandle, failed: bool) {
     }
 }
 
+fn ready_to_open(app: &AppHandle) -> bool {
+    if app.state::<Arc<Engine>>().connection().is_some() {
+        return true;
+    }
+    if app.try_state::<database_recovery::Recovery>().is_some_and(|r| r.paused()) {
+        database_recovery::reopen(app);
+    }
+    false
+}
+
 fn show_main(app: &AppHandle) {
     let main = app.get_webview_window("main");
-    if main.is_none() && app.state::<Arc<Engine>>().conn().is_none() {
+    if !ready_to_open(app) {
         return;
     }
     let pending = app.state::<LaunchLink>();
@@ -315,6 +325,9 @@ fn navigate(app: &AppHandle, path: String) {
 }
 static WINDOWS: AtomicU32 = AtomicU32::new(1);
 fn new_window(app: &AppHandle, url: WebviewUrl) {
+    if !ready_to_open(app) {
+        return;
+    }
     let n = WINDOWS.fetch_add(1, Ordering::Relaxed);
     let _ =
         window(app, &format!("main-{n}"), url).inner_size(1100.0, 760.0).min_inner_size(380.0, 480.0).build();
@@ -441,10 +454,10 @@ fn tell(app: &AppHandle, e: &Engine, history: &mut HashMap<String, HashSet<Strin
     }
 }
 
-fn supervise(app: AppHandle, mut launch_page: Option<String>) {
+fn supervise(app: AppHandle, launch_page: Option<String>) {
     let e = app.state::<Arc<Engine>>().inner().clone();
     let mut told = HashMap::new();
-    let mut opened = false;
+    let mut launch = Launch::Open(launch_page);
     let recovery = app.state::<database_recovery::Recovery>();
     let mut round: u32 = 0;
     let mut use_of_computer = computer::Monitor::default();
@@ -452,36 +465,42 @@ fn supervise(app: AppHandle, mut launch_page: Option<String>) {
         #[cfg(target_os = "macos")]
         awake::mac::poll(&app);
         local_engines::reap(&app);
-        let connection = if recovery.paused() { Ok(None) } else { e.ensure() };
+        let connection = recovery.poll(&e);
         let offline = match &connection {
             Err(Problem::Other(message)) => Some(*message),
             Ok(_) if !recovery.paused() => Some("Activity unavailable"),
             _ => None,
         };
-        match connection {
-            Ok(Some(c)) => {
-                if !opened {
-                    opened = true;
-                    // The first window opens once there is an engine to talk to.
-                    let a = app.clone();
-                    let page = launch_page.take();
-                    let target = page.as_deref().map(page_apps::label).unwrap_or_else(|| "main".into());
-                    app.state::<Startup>().record(Milestone::Connected(target));
-                    let _ = app.run_on_main_thread(move || match page {
-                        Some(id) => page_apps::open(&a, &id),
-                        None => show_main(&a),
-                    });
-                } else {
-                    let _ = app.emit("engine-changed", json!({ "url": c.url, "version": c.version }));
-                    let a = app.clone();
-                    let _ = app.run_on_main_thread(move || relink(&a));
-                }
+        match launch.route(connection) {
+            Ok(Some((Launch::Open(page), _))) => {
+                #[cfg(desktop)]
+                updates::start(&app);
+                // The first window opens once there is an engine to talk to.
+                let a = app.clone();
+                let target = page.as_deref().map(page_apps::label).unwrap_or_else(|| "main".into());
+                app.state::<Startup>().record(Milestone::Connected(target));
+                let _ = app.run_on_main_thread(move || match page {
+                    Some(id) => page_apps::open(&a, &id),
+                    None => show_main(&a),
+                });
+            }
+            Ok(Some((Launch::Relink, c))) => {
+                let _ = app.emit("engine-changed", json!({ "url": c.url, "version": c.version }));
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    relink(&a);
+                    if a.state::<LaunchLink>().0.lock().unwrap().is_some() {
+                        show_main(&a);
+                    }
+                });
             }
             Ok(None) | Err(Problem::Other(_)) => {}
             Err(Problem::Damaged) => database_recovery::damaged(&app),
         }
         let health_checked = std::time::Instant::now();
-        if let Some(h) = e.call("system.health", json!({})) {
+        if !recovery.paused()
+            && let Some(h) = e.call("system.health", json!({}))
+        {
             let jobs = &h["jobs"];
             let running = jobs["running"].as_u64().unwrap_or(0);
             let queued =
@@ -824,8 +843,6 @@ pub fn run() {
             std::thread::spawn(move || tray::run(h3));
             let page = page_apps::launched(std::env::args_os().map(|a| a.to_string_lossy().into_owned()));
             std::thread::spawn(move || supervise(h, page));
-            #[cfg(desktop)]
-            updates::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {

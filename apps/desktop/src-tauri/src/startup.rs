@@ -4,6 +4,20 @@ use std::io::Write;
 use std::sync::OnceLock;
 use std::time::Instant;
 
+/// Consume the requested launch target only on the first verified attachment.
+/// A retry, deferred review or failed connection leaves it pending.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Launch {
+    Open(Option<String>),
+    Relink,
+}
+
+impl Launch {
+    pub fn route<T, E>(&mut self, connection: Result<Option<T>, E>) -> Result<Option<(Self, T)>, E> {
+        Ok(connection?.map(|verified| (std::mem::replace(self, Self::Relink), verified)))
+    }
+}
+
 pub(crate) struct Startup {
     start: Instant,
     target: OnceLock<String>,
@@ -53,6 +67,19 @@ impl Startup {
 mod tests {
     use super::{Milestone::*, Startup};
     use std::time::Duration;
+
+    #[test]
+    fn a_deferred_or_repeated_failure_keeps_the_original_launch_until_attachment() {
+        for target in [None, Some("page-app-fixture".to_string())] {
+            let mut launch = super::Launch::Open(target.clone());
+            for _ in 0..2 {
+                assert_eq!(launch.route::<(), _>(Err("unsafe")), Err("unsafe"));
+                assert_eq!(launch.route::<(), ()>(Ok(None)), Ok(None));
+            }
+            assert_eq!(launch.route::<_, ()>(Ok(Some(1))), Ok(Some((super::Launch::Open(target), 1))));
+            assert_eq!(launch.route::<_, ()>(Ok(Some(2))), Ok(Some((super::Launch::Relink, 2))));
+        }
+    }
 
     #[test]
     fn launch_needs_no_sign_in_and_only_counts_the_first_local_finish_after_attach() {

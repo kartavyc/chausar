@@ -21,7 +21,7 @@ pub enum Finding {
     InvalidHeader = 7,
 }
 
-pub(super) fn size(path: &Path) -> Result<Option<u64>, Finding> {
+pub(crate) fn size(path: &Path) -> Result<Option<u64>, Finding> {
     match path.symlink_metadata() {
         Ok(m) if m.is_file() => {
             #[cfg(windows)]
@@ -54,15 +54,15 @@ pub fn check(home: &Path) -> Finding {
     inspect(home, lock.is_some()).err().unwrap_or(Finding::Healthy)
 }
 
-fn inspect(home: &Path, stopped: bool) -> Result<(), Finding> {
+pub(super) fn inspect(home: &Path, stopped: bool) -> Result<(), Finding> {
+    if size(&home.join(RESTORING))?.is_some() || size(&home.join(crate::restore::REQUEST))?.is_some() {
+        return Err(Finding::Pending);
+    }
     let db = home.join(DB);
     let Some(length) = size(&db)? else { return Err(Finding::Unavailable) };
     let wal = size(&home.join(format!("{DB}-wal")))?;
     let shm = size(&home.join(format!("{DB}-shm")))?;
-    if size(&home.join(format!("{DB}-journal")))?.is_some()
-        || size(&home.join(RESTORING))?.is_some()
-        || size(&home.join(crate::restore::REQUEST))?.is_some()
-    {
+    if size(&home.join(format!("{DB}-journal")))?.is_some() {
         return Err(Finding::Pending);
     }
     let mut header = [0; 20];
@@ -122,6 +122,10 @@ pub enum Action {
 /// engine lock held through the existing journalled restore or move aside.
 pub fn recover(home: &Path, action: Action) -> i32 {
     let Ok(daemon::Locked::Mine(_lock)) = daemon::lock(home) else { return Finding::Busy as i32 };
+    recover_locked(home, action)
+}
+
+pub(super) fn recover_locked(home: &Path, action: Action) -> i32 {
     match inspect(home, true) {
         Err(Finding::Damaged | Finding::InvalidHeader) => {}
         Err(Finding::Busy) => return Finding::Busy as i32,
@@ -130,24 +134,7 @@ pub fn recover(home: &Path, action: Action) -> i32 {
     match action {
         Action::Restore => {
             let Some(backup) = super::latest(home) else { return 8 };
-            if let Err(error) = super::restore_locked(home, &backup.dir) {
-                // A failure between renames can leave the database in replaced/.
-                // Roll the journal back before offering another check.
-                if home.join(RESTORING).exists() && matches!(super::recover(home), Ok(Some(true))) {
-                    return 0;
-                }
-                // The normal restore checks need to read workspace move
-                // history. Never bypass them when the file is unreadable.
-                if let Some(e) = error.downcast_ref::<rusqlite::Error>()
-                    && matches!(
-                        e.sqlite_error_code(),
-                        Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
-                    )
-                {
-                    return 10;
-                }
-                return 9;
-            }
+            return restored(home, super::restore_locked(home, &backup.dir));
         }
         Action::Fresh => {
             if super::set_aside(home, "damaged").is_err() {
@@ -155,6 +142,25 @@ pub fn recover(home: &Path, action: Action) -> i32 {
             }
             let _ = fs::remove_file(home.join(super::DAMAGED));
         }
+    }
+    0
+}
+
+pub(super) fn restored(home: &Path, result: anyhow::Result<std::path::PathBuf>) -> i32 {
+    if let Err(error) = result {
+        // A failure between renames can leave the database in replaced/.
+        // Roll the journal back before offering another check.
+        if home.join(RESTORING).exists() && matches!(super::recover(home), Ok(Some(true))) {
+            return 0;
+        }
+        // The normal restore checks need to read workspace move
+        // history. Never bypass them when the file is unreadable.
+        if let Some(e) = error.downcast_ref::<rusqlite::Error>()
+            && matches!(e.sqlite_error_code(), Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt))
+        {
+            return 10;
+        }
+        return 9;
     }
     0
 }

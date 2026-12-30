@@ -137,8 +137,21 @@ command say so before, and the files stay as they are now.
 
 ### When the database is damaged
 
-The engine does not start, says what is wrong and which backup is the latest, and leaves the
-damaged file untouched. Then:
+On the desktop, Chausar stays in safe mode. Choose **Check database** in English or Hindi.
+If the file is busy, close the other app and choose **Try again**. To wait, choose **Decide later**
+and reopen the check from the menu bar. A restore interrupted by a shutdown finishes or rolls
+back before the server can start.
+
+For confirmed damage, choose **Recovery options** and **Check backups**. Chausar checks the
+database and files and matches the backup to this profile's key record. Check the local date
+and file count. Choose **Check older** for another copy, or **Review this copy** to see what
+will change. Only **Restore now** replaces data across all local workspaces. The selected
+backup stays in place and the old data moves to `<home>/replaced/`. Chausar checks the result
+before reopening. If the profile cannot be matched or the workspace move history cannot be
+read, keep the entire folder for recovery.
+
+From the command line, the stopped engine reports the problem and the latest backup.
+To use that copy, run
 
 ```sh
 chausar restore --latest     # the damaged file is kept in <home>/replaced/

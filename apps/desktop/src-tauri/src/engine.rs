@@ -3,6 +3,7 @@
 //! windows close and even after the app quits (if the person chooses). A supervisor restarts it if
 //! it dies and replaces it when its version differs from the bundled one.
 
+pub(crate) mod database;
 mod listener;
 pub(crate) mod local_engines;
 mod quit;
@@ -124,6 +125,9 @@ impl Engine {
             return None;
         }
         let e = &s["engine"];
+        if Path::new(e["home"].as_str()?) != self.home {
+            return None;
+        }
         let token = std::fs::read_to_string(self.home.join("owner.token")).ok()?.trim().to_string();
         Some(Conn {
             url: e["url"].as_str()?.to_string(),
@@ -194,6 +198,9 @@ impl Engine {
         if current.is_none() && !self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
             self.start()?;
             current = self.read_conn();
+            if current.is_none() && !self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Problem::Other("Could not start the engine."));
+            }
         }
         // The CLI may return success for an existing process, including one that won
         // a concurrent start. Check what is actually listening before sharing a token.
@@ -273,15 +280,10 @@ impl Engine {
     pub fn check_database(&self) -> Option<i32> {
         quiet_status(self.cmd().arg("database-check")).ok()?.code()
     }
-
-    pub fn recover_database(&self, restore: bool) -> Option<i32> {
-        let args = if restore { ["restore", "--latest"] } else { ["recover", "--fresh"] };
-        quiet_status(self.cmd().args(args).arg("--if-damaged")).ok()?.code()
-    }
 }
 
 // Startup and recovery can print private paths and arbitrary SQLite diagnostics.
-// Only the sidecar's exit status is part of the native recovery interface.
+// Checks and replacements expose exit status only. Review reads a fixed summary.
 fn quiet_status(cmd: &mut Command) -> std::io::Result<ExitStatus> {
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
 }
@@ -444,7 +446,7 @@ exit 4
 
     #[cfg(unix)]
     #[test]
-    fn the_native_check_never_runs_recovery_and_replacement_always_rechecks() {
+    fn the_native_check_never_runs_recovery() {
         let home = std::env::temp_dir().join(format!("chausar-inspect-{}", std::process::id()));
         let (bin, log) = counting_bin(&home);
         std::fs::write(
@@ -460,12 +462,6 @@ exit 3
         let engine = Engine { home: home.clone(), bin, ..Engine::new() };
         assert_eq!(engine.check_database(), Some(3));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "database-check");
-        assert_eq!(engine.recover_database(true), Some(3));
-        assert_eq!(engine.recover_database(false), Some(3));
-        assert_eq!(
-            std::fs::read_to_string(log).unwrap().lines().map(str::trim).collect::<Vec<_>>(),
-            ["database-check", "restore --latest --if-damaged", "recover --fresh --if-damaged"]
-        );
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -509,7 +505,7 @@ case "$3" in
     status)
         version=old
         if [ -f ready ]; then version=new; fi
-        echo '{"running":true,"engine":{"version":"'"$version"'","url":"'"$(cat url)"'","pid":123}}'
+        echo '{"running":true,"engine":{"home":"'"$2"'","version":"'"$version"'","url":"'"$(cat url)"'","pid":123}}'
         ;;
     stop) test -f can_stop ;;
     start) if [ -f can_update ]; then touch ready; fi ;;
