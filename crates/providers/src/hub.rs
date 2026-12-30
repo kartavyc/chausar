@@ -241,6 +241,36 @@ impl ProviderHub {
         crate::manage::sign_in_expiry::claim(tx, id, revision)
     }
 
+    /// Saved, unambiguous text models for a named, tested account. No discovery,
+    /// defaults or backups. Only the runtime can establish a review price.
+    pub fn review_models(
+        &self,
+        db: &Connection,
+        r: &Resolved,
+        now: chausar_kernel::Ms,
+    ) -> Result<Vec<String>> {
+        if !self.managed || !self.review_available(db, r, now)? {
+            return Ok(vec![]);
+        }
+        let p = store::get(db, &r.provider_id)?;
+        if !p.connected
+            || p.state != ProviderState::Ready
+            || p.answered_at.is_none()
+            || p.reach.client_id != r.client_id
+            || !self.may_work(db, &p, &r.workspace)?
+            || p.manual_model.is_some()
+            || p.capabilities.is_some_and(|c| c.sessions || c.executes)
+        {
+            return Ok(vec![]);
+        }
+        let mut models = BTreeMap::new();
+        for m in p.models {
+            let safe = !m.capabilities.sessions && !m.capabilities.executes && !m.id.trim().is_empty();
+            models.entry(m.id).and_modify(|unique| *unique = false).or_insert(safe);
+        }
+        Ok(models.into_iter().filter_map(|(id, safe)| safe.then_some(id)).collect())
+    }
+
     pub fn review_available(&self, db: &Connection, r: &Resolved, now: chausar_kernel::Ms) -> Result<bool> {
         if !self.managed {
             return Ok(true);

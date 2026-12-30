@@ -62,13 +62,23 @@ pub(super) struct Request {
     pub exact: Option<String>,
     #[serde(default)]
     pub review: Option<String>,
+    /// Exact batch requested before clearing, under the saved review budget.
+    #[serde(default)]
+    pub lower_cost: bool,
 }
 
 fn lane(id: &str) -> String {
     format!("learn:{id}")
 }
 
-fn schedule(tx: &Tx, c: &Conversation, w: &base::Workspace, at: Ms, exact: Option<String>) -> Result<()> {
+fn schedule(
+    tx: &Tx,
+    c: &Conversation,
+    w: &base::Workspace,
+    at: Ms,
+    exact: Option<String>,
+    lower_cost: bool,
+) -> Result<()> {
     let lane = lane(&c.id);
     let review = background_review::stamp(tx, &c.workspace_id, &c.agent_ids[0], &c.id)?;
     if exact.is_none() && review.is_none() {
@@ -81,6 +91,7 @@ fn schedule(tx: &Tx, c: &Conversation, w: &base::Workspace, at: Ms, exact: Optio
         archive: c.state == ConversationState::Archived,
         exact,
         review,
+        lower_cost,
     };
     let payload = serde_json::to_value(&request)?;
     // A previous release used only dedupe, with no lane. Adopt its pending
@@ -144,7 +155,7 @@ pub fn consider(tx: &Tx, run: &Run) -> Result<()> {
     let reached = timing.turns > 0 && Batch::next(tx, &c, i64::MAX)?.reaches(timing.turns);
     if reached || timing.idle_minutes > 0 {
         let at = if reached { tx.now } else { tx.now + i64::from(timing.idle_minutes) * MINUTE };
-        schedule(tx, &c, &w, at, None)?;
+        schedule(tx, &c, &w, at, None, false)?;
     }
     Ok(())
 }
@@ -154,7 +165,7 @@ pub fn archived(tx: &Tx, ws: &str, id: &str) -> Result<()> {
     if enabled(&w) && ReviewTiming::of(&w.settings).archive {
         let c = conversation::in_workspace(tx, ws, id)?;
         if available(tx, &c, true)? {
-            schedule(tx, &c, &w, tx.now, None)?;
+            schedule(tx, &c, &w, tx.now, None, false)?;
         }
     }
     Ok(())
@@ -203,6 +214,8 @@ fn settings(c: &Ctx, i: SetReviewTiming) -> Result<base::Workspace> {
 
 #[derive(Serialize, JsonSchema)]
 struct LearningReview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before_clear: Option<background_review::ClearReview>,
     replies: usize,
     key: Option<String>,
     provider_id: Option<String>,
@@ -212,7 +225,7 @@ struct LearningReview {
     reviewed_at: Option<Ms>,
 }
 
-fn status(db: &Connection, w: &base::Workspace, c: &Conversation) -> Result<LearningReview> {
+fn status(db: &Connection, ctx: &Ctx, w: &base::Workspace, c: &Conversation) -> Result<LearningReview> {
     if !enabled(w) || !direct(c) || c.state != ConversationState::Open {
         return Err(Error::new(Code::NotAllowedNow, "Choose an open one-to-one chat with learning enabled."));
     }
@@ -236,7 +249,16 @@ fn status(db: &Connection, w: &base::Workspace, c: &Conversation) -> Result<Lear
     } else {
         None
     };
+    let before_clear = match &key {
+        Some(key) => {
+            let source =
+                chausar_providers::Choice { provider_id: b.provider(), model: b.model(), effort: None };
+            background_review::before_clear(db, ctx, &c.agent_ids[0], &c.id, &source, key)?
+        }
+        None => None,
+    };
     Ok(LearningReview {
+        before_clear,
         replies: b.count(),
         key,
         provider_id: b.provider(),
@@ -250,6 +272,9 @@ fn status(db: &Connection, w: &base::Workspace, c: &Conversation) -> Result<Lear
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReviewChat {
+    /// Use the separately confirmed, budgeted choice with its own preview key.
+    #[serde(default)]
+    lower_cost: bool,
     id: String,
     key: String,
 }
@@ -264,7 +289,9 @@ pub(super) fn register(s: &mut Setup) {
         Op::read("skills.review_status", "See which replies are ready for learning").ui_only(),
         |c: Ctx, i: ById| async move {
             let ws = owner(&c)?;
-            c.read(|db| status(db, &base::workspace(db, ws)?, &conversation::in_workspace(db, ws, &i.id)?))
+            c.read(|db| {
+                status(db, &c, &base::workspace(db, ws)?, &conversation::in_workspace(db, ws, &i.id)?)
+            })
         },
     );
     s.ops.add(
@@ -274,12 +301,18 @@ pub(super) fn register(s: &mut Setup) {
             c.write(|tx| {
                 let w = base::workspace(tx, ws)?;
                 let conv = conversation::in_workspace(tx, ws, &i.id)?;
-                if status(tx, &w, &conv)?.key.as_ref() != Some(&i.key) {
+                let preview = status(tx, &c, &w, &conv)?;
+                let expected = if i.lower_cost {
+                    preview.before_clear.and_then(|pick| pick.key)
+                } else {
+                    preview.key.clone()
+                };
+                if expected.as_ref() != Some(&i.key) {
                     return Err(Error::conflict(
                         "These replies changed or a review has started. Check the chat again.",
                     ));
                 }
-                schedule(tx, &conv, &w, tx.now, Some(i.key))?;
+                schedule(tx, &conv, &w, tx.now, preview.key, i.lower_cost)?;
                 Ok(DONE)
             })
         },

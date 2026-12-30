@@ -51,7 +51,22 @@ vi.mock("@/features/ai/model-pick", () => ({
 type ModelPickProps = { list: Provider[]; usual: string; onChange: (v: Choice) => void };
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
-  Select: () => null,
+  Select: ({
+    label,
+    onChange,
+    options,
+  }: {
+    label: string;
+    onChange: (id: string) => void;
+    options: { value: string }[];
+  }) =>
+    label === "Compare models on this account only" ? (
+      <button
+        aria-label="scope"
+        data-values={options.map((o) => o.value).join(",")}
+        onClick={() => onChange("studio")}
+      />
+    ) : null,
   Input: () => null,
   Field: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Load: ({ query, children }: { query: { data: unknown }; children: (v: unknown) => React.ReactNode }) =>
@@ -215,4 +230,62 @@ it("is absent and never sent to an engine without it", async () => {
   await press(allow);
   expect(world.asked).not.toContainEqual(expect.objectContaining({ memory_ai: expect.anything() }));
   expect(world.sent.mock.calls[0]![0].enable).not.toHaveProperty("memory_ai");
+});
+
+const automatic = "Choose a lower-cost model automatically";
+const comparison = { provider_id: "studio", input_bytes: 16000, review_micros: 2000, agent_micros: 10000 };
+
+it("requires a named scope and a priced preview, and renews consent after a change", async () => {
+  world.saved = { ...base, memory_ai: { ...base.memory_ai, lower_cost: false } };
+  await show();
+  expect(on(automatic)).toBe(false);
+  await press(one);
+  await press(automatic);
+  expect(off(allow)).toBe(true);
+  expect(named("scope")?.getAttribute("data-values")).toBe("desk,studio");
+  await press("scope");
+  expect(world.asked.at(-1)).toEqual({
+    agent_id: "mira",
+    memory_ai: { provider_id: "studio" },
+    lower_cost: true,
+  });
+  expect(host.textContent).toContain("No lower-cost model with a verified price");
+  expect(host.textContent).toContain("it skips the review");
+  expect(off(both)).toBe(true);
+  world.reviewer = { ...reviewer, comparison };
+  await show();
+  expect(host.textContent).toContain("Studio · studio · small");
+  expect(host.textContent).toContain("16,000 bytes");
+  expect(host.textContent).toContain("$0.002");
+  await press(both);
+  world.reviewer = { ...reviewer, model: "tiny", comparison, seen: "new" };
+  await show();
+  expect(off(allow)).toBe(true);
+  await press(both);
+  await press(allow);
+  expect(world.sent.mock.calls[0]![0].enable.memory_ai).toEqual({
+    choice: { provider_id: "studio" },
+    seen: "new",
+    lower_cost: true,
+  });
+});
+
+it("restores the saved scope in Hindi and keeps the manual choice when leaving the preview", async () => {
+  world.saved = { ...base, memory_ai: { ...base.memory_ai, lower_cost: false, choice: small } };
+  world.reviewer = reviewer;
+  await show();
+  await press(automatic);
+  await press(automatic);
+  expect(world.asked.at(-1)).toEqual({ agent_id: "mira", memory_ai: small });
+  world.saved = {
+    ...base,
+    revision: "r2",
+    memory_ai: { ...base.memory_ai, lower_cost: true, choice: { provider_id: "studio" } },
+  };
+  world.reviewer = { ...reviewer, comparison };
+  await act(async () => prefs.set({ ...prefs.get(), language: "hi" }));
+  await show();
+  expect(on(memoryReviewAiHi[automatic])).toBe(true);
+  expect(host.textContent).toContain("बाइट");
+  expect(host.textContent).toContain("मिटाने से पहले");
 });

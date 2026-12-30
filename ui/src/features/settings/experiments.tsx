@@ -66,17 +66,34 @@ function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; r
     chat: saved.suggest_in_chat === true,
   });
   const supportsMemoryAi = saved.memory_ai !== undefined;
-  const [memoryAi, pickMemoryAi] = useState<Choice>(saved.memory_ai?.choice ?? {});
+  const [automatic, setAutomatic] = useState(saved.memory_ai?.lower_cost === true);
+  const [manual, pickManual] = useState<Choice>(
+    saved.memory_ai?.lower_cost ? {} : (saved.memory_ai?.choice ?? {}),
+  );
+  const [scope, pickScope] = useState<Choice>(
+    saved.memory_ai?.lower_cost ? (saved.memory_ai.choice ?? {}) : {},
+  );
+  const memoryAi = automatic ? scope : manual;
   const separate = supportsMemoryAi && !!memoryAi.provider_id;
-  const asked: AskMemoryAi = { agent_id: id, ...(separate && { memory_ai: memoryAi }) };
+  const asked: AskMemoryAi = {
+    agent_id: id,
+    ...(separate && { memory_ai: memoryAi }),
+    ...(automatic && { lower_cost: true }),
+  };
   const viewed = useOp("agents.background_reviews", asked, { enabled: !!id, topics });
   const choice: ReviewAccount | null | undefined =
     viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
   const viewedMemory: MemoryAiStatus | undefined =
     separate && viewed.isSuccess && !viewed.isFetching ? (viewed.data as WithMemoryAi).memory_ai : undefined;
-  const reviewer = viewedMemory?.selection;
+  const reviewer =
+    automatic && viewedMemory?.selection?.comparison?.provider_id !== scope.provider_id
+      ? undefined
+      : viewedMemory?.selection;
   // One agreement for everything shown. A change to either account asks again.
-  const terms = !choice || (separate && !reviewer) ? undefined : [choice.seen, reviewer?.seen].join(":");
+  const terms =
+    !choice || (automatic && !separate) || (separate && !reviewer)
+      ? undefined
+      : [choice.seen, reviewer?.seen].join(":");
   const accepted = !!terms && agreed === terms;
   const notice = !!choice && delivery.seen === choice.seen && delivery.notice;
   const inChat = !!choice && delivery.seen === choice.seen && delivery.chat;
@@ -137,10 +154,20 @@ function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; r
       {supportsMemoryAi && !!id && (
         <MemoryReviewAi
           value={memoryAi}
+          automatic={automatic}
+          onAutomatic={
+            saved.memory_ai?.lower_cost === undefined
+              ? undefined
+              : (on) => {
+                  setAutomatic(on);
+                  agree(undefined);
+                }
+          }
           checking={!viewed.isSuccess || viewed.isFetching}
           selection={reviewer}
           onChange={(next) => {
-            pickMemoryAi(next);
+            if (automatic) pickScope(next);
+            else pickManual(next);
             agree(undefined);
           }}
         />
@@ -232,7 +259,14 @@ function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; r
               proactive_messages: notice,
               ...(supportsReserve && { reserve_percent: percentage }),
               ...(supportsChat && { suggest_in_chat: inChat }),
-              ...(separate && reviewer && { memory_ai: { choice: memoryAi, seen: reviewer.seen } }),
+              ...(separate &&
+                reviewer && {
+                  memory_ai: {
+                    choice: memoryAi,
+                    seen: reviewer.seen,
+                    ...(automatic && { lower_cost: true }),
+                  },
+                }),
             };
             save.mutate({ previous: saved.revision, enable }, { onSettled: refresh });
           }}

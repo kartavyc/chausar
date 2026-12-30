@@ -253,3 +253,34 @@ it("explains the choice and the risk in Hindi", async () => {
     ],
   );
 });
+
+it("shows the priced destination and submits only its own key when asked", async () => {
+  const selection = {
+    provider: "Desk account",
+    model: "tiny",
+    seen: "seen",
+    comparison: { provider_id: "desk", input_bytes: 16000, agent_micros: 10000, review_micros: 2000 },
+  };
+  world.status = {
+    ...ready,
+    provider_id: "elsewhere",
+    before_clear: { key: "lower", selection },
+  } as LearningReview;
+  await show();
+  says("Desk account · desk · tiny");
+  says("$0.002");
+  silent("large");
+  expect(world.calls).toEqual([]);
+  await press(REVIEW);
+  expect(world.calls).toEqual([["skills.review_chat", { id: "chat", key: "lower", lower_cost: true }]]);
+});
+
+it("never substitutes the original model when the lower-cost choice is paused", async () => {
+  world.status = { ...ready, before_clear: { key: null, selection: null } } as LearningReview;
+  await show();
+  says("The lower-cost review is unavailable.");
+  silent("large");
+  expect(named(REVIEW)).toBeUndefined();
+  await press(CLEAR);
+  expect(world.calls).toEqual([["conversations.clear", { id: "chat" }]]);
+});

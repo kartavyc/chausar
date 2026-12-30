@@ -107,9 +107,17 @@ pub(crate) async fn review_on(c: &Ctx, mut t: Think, client: Resolved) -> Result
 
 /// Use exactly the client checked for this background request. Resolving a
 /// default again after the check could send history to a different account.
-pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<(Thought, Option<u64>)> {
+pub(crate) async fn background(c: &Ctx, t: Think, client: Resolved) -> Result<(Thought, Option<u64>)> {
+    background_guarded(c, t, client, None).await
+}
+pub(crate) async fn background_guarded(
+    c: &Ctx,
+    mut t: Think,
+    client: Resolved,
+    guard: Option<PromptGuard>,
+) -> Result<(Thought, Option<u64>)> {
     t.tools = None;
-    let answer = run(c, t, None, 1, Some(client), Mode::Background).await?;
+    let answer = run(c, t, guard, 1, Some(client), Mode::Background).await?;
     let cost = answer.cost_micros;
     Ok((answer, cost))
 }
@@ -210,7 +218,9 @@ async fn run(
             let ws = c.workspace()?;
             c.k.db().write(|tx| origin.leave(tx, ws, &s, None))?;
         }
-        if let Some(check) = &prompt_guard {
+        // Meter a completed bounded request even if consent was withdrawn
+        // while it ran. The memory writer checks again before using the result.
+        if !bounded && let Some(check) = &prompt_guard {
             check()?;
         }
         // A local denial must neither trigger another review attempt nor

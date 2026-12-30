@@ -60,7 +60,16 @@ fn separate() -> Value {
 /// permission to work here.
 async fn shop(thinks: Duration) -> Shop {
     let (own, other) = (brain(Duration::ZERO), brain(thinks));
-    let health = Health { models: own.models().await.unwrap(), ..Health::new(Found::Proven) };
+    let mut models = own.models().await.unwrap();
+    for id in ["unpriced", "executes", "session", "tiny-b", "tiny-a", "mid"] {
+        let mut m = models[0].clone();
+        m.id = id.into();
+        m.is_default = false;
+        m.capabilities.executes = id == "executes";
+        m.capabilities.sessions = id == "session";
+        models.push(m);
+    }
+    let health = Health { models, ..Health::new(Found::Proven) };
     let studio = Account::beyond(other.clone(), health.clone(), Some("A test program"), None);
     let providers = Providers::only(vec![
         ("desk", "Desk account", ProviderKind::Api, Account::new(own.clone(), health)),
@@ -281,4 +290,199 @@ async fn nothing_is_saved_when_permission_or_the_chat_goes_during_the_review() {
         eventually("the review job to end", || s.waiting() == 0).await;
         assert_eq!((reviews(&s.own), reviews(&s.other), s.learned()), (0, 1, 0), "{change}");
     }
+}
+
+const PRICES: &[(&str, u64)] = &[
+    ("not-listed", 1),
+    ("executes", 2),
+    ("session", 3),
+    ("tiny-b", 2_000),
+    ("tiny-a", 2_000),
+    ("mid", 5_000),
+];
+
+impl Shop {
+    async fn scope(&self, account: &str) -> Value {
+        self.ok(GET, json!({"agent_id":self.agent,"memory_ai":{"provider_id":account},"lower_cost":true}))
+            .await
+    }
+    async fn automatic(&self, account: &str) -> Value {
+        let shown = self.scope(account).await;
+        let mut save = self.consent(None).await;
+        save["enable"]["memory_ai"] = json!({"choice":{"provider_id":account},"lower_cost":true,
+            "seen":shown["memory_ai"]["selection"]["seen"]});
+        save
+    }
+    async fn preview(&self, chat: &str) -> Value {
+        self.ok("skills.review_status", json!({"id":chat})).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cheapest_listed_tool_free_model_in_the_named_scope_reviews_after_idle_and_before_clear() {
+    let s = shop(Duration::ZERO).await;
+    s.other.review_prices(PRICES);
+    assert!(s.scope("studio").await["memory_ai"]["selection"].is_null());
+    s.work_here(true).await;
+    let saved = s.ok(SET, s.automatic("studio").await).await;
+    let selected = &saved["memory_ai"]["selection"];
+    assert_eq!(selected["provider"], "Studio account");
+    assert_eq!(selected["model"], "tiny-a");
+    assert_eq!(
+        selected["comparison"],
+        json!({"provider_id":"studio","input_bytes":16000,
+        "agent_micros":10000,"review_micros":2000})
+    );
+    assert_eq!(saved["memory_ai"]["lower_cost"], true);
+
+    let chat = s.chat().await;
+    s.say(&chat).await;
+    let preview = s.preview(&chat).await;
+    assert_eq!(preview["before_clear"]["selection"], *selected);
+    only_connection_check(&s.other);
+    s.quiet().await;
+    assert_eq!((reviews(&s.own), reviews(&s.other), s.learned()), (0, 1, 1));
+    let seen = s.other.last().unwrap();
+    assert_eq!(seen.model.as_deref(), Some("tiny-a"));
+    assert!(seen.tools.is_empty() && !seen.own_tools && !seen.network && !seen.had_mcp);
+    assert!(seen.history.is_empty() && seen.session.is_none());
+
+    let chat = s.chat().await;
+    s.say(&chat).await;
+    let preview = s.preview(&chat).await;
+    assert_eq!(preview["provider_id"], "desk");
+    let key = &preview["before_clear"]["key"];
+    assert_ne!(key, &preview["key"]);
+    for wrong in [json!({"id":chat,"key":key}), json!({"id":chat,"key":preview["key"],"lower_cost":true})] {
+        assert!(s.c.call("skills.review_chat", wrong).await.is_err());
+    }
+    s.ok("skills.review_chat", json!({"id":chat,"key":key,"lower_cost":true})).await;
+    eventually("explicit review", || s.waiting() == 0).await;
+    assert!(s.preview(&chat).await["reviewed_at"].is_number());
+    assert_eq!(s.other.last().unwrap().model.as_deref(), Some("tiny-a"));
+    assert_eq!(s.ok(GET, json!({})).await["counted_micros"], 100);
+    s.ok("conversations.clear", json!({"id":chat})).await;
+    assert!(s.learned() > 0);
+
+    let skip = s.chat().await;
+    s.say(&skip).await;
+    assert!(s.preview(&skip).await["before_clear"]["key"].is_string());
+    s.ok("conversations.clear", json!({"id":skip})).await;
+    s.quiet().await;
+    assert_eq!((reviews(&s.own), reviews(&s.other)), (0, 2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_default_no_unknown_price_no_equal_price_and_no_switch_to_a_cheaper_account() {
+    let s = shop(Duration::ZERO).await;
+    s.other.review_prices(PRICES);
+    s.work_here(true).await;
+    for prices in [vec![], vec![("mid", 10_000)], vec![("mid", 12_000), ("session", 1), ("executes", 2)]] {
+        let mut own = vec![(MODEL, 10_000)];
+        own.extend(prices);
+        s.own.review_prices(&own);
+        assert!(s.scope("desk").await["memory_ai"]["selection"].is_null());
+    }
+    for bad in [
+        json!({}),
+        json!({"provider_id":"studio","model":"tiny-a"}),
+        json!({"provider_id":"studio","effort":"low"}),
+    ] {
+        let shown = s.ok(GET, json!({"agent_id":s.agent,"memory_ai":bad,"lower_cost":true})).await;
+        assert!(shown["memory_ai"]["selection"].is_null());
+    }
+    s.own.review_prices(&[]);
+    assert!(s.scope("studio").await["memory_ai"]["selection"].is_null());
+    s.own.review_prices(&[(MODEL, 10_000), ("mid", 5_000)]);
+    s.ok(SET, s.automatic("desk").await).await;
+    s.say(&s.chat().await).await;
+    s.quiet().await;
+    assert_eq!(s.own.last().unwrap().model.as_deref(), Some("mid"));
+    assert_eq!(s.learned(), 1);
+    only_connection_check(&s.other);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stale_prices_permissions_and_budget_never_route_private_replies_elsewhere() {
+    for change in ["new winner", "new price", "unknown", "regrant", "off", "reserve", "cap", "capability"] {
+        let s = shop(Duration::ZERO).await;
+        s.other.review_prices(PRICES);
+        s.work_here(true).await;
+        let mut input = s.automatic("studio").await;
+        if change == "reserve" {
+            input["enable"]["reserve_percent"] = json!(1);
+        }
+        if change == "cap" {
+            s.own.review_prices(&[(MODEL, 30_000)]);
+            s.other.review_prices(&[("mid", 15_000)]);
+            input = s.automatic("studio").await;
+            input["enable"]["daily_limit"]["minor"] = json!(1);
+        }
+        let saved = s.ok(SET, input.clone()).await;
+        let chat = s.chat().await;
+        s.say(&chat).await;
+        let key = s.preview(&chat).await["before_clear"]["key"].clone();
+        assert!(key.is_string(), "{change}");
+        match change {
+            "new winner" => s.other.review_prices(&[("mid", 1_000)]),
+            "new price" => s.other.review_prices(&[("tiny-a", 3_000)]),
+            "unknown" => s.other.review_prices(&[]),
+            "regrant" => {
+                s.work_here(false).await;
+                s.work_here(true).await;
+            }
+            "off" => {
+                s.ok(SET, json!({"previous":saved["revision"]})).await;
+            }
+            "capability" => {
+                s.other.can(Capabilities { sessions: true, ..s.other.capabilities() });
+            }
+            _ => {}
+        }
+        if !matches!(change, "reserve" | "cap") {
+            assert!(
+                s.c.call("skills.review_chat", json!({"id":chat,"key":key,"lower_cost":true})).await.is_err()
+            );
+            if change != "off" {
+                input["previous"] = saved["revision"].clone();
+                assert!(s.c.call(SET, input).await.is_err());
+                assert_eq!(s.ok(GET, json!({})).await["memory_ai"]["needs_consent"], true);
+                assert!(s.preview(&chat).await["before_clear"]["key"].is_null());
+            }
+        }
+        s.quiet().await;
+        assert_eq!((reviews(&s.own), s.learned()), (0, 0), "{change}");
+        only_connection_check(&s.other);
+        assert_eq!(s.ok(GET, json!({})).await["counted_micros"], 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skipped_batch_can_resume_with_fresh_consent_but_in_flight_revocation_discards_the_answer() {
+    let s = shop(Duration::from_millis(800)).await;
+    s.work_here(true).await;
+    s.other.review_prices(PRICES);
+    let mut input = s.automatic("studio").await;
+    input["enable"]["reserve_percent"] = json!(10);
+    s.ok(SET, input).await;
+    let chat = s.chat().await;
+    s.say(&chat).await;
+    s.quiet().await;
+    only_connection_check(&s.other);
+    assert_eq!(s.preview(&chat).await["replies"], 1);
+
+    s.ok(SET, s.automatic("studio").await).await;
+    let key = s.preview(&chat).await["before_clear"]["key"].clone();
+    s.ok("skills.review_chat", json!({"id":chat,"key":key,"lower_cost":true})).await;
+    eventually("lower-cost review", || reviews(&s.other) == 1).await;
+    s.work_here(false).await;
+    eventually("revoked review ends", || s.waiting() == 0).await;
+    assert_eq!(s.learned(), 0);
+    assert_eq!(s.ok(GET, json!({})).await["counted_micros"], 50);
+    let preview = s.preview(&chat).await;
+    assert!(preview["reviewed_at"].is_null() && preview["before_clear"]["key"].is_null());
+    // The chat's separate manual action keeps using the source account.
+    s.ok("skills.review_chat", json!({"id":chat,"key":preview["key"]})).await;
+    eventually("manual review ends", || s.waiting() == 0).await;
+    assert_eq!((reviews(&s.own), reviews(&s.other), s.learned()), (1, 1, 1));
 }

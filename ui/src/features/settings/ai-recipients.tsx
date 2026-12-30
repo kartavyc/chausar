@@ -11,6 +11,7 @@ import { ErrorNote, List, Load, Section } from "@/kit";
 import { Link } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { Recipient, resolved } from "./ai-recipient";
+import type { MemoryAiStatus } from "./memory-review-ai";
 import { settingPath } from "./targets";
 
 /** The most the chat list gives in one read. */
@@ -400,7 +401,7 @@ function Reviewing({ list, saved }: { list: Provider[]; saved: Reviews }) {
   // The review status names the account. Show its sign-in only when that name means one account.
   const named = list.filter((p) => p.name === used?.provider);
   const account = named.length === 1 ? named[0]!.account : null;
-  const memory = saved.memory_ai;
+  const memory: MemoryAiStatus | undefined = saved.memory_ai;
   return (
     <div className="grid gap-1">
       {saved.needs_consent && (
@@ -427,7 +428,11 @@ function Reviewing({ list, saved }: { list: Provider[]; saved: Reviews }) {
               {t("Memory reviews are paused. Check their account and model, then agree again.")}
             </p>
           )}
-          {memory.choice ? (
+          {memory.lower_cost ? (
+            memory.needs_consent || !memory.selection ? null : (
+              <Recipient list={list} choice={{ ...memory.choice, model: memory.selection.model }} />
+            )
+          ) : memory.choice ? (
             <Recipient list={list} choice={memory.choice} />
           ) : (
             <p>{t("Same account as the review agent.")}</p>

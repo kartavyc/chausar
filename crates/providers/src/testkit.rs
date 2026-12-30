@@ -122,6 +122,7 @@ struct State {
     compacted: usize,
     forgotten: Vec<String>,
     usage: Usage,
+    review_prices: std::collections::BTreeMap<String, u64>,
     capabilities: Capabilities,
     unattributed_tool_steps: bool,
 }
@@ -149,6 +150,7 @@ impl Scripted {
             seen: Vec::new(),
             compacted: 0,
             forgotten: vec![],
+            review_prices: [(MODEL.into(), 10_000)].into(),
             usage: Usage {
                 input_tokens: 100,
                 cached_tokens: 0,
@@ -184,6 +186,10 @@ impl Scripted {
     pub fn uses(&self, usage: Usage) -> &Self {
         self.state().usage = usage;
         self
+    }
+    /// Simulate a change to the models with known review bounds, in millionths of USD.
+    pub fn review_prices(&self, prices: &[(&str, u64)]) {
+        self.state().review_prices = prices.iter().map(|(id, price)| (id.to_string(), *price)).collect();
     }
     pub fn can(&self, capabilities: Capabilities) -> &Self {
         self.state().capabilities = capabilities;
@@ -280,7 +286,7 @@ impl Runtime for Scripted {
         self.turn(req, events).await
     }
     fn review_cost_bound(&self, model: &str, _: usize, _: chausar_kernel::Ms) -> Option<u64> {
-        (model == MODEL).then_some(10_000)
+        self.state().review_prices.get(model).copied()
     }
     async fn review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         self.turn(req, events).await

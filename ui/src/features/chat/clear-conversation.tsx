@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { Agent } from "@/contracts";
+import type { Agent, LearningReview } from "@/contracts";
 import { useAction, useOp } from "@/engine";
+import { ReviewCost, type PricedReview } from "@/features/ai/review-cost";
 import { useProviders } from "@/features/ai/use-providers";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Load } from "@/kit";
@@ -51,15 +52,26 @@ export function ClearConversation({
 }
 
 function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; clearing: boolean }) {
-  const query = useOp("skills.review_status", { id }, { topics: ["jobs", "runs", "workspaces", "messages"] });
+  const query = useOp(
+    "skills.review_status",
+    { id },
+    { topics: ["jobs", "runs", "workspaces", "messages", "providers", "background_reviews"] },
+  );
   const { list } = useProviders();
   const [starting, setStarting] = useState(false);
   /** When the last review had finished, as this one was started. */
   const [before, setBefore] = useState<number>();
   const review = useAction("skills.review_chat", { quiet: true });
-  const status = query.data;
-  const provider = list.find((p) => p.id === status?.provider_id);
-  const key = status?.key;
+  const status:
+    | (LearningReview & {
+        before_clear?: { key?: string | null; selection?: PricedReview | null } | null;
+      })
+    | undefined = query.data;
+  const automatic = status?.before_clear;
+  const selection = automatic?.selection;
+  const account = automatic ? selection?.comparison?.provider_id : status?.provider_id;
+  const provider = list.find((p) => p.id === account);
+  const key = automatic ? account && automatic.key : status?.key;
   const ended = before !== undefined && !!status && !status.pending;
   const finished = ended && (status.reviewed_at ?? 0) > before;
 
@@ -75,7 +87,10 @@ function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; cleari
       if (started && !latest.isError) setBefore(last);
       setStarting(false);
     };
-    review.mutate({ id, key }, { onSuccess: () => settle(true), onError: () => settle(false) });
+    review.mutate(
+      { id, key, ...(automatic && { lower_cost: true }) },
+      { onSuccess: () => settle(true), onError: () => settle(false) },
+    );
   };
 
   return (
@@ -92,7 +107,36 @@ function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; cleari
         </p>
       )}
       {finished && <Kept id={id} />}
-      <Load query={query}>{(s) => <ReviewDetails status={s} agent={agent} provider={provider} />}</Load>
+      <Load query={query}>
+        {(s) =>
+          automatic && (!selection || !key) ? (
+            <p role="status">
+              {t(
+                "The lower-cost review is unavailable. Check the account and prices in Background reviews or clear without a review.",
+              )}
+            </p>
+          ) : (
+            <>
+              <ReviewDetails
+                status={
+                  s.pending
+                    ? { ...s, provider_id: null }
+                    : selection
+                      ? { ...s, provider_id: account, model: selection.model }
+                      : s
+                }
+                agent={agent}
+                provider={
+                  selection && provider
+                    ? { ...provider, name: [selection.provider, account].join(" · ") }
+                    : provider
+                }
+              />
+              {selection && <ReviewCost selection={selection} />}
+            </>
+          )
+        }
+      </Load>
       {status?.pending && (
         <p>
           {t(

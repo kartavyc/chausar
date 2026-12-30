@@ -1,4 +1,6 @@
 export const clearConversationHi = {
+  "The lower-cost review is unavailable. Check the account and prices in Background reviews or clear without a review.":
+    "कम खर्च वाली समीक्षा उपलब्ध नहीं है। बैकग्राउंड समीक्षा में खाता और कीमतें जाँचें या बिना समीक्षा के बातचीत मिटाएँ।",
   "Review for learning first": "पहले सीखने के लिए समीक्षा करें",
   "Optional. Nothing is reviewed unless you choose Review now.":
     "यह ज़रूरी नहीं है। जब तक आप “अभी समीक्षा करें” नहीं चुनते, कोई समीक्षा नहीं होगी।",

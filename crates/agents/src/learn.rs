@@ -90,20 +90,24 @@ impl JobHandler for Learn {
             return Outcome::done();
         }
         let last = batch.last();
-        let allowed = |db: &rusqlite::Connection, starting: bool| -> Result<bool> {
-            let w = base::workspace(db, &ws)?;
-            if !schedule::enabled(&w) || w.settings["learning_revision"] != request.revision {
-                return Ok(false);
+        let allowed = {
+            let (ws, id, key, revision, archive) =
+                (ws.clone(), id.clone(), key.clone(), request.revision.clone(), request.archive);
+            move |db: &rusqlite::Connection, starting: bool| -> Result<bool> {
+                let w = base::workspace(db, &ws)?;
+                if !schedule::enabled(&w) || w.settings["learning_revision"] != revision {
+                    return Ok(false);
+                }
+                let Ok(c) = conversation::in_workspace(db, &ws, &id) else { return Ok(false) };
+                // A later message cannot change which pairs were reviewed. Once
+                // paid for, save that result even if a new reply has just begun.
+                let ready = if starting {
+                    schedule::available(db, &c, archive)?
+                } else {
+                    schedule::valid_scope(db, &c, archive)?
+                };
+                Ok(ready && Batch::next(db, &c, through)?.key(&revision)? == key)
             }
-            let Ok(c) = conversation::in_workspace(db, &ws, id) else { return Ok(false) };
-            // A later message cannot change which pairs were reviewed. Once
-            // paid for, save that result even if a new reply has just begun.
-            let ready = if starting {
-                schedule::available(db, &c, request.archive)?
-            } else {
-                schedule::valid_scope(db, &c, request.archive)?
-            };
-            Ok(ready && Batch::next(db, &c, through)?.key(&request.revision)? == key)
         };
         let (mark, (messages, runs)) = job.read(|db| Ok((forget::mark(db)?, batch.load(db, &ws)?)))?;
         let Some(worker) = runs.last() else { return Outcome::done() };
@@ -209,7 +213,8 @@ impl JobHandler for Learn {
             schema: Some(schema),
             tools: None,
         };
-        let t = if request.exact.is_some() {
+        let manual = request.exact.is_some() && !request.lower_cost;
+        let t = if manual {
             match brain::review(&job, thought).await {
                 Ok(t) => t,
                 Err(e) if matches!(e.code, Code::AuthRequired | Code::Missing | Code::BudgetExceeded) => {
@@ -230,6 +235,10 @@ impl JobHandler for Learn {
                 receipt_key.push_str(&format!(":scrubbed:{}", hex::encode(version)));
             }
             let mut answer = None;
+            let valid = {
+                let (allowed, ws) = (allowed.clone(), ws.clone());
+                move |db: &rusqlite::Connection| Ok(allowed(db, true)? && !forget::since(db, &ws, mark)?)
+            };
             let receipt = job
                 .external(
                     "agents.learn",
@@ -237,12 +246,14 @@ impl JobHandler for Learn {
                     "Review a chat for learning",
                     json!({"conversation_id":id}),
                     || async {
-                        match background_review::sample_memory(&job, thought, review, id, |tx| {
-                            Ok(allowed(tx, true)? && !forget::since(tx, &ws, mark)?)
-                        })
-                        .await
-                        {
-                            Ok(t) => {
+                        match background_review::sample_memory(&job, thought, review, id, valid).await {
+                            Ok(background_review::Sample::Skipped) => {
+                                Dispatch::Rejected(chausar_kernel::Error::new(
+                                    Code::NotAllowedNow,
+                                    "Check the current choice and try again.",
+                                ))
+                            }
+                            Ok(background_review::Sample::Sent(t)) => {
                                 answer = t;
                                 Dispatch::Confirmed(json!(null))
                             }
@@ -264,7 +275,7 @@ impl JobHandler for Learn {
                 return Ok(Some(true));
             }
             if !allowed(tx, false)?
-                || (request.exact.is_none()
+                || (!manual
                     && !background_review::memory_allowed(
                         tx,
                         &job,
