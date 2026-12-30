@@ -241,19 +241,18 @@ async fn a_restored_request_with_no_remaining_grant_does_not_use_the_default() {
     let (c, other, id) = setup().await;
     enable(&c, &id).await;
     let chat = chat(&c, &id).await;
-    c.call("conversations.pause", json!({"id":chat})).await.unwrap();
-    let sent =
-        c.call("messages.send", json!({"conversation_id":chat,"text":"Review this order"})).await.unwrap();
-    let run_id = sent["run_id"].as_str().unwrap();
+    // The offer is captured at admission. Remove it after the run is
+    // persisted and before any worker can choose the first account.
     c.write(|tx| {
-        assert_eq!(tx.execute("DELETE FROM settings WHERE key GLOB 'account:primary-pool:*'", [])?, 1);
+        tx.execute_batch(
+            "CREATE TRIGGER restore_after_admission AFTER INSERT ON runs
+             BEGIN DELETE FROM settings WHERE key GLOB 'account:primary-pool:*'; END;",
+        )?;
         Ok(())
     })
     .unwrap();
-    c.call("conversations.resume", json!({"id":chat})).await.unwrap();
-    let read = || c.read(|db| run::get(db, run_id)).unwrap();
-    testkit::eventually("missing grant", || !read().state.is_open()).await;
-    assert_eq!(read().state, RunState::Failed);
+    let run = send(&c, &chat).await;
+    assert_eq!(run.state, RunState::Failed, "{run:?}");
     for login in [MAIN, &other] {
         assert_eq!(calls(&c, login, "turn/start"), 1);
     }
