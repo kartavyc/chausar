@@ -51,13 +51,37 @@ impl Acp {
         Health::new(Found::NotInstalled)
             .because(format!("{} is not installed on this computer.", self.about.name), fix)
     }
-    fn to_sign_in(&self) -> Fix {
+    fn managed_auth(&self, code: Code) -> Option<Error> {
+        self.managed_presence()?;
+        // The system login command cannot change the managed program's private home.
+        Some(
+            Error::new(code, "Choose a no-key OpenCode model or connect OpenCode Go separately.")
+                .data(json!({"provider":"opencode", "need":"opencode_model"})),
+        )
+    }
+    pub(super) fn auth_required(&self) -> Error {
+        self.managed_auth(Code::AuthRequired)
+            .unwrap_or_else(|| crate::fault::auth(&self.about.id, &self.about.name))
+    }
+    pub(crate) fn managed_auth_fix(e: &Error) -> Option<Fix> {
+        let data = e.data.as_ref()?;
+        (data["provider"] == "opencode" && data["need"] == "opencode_model")
+            .then(|| Fix::new(FixKind::CheckAgain, "Check again"))
+    }
+    fn signed_out(&self, mut h: Health, e: Error) -> Health {
+        // Keep the sign-out so the store retires any previous model list and proof.
+        h.found = Found::NeedsSignIn;
+        h.models.clear();
+        if let Some(fix) = Self::managed_auth_fix(&e) {
+            return h.because(e.message, fix);
+        }
         let fix = Fix::new(FixKind::SignIn, format!("Sign in to {}", self.about.name));
-        match &self.about.sign_in {
+        let fix = match &self.about.sign_in {
             // Shut in, it needs a place made for it first: `providers.sign_in`.
             Some(c) if !self.shut_in() => fix.command(c),
             _ => fix,
-        }
+        };
+        h.because(e.message, fix)
     }
     fn entrances(&self) -> Vec<PathBuf> {
         let all = std::fs::read_dir(&self.place).into_iter().flatten().flatten().map(|e| e.path());
@@ -108,7 +132,7 @@ impl Acp {
             Ok(l) => l,
             Err(e) if e.code == Code::Missing => return self.not_installed(),
             Err(e) if e.code == Code::AuthRequired => {
-                return Health::new(Found::NeedsSignIn).because(e.message, self.to_sign_in());
+                return self.signed_out(Health::new(Found::NeedsSignIn), e);
             }
             Err(e) => return Health::broken(&e),
         };
@@ -129,8 +153,7 @@ impl Acp {
                 Err(e) => {
                     live.peer.stop_and_wait().await;
                     if e.code == Code::AuthRequired {
-                        h.found = Found::NeedsSignIn;
-                        return h.because(e.message, self.to_sign_in());
+                        return self.signed_out(h, e);
                     }
                     return Health::broken(&e);
                 }
@@ -153,12 +176,13 @@ impl Acp {
         {
             match v["state"].as_str() {
                 Some("unauthenticated") => {
-                    h.found = Found::NeedsSignIn;
-                    h.models.clear();
-                    return h.because(
-                        format!("{} is installed but not signed in.", self.about.name),
-                        self.to_sign_in(),
-                    );
+                    let e = self.managed_auth(Code::AuthRequired).unwrap_or_else(|| {
+                        Error::new(
+                            Code::AuthRequired,
+                            format!("{} is installed but not signed in.", self.about.name),
+                        )
+                    });
+                    return self.signed_out(h, e);
                 }
                 // The protocol says this does not mean the sign-in still works.
                 Some("authenticated") => {
@@ -241,11 +265,8 @@ impl Backend for Acp {
         if self.is_antigravity() {
             return self.antigravity_login().await;
         }
-        if self.managed_presence().is_some() {
-            return Err(Error::new(
-                Code::NotAllowedNow,
-                "Choose a no-key OpenCode model or connect OpenCode Go separately.",
-            ));
+        if let Some(e) = self.managed_auth(Code::NotAllowedNow) {
+            return Err(e);
         }
         if self.launch().await.is_none() {
             return Err(self.missing());

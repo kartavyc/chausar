@@ -4429,6 +4429,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check which module format the project uses and open its type file.",
+      "crate": "files"
+    },
+    {
       "text": "Check who can confirm an email",
       "crate": "connect"
     },
@@ -21949,6 +21953,10 @@
       "crate": "files"
     },
     {
+      "text": "The local package.json is missing.",
+      "crate": "files"
+    },
+    {
       "text": "The local sandbox runtime could not complete the operation.",
       "crate": "computer"
     },
@@ -25203,6 +25211,10 @@
     {
       "text": "This package is still needed by {users}.",
       "crate": "market"
+    },
+    {
+      "text": "This package lists different type files for import and require.",
+      "crate": "files"
     },
     {
       "text": "This package, or something it brings with it, changed since you looked at it.",

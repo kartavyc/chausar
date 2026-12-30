@@ -134,6 +134,8 @@ async function setup(page: Page, engine: World) {
   await noPlan.press("Enter");
   await expect(main.getByRole("heading", { name: "Without an AI plan" })).toBeFocused();
   await expect(main).toContainText("Choose Get OpenCode to review the download.");
+  await expect(button("Get OpenCode")).toHaveClass(/\bbg-accent\s/);
+  await expect(button("Set up OpenCode")).not.toHaveClass(/\bbg-accent\s/);
   await button("Get OpenCode").press("Enter");
   const offer = button("Download 2.4.5");
   await offer.press("Enter");
@@ -221,7 +223,8 @@ test("saving and selecting a Mac copy each stop before the next OpenCode consent
   await expect(stage).toContainText("Install");
   await expect(check).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await button("Get OpenCode").press("Enter");
+  await expect(main).toContainText("OpenCode is downloaded. Choose a copy to use on this Mac.");
+  await button("Choose a copy").press("Enter");
   await expect(select).toBeEnabled();
   await select.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: info.outputPath("opencode-saved-en.png"), animations: "disabled" });

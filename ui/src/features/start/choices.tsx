@@ -177,13 +177,16 @@ export function Choices({
   const plans = offered.every((p) => p.kind === "program");
   // A download started earlier needs its progress and cancellation controls on return.
   const openTransfer = !!setup && !!openStatus.query.data?.download;
+  const openChecking = !!setup && openStatus.query.data?.release_check?.outcome === "checking";
   const downloading =
     (!!managedCodex && !!managed.query.data?.download) || (!!managedOpenCode && openTransfer);
   const interrupted =
     (!!managedCodex && !!managed.query.data?.download_recovery) ||
     (!!managedOpenCode && !!openStatus.query.data?.download_recovery);
   if (welcome && downloading && !showOptions) expand(true);
-  const checking = !!managedCodex && managed.query.data?.release_check?.outcome === "checking";
+  const checking =
+    (!!managedCodex && managed.query.data?.release_check?.outcome === "checking") ||
+    (!!managedOpenCode && openChecking);
   const localFirst = featured?.kind === "local";
   const showLocal =
     !!welcome?.local &&
@@ -213,11 +216,13 @@ export function Choices({
     pinned ||
     !!welcome?.review ||
     openTransfer ||
+    openChecking ||
     !!(
       picker.selected?.id === "codex" &&
       (managed.query.data?.download || managed.query.data?.release_check?.outcome === "checking")
     );
   const hasOffer = !!featured || guided || !!saved.length || showLocal;
+  const getOpenCode = !!setup && featured === setup && setup.state === "not_installed";
   const getCodex =
     featured === codex && codex && codex.state === "not_installed" && managed.available && managed.query.data;
   const planPicker = showPicker && (
@@ -404,7 +409,7 @@ export function Choices({
             <SetupSteps
               p={featured}
               remote={!!welcome.remote}
-              managedOpenCode={featured === setup ? (openTransfer ? "downloading" : "available") : undefined}
+              managedOpenCode={getOpenCode ? openStatus.query.data : undefined}
               codex={managed.available ? managed.query.data : undefined}
             />
           )}
@@ -436,7 +441,13 @@ export function Choices({
                 key={JSON.stringify([featured.id, featured.base_url])}
                 p={featured}
                 plain={!resuming && !offer?.resume}
-                main={!getCodex && (!showLocal || showingOpenCode) && (!expanded || !!resuming) && !busy}
+                main={
+                  !getCodex &&
+                  !getOpenCode &&
+                  (!showLocal || showingOpenCode) &&
+                  (!expanded || !!resuming) &&
+                  !busy
+                }
                 setupOpenCode={showingOpenCode && !welcome.remote}
                 setupCodex={featured.id === "codex" && !featured.custom}
                 onReady={ready}

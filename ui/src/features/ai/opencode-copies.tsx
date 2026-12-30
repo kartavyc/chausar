@@ -73,7 +73,11 @@ export function OpenCodeCopies({ p, inline = false }: { p: Provider; inline?: bo
   const busy = !!q.error || !!transfer || checking || change.isPending;
   const full = data.copies.length >= 5;
   const recovery = transfer || pending === "download" ? null : data.download_recovery;
-  const issue = q.error ?? change.error ?? stop.error ?? schedule.error;
+  const installing = inline && p.state === "not_installed";
+  const choosing = installing && !transfer && !current && data.copies.length > 0;
+  const thisAttempt = transfer && stop.variables?.action === "cancel" && stop.variables.id === transfer.id;
+  const cancelling = !!thisAttempt && (stop.isPending || stop.isSuccess);
+  const issue = q.error ?? change.error ?? (thisAttempt ? stop.error : null) ?? schedule.error;
   const switching = pending === "use" || pending === "use_system";
   const select = async (copy?: OpenCodeRelease) => {
     const action = copy
@@ -122,10 +126,10 @@ export function OpenCodeCopies({ p, inline = false }: { p: Provider; inline?: bo
             </span>
             <Button
               size="sm"
-              disabled={stop.isPending || !!q.error}
+              disabled={cancelling || !!q.error}
               onClick={() => stop.mutate({ action: "cancel", id: transfer.id }, { onError: refresh })}
             >
-              {stop.isPending ? t("Cancelling download…") : t("Cancel download")}
+              {cancelling ? t("Cancelling download…") : t("Cancel download")}
             </Button>
           </div>
         </div>
@@ -198,6 +202,7 @@ export function OpenCodeCopies({ p, inline = false }: { p: Provider; inline?: bo
               ) : (
                 <Button
                   size="sm"
+                  kind={installing && !choosing && copy === offers[0] ? "primary" : "plain"}
                   icon={Download}
                   disabled={busy || full}
                   onClick={async () => {
@@ -269,6 +274,7 @@ export function OpenCodeCopies({ p, inline = false }: { p: Provider; inline?: bo
               <Button
                 size="sm"
                 disabled={busy || data.switch_busy || (!current && p.connected)}
+                kind={choosing && data.copies.length === 1 ? "primary" : "plain"}
                 onClick={() => void select(copy)}
               >
                 {t("Use {version}", { version: copy.version })}
@@ -307,12 +313,16 @@ export function OpenCodeCopies({ p, inline = false }: { p: Provider; inline?: bo
     <>
       <Button
         size="sm"
-        kind={p.state === "not_installed" ? "plain" : "ghost"}
+        kind={installing && !open && !transfer ? "primary" : p.state === "not_installed" ? "plain" : "ghost"}
         aria-expanded={inline ? open : undefined}
         aria-haspopup={inline ? undefined : "dialog"}
         onClick={() => show(!open)}
       >
-        {p.state === "not_installed" ? t("Get OpenCode") : t("Manage OpenCode")}
+        {choosing
+          ? t("Choose a copy")
+          : p.state === "not_installed"
+            ? t("Get OpenCode")
+            : t("Manage OpenCode")}
         {!inline && transfer && (
           <span role="status">{Math.floor((100 * transfer.received) / transfer.total)}%</span>
         )}

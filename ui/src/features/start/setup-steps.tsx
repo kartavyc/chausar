@@ -1,5 +1,5 @@
 import { ArrowDown, Check } from "lucide-react";
-import type { CodexProgram, Provider } from "@/contracts";
+import type { CodexProgram, OpenCodeProgram, Provider } from "@/contracts";
 import { mightFindProgram } from "@/features/ai/installed-programs";
 import { nextFor } from "@/features/ai/next";
 import { t } from "@/i18n";
@@ -39,7 +39,7 @@ export function SetupSteps({
   p: Provider;
   remote: boolean;
   codex?: CodexProgram | null;
-  managedOpenCode?: "available" | "downloading";
+  managedOpenCode?: OpenCodeProgram | null;
 }) {
   const missing = mightFindProgram(p);
   const openCode = isOpenCode(p);
@@ -54,9 +54,11 @@ export function SetupSteps({
   const current = missing ? 0 : canTest ? 2 : 1;
   const hint = missing
     ? openCode && !remote && p.state === "not_installed" && managedOpenCode
-      ? managedOpenCode === "downloading"
+      ? managedOpenCode.download
         ? t("Follow the download below. You can cancel it at any time.")
-        : t("Choose Get OpenCode to review the download.")
+        : managedOpenCode.copies.length && !managedOpenCode.selected
+          ? t("OpenCode is downloaded. Choose a copy to use on this Mac.")
+          : t("Choose Get OpenCode to review the download.")
       : installation(p, remote, codex)
     : openCode
       ? modelHint(p)

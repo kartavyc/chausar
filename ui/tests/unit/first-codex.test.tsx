@@ -528,13 +528,21 @@ it("keeps a changed connection from reopening a saved OpenCode route", async () 
 
 it("keeps OpenCode download, activation and model review separate on the no-plan route", async () => {
   desktop = true;
-  const absent = { ...missing, id: "opencode", name: "OpenCode", before_connect: warning };
+  const absent: Provider = {
+    ...missing,
+    id: "opencode",
+    name: "OpenCode",
+    before_connect: warning,
+    fix: { kind: "install", label: "Install OpenCode", url: "https://example.invalid/setup" },
+  };
   others = [absent];
   openState = { ...initial, baseline, switch_busy: false };
   await render();
   await until(() => expect(button("No AI plan")?.textContent).toContain("Set up OpenCode"));
   await click("No AI plan");
   expect(host.textContent).toContain("Choose Get OpenCode to review the download.");
+  expect(button("Get OpenCode")?.getAttribute("class")).toContain("bg-accent ");
+  expect(button("Set upOpenCode")?.getAttribute("class")).not.toContain("bg-accent ");
   await click("Get OpenCode");
   expect(host.textContent).toContain("117.4 MB");
   expect(manageOpen).not.toHaveBeenCalled();
@@ -546,6 +554,8 @@ it("keeps OpenCode download, activation and model review separate on the no-plan
   );
   await click("Download 2.4.5");
   await until(() => expect(button("Use 2.4.5")).toBeDefined());
+  expect(host.textContent).toContain("OpenCode is downloaded. Choose a copy to use on this Mac.");
+  expect(host.textContent).not.toContain("Choose Get OpenCode");
   expect(manageOpen).toHaveBeenCalledExactlyOnceWith({ action: "download", ...baseline });
   manageOpen.mockImplementationOnce(async () => {
     others = [{ ...absent, state: "off", fix: null }];
@@ -582,4 +592,39 @@ it("restores OpenCode transfer progress on return and stops only this attempt in
   await until(() => expect(host.textContent).toContain("OpenCode 2.4.5 का डाउनलोड रद्द हो गया।"));
   expect(manageOpen).toHaveBeenCalledExactlyOnceWith({ action: "cancel", id: download.id });
   expect(action).not.toHaveBeenCalled();
+});
+
+it("keeps a managed OpenCode release check in view when the owner returns", async () => {
+  desktop = true;
+  others = [{ ...missing, id: "opencode", name: "OpenCode", before_connect: warning }];
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => (key.endsWith(".plan") ? "opencode" : null) });
+  openState = {
+    ...initial,
+    baseline,
+    switch_busy: false,
+    release_check: { ...initial.release_check, outcome: "checking" },
+  };
+  await render();
+  await until(() => expect(button("Back")).toBeDefined());
+  await until(() => expect(button("Get OpenCode")).toBeDefined());
+  expect(button("Back")?.getAttribute("disabled")).not.toBeNull();
+  expect(manageOpen).not.toHaveBeenCalled();
+});
+
+it("prevents a second cancellation before OpenCode reports the transfer has stopped", async () => {
+  desktop = true;
+  others = [{ ...missing, id: "opencode", name: "OpenCode", before_connect: warning }];
+  openState = {
+    ...initial,
+    baseline,
+    switch_busy: false,
+    download: { ...download, version: baseline.version },
+  };
+  manageOpen.mockImplementationOnce(async () => openState);
+  await render();
+  await until(() => expect(button("Cancel download")).toBeDefined());
+  await click("Cancel download");
+  await until(() => expect(button("Cancelling download…")).toBeDefined());
+  expect(button("Cancel download")).toBeUndefined();
+  expect(manageOpen).toHaveBeenCalledExactlyOnceWith({ action: "cancel", id: download.id });
 });

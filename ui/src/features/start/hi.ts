@@ -29,6 +29,8 @@ export const hi = {
     "अभी यहाँ आज़माने के लिए कोई मॉडल नहीं मिला। फिर जाँचें या पहले ऐप देख लें।",
   "Try {model} in {name} without a key. Check for cloud use and charges before testing.":
     "{name} में {model} बिना कुंजी के आज़माएँ। जाँचने से पहले देख लें कि मॉडल क्लाउड इस्तेमाल करता है या नहीं और कितना शुल्क लगेगा।",
+  "OpenCode is downloaded. Choose a copy to use on this Mac.":
+    "OpenCode डाउनलोड हो गया है। इस Mac पर इस्तेमाल करने के लिए एक प्रति चुनें।",
   "Choose Get OpenCode to review the download.": "डाउनलोड की जानकारी देखने के लिए ‘OpenCode डाउनलोड करें’ चुनें।",
   "Open Get Codex to review a download or choose a copy.":
     "डाउनलोड की जानकारी देखने या कोई प्रति चुनने के लिए ‘Codex डाउनलोड करें’ खोलें।",

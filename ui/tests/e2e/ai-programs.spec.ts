@@ -167,7 +167,7 @@ for (const language of ["en", "hi"] as const)
           // OpenCode: signed out. Its own command, then Connect, which asks first.
           await use("OpenCode").click();
           await expect(dialog).toContainText(
-            /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+            /cannot limit them on this computer|इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता/,
           );
           await dialog.getByRole("button").last().click();
           await expect
@@ -175,7 +175,7 @@ for (const language of ["en", "hi"] as const)
             .toBe("needs_sign_in");
           await signIn("OpenCode").click();
           await expect(dialog).toContainText(
-            /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+            /cannot limit them on this computer|इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता/,
           );
           await expect(dialog.locator("code, pre")).toHaveCount(0);
           await dialog
@@ -186,7 +186,7 @@ for (const language of ["en", "hi"] as const)
           writeFileSync(join(log, "opencode.signed"), "yes"); // what running the command does
           await dialog.getByRole("button", { name: words ? "Connect" : "जोड़ें", exact: true }).click();
           await expect(dialog).toContainText(
-            /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+            /cannot limit them on this computer|इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता/,
           );
           await dialog
             .getByRole("button", { name: words ? "Agree and connect" : "ठीक है, जोड़ें", exact: true })
@@ -538,7 +538,7 @@ for (const language of ["en", "hi"] as const)
         .click();
       const dialog = page.getByRole("dialog");
       await expect(dialog).toContainText(
-        /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+        /cannot limit them on this computer|इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता/,
       );
       expect(existsSync(join(home, "opencode.starts"))).toBe(false);
       await dialog
@@ -635,7 +635,7 @@ for (const language of ["en", "hi"] as const)
         expect(startCount()).toBe(0);
         await page.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toContainText(
-          /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+          /cannot limit them on this computer|इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता/,
         );
         expect(startCount()).toBe(0);
         await review.getByRole("button", { name: agreeLabel, exact: true }).click();
@@ -673,7 +673,7 @@ for (const language of ["en", "hi"] as const)
         writeFileSync(goKey, "yes");
         await models.getByRole("button", { name: checkLabel, exact: true }).click();
         await expect(review).toContainText(
-          /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+          /cannot limit them on this computer|इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता/,
         );
         expect(startCount()).toBe(1);
         await review.getByRole("button", { name: cancelLabel, exact: true }).click();

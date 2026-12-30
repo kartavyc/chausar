@@ -3,14 +3,14 @@ use super::super::{Checks, tests::add};
 use super::*;
 use crate::{
     acp::{Acp, catalog},
-    backend::Backend,
+    backend::{Backend, FixKind, Found, SignIn, SignInWay},
     manage::{ProviderKind, Providers},
     process::Launch,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chausar_kernel::{
     Autonomy, Code, HOUR, Module, Setup,
-    testkit::{agent, kernel, owner},
+    testkit::{agent, eventually, kernel, owner},
 };
 use flate2::{Compression, write::GzEncoder};
 use serde_json::json;
@@ -32,9 +32,19 @@ if [ "$1" = "--version" ]; then echo 'REPORT'; exit; fi
 i=0
 while IFS= read -r line; do
   case "$line" in
-    *'"initialize"'*) result='{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"fixture","version":"REPORT"}}';;
+    *'"initialize"'*) result='{"protocolVersion":1,"agentCapabilities":{"auth":{"status":{}}},"agentInfo":{"name":"fixture","version":"REPORT"}}';;
+    *'"auth/status"'*) result='{"state":"unauthenticated"}';;
     *'"session/new"'*) echo opened > "$HOME/checked"
-      result='{"sessionId":"fixture","models":{"currentModelId":"opencode/beam-free","availableModels":[{"modelId":"opencode/beam-free","name":"Beam Free"}]}}';;
+      if [ -f "$HOME/refuse" ]; then
+        printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required"}}\n' "$((i+1))"
+        i=$((i+1))
+        continue
+      fi
+      if [ -f "$HOME/empty" ]; then
+        result='{"sessionId":"fixture"}'
+      else
+        result='{"sessionId":"fixture","models":{"currentModelId":"opencode/beam-free","availableModels":[{"modelId":"opencode/beam-free","name":"Beam Free"}]}}'
+      fi;;
     *) exit 6;;
   esac
   i=$((i+1))
@@ -176,6 +186,72 @@ async fn offline_changed_bytes_wrong_platform_cancel_and_interruption_keep_the_p
     assert_eq!(s.download_recovery.unwrap().outcome, DownloadOutcome::Interrupted);
     assert_eq!(s.copies, vec![one.clone()]);
     assert_eq!(s.selected, Some(one.digest));
+}
+
+#[tokio::test]
+async fn only_system_opencode_offers_terminal_login_after_an_auth_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = Copies::opencode(tmp.path().join("copies"));
+    let (r, bytes) = fixture("2.900.0", "2.900.0", &npm::name());
+    save(&m, &r, &bytes).await.unwrap();
+    select(&m, &r).await.unwrap();
+    // Give the system stand-in its own temporary home too. Only selection decides the login route.
+    let system = tmp.path().join("system");
+    let fixed = managed_launch(m.selected().await.unwrap().unwrap(), &system).unwrap();
+    let private = tmp.path().join("private");
+    let about = catalog::known().into_iter().find(|p| p.id == "opencode").unwrap();
+    let mut acp = Acp::new(about, Some(fixed), private.clone());
+    acp.copies = Some(m);
+    let acp = Arc::new(acp);
+    let providers = Providers::only(vec![("opencode", "OpenCode", ProviderKind::Program, acp.clone())]);
+    let k = kernel(vec![Box::new(providers)]).await;
+    let user = owner(&k);
+    eventually("initial OpenCode check", || {
+        k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT glanced_at IS NOT NULL FROM providers WHERE id='opencode'",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    let connect = json!({"id":"opencode","agreed":true,"reviewed_access":acp.before()});
+    let listed = user.call("providers.connect", connect.clone()).await.unwrap();
+    assert_eq!(listed["models"][0]["id"], "opencode/beam-free");
+    let denied = acp.sign_in(SignInWay::Browser).await.unwrap_err();
+    assert_eq!(denied.code, Code::NotAllowedNow);
+    assert!(denied.message.contains("OpenCode Go"));
+    for mode in ["empty", "refuse"] {
+        fs::write(private.join("home").join(mode), "").unwrap();
+        let p = user.call("providers.connect", connect.clone()).await.unwrap();
+        assert_eq!(p["models"], json!([]));
+        assert!(p["answered_at"].is_null());
+        assert_eq!(p["reason"], denied.message);
+        assert_eq!(p["fix"]["kind"], "check_again");
+        assert!(p["fix"]["command"].is_null());
+    }
+    let test = user.call("providers.test", json!({"id":"opencode","model":"default"})).await.unwrap();
+    assert_eq!(test["ok"], false);
+    assert_eq!(test["provider"]["fix"]["kind"], "check_again");
+    assert!(test["message"].as_str().unwrap().contains(&denied.message));
+    assert!(!system.join("home/checked").exists());
+    user.call("providers.disconnect", json!({"id":"opencode"})).await.unwrap();
+    let m = acp.copies.as_ref().unwrap();
+    m.switch_opencode(&m.library().unwrap().revision, None, |_, save| save()).await.unwrap();
+    for mode in ["empty", "refuse"] {
+        fs::write(system.join("home").join(mode), "").unwrap();
+        let h = acp.connection_catalog().await;
+        assert_eq!(h.found, Found::NeedsSignIn);
+        let fix = h.fix.unwrap();
+        assert_eq!(fix.kind, FixKind::SignIn);
+        assert_eq!(fix.command.as_deref(), Some("opencode auth login"));
+    }
+    assert!(matches!(acp.sign_in(SignInWay::Browser).await.unwrap(),
+        SignIn::Command { command, .. } if command == "opencode auth login"));
+    k.shutdown().await;
 }
 
 #[tokio::test]

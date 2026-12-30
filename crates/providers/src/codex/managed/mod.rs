@@ -217,12 +217,7 @@ impl Codex {
 
 impl Copies {
     pub fn new(root: PathBuf) -> Self {
-        Self {
-            opencode: None,
-            root,
-            job: Mutex::default(),
-            changing: tokio::sync::Mutex::new(()),
-        }
+        Self { opencode: None, root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
     }
 
     fn library(&self) -> Result<Library> {

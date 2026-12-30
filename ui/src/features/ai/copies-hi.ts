@@ -1,4 +1,5 @@
 export const copiesHi = {
+  "Choose a copy": "एक प्रति चुनें",
   "Get OpenCode": "OpenCode डाउनलोड करें",
   "Manage OpenCode": "OpenCode सँभालें",
   "OpenCode on this Mac": "इस Mac पर OpenCode",

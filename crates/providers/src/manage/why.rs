@@ -41,11 +41,16 @@ pub fn explain(p: &Provider, e: &Error) -> Option<Why> {
         )
     };
     match e.code {
-        Code::AuthRequired if program => why(
-            ProviderState::NeedsSignIn,
-            format!("{name} is signed out, or its sign-in has expired."),
-            Fix::new(FixKind::SignIn, format!("Sign in to {name}")),
-        ),
+        Code::AuthRequired if program => {
+            if let Some(fix) = crate::acp::Acp::managed_auth_fix(e) {
+                return why(ProviderState::NeedsSignIn, e.message.clone(), fix);
+            }
+            why(
+                ProviderState::NeedsSignIn,
+                format!("{name} is signed out, or its sign-in has expired."),
+                Fix::new(FixKind::SignIn, format!("Sign in to {name}")),
+            )
+        }
         Code::AuthRequired => {
             let mut fix = Fix::new(FixKind::EnterKey, format!("Enter a new {name} key"));
             fix.url = roster::key_page(&p.id).map(Into::into);

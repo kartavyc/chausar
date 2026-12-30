@@ -327,7 +327,7 @@ impl Acp {
                     || low.contains("login required")
                     || (self.is_antigravity() && low.contains("please sign in"))
                 {
-                    fault::auth(id, name)
+                    self.auth_required()
                 } else {
                     fault::lost(id, name)
                 };
@@ -380,7 +380,7 @@ impl Acp {
                 "401 ",
             ])
         {
-            fault::auth(id, name)
+            self.auth_required()
         } else if has(&["insufficient_quota", "insufficient credit", "credit balance", "billing"]) {
             fault::spent(id, name)
         } else if has(&[

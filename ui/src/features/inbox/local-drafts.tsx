@@ -109,7 +109,9 @@ export function LocalDrafts({
 
   const label = input.trim();
   const active = (row: MailChoice) => (row.local_id ?? null) === (choices?.editor.local_id ?? null);
-  const duplicate = rows.some((row) => title(row).toLowerCase() === label.toLowerCase());
+  const matches = (row: MailChoice) => title(row).toLowerCase() === label.toLowerCase();
+  const canRename = !!choices?.reply && !choices.stale;
+  const duplicate = rows.some((row) => matches(row) && (!canRename || !active(row)));
   const full = rows.filter((row) => row.local_id).length >= 20;
   const invalid = !label || duplicate || /[\p{Cc}\p{Bidi_Control}]/u.test(label);
   const save = (create: boolean) =>
@@ -218,12 +220,16 @@ export function LocalDrafts({
                   />
                 </Field>
                 <div className="flex flex-wrap gap-2">
-                  {choices.reply && !choices.stale && (
-                    <Button disabled={busy || invalid} onClick={() => void save(false)}>
+                  {canRename && (
+                    <Button disabled={busy || invalid || label === name} onClick={() => void save(false)}>
                       {t("Save name")}
                     </Button>
                   )}
-                  <Button kind="primary" disabled={busy || invalid || full} onClick={() => void save(true)}>
+                  <Button
+                    kind="primary"
+                    disabled={busy || invalid || full || rows.some(matches)}
+                    onClick={() => void save(true)}
+                  >
                     {t("New draft")}
                   </Button>
                 </div>

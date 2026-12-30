@@ -52,7 +52,13 @@ test("local drafts keep separate files and Cc across windows and restart on a na
     await expect(filePreview).toBeVisible();
     await expect(saved).toBeVisible();
     await local.press("Enter");
+    await name.fill("WHOLESALE");
+    await button("Save name").click();
+    await expect(dialog).toBeHidden();
+    await expect(local).toContainText("WHOLESALE");
+    await local.click();
     await name.fill("Wholesale");
+    await expect(button("New draft")).toBeDisabled();
     await button("Save name").click();
     await expect(dialog).toBeHidden();
     await expect(local).toContainText("Wholesale");
