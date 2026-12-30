@@ -1,36 +1,10 @@
 import { useEffect, useState } from "react";
-import type { AccessChange, Done } from "@/contracts";
+import type { AccessChange, AdminCandidate as Candidate, TeamAdminReview as Review } from "@/contracts";
 import { useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Input, Section, Time, Waiting } from "@/kit";
 import { HistoryEntries, historyKinds } from "./access-history";
 import { TeamAgentLimits } from "./team-agent-limits";
-
-type Candidate = {
-  member: string;
-  teammate: string;
-  device_id: string;
-  device_name: string;
-  platform?: string | null;
-  created_at: number;
-};
-type Review = {
-  revision: string;
-  workspace_id: string;
-  workspace_name: string;
-  current?: string | null;
-  candidates: Candidate[];
-};
-
-const useTeamCall = useCall as unknown as () => {
-  (
-    op: "devices.review_team_admin",
-    input: Record<string, never>,
-    signal: AbortSignal,
-  ): Promise<Review | null>;
-  (op: "devices.set_team_admin", input: { revision: string; device_id?: string }): Promise<Done>;
-  (op: "team_access.history", input: Record<string, never>, signal: AbortSignal): Promise<AccessChange[]>;
-};
 
 export function TeamAdmin() {
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
@@ -46,7 +20,7 @@ export function TeamAdmin() {
 }
 
 function Access({ host }: { host: boolean }) {
-  const call = useTeamCall();
+  const call = useCall();
   const workspace = useWorkspace();
   const [review, setReview] = useState<Review | null>();
   const [changes, setChanges] = useState<AccessChange[]>();

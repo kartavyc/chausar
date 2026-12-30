@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AgentLevel, Done, ReviewedDevice, ReviewedInvite } from "@/contracts";
+import type { AgentLevel, DelegatedAgentReview, TeamAgentReview as OwnerReview } from "@/contracts";
 import { asError, type EngineError, useCall } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Time } from "@/kit";
@@ -8,39 +8,8 @@ import { ScopeReview } from "./device-custom-role-review";
 import type { TeamRemovalTarget } from "./team-removal";
 
 type Levels = Record<string, AgentLevel>;
-type DeviceAccess = {
-  device: ReviewedDevice;
-  roles: string[];
-  levels: Levels;
-  fixed: boolean;
-  includes_future: boolean;
-  live?: number;
-};
-export type TeamAgentReview = {
-  revision: string;
-  workspace_id: string;
-  workspace_name: string;
-  personal_id?: string;
-  member_name: string;
-  agents: { id: string; name: string; archived: boolean; maximum: AgentLevel }[];
-  devices: DeviceAccess[];
-  invites?: ReviewedInvite[];
-};
-
-// Keep older engines usable while the desktop and engine contracts are released separately.
-const useLimitsCall = useCall as unknown as () => {
-  (op: "team_access.review", input: Record<string, never>, signal: AbortSignal): Promise<TeamAgentReview>;
-  (op: "team_access.limit", input: { revision: string; limits: Levels }): Promise<Done>;
-  (
-    op: "devices.review_team_agents",
-    input: { personal_id: string },
-    signal: AbortSignal,
-  ): Promise<TeamAgentReview>;
-  (
-    op: "devices.limit_team_agents",
-    input: { personal_id: string; revision: string; limits: Levels },
-  ): Promise<Done>;
-};
+export type TeamAgentReview = OwnerReview | DelegatedAgentReview;
+type DeviceAccess = TeamAgentReview["devices"][number];
 
 function labelledAgents(agents: TeamAgentReview["agents"]) {
   const counts = new Map<string, number>();
@@ -68,7 +37,7 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
   return (
     <div className="space-y-3">
       <p>
-        {review.personal_id
+        {"personal_id" in review
           ? t(
               "Each device keeps its stricter limits. New agents stay hidden until you allow them. Other workspaces stay the same.",
             )
@@ -80,7 +49,7 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
         )}
       </p>
       {review.devices.map((access) => {
-        const { device, roles, live } = access;
+        const { device, roles } = access;
         const { after, changed } = deviceImpact(access, limits);
         return (
           <section key={device.id} className="border-t border-line pt-2">
@@ -88,7 +57,7 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
               {device.name} · {device.role === "viewer" ? t("Viewer") : t("Member")}
             </h3>
             <p className="text-sm text-fg2">
-              {device.platform && <>{device.platform} · </>}
+              {"platform" in device && device.platform && <>{device.platform} · </>}
               <Time at={device.created_at} /> · {device.id.slice(-6)}
             </p>
             {!!roles.length && (
@@ -96,8 +65,10 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
                 {t("Custom roles")} · {roles.join(", ")}
               </p>
             )}
-            {review.personal_id && live !== undefined && (
-              <p className="text-sm">{t("Open connections when checked · {count}", { count: live })}</p>
+            {"personal_id" in review && "live" in access && (
+              <p className="text-sm">
+                {t("Open connections when checked · {count}", { count: access.live })}
+              </p>
             )}
             <p className="text-sm">
               {access.includes_future ? t("Currently includes new agents") : t("New agents already hidden")}
@@ -107,7 +78,7 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
           </section>
         );
       })}
-      {!!review.invites?.length && (
+      {"invites" in review && !!review.invites.length && (
         <section className="border-t border-line pt-2">
           <h3 className="font-semibold">{t("Unused invitations to cancel")}</h3>
           {review.invites.map((invite) => (
@@ -128,7 +99,7 @@ export function TeamAgentLimits({
   target: TeamRemovalTarget | { workspace_id: string; delegated: true };
   close: () => void;
 }) {
-  const call = useLimitsCall();
+  const call = useCall();
   const [attempt, setAttempt] = useState(0);
   const [review, setReview] = useState<TeamAgentReview>();
   const [limits, setLimits] = useState<Levels>({});
@@ -153,7 +124,10 @@ export function TeamAgentLimits({
     void query
       .then((result) => {
         if (request.signal.aborted) return;
-        if (result.workspace_id !== workspace || result.personal_id !== personal) {
+        if (
+          result.workspace_id !== workspace ||
+          ("personal_id" in result ? result.personal_id : undefined) !== personal
+        ) {
           setError("conflict");
           return;
         }
