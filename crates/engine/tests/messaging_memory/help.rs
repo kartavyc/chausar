@@ -50,7 +50,7 @@ impl Studio {
         json!({"id":msg["id"],"revision":answer["revision"]})
     }
 
-    async fn restart(&mut self) {
+    async fn recover_team_after_power_cut(&mut self) {
         let home = testkit::power_cut(&self.c.k).home(&self.c.k).await;
         let k = Self::open(home, &self.queue, &self.model, true);
         self.c = k.ctx(Actor::Owner, self.c.workspace().ok());
@@ -68,7 +68,7 @@ async fn one_reviewed_post_and_one_draft_survive_a_restart() {
     assert_eq!(r["rooms"][0]["readers"].as_array().unwrap().len(), 2);
     assert!(!r.to_string().contains("Cobalt") && !r.to_string().contains("canary"));
     let input = s.answer(&r).await;
-    s.restart().await;
+    s.recover_team_after_power_cut().await;
     for _ in 0..2 {
         assert_eq!(op(&s.c, DRAFT, input.clone()).await["id"], thread);
     }
