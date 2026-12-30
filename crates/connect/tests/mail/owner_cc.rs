@@ -345,6 +345,10 @@ async fn reply_all_uses_the_latest_arrival_and_only_the_confirmed_envelope() {
     assert!(raw[0].contains("Cc: <typed@example.test>, <buyer@example.test>, <clerk@example.test>"));
     assert!(raw[0].contains("In-Reply-To: <second@example.test>"));
     assert!(raw[0].contains("Subject: Re: Updated order"));
+    let mime = mail_parser::MessageParser::default().parse(raw[0].as_bytes()).unwrap();
+    assert!(mime.references().unwrap().iter().eq(["first@example.test", "second@example.test"]));
+    assert_eq!(mime.body_text(0).unwrap().trim_end(), input["text"].as_str().unwrap());
+    assert_eq!(mime.attachments().count(), 0);
     assert!(!raw[0].contains("Bcc:"));
     k.shutdown().await;
 }

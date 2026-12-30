@@ -1,7 +1,7 @@
 import type { ThreadRow, ThreadView } from "../../src/contracts";
 import { test, expect } from "./fixtures";
 import { standInMail } from "./mail-stand-in";
-import { filedEmail, organizationMailbox } from "./mail-organization-fixture";
+import { filedEmail, organizationMailbox, twoPages } from "./mail-organization-fixture";
 
 const path = "/connections?panel=connector:mail";
 
@@ -125,28 +125,6 @@ test("check both services without sending, then review a draft from the chosen a
     await mail.stop();
   }
 });
-
-function twoPages() {
-  let doc = "%PDF-1.4\n";
-  const entries: string[] = [];
-  for (const body of [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Resources << >> >>",
-  ]) {
-    entries.push(String(doc.length).padStart(10, "0") + " 00000 n \n");
-    doc += entries.length + " 0 obj\n" + body + "\nendobj\n";
-  }
-  const start = doc.length;
-  doc +=
-    "xref\n0 5\n0000000000 65535 f \n" +
-    entries.join("") +
-    "trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n" +
-    start +
-    "\n%%EOF\n";
-  return Buffer.from(doc).toString("base64");
-}
 
 test("inspect a mail PDF on demand, then refuse the part if its folder changes", async ({ app, page }) => {
   test.setTimeout(60_000);

@@ -294,7 +294,7 @@ async fn imap_and_smtp_read_reply_and_never_send_twice() {
 
     // Reply: threaded headers, dot-stuffed body.
     let r = ctx
-        .call("inbox.send", json!({ "thread_id": t, "text": "Yes.\n.\nWhich flavour?", "key": "r1" }))
+        .call("inbox.send", json!({ "thread_id": t, "text": "Yes.\n.\nWhich flavour?\n", "key": "r1" }))
         .await
         .unwrap();
     assert_eq!(r["state"], "sent", "{r}");
@@ -302,6 +302,7 @@ async fn imap_and_smtp_read_reply_and_never_send_twice() {
     assert!(data.contains("In-Reply-To: <m1@example.test>"), "{data}");
     assert!(data.contains("\r\n..\r\n"), "a lone dot is doubled: {data}");
     assert!(data.contains("Subject: Re: Cake order"), "{data}");
+    assert!(data.ends_with("Which flavour?\r\n"), "SMTP must not append a blank line: {data}");
 
     // The server takes the message and then the line drops: unclear, not repeated.
     *b.drop_after_data.lock().unwrap() = true;

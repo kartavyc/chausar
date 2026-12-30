@@ -286,6 +286,15 @@ it("reviews Cc in Hindi, cancels, and withdraws a stale decision before a send",
   });
 });
 
+const originalEmail: InboxMessage = {
+  ...draft,
+  id: "arrival",
+  direction: "in",
+  author: "Meera",
+  text: "बिल मिल गया?",
+  delivery: undefined,
+};
+
 it("saves a Reply all selection for review and refuses a changed source before confirmation", async () => {
   mayDraft = true;
   const offer = {
@@ -296,7 +305,12 @@ it("saves a Reply all selection for review and refuses a changed source before c
     source: "source",
     addresses: ["peer@example.test"],
   };
-  const mail = { ...view, thread: { ...view.thread, channel: "mail" }, reply_copies: offer };
+  const mail = {
+    ...view,
+    thread: { ...view.thread, channel: "mail" },
+    messages: [originalEmail],
+    reply_copies: offer,
+  };
   const typed = { value: "clerk@example.test", added: [], updated: 42, source: offer.source };
   await show({ view: mail, saved: [], drafts: { one: { ...local.one, cc: typed } } });
   await click("Reply all");
@@ -334,7 +348,17 @@ it("saves a Reply all selection for review and refuses a changed source before c
   await show({ view: mail, saved });
   await click("Review draft");
   expect(page.body.textContent).toContain(addresses);
+  expect(page.body.textContent).toContain(originalEmail.text);
   expect(button("Send email with Cc")).toBeDefined();
+  prefs.set({ ...original, language: "hi" });
+  await show({ view: mail, saved });
+  expect(page.body.textContent).toContain("मूल ईमेल (आपके जवाब में शामिल नहीं होगा)");
+  expect(button("प्रतिलिपि (Cc) के साथ ईमेल भेजें")).toBeDefined();
+  prefs.set(original);
+  await show({ view: { ...mail, messages: [{ ...originalEmail, text: "Another invoice" }] }, saved });
+  expect(button("Send email with Cc")).toBeUndefined();
+  await show({ view: { ...mail, reply_copies: { ...offer, message_id: "other" } }, saved });
+  expect(button("Send email with Cc")).toBeUndefined();
   await show({ view: { ...mail, reply_copies: { ...offer, source: "changed" } }, saved });
   expect(button("Send email with Cc")).toBeUndefined();
   expect(send).not.toHaveBeenCalled();
@@ -350,7 +374,12 @@ it("recovers only the words of a Cc reply whose reviewed files are no longer ava
     source: "source",
     addresses: ["peer@example.test"],
   };
-  const mail = { ...view, thread: { ...view.thread, channel: "mail" }, reply_copies: offer };
+  const mail = {
+    ...view,
+    thread: { ...view.thread, channel: "mail" },
+    messages: [originalEmail],
+    reply_copies: offer,
+  };
   const saved = [
     {
       ...draft,

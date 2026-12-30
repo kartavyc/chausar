@@ -196,6 +196,7 @@ export const hi = {
   "Review Feishu or Lark reply": "Feishu या Lark का जवाब जाँचें",
   "The conversation changed. Check it and review the reply again.": "बातचीत बदल गई है। उसे देखें और जवाब फिर जाँचें।",
   "Send this reply": "यह जवाब भेजें",
+  "Original email (not included in your reply)": "मूल ईमेल (आपके जवाब में शामिल नहीं होगा)",
   "Original email sent {time}": "मूल ईमेल भेजा गया {time}",
   "Watch for a reply": "जवाब पर नज़र रखें",
   "Watching for a reply": "जवाब पर नज़र है",

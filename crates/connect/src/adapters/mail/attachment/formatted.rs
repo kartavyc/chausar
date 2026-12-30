@@ -88,6 +88,28 @@ async fn section(target: &Target<'_>, m: &mut Imap, tree: &Part, part: &Leaf) ->
     Ok(bytes)
 }
 
+// A cid URL can escape bytes of the MIME Content-ID. Decode once, preserving
+// literal '+' signs, and apply the same restrictions to escaped and raw bytes.
+fn content_id(src: &str) -> Option<String> {
+    let (scheme, encoded) = src.trim().split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("cid") || encoded.is_empty() || encoded.len() > 3 * 255 {
+        return None;
+    }
+    let mut bytes = encoded.bytes();
+    let mut id = String::new();
+    while let Some(mut byte) = bytes.next() {
+        if byte == b'%' {
+            let hex = |b: u8| char::from(b).to_digit(16);
+            byte = (hex(bytes.next()?)? * 16 + hex(bytes.next()?)?) as u8;
+        }
+        if id.len() == 255 || !byte.is_ascii_graphic() || b"<>/\\:".contains(&byte) {
+            return None;
+        }
+        id.push(char::from(byte));
+    }
+    Some(id)
+}
+
 fn picture<'a>(files: &[&'a Leaf], cid: &str) -> Option<(&'a Leaf, ImageFormat, usize)> {
     let wrapped = format!("<{cid}>");
     let mut matches = files
@@ -208,21 +230,9 @@ impl Layout {
             return Some(());
         }
         if tag == "img" {
-            let Some(id) = element
-                .attr("src")
-                .and_then(|src| src.trim().split_once(':'))
-                .filter(|(kind, id)| {
-                    kind.eq_ignore_ascii_case("cid")
-                        && !id.is_empty()
-                        && id.len() <= 255
-                        && id.bytes().all(|b| b.is_ascii_graphic() && !b"<>/\\:".contains(&b))
-                })
-                .map(|(_, id)| id)
-            else {
-                return Some(());
-            };
+            let Some(id) = element.attr("src").and_then(content_id) else { return Some(()) };
             let alt: String = element.attr("alt").unwrap_or_default().chars().take(160).collect();
-            return self.push(&alt, style, Some(id.into()));
+            return self.push(&alt, style, Some(id));
         }
         let heading = matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
         let block = heading
@@ -266,6 +276,26 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cid_urls_decode_once_before_matching_inline_parts() {
+        assert_eq!(content_id("CiD:a+b%40shop.test").as_deref(), Some("a+b@shop.test"));
+        assert_eq!(content_id("cid:%2540").as_deref(), Some("%40"));
+        for src in [
+            "cid:",
+            "cid:%",
+            "cid:%4",
+            "cid:%gg",
+            "cid:%00",
+            "cid:%3Cname%3e",
+            "cid:https%3a%2f%2ftracker.test",
+            "https://tracker.test",
+            "cid:%FF",
+        ] {
+            assert_eq!(content_id(src), None);
+        }
+        assert!(content_id(&format!("cid:{}", "%41".repeat(256))).is_none());
+    }
 
     #[test]
     fn oversized_or_deep_mail_and_ambiguous_or_mislabeled_pictures_are_not_previewed() {

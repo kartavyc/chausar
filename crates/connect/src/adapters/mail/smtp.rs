@@ -120,9 +120,10 @@ pub async fn smtp_send(
     }
     smtp_cmd(&mut l, "DATA", 354, false).await?;
     // Dot-stuff and normalise line endings.
-    let text = String::from_utf8_lossy(raw).replace("\r\n", "\n");
+    let text = String::from_utf8_lossy(raw);
     let mut body = String::with_capacity(text.len() + 64);
-    for line in text.split('\n') {
+    // DATA needs one final CRLF. Preserve any deliberate blank lines in the MIME body.
+    for line in text.lines() {
         if line.starts_with('.') {
             body.push('.');
         }

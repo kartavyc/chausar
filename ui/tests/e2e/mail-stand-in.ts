@@ -21,9 +21,7 @@ export type StandInMail = {
 
 const PASSWORD = "stand-in-app-password";
 
-const open = new Set<Socket>();
-
-function lines(s: Socket, on: (line: string) => void) {
+function lines(open: Set<Socket>, s: Socket, on: (line: string) => void) {
   open.add(s);
   s.on("close", () => open.delete(s));
   let buf = "";
@@ -39,18 +37,19 @@ function lines(s: Socket, on: (line: string) => void) {
   s.on("error", () => {});
 }
 
-export async function standInMail(
+export function smtpSink(
+  open: Set<Socket>,
+  password: string,
   afterData?: Promise<"confirm" | "disconnect">,
   refuseRecipient = false,
-): Promise<StandInMail> {
+) {
   const sent: Sent[] = [];
-  const inbox: { raw: string; received: string }[] = [];
   const smtp = createServer((s) => {
     s.write("220 stand-in ESMTP\r\n");
     let from = "";
     let to: string[] = [];
     let data: string[] | null = null;
-    lines(s, (line) => {
+    lines(open, s, (line) => {
       if (data) {
         if (line === ".") {
           sent.push({ from, to, data: data.map((l) => (l.startsWith("..") ? l.slice(1) : l)).join("\r\n") });
@@ -71,7 +70,7 @@ export async function standInMail(
       if (cmd.startsWith("EHLO") || cmd.startsWith("HELO")) s.write("250-stand-in\r\n250 AUTH PLAIN\r\n");
       else if (cmd.startsWith("AUTH PLAIN")) {
         const t = Buffer.from(line.slice(11).trim(), "base64").toString("utf8").split("\0");
-        s.write(t[2] === PASSWORD ? "235 ok\r\n" : "535 refused\r\n");
+        s.write(t[2] === password ? "235 ok\r\n" : "535 refused\r\n");
       } else if (cmd.startsWith("MAIL FROM:")) {
         from = line.slice(10).replace(/[<>]/g, "").trim();
         s.write("250 ok\r\n");
@@ -91,10 +90,20 @@ export async function standInMail(
       } else s.write("250 ok\r\n");
     });
   });
+  return { smtp, sent };
+}
+
+export async function standInMail(
+  afterData?: Promise<"confirm" | "disconnect">,
+  refuseRecipient = false,
+): Promise<StandInMail> {
+  const open = new Set<Socket>();
+  const { smtp, sent } = smtpSink(open, PASSWORD, afterData, refuseRecipient);
+  const inbox: { raw: string; received: string }[] = [];
   const imap = createServer((s) => {
     s.write("* OK stand-in ready\r\n");
     let folder = "INBOX";
-    lines(s, (line) => {
+    lines(open, s, (line) => {
       const at = line.indexOf(" ");
       const tag = line.slice(0, at);
       const cmd = line.slice(at + 1);

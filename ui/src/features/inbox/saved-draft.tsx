@@ -51,6 +51,13 @@ export function SavedDraft({
   const parent = typeof mailReply?.message_id === "string" ? mailReply.message_id : undefined;
   const files = savedFiles(draft);
   const copies = savedCopies(draft);
+  const original =
+    copies?.reply_source && parent
+      ? view.messages.find(
+          (message) =>
+            message.id === parent && message.thread_id === draft.thread_id && message.direction === "in",
+        )
+      : undefined;
   const hasCopies = !!copies || draft.id.startsWith("msg_cc_") || m.owner_cc != null || m.cc_review != null;
   const revision = typeof m.reply_revision === "string" ? m.reply_revision : undefined;
   const team = draft.id.startsWith("msg_team_");
@@ -71,7 +78,9 @@ export function SavedDraft({
         !!sender &&
         sender === m.sending_account_id &&
         (!copies.reply_source ||
-          (copies.reply_source === view.reply_copies?.source &&
+          (!!original &&
+            copies.reply_source === view.reply_copies?.source &&
+            parent === view.reply_copies.message_id &&
             copies.mailbox_updated_at === view.reply_copies.mailbox_updated_at)) &&
         !!revision &&
         view.thread.channel === "mail")) &&
@@ -107,6 +116,7 @@ export function SavedDraft({
       m.reply_revision,
       m.team_current,
       parent,
+      original?.text,
       files,
     ]);
   const [review, show] = useState<string | undefined>(() => (startReview ? snapshot() : undefined));
@@ -228,6 +238,17 @@ export function SavedDraft({
             </div>
           ) : (
             <div className="flex min-w-0 flex-col gap-3">
+              {original?.text && (
+                <details className="text-sm text-fg2">
+                  <summary>{t("Original email (not included in your reply)")}</summary>
+                  <blockquote
+                    className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap border-l-2 border-field pl-2 wrap-anywhere"
+                    dir="auto"
+                  >
+                    {original.text}
+                  </blockquote>
+                </details>
+              )}
               <Facts
                 className="text-sm"
                 rows={[

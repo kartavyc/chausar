@@ -8,7 +8,7 @@ const HTML: &str = r#"<head><title>secret</title><style>@import "https://tracker
 <blockquote>Original</blockquote><a href="https://tracker.test">Details</a>
 <form><input><p>secret</p><img src="cid:other"></form><svg><text>secret</text></svg>
 <script>secret</script><iframe src="https://tracker.test">secret</iframe>
-<img src="https://tracker.test"><img src="data:image/png,secret"><img src="CID:logo@test" alt="Shop">
+<img src="https://tracker.test"><img src="data:image/png,secret"><img src="CID:logo%40test" alt="Shop">
 <img src="cid:logo@test"><img src="cid:vector"><img src="cid:download"><img src="cid:missing">"#;
 
 fn commands(change: bool) -> Vec<(String, String)> {
@@ -121,6 +121,14 @@ async fn passive_mail_reads_only_matching_sections_and_withholds_changed_or_revo
     assert_eq!(view[1]["spans"][3]["emphasis"], true);
     assert_eq!(view[2]["quote"], true);
     assert_eq!(text.matches("iVBORw0KGgo").count(), 1);
+    let stamp = view
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|block| block["spans"].as_array().unwrap())
+        .find(|span| span["png"].is_string())
+        .unwrap();
+    assert_eq!(stamp["text"], "Shop");
     assert_eq!(run(commands(true), &|| {}).await.unwrap_err().code, Code::Conflict);
 
     let mut plain = commands(false);
