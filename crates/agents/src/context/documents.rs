@@ -97,7 +97,7 @@ fn changed() -> Error {
     Error::conflict("An attachment changed. Check the file and attach it again.")
 }
 
-fn allowed(c: &Ctx, run: &Run, tool: &str) -> Result<bool> {
+pub(super) fn allowed(c: &Ctx, run: &Run, tool: &str) -> Result<bool> {
     c.write(|tx| {
         let agent = agent::in_workspace(tx, &run.workspace_id, &run.agent_id)?;
         Ok(run::holds(tx, &run.id, run.turn)?

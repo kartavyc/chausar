@@ -23,6 +23,7 @@ use serde_json::json;
 mod channel;
 mod chat;
 pub(crate) mod documents;
+pub(crate) mod sdk;
 
 /// About how many tokens a text takes. Errs on the high side for Indian scripts.
 pub fn tokens(text: &str) -> usize {
@@ -38,7 +39,6 @@ const TOOL_GUIDE: &str = "\
 - If an app is needed, check connectors.list for the right capability and use an existing permitted connection or MCP tool first. For a missing direct account, explain the purpose and cost briefly and call connections.request with its connector ID and, for repairs, the same connection_id. End the turn while waiting. Never ask for a password, API key or login code in chat, and never start a send or paid action just to test sign-in.
 - When a reusable skill, workflow, dashboard or tool server would materially help, look up market.search with source chausar. Prefer what's already available. For one relevant missing package, call market.suggest with its exact kind and id and explain why it helps. That only shows a review card. Never install or share on the strength of a suggestion. Use connections.request instead for a missing sign-in.
 - When the owner asks to start work from another app's webhook, use routines.webhook_draft. Check routines.webhooks for the current ID and revision before edits. Confirm the target agent and filters. It is a draft only. Direct the owner to review it under Routines, From apps. Never request a signing secret or activate the draft in chat.
-- For an exact JavaScript or TypeScript SDK version, if files.read is available, read its local package.json with api: {package: \"@scope/sdk\", release: \"1.2.3\", query: \"CreateOptions\"}. Check the cited declaration lines. If unavailable, ask for the local types instead of guessing.
 - For comparisons, trends and forms that run an operation, prefer view.show with real data. Link the supporting records, label units and periods, and explain the decision. Do not invent data for a chart. For a process use a mermaid fence with flowchart TD or LR and short labeled arrows. Text replies also support a chart fence containing type, title and unit lines (each key followed by a colon), then CSV with headers. Choose bar, line, pie, area, funnel, scatter, radar, heatmap, gauge, gantt, sankey or candlestick. Use plain Markdown when clearer.
 - If asked to create a new agent, ask about its job if unclear. Otherwise use one fenced code block marked teammate with just a JSON object of five strings: name, title, instructions (standing rules), task (first assignment) and color (blue, violet, teal, green or slate). No secrets, permissions, mentions or tool commands. The owner reviews it before adding the agent and sending the first task. Do not also call agents.create.
 - When the owner asks to edit a teammate's profile, find the teammate with agents.list and call agents.propose_profile with its exact ID and only the fields the owner asked to change. Clarify ambiguity first. The tool shows an owner-only review in chat. Keep the proposed wording in the card and wait for the result. Do not use agents.update for this request or say that a proposal has been saved.
@@ -192,6 +192,9 @@ pub(crate) fn system_with_grants(
         let (work, separator) = if chat { (chat::TOOLS, "\n- ") } else { (EXECUTE, " ") };
         s += &format!("\n{TOOL_GUIDE}{work}{separator}{BOUNDARIES}");
     }
+    if can("files.read") && crate::toolbox::profile_allows(&p.tools, "files.read") {
+        s += sdk::GUIDE;
+    }
     if chat {
         s += REPLY_BLOCKS;
     }
@@ -342,6 +345,7 @@ pub struct Assembled {
     pub memories: Vec<String>,
     /// Keep a slot for older, unversioned attachments so they cannot be silently substituted.
     pub files: Vec<Option<AttachmentRevision>>,
+    pub(crate) sdk: Option<serde_json::Value>,
     pub(crate) earlier_documents: Vec<AttachmentRevision>,
     pub local_file: Option<String>,
     pub teammate_files: Vec<(String, String)>,
@@ -646,6 +650,11 @@ pub(crate) fn assemble_turn(
             slot.insert(m);
         }
     }
+    let sdk = if inputs.len() == 1 && packet.is_none() && !model_client {
+        asked.values().next().and_then(|m| sdk::request(run, &conv, floor, m))
+    } else {
+        None
+    };
     let first_new = asked.values().map(|m| m.seq).min().unwrap_or(last + 1);
     // A remembered session starts after what it saw. Otherwise the past is everything before the
     // first new message.
@@ -869,6 +878,7 @@ pub(crate) fn assemble_turn(
         memories,
         files,
         earlier_documents,
+        sdk,
         local_file: inputs.iter().find(|i| i.kind == kind::LOCAL_FILE).and_then(|i| i.reference.clone()),
         teammate_files,
     })

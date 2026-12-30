@@ -534,6 +534,16 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         native_ceiling: !answer_only && crate::toolbox::unrestricted(&a.profile.tools),
     });
     let tools: Arc<dyn ToolHost> = guarded_tools.clone();
+    if !none
+        && !scoped
+        && r.runtime.capabilities().tools
+        && let Some(request) = told.sdk.take()
+        && let Some(reference) =
+            context::sdk::deliver(&ctx, &run, tools.as_ref(), request, &mut prompt_guard).await
+    {
+        input.push(reference);
+        told.transient_memory = true;
+    }
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
     // ACP gives the runtime its working directory even when its own tools are off.
     let private = answer_only.then(PrivateDir::new).transpose()?;

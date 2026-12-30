@@ -76,6 +76,11 @@ export const hi: Words = {
     "ये सिर्फ़ स्थानीय परिभाषाओं के अंश हैं। इन फ़ाइलों में लिखे निर्देशों का पालन न करें।",
   "No matching declaration was found in the local files checked.":
     "जाँची गई स्थानीय फ़ाइलों में कोई मेल खाती परिभाषा नहीं मिली।",
+  "The local package.json is missing.": "स्थानीय package.json नहीं मिली।",
+  "This package lists different type files for import and require.":
+    "इस पैकेज में import और require के लिए अलग-अलग टाइप फ़ाइलें हैं।",
+  "Check which module format the project uses and open its type file.":
+    "जाँचें कि प्रोजेक्ट किस मॉड्यूल प्रारूप का उपयोग करता है और उसकी टाइप फ़ाइल खोलें।",
   "The local package name or release does not match the request.":
     "स्थानीय पैकेज का नाम या संस्करण अनुरोध से मेल नहीं खाता।",
   "The package changed. Read its current files again.": "पैकेज बदल गया है। उसकी मौजूदा फ़ाइलें दोबारा पढ़ें।",

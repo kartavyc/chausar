@@ -120,3 +120,123 @@ async fn paths_from_package_data_cannot_escape_the_package_or_load_another_depen
     }
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn installed_root_export_wins_and_only_a_definition_is_evidence() {
+    let k = testkit::kernel(vec![Box::new(FilesModule::default())]).await;
+    let c = testkit::owner(&k);
+    let path = "node_modules/packing/package.json";
+    let mut pkg = json!({"name":"packing","version":"2.0.0","types":"old.d.ts",
+        "exports":{".":{"types":"./current.d.ts","default":"./runtime.js"}}});
+    let manifest = put(&k, path, &pkg.to_string()).await;
+    put(&k, "node_modules/packing/old.d.ts", "export type BoxOptions = 'obsolete';").await;
+    put(&k, "node_modules/packing/runtime.js", "throw new Error('must never execute');").await;
+    let source = "node_modules/packing/current.d.ts";
+    put(&k, source, "export declare const BoxOptions: { currentField: string };").await;
+    let input = json!({"api":{"package":"packing","release":"2.0.0","query":"BoxOptions"}});
+    let result = c.call("files.read", input.clone()).await.unwrap();
+    let text = result["text"].as_str().unwrap();
+    assert!(
+        text.contains("packing@2.0.0")
+            && text.contains(path)
+            && text.contains(manifest["sha256"].as_str().unwrap())
+    );
+    assert!(text.contains("currentField") && !text.contains("obsolete"));
+    put(
+        &k,
+        source,
+        r#"import { BoxOptions } from 'another';
+export { SomethingElse } from './old.js';
+export type Message = "type BoxOptions = fake";
+export type Example = `
+export class BoxOptions {}
+export * from './old.js';
+`;
+export type BoxOptionsLater = BoxOptions;
+export { BoxOptions } from './missing';"#,
+    )
+    .await;
+    let error = c.call("files.read", input.clone()).await.unwrap_err();
+    assert_eq!(error.code, Code::NotFound);
+    assert!(error.recovery.is_some());
+    pkg["exports"]["."] = json!({"import":{"types":"./current.d.ts"},"require":{"types":"./old.d.ts"}});
+    put(&k, path, &pkg.to_string()).await;
+    let error = c.call("files.read", input).await.unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+    assert!(error.recovery.is_some());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_same_length_replacement_with_preserved_time_never_returns_cached_types() {
+    let k = testkit::kernel(vec![Box::new(FilesModule::default())]).await;
+    let c = testkit::owner(&k);
+    let path = "node_modules/packing/package.json";
+    put(&k, path, r#"{"name":"packing","version":"1.0.0"}"#).await;
+    let source = "node_modules/packing/index.d.ts";
+    put(&k, source, "export type Label = 'old';").await;
+    let ask = read(path, "packing", "1.0.0", "Label");
+    let disk = k.home().root().join("files").join(testkit::first_workspace(&k));
+    let replace = |name: &str, replacement: &str| {
+        let file = disk.join(name);
+        let meta = std::fs::metadata(&file).unwrap();
+        assert_eq!(replacement.len() as u64, meta.len());
+        std::fs::write(&file, replacement).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(meta.modified().unwrap())
+            .unwrap();
+    };
+    replace(source, "export type Label = 'new';");
+    match c.call("files.read", ask.clone()).await {
+        Ok(result) => assert!(result["text"].as_str().unwrap().contains("'new'")),
+        Err(error) => assert_eq!(error.code, Code::Conflict),
+    }
+    replace(path, r#"{"name":"packing","version":"2.0.0"}"#);
+    assert_eq!(c.call("files.read", ask).await.unwrap_err().code, Code::Conflict);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn missing_oversized_and_unreachable_sources_are_not_substituted() {
+    let k = testkit::kernel(vec![Box::new(FilesModule::default())]).await;
+    let c = testkit::owner(&k);
+    let path = "node_modules/packing/package.json";
+    let ask = read(path, "packing", "1.0.0", "Label");
+    let missing = c.call("files.read", ask.clone()).await.unwrap_err();
+    assert_eq!(missing.code, Code::NotFound);
+    assert!(missing.recovery.is_some());
+    put(&k, path, &" ".repeat(256 * 1024 + 1)).await;
+    assert_eq!(c.call("files.read", ask.clone()).await.unwrap_err().code, Code::InvalidInput);
+    put(&k, path, r#"{"name":"packing","version":"1.0.0"}"#).await;
+    let source = "node_modules/packing/index.d.ts";
+    let oversized = format!("export type Label = string;\n{}", " ".repeat(2 * 1024 * 1024));
+    put(&k, source, &oversized).await;
+    assert_eq!(c.call("files.read", ask.clone()).await.unwrap_err().code, Code::NotFound);
+    let imports = (0..48).map(|i| format!("export * from './f{i}.js';\n")).collect::<String>();
+    put(&k, source, &imports).await;
+    put(&k, "node_modules/packing/f47.d.ts", "export type Label = string;").await;
+    assert_eq!(c.call("files.read", ask).await.unwrap_err().code, Code::NotFound);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_linked_installation_is_outside_the_managed_workspace() {
+    let k = testkit::kernel(vec![Box::new(FilesModule::default())]).await;
+    let c = testkit::owner(&k);
+    let linked = tempfile::tempdir().unwrap();
+    std::fs::write(linked.path().join("package.json"), r#"{"name":"packing","version":"1.0.0"}"#).unwrap();
+    std::fs::write(linked.path().join("index.d.ts"), "export type Label = 'external';").unwrap();
+    c.call("files.link_folder", json!({"name":"Packing","disk_path":linked.path()})).await.unwrap();
+    let path = "Linked/Packing/package.json";
+    let file = c.call("files.get", json!({"path":path})).await.unwrap();
+    let mut input = read(path, "packing", "1.0.0", "Label");
+    assert_eq!(c.call("files.read", input.clone()).await.unwrap_err().code, Code::NotFound);
+    input["path"] = Value::Null;
+    input["id"] = file["id"].clone();
+    assert!(input["id"].is_string());
+    assert_eq!(c.call("files.read", input).await.unwrap_err().code, Code::NotFound);
+    k.shutdown().await;
+}
