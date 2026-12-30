@@ -167,9 +167,9 @@
       },
       {
         "id": "OB-agents-028",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/finish_review.rs",
-        "note": "Finish checks track uncertain receipts across timer wakes. The checks are deterministic. A general semantic review remains open."
+        "note": "After a tool run, the answer is visible while a separate check looks for omissions and repeated answers. Local checks distinguish progress from a final reply, preserve earlier findings and avoid flagging short acknowledgements. A second model opinion needs permission, a budget and an eligible chat. Scripted verdicts do not measure live accuracy."
       },
       {
         "id": "OB-agents-029",
@@ -625,7 +625,7 @@
         "id": "OB-providers-012",
         "status": "partial",
         "file": "ui/tests/e2e/named-codex.spec.ts",
-        "note": "Add a second Codex account in AI settings, cancel or resume setup, resolve duplicate names and confirm the default account and model together. Reopen the desktop and inspect cached usage. These checks use a local program. Per-provider summary sizes and live readings remain open."
+        "note": "Connect a second Codex login, cancel or resume setup and choose the default account and model. Check saved usage and override summary timing for one connection in the workspace. Tests use local programs. Live readings, downloads for all providers and uniform cache controls remain open."
       },
       {
         "id": "OB-providers-013",
@@ -995,9 +995,9 @@
       },
       {
         "id": "OB-marketplace-012",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-market.spec.ts",
-        "note": "Chat can recommend an exact package for review and insert an installed skill in a draft. Hosted catalog rankings and account-specific recommendations still differ."
+        "note": "An assistant can suggest a specific app or skill in chat. The owner checks its details and installs the reviewed version. The card updates after installation and refuses a changed package. Local tests use the built-in catalog and a scripted suggestion. Hosted recommendations remain unverified."
       },
       {
         "id": "OB-communications-001",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/mail-lookup.spec.ts",
-        "note": "After domain and Mozilla lookup, SRV can supply both servers or MX can identify a provider for another directory check. Owners review the result. Local tests cover threads, folders, sender rules, signatures, templates, inline images, PDF preview, Cc, files and send confirmation. Older copies need manual entry. IMAP Drafts sync, richer previews and live delivery remain open."
+        "file": "ui/tests/e2e/inbox-mail-inspection.spec.ts",
+        "note": "Local checks cover mail setup, folders, threads, sender rules, signatures, templates, inline images, PDF and bounded spreadsheet previews, attachment search, Cc and confirmation before sending. Up to 32 unsaved replies survive switching views in one session. Save drafts before reloading. IMAP Drafts sync and live delivery remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1183,13 +1183,13 @@
         "id": "OB-remote-008",
         "status": "partial",
         "file": "crates/engine/tests/teammates/team_agents.rs",
-        "note": "Owners can review custom roles and narrow effective per-agent access across a confirmed teammate’s devices. Local sockets close for affected devices, stricter grants survive and pending invites expire. Stale reviews and partial writes are rejected. A distinct administrator role, ownership transfer and physical devices remain unverified."
+        "note": "The owner can set roles, restrict per-agent access and delegate limited administration to one confirmed device in a two-person team. That device can lower shared levels for the other member. Changed access closes affected sessions. Transferring ownership and broader server administration remain open."
       },
       {
         "id": "OB-remote-009",
         "status": "partial",
         "file": "ui/tests/e2e/access-history.spec.ts",
-        "note": "Owners can search 500 newest changes. Historical names and before and after permissions survive renames. Role caps and workspace changes update the affected saved assignments. Stale owners cannot read history. A separate administrator role remains open."
+        "note": "Owners can review the latest 500 access changes with historical names. A delegated device sees only its shared team’s history, which also retains 500 entries. The open view closes on revocation and stays closed after reload. General server-wide administrator history is unavailable."
       },
       {
         "id": "OB-remote-010",
@@ -1284,8 +1284,8 @@
       {
         "id": "OB-workflows-007",
         "status": "partial",
-        "file": "crates/engine/tests/slack_routing/files.rs",
-        "note": "The local Slack workflow fixture injects an already parsed message with file metadata and a preview. Socket Mode discards every non-null subtype, including file_share, before reading attachments. End-to-end file intake and posted replies across all three services and the shared relay remain unverified."
+        "file": "crates/engine/tests/slack_routing/output.rs",
+        "note": "Local tests start workflows from Slack file shares, Telegram direct messages and Discord mentions. A reviewed reply goes back to the original thread or conversation once. Unclear delivery waits for review. Tests use file metadata and previews. Remote file retrieval, Telegram groups, Discord Gateway and live delivery remain unverified."
       },
       {
         "id": "OB-workflows-008",
@@ -1361,9 +1361,9 @@
       },
       {
         "id": "OB-dashboards-007",
-        "status": "tested",
+        "status": "partial",
         "file": "ui/tests/e2e/dashboard-report-starters.spec.ts",
-        "note": "Prepare a business report, daily plan, meeting briefing, status update or research brief with selected records, figures and dated sources. Preview and revise the saved report. Missing evidence stays distinct from an estimate. Local templates use the owner’s records and findings. Third-party bots and live research were not exercised."
+        "note": "Owners can prepare and revise five kinds of reports from saved records and dated evidence. The local starters distinguish estimates from facts. They do not establish the third-party templates’ scheduled research or collection of evidence from a connected calendar, email and public sources."
       },
       {
         "id": "OB-files-001",
@@ -1721,9 +1721,9 @@
       },
       {
         "id": "OB-settings-012",
-        "status": "partial",
-        "file": "ui/tests/e2e/server-chat-defaults.spec.ts",
-        "note": "Host settings cover agent-started chats, steering, Git attribution and the opening plan with an optional reading pause. English and Hindi checks override the plan for one agent and restore inheritance. Local scripts have scoped client keys and an hourly limit. An inherited on/off setting for script access is missing."
+        "status": "tested",
+        "file": "ui/tests/e2e/script-defaults.spec.ts",
+        "note": "The host owner sets defaults for local scripts, agent-started chats, steering, commit attribution and plan cards with a reading pause. An individual agent can inherit a setting or override it. Local checks cover restart, restoring defaults in Hindi and withdrawal of queued work and pending approvals. Server defaults remain host-owner controls."
       },
       {
         "id": "OB-settings-013",
@@ -1741,7 +1741,7 @@
         "id": "OB-settings-015",
         "status": "partial",
         "file": "ui/tests/e2e/server-chat-defaults.spec.ts",
-        "note": "The host can choose earlier, standard or later summaries. English and Hindi checks override one workspace and restore inheritance while a second workspace follows the server. Prompt cache choices cover eligible Anthropic accounts and host Claude Code. Per-provider token thresholds and Codex cache controls remain open."
+        "note": "Choose earlier, standard or later summaries for a server, workspace or individual AI account. English and Hindi checks cover separate accounts, restart and a return to inherited settings. Eligible Anthropic connections and host Claude Code have cache choices. Codex manages its own cache."
       },
       {
         "id": "OB-settings-016",
@@ -2035,7 +2035,7 @@
         "id": "OB-security-006",
         "status": "partial",
         "file": "crates/workflows/tests/triggers.rs",
-        "note": "Tests verify signed webhooks and duplicate delivery handling. The owner can retrieve the same secret again after setup."
+        "note": "Local tests cover signed requests, per-route keys in the vault, replay rejection and one-time display. Replacing a lost key needs a fresh review. Keys supplied by the owner are never echoed. These fixtures do not verify production storage on every platform."
       },
       {
         "id": "OB-security-007",
