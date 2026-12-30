@@ -158,3 +158,17 @@ it("requires an explicit selection even after a taught skill is accepted", () =>
   expect(hasSkill(agent, skill)).toBe(false);
   expect(hasSkill({ ...agent, skills: ["skill"] }, skill)).toBe(true);
 });
+
+it("never substitutes a newer chat's proposal for the lesson left open", async () => {
+  fixture.session = { id: "first" };
+  await render();
+  await click("Resume teaching");
+  expect(host.textContent).toContain("Chat first");
+  fixture.session = { id: "second", proposal_id: "another" };
+  await render();
+  expect(host.textContent).toContain("This teaching session has ended.");
+  expect(host.textContent).not.toContain("Review skill proposal");
+  expect(host.textContent).not.toContain("Ask for a proposal");
+  expect(host.textContent).not.toContain("Chat second");
+  expect(fixture.writes).not.toHaveBeenCalled();
+});

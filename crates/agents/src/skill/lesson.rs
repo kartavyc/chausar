@@ -32,6 +32,11 @@ pub(super) fn register(s: &mut Setup) {
                     "Use a short lesson name and plain instructions without templates.",
                 ));
             }
+            if [&i.name, &i.description, &i.body].into_iter().any(|v| !super::session::plain(v)) {
+                return Err(Error::invalid(
+                    "Propose one new skill with a short name and plain steps. Leave out private details.",
+                ));
+            }
             let name = slug(&i.name);
             c.write(|tx| {
                 let exists: bool = tx.query_row(

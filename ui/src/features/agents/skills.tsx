@@ -155,21 +155,36 @@ export function SkillProposals({ by, className }: { by?: string; className?: str
 }
 
 /** One skill: the proposal waiting, the version in use, and the ones before. */
-export function SkillWindow({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function SkillWindow({
+  id,
+  onClose,
+  teachingChat,
+}: {
+  id: string | null;
+  onClose: () => void;
+  teachingChat?: string;
+}) {
   const skill = useOp(
     "skills.get",
     { id: id ?? "" },
     { enabled: Boolean(id), topics: ["skills", "skill_versions"] },
   );
+  const mismatch =
+    teachingChat &&
+    (skill.data?.id !== id ||
+      skill.data?.origin !== `skill-teaching:${teachingChat}` ||
+      (skill.data?.proposed && skill.data.proposed.version !== 1));
   return (
     <Dialog
       open={Boolean(id)}
       onOpenChange={(o) => !o && onClose()}
-      title={skill.data?.name ?? t("Skill")}
+      title={mismatch ? t("Skill") : (skill.data?.name ?? t("Skill"))}
       width="lg"
     >
       {skill.error ? (
         <ErrorNote error={skill.error} onRetry={() => void skill.refetch()} />
+      ) : skill.data && mismatch ? (
+        <p role="alert">{t("This teaching session has ended.")}</p>
       ) : skill.data ? (
         <SkillBody key={skill.data.id} s={skill.data} onDone={onClose} again={() => void skill.refetch()} />
       ) : (

@@ -11,6 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { lazy, type RefObject, Suspense, useState } from "react";
+import type { LessonTeacher } from "@/features/browser/lesson-dialog";
 import { useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Menu, type MenuItem } from "@/kit";
@@ -41,7 +42,11 @@ export function ComposerTools({
   addNotes: (words: string) => void;
   element?: { disabled: boolean; attach: (lines: string[]) => void; returnTo: RefObject<HTMLElement | null> };
   /** Set where the owner may teach from this chat. */
-  teach?: { adapt: (prompt: string) => void; returnTo: RefObject<HTMLElement | null> };
+  teach?: {
+    adapt: (prompt: string) => void;
+    returnTo: RefObject<HTMLElement | null>;
+    teacher?: LessonTeacher;
+  };
 }) {
   const meeting = useMeetingNotes(addNotes);
   const [picking, pick] = useState(false);
@@ -126,6 +131,7 @@ export function ComposerTools({
       {teaching && (
         <Suspense>
           <TeachTask
+            teacher={teach?.teacher}
             adapt={(prompt) => {
               teaching.adapt(prompt);
               setTeaching(undefined);

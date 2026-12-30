@@ -1,19 +1,23 @@
 /**
  * The one review a lesson goes through, however it was demonstrated. The owner reads the exact
  * words, then chooses a skill proposal, an unpublished manual workflow or a chat draft. Nothing
- * here runs, sends or accepts anything.
+ * runs or accepts a skill. Only an explicit draft request sends the review to an agent.
  */
 import { BookOpen, MessagesSquare, Workflow } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
-import type { Skill } from "@/contracts";
-import { useAction, useHasAll, useWorkspace } from "@/engine";
+import type { Agent, Skill } from "@/contracts";
+import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
+import { agentName } from "@/features/agents/names";
+import { TeachingDialog } from "@/features/agents/skill-teaching";
 import { SkillWindow } from "@/features/agents/skills";
-import { t } from "@/i18n";
-import { Button, Dialog, confirm } from "@/kit";
+import { language, t } from "@/i18n";
+import { Button, Dialog, ErrorNote, confirm } from "@/kit";
 import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
 import { closePanel } from "@/shell/panel";
 import { routine } from "./lesson";
+
+export type LessonTeacher = { agent: Agent; conversationId?: string };
 
 const template = /\{[{%#]/;
 
@@ -29,6 +33,7 @@ export type LessonWords = {
 };
 
 export function LessonDialog({
+  teacher,
   name,
   goal,
   body,
@@ -41,6 +46,7 @@ export function LessonDialog({
   children,
   afterProposal,
 }: {
+  teacher?: LessonTeacher & { finish: () => void };
   name: string;
   goal: string;
   body: string;
@@ -63,7 +69,7 @@ export function LessonDialog({
       "browser-lesson:" +
       Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""),
   );
-  const [review, setReview] = useState(false);
+  const [review, setReview] = useState<{ agentUpdatedAt?: number }>();
   const [proposal, show] = useState<string | null>(null);
   const [skill, setSkill] = useState<Skill>();
   const [saved, setSaved] = useState<string>();
@@ -74,8 +80,18 @@ export function LessonDialog({
   const ws = useWorkspace();
   const create = useAction("skills.propose_lesson");
   const save = useAction("workflows.save");
+  const draft = useAction("skills.draft_lesson", { quiet: true });
+  const [started, start] = useState<string>();
+  const [previous, resume] = useState<string>();
+  const session = useOp(
+    "skills.teaching_session",
+    { id: teacher?.agent.id ?? "" },
+    { enabled: !!teacher && !!review, topics: ["conversations"] },
+  );
+  const current = session.data;
+  const changed = teacher?.agent.updated_at !== review?.agentUpdatedAt;
   const lock = useRef(false);
-  const busy = create.isPending || save.isPending;
+  const busy = create.isPending || save.isPending || draft.isPending;
   const title = name.trim();
   const blocked = busy || !/[\p{L}\p{N}]/u.test(title) || !goal.trim() || !ready;
   const invalid = template.test(title + body) || body.length > 12000;
@@ -94,7 +110,7 @@ export function LessonDialog({
       return;
     close();
   };
-  const run = (kind: "workflow" | "skill" | "ask") => {
+  const run = (kind: "workflow" | "skill" | "ask" | "draft") => {
     if (!review || blocked || invalid || lock.current) return;
     lock.current = true;
     const unlock = () => {
@@ -104,7 +120,26 @@ export function LessonDialog({
       adapt([words.askIntro, title, body].join("\n\n").replace(/(^|\s)@/g, "$1＠"));
       return;
     }
-    if (kind === "skill") {
+    if (kind === "draft") {
+      if (!teacher || changed || current !== null || session.error) return unlock();
+      draft.mutate(
+        {
+          name: title,
+          body,
+          agent_id: teacher.agent.id,
+          agent_updated_at: teacher.agent.updated_at,
+          conversation_id: teacher.conversationId,
+          hindi: language() === "hi",
+        },
+        {
+          onSuccess: (result) => start(result.id),
+          onSettled: () => {
+            unlock();
+            void session.refetch();
+          },
+        },
+      );
+    } else if (kind === "skill") {
       create.mutate(
         { name: title, body, description: goal.trim() },
         { onSuccess: (s) => setSkill(s), onSettled: unlock },
@@ -116,6 +151,8 @@ export function LessonDialog({
       );
     }
   };
+  if (teacher && started)
+    return <TeachingDialog agent={teacher.agent} opened={started} close={teacher.finish} />;
   return (
     <>
       <Dialog
@@ -130,12 +167,22 @@ export function LessonDialog({
         actions={
           <>
             {review && !saved && !skill && (
-              <Button disabled={busy} onClick={() => setReview(false)}>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  draft.reset();
+                  setReview(undefined);
+                }}
+              >
                 {t("Edit steps")}
               </Button>
             )}
             {!review ? (
-              <Button kind="primary" disabled={blocked || invalid} onClick={() => setReview(true)}>
+              <Button
+                kind="primary"
+                disabled={blocked || invalid}
+                onClick={() => setReview({ agentUpdatedAt: teacher?.agent.updated_at })}
+              >
                 {t("Review lesson")}
               </Button>
             ) : (
@@ -156,14 +203,64 @@ export function LessonDialog({
               {t("Workspace: {name}", { name: ws.name })} ·{" "}
               {t("Saved lessons may be visible to teammates. Keep personal information out.")}
             </p>
+            {teacher && !skill && (
+              <div className="grid min-w-0 gap-2 border-t border-line pt-3">
+                {changed ? (
+                  <p role="alert" className="text-sm text-fg2">
+                    {t("The agent changed. Choose Edit steps and review the lesson again.")}
+                  </p>
+                ) : session.error ? (
+                  <ErrorNote error={session.error} onRetry={() => void session.refetch()} />
+                ) : current ? (
+                  <>
+                    <p className="text-sm text-fg2">
+                      {t("Finish or cancel the earlier lesson first. These steps stay here.")}
+                    </p>
+                    <Button
+                      className="justify-self-start"
+                      disabled={busy}
+                      onClick={() => resume(current.id)}
+                    >
+                      {t("Resume teaching")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm text-fg2 wrap-anywhere">
+                      {t(
+                        "Send the lesson above to {name}’s AI in a separate teaching chat. You can edit the draft before accepting. Nothing runs or changes access.",
+                        { name: agentName(teacher.agent, { always: true }) },
+                      )}
+                    </p>
+                    <Button
+                      kind="primary"
+                      className="justify-self-start"
+                      disabled={busy || current !== null}
+                      busy={draft.isPending}
+                      onClick={() => run("draft")}
+                    >
+                      {t("Ask for a skill draft")}
+                    </Button>
+                    {draft.error && <ErrorNote error={draft.error} />}
+                  </>
+                )}
+                {previous && (
+                  <TeachingDialog agent={teacher.agent} opened={previous} close={() => resume(undefined)} />
+                )}
+              </div>
+            )}
             {mayPropose && (
               <Choice
                 text={
-                  !skill && words.skillNote
-                    ? words.skillNote
-                    : t(
-                        "After acceptance, agents using all workspace skills can follow this. Tool access stays the same.",
+                  teacher && !skill
+                    ? t(
+                        "Propose these steps without AI. After acceptance, agents using all workspace skills can follow them.",
                       )
+                    : !skill && words.skillNote
+                      ? words.skillNote
+                      : t(
+                          "After acceptance, agents using all workspace skills can follow this. Tool access stays the same.",
+                        )
                 }
               >
                 {skill ? (

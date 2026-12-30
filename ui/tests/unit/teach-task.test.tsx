@@ -1,7 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Recording, Step2 } from "@/contracts";
+import type { Agent, Recording, Step2 } from "@/contracts";
 import { TeachTask } from "@/features/chat/teach-task";
 import { stepLines } from "@/features/chat/teach-task-lesson";
 import { prefs } from "@/kit/prefs";
@@ -16,6 +16,7 @@ const fixture = vi.hoisted(() => ({
   workspace: "ws",
   server: "local",
   browser: true,
+  lesson: null as { id: string } | null,
   reads: vi.fn(),
   retry: vi.fn(),
   steps: [] as Step2[],
@@ -30,11 +31,13 @@ vi.mock("@/engine", () => ({
   useHasAll: () => fixture.browser,
   useOp: (op: string, input: unknown) => {
     if (op === "people.me") return { data: { host_owner: fixture.host && fixture.owner } };
+    if (op === "skills.teaching_session") return { data: fixture.lesson, refetch: fixture.retry };
     fixture.reads(op, input);
     return { data: fixture.recordings, refetch: fixture.retry };
   },
   useAction: (op: string) => ({
     isPending: false,
+    reset: vi.fn(),
     mutate: (
       input: unknown,
       o: { onSuccess: (r: { id: string } | Step2[]) => void; onSettled?: () => void },
@@ -53,6 +56,10 @@ vi.mock("@/engine", () => ({
 vi.mock("@/shell/role", () => ({ useOwner: () => fixture.owner, useMay: (op: string) => fixture.may(op) }));
 vi.mock("@/shell/router", () => ({ go: vi.fn() }));
 vi.mock("@/shell/panel", () => ({ closePanel: vi.fn() }));
+vi.mock("@/features/agents/skill-teaching", () => ({
+  teachingOps: [],
+  TeachingDialog: ({ opened }: { opened: string }) => <div>Teaching chat {opened}</div>,
+}));
 vi.mock("@/features/agents/skills", () => ({ SkillWindow: () => null }));
 vi.mock("@/kit", () => {
   const field = (props: { placeholder: string; onChange: (e: { target: { value: string } }) => void }) => {
@@ -142,6 +149,7 @@ beforeEach(async () => {
   fixture.workspace = "ws";
   fixture.server = "local";
   fixture.browser = true;
+  fixture.lesson = null;
   fixture.reads.mockReset();
   fixture.retry.mockReset();
   fixture.steps = [];
@@ -405,4 +413,86 @@ it("losing owner access interrupts capture permanently even when access returns"
   expect(fixture.reads).not.toHaveBeenCalled();
   expect(fixture.writes).not.toHaveBeenCalled();
   expect(adapt).not.toHaveBeenCalled();
+});
+
+const teacher = { id: "press", workspace_id: "ws", updated_at: 15, name: "Print helper" } as Agent;
+const withTeacher = (conversationId = "source", agent = teacher) =>
+  act(async () =>
+    root.render(<TeachTask teacher={{ agent, conversationId }} adapt={adapt} close={close} />),
+  );
+
+it("sends only the corrected review to the selected assistant on request and keeps it after a failure", async () => {
+  await withTeacher();
+  await reviewRecording();
+  await click("Edit steps");
+  await type("Field purpose only, such as job title", "Ask which job title to check");
+  await click("Review lesson");
+  expect(fixture.writes).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Print helper (agent)");
+  fixture.fail = true;
+  await click("Ask for a skill draft");
+  expect(host.textContent).toContain("Ask which job title to check");
+  fixture.fail = false;
+  await click("Ask for a skill draft");
+  expect(host.textContent).toContain("Teaching chat made");
+  expect(fixture.writes).toHaveBeenCalledTimes(2);
+  for (const [op, input] of fixture.writes.mock.calls) {
+    expect(op).toBe("skills.draft_lesson");
+    expect(input).toEqual({
+      agent_id: "press",
+      agent_updated_at: 15,
+      conversation_id: "source",
+      name: "Check illustration listings",
+      body: expect.stringContaining("2. Fill a field — Ask which job title to check"),
+      hindi: false,
+    });
+    expect(JSON.stringify(input)).not.toMatch(/PRIVATE|Hidden label|demo.invalid|Enter a job title/);
+  }
+  expect(adapt).not.toHaveBeenCalled();
+});
+
+it("does not attach reviewed steps to a different chat or an unfinished lesson", async () => {
+  await withTeacher();
+  await reviewRecording();
+  fixture.lesson = { id: "earlier" };
+  await withTeacher();
+  expect(button("Ask for a skill draft")).toBeUndefined();
+  await click("Resume teaching");
+  expect(host.textContent).toContain("Teaching chat earlier");
+  await withTeacher("another");
+  await withTeacher();
+  expect(host.textContent).toContain("Task interrupted");
+  expect(host.textContent).not.toContain("Teaching chat earlier");
+  expect(fixture.writes).not.toHaveBeenCalled();
+});
+
+it("offers the Hindi draft request only with permission", async () => {
+  await withTeacher();
+  await reviewRecording();
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  fixture.may = (op) => op !== "skills.draft_lesson";
+  await withTeacher();
+  expect(button("कौशल का मसौदा माँगें")).toBeUndefined();
+  fixture.may = () => true;
+  await withTeacher();
+  await click("कौशल का मसौदा माँगें");
+  expect(fixture.writes).toHaveBeenCalledExactlyOnceWith(
+    "skills.draft_lesson",
+    expect.objectContaining({ hindi: true, body: expect.stringContaining("फ़ील्ड भरें") }),
+  );
+});
+
+it("requires a fresh review after the selected agent changes", async () => {
+  await withTeacher();
+  await reviewRecording();
+  await withTeacher("source", { ...teacher, updated_at: 16 });
+  expect(host.textContent).toContain("The agent changed.");
+  expect(button("Ask for a skill draft")).toBeUndefined();
+  await click("Edit steps");
+  await click("Review lesson");
+  await click("Ask for a skill draft");
+  expect(fixture.writes).toHaveBeenCalledExactlyOnceWith(
+    "skills.draft_lesson",
+    expect.objectContaining({ agent_updated_at: 16 }),
+  );
 });

@@ -1221,6 +1221,14 @@ export function Composer({
                   owner && !scratch && !conversation?.channel_id
                     ? {
                         returnTo: area,
+                        teacher:
+                          direct &&
+                          target?.state === "active" &&
+                          !target.hidden &&
+                          !conversation?.routine_run_id &&
+                          (!conversationId || conversation?.state === "open")
+                            ? { agent: target, conversationId }
+                            : undefined,
                         adapt: (prompt) => {
                           const now = draftSource.get().text;
                           if (!now.endsWith(prompt)) setText([now, prompt].filter(Boolean).join("\n\n"));

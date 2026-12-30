@@ -1,4 +1,19 @@
 export const lessonHi = {
+  "Ask for a skill draft": "कौशल का मसौदा माँगें",
+  "Send the lesson above to {name}’s AI in a separate teaching chat. You can edit the draft before accepting. Nothing runs or changes access.":
+    "ऊपर का पाठ अलग चैट में {name} के AI को भेजें। मंज़ूरी से पहले मसौदा बदल सकते हैं। कोई काम नहीं चलेगा और पहुँच नहीं बदलेगी।",
+  "The agent changed. Choose Edit steps and review the lesson again.":
+    "एजेंट में बदलाव हुआ है। ‘चरण बदलें’ चुनें और पाठ फिर से जाँचें।",
+  "Propose these steps without AI. After acceptance, agents using all workspace skills can follow them.":
+    "AI की मदद के बिना इन चरणों का प्रस्ताव दें। मंज़ूरी के बाद वर्कस्पेस के सभी कौशल इस्तेमाल करने वाले एजेंट इन्हें अपना सकते हैं।",
+  "Finish or cancel the earlier lesson first. These steps stay here.":
+    "पहले पिछला पाठ पूरा या रद्द करें। ये चरण यहीं रहेंगे।",
+  "Your draft is ready. You can edit it before accepting. Access stays the same.":
+    "मसौदा तैयार है। मंज़ूरी से पहले इसे बदल सकते हैं। पहुँच नहीं बदलेगी।",
+  "Preparing your skill draft. You can continue later.":
+    "कौशल का मसौदा तैयार हो रहा है। आप बाद में भी जारी रख सकते हैं।",
+  "No draft yet. Answer any questions here or ask for a proposal.":
+    "अभी मसौदा नहीं बना है। यहाँ सवालों के जवाब दें या प्रस्ताव माँगें।",
   "Show a task in the browser": "ब्राउज़र में काम करके दिखाएँ",
   "Choose a tab or open a new one. Take over, then choose Teach this task. Private pages are excluded.":
     "कोई टैब चुनें या नया टैब खोलें। नियंत्रण लेकर ‘यह काम सिखाएँ’ चुनें। निजी पेज शामिल नहीं हैं।",

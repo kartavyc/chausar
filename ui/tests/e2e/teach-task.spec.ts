@@ -379,7 +379,11 @@ test("a changed browser recording refreshes before use and returning keeps typed
   await expectNothingSent(app, page, ws);
 });
 
-test("the browser recording picker shows Hindi labels", async ({ app, page }) => {
+test("a narrow Hindi recording lesson can recover when the assistant needs more detail", async ({
+  app,
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const ws = await app.workspace("Teach recording Hindi");
   await app.open(page, "/chat/new", ws);
   await page.evaluate(() =>
@@ -404,5 +408,54 @@ test("the browser recording picker shows Hindi labels", async ({ app, page }) =>
   await toggle.click();
   await dialog.getByRole("combobox", { name: "ब्राउज़र की रिकॉर्डिंग" }).click();
   await page.getByRole("option", { name: /demo\.invalid.*3 कदम/ }).click();
-  await expect(dialog.getByRole("button", { name: "इन चरणों का इस्तेमाल करें", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "इन चरणों का इस्तेमाल करें", exact: true }).click();
+  const steps = page.getByRole("dialog", { name: "यह काम सिखाएँ" });
+  await steps.getByLabel("पाठ का नाम").fill("खाली पद देखें");
+  await steps.getByLabel("एजेंट का लक्ष्य क्या है?").fill("चित्रकार के पदों की सूची बनाएँ");
+  await steps.getByLabel("चरण 1 के निर्देश").fill("नौकरी की साइट खोलें");
+  await steps.getByLabel("चरण 2 के निर्देश").fill("पद का नाम भरें");
+  await steps.getByRole("button", { name: "पाठ जाँचें" }).click();
+  const review = page.getByRole("dialog", { name: "ब्राउज़र का पाठ जाँचें" });
+  const ask = review.getByRole("button", { name: "कौशल का मसौदा माँगें" });
+  await expect(ask).toBeEnabled();
+  expect(await review.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expectNothingSent(app, page, ws);
+  await page.screenshot({ path: info.outputPath("recording-review-hi.png") });
+  app.ai.asked = [];
+  const question = "कितने पद दिखाने हैं?";
+  const reply = "सिर्फ़ तीन सबसे नए पद दिखाएँ।";
+  app.ai.turns = [
+    { when: "नौकरी की साइट खोलें", steps: [() => ({ text: question })] },
+    {
+      when: reply,
+      steps: [
+        () => ({
+          tool: {
+            name: "skills.save",
+            input: {
+              name: "find-openings",
+              description: "चित्रकार की नौकरी ढूँढ़ते समय",
+              body: "1. साइट और खाता जाँचें।\n2. पद का नाम पूछें और खोजें।\n3. तीन नए पद दिखाएँ। आवेदन न करें।",
+            },
+          },
+        }),
+        () => ({ text: "मसौदा जाँचें।" }),
+      ],
+    },
+  ];
+  await ask.click();
+  const teaching = page.getByRole("dialog", { name: /स्किल सिखाएँ/ });
+  await expect(teaching).toContainText(question);
+  await expect(teaching).toContainText("अभी मसौदा नहीं बना है");
+  await expect(teaching.getByRole("button", { name: "स्किल का प्रस्ताव जाँचें" })).toHaveCount(0);
+  const box = teaching.getByRole("textbox", { name: /को संदेश लिखें/ });
+  await box.fill(reply);
+  await box.press("Enter");
+  await expect(teaching).toContainText("मसौदा तैयार है");
+  await teaching.getByRole("button", { name: "स्किल का प्रस्ताव जाँचें" }).click();
+  const proposal = page.getByRole("dialog", { name: "find-openings" });
+  await expect(proposal).toContainText("तीन नए पद दिखाएँ");
+  expect(await proposal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(JSON.stringify(app.ai.asked)).not.toMatch(privateLessonText);
+  expect(await app.call("skills.get", { id: "find-openings" }, ws)).toMatchObject({ state: "draft" });
 });

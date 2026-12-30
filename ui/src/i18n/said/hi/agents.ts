@@ -77,6 +77,13 @@ export const hi: Words = {
   "This agent can manage other agents in your direct chats on this computer and your recurring check-ins, subject to its permissions.":
     "अपनी अनुमतियों के अनुसार यह एजेंट इस कंप्यूटर पर आपकी सीधी चैट और आपकी नियमित जाँच में दूसरे एजेंट सँभाल सकता है।",
   "Allow a connected tool for one agent": "एक एजेंट को जुड़े टूल की अनुमति दें",
+  "Ask an agent to draft a skill from reviewed steps": "जाँचे हुए चरणों से एजेंट को कौशल का मसौदा बनाने को कहें",
+  "The lesson changed. Ask for a proposal again.": "पाठ बदल गया है। दोबारा प्रस्ताव माँगें।",
+  "The agent or chat changed. Review the lesson again.": "एजेंट या चैट बदल गई है। पाठ फिर से जाँचें।",
+  "This agent cannot propose skills. Choose another agent or save the steps yourself.":
+    "यह एजेंट कौशल का प्रस्ताव नहीं दे सकता। दूसरा एजेंट चुनें या चरण खुद सहेजें।",
+  "Resume or cancel the unfinished lesson before starting another.":
+    "नया पाठ शुरू करने से पहले अधूरा पाठ जारी रखें या उसे रद्द करें।",
   "Only the owner can manage skill teaching sessions.": "सिर्फ़ मालिक स्किल सिखाने के सत्र संभाल सकता है।",
   "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",
   "Choose a different skill origin.": "स्किल का कोई दूसरा स्रोत चुनें।",

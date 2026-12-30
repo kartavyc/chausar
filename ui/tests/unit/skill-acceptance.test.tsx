@@ -402,3 +402,13 @@ it("keeps the read version pinned when a different proposal arrives before accep
   expect(desk.write).toHaveBeenLastCalledWith("skills.accept", { id: skill.id, version: 2 });
   expect(button("Give")).toBeDefined();
 });
+
+it.each(["other chat", "later version"])("blocks teaching review of a proposal from a %s", async (what) => {
+  skill = proposal(what === "other chat" ? "skill-teaching:other" : "skill-teaching:first", "agent:agt_mira");
+  if (what === "later version") skill.proposed = version(2, "agent:agt_mira", "proposed");
+  await show(<SkillWindow id={skill.id} teachingChat="first" onClose={desk.close} />);
+  expect(host.textContent).toContain("This teaching session has ended.");
+  expect(host.textContent).not.toContain("Check the primary source");
+  expect(button("Accept")).toBeUndefined();
+  expect(desk.write).not.toHaveBeenCalled();
+});

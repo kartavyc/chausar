@@ -7,7 +7,7 @@ import { useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { closePanel } from "@/shell/panel";
 import { type RecordedStep, actionName, limit, recordedStep, type LessonStep } from "./lesson";
-import { LessonDialog } from "./lesson-dialog";
+import { LessonDialog, type LessonTeacher } from "./lesson-dialog";
 
 export function TeachRecording({ steps }: { steps: RecordedStep[] }) {
   const [chosen, set] = useState<LessonStep[]>();
@@ -56,6 +56,7 @@ export function BrowserLesson({
   close,
   adapt,
   newChat,
+  teacher,
   returnTo,
 }: {
   steps: LessonStep[];
@@ -63,6 +64,7 @@ export function BrowserLesson({
   close: () => void;
   adapt: (prompt: string) => void;
   newChat?: boolean;
+  teacher?: LessonTeacher & { finish: () => void };
   returnTo?: RefObject<HTMLElement | null>;
 }) {
   const [name, setName] = useState("");
@@ -88,6 +90,7 @@ export function BrowserLesson({
     setRows((prev) => prev.map((r, i) => (i === n ? { ...r, ...patch } : r)));
   return (
     <LessonDialog
+      teacher={teacher}
       name={name}
       goal={goal}
       body={body}

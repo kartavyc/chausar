@@ -224,6 +224,14 @@ pub(crate) fn register(s: &mut Setup) {
                     .recovery("Read the new version, then accept it."));
                 }
                 if i.body.is_some() || i.description.is_some() {
+                    if (super::session::tagged(&s.origin) || s.origin == "browser-lesson")
+                        && [i.body.as_deref(), i.description.as_deref()]
+                            .into_iter().flatten().any(|v| !super::session::plain(v))
+                    {
+                        return Err(Error::invalid(
+                            "Propose one new skill with a short name and plain steps. Leave out private details.",
+                        ));
+                    }
                     let edited = SkillSave {
                         name: s.name,
                         description: i.description.unwrap_or(v.description),

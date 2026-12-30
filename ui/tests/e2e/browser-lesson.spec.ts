@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Skill, Tab, WorkflowView } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import type { Page } from "@playwright/test";
+import type { Agent, Skill, SkillTeachingSession, Tab, WorkflowView } from "../../src/contracts";
+import { expect, type Stage, test } from "./fixtures";
 
 const site = createServer((_, res) => {
   res.setHeader("content-type", "text/html");
@@ -14,11 +15,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => site.close());
 const url = () => "http://127.0.0.1:" + (site.address() as AddressInfo).port + "/PrivatePath?ticket=NoShare";
-test("teach from chat on a regular tab and keep only reviewed steps in the original draft", async ({
-  app,
-  page,
-}, info) => {
-  test.setTimeout(90000);
+
+async function reviewLive(app: Stage, page: Page) {
   const ws = await app.workspace("Fictional workshop");
   const { id: hidden } = (await app.call("browser.open", { url: url() }, ws)) as Tab;
   await app.call("browser.ask_person", { tab: hidden, reason: "Private entry" }, ws);
@@ -52,6 +50,15 @@ test("teach from chat on a regular tab and keep only reviewed steps in the origi
   const review = page.getByRole("dialog", { name: "Review browser lesson" });
   const omitted = /127\.0\.0\.1|Sensitive|PrivatePath|Hidden job seeker|Private candidate|NoShare/;
   await expect(review).not.toContainText(omitted);
+  return { review, omitted, box, ws, tab, hidden };
+}
+
+test("teach from chat on a regular tab and keep only reviewed steps in the original draft", async ({
+  app,
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const { review, omitted, box, ws, tab, hidden } = await reviewLive(app, page);
   await page.screenshot({ path: info.outputPath("chat-live-review.png") });
   await review.getByRole("button", { name: "Propose a skill" }).click();
   await expect(review.getByRole("button", { name: "Review skill" })).toBeVisible();
@@ -139,4 +146,91 @@ test("a selected recording becomes a proposal and a manual draft after explicit 
   expect(w.problems.filter((p) => p.severity === "error")).toEqual([]);
   expect(w.definition.nodes?.map((n) => n.kind)).toEqual(["trigger", "agent", "end"]);
   expect(JSON.stringify(w.definition)).not.toMatch(/PrivatePath|NoShare|Hidden job seeker|Private candidate/);
+});
+
+test("a live lesson becomes an editable AI draft in its own resumable chat", async ({ app, page }, info) => {
+  test.setTimeout(90000);
+  app.ai.asked = [];
+  const { review, omitted, box, ws, tab } = await reviewLive(app, page);
+  const agent = (await app.call("agents.lead", {}, ws)) as Agent;
+  const session = () =>
+    app.call("skills.teaching_session", { id: agent.id }, ws) as Promise<SkillTeachingSession | null>;
+  await review.getByRole("button", { name: "Edit steps" }).click();
+  await page.getByLabel("Step 3 instructions").fill("Ask for the role each time");
+  await page.getByRole("button", { name: "Review lesson", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ask = review.getByRole("button", { name: "Ask for a skill draft" });
+  await expect(ask).toBeEnabled();
+  await expect(review).toContainText("Chausar");
+  expect(await review.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await session()).toBeNull();
+  expect(app.ai.asked).toEqual([]);
+  const release = Promise.withResolvers<void>();
+  const body = [
+    "1. Ask which role to check and confirm the jobs board and account.",
+    "2. Choose search and enter that role. Stop if the page differs.",
+    "3. List matching open roles for review. Do not submit applications.",
+  ].join("\n");
+  app.ai.turns = [
+    {
+      when: "Ask for the role each time",
+      steps: [
+        async () => {
+          await release.promise;
+          return {
+            tool: {
+              name: "skills.save",
+              input: { name: "check-open-roles", description: "When shortlisting jobs", body },
+            },
+          };
+        },
+        () => ({ text: "The shortlist procedure is ready for review." }),
+      ],
+    },
+  ];
+  const teaching = page.getByRole("dialog", { name: /Teach Chausar .* a skill/ });
+  try {
+    await ask.click();
+    await expect(teaching).toContainText("Preparing your skill draft");
+    await expect.poll(() => app.ai.asked?.length).toBe(1);
+    const request = JSON.stringify(app.ai.asked);
+    expect(request).toContain("Ask for the role each time");
+    expect(request).toContain("quoted text");
+    expect(request).not.toContain("Enter the role");
+    expect(request).not.toContain("Check before replying");
+    expect(request).not.toMatch(omitted);
+    await teaching.getByRole("button", { name: "Continue later" }).click();
+    await expect(box).toHaveValue("Check before replying");
+  } finally {
+    release.resolve();
+  }
+  const original = (await session())!.id;
+  await page.reload();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Teach a task", exact: true }).click();
+  await page.getByRole("button", { name: "Resume teaching" }).click();
+  await expect(teaching).toContainText("Your draft is ready");
+  await teaching.getByRole("button", { name: "Review skill proposal" }).click();
+  const proposal = page.getByRole("dialog", { name: "check-open-roles" });
+  await expect(proposal).toContainText("When shortlisting jobs");
+  const current = (await session())!;
+  expect(current.id).toBe(original);
+  const skill = () => app.call("skills.get", { id: current.proposal_id }, ws) as Promise<Skill>;
+  expect(await skill()).toMatchObject({
+    origin: "skill-teaching:" + original,
+    state: "draft",
+    proposed: { version: 1, body, files: [] },
+  });
+  await proposal.getByRole("button", { name: "Reword it first" }).click();
+  const edited = body + "\n4. Flag missing closing dates.";
+  await proposal.getByLabel("Its steps").fill(edited);
+  expect((await skill()).current ?? null).toBeNull();
+  await page.screenshot({ path: info.outputPath("lesson-ai-review-narrow.png") });
+  await proposal.getByRole("button", { name: "Accept as reworded" }).click();
+  await expect.poll(async () => (await skill()).current?.body).toBe(edited);
+  expect(await session()).toBeNull();
+  const after = (await app.call("agents.lead", {}, ws)) as Agent;
+  expect(after.skills).toEqual(agent.skills);
+  expect(after.tools).toEqual(agent.tools);
+  expect(await app.call("browser.tab", { tab }, ws)).toMatchObject({ state: "person" });
 });

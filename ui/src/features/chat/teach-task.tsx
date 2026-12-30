@@ -5,7 +5,8 @@ import { lazy, type RefObject, useState } from "react";
 import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { StockDemo } from "@/features/browser/stock-demo";
 import { SavedChecks } from "@/features/browser/stock-rehearsal";
-import { LessonDialog } from "@/features/browser/lesson-dialog";
+import { TeachingDialog, teachingOps } from "@/features/agents/skill-teaching";
+import { LessonDialog, type LessonTeacher } from "@/features/browser/lesson-dialog";
 import { LessonRecording, type RecordingLesson } from "@/features/browser/lesson-recording";
 import { BrowserLesson } from "@/features/browser/teach";
 import { t } from "@/i18n";
@@ -16,17 +17,23 @@ import { stepLines, taskLesson, taskStepLimit } from "./teach-task-lesson";
 const ShowTask = lazy(() => import("@/features/browser/show-task"));
 
 export function TeachTask({
+  teacher,
   adapt,
   close,
   returnTo,
 }: {
+  teacher?: LessonTeacher;
   adapt: (prompt: string) => void;
   close: () => void;
   returnTo?: RefObject<HTMLElement | null>;
 }) {
   const owner = useOwner();
   const ws = useWorkspace();
-  const scope = JSON.stringify([useCurrentServer().id, ws.id]);
+  const scope = JSON.stringify([useCurrentServer().id, ws.id, teacher?.agent.id, teacher?.conversationId]);
+  const canDraft = useHasAll([...teachingOps, "skills.draft_lesson"]);
+  const mayDraft = useMay("skills.draft_lesson");
+  const assistant =
+    owner && canDraft && mayDraft && teacher?.agent.workspace_id === ws.id ? teacher : undefined;
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const live = useHasAll([
     "browser.tabs",
@@ -115,7 +122,13 @@ export function TeachTask({
   }
   if (recording && owner) {
     return (
-      <BrowserLesson {...recording} adapt={adapt} close={() => setRecording(undefined)} returnTo={returnTo} />
+      <BrowserLesson
+        {...recording}
+        teacher={assistant && { ...assistant, finish: close }}
+        adapt={adapt}
+        close={() => setRecording(undefined)}
+        returnTo={returnTo}
+      />
     );
   }
   return (
@@ -145,6 +158,7 @@ export function TeachTask({
       unsaved={!!(name || goal || example || typed || result)}
       returnTo={returnTo}
     >
+      {assistant && <ResumeLesson key={scope} teacher={assistant} />}
       {owner && (
         <LessonRecording
           choose={(lesson) => setRecording({ ...lesson, scope, live: false })}
@@ -202,5 +216,21 @@ export function TeachTask({
         />
       </Field>
     </LessonDialog>
+  );
+}
+
+function ResumeLesson({ teacher }: { teacher: LessonTeacher }) {
+  const [opened, open] = useState<string>();
+  const session = useOp("skills.teaching_session", { id: teacher.agent.id }, { topics: ["conversations"] });
+  const current = session.data;
+  return (
+    <>
+      {current && !session.error && (
+        <Button className="justify-self-start" onClick={() => open(current.id)}>
+          {t("Resume teaching")}
+        </Button>
+      )}
+      {opened && <TeachingDialog agent={teacher.agent} opened={opened} close={() => open(undefined)} />}
+    </>
   );
 }
