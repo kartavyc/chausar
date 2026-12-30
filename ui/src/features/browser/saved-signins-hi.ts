@@ -1,4 +1,12 @@
 export const savedSigninsHi = {
+  "Select an empty username or password field on the private sign-in page. Check the site before you fill it.":
+    "निजी साइन-इन पेज पर उपयोगकर्ता नाम या पासवर्ड की खाली जगह चुनें। भरने से पहले साइट जाँच लें।",
+  "Save a sign-in for this exact site in Browser profiles first.":
+    "पहले ब्राउज़र प्रोफ़ाइल में इसी साइट के लिए साइन-इन सहेजें।",
+  "Check the site and select an empty sign-in field again. Some forms require manual entry.":
+    "साइट जाँचकर साइन-इन की खाली जगह फिर चुनें। कुछ फ़ॉर्म आपको खुद भरने होंगे।",
+  "Sign-in field to fill": "साइन-इन में क्या भरें",
+  "Fill sign-in field": "साइन-इन की जानकारी भरें",
   "Import sign-ins from CSV": "CSV से साइन-इन जोड़ें",
   "Import into {profile} in {workspace}.": "{workspace} में {profile} प्रोफ़ाइल में साइन-इन जोड़ें।",
   "Choose a UTF-8 CSV with url, username and password columns. Use HTTPS sites only. The file can contain up to 2,000 rows and 256 KB.":

@@ -85,7 +85,10 @@ function contactFixture() {
     disabled = false;
     visible = true;
     left = 8;
-    form = { action: origin + "/submit", elements: [] as Input[] };
+    hasAttribute(_name: string) {
+      return false;
+    }
+    form = { method: "post", target: "", action: origin + "/submit", elements: [] as Input[] };
     checkVisibility() {
       return this.visible;
     }
@@ -200,4 +203,59 @@ it("writes only the still-focused reviewed node, within the fill deadline", () =
   expect(contactField.call(node, origin, "email", value, deadline)).toBe(true);
   expect(node.value).toBe(value);
   expect(other.value).toBe("");
+});
+
+it("sends only a current selection to the foreground sign-in operation", async () => {
+  const invoke = vi.fn<InvokeSignins>().mockResolvedValueOnce(done).mockResolvedValueOnce(list);
+  const signins = savedSigninsSession(invoke, "workspace", "profile", () => true);
+  await signins.unlock();
+  await expect(signins.fill(entry, destination, "one-time-code")).resolves.toBe("cancelled");
+  await expect(
+    signins.fill(entry, { ...destination, origin: "https://contacts.test" }, "username"),
+  ).resolves.toBe("conflict");
+  expect(invoke).toHaveBeenCalledTimes(2);
+  invoke.mockResolvedValueOnce(done);
+  await expect(signins.fill(entry, destination, "current-password")).resolves.toBe("filled");
+  expect(invoke).toHaveBeenLastCalledWith("saved_signins", {
+    op: "browser.saved_signins_fill",
+    workspace: "workspace",
+    input: {
+      ...destination,
+      profile: "profile",
+      field: "current-password",
+      id: entry.id,
+      revision: entry.revision,
+    },
+  });
+  signins.dispose();
+});
+
+it("requires the same visible current-password box in a single-site sign-in form", () => {
+  const { node, Input, contactField } = contactFixture();
+  const field = "current-password";
+  const dispatch = () => contactField.call(node, origin, field, "fixture", Date.now() + 1000);
+  node.type = "password";
+  node.autocomplete = field;
+  expect(contactField(origin, field)).toBe(node);
+  node.form.method = "get";
+  expect(dispatch()).toBe(false);
+  node.form.method = "post";
+  node.form.target = "_blank";
+  expect(dispatch()).toBe(false);
+  node.form.target = "";
+  const extra = new Input();
+  extra.autocomplete = "one-time-code";
+  node.form.elements.push(extra);
+  expect(dispatch()).toBe(false);
+  extra.autocomplete = "username";
+  extra.hasAttribute = (name) => name === "formaction";
+  expect(dispatch()).toBe(false);
+  extra.hasAttribute = () => false;
+  node.type = "text";
+  expect(dispatch()).toBe(false);
+  node.type = "password";
+  expect(node.value).toBe("");
+  expect(dispatch()).toBe(true);
+  expect(node.value).toBe("fixture");
+  expect(extra.value).toBe("");
 });

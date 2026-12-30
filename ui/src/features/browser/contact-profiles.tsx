@@ -267,10 +267,12 @@ export type ContactPage = {
 };
 
 export function ContactFill({
+  signin = false,
   entries,
   session,
   page,
 }: {
+  signin?: boolean;
   entries: readonly SigninEntry[];
   session: Session;
   page: ContactPage;
@@ -279,12 +281,15 @@ export function ContactFill({
   if (!entry) {
     return (
       <p className="text-sm text-fg2">
-        {t("Save a contact profile for this exact site in Browser profiles first.")}
+        {signin
+          ? t("Save a sign-in for this exact site in Browser profiles first.")
+          : t("Save a contact profile for this exact site in Browser profiles first.")}
       </p>
     );
   }
   return (
     <SelectedContact
+      signin={signin}
       key={JSON.stringify([entry.id, entry.revision])}
       entry={entry}
       session={session}
@@ -294,10 +299,12 @@ export function ContactFill({
 }
 
 function SelectedContact({
+  signin,
   entry,
   session,
   page,
 }: {
+  signin: boolean;
   entry: SigninEntry;
   session: Session;
   page: ContactPage;
@@ -305,7 +312,12 @@ function SelectedContact({
   const [field, choose] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ContactFillResult>();
-  const fields = contactFields();
+  const fields = signin
+    ? [
+        { value: "username", label: t("Username") },
+        { value: "current-password", label: t("Password") },
+      ]
+    : contactFields();
   const selected = fields.find(({ value }) => field === value);
 
   async function fill() {
@@ -333,15 +345,19 @@ function SelectedContact({
 
   const messages = {
     filled: t("Field filled. Review the page before submitting it yourself."),
-    conflict: t("The page, field, or contact profile changed. Select the field again and check the site."),
+    conflict: signin
+      ? t("Check the site and select an empty sign-in field again. Some forms require manual entry.")
+      : t("The page, field, or contact profile changed. Select the field again and check the site."),
     missing: t("That field is empty in the saved contact profile."),
     unavailable: t("Chausar could not confirm the fill. Check the page before trying again."),
-    expired: t("Contact profiles locked. Unlock them to continue."),
+    expired: signin
+      ? t("Saved sign-ins locked. Unlock them to continue.")
+      : t("Contact profiles locked. Unlock them to continue."),
     cancelled: t("The fill stopped. Check the page before trying again."),
   };
   return (
     <div className="grid gap-2" aria-busy={busy}>
-      <Field label={t("Contact field to fill")}>
+      <Field label={signin ? t("Sign-in field to fill") : t("Contact field to fill")}>
         <Select
           value={field}
           options={fields}
@@ -363,7 +379,9 @@ function SelectedContact({
         >
           {selected
             ? t("Fill {field} on {site}", { field: selected.label, site: page.origin })
-            : t("Fill contact field")}
+            : signin
+              ? t("Fill sign-in field")
+              : t("Fill contact field")}
         </Button>
       </div>
       {result && (

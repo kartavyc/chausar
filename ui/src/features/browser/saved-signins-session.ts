@@ -2,7 +2,8 @@ import type { Me, ProfileKind } from "@/contracts";
 import type { Server } from "@/engine/servers";
 
 type Op = "list" | "unlock" | "lock" | "create" | "update" | "delete";
-type VaultOp = "browser.saved_signins_import" | `browser.saved_signins_${Op | `contacts_${Op | "fill"}`}`;
+type VaultOp =
+  "browser.saved_signins_import" | `browser.saved_signins_${Op | "fill" | `contacts_${Op | "fill"}`}`;
 export type VaultSection = "signins" | "contacts";
 type VaultInput = Record<string, string | Record<string, string>>;
 export type ContactFillResult = "filled" | "expired" | "conflict" | "missing" | "unavailable" | "cancelled";
@@ -176,7 +177,7 @@ export function savedSigninsSession(
         op:
           op === "import"
             ? "browser.saved_signins_import"
-            : op === "fill" || section === "contacts"
+            : section === "contacts"
               ? `browser.saved_signins_contacts_${op}`
               : `browser.saved_signins_${op}`,
         workspace,
@@ -434,8 +435,8 @@ export function savedSigninsSession(
       destination: { tab: string; document: string; origin: string },
       field: string,
     ): Promise<ContactFillResult> {
-      if (section !== "contacts" || filling || state.phase !== "unlocked" || !valid(generation))
-        return "cancelled";
+      if (section === "signins" && field !== "username" && field !== "current-password") return "cancelled";
+      if (filling || state.phase !== "unlocked" || !valid(generation)) return "cancelled";
       if (target.origin !== destination.origin || !hasSigninRevision(state.entries, target))
         return "conflict";
       const current = generation;

@@ -40,8 +40,8 @@ type Native = {
 
 type VaultProfile = Pick<Profile, "id" | "kind"> & Partial<Pick<Profile, "name">>;
 
-export function SavedSignins({ profile }: { profile: VaultProfile }) {
-  return <BrowserVault profile={profile} section="signins" />;
+export function SavedSignins({ profile, page }: { profile: VaultProfile; page?: ContactPage }) {
+  return <BrowserVault profile={profile} section="signins" page={page} />;
 }
 
 export function BrowserContacts({ profile, page }: { profile: VaultProfile; page?: ContactPage }) {
@@ -282,6 +282,12 @@ function SigninManager({
                 "Save one contact profile per HTTPS origin. Saved values stay hidden. Unlocks last five minutes.",
               )}
         </p>
+      ) : page ? (
+        <p className="text-sm text-fg2">
+          {t(
+            "Select an empty username or password field on the private sign-in page. Check the site before you fill it.",
+          )}
+        </p>
       ) : (
         <>
           <p className="text-sm text-fg2">
@@ -325,22 +331,21 @@ function SigninManager({
         </p>
       )}
       {state.phase === "unlocked" &&
-        (contact ? (
-          page ? (
-            <ContactFill
-              key={JSON.stringify([page.tab, page.document, page.origin])}
-              entries={state.entries}
-              session={session}
-              page={page}
-            />
-          ) : (
-            <ContactEntries
-              entries={state.entries}
-              pending={state.pending}
-              change={session.change}
-              lockButton={lock}
-            />
-          )
+        (page ? (
+          <ContactFill
+            signin={!contact}
+            key={JSON.stringify([page.tab, page.document, page.origin])}
+            entries={state.entries}
+            session={session}
+            page={page}
+          />
+        ) : contact ? (
+          <ContactEntries
+            entries={state.entries}
+            pending={state.pending}
+            change={session.change}
+            lockButton={lock}
+          />
         ) : (
           <SigninEntries
             destination={destination}

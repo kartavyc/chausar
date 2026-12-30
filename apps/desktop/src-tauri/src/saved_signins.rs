@@ -55,6 +55,8 @@ enum Operation {
     ContactsDelete,
     #[serde(rename = "browser.saved_signins_contacts_fill")]
     ContactsFill,
+    #[serde(rename = "browser.saved_signins_fill")]
+    SigninFill,
 }
 
 impl Operation {
@@ -76,7 +78,9 @@ impl Operation {
             Self::Delete | Self::ContactsDelete => &["profile", "id", "revision"],
             Self::ContactsList | Self::ContactsUnlock | Self::ContactsLock => &["profile"],
             Self::ContactsCreate | Self::ContactsUpdate => return None,
-            Self::ContactsFill => &["profile", "id", "revision", "origin", "tab", "document", "field"],
+            Self::ContactsFill | Self::SigninFill => {
+                &["profile", "id", "revision", "origin", "tab", "document", "field"]
+            }
         })
     }
 }
@@ -123,6 +127,11 @@ impl Call {
                             .all(|(key, value)| allowed.contains(&key.as_str()) && value.is_string())
                 })
         };
+        if matches!(call.op, Operation::SigninFill)
+            && !matches!(input.get("field").and_then(Value::as_str), Some("username" | "current-password"))
+        {
+            return None;
+        }
         let import_scope = !matches!(call.op, Operation::Import)
             || (call.workspace.as_deref().is_some_and(|workspace| !workspace.trim().is_empty())
                 && input

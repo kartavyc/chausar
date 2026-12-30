@@ -23,7 +23,7 @@ import {
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Input, Waiting, cx } from "@/kit";
 import { useOwner } from "@/shell/role";
-import { BrowserContacts } from "./saved-signins";
+import { BrowserContacts, SavedSignins } from "./saved-signins";
 import { signinOrigin, type ContactFillResult } from "./saved-signins-session";
 
 // Do not put the URL, control input, pictures or tab handle in query, mutation,
@@ -368,7 +368,11 @@ export function PrivateViewer({
         <Waiting />
       )}
       {frame && contactProfile && contactOrigin && !failure && (
-        <div className="mt-3">
+        <div className="mt-3 grid gap-2">
+          <SavedSignins
+            profile={contactProfile}
+            page={{ tab: tab.tab, document: frame.document, origin: contactOrigin, run: fillContact }}
+          />
           <BrowserContacts
             profile={contactProfile}
             page={{ tab: tab.tab, document: frame.document, origin: contactOrigin, run: fillContact }}

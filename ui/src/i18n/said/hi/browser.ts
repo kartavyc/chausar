@@ -23,11 +23,10 @@ export const hi: Words = {
   "The selected field changed or lost focus.": "चुना गया फ़ील्ड बदल गया या अब उसमें कर्सर नहीं है।",
   "Recent use of browser tabs": "ब्राउज़र टैब का हाल का इस्तेमाल",
   "The browser connection is unavailable.": "ब्राउज़र से कनेक्शन उपलब्ध नहीं है।",
-  "Confirm the exact HTTPS origin before filling a contact field.":
-    "संपर्क फ़ील्ड भरने से पहले सटीक HTTPS साइट पते की पुष्टि करें।",
-  "The contact field changed. Select it again.": "संपर्क फ़ील्ड बदल गया है। उसे फिर से चुनें।",
-  "Select an empty visible contact field on the confirmed site.":
-    "पुष्टि की गई साइट पर संपर्क जानकारी का खाली और दिखाई दे रहा फ़ील्ड चुनें।",
+  "Confirm the exact HTTPS site before filling this field.":
+    "यह जानकारी भरने से पहले सही HTTPS साइट की पुष्टि करें।",
+  "The selected field changed. Select it again.": "आपकी चुनी हुई जगह बदल गई है। उसे फिर चुनें।",
+  "Select an empty visible field on the confirmed site.": "पुष्टि की हुई साइट पर दिख रही कोई खाली जगह चुनें।",
   "Enter at least one contact field within the allowed lengths.": "तय लंबाई के अंदर कम से कम एक संपर्क जानकारी भरें।",
   "A contact profile already exists for this site.": "इस साइट के लिए संपर्क प्रोफ़ाइल पहले से है।",
   "This browser profile has too many contact profiles.":

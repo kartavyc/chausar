@@ -65,6 +65,12 @@ fn contact_calls_require_exact_typed_fields_and_interactive_fill() {
             "origin": "https://contacts.test:8443", "tab": "private", "document": "current", "field": "name" }
     });
     assert!(Call::parse(&fill).is_some());
+    fill["op"] = json!("browser.saved_signins_fill");
+    assert!(Call::parse(&fill).is_none());
+    fill["input"]["field"] = json!("current-password");
+    assert!(Call::parse(&fill).is_some());
+    assert!(!Operation::SigninFill.allowed(false, || true));
+    assert!(!Operation::SigninFill.allowed(true, || false));
     fill["input"]["selector"] = json!("#unsupported");
     assert!(Call::parse(&fill).is_none());
     assert!(Operation::ContactsFill.allowed(true, || true));

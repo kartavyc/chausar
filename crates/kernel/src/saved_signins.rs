@@ -143,6 +143,7 @@ pub(crate) struct Direct {
 }
 
 pub(crate) const NAMES: &[&str] = &[
+    "browser.saved_signins_fill",
     "browser.saved_signins_list",
     "browser.saved_signins_unlock",
     "browser.saved_signins_lock",

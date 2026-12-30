@@ -148,7 +148,7 @@ impl Page {
     }
 
     pub(crate) async fn focused_contact(&self, document: &str, origin: &str, field: &str) -> Result<String> {
-        let changed = || Error::conflict("Select an empty visible contact field on the confirmed site.");
+        let changed = || Error::conflict("Select an empty visible field on the confirmed site.");
         // Release the previous handle, including after a lost reply.
         self.call("Runtime.releaseObjectGroup", json!({"objectGroup":CONTACT_GROUP})).await?;
         let tree = self.call("Page.getFrameTree", json!({})).await?;

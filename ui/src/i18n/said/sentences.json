@@ -6021,7 +6021,7 @@
       "crate": "market"
     },
     {
-      "text": "Confirm the exact HTTPS origin before filling a contact field.",
+      "text": "Confirm the exact HTTPS site before filling this field.",
       "crate": "browser"
     },
     {
@@ -17625,7 +17625,7 @@
       "crate": "server"
     },
     {
-      "text": "Select an empty visible contact field on the confirmed site.",
+      "text": "Select an empty visible field on the confirmed site.",
       "crate": "browser"
     },
     {
@@ -21641,10 +21641,6 @@
       "crate": "providers"
     },
     {
-      "text": "The contact field changed. Select it again.",
-      "crate": "browser"
-    },
-    {
       "text": "The control could not be read.",
       "crate": "computer"
     },
@@ -23282,6 +23278,10 @@
     },
     {
       "text": "The selected field changed or lost focus.",
+      "crate": "browser"
+    },
+    {
+      "text": "The selected field changed. Select it again.",
       "crate": "browser"
     },
     {

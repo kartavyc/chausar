@@ -4258,16 +4258,6 @@ export type ContactCreate = {
   };
 };
 
-export type ContactFill = {
-  profile: string;
-  id: string;
-  revision: string;
-  origin: string;
-  tab: string;
-  document: string;
-  field: ContactProfileField;
-};
-
 export type ContactProfileField = "name" | "email" | "tel" | "address-line1" | "address-line2" | "address-level2" | "address-level1" | "postal-code" | "country-name";
 
 export type ContactUpdate = {
@@ -6444,6 +6434,26 @@ export type FilingRule = {
 export type FilingRules = {
   revision: string;
   rules: FilingRule[];
+};
+
+export type Fill = {
+  profile: string;
+  id: string;
+  revision: string;
+  origin: string;
+  tab: string;
+  document: string;
+  field: SavedSigninField;
+};
+
+export type Fill2 = {
+  profile: string;
+  id: string;
+  revision: string;
+  origin: string;
+  tab: string;
+  document: string;
+  field: ContactProfileField;
 };
 
 export type Filter = {
@@ -17853,6 +17863,8 @@ export type SavedSigninEntry = {
   updated_at: number;
 };
 
+export type SavedSigninField = "username" | "current-password";
+
 export type SavedSigninList = {
   locked: boolean;
   entries: SavedSigninEntry[];
@@ -24216,7 +24228,7 @@ export interface Ops {
   /** Delete a contact profile (delete) */
   "browser.saved_signins_contacts_delete": { input: SavedSigninDelete; output: Done };
   /** Fill one contact field (act) */
-  "browser.saved_signins_contacts_fill": { input: ContactFill; output: Done };
+  "browser.saved_signins_contacts_fill": { input: Fill2; output: Done };
   /** List contact profiles (read) */
   "browser.saved_signins_contacts_list": { input: SavedSigninsProfile; output: SavedSigninList };
   /** Lock contact profiles (write) */
@@ -24229,6 +24241,8 @@ export interface Ops {
   "browser.saved_signins_create": { input: SavedSigninCreate; output: SavedSigninEntry };
   /** Delete a saved sign-in (delete) */
   "browser.saved_signins_delete": { input: SavedSigninDelete; output: Done };
+  /** Fill one saved sign-in field (act) */
+  "browser.saved_signins_fill": { input: Fill; output: Done };
   /** Import saved sign-ins (write) */
   "browser.saved_signins_import": { input: SavedSigninsImport; output: SavedSigninsImported };
   /** List saved sign-ins (read) */

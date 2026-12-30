@@ -187,6 +187,30 @@ pub(super) fn insert(
     Ok(Entry { id, revision, origin, updated_at: tx.now })
 }
 
+// The caller holds the active desktop unlock and has checked the private
+// document. Verify the saved revision and site *before* opening credentials.
+pub(super) fn selected(
+    vault: &Vault,
+    tx: &Tx,
+    scope: &Scope,
+    target: Target<'_>,
+    origin: &str,
+    password: bool,
+) -> Result<Secret> {
+    let prefix = target.prefix(&profile_prefix(&scope.workspace, &scope.profile));
+    let read = |part: &str| vault.get_in(tx, &format!("{prefix}{part}")).map_err(|_| unavailable());
+    if canonical_origin(origin).as_deref() != Some(origin)
+        || read("origin")?.is_none_or(|saved| saved.expose() != origin)
+    {
+        return Err(Error::conflict(
+            "This saved sign-in changed, or is no longer available in this profile.",
+        ));
+    }
+    let sealed = read("credentials")?.ok_or_else(unavailable)?;
+    let (name, pass): (String, String) = serde_json::from_str(sealed.expose()).map_err(|_| unavailable())?;
+    Ok(Secret::new(if password { pass } else { name }))
+}
+
 pub(super) fn remove(tx: &Tx, scope: &Scope, target: Target<'_>) -> Result<()> {
     let scope = profile_prefix(&scope.workspace, &scope.profile);
     let key = target.prefix(&scope);

@@ -381,3 +381,39 @@ async fn full_profile_cleanup_erases_only_its_scope_and_revokes_unlock() {
     k.db().write(|tx| remove_workspace(tx, &ws)).unwrap();
     assert_eq!(invoke(&c, LIST, json!({"profile":PROFILE})).await["entries"], json!([]));
 }
+
+#[tokio::test]
+async fn private_signin_fill_needs_an_unlocked_matching_origin_and_private_tab() {
+    let f = Fixture::new();
+    let k = f.open(Autonomy::Autonomous);
+    let host = testkit::owner(&k);
+    let ws = testkit::first_workspace(&k);
+    profile(&k, &ws, PROFILE, "named");
+    let p = json!({"profile": PROFILE});
+    invoke(&host, UNLOCK, p.clone()).await;
+    let saved = invoke(&host, CREATE, entry(PROFILE, SITE)).await;
+    let mut request = target(PROFILE, &saved);
+    request["origin"] = json!(SITE);
+    request["field"] = json!("current-password");
+    request["document"] = json!("test-document");
+    request["tab"] = json!("not-a-private-tab");
+    let fill = "browser.saved_signins_fill";
+    assert_eq!(host.call(fill, request.clone()).await.unwrap_err().code, Code::Denied);
+    refuted(&host.clone().with_paired(true), fill, request.clone(), Code::Denied).await;
+    refuted(&testkit::agent(&k, "ag_fixture"), fill, request.clone(), Code::Denied).await;
+    refuted(&host, fill, request.clone(), Code::Unavailable).await;
+    invoke(&host, LOCK, p).await;
+    refuted(&host, fill, request, Code::NotAllowedNow).await;
+    k.db()
+        .write(|tx| {
+            let scope = store::Scope { workspace: ws, profile: PROFILE.into() };
+            let selected =
+                store::Target::new(saved["id"].as_str().unwrap(), saved["revision"].as_str().unwrap())?;
+            let wrong = store::selected(k.vault(), tx, &scope, selected, "https://other.test", true);
+            assert_eq!(wrong.unwrap_err().code, Code::Conflict);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(f.sealing.credential_opens.load(Ordering::Relaxed), 0);
+    k.shutdown().await;
+}

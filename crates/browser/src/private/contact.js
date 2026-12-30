@@ -3,7 +3,9 @@ function contactField(origin, field, value, expires) {
     if (window !== top || !isSecureContext || window.origin !== origin ||
         location.origin !== origin || document.visibilityState !== "visible") return null;
     const node = document.activeElement;
-    const allowedTypes = field === "email" ? ["email", "text"]
+    const login = field === "username" || field === "current-password";
+    const allowedTypes = field === "current-password" ? ["password"]
+      : field === "email" || field === "username" ? ["email", "text"]
       : field === "tel" ? ["tel", "text"] : ["text"];
     if (!(node instanceof HTMLInputElement) || node.getRootNode() !== document ||
         !allowedTypes.includes(node.type) || node.matches(":disabled,[readonly],[aria-disabled='true']") ||
@@ -13,8 +15,20 @@ function contactField(origin, field, value, expires) {
       return null;
     }
     const form = node.form;
-    if (!form || new URL(form.action).origin !== origin ||
-        Array.from(form.elements).some((item) =>
+    if (!form || new URL(form.action).origin !== origin) return null;
+    const controls = Array.from(form.elements);
+    if (login) {
+      // Only a conventional same-site sign-in. No reset, registration, payment,
+      // one-time code or submit overrides. Never submit or synthesize a click.
+      const passwords = controls.filter(item => item.type === "password");
+      if (form.method !== "post" || (form.target && form.target !== "_self") ||
+          passwords.length !== 1 || passwords[0].autocomplete !== "current-password" ||
+          controls.some(item => item.hasAttribute("formaction") || item.hasAttribute("formmethod") ||
+            item.hasAttribute("formtarget") ||
+            /(?:^|\s)(?:new-password|one-time-code|cc-[a-z-]+)(?:\s|$)/i.test(item.autocomplete || ""))) {
+        return null;
+      }
+    } else if (controls.some((item) =>
           item.type === "password" ||
           /(?:^|\s)(?:username|current-password|new-password|one-time-code|cc-[a-z-]+)(?:\s|$)/i
             .test(item.getAttribute("autocomplete") ?? "")
