@@ -2237,6 +2237,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Ask the team about a customer message",
+      "crate": "connect"
+    },
+    {
       "text": "Ask the team to verify a candidate's payment",
       "crate": "careers"
     },
@@ -4041,6 +4045,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the latest message and who has access. In a team chat with a member, choose Link messaging apps. Only new messages without files can be shared.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the limit in Content under Generations.",
       "crate": "content"
     },
@@ -4934,6 +4942,10 @@
     },
     {
       "text": "Choose a year from 1970 through this year.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose accounts for new chats",
       "crate": "agents"
     },
     {
@@ -7621,6 +7633,10 @@
       "crate": "agents"
     },
     {
+      "text": "Find an unfinished email reply",
+      "crate": "connect"
+    },
+    {
       "text": "Find an unfinished skill lesson",
       "crate": "agents"
     },
@@ -9597,6 +9613,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Keep or discard an unfinished email reply",
+      "crate": "connect"
+    },
+    {
       "text": "Keep passwords, codes and keys out of reply facts.",
       "crate": "connect"
     },
@@ -11301,6 +11321,10 @@
       "crate": "careers"
     },
     {
+      "text": "No approved AI account has a current limit with room left.",
+      "crate": "agents"
+    },
+    {
       "text": "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.",
       "crate": "computer"
     },
@@ -12771,6 +12795,10 @@
     {
       "text": "Only the owner on this computer can replace a tool server program.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner on this computer can review AI accounts for new chats.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner on this computer can review caller replies.",
@@ -14953,6 +14981,10 @@
       "crate": "providers"
     },
     {
+      "text": "Refresh the limits in AI settings and start a new chat, or choose an AI here.",
+      "crate": "agents"
+    },
+    {
       "text": "Refund method",
       "crate": "business"
     },
@@ -15533,6 +15565,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review a customer message for the team",
+      "crate": "connect"
+    },
+    {
       "text": "Review a direct Feishu or Lark reply",
       "crate": "connect"
     },
@@ -15593,6 +15629,10 @@
       "crate": "business"
     },
     {
+      "text": "Review a team answer for a customer",
+      "crate": "connect"
+    },
+    {
       "text": "Review a teammate's agent access",
       "crate": "server"
     },
@@ -15610,6 +15650,10 @@
     },
     {
       "text": "Review a year of workspace activity",
+      "crate": "agents"
+    },
+    {
+      "text": "Review accounts for new chats",
       "crate": "agents"
     },
     {
@@ -15843,6 +15887,10 @@
     {
       "text": "Review the AI settings and publish the workflow before running it.",
       "crate": "workflows"
+    },
+    {
+      "text": "Review the accounts in the agent’s settings or choose an AI in this chat.",
+      "crate": "agents"
     },
     {
       "text": "Review the agent again before deleting it.",
@@ -16299,6 +16347,10 @@
     {
       "text": "Save a standing permission",
       "crate": "kernel"
+    },
+    {
+      "text": "Save a team answer as an Inbox draft",
+      "crate": "connect"
     },
     {
       "text": "Save a team chat memory",
@@ -23981,6 +24033,10 @@
       "crate": "connect"
     },
     {
+      "text": "This Telegram reply would go to the whole group. Reply in the original topic in Telegram.",
+      "crate": "connect"
+    },
+    {
       "text": "This WhatsApp chat has new or changed messages. Nothing was sent.",
       "crate": "connect"
     },
@@ -25219,6 +25275,10 @@
     {
       "text": "This reply is no longer available for teaching.",
       "crate": "agents"
+    },
+    {
+      "text": "This reply is too long to save automatically. Save it as a draft.",
+      "crate": "connect"
     },
     {
       "text": "This report uses a style we cannot show.",

@@ -1,32 +1,8 @@
 import { useState } from "react";
-import type { Choice } from "@/contracts";
 import { useAction, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Section } from "@/kit";
 import { effortWords } from "./model-pick";
-
-type Pool = {
-  revision: string;
-  enabled: boolean;
-  available: boolean;
-  logins: {
-    choice: Choice;
-    name: string;
-    account?: string | null;
-    revision: string;
-    remaining?: number | null;
-    approved: boolean;
-  }[];
-};
-
-type PoolOperations = {
-  "agents.ai_pool": { input: { id: string }; output: Pool };
-  "agents.set_ai_pool": { input: { id: string; revision: string; reviewed: string[] }; output: Pool };
-};
-
-declare module "@/contracts" {
-  interface Ops extends PoolOperations {}
-}
 
 export function PrimaryPool({ id }: { id: string }) {
   const supported = useHasAll(["agents.ai_pool", "agents.set_ai_pool"]);

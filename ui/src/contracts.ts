@@ -579,6 +579,13 @@ export type AgentNotificationPreference = {
   revision: string;
 };
 
+export type AgentPool = {
+  revision: string;
+  enabled: boolean;
+  available: boolean;
+  logins: PrimaryLogin[];
+};
+
 export type AgentRemovalReview = {
   revision: string;
   shown: Shown[];
@@ -7167,6 +7174,20 @@ export type HeldOut = {
 /** What a held request is now. */
 export type HeldState = "held" | "let_go" | "gone" | "dropped";
 
+export type HelpReader = {
+  device_id: string;
+  name: string;
+  role: Role;
+};
+
+export type HelpRoom = {
+  id: string;
+  title: string;
+  readers: HelpReader[];
+  pending_invite: boolean;
+  revision: string;
+};
+
 export type HelperJob = {
   id: string;
   parent_run_id?: string | null;
@@ -8000,6 +8021,13 @@ export type Keep = {
   ids?: string[];
 };
 
+export type KeepMailReply = {
+  editor: MailEditor;
+  version: string;
+  /** Absent to discard the exact version, including an edit cleared by typing. */
+  reply?: UnfinishedReply | null;
+};
+
 /** Something a module kept, and why. Shown to the owner. */
 export type Kept = {
   what: string;
@@ -8733,6 +8761,13 @@ export type MailBlock = {
   spans: MailSpan[];
 };
 
+export type MailEditor = {
+  thread_id: string;
+  mail_edit: string;
+  reply_revision: string;
+  login: string;
+};
+
 /** One provider folder eligible for new-mail checks. */
 export type MailFolder = {
   id: string;
@@ -8759,6 +8794,16 @@ export type MailPdfPage = {
   page: number;
   pages: number;
   png: string;
+};
+
+export type MailRecovery = {
+  version: string;
+  reply?: UnfinishedReply | null;
+};
+
+export type MailRecoveryVersion = {
+  login: string;
+  version: string;
 };
 
 export type MailSpan = {
@@ -13982,6 +14027,15 @@ export type PrimaryAgent = {
   revision: number;
 };
 
+export type PrimaryLogin = {
+  choice: Choice;
+  name: string;
+  account?: string | null;
+  revision: string;
+  remaining?: number | null;
+  approved: boolean;
+};
+
 export type PrivateAction = {
   kind: "navigate";
   url: string;
@@ -16096,6 +16150,11 @@ export type ReviewedGrant = {
   token: string;
 };
 
+export type ReviewedHelp = {
+  id: string;
+  revision: string;
+};
+
 export type ReviewedInvite = {
   id: string;
   name?: string | null;
@@ -17395,6 +17454,8 @@ export type SendIn = {
 };
 
 export type SendInput = {
+  /** Compare and consume only this owner's unfinished reply with the new outbox row. */
+  mail_recovery?: MailRecoveryVersion | null;
   /** Host owner only. Save visible copies on an IMAP draft, then echo its review. */
   owner_cc?: OwnerCc | null;
   /** The account to send from. A reply always leaves from the account the conversation came in on. A new message needs it when more than one account could send it. */
@@ -17720,6 +17781,13 @@ export type SetAgentGuidance = {
   workspace_id: string;
   expected: WorkspaceGuidance;
   shared: WorkspaceGuidance;
+};
+
+export type SetAgentPool = {
+  id: string;
+  revision: string;
+  /** Include the usual account first. An empty list turns selection off. */
+  reviewed: string[];
 };
 
 export type SetAgentStartedChats = {
@@ -19878,6 +19946,15 @@ export type TeamDeviceLabel = {
   created_at: number;
 };
 
+export type TeamHelpReview = {
+  thread_id: string;
+  message_id: string;
+  origin: MessagingScope;
+  group: boolean;
+  post: string;
+  rooms: HelpRoom[];
+};
+
 export type TeamIntegrationPolicy = {
   team_id: string;
   allow_personal_integrations: boolean;
@@ -19949,6 +20026,16 @@ export type TeamRemovalReview = {
   member_name: string;
   devices: ReviewedDevice[];
   invites: ReviewedInvite[];
+};
+
+export type TeamReplyReview = {
+  thread_id: string;
+  origin: MessagingScope;
+  group: boolean;
+  room: HelpRoom;
+  post: string;
+  text: string;
+  revision: string;
 };
 
 export type TeamRoom = {
@@ -20326,6 +20413,8 @@ export type ThreadRow = {
 export type ThreadState = "open" | "waiting" | "closed";
 
 export type ThreadView = {
+  /** Host-only identity of the mailbox, conversation and reply address. */
+  mail_edit?: string | null;
   reply_copies?: ReplyCopies | null;
   slack_channel?: SlackChannel | null;
   slack_review?: boolean | null;
@@ -20675,6 +20764,24 @@ export type TypeSave = {
   change_with?: string | null;
   /** The version you edited, so two people changing a type at once do not overwrite each other. */
   version?: number | null;
+};
+
+export type UnfinishedCc = {
+  value: string;
+  added: string[];
+  source: string;
+  updated: number;
+};
+
+export type UnfinishedReply = {
+  key: string;
+  text: string;
+  revision: string;
+  cc?: UnfinishedCc | null;
+  files?: ExpectFile[];
+  subject?: string | null;
+  parent?: string | null;
+  source_draft?: string | null;
 };
 
 export type UnitEconomics = {
@@ -22907,6 +23014,8 @@ export interface Ops {
   "activity.states": { input: ById; output: Transition[] };
   /** See whether agents can start fresh chats (read) */
   "agents.agent_started_chats": { input: GetAgentStartedChats; output: AgentStartedChats };
+  /** Review accounts for new chats (read) */
+  "agents.ai_pool": { input: ById; output: AgentPool };
   /** Allow the reviewed increase in agent access (admin) */
   "agents.allow_profile_access": { input: AllowProfileAccess; output: Done };
   /** Apply defaults to selected agents (admin) */
@@ -22985,6 +23094,8 @@ export interface Ops {
   "agents.server_limit": { input: Empty; output: ServerAgentLimit };
   /** Choose whether agents can start fresh chats (admin) */
   "agents.set_agent_started_chats": { input: SetAgentStartedChats; output: AgentStartedChats };
+  /** Choose accounts for new chats (admin) */
+  "agents.set_ai_pool": { input: SetAgentPool; output: AgentPool };
   /** Change background review settings (admin) */
   "agents.set_background_reviews": { input: SetReviews; output: ReviewStatus };
   /** Change Git commit credit (admin) */
@@ -24441,6 +24552,8 @@ export interface Ops {
   "follow_ups.state": { input: PersonalFollowUpQuery; output: PersonalFollowUpState };
   /** Review allowed email for a chat run (read) */
   "inbox.agent_mail": { input: ById; output: AgentMailCard[] };
+  /** Ask the team about a customer message (write) */
+  "inbox.ask_team": { input: ReviewedHelp; output: ById };
   /** Assign a conversation (write) */
   "inbox.assign": { input: Assign; output: Thread };
   /** Check sender verification for agent mail (read) */
@@ -24475,6 +24588,8 @@ export interface Ops {
   "inbox.forget_threads": { input: ForgetThreads; output: unknown };
   /** Read formatted email from the original mailbox (fetch) */
   "inbox.formatted_mail": { input: AttachmentMessage; output: MailBlock[] };
+  /** Keep or discard an unfinished email reply (write) */
+  "inbox.keep_mail_reply": { input: KeepMailReply; output: MailRecovery };
   /** Send one reviewed Feishu or Lark reply (send) */
   "inbox.lark_reply": { input: LarkReview; output: InboxMessage };
   /** Review a direct Feishu or Lark reply (read) */
@@ -24485,6 +24600,8 @@ export interface Ops {
   "inbox.link": { input: LinkObject; output: Person };
   /** Find attachments in the original email (fetch) */
   "inbox.mail_attachments": { input: AttachmentMessage; output: MailAttachment[] };
+  /** Find an unfinished email reply (read) */
+  "inbox.mail_recovery": { input: MailEditor; output: MailRecovery };
   /** Mark an inbox conversation read (write) */
   "inbox.mark_read": { input: ThreadRef; output: Thread };
   /** Join two people into one (write) */
@@ -24531,6 +24648,12 @@ export interface Ops {
   "inbox.stop_reply_watch": { input: StopReplyWatch; output: Done };
   /** Ask for a reply suggestion (write) */
   "inbox.suggest": { input: SuggestReply; output: ReplySuggestion };
+  /** Review a customer message for the team (read) */
+  "inbox.team_help_preview": { input: ById; output: TeamHelpReview };
+  /** Save a team answer as an Inbox draft (write) */
+  "inbox.team_reply": { input: ReviewedHelp; output: ById };
+  /** Review a team answer for a customer (read) */
+  "inbox.team_reply_preview": { input: ById; output: TeamReplyReview };
   /** Send one reviewed Microsoft Teams reply (send) */
   "inbox.teams_reply": { input: TeamsReview; output: InboxMessage };
   /** Review a one-to-one Microsoft Teams reply (read) */
