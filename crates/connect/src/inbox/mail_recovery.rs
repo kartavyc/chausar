@@ -431,6 +431,38 @@ pub(super) fn consume(
     Ok(())
 }
 
+// An attachment review is for this exact working copy. Never borrow files
+// from the original slot, another named draft, or another login.
+pub(super) fn check_mailbox_files(
+    c: &Ctx,
+    db: &Db,
+    slot: &str,
+    files: &[send::ExpectFile],
+    letter: &mailbox_draft::MailboxLetter,
+) -> Result<()> {
+    let changed = outgoing::pinned::changed;
+    let name = format!("{}{slot}", chausar_kernel::vault::MAIL_REPLY_PREFIX);
+    let Some((secret, _)) = c.k.vault().versioned_in(db, &name)? else {
+        return if files.is_empty() { Ok(()) } else { Err(changed()) };
+    };
+    let saved: UnfinishedReply = serde_json::from_str(secret.expose()).map_err(|_| changed())?;
+    if saved.files != files {
+        return Err(changed());
+    }
+    if !files.is_empty() {
+        let copies = saved.cc.as_ref().map(|v| v.value.trim()).unwrap_or_default();
+        let addresses = copies.split([',', ';']).map(str::trim).filter(|s| !s.is_empty());
+        if saved.text != letter.text
+            || addresses.ne(letter.cc.iter().map(String::as_str))
+            || saved.parent.as_deref().is_some_and(|p| p != letter.parent)
+            || saved.subject.as_deref().is_some_and(|s| s != letter.subject)
+        {
+            return Err(assist::changed());
+        }
+    }
+    Ok(())
+}
+
 impl MailRecoveryVersion {
     // The mailbox may copy the reviewed words, but it never consumes a local draft.
     pub(super) fn check(&self, c: &Ctx, db: &Db, t: &Thread, revision: &str) -> Result<String> {

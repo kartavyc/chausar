@@ -16,12 +16,18 @@ fn unsupported() -> Error {
     )
 }
 
+// 20 MiB of files after MIME base64 and line wrapping, plus the letter and headers.
+pub(crate) const MAX_DRAFT: usize = 30 * 1024 * 1024;
+
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Copy {
     folder: String,
     validity: u32,
     uid: u32,
     digest: String,
+    // Older receipts covered plain letters under 900 KiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<usize>,
 }
 
 pub(crate) struct Mailbox {
@@ -95,6 +101,11 @@ fn appended(status: &str, validity: u32, next: u32) -> Option<u32> {
     (organize::number(epoch)? == validity && uid >= next).then_some(uid)
 }
 
+pub(crate) enum AppendFailure {
+    Refused(Error),
+    Unconfirmed,
+}
+
 type Verify<'a> = &'a (dyn Fn() -> Result<()> + Sync);
 
 impl Mailbox {
@@ -141,7 +152,9 @@ impl Mailbox {
         if copy.validity != self.validity || copy.folder != self.identity() || copy.uid == 0 {
             return Err(changed());
         }
-        let row = inbound::fetch_one(&mut self.m, copy.uid, "UID FLAGS BODY.PEEK[]", 1024 * 1024)
+        // Do not let one large draft raise the read budget for other UIDs.
+        let limit = copy.size.unwrap_or(900 * 1024).min(MAX_DRAFT);
+        let row = inbound::fetch_one(&mut self.m, copy.uid, "UID FLAGS BODY.PEEK[]", limit + 16 * 1024)
             .await
             .map_err(|_| changed())?;
         let Some(Item::List(flags)) = row.exact("FLAGS") else { return Err(changed()) };
@@ -152,6 +165,7 @@ impl Mailbox {
         if !has("\\Draft")
             || has("\\Deleted")
             || flags.iter().any(|f| !matches!(f, Item::Atom(_)))
+            || bytes.len() > limit
             || hex::encode(Sha256::digest(bytes)) != copy.digest
         {
             return Err(changed());
@@ -159,20 +173,35 @@ impl Mailbox {
         Ok(bytes.clone())
     }
 
-    pub(crate) async fn append(&mut self, raw: &[u8], verify: Verify<'_>) -> Result<Copy> {
-        verify()?;
-        let status = inbound::append(&mut self.m, &self.name, raw, verify).await?;
-        let uid = appended(&status, self.validity, self.next).ok_or_else(changed)?;
+    pub(crate) async fn append(
+        &mut self,
+        raw: &[u8],
+        verify: Verify<'_>,
+    ) -> std::result::Result<Copy, AppendFailure> {
+        use AppendFailure::{Refused, Unconfirmed};
+        verify().map_err(Refused)?;
+        // APPEND is synchronizing. A stale local file while waiting for "+"
+        // stops the literal entirely. Once it starts, only a tagged NO/BAD
+        // proves refusal. Even a failed verification read is then uncertain.
+        let mut started = false;
+        let status = inbound::append(&mut self.m, &self.name, raw, &mut || {
+            verify()?;
+            started = true;
+            Ok(())
+        })
+        .await
+        .map_err(|e| if !started || e.code == Code::InvalidInput { Refused(e) } else { Unconfirmed })?;
+        let uid = appended(&status, self.validity, self.next).ok_or(Unconfirmed)?;
         let copy = Copy {
             folder: self.identity(),
             validity: self.validity,
             uid,
             digest: hex::encode(Sha256::digest(raw)),
+            size: Some(raw.len()),
         };
-        // A refusal on a subsequent read cannot prove APPEND was refused.
-        self.select(false).await.map_err(|_| changed())?;
-        self.read(&copy).await?;
-        verify().map_err(|_| changed())?;
+        self.select(false).await.map_err(|_| Unconfirmed)?;
+        self.read(&copy).await.map_err(|_| Unconfirmed)?;
+        verify().map_err(|_| Unconfirmed)?;
         Ok(copy)
     }
 

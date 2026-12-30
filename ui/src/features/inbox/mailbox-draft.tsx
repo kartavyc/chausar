@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import type { MailboxDraftRequest, MailboxDraftReview, MailboxLetter } from "@/contracts";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ExpectFile, MailboxDraftRequest, MailboxDraftReview, MailboxLetter } from "@/contracts";
 import { asError, useCall, useHasAll, type EngineError } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote } from "@/kit";
+import { Button, Dialog, ErrorNote, bytes } from "@/kit";
+import { FileList, useSelection, type Picked } from "./files";
 
 const review = "inbox.mailbox_draft_review";
 const save = "inbox.mailbox_draft_save";
@@ -27,7 +28,13 @@ function Letter({ letter, title }: { letter: MailboxLetter; title: string }) {
   );
 }
 
-type Review = { request: MailboxDraftRequest; shown: MailboxDraftReview };
+type Request = MailboxDraftRequest & { files?: ExpectFile[] };
+type Review = {
+  request: Request;
+  shown: MailboxDraftReview & {
+    previous_files?: { name: string; mime: string; size: number; pin?: ExpectFile | null }[];
+  };
+};
 
 // All reads are explicit and kept outside the query cache. The caller keys
 // this control to the editor and route so late responses cannot replace typing.
@@ -36,15 +43,15 @@ export function MailboxDraft({
   latest,
   disabled,
   occupied,
-  hasFiles,
+  selection,
   reopen,
 }: {
   request: MailboxDraftRequest;
   latest: string;
   disabled: boolean;
   occupied: boolean;
-  hasFiles: boolean;
-  reopen: (letter: MailboxLetter) => void;
+  selection: ReturnType<typeof useSelection>;
+  reopen: (letter: MailboxLetter, files: Picked[]) => void;
 }) {
   const available = useHasAll([review, save, discard]);
   const call = useCall();
@@ -63,9 +70,23 @@ export function MailboxDraft({
     },
     [call],
   );
+  const previous = reviewed?.shown.previous_files ?? [];
+  const restored = useMemo(
+    () =>
+      (reviewed?.shown.previous_files ?? []).flatMap(({ pin }) =>
+        pin?.path && pin.version ? [{ ...pin, path: pin.path, version: pin.version }] : [],
+      ),
+    [reviewed],
+  );
+  const complete = restored.length === previous.length;
+  const oldSelection = useSelection(complete ? restored : [], selection.enabled, true);
   if (!available) return null;
   const old = reviewed?.shown.previous;
   const proposed = reviewed?.request.reply;
+  const selected = selection.rows.map(({ pin }) => pin);
+  const read = { ...request, reply: null };
+  const blocked = !!selection.blocked && !!proposed;
+  const withFiles = !!reviewed?.request.files?.length;
 
   async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (current.current || disabled) return;
@@ -90,18 +111,28 @@ export function MailboxDraft({
     }
   }
 
-  function inspect(next: MailboxDraftRequest) {
+  function close() {
+    if (busy) return;
+    setOpen(false);
+    setReviewed(undefined);
+    setRemoving(false);
+  }
+
+  function inspect(next: Request, discardReview = false) {
     setOpen(true);
     setRemoving(false);
     setReviewed(undefined);
     void run(async (signal) => {
       const shown = await call(review, next, signal);
-      if (!signal.aborted) setReviewed({ request: next, shown });
+      if (!signal.aborted) {
+        setReviewed({ request: next, shown });
+        setRemoving(discardReview && !!shown.previous);
+      }
     });
   }
 
   function apply() {
-    if (!reviewed || (!proposed && !removing)) return;
+    if (!reviewed || blocked || (!proposed && !removing)) return;
     void run(async (signal) => {
       await call(
         proposed ? save : discard,
@@ -126,7 +157,15 @@ export function MailboxDraft({
         kind="ghost"
         ref={opener}
         disabled={disabled}
-        onClick={() => inspect({ ...request, reply: null })}
+        onClick={() =>
+          inspect(
+            !request.reply || selection.blocked
+              ? read
+              : selected.length
+                ? { ...request, files: selected }
+                : request,
+          )
+        }
       >
         {t("Mailbox draft")}
       </Button>
@@ -135,7 +174,7 @@ export function MailboxDraft({
           open
           returnTo={opener}
           onOpenChange={(next) => {
-            if (!busy) setOpen(next);
+            if (!next) close();
           }}
           title={
             removing
@@ -144,25 +183,31 @@ export function MailboxDraft({
                 ? t("Review mailbox save")
                 : t("Mailbox draft")
           }
-          about={t(
-            "Saving here sends nothing. Your local reply and files stay here. Sending later leaves the mailbox draft in place.",
-          )}
+          about={
+            withFiles
+              ? t("Saving will copy these files to this mailbox. No email will be sent.")
+              : t("Your local reply stays here. Sending later leaves the mailbox draft in place.")
+          }
           actions={
             <>
-              <Button disabled={busy} onClick={() => setOpen(false)}>
+              <Button disabled={busy} onClick={close}>
                 {t("Close")}
               </Button>
-              {reviewed && !removing && !proposed && old && (
+              {reviewed && !removing && old && (
                 <>
-                  <Button kind="danger" disabled={busy || disabled} onClick={() => setRemoving(true)}>
+                  <Button
+                    kind="danger"
+                    disabled={busy || disabled}
+                    onClick={() => (proposed ? inspect(read, true) : setRemoving(true))}
+                  >
                     {t("Discard from mailbox")}
                   </Button>
-                  {!occupied && old.parent === latest && (
+                  {!occupied && old.parent === latest && complete && (
                     <Button
-                      disabled={busy || disabled}
+                      disabled={busy || disabled || !!oldSelection.blocked}
                       onClick={() => {
-                        setOpen(false);
-                        reopen(old);
+                        close();
+                        reopen(old, restored);
                       }}
                     >
                       {t("Copy to reply")}
@@ -170,16 +215,11 @@ export function MailboxDraft({
                   )}
                 </>
               )}
-              {reviewed && !removing && !proposed && request.reply && (
-                <Button kind="primary" disabled={busy || disabled} onClick={() => inspect(request)}>
-                  {t("Review mailbox save")}
-                </Button>
-              )}
               {(proposed || removing) && (
                 <Button
                   kind={removing ? "danger" : "primary"}
                   busy={busy}
-                  disabled={disabled}
+                  disabled={disabled || blocked}
                   onClick={apply}
                 >
                   {removing
@@ -208,18 +248,42 @@ export function MailboxDraft({
                   {t("Folder")} · <bdi>{reviewed.shown.folder}</bdi>
                 </p>
                 {old ? (
-                  <Letter letter={old} title={t("Current mailbox draft")} />
+                  <>
+                    <Letter letter={old} title={t("Current mailbox draft")} />
+                    {complete ? (
+                      <FileList selection={oldSelection} review disabled={busy} />
+                    ) : (
+                      <>
+                        {previous.map((file) => (
+                          <p key={file.name}>
+                            <bdi>{file.name}</bdi> · {bytes(file.size)}
+                          </p>
+                        ))}
+                        <p>
+                          {t(
+                            "Some original files are unavailable here. Open this draft in your email app to keep all attachments.",
+                          )}
+                        </p>
+                      </>
+                    )}
+                  </>
                 ) : (
                   <p>{t("No mailbox draft saved by Chausar for this conversation.")}</p>
                 )}
-                {!removing && hasFiles && (
-                  <p className="font-medium">
-                    {t(
-                      "Files will not be uploaded. Only the subject, visible addresses and plain text go to the mailbox.",
-                    )}
-                  </p>
+                {proposed && (
+                  <>
+                    <Letter letter={proposed} title={t("Reply to save")} />
+                    {withFiles && <FileList selection={selection} review disabled={busy} />}
+                    <p className="font-medium">
+                      {withFiles
+                        ? t("Your local reply stays here. Sending later leaves the mailbox draft in place.")
+                        : previous.length
+                          ? t("Replacing this draft will remove its attachments. No email will be sent.")
+                          : t("No email will be sent.")}
+                    </p>
+                  </>
                 )}
-                {proposed && <Letter letter={proposed} title={t("Reply to save")} />}
+                {!proposed && !removing && selection.blocked && <p role="status">{selection.blocked}</p>}
                 {!removing && old && old.parent !== latest && (
                   <p>
                     {t(

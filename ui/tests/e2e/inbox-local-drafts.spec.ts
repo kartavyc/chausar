@@ -88,11 +88,16 @@ test("local drafts keep separate files and Cc across windows and restart on a na
     await expect(copies).toHaveValue(cc);
     await expect(filePreview).toBeVisible();
     await button("Mailbox draft").click();
-    await button("Review mailbox save").click();
     const review = page.getByRole("dialog", { name: "Review mailbox save" });
     await expect(review).toContainText(first);
     await expect(review).toContainText(cc);
-    await expect(review).toContainText("Files will not be uploaded.");
+    await expect(review).toContainText(
+      "Saving will copy these files to this mailbox. No email will be sent.",
+    );
+    await review.getByRole("button", { name: "Preview Rates.txt, version 1" }).click();
+    await expect(page.getByRole("dialog", { name: file })).toContainText("Price per diary");
+    await page.keyboard.press("Escape");
+    await expect(review).toBeVisible();
     await expect(review).not.toContainText(second);
     await page.keyboard.press("Escape");
     await local.click();
@@ -176,7 +181,6 @@ test("an edit in another window invalidates an open mailbox review of that local
     await owner.reply.fill("Friday is available.");
     await expect(owner.saved).toBeVisible();
     await owner.button("Mailbox draft").click();
-    await owner.button("Review mailbox save").click();
     const review = page.getByRole("dialog", { name: "Review mailbox save" });
     await expect(review).toContainText("Friday is available.");
     const rival = controls(other);

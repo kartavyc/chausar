@@ -130,7 +130,7 @@ pub fn new_reply(c: &Ctx, i: &SendInput, t: Option<&Thread>) -> Result<()> {
     })
 }
 
-pub fn metadata(tx: &Tx, ws: &str, expected: &[ExpectFile]) -> Result<()> {
+pub fn metadata(tx: &chausar_kernel::rusqlite::Connection, ws: &str, expected: &[ExpectFile]) -> Result<()> {
     if !selected(expected) {
         return Ok(());
     }

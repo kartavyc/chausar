@@ -118,7 +118,7 @@ pub(super) async fn append(
     m: &mut Imap,
     folder: &str,
     data: &[u8],
-    check: &(dyn Fn() -> Result<()> + Sync),
+    check: &mut (dyn FnMut() -> Result<()> + Send),
 ) -> Result<String> {
     m.n += 1;
     let tag = format!("a{} ", m.n);
@@ -131,7 +131,7 @@ pub(super) async fn append(
     Ok(status)
 }
 
-type Literal<'a> = (&'a [u8], &'a (dyn Fn() -> Result<()> + Sync));
+type Literal<'a> = (&'a [u8], &'a mut (dyn FnMut() -> Result<()> + Send));
 
 async fn completion(m: &mut Imap, tag: &str, mut pending: Option<Literal<'_>>) -> Result<(Lines, String)> {
     let appending = pending.is_some();
@@ -152,7 +152,7 @@ async fn completion(m: &mut Imap, tag: &str, mut pending: Option<Literal<'_>>) -
         if pending.is_some() && line.to_ascii_uppercase().starts_with("* OK [UIDVALIDITY ") {
             return Err(Error::invalid("The mail server refused the request."));
         }
-        if let Some((bytes, check)) = pending
+        if let Some((bytes, check)) = pending.as_mut()
             && (line == "+" || line.starts_with("+ "))
         {
             check()?;

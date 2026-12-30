@@ -5,13 +5,15 @@ use super::*;
 use crate::{
     adapters::{
         email,
-        mail::drafts::{Copy, Mailbox, changed},
+        mail::drafts::{AppendFailure, Copy, Mailbox, changed},
     },
     connection, content_hash,
 };
 use chausar_kernel::{Ctx, Dispatch, Effect, Op, new_id};
 use serde_json::json;
 use std::time::Duration;
+
+mod files;
 
 const SAVE: &str = "inbox.mailbox_draft_save";
 const DISCARD: &str = "inbox.mailbox_draft_discard";
@@ -29,23 +31,28 @@ struct MailboxDraftRequest {
     /// If opened from a local editor, compare its version throughout review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mail_recovery: Option<mail_recovery::MailRecoveryVersion>,
+    /// In MIME order, from the selected local reply. Never accept uploaded bytes or bare ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<send::ExpectFile>,
     /// Omitted to inspect or discard the current copy.
     reply: Option<MailboxLetter>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct MailboxLetter {
-    subject: String,
-    text: String,
-    cc: Vec<String>,
-    parent: String,
+pub(super) struct MailboxLetter {
+    pub subject: String,
+    pub text: String,
+    pub cc: Vec<String>,
+    pub parent: String,
 }
 
 #[derive(Serialize, JsonSchema)]
 struct MailboxDraftReview {
     folder: String,
     previous: Option<MailboxLetter>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    previous_files: Vec<files::MailboxAttachment>,
     review: String,
 }
 
@@ -67,6 +74,8 @@ struct Managed {
     parent: String,
     message_id: String,
     copy: Copy,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<files::Proof>,
 }
 
 struct Local {
@@ -108,8 +117,12 @@ impl MailboxDraftRequest {
                 return Err(assist::changed());
             }
             if let Some(expected) = &self.mail_recovery {
-                expected.check(ctx, &db, &t, &revision)?;
+                let slot = expected.check(ctx, &db, &t, &revision)?;
+                if let Some(letter) = &self.reply {
+                    mail_recovery::check_mailbox_files(ctx, &db, &slot, &self.files, letter)?;
+                }
             }
+            self.check_files(&db, ws)?;
             let offer = send::cc::offer(&db, &t)?;
             if offer.source != self.source
                 || offer.sender != self.from
@@ -164,7 +177,7 @@ impl MailboxDraftRequest {
         Ok(())
     }
 
-    fn encode(&self, local: &Local, letter: &MailboxLetter, id: &str) -> Result<Vec<u8>> {
+    fn message(&self, local: &Local, letter: &MailboxLetter, id: &str) -> Result<email::Send> {
         pairing::leave_out(&letter.text)?;
         pairing::leave_out(&letter.subject)?;
         if letter.text.trim().is_empty()
@@ -182,20 +195,20 @@ impl MailboxDraftRequest {
             "to":self.to,"cc":letter.cc.join(", "), "subject":letter.subject,"text":letter.text,
             "message_id":id,"in_reply_to":local.original.parent,"references":local.original.references
         }))?;
-        let raw = email::build(&self.from, None, &mail)?;
-        if raw.len() > 900 * 1024 || self.decode(&raw, &letter.parent, id)? != *letter {
-            return Err(changed());
-        }
-        Ok(raw)
+        Ok(mail)
     }
 
-    fn decode(&self, raw: &[u8], parent: &str, id: &str) -> Result<MailboxLetter> {
+    fn decode(
+        &self,
+        raw: &[u8],
+        parent: &str,
+        id: &str,
+    ) -> Result<(MailboxLetter, Vec<files::MailboxAttachment>)> {
         let m = mail_parser::MessageParser::default().parse(raw).ok_or_else(changed)?;
         if m.message_id() != Some(email::bare_id(id).as_str())
             || m.from().and_then(|a| a.first()?.address()) != Some(self.from.as_str())
             || m.to().and_then(|a| a.first()?.address()) != Some(self.to.as_str())
             || m.bcc().is_some()
-            || m.attachments().next().is_some()
         {
             return Err(changed());
         }
@@ -205,28 +218,46 @@ impl MailboxDraftRequest {
             .flat_map(|a| a.mailboxes())
             .map(|a| a.address().map(str::to_owned).ok_or_else(changed))
             .collect::<Result<Vec<_>>>()?;
-        Ok(MailboxLetter {
-            parent: parent.into(),
-            cc,
-            subject: m.subject().unwrap_or_default().into(),
-            text: m.body_text(0).ok_or_else(changed)?.replace("\r\n", "\n"),
-        })
+        Ok((
+            MailboxLetter {
+                parent: parent.into(),
+                cc,
+                subject: m.subject().unwrap_or_default().into(),
+                text: m.body_text(0).ok_or_else(changed)?.replace("\r\n", "\n"),
+            },
+            files::decode(&m)?,
+        ))
     }
 
-    async fn inspect(&self, ctx: &Ctx) -> Result<(Local, Mailbox, MailboxDraftReview)> {
+    async fn inspect(
+        &self,
+        ctx: &Ctx,
+    ) -> Result<(Local, Mailbox, MailboxDraftReview, Option<files::Prepared>)> {
         let local = self.local(ctx, None)?;
+        let prepared = match &self.reply {
+            Some(letter) => Some(self.prepare(ctx, &local, letter).await?),
+            None => None,
+        };
         let conn = crate::poll::hub(ctx)?.conn(ctx, local.row.clone())?;
         let mut mailbox = Mailbox::open(&conn, &|| self.verify(ctx, &local, None)).await?;
+        let mut previous_files = vec![];
         let previous = if let Some(old) = &local.old {
             let raw = mailbox.previous(&old.copy).await?;
-            Some(self.decode(&raw, &old.parent, &old.message_id)?)
+            let (letter, parts) = self.decode(&raw, &old.parent, &old.message_id)?;
+            drop(raw);
+            previous_files = parts;
+            files::recover(ctx, &mut previous_files, &old.files).await?;
+            Some(letter)
         } else {
             None
         };
         self.verify(ctx, &local, None)?;
-        let review = content_hash(&json!([local.revision, mailbox.identity()]));
+        // The exact request includes untrimmed words and the local version.
+        // Also bind types and digests from the actual reads, never MIME dates or boundaries.
+        let review =
+            content_hash(&json!([local.revision, mailbox.identity(), prepared.as_ref().map(|p| &p.hash)]));
         let folder = mailbox.label();
-        Ok((local, mailbox, MailboxDraftReview { folder, previous, review }))
+        Ok((local, mailbox, MailboxDraftReview { folder, previous, previous_files, review }, prepared))
     }
 }
 
@@ -235,17 +266,10 @@ async fn apply(ctx: &Ctx, input: MailboxDraftChange, save: bool) -> Result<Mailb
     if request.reply.is_some() != save {
         return Err(changed());
     }
-    let (local, mut mailbox, shown) = request.inspect(ctx).await?;
+    let (local, mut mailbox, shown, prepared) = request.inspect(ctx).await?;
     if shown.review != input.review || (!save && local.old.is_none()) {
         return Err(changed());
     }
-    let id = local
-        .old
-        .as_ref()
-        .filter(|old| old.parent == local.original.message_id)
-        .map(|old| old.message_id.clone())
-        .unwrap_or_else(|| format!("<{}@chausar.local>", new_id("draft")));
-    let raw = request.reply.as_ref().map(|l| request.encode(&local, l, &id)).transpose()?;
     let (tool, summary) = if save {
         (SAVE, "Save a reply in mailbox Drafts")
     } else {
@@ -262,16 +286,17 @@ async fn apply(ctx: &Ctx, input: MailboxDraftChange, save: bool) -> Result<Mailb
             if let Err(e) = verify() {
                 return Dispatch::Rejected(e);
             }
-            let next = if let Some(raw) = raw {
-                match mailbox.append(&raw, &verify).await {
+            let next = if let Some(prepared) = prepared {
+                match mailbox.append(&prepared.raw, &verify).await {
                     Ok(copy) => Some(Managed {
                         account: local.account.clone(),
                         parent: local.original.message_id.clone(),
-                        message_id: id,
+                        message_id: prepared.id,
+                        files: request.files.iter().map(files::Proof::new).collect(),
                         copy,
                     }),
-                    Err(e) if e.code == chausar_kernel::Code::InvalidInput => return Dispatch::Rejected(e),
-                    Err(_) => return Dispatch::Unknown(pending().message),
+                    Err(AppendFailure::Refused(e)) => return Dispatch::Rejected(e),
+                    Err(AppendFailure::Unconfirmed) => return Dispatch::Unknown(pending().message),
                 }
             } else {
                 None

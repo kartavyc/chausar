@@ -66,7 +66,6 @@ async function openReply(app: Stage, page: Page, ws: string, path: string, hi = 
     },
     async review(text: string) {
       await inspect();
-      await button(hi ? "मेलबॉक्स में सहेजने से पहले जाँचें" : "Review mailbox save").click();
       await expect(dialog.getByText(hi ? "सहेजने वाला जवाब" : "Reply to save", { exact: true })).toBeVisible();
       await expect(dialog.getByText(text, { exact: true })).toBeVisible();
     },
@@ -103,7 +102,7 @@ async function openReply(app: Stage, page: Page, ws: string, path: string, hi = 
   };
 }
 
-function checkLetter(raw: string) {
+function checkLetter(raw: string, attached: boolean) {
   const headers = raw.split("\r\n\r\n")[0]!.replace(/\r\n[ \t]+/g, " ");
   for (const header of [
     "From: <desk@stationery.test>",
@@ -114,7 +113,12 @@ function checkLetter(raw: string) {
     "References: " + root + " " + parent,
   ])
     expect(headers.split("\r\n")).toContain(header);
-  expect(headers).toMatch(/^Content-Type: text\/plain/im);
+  if (attached) {
+    expect(headers).toMatch(/^Content-Type: multipart\/mixed/im);
+    expect(raw).toMatch(/^Content-Disposition: attachment/im);
+    expect(raw).toContain("Rates.txt");
+    expect(raw).toContain("Price per diary");
+  } else expect(headers).toMatch(/^Content-Type: text\/plain/im);
   expect(headers).not.toMatch(/^Bcc:|paint@school.test/im);
   const id = headers.match(/^Message-ID: (<[^>]+>)/im)?.[1];
   expect(id).toBeTruthy();
@@ -135,6 +139,13 @@ for (const language of ["en", "hi"]) {
           ? "120 डायरियाँ गुरुवार दोपहर तक पहुँच जाएँगी।"
           : "We can deliver all 120 by Thursday afternoon.";
         const local = await openReply(app, page, ws, path, hi);
+        if (hi) {
+          await app.call("files.write", { path: "Rates.txt", text: "Price per diary" }, ws);
+          await local.button("फ़ाइल जोड़ें").click();
+          await local.dialog.getByRole("button", { name: /Rates.txt/ }).click();
+          await local.button("यह संस्करण जोड़ें").click();
+          await expect(local.button("Rates.txt का संस्करण 1 देखें")).toBeVisible();
+        }
         await local.copies.fill(cc);
         await local.type(first);
         expect(mailbox.writes()).toEqual([]);
@@ -142,6 +153,10 @@ for (const language of ["en", "hi"]) {
         for (const label of [mailbox.address, "office@school.test", "Work Drafts", cc, "Re: " + subject])
           await expect(local.dialog).toContainText(label);
         await expect(local.empty).toBeVisible();
+        if (hi) {
+          await expect(local.dialog).toContainText("ये फ़ाइलें इस मेलबॉक्स में कॉपी होंगी। कोई ईमेल नहीं भेजा जाएगा।");
+          await expect(local.dialog).toContainText("Rates.txt");
+        }
         await local.screenshot(info, "first-review");
         await local.close();
         await expect(local.editor).toHaveValue(first);
@@ -153,7 +168,7 @@ for (const language of ["en", "hi"]) {
         await local.close();
         await expect(local.editor).toHaveValue(first);
         expect(mailbox.writes()).toEqual([append]);
-        const id = checkLetter(mailbox.drafts.get(11)!);
+        const id = checkLetter(mailbox.drafts.get(11)!, hi);
 
         // Remove the local recovery copy, then start with a new engine process
         // and a fresh browser context. Only IMAP can supply the words and Cc.
@@ -179,6 +194,7 @@ for (const language of ["en", "hi"]) {
           await reply.button(hi ? "जवाब में कॉपी करें" : "Copy to reply").click();
           await expect(reply.editor).toHaveValue(first);
           await expect(reply.copies).toHaveValue(cc);
+          if (hi) await expect(reply.button("Rates.txt का संस्करण 1 देखें")).toBeVisible();
           await reply.type(updated);
           await reply.review(updated);
           await expect(reply.dialog.getByText(first, { exact: true })).toBeVisible();
@@ -191,7 +207,7 @@ for (const language of ["en", "hi"]) {
           await reply.close();
           expect(mailbox.writes()).toEqual([append, append, ...retire(11)]);
           expect([...mailbox.drafts.keys()]).toEqual([9, 12]);
-          expect(checkLetter(mailbox.drafts.get(12)!)).toBe(id);
+          expect(checkLetter(mailbox.drafts.get(12)!, hi)).toBe(id);
 
           await reply.inspect();
           await reply.button(hi ? "मेलबॉक्स से हटाएँ" : "Discard from mailbox").click();

@@ -22,6 +22,7 @@ struct Server {
     copies: BTreeMap<u32, String>,
     last: u32,
     mode: &'static str,
+    before_literal: Option<Box<dyn FnOnce() + Send>>,
 }
 
 type Shared = Arc<Mutex<Server>>;
@@ -77,11 +78,17 @@ async fn serve(state: Shared) -> u16 {
                         if mode == "refuse" {
                             status = "NO quota".into();
                         } else {
+                            let hook = state.lock().unwrap().before_literal.take();
+                            if let Some(hook) = hook {
+                                hook();
+                            }
                             w.write_all(b"+ ready\r\n").await.unwrap();
                             let size: usize =
                                 cmd.rsplit_once('{').unwrap().1.trim_end_matches('}').parse().unwrap();
                             let mut data = vec![0; size + 2];
-                            r.read_exact(&mut data).await.unwrap();
+                            if r.read_exact(&mut data).await.is_err() {
+                                return;
+                            }
                             assert_eq!(&data[size..], b"\r\n");
                             let mut s = state.lock().unwrap();
                             s.last += 1;
@@ -136,7 +143,11 @@ impl Module for Level {
     }
 }
 fn modules(level: Autonomy) -> Vec<Box<dyn Module>> {
-    vec![Box::new(Connect::default()), Box::new(Level(level))]
+    vec![
+        Box::new(Connect::default()),
+        Box::new(chausar_files::FilesModule::default()),
+        Box::new(Level(level)),
+    ]
 }
 
 async fn fixture(level: Autonomy) -> (Kernel, Shared, Value) {
@@ -421,3 +432,5 @@ async fn stale_conversation_and_bad_headers_do_not_reach_append() {
     assert!(!state.lock().unwrap().commands.iter().any(|s| s.starts_with("APPEND ")));
     k.shutdown().await;
 }
+
+mod attachments;

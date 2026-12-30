@@ -474,6 +474,10 @@ export function Composer({
                 recipient,
                 key,
                 recovery.guard?.version,
+                recovery.guard?.local_id,
+                offer.sender,
+                thread,
+                files,
               ])}
               request={{
                 thread_id: thread,
@@ -505,12 +509,13 @@ export function Composer({
                 uncertain
               }
               latest={offer.message_id}
-              hasFiles={files.length > 0}
+              selection={selection}
               occupied={occupied || !!before}
-              reopen={(letter) =>
+              reopen={(letter, restored) =>
                 put(scope, {
                   key: crypto.randomUUID(),
                   text: letter.text,
+                  files: restored,
                   revision: view.reply_revision,
                   subject: letter.subject,
                   parent: letter.parent,
