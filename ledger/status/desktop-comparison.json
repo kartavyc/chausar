@@ -269,9 +269,9 @@
       },
       {
         "id": "OB-messaging-010",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-next.spec.ts",
-        "note": "With consent, a follow-up can appear without another prompt. Tab drafts it and Escape dismisses it. A changed model invalidates queued samples. Live support and sampling cost across all providers remain unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-local-follow-up.spec.ts",
+        "note": "A local suggestion after a turn works with Claude, Codex, Pi and ACP test programs without another model request. API tests cover optional background suggestions, acceptance with Tab, dismissal with Escape and changed permissions. No live subscription or bill was tested."
       },
       {
         "id": "OB-messaging-011",
@@ -467,9 +467,9 @@
       },
       {
         "id": "OB-workspace-011",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/messaging_memory.rs",
-        "note": "Team chats keep reviewed notes with source and audience checks. Two scheduled runs return to the same chat. Selected notes can inform Slack drafts and Discord or Telegram reviews. These links share facts only. Routing an external conversation into the team chat and returning replies through that link remain unverified."
+        "note": "Team chats retain reviewed notes and receive repeated scheduled updates. An owner can link a message, ask the team and bring a reviewed answer back to the original Inbox as a draft. Discarding it allows a fresh correction. Sending needs separate approval. Slack, Telegram and Discord checks use local stand-ins."
       },
       {
         "id": "OB-workspace-012",
@@ -629,9 +629,9 @@
       },
       {
         "id": "OB-providers-013",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/primary-pool.spec.ts",
-        "note": "English and Hindi tests use two local Codex accounts. A new direct chat picks the approved login with the most current allowance and keeps it after restart. Disabling selection restores the usual login for new chats. Agent pins take precedence. Balancing each turn by reset time or shared demand and live readings remain open."
+        "note": "Two local Codex logins exercise a new chat choosing the approved account with the most allowance. A pin wins. A pending first message still needs the same grant after restart. Established chats retain their account. Live quota readings and other subscription services remain unverified."
       },
       {
         "id": "OB-providers-014",
@@ -653,9 +653,9 @@
       },
       {
         "id": "OB-providers-017",
-        "status": "partial",
-        "file": "crates/providers/tests/codex_stream.rs",
-        "note": "A local Codex fixture closes an idle server and resumes its thread. Stream loss permits one continuation on the same login. Cancellation, changed logins and a second drop stop continuation. Check idle unloading across runtimes and independent shutdown with multiple named accounts. Live sessions remain unverified."
+        "status": "tested",
+        "file": "crates/providers/tests/idle_sessions.rs",
+        "note": "Two local Codex programs sleep independently and resume only under the same login. Local Claude and ACP program tests also check resumption and interruption. Codex stream tests allow one continuation and stop on cancel, a changed login or a second drop. Live provider sessions remain unverified."
       },
       {
         "id": "OB-providers-018",
@@ -671,9 +671,9 @@
       },
       {
         "id": "OB-providers-020",
-        "status": "partial",
-        "file": "crates/agents/src/queue/voice/tests.rs",
-        "note": "The user can explicitly share a recording with a capable model alongside the transcript. Tests check the exact message and destination, refusal after a capability change and invalid audio. No live provider received a recording."
+        "status": "tested",
+        "file": "ui/tests/e2e/voice-model-delivery.spec.ts",
+        "note": "The desktop sends the recording alongside the transcript to a local model that accepts audio only with permission for this call. The test inspects the received audio, then checks that withdrawing permission stops further audio. No live provider received a recording."
       },
       {
         "id": "OB-providers-021",
@@ -1045,7 +1045,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/inbox-mail-inspection.spec.ts",
-        "note": "Local checks cover mail setup, folders, threads, sender rules, signatures, templates, inline images, PDF and bounded spreadsheet previews, attachment search, Cc and confirmation before sending. The host owner can recover confirmed local edits after restart, including Cc and file versions. New messages require review. An older backup cannot revive unfinished replies on detected restore. IMAP Drafts sync and live delivery remain open."
+        "note": "Local checks cover mail setup, folders, threads, sender rules, signatures, templates, inline images, PDF and spreadsheet previews, attachment search, Cc and send confirmation. Unfinished replies survive sudden shutdown. Discard and explicit restore remove recovery copies. A refused email remains in the outbox while the next edit saves separately. IMAP Drafts sync and live delivery remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1379,9 +1379,9 @@
       },
       {
         "id": "OB-files-003",
-        "status": "partial",
-        "file": "ui/tests/e2e/server-file-journeys.spec.ts",
-        "note": "Agent settings and the server library browse the selected agent’s folder and explicitly granted links. Local checks search subfolders without including a similarly named agent and clear the preview on access loss. Sharing requires a matching grant for each agent. There is no automatic shared folder."
+        "status": "tested",
+        "file": "ui/tests/e2e/shared-folders.spec.ts",
+        "note": "Agent settings browse workspace files. The owner can share one folder with selected agents in the same business and withdraw access while a preview is open. English and Hindi checks cover adding a file and owner-only access. Chausar isolates each business instead of using a machine-wide folder."
       },
       {
         "id": "OB-files-004",
