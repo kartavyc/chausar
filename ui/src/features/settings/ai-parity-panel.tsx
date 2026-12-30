@@ -38,9 +38,14 @@ export function AiProgramChecks() {
     <>
       {canRead && !!usage.data?.length && (
         <Section title={t("Connected plan limits")}>
-          <ul className="divide-y divide-line text-sm">
+          <div className="divide-y divide-line text-sm">
             {usage.data.map((account) => (
-              <li className="grid gap-2 py-3" key={account.provider_id}>
+              <div
+                role="group"
+                aria-label={account.provider_name}
+                className="grid gap-2 py-3"
+                key={account.provider_id}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong>{account.provider_name}</strong>
                   {canRefresh && (
@@ -71,9 +76,9 @@ export function AiProgramChecks() {
                 ) : (
                   <p className="text-fg2">{t("No plan limit readings recorded yet.")}</p>
                 )}
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         </Section>
       )}
       {canRead && usage.error && <ErrorNote error={usage.error} />}
