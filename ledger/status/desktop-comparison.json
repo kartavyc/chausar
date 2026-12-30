@@ -313,7 +313,7 @@
         "id": "OB-messaging-017",
         "status": "partial",
         "file": "ui/tests/e2e/chat-structured-answers.spec.ts",
-        "note": "English and Hindi owner tests cover a form, list and private account request returning to one conversation, duplicate prevention, dismissal, stale review, reload and resumption. Private inputs stay outside chat and model input. Generic Vault item selection remains open."
+        "note": "English and Hindi tests cover form fields, options, a private connection request and choosing or declining a saved account. Only its reference returns to the requesting turn. The chooser is limited to eligible connections in private owner chats. Vault logins, cards and contacts are not selectable."
       },
       {
         "id": "OB-messaging-018",
@@ -894,8 +894,8 @@
       {
         "id": "OB-computer_use-009",
         "status": "partial",
-        "file": "ui/tests/e2e/computer-home.spec.ts",
-        "note": "Review recent actions without key contents, take over a session and return it deliberately. Mac tests cover source and handoff controls. Remote machine activity is not aggregated."
+        "file": "crates/agents/tests/client_activity.rs",
+        "note": "The host owner can review agent work and local file requests from linked computers. Two simulated clients cover pagination, restart, revoked access and separate businesses. This is not a live summary of remote desktop control or idle time."
       },
       {
         "id": "OB-computer_use-010",
@@ -1045,7 +1045,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/inbox-mailbox-draft.spec.ts",
-        "note": "Keep the original reply and 20 named drafts with separate files and Cc. Recover only the text after a file or sender changes. Local IMAP tests cover reviewed attachments, stale aliases, replacement, discard and uncertain saves across restarts. Other mail clients still need live verification."
+        "note": "A second local IMAP client changed a reply, Cc and files during review. Chausar preserved the draft across restart, checked identical saves, refused uncertain replacements and offered text-only recovery. Live mailbox interoperability and delivery remain unverified."
       },
       {
         "id": "OB-communications-009",
@@ -1362,8 +1362,8 @@
       {
         "id": "OB-dashboards-007",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-report-inbox.spec.ts",
-        "note": "Five report starters distinguish evidence and estimates. Owners can add up to five dated Inbox citations, check them again before saving and replace them. Local copies do not update automatically. Calendar, web research and scheduled evidence collection remain open."
+        "file": "ui/tests/e2e/dashboard-report-calendar.spec.ts",
+        "note": "Five report starters distinguish sources and estimates. Review up to five timed calendar entries in a week and recheck saved research or Inbox sources. Changed events require another review. All-day events and automatic evidence refresh remain open."
       },
       {
         "id": "OB-files-001",
