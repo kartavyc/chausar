@@ -3,6 +3,7 @@
  * could pass for the owner ("You"), for Chausar itself, or hide what follows it with line breaks and
  * right-to-left marks. Every screen shows it through here.
  */
+import type { Agent } from "@/contracts";
 import { t } from "@/i18n";
 
 /** Longer than any real name; past it a name is pushing everything else out of sight. */
@@ -118,4 +119,30 @@ export function agentName(
   const name = cleanName(a?.name);
   if (!skeleton(name)) return t("An agent");
   return always || passesFor(name, a?.lead) ? t("{name} (agent)", { name }) : name;
+}
+
+/** Compare the names people actually see, including archived teammates.
+ * Only show full IDs if the short ones cannot tell namesakes apart. */
+export function agentLabels(team: Agent[], { always = false } = {}) {
+  const labels = new Map<string, string>();
+  const groups = new Map<string, Agent[]>();
+  for (const agent of team) {
+    const name = agentName(agent, { always });
+    labels.set(agent.id, name);
+    const key = skeleton(name);
+    const group = groups.get(key) ?? [];
+    group.push(agent);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const unique = new Set(group.map((a) => a.id.slice(-6))).size === group.length;
+    for (const a of group) {
+      labels.set(
+        a.id,
+        [labels.get(a.id), cleanName(a.role), unique ? a.id.slice(-6) : a.id].filter(Boolean).join(" · "),
+      );
+    }
+  }
+  return labels;
 }

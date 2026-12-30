@@ -35,8 +35,11 @@ vi.mock("@/engine", () => ({
                 invitation: "Workshop",
                 connected: true,
                 work: [
-                  { agent_id: "a", state: "waiting", file: "requested", updated_at: 1233 },
+                  { agent_id: "agt_00112233", state: "waiting", file: "requested", updated_at: 1233 },
                   { agent_id: "b", state: "ended", file: "submitted", updated_at: 1232 },
+                  { agent_id: "agt_00445566", state: "ended", file: null, updated_at: 1231 },
+                  { agent_id: "agt_00778899", state: "ended", file: null, updated_at: 1230 },
+                  { agent_id: "agt_ab12345678", state: "ended", file: null, updated_at: 1229 },
                 ],
               },
               {
@@ -45,9 +48,10 @@ vi.mock("@/engine", () => ({
                 connected: false,
                 more: true,
                 work: [
-                  { agent_id: "c", state: "active", file: null, updated_at: 1231 },
+                  { agent_id: "agt_aa123456", state: "active", file: null, updated_at: 1231 },
                   { agent_id: "d", state: "stale", file: "expired", updated_at: 1230 },
                   { agent_id: "e", state: "stopped", file: "declined", updated_at: 1229 },
+                  { agent_id: "agt_99001122", state: "ended", file: null, updated_at: 1228 },
                 ],
               },
             ],
@@ -57,13 +61,19 @@ vi.mock("@/engine", () => ({
 }));
 vi.mock("@/features/agents/use-agents", () => ({
   useAgents: () => ({
-    byId: new Map([
-      ["a", { name: "Mira", workspace_id: "shop" }],
-      ["b", { name: "Sana", workspace_id: "shop" }],
-      ["c", { name: "Mohan", workspace_id: "shop" }],
-      ["d", { name: "Wrong workspace", workspace_id: "elsewhere" }],
-      ["e", { name: "/private/path", workspace_id: "shop" }],
-    ]),
+    byId: new Map(
+      [
+        { id: "agt_00112233", name: "Mira", state: "active", role: "Orders" },
+        { id: "b", name: "Sana" },
+        { id: "agt_aa123456", name: "Mohan", state: "active" },
+        { id: "d", name: "Wrong workspace", workspace_id: "elsewhere" },
+        { id: "e", name: "/private/path" },
+        { id: "agt_00445566", name: "Mira", state: "archived", role: "Sales" },
+        { id: "agt_00778899", name: "Mіra", state: "active", role: "private\\role" },
+        { id: "agt_99001122", name: "Hidden name", hidden: true },
+        { id: "agt_bb123456", name: "Mohan", state: "archived" },
+      ].map((a) => [a.id, { workspace_id: "shop", ...a }]),
+    ),
   }),
 }));
 vi.mock("@/kit", async (original) => ({
@@ -120,6 +130,25 @@ it("keeps the device connection separate from the agent's work in both languages
   expect(hindi).toContain("डिवाइस की एक फ़ाइल माँगी");
   expect(hindi).toContain("इस सर्वर से कनेक्शन नहीं है");
   expect(hindi).not.toMatch(/Linked devices|No recent update|Working|Direct chat|Expired/);
+});
+
+it("distinguishes archived, replacement and look-alike agents in both languages", () => {
+  for (const [language, agent, archived, unavailable] of [
+    ["en", "agent", "Archived", "Agent unavailable"],
+    ["hi", "एजेंट", "संग्रह में", "एजेंट उपलब्ध नहीं है"],
+  ] as const) {
+    prefs.set({ ...original, language });
+    const html = render();
+    expect(html).toContain(`Mira (${agent}) · Orders · 112233</bdi>`);
+    expect(html).toContain(`Mira (${agent}) · Sales · 445566 · ${archived}</bdi>`);
+    // Cyrillic і looks like Latin i. A role that resembles a path stays private.
+    expect(html).toContain(`Mіra (${agent}) · 778899</bdi>`);
+    // A namesake outside this page shares the last six digits.
+    expect(html).toContain(`Mohan (${agent}) · agt_aa123456</bdi>`);
+    expect(html).toContain(`${unavailable} · 12345678`);
+    expect(html).toContain(`${unavailable} · 99001122`);
+    expect(html).not.toMatch(/Wrong workspace|Hidden name|private|agt_ab12345678/);
+  }
 });
 
 it("hides cached data on disconnect, lost rights, older engines and failed reads", () => {

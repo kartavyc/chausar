@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { ClientWork, LinkedClient } from "@/contracts";
 import { useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
-import { agentName, cleanName } from "@/features/agents/names";
+import { agentLabels, cleanName, skeleton } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import {
@@ -51,9 +51,27 @@ export function ClientActivity() {
   return <Report key={JSON.stringify([server.id, ws.id])} />;
 }
 
+const privateText = /[\\/:@?#]/;
+
+function activityLabels(byId: ReturnType<typeof useAgents>["byId"], workspace: string) {
+  const visible = [...byId.values()]
+    .filter(
+      (a) =>
+        a.workspace_id === workspace && !a.hidden && !privateText.test(a.name) && skeleton(cleanName(a.name)),
+    )
+    .map((a) => (a.role && privateText.test(a.role) ? { ...a, role: undefined } : a));
+  const labels = agentLabels(visible, { always: true });
+  return (id: string) => {
+    const label = labels.get(id);
+    if (!label) return t("Agent unavailable") + " · " + id.slice(-8);
+    return byId.get(id)?.state === "archived" ? label + " · " + t("Archived") : label;
+  };
+}
+
 function Report() {
   const ws = useWorkspace();
   const { byId } = useAgents();
+  const agentLabel = activityLabels(byId, ws.id);
   const [pages, setPages] = useState<string[]>([]);
   const list = useOp(
     "computer.client_activity",
@@ -104,7 +122,7 @@ function Report() {
               {report.clients.length ? (
                 <ul className="divide-y divide-line">
                   {report.clients.map((client) => (
-                    <Device key={client.device_id} client={client} byId={byId} />
+                    <Device key={client.device_id} client={client} agentLabel={agentLabel} />
                   ))}
                 </ul>
               ) : (
@@ -135,8 +153,7 @@ function Report() {
   );
 }
 
-function Device({ client, byId }: { client: LinkedClient; byId: ReturnType<typeof useAgents>["byId"] }) {
-  const ws = useWorkspace();
+function Device({ client, agentLabel }: { client: LinkedClient; agentLabel: (id: string) => string }) {
   return (
     <li className="space-y-2 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -155,22 +172,18 @@ function Device({ client, byId }: { client: LinkedClient; byId: ReturnType<typeo
       </div>
       {client.work.length ? (
         <ul className="space-y-2">
-          {client.work.map((work, i) => {
-            const agent = byId.get(work.agent_id);
-            const show = agent?.workspace_id === ws.id && !agent.hidden && !/[\\/:@?#]/.test(agent.name);
-            return (
-              <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <div className="min-w-0 break-words">
-                  <bdi>{agentName(show ? agent : undefined, { always: true })}</bdi>
-                  <p className="text-fg2">{summary(work.file)}</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StateLabel state={work.state} words={states} />
-                  <Time at={work.updated_at} className="text-xs text-fg2" />
-                </div>
-              </li>
-            );
-          })}
+          {client.work.map((work, i) => (
+            <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <div className="min-w-0 break-words">
+                <bdi>{agentLabel(work.agent_id)}</bdi>
+                <p className="text-fg2">{summary(work.file)}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <StateLabel state={work.state} words={states} />
+                <Time at={work.updated_at} className="text-xs text-fg2" />
+              </div>
+            </li>
+          ))}
         </ul>
       ) : (
         <p className="text-sm text-fg2">{t("No direct chat activity to show.")}</p>
