@@ -162,35 +162,44 @@ export function ContextMenu({
   items,
   children,
   allowOpen,
+  keepMounted = false,
 }: {
   items: MenuItem[];
   children: ReactNode;
   allowOpen?: () => boolean;
+  /** Preserve interactive children when the menu becomes available mid-reply. */
+  keepMounted?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  if (!items.some(Boolean)) return <Fragment>{children}</Fragment>;
+  const enabled = items.some(Boolean);
+  if (!enabled && !keepMounted) return <Fragment>{children}</Fragment>;
+  if (!enabled && open) setOpen(false);
   return (
     <C.Root
       modal={false}
-      open={allowOpen ? open : undefined}
+      open={allowOpen || keepMounted ? enabled && open : undefined}
       onOpenChange={
-        allowOpen
+        allowOpen || keepMounted
           ? (next) => {
-              if (!next || allowOpen()) setOpen(next);
+              if (!next || (enabled && (!allowOpen || allowOpen()))) setOpen(next);
             }
           : undefined
       }
     >
-      <C.Trigger asChild>{children}</C.Trigger>
-      <C.Portal>
-        <C.Content
-          className={look}
-          collisionPadding={8}
-          onCloseAutoFocus={allowOpen ? preserveMovedFocus : undefined}
-        >
-          <Items items={items} with={C as unknown as Parts} />
-        </C.Content>
-      </C.Portal>
+      <C.Trigger asChild disabled={!enabled}>
+        {children}
+      </C.Trigger>
+      {enabled && (
+        <C.Portal>
+          <C.Content
+            className={look}
+            collisionPadding={8}
+            onCloseAutoFocus={allowOpen ? preserveMovedFocus : undefined}
+          >
+            <Items items={items} with={C as unknown as Parts} />
+          </C.Content>
+        </C.Portal>
+      )}
     </C.Root>
   );
 }

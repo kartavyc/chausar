@@ -380,6 +380,7 @@ for (const language of ["en", "hi"] as const) {
     const chosen = await account("Blue paper");
     const other = await account("Pink paper");
     const prompt = hi ? "सहेजा हुआ खाता चुनने को कहें" : "Ask me which saved account to use";
+    const finish = Promise.withResolvers<void>();
     const second = hi ? "दूसरी सेवा के लिए भी पूछें" : "Ask about another service";
     const result = hi ? "खाता चुन लिया गया है।" : "Account choice received.";
     const declined = hi ? "बिना खाते के आगे बढ़ेंगे।" : "Continuing without an account.";
@@ -395,7 +396,13 @@ for (const language of ["en", "hi"] as const) {
       { when: "The owner selected connection_id " + chosen, steps: [() => ({ text: result })] },
       {
         when: second,
-        steps: [() => ask("gemini"), () => ({ text: hi ? "दूसरा खाता?" : "Another account?" })],
+        steps: [
+          () => ask("gemini"),
+          async () => {
+            await finish.promise;
+            return { text: hi ? "दूसरा खाता?" : "Another account?" };
+          },
+        ],
       },
       { when: "Saved account request declined.", steps: [() => ({ text: declined })] },
     ];
@@ -453,9 +460,26 @@ for (const language of ["en", "hi"] as const) {
         choice: expect.stringMatching(/^[a-f0-9]{64}$/),
       },
     ]);
-    await send(second);
-    await review.click();
-    await expect(dialog).toContainText(hi ? "कोई सहेजा हुआ खाता उपलब्ध नहीं" : "No saved account is available");
+    // Finish the streamed reply while its review is open. Enabling the message
+    // menu must not replace the question, lose focus or force a second click.
+    const more = page
+      .locator("article")
+      .last()
+      .getByRole("button", {
+        name: hi ? "इस संदेश के लिए और" : "More for this message",
+        includeHidden: true,
+      });
+    const empty = hi ? "कोई सहेजा हुआ खाता उपलब्ध नहीं" : "No saved account is available";
+    try {
+      await send(second);
+      await review.click();
+      await expect(dialog).toContainText(empty);
+      await expect(more).toHaveCount(0);
+    } finally {
+      finish.resolve();
+    }
+    await expect(more).toHaveCount(1);
+    await expect(dialog).toContainText(empty);
     await expect(pick).toHaveCount(0);
     await dialog.getByRole("button", { name: hi ? "अनुरोध अस्वीकार करें" : "Decline request" }).click();
     await expect(log.getByText(declined, { exact: true })).toBeVisible();

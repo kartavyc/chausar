@@ -223,7 +223,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       </PosterOrigin>
     );
   return (
-    <ContextMenu items={writing || editing ? [] : menuItems} allowOpen={allowOpen}>
+    <ContextMenu keepMounted items={writing || editing ? [] : menuItems} allowOpen={allowOpen}>
       <article
         {...gesture}
         id={m.id}
