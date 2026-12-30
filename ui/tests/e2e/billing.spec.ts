@@ -63,6 +63,7 @@ async function provider(fresh: Stage, live: boolean, commercial = false) {
     const { id } = (await fresh.call("billing.connection")) as BillingConnection;
     return {
       id,
+      origin,
       reads: () => reads,
       hold() {
         hold = true;
@@ -271,3 +272,41 @@ test("regular use offers a service plan once and contacts billing only after the
     b.close();
   }
 });
+
+for (const hi of [true, false])
+  test(
+    "the phone owner can review server credits and the exact subscription destination " +
+      (hi ? "Hindi" : "English"),
+    async ({ fresh, page }) => {
+      const billing = await provider(fresh, false);
+      try {
+        const ws = await fresh.workspace("Workshop");
+        await page.setViewportSize({ width: 360, height: 760 });
+        if (hi)
+          await page.addInitScript(() =>
+            localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
+          );
+        const popups: string[] = [];
+        page.on("popup", (child) => popups.push(child.url()));
+        await fresh.open(page, "/settings/billing", ws);
+        await expect(
+          page.getByRole("heading", { name: hi ? "इस्तेमाल और क्रेडिट" : "Usage and credits" }),
+        ).toBeVisible();
+        await expect(page.getByText(hi ? "सर्वर के क्रेडिट" : "Server credits", { exact: true })).toBeVisible();
+        await expect(page.locator("main")).toContainText("42");
+        const link = page.getByRole("link", { name: hi ? /प्रदाता की साइट खोलें/ : /Open provider/ });
+        await expect(link).toHaveCount(0);
+        await page.getByRole("button", { name: hi ? "सदस्यता सँभालें" : "Manage subscription" }).click();
+        await expect(link).toHaveAttribute(
+          "href",
+          billing.origin + "/review/account?account=fixture-account&server=workshop&revision=1",
+        );
+        await link.scrollIntoViewIfNeeded();
+        await expect(link).toBeInViewport({ ratio: 0.95 });
+        await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+        expect(popups).toEqual([]);
+      } finally {
+        billing.close();
+      }
+    },
+  );

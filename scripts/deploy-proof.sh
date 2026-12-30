@@ -25,6 +25,13 @@ trap cleanup EXIT
 [ -x "$REAL" ] || fail "build the engine first: cargo build -p chausar-cli"
 [ -f "$UI_DIST/index.html" ] || fail "build the app first: cd ui && npm run build"
 call() { "$BIN" --home "$DATA" call --url "$URL" "$@"; }
+check_clients() {
+  curl -fsS "$URL/app" | grep -q 'id="root"' || fail "missing full web client at /app"
+  curl -fsS "$URL/phone/" | grep -q 'src="./app.mjs"' || fail "missing phone shell"
+  curl -fsS "$URL/phone/session-controller.mjs" | grep -q 'workspaces.sync_collections' || fail "missing phone session client"
+  curl -fsS "$URL/phone/manifest.webmanifest" | grep -q 'share_target' || fail "missing phone manifest"
+  curl -fsS "$URL/sw.js" | grep -q 'receiveShare' || fail "missing local share handler"
+}
 
 # A release folder as `chausar deploy` stages it: the engine, the service file and the app.
 stage() { # stage <dir> <engine>
@@ -42,6 +49,7 @@ sh deploy/install.sh install "$ROOT/r1"
 curl -fsS "$URL/health"; echo
 curl -fsS "$URL/" | grep -q 'id="root"' || fail "/ is the built-in page, not the app"
 [ -f "$PREFIX/share/chausar/playbooks/overdue-payment-follow-up/playbook.yaml" ] || fail "the marketplace has no businesses in it"
+check_clients
 echo "/ serves the app (id=\"root\" found), release $(curl -fsS "$URL/release.txt")"
 
 say "2. data, then an upgrade (backup first; new binary and app; old ones kept)"
@@ -57,6 +65,7 @@ call workspaces.list | grep -q "Before the upgrade" || fail "data lost in the up
 say "3. rollback by hand"
 sh deploy/install.sh rollback
 [ "$(curl -fsS "$URL/release.txt")" = one ] || fail "rollback did not bring back the previous app"
+check_clients
 echo "back on release one"
 
 say "4. a failed upgrade rolls back by itself"
@@ -72,6 +81,7 @@ if sh deploy/install.sh upgrade "$ROOT/r3"; then fail "a broken upgrade said it 
 curl -fsS "$URL/health" | grep -q "$("$REAL" --version | awk '{print $2}')" || fail "not healthy after the rollback"
 [ "$(curl -fsS "$URL/release.txt")" = one ] || fail "the app was not rolled back with the binary"
 call workspaces.list | grep -q "Before the upgrade" || fail "data lost in the failed upgrade"
+check_clients
 echo "rolled back: the engine and app of release one answer, data intact"
 
 say "5. restore from the backup the upgrade made"
@@ -84,4 +94,5 @@ echo "$LIST" | grep -q "Before the upgrade" || fail "the restore lost what was i
 echo "$LIST" | grep -q "After the backup" && fail "the restore kept what came after the backup"
 echo "restored: what was in the backup is there, what came after it is not"
 
+check_clients
 say "all five held"
