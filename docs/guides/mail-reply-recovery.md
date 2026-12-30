@@ -11,7 +11,13 @@ When you reply in Inbox on the computer running Chausar, pause until you see **S
 
 **Save as draft** moves just the current version into Inbox for review. A failed send can also leave that message in the outbox. Check its status there before trying again. A queued or uncertain send can pause access to local drafts until delivery is resolved.
 
-For connected IMAP mail, **Mailbox draft** separately reviews one plain text copy for the conversation. Review the existing copy and the proposed replacement before confirming. The draft name and files stay local. Automatic saving, switching and discarding local drafts never update the mailbox.
+## Save a copy in your mailbox
+
+For a connected IMAP account, choose **Mailbox draft**. Check the mailbox, recipients, subject, message and files. Saving copies the reviewed text and selected attachments to the mailbox. It sends no email. The local name stays on this computer. Switching, saving or discarding local versions leaves the mailbox alone.
+
+There is one Chausar mailbox draft for the conversation. Before replacing it, compare the current copy with the proposed reply. Check which files you are keeping. A replacement without files removes the existing attachments. If the original files are unavailable here, open the draft in your email app to keep them.
+
+If the draft or a selected file changed, review it again. If Chausar cannot confirm a save, check the Drafts folder in your email app before taking another action. Sending a reply later leaves the mailbox copy in place.
 
 ## Changes and conflicts
 

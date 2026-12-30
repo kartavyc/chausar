@@ -564,8 +564,8 @@
       {
         "id": "OB-providers-002",
         "status": "partial",
-        "file": "crates/providers/src/claude/mod.rs",
-        "note": "Claude runs through its command line with resumable sessions. The desktop login and prompt caching setup differ."
+        "file": "crates/providers/tests/claude.rs",
+        "note": "A local Claude stand-in checked stable instructions on resume and replay, schema-checked workflow replies and recovery from invalid output. One-hour caching is opt-in and resets on a detected account change. CLI sign-in reuse, live cache behavior and savings remain unverified."
       },
       {
         "id": "OB-providers-003",
@@ -624,8 +624,8 @@
       {
         "id": "OB-providers-012",
         "status": "partial",
-        "file": "ui/tests/e2e/named-codex.spec.ts",
-        "note": "Connect a second Codex login, cancel or resume setup and choose the default account and model. Check saved usage and override summary timing for one connection in the workspace. Tests use local programs. Live readings, downloads for all providers and uniform cache controls remain open."
+        "file": "ui/tests/unit/provider-prompt-cache.test.tsx",
+        "note": "Select a second Codex login, check saved usage, choose an account and set when to shorten a conversation. For Claude, review optional longer caching and its possible cost per account. Tests use local programs. Live readings, other downloads and uniform provider controls remain open."
       },
       {
         "id": "OB-providers-013",
@@ -937,7 +937,7 @@
         "id": "OB-marketplace-002",
         "status": "partial",
         "file": "crates/market/tests/catalogue/paired.rs",
-        "note": "The bundled directory covers 269 pinned listings. Separate owner-added indexes support ETag refresh and keep the last complete copy across failures and restart. Local tests install the Notion package with a draft skill and no enabled tools, and cover rollback and recovery. Serving the full catalog with companion skills from an account service and live sign-in remain unverified."
+        "note": "The bundled directory covers 269 pinned listings. Local tests cover reviewed companion skills for Notion, GitHub and Stripe, explicit upgrades and offline recovery after invalid refreshes and restart. The full catalog with skills from a hosted account service and live sign-in remain unverified."
       },
       {
         "id": "OB-marketplace-003",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-local-drafts.spec.ts",
-        "note": "A thread keeps the original reply and up to 20 named local drafts with independent files and Cc. Local checks cover switches, restart, concurrent edits, lost confirmation and explicit plain-text IMAP save, replace or discard. Files stay local. Live interoperability and mailbox draft attachments remain open."
+        "file": "ui/tests/e2e/inbox-mailbox-draft.spec.ts",
+        "note": "A thread holds the original reply and 20 named local drafts with separate files and Cc. IMAP checks covered explicitly copying reviewed attachments, reopening, replacing and discarding a draft, stale file versions and uncertain saves across restart. Live mailbox interoperability remains unverified."
       },
       {
         "id": "OB-communications-009",
@@ -1765,7 +1765,7 @@
         "id": "OB-desktop_shell-003",
         "status": "tested",
         "file": "apps/desktop/src-tauri/tests/packaged_quit.py",
-        "note": "On Mac, a second Cmd-Q opens the quit decision. A held key cannot confirm. Local tests exercise the AppKit quit request and a packaged window closing during work, reopening on the same engine, cancelling, keeping work running and stopping the engine. The first packaged check loaded the updated native callback in a temporary copy."
+        "note": "The packaged Mac app reopened hidden work on the same engine. Cancel, Keep and Stop took separate paths. A held key cannot confirm. An isolated tray check also opened the intended workspace, rejected an expired handoff and quit cleanly. System logout and physical input remain unverified."
       },
       {
         "id": "OB-desktop_shell-004",
@@ -2701,8 +2701,8 @@
         "area": "Desktop",
         "name": "Open the target chat from a desktop push",
         "status": "partial",
-        "file": "ui/tests/e2e/notice-routing.spec.ts",
-        "note": "A simulated Mac alert opens the original chat after checking access. A saved click survives restart once and rejects the wrong owner. Remote push registration and a real cold launch into the correct server remain unverified.",
+        "file": "apps/desktop/src-tauri/tests/packaged_notice.py",
+        "note": "A packaged Mac cold launch opened a saved message after switching to the right server. The same click could not open twice. Another login, a different local profile and an archived chat were refused. The click was synthetic. Remote registration and physical delivery remain unverified.",
         "upstream": [
           "apps/desktop/src/main/system/desktop-push.ts",
           "apps/desktop/src/main/windows/server-windows.ts"
@@ -2772,9 +2772,9 @@
         "id": "RZ-063",
         "area": "Computer",
         "name": "Grant live access to just the window being discussed",
-        "status": "partial",
-        "file": "ui/tests/e2e/computer-home.spec.ts",
-        "note": "The owner can review one window for a read-only question. Switching away invalidates that review. The browser test intercepted the request, so it does not prove that the running agent can only read that window or that access ends on time.",
+        "status": "tested",
+        "file": "crates/engine/tests/computer_task/window.rs",
+        "note": "A running assistant read just the reviewed window and could not interact with it or lend access to another assistant. Switching, renaming, timeout, cancellation and restart ended access. A fresh review let the owner ask again. The window source and provider were simulated.",
         "upstream": [
           "apps/desktop/src/main/point-ask/point-controller.ts",
           "apps/desktop/src/main/this-computer/host-screen.ts"
@@ -2856,8 +2856,8 @@
         "area": "Connections",
         "name": "Return from MCP sign-in to the desktop",
         "status": "partial",
-        "file": "ui/tests/e2e/plugin-sign-in.spec.ts",
-        "note": "The browser review opens the expected sign-in address once and drops late replies after closure or disabling the account. Returning from a system browser to the original desktop window with two servers open remains unverified.",
+        "file": "ui/tests/unit/mcp-sign-in-return.test.tsx",
+        "note": "Two simulated desks verified a single return to the initiating window after sign-in. Cancellation, superseded requests, expiry and stale events do not return focus. Native tests cover the window timer and selection. A live provider and physical desktop focus remain unverified.",
         "upstream": [
           "apps/desktop/src/main/auth/mcp-browser-auth.ts",
           "apps/desktop/src/main/auth/oauth-callback.ts"

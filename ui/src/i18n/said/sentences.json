@@ -9777,6 +9777,10 @@
       "crate": "market"
     },
     {
+      "text": "Keeps installed",
+      "crate": "market"
+    },
+    {
       "text": "Keeps its numbers now",
       "crate": "dashboards"
     },
@@ -30597,6 +30601,11 @@
     {
       "text": "{title} {version}",
       "crate": "browser",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{title} {version} ({title2})",
+      "crate": "market",
       "why": "too little fixed text"
     },
     {

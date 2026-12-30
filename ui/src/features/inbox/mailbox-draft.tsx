@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ExpectFile, MailboxDraftRequest, MailboxDraftReview, MailboxLetter } from "@/contracts";
+import type { MailboxDraftRequest, MailboxDraftReview, MailboxLetter } from "@/contracts";
 import { asError, useCall, useHasAll, type EngineError } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, bytes } from "@/kit";
@@ -28,12 +28,9 @@ function Letter({ letter, title }: { letter: MailboxLetter; title: string }) {
   );
 }
 
-type Request = MailboxDraftRequest & { files?: ExpectFile[] };
 type Review = {
-  request: Request;
-  shown: MailboxDraftReview & {
-    previous_files?: { name: string; mime: string; size: number; pin?: ExpectFile | null }[];
-  };
+  request: MailboxDraftRequest;
+  shown: MailboxDraftReview;
 };
 
 // All reads are explicit and kept outside the query cache. The caller keys
@@ -118,7 +115,7 @@ export function MailboxDraft({
     setRemoving(false);
   }
 
-  function inspect(next: Request, discardReview = false) {
+  function inspect(next: MailboxDraftRequest, discardReview = false) {
     setOpen(true);
     setRemoving(false);
     setReviewed(undefined);

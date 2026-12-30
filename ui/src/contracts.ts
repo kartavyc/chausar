@@ -8940,6 +8940,14 @@ export type Mailbox = {
   account_id: string;
 };
 
+export type MailboxAttachment = {
+  name: string;
+  mime: string;
+  size: number;
+  /** Missing if the original version is no longer available for sharing. */
+  pin?: ExpectFile | null;
+};
+
 export type MailboxDraftChange = {
   request: MailboxDraftRequest;
   review: string;
@@ -8955,6 +8963,8 @@ export type MailboxDraftRequest = {
   to: string;
   /** If opened from a local editor, compare its version throughout review. */
   mail_recovery?: MailRecoveryVersion | null;
+  /** In MIME order, from the selected local reply. Never accept uploaded bytes or bare ids. */
+  files?: ExpectFile[];
   /** Omitted to inspect or discard the current copy. */
   reply?: MailboxLetter | null;
 };
@@ -8966,6 +8976,7 @@ export type MailboxDraftResult = {
 export type MailboxDraftReview = {
   folder: string;
   previous?: MailboxLetter | null;
+  previous_files: MailboxAttachment[];
   review: string;
 };
 
@@ -9136,6 +9147,23 @@ export type MarketAppProgress = {
   busy: boolean;
 };
 
+export type MarketAppReview = {
+  content: string;
+  skills: MarketAppSkill[];
+};
+
+export type MarketAppSkill = {
+  id: string;
+  title: string;
+  summary: string;
+  /** Exact purpose from the reviewed SKILL.md, never the owner's edited skill. */
+  description?: string | null;
+  version: string;
+  status: MarketAppSkillStatus;
+};
+
+export type MarketAppSkillStatus = "new" | "saved" | "update" | "conflict";
+
 export type MarketChange = {
   version: string;
   text: string;
@@ -9162,6 +9190,7 @@ export type MarketDetail = {
   licence: string;
   installed?: MarketInstalledRef | null;
   companion_skills?: string[];
+  app_review?: MarketAppReview | null;
   /** A newer version from the same source and publisher. */
   update?: string | null;
   /** Why it fits this business, from what the workspace really has. */
@@ -9386,6 +9415,7 @@ export type MarketListing = {
   licence: string;
   installed?: MarketInstalledRef | null;
   companion_skills?: string[];
+  app_review?: MarketAppReview | null;
   /** A newer version from the same source and publisher. */
   update?: string | null;
   /** Why it fits this business, from what the workspace really has. */
