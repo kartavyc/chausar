@@ -8754,6 +8754,11 @@ export type ListProjectFolder = {
   path?: string;
 };
 
+export type ListRecordTypes = {
+  /** Also include agent tables the owner removed from active lists. */
+  include_archived?: boolean;
+};
+
 export type Listed = {
   id: string;
   name: string;
@@ -18527,6 +18532,11 @@ export type SetSuggestions = {
   local_only?: boolean;
 };
 
+export type SetTableArchive = {
+  target: TableArchiveTarget;
+  revision: string;
+};
+
 export type SetTableLink = {
   workspace_id: string;
   table: string;
@@ -20144,6 +20154,23 @@ export type TabIn = {
 
 export type TabState = "agent" | "asked" | "person" | "closed";
 
+export type TableArchiveReview = {
+  revision: string;
+  records: number;
+  archived_records: number;
+  links: number;
+  unavailable_links: number;
+};
+
+export type TableArchiveTarget = {
+  workspace_id: string;
+  table: string;
+  version: number;
+  creator_id: string;
+  creator_name?: string | null;
+  restore: boolean;
+};
+
 export type TableFormat = "text" | "xlsx" | "xls" | "pdf";
 
 /** A table out of a file: give `file_id` or `path` for a kept file, or `text` or `base64` for one that is not kept (then `name` says what it was called). */
@@ -20166,6 +20193,7 @@ export type TableIn = {
 export type TableLinks = {
   revision?: string;
   recipients?: string[];
+  archived_at?: number | null;
 };
 
 export type TableOut = {
@@ -21384,6 +21412,8 @@ export type TypeDef = {
   origin?: string | null;
   /** The creating agent, if only that agent and the workspace owner may change the columns. This never gives access to a record or to the operation itself. */
   schema_agent_id?: string | null;
+  /** When the owner took this table out of the active catalog. Rows keep their own archive dates. */
+  table_archived_at?: number | null;
   /** Highlighted for the calling agent in objects.types. This is not a permission. */
   shared_with_me?: boolean | null;
   /** Built into Chausar. Its own fields cannot be removed or changed in kind. */
@@ -25853,6 +25883,8 @@ export interface Ops {
   "objects.merge": { input: Merge; output: Object };
   /** Move a record to its next stage (write) */
   "objects.move": { input: Move; output: Object };
+  /** Review archiving or restoring an agent table (read) */
+  "objects.preview_table_archive": { input: TableArchiveTarget; output: TableArchiveReview };
   /** Publish a read-only copy of a module's record (write) */
   "objects.project": { input: Project; output: Projected };
   /** Find, count and add up records (read) */
@@ -25861,6 +25893,8 @@ export interface Ops {
   "objects.related": { input: Related; output: RecordLink[] };
   /** Bring back an archived record (write) */
   "objects.restore": { input: ById; output: Object };
+  /** Archive or restore an agent table (write) */
+  "objects.set_table_archive": { input: SetTableArchive; output: Done };
   /** Change an agent table link (write) */
   "objects.set_table_link": { input: SetTableLink; output: Done };
   /** Review agent table links (read) */
@@ -25870,7 +25904,7 @@ export interface Ops {
   /** Create or change a record type (write) */
   "objects.type_save": { input: TypeSave; output: TypeDef };
   /** List record types (read) */
-  "objects.types": { input: Empty; output: TypeDef[] };
+  "objects.types": { input: ListRecordTypes; output: TypeDef[] };
   /** Remove a link (write) */
   "objects.unlink": { input: LinkOp; output: Done };
   /** Undo a merge (write) */

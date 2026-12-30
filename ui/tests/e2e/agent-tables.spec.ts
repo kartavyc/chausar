@@ -242,7 +242,7 @@ test("the owner reviews a table archive and restores it after restart on a narro
 }) => {
   test.setTimeout(90000);
   const { ws, maker } = await studio(app);
-  const recipient = (await app.call("agents.create", { name: "Meera", role: "Accounts" }, ws)) as Agent;
+  const recipient = (await app.call("agents.create", { name: "Tara", role: "Accounts" }, ws)) as Agent;
   const path = (id: string) => `/agents/${id}?tab=tables&table=partner`;
   await app.call(
     "objects.set_table_link",
@@ -271,7 +271,7 @@ test("the owner reviews a table archive and restores it after restart on a narro
   await page.goto(app.url + path(maker.id));
   await archive.click();
   const dialog = page.getByRole("dialog", { name: "Archive table?" });
-  await expect(dialog).toContainText(maker.id.slice(-6));
+  await expect(dialog).toContainText("Made by " + maker.name);
   await expect(dialog).toContainText("Active records · 1");
   await expect(dialog).toContainText("Archived records · 1");
   await expect(dialog).toContainText("Saved agent links · 1");
