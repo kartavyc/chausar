@@ -52,7 +52,10 @@ export function ChatConnectionRequest({
   const pending = matched && connectionPending(message, target, run);
   return (
     <>
-      <RequiredConnection target={target} chat={{ pending, workspace: workspace.name }} />
+      <RequiredConnection
+        target={target}
+        chat={{ pending, stopped: matched && run.state === "stopped", workspace: workspace.name }}
+      />
       {children && matched && !pending ? (
         <EarlierRequest connection expanded={expanded}>
           {children}

@@ -22,7 +22,7 @@ export function RequiredConnection({
   chat,
 }: {
   target: string;
-  chat?: { pending: boolean; workspace: string };
+  chat?: { pending: boolean; stopped: boolean; workspace: string };
 }) {
   const owner = useOwner();
   const request = requested(target);
@@ -37,7 +37,8 @@ export function RequiredConnection({
   const accounts = available(c, request.account);
   const ready = accounts.some((x) => x.state === "ready" && x.account);
   const missing = request.account && !accounts.length;
-  const closed = chat && !chat.pending && !ready;
+  // An account connected later says nothing about the task the owner stopped.
+  const closed = chat && (chat.stopped || (!chat.pending && !ready));
   const incomplete = chat && accounts.some((x) => x.state === "signing_in");
   return (
     <div className="my-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3">
