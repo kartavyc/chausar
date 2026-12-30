@@ -16,7 +16,7 @@ async function setup(app: Stage) {
 for (const hi of [false, true]) {
   test(`${hi ? "Hindi" : "English"}: correct a selected opportunity's quote and collect its invoice in two payments`, async ({
     page,
-    fresh: app,
+    app,
   }) => {
     test.setTimeout(60_000);
     const fixture = await setup(app);

@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures";
 import { png } from "./pictures";
 
 test("a paid order survives losing the confirmation reply and reloading the editor", async ({
-  fresh: app,
+  app,
   page,
 }) => {
   const service = await campaignServices(Buffer.from(png(), "base64"));
