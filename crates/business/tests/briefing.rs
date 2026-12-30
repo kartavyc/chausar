@@ -29,6 +29,7 @@ impl Module for StandIns {
         "standins"
     }
     fn register(&self, s: &mut Setup) {
+        s.provide(Arc::new(chausar_kernel::kernel::LeadAskReady(|_, _| Ok(()))));
         let said = self.0.clone();
         s.ops.add(Op::read("agents.ask", "Ask an agent"), move |_c: Ctx, _i: Value| {
             let said = said.clone();
@@ -143,6 +144,18 @@ async fn a_model_may_only_shorten_and_keep_the_figures() {
     assert_eq!(*said.asked.lock().unwrap(), asked, "not asked again while the facts are the same");
 }
 
+#[tokio::test]
+async fn an_agent_reading_the_briefing_cannot_cache_a_request_acknowledgement() {
+    let (k, c, said) = engine(true).await;
+    due_today(&c).await;
+    *said.model.lock().unwrap() = Some("Asked.".into());
+    let reader = testkit::agent(&k, "agt_reader");
+    let b = call(&reader, "briefings.today", json!({})).await;
+    assert_eq!(b["due"]["INR"]["minor"], 295_000);
+    assert!(b["summary"].is_null());
+    assert_eq!(*said.asked.lock().unwrap(), 0);
+}
+
 fn tick(k: &Kernel, at: i64) -> i64 {
     let ws = testkit::first_workspace(k);
     k.db().write(|tx| briefing_send::tick(tx, &ws, at)).unwrap()
@@ -217,7 +230,12 @@ async fn a_day_missed_while_off_is_not_made_up_and_nothing_is_not_sent() {
 #[tokio::test]
 async fn quiet_hours_and_settings() {
     // Early in the day: at ten the engine's own job could write the morning one before this test looks.
-    let k = testkit::open(testkit::temp_home(), Clock::manual(MIDNIGHT + 5 * HOUR), vec![Box::new(Business)]);
+    let said = Said::default();
+    let k = testkit::open(
+        testkit::temp_home(),
+        Clock::manual(MIDNIGHT + 5 * HOUR),
+        vec![Box::new(Business), Box::new(StandIns(said.clone()))],
+    );
     k.start().await.unwrap();
     let c = owner(&k);
     due_today(&c).await;
@@ -254,6 +272,7 @@ async fn quiet_hours_and_settings() {
     assert_eq!(n.len(), 2, "{n:?}");
     assert_eq!(n[1]["kind"], "end_of_day");
     assert_eq!(n[1]["summary"], "1 appointment tomorrow.");
+    assert_eq!(*said.asked.lock().unwrap(), 0, "both scheduled notices use local facts");
 }
 
 #[tokio::test]

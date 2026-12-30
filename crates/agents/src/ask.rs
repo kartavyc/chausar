@@ -334,7 +334,54 @@ fn outcome(r: &Run) -> Option<Result<Answer>> {
     })
 }
 
+/// An optional question must not open a chat just to discover that it would wait
+/// for an account. Read the lead without creating it, including on a new workspace.
+fn lead_ready(c: &Ctx, db: &rusqlite::Connection) -> Result<()> {
+    let unavailable = || Error::missing("provider", "Choose an AI that is ready to answer.");
+    let hub = c.k.ext::<ProviderHub>().ok_or_else(unavailable)?;
+    let ws = c.workspace()?;
+    let lead = agent::lead_id(db, ws)?.map(|id| agent::in_workspace(db, ws, &id)).transpose()?;
+    let choice = match &lead {
+        Some(a) if a.state != agent::AgentState::Active || a.next_ai.is_some() => return Err(unavailable()),
+        Some(a) => a.ai(None),
+        None => agent::required_ai::read(db, ws)?.unwrap_or_default(),
+    };
+    let resolved = match hub.resolve_in(db, ws, &choice) {
+        Ok(r) => {
+            // Check the effective model and effort, including inherited defaults.
+            hub.check_pick(
+                db,
+                ws,
+                &Choice {
+                    provider_id: Some(r.provider_id.clone()),
+                    model: r.model.clone(),
+                    effort: r.effort,
+                },
+            )?;
+            r
+        }
+        Err(e) => {
+            // Only count a backup the ordinary first turn could actually use.
+            if !ProviderHub::worth_falling_back(&e)
+                || ProviderHub::is_removal(&e)
+                || agent::required_ai::read(db, ws)?.is_some()
+                || lead.as_ref().is_some_and(|a| a.profile.wait_for_ai)
+            {
+                return Err(e);
+            }
+            let own = lead.as_ref().map_or(&[][..], |a| a.profile.fallbacks.as_slice());
+            let tried = choice.provider_id.unwrap_or_else(|| "default".into());
+            hub.fallback_in(db, ws, own, true, &[tried])?.ok_or(e)?
+        }
+    };
+    if !hub.review_available(db, &resolved, c.k.now())? {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
 pub(crate) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(chausar_kernel::kernel::LeadAskReady(lead_ready)));
     s.provide(std::sync::Arc::new(chausar_server::RoutineScriptAgent(|db, ws, agent_id| {
         match agent_id.filter(|id| !id.is_empty()) {
             Some(who) => {

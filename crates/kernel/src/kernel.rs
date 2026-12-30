@@ -147,6 +147,10 @@ pub struct ComputerTasks {
 /// reads run state. The workflow matches both the request and the step.
 pub struct AgentWaits(pub fn(&Ctx, &Connection) -> Result<HashMap<String, AgentWait>>);
 
+/// Local readiness of an optional question to the lead, with no explicit AI choice.
+/// This does not authorize the question. Callers still go through `agents.ask`.
+pub struct LeadAskReady(pub fn(&Ctx, &Connection) -> Result<()>);
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AgentWait {
     pub run_id: String,
