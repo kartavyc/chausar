@@ -31,6 +31,11 @@ export function SigninImport({
               "Existing sites stay unchanged. If the file lists a site twice, both rows are skipped. Keep the original file private because anyone who opens it can read the passwords.",
             )}
           </p>
+          <p className="text-fg2">
+            {t(
+              "Bitwarden CSV files can use login_uri, login_username and login_password together. Notes and verification codes stay out of the import.",
+            )}
+          </p>
           <div>
             <Button disabled={disabled} onClick={() => void choose()}>
               {t("Choose CSV and import")}

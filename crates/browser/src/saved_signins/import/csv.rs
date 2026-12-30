@@ -77,9 +77,22 @@ pub(super) fn parse(file: &Secret) -> Option<Vec<Row>> {
         let first = indices.next()?;
         indices.next().is_none().then_some(first)
     };
-    let url = column(&["url", "origin", "website"])?;
-    let username = column(&["username"])?;
-    let password = column(&["password"])?;
+    // Accept a complete export dialect only. Mixing two sources could pair
+    // the wrong password with a different site, so never infer columns by row.
+    let specific = ["login_uri", "login_username", "login_password"];
+    let ordinary = ["url", "origin", "website", "username", "password"];
+    let present = |names: &[&str]| {
+        header.iter().any(|h| names.iter().any(|n| n.eq_ignore_ascii_case(h.expose().trim())))
+    };
+    let (url, username, password, kind) = if present(&specific) {
+        if present(&ordinary) {
+            return None;
+        }
+        let kind = if present(&["type"]) { Some(column(&["type"])?) } else { None };
+        (column(&["login_uri"])?, column(&["login_username"])?, column(&["login_password"])?, kind)
+    } else {
+        (column(&["url", "origin", "website"])?, column(&["username"])?, column(&["password"])?, None)
+    };
     let mut rows = Vec::new();
     while chars.peek().is_some() {
         let mut fields = record(&mut chars)?;
@@ -89,9 +102,10 @@ pub(super) fn parse(file: &Secret) -> Option<Vec<Row>> {
         if fields.len() != header.len() || rows.len() >= MAX_ROWS {
             return None;
         }
+        let is_login = kind.is_none_or(|idx| fields[idx].expose().trim().eq_ignore_ascii_case("login"));
         let mut take = |i| std::mem::replace(&mut fields[i], Secret::new(""));
         rows.push(Row {
-            origin: site(take(url).expose()),
+            origin: if is_login { site(take(url).expose()) } else { None },
             username: take(username),
             password: take(password),
         });
@@ -102,6 +116,25 @@ pub(super) fn parse(file: &Secret) -> Option<Vec<Row>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_complete_login_exports_are_accepted() {
+        let parse_csv = |s: &str| parse(&Secret::new(s));
+        let rows=parse_csv("name,type,login_uri,login_username,login_password,login_totp,notes\nOne,login,https://a.test/me,name,fixture,unused,private\nTwo,card,https://b.test,user,other,unused,private").unwrap();
+        assert_eq!(rows[0].origin.as_deref(), Some("https://a.test"));
+        assert_eq!(rows[0].username.expose(), "name");
+        assert_eq!(rows[0].password.expose(), "fixture");
+        assert!(rows[1].origin.is_none());
+        for header in [
+            "url,login_username,login_password",
+            "login_uri,username,password",
+            "login_uri,login_username,login_password,url",
+            "type,type,login_uri,login_username,login_password",
+        ] {
+            let row = vec!["fixture"; header.split(',').count()].join(",");
+            assert!(parse_csv(&format!("{header}\n{row}")).is_none());
+        }
+    }
 
     #[test]
     fn quoted_cells_and_ports_survive_while_login_paths_are_dropped() {

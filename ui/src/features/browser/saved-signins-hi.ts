@@ -1,4 +1,6 @@
 export const savedSigninsHi = {
+  "Bitwarden CSV files can use login_uri, login_username and login_password together. Notes and verification codes stay out of the import.":
+    "Bitwarden की CSV में login_uri, login_username और login_password तीनों कॉलम साथ हो सकते हैं। नोट और पुष्टि कोड नहीं जोड़े जाते।",
   "Select an empty username or password field on the private sign-in page. Check the site before you fill it.":
     "निजी साइन-इन पेज पर उपयोगकर्ता नाम या पासवर्ड की खाली जगह चुनें। भरने से पहले साइट जाँच लें।",
   "Save a sign-in for this exact site in Browser profiles first.":
