@@ -1,18 +1,12 @@
 import { useState } from "react";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
-import type { Choice, ReviewSelection } from "@/contracts";
+import type { Choice, EnableReviews, ReadReviews, ReviewStatus } from "@/contracts";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { locale, t } from "@/i18n";
 import { Button, Checkbox, Field, Input, Load, Section, Select } from "@/kit";
 import { useOwner } from "@/shell/role";
-import {
-  MemoryReviewAi,
-  type AllowMemoryAi,
-  type AskMemoryAi,
-  type MemoryAiStatus,
-  type WithMemoryAi,
-} from "./memory-review-ai";
+import { MemoryReviewAi } from "./memory-review-ai";
 import { SettingTarget } from "./target";
 
 export const backgroundReviewOps = ["agents.background_reviews", "agents.set_background_reviews"] as const;
@@ -32,10 +26,6 @@ export function Experiments() {
 
 const topics = ["background_reviews", "providers", "agents", "workspaces"];
 
-// Optional fields keep this desktop compatible with older engines.
-type ReviewPreferences = { reserve_percent?: number; suggest_in_chat?: boolean };
-type ReviewAccount = ReviewSelection & { remaining_percent?: number | null };
-
 export function BackgroundReviewSettings() {
   const ws = useWorkspace();
   const state = useOp("agents.background_reviews", {}, { topics, every: 30_000 });
@@ -52,7 +42,7 @@ function cents(value: string) {
   return Number(dollars) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; refresh: () => void }) {
+function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }) {
   const ws = useWorkspace();
   const { team } = useAgents();
   const active = team.filter((a) => a.workspace_id === ws.id && a.state === "active" && !a.hidden);
@@ -75,16 +65,14 @@ function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; r
   );
   const memoryAi = automatic ? scope : manual;
   const separate = supportsMemoryAi && !!memoryAi.provider_id;
-  const asked: AskMemoryAi = {
+  const asked: ReadReviews = {
     agent_id: id,
     ...(separate && { memory_ai: memoryAi }),
     ...(automatic && { lower_cost: true }),
   };
   const viewed = useOp("agents.background_reviews", asked, { enabled: !!id, topics });
-  const choice: ReviewAccount | null | undefined =
-    viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
-  const viewedMemory: MemoryAiStatus | undefined =
-    separate && viewed.isSuccess && !viewed.isFetching ? (viewed.data as WithMemoryAi).memory_ai : undefined;
+  const choice = viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
+  const viewedMemory = separate && viewed.isSuccess && !viewed.isFetching ? viewed.data.memory_ai : undefined;
   const reviewer =
     automatic && viewedMemory?.selection?.comparison?.provider_id !== scope.provider_id
       ? undefined
@@ -251,7 +239,7 @@ function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; r
           disabled={!accepted || limit < 1 || limit > 100_000 || (supportsReserve && !validReserve)}
           onClick={() => {
             if (!choice || !accepted) return;
-            const enable: AllowMemoryAi & ReviewPreferences = {
+            const enable: EnableReviews = {
               agent_id: id,
               seen: choice.seen,
               daily_limit: { minor: limit, currency: "USD" },

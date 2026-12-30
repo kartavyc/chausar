@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { Agent, LearningReview } from "@/contracts";
+import type { Agent } from "@/contracts";
 import { useAction, useOp } from "@/engine";
-import { ReviewCost, type PricedReview } from "@/features/ai/review-cost";
+import { ReviewCost } from "@/features/ai/review-cost";
 import { useProviders } from "@/features/ai/use-providers";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Load } from "@/kit";
@@ -62,11 +62,7 @@ function ReviewFirst({ id, agent, clearing }: { id: string; agent: Agent; cleari
   /** When the last review had finished, as this one was started. */
   const [before, setBefore] = useState<number>();
   const review = useAction("skills.review_chat", { quiet: true });
-  const status:
-    | (LearningReview & {
-        before_clear?: { key?: string | null; selection?: PricedReview | null } | null;
-      })
-    | undefined = query.data;
+  const status = query.data;
   const automatic = status?.before_clear;
   const selection = automatic?.selection;
   const account = automatic ? selection?.comparison?.provider_id : status?.provider_id;

@@ -1315,7 +1315,7 @@
         "id": "OB-workflows-012",
         "status": "partial",
         "file": "ui/tests/e2e/workflow-proposals.spec.ts",
-        "note": "The preview itemizes media orders, totals known estimates by currency and flags unpriced steps and possible approvals. English and Hindi checks cover free steps and reopening a proposal without placing an order. Prices are monetary estimates. Provider credit costs and approval against those credits remain unverified."
+        "note": "The preview totals known estimates by currency and shows which paid orders need approval, which may need it and which have no price. English and Hindi checks cover free steps and reopening a proposal without placing an order. Shared credits and conversion remain open."
       },
       {
         "id": "OB-workflows-013",
@@ -1565,9 +1565,9 @@
       },
       {
         "id": "OB-memory-002",
-        "status": "partial",
-        "file": "ui/tests/e2e/clear-review.spec.ts",
-        "note": "An owner-selected tool-free model performs scheduled memory reviews. An optional review before clearing keeps saved memories. Skipping it sends nothing. Automatic cheaper model selection and live provider behavior remain open."
+        "status": "tested",
+        "file": "crates/agents/tests/memory_review_model.rs",
+        "note": "The owner can choose a cheaper tool-free model within one approved account. Scheduled checks cover 10, 20 or 40 completed turns, idle time and closing the chat. Reviewing before clearing is optional. The engine rechecks price, budget and permission before dispatch. Local providers simulated."
       },
       {
         "id": "OB-memory-003",
@@ -1747,7 +1747,7 @@
         "id": "OB-settings-016",
         "status": "partial",
         "file": "ui/tests/e2e/spending-owner-proof.spec.ts",
-        "note": "Owners can require approval for paid media and cap requests per run or across open orders. The spending screen explains what counts, shows remaining media orders separately from money and updates without changing the account. Choosing a shared balance or different approval rules by type remains open."
+        "note": "Owners can require approval for all paid orders or choose pictures, videos, speech and 3D separately. Run and workspace caps still apply. Selecting a shared credit balance and checking its use remain open."
       },
       {
         "id": "OB-desktop_shell-001",
@@ -3611,9 +3611,9 @@
         "id": "RZ-134",
         "area": "Pages & media",
         "name": "Give a page recipient edit rights on the owner’s lists",
-        "status": "partial",
-        "file": "ui/tests/e2e/share-parity-proof.spec.ts",
-        "note": "A reader with record access can edit an allowed field. A stale edit fails even after an identical grant is restored, while a fresh edit works. Independent record permission is still required. Field-only delegation through the page remains open.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-page-reviewers.spec.ts",
+        "note": "A named page reviewer can edit an allowed field in a list. A paired member outside the source workspace can make one approved change before expiry without receiving the list or joining that workspace. Revocation, replay and stale grants are checked locally. Public links stay read-only.",
         "upstream": [
           "apps/api/src/content/page-collection-sharing.ts",
           "apps/web/src/components/pages/SharePopover.tsx"

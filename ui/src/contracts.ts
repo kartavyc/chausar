@@ -764,7 +764,8 @@ export type AllowIn = {
 };
 
 export type AllowMemoryAi = {
-  /** An allowed account and one of its listed models, both named. */
+  /** In lower-cost mode name only the account. Otherwise name the model too. */
+  lower_cost?: boolean;
   choice: Choice;
   seen: string;
 };
@@ -3204,6 +3205,11 @@ export type Cleanup2 = {
 };
 
 export type CleanupOutcome = "pending" | "deleted" | "archived" | "retained" | "shared" | "failed";
+
+export type ClearReview = {
+  key?: string | null;
+  selection?: ReviewSelection | null;
+};
 
 export type Cleared = {
   /** Records emptied. */
@@ -5982,6 +5988,13 @@ export type FieldName = {
   title: string;
 };
 
+export type FieldReviewer = {
+  device_id: string;
+  name: string;
+  destination: string;
+  workspace: string;
+};
+
 export type Figure = {
   minor: number;
   currency: string;
@@ -6812,6 +6825,8 @@ export type GenerationSpend = {
   limit: number;
   /** Extra owner review of all paid generation by agents and workflows. */
   always_ask: boolean;
+  /** Kept even while the broader all-media rule is on. */
+  ask_kinds: GenKind[];
   revision: string;
 };
 
@@ -6978,6 +6993,14 @@ export type Grant = {
 export type GrantId = {
   profile: string;
   assignment: string;
+};
+
+export type GrantedField = {
+  device_id: string;
+  destination: string;
+  record_id: string;
+  widget: string;
+  shared: SharedPageField;
 };
 
 export type Group = {
@@ -8192,6 +8215,7 @@ export type Learn = {
 export type LearningLevel = "off" | "manual" | "suggest";
 
 export type LearningReview = {
+  before_clear?: ClearReview | null;
   replies: number;
   key?: string | null;
   provider_id?: string | null;
@@ -10210,6 +10234,7 @@ export type Memory = {
 };
 
 export type MemoryAiStatus = {
+  lower_cost?: boolean;
   /** The saved separate AI. None means the agent's own. */
   choice?: Choice | null;
   needs_consent: boolean;
@@ -11813,6 +11838,37 @@ export type PageAsk = {
   figures?: string | null;
 };
 
+export type PageFieldAccess = {
+  revision: string;
+  restricted: boolean;
+  page_title: string;
+  reviewers: FieldReviewer[];
+  choices: PageFieldChoice[];
+  grants: GrantedField[];
+};
+
+export type PageFieldChoice = {
+  widget: string;
+  table: string;
+  record_type: string;
+  record_id: string;
+  record_version: number;
+  record: string;
+  field: string;
+  label: string;
+  current: unknown;
+  values: unknown[];
+};
+
+export type PageFieldGrant = {
+  widget: string;
+  record_id: string;
+  record_version: number;
+  field: string;
+  values: unknown[];
+  expires_at: number;
+};
+
 export type PageItem = {
   /** Such as `role:opp_...`. */
   id: string;
@@ -11990,7 +12046,9 @@ export type PaidGenerationLimit = {
   open_limit?: OpenMediaLimit | null;
   /** Omit to preserve the workspace approval rule. */
   always_ask?: boolean | null;
-  /** Required with always_ask or open_limit. Use the revision shown by content.spend. */
+  /** Extra approval for selected paid media. Omit to preserve, [] to clear. */
+  ask_kinds?: GenKind[] | null;
+  /** Required with ask_kinds, always_ask or open_limit. Use the revision shown by content.spend. */
   revision?: string | null;
 };
 
@@ -14942,6 +15000,8 @@ export type ReadReviews = {
   agent_id?: string | null;
   /** A separate AI the owner is considering for memory reviews. */
   memory_ai?: Choice | null;
+  /** Compare only listed models on the named account. */
+  lower_cost?: boolean;
 };
 
 export type ReadRules = {
@@ -16067,8 +16127,17 @@ export type ReviewChannelFolders = {
 };
 
 export type ReviewChat = {
+  /** Use the separately confirmed, budgeted choice with its own preview key. */
+  lower_cost?: boolean;
   id: string;
   key: string;
+};
+
+export type ReviewComparison = {
+  provider_id: string;
+  input_bytes: number;
+  agent_micros: number;
+  review_micros: number;
 };
 
 export type ReviewDelegatedAccess = Record<string, unknown>;
@@ -16091,6 +16160,7 @@ export type ReviewLeaveServer = Record<string, unknown>;
 export type ReviewOutcome = "allowed" | "asked" | "exhausted" | "malformed" | "changed" | "invalid_settings";
 
 export type ReviewSelection = {
+  comparison?: ReviewComparison | null;
   provider: string;
   model: string;
   seen: string;
@@ -17878,6 +17948,14 @@ export type SetOpeningPlans = {
   override_on?: boolean | null;
 };
 
+export type SetPageField = {
+  target: PageReviewersIn;
+  revision: string;
+  device_id: string;
+  destination: string;
+  grant?: PageFieldGrant | null;
+};
+
 export type SetPageReviewer = {
   id: string;
   page: string;
@@ -18095,6 +18173,17 @@ export type ShareBusinessNote = {
 };
 
 export type ShareState = "queued" | "sent" | "stopped" | "uncertain" | "purging" | "purged" | "purge_uncertain";
+
+export type SharedPageField = {
+  revision: string;
+  page: string;
+  version: number;
+  record: string;
+  label: string;
+  current: unknown;
+  values: unknown[];
+  expires_at: number;
+};
 
 /** One spreadsheet tab. */
 export type Sheet = {
@@ -19258,6 +19347,11 @@ export type Submit2 = {
   consent_version?: string | null;
   /** A one-way hash of where the form came from, for the rate limit. */
   origin?: string | null;
+};
+
+export type SubmitPageField = {
+  revision: string;
+  value: unknown;
 };
 
 export type Submitted = {
@@ -24276,6 +24370,8 @@ export interface Ops {
   "dashboards.margins": { input: Window; output: unknown };
   /** Ask about a dashboard page (write) */
   "dashboards.page_ask": { input: PageAsk; output: PageAnswer };
+  /** Review one-time field access (read) */
+  "dashboards.page_fields": { input: PageReviewersIn; output: PageFieldAccess };
   /** Review where a page question will go (read) */
   "dashboards.page_question": { input: PageQuestionTarget; output: PageQuestionReview };
   /** Read a shared page version (read) */
@@ -24322,12 +24418,18 @@ export interface Ops {
   "dashboards.save": { input: Save2; output: Dashboard };
   /** Take snapshots on a schedule (write) */
   "dashboards.schedule": { input: Schedule; output: Dashboard };
+  /** Change one-time field access (admin) */
+  "dashboards.set_page_field": { input: SetPageField; output: Done };
   /** Change page access (admin) */
   "dashboards.set_page_reviewer": { input: SetPageReviewer; output: PageReviewers };
+  /** Read fields shared with this device (read) */
+  "dashboards.shared_fields": { input: Empty; output: SharedPageField[] };
   /** Keep today's numbers (write) */
   "dashboards.snapshot": { input: Id3; output: Snapshot };
   /** Snapshot history (read) */
   "dashboards.snapshots": { input: SnapshotList; output: Snapshot[] };
+  /** Save a shared field once (write) */
+  "dashboards.submit_page_field": { input: SubmitPageField; output: Done };
   /** Dashboard templates (read) */
   "dashboards.templates": { input: Empty; output: Template[] };
   /** Close every published link (write) */

@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import type { Agent, Choices, Conversation, ReviewStatus, RoutineRow } from "@/contracts";
+import type { Agent, Choices, Conversation, MemoryAiStatus, ReviewStatus, RoutineRow } from "@/contracts";
 import { type EngineError, type Provider, useHas, useHasAll, useOp, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { BackupSummary } from "@/features/ai/backups";
@@ -11,7 +11,6 @@ import { ErrorNote, List, Load, Section } from "@/kit";
 import { Link } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { Recipient, resolved } from "./ai-recipient";
-import type { MemoryAiStatus } from "./memory-review-ai";
 import { settingPath } from "./targets";
 
 /** The most the chat list gives in one read. */

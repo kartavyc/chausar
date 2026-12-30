@@ -1,16 +1,7 @@
 import type { ReviewSelection } from "@/contracts";
 import { locale, t } from "@/i18n";
 
-export type PricedReview = ReviewSelection & {
-  comparison?: {
-    provider_id: string;
-    input_bytes: number;
-    agent_micros: number;
-    review_micros: number;
-  } | null;
-};
-
-export function ReviewCost({ selection }: { selection: PricedReview }) {
+export function ReviewCost({ selection }: { selection: ReviewSelection }) {
   const price = selection.comparison;
   if (!price) return null;
   const dollars = new Intl.NumberFormat(locale(), {

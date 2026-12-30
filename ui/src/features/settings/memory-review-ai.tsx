@@ -1,26 +1,13 @@
-import type { Choice, EnableReviews, ReadReviews, ReviewStatus } from "@/contracts";
+import type { Choice, ReviewSelection } from "@/contracts";
 import { useOp } from "@/engine";
 import { namedModel } from "@/features/agents/required-ai";
 import { works } from "@/features/ai/ask";
 import { choiceLabels } from "@/features/ai/catalogue";
-import { ReviewCost, type PricedReview } from "@/features/ai/review-cost";
+import { ReviewCost } from "@/features/ai/review-cost";
 import { ModelPick } from "@/features/ai/model-pick";
 import { useProviders } from "@/features/ai/use-providers";
 import { t } from "@/i18n";
 import { Checkbox, ErrorNote, Field, Select } from "@/kit";
-
-// Older engines have none of these, and refuse them. Only send them once the status has `memory_ai`.
-export type MemoryAiStatus = {
-  choice?: Choice | null;
-  needs_consent: boolean;
-  lower_cost?: boolean;
-  selection?: PricedReview | null;
-};
-export type WithMemoryAi = ReviewStatus & { memory_ai?: MemoryAiStatus };
-export type AskMemoryAi = ReadReviews & { memory_ai?: Choice; lower_cost?: boolean };
-export type AllowMemoryAi = EnableReviews & {
-  memory_ai?: { choice: Choice; seen: string; lower_cost?: boolean };
-};
 
 /** The owner's separate AI for automatic memory reviews. An empty choice keeps the agent's own. */
 export function MemoryReviewAi({
@@ -35,7 +22,7 @@ export function MemoryReviewAi({
   automatic: boolean;
   onAutomatic?: (on: boolean) => void;
   checking: boolean;
-  selection?: PricedReview | null;
+  selection?: ReviewSelection | null;
   onChange: (choice: Choice) => void;
 }) {
   const { query, list } = useProviders();

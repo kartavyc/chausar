@@ -245,12 +245,7 @@ test("Hindi page sharing recovers from a stale reviewed version", async ({ fresh
   }
 });
 
-test("a named reviewer edits the selected list until the owner removes that access", async ({
-  fresh: app,
-  page,
-  browser,
-}) => {
-  test.setTimeout(60_000);
+async function dispatchList(app: Stage) {
   await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const ws = await app.workspace("Sample dispatch workshop");
   await app.call(
@@ -298,6 +293,60 @@ test("a named reviewer edits the selected list until the owner removes that acce
     },
     ws,
   )) as Dashboard;
+  return { ws, row, dashboard };
+}
+
+test("a teammate can update one approved field without joining the source workspace", async ({
+  fresh: app,
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const { ws, row, dashboard } = await dispatchList(app);
+  const destination = await app.workspace("Collection desk");
+  const recipient = await browser.newPage();
+  try {
+    const reviewed = await pair(app, recipient, destination);
+    await app.open(page, `/dashboards/${dashboard.id}?page=review`, ws);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Page reviewers" }).click();
+    await page.getByRole("button", { name: "One-time field access" }).click();
+    const dialog = page.getByRole("dialog", { name: "One-time field access" });
+    await choose(dialog, page, "Reviewer device", new RegExp(reviewed.id));
+    await choose(dialog, page, "Record and field", /Blue parcel/);
+    await dialog.getByRole("checkbox", { name: "Waiting" }).click();
+    await dialog.getByRole("button", { name: "Review one change" }).click();
+    await expect(dialog).toContainText("Collection desk");
+    await expect(dialog).toContainText("Waiting");
+    await dialog.getByRole("button", { name: "Grant one change" }).click();
+    await expect(page.getByText("Field access granted", { exact: true })).toBeVisible();
+    await recipient.goto(app.url + "/dashboards");
+    await recipient.getByRole("button", { name: "Review one change" }).click();
+    const edit = recipient.getByRole("dialog", { name: "Review one change" });
+    await expect(edit).toContainText("Blue parcel");
+    await expect(recipient.locator("body")).not.toContainText("Owner note");
+    await expect(reviewed.call("objects.get", { id: row.id }, ws)).rejects.toThrow();
+    await choose(edit, recipient, "Step", "Waiting");
+    await edit.getByRole("button", { name: "Save change" }).click();
+    await expect(recipient.getByText("Change saved", { exact: true })).toBeVisible();
+    await expect(recipient.getByRole("button", { name: "Review one change" })).toHaveCount(0);
+    await expect(reviewed.call("dashboards.shared_fields", {}, destination)).resolves.toEqual([]);
+    await expect(app.call("objects.get", { id: row.id }, ws)).resolves.toMatchObject({
+      version: row.version + 1,
+      fields: { step: "Waiting", notes: "Owner note" },
+    });
+  } finally {
+    await recipient.close();
+  }
+});
+
+test("a named reviewer edits the selected list until the owner removes that access", async ({
+  fresh: app,
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const { ws, row, dashboard } = await dispatchList(app);
   const target = { id: dashboard.id, page: "review" };
   const path = `/dashboards/${dashboard.id}?page=review`;
   const recipient = await browser.newPage();

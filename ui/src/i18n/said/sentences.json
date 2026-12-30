@@ -3037,6 +3037,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change one-time field access",
+      "crate": "dashboards"
+    },
+    {
       "text": "Change opening plan preferences",
       "crate": "agents"
     },
@@ -4707,6 +4711,10 @@
     {
       "text": "Choose a model in Settings, AI.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose a model that makes this type of media.",
+      "crate": "content"
     },
     {
       "text": "Choose a model to test.",
@@ -14377,6 +14385,10 @@
       "crate": "connect"
     },
     {
+      "text": "Read fields shared with this device",
+      "crate": "dashboards"
+    },
+    {
       "text": "Read formatted email from the original mailbox",
       "crate": "connect"
     },
@@ -15833,6 +15845,10 @@
       "crate": "computer"
     },
     {
+      "text": "Review one-time field access",
+      "crate": "dashboards"
+    },
+    {
       "text": "Review or restore earlier instructions as the owner on this computer.",
       "crate": "agents"
     },
@@ -16339,6 +16355,10 @@
     {
       "text": "Save a scoped custom role",
       "crate": "server"
+    },
+    {
+      "text": "Save a shared field once",
+      "crate": "dashboards"
     },
     {
       "text": "Save a skill",
