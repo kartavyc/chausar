@@ -90,3 +90,12 @@ test("observe the current chat without substituting a default for another login 
     ),
   ).toBeUndefined();
 });
+
+test("show a fresh Codex subscription reading before a first reply, without starting a check", () => {
+  const untested: Provider = { ...p, state: "unhealthy", fix: { kind: "test", label: "Test" } };
+  expect(railWindows(untested, now).map((w) => w.left)).toEqual([0, 74.5]);
+  expect(nextPlanCheck(untested, now)).toBeUndefined();
+  expect(railWindows({ ...untested, id: "other" }, now)).toEqual([]);
+  expect(railWindows({ ...untested, works_here: false }, now)).toEqual([]);
+  expect(railWindows(untested, now + 3_600_000)).toEqual([]);
+});

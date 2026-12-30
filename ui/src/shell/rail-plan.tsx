@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Agent, Conversation, Provider } from "@/contracts";
 import { useAction, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { usePrivateOnly } from "@/engine/network";
-import { planRequest, usePlanSupport } from "@/features/ai/plan";
+import { planRequest, reportsLimits, usePlanSupport } from "@/features/ai/plan";
 import { isCodexAccount } from "@/features/ai/plan-credits";
 import { PlanRing, remainingAmount } from "@/features/ai/plan-ring";
 import { accountCheck, planWindow, resetTime, windowReading } from "@/features/ai/plan-window";
@@ -53,19 +53,15 @@ function useSelection(usual?: string) {
       return;
     return chatAccount(c, agents.data ?? [], usual);
   }
-  if (/^\/settings\/(usage|ai)\/?$/.test(path)) return query.get("provider") ?? usual;
+  if (/^\/settings\/ai\/?$/.test(path)) return query.get("program") ?? query.get("provider") ?? usual;
+  if (/^\/settings\/usage\/?$/.test(path)) return query.get("provider") ?? usual;
   return usual;
 }
 
 // Never combine two different buckets or guess the duration from their order.
 // A model-specific allowance must not stand in for the account's allowance.
 export function railWindows(p: Provider, now: number) {
-  if (
-    !p.connected ||
-    p.works_here === false ||
-    p.state !== "ready" ||
-    !accountCheck(p.checked_at, now).recent
-  )
+  if (!p.connected || p.works_here === false || !reportsLimits(p) || !accountCheck(p.checked_at, now).recent)
     return [];
   const spans = p.limits.flatMap((l) =>
     l.window_minutes &&
@@ -197,7 +193,7 @@ function PlanSummary({
   const status =
     p.limits.length &&
     (!accountCheck(p.checked_at, now).recent ||
-      p.state !== "ready" ||
+      !reportsLimits(p) ||
       p.limits.some((l) => windowReading(l, now).elapsed))
       ? t("Out of date")
       : t("Usage not reported");

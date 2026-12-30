@@ -150,7 +150,7 @@ for (const language of ["en", "hi"]) {
         await expect(dialog).toBeHidden();
         const account = row(second);
         await expect(account).toContainText("ira@example.test");
-        await expect(account).toContainText("61%");
+        await expect(account).toContainText(hi ? "39% बाकी" : "39% left");
         await account.scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath("review.png") });
         await expect(account.getByRole("link")).toHaveCount(0);

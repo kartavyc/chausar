@@ -2,7 +2,7 @@ import { ChevronRight, Gauge } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Limit } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
-import { PlanRefresh } from "@/features/ai/plan";
+import { PlanRefresh, reportsLimits } from "@/features/ai/plan";
 import { isCodexAccount } from "@/features/ai/plan-credits";
 import { remainingAmount } from "@/features/ai/plan-ring";
 import { accountCheck, planWindow, resetTime, windowReading } from "@/features/ai/plan-window";
@@ -101,7 +101,7 @@ export function AccountLimits({ onOpenUsage, selected }: { onOpenUsage: () => vo
               </p>
             )}
             {p.limits.map((limit, i) => (
-              <Remaining key={i} limit={limit} now={now} recent={recent && p.state === "ready"} />
+              <Remaining key={i} limit={limit} now={now} recent={recent && reportsLimits(p)} />
             ))}
             {!p.limits.length && <p className="text-fg2">{t("Usage not reported")}</p>}
             {isCodexAccount(p) && <PlanRefresh p={p} key={p.continuity?.account_revision ?? p.account} />}

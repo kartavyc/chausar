@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type Provider, useAction, useHas, useOperations } from "@/engine";
+import { type Provider, useAction, useHas, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, percent, when, useNow } from "@/kit";
+import { Button, ErrorNote, when, useNow } from "@/kit";
 import { CreditNotice, isCodexAccount } from "./plan-credits";
-import { accountCheck, planWindow, resetTime, windowReading } from "./plan-window";
+import { accountCheck } from "./plan-window";
+import { WindowReading } from "./plan-ring";
 import { useMayConnectAI } from "./where";
 
 /** How much of its plan is used, as the provider tells it, and when that starts again. */
@@ -24,6 +25,7 @@ export const reportsLimits = (p: Provider) =>
   p.state === "ready" || (isCodexAccount(p) && p.fix?.kind === "test");
 
 function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; refresh: boolean }) {
+  const { timezone } = useWorkspace();
   const now = useNow(true);
   const { checked, recent } = accountCheck(p.checked_at, now);
   const reported = reportsLimits(p);
@@ -36,66 +38,11 @@ function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; ref
       )}
       {p.limits.length ? (
         <ul className="nums flex flex-col gap-2 text-sm text-fg2 wrap-anywhere" aria-label={t("Plan limits")}>
-          {p.limits.map((l, i) => {
-            const { reset, elapsed, valid } = windowReading(l, now);
-            const name = planWindow(l);
-            const amount =
-              l.used_percent > 99.99 && l.used_percent < 100
-                ? t("Over 99.99%")
-                : l.used_percent > 0 && l.used_percent < 0.01
-                  ? t("Less than 0.01%")
-                  : percent(l.used_percent / 100, 2);
-            if (!elapsed && (!valid || !recent || !reported))
-              return (
-                <li key={i}>
-                  {name} · {valid ? t("Out of date") : t("Usage not reported")}
-                </li>
-              );
-            return (
-              <li key={i} className="flex items-center gap-2">
-                {!elapsed && (
-                  <svg
-                    viewBox="0 0 36 36"
-                    className="size-7 shrink-0"
-                    role="meter"
-                    aria-label={t("{limit}: {used} used", { limit: name, used: amount })}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={l.used_percent}
-                    aria-valuetext={amount}
-                  >
-                    <circle cx="18" cy="18" r="14" fill="none" strokeWidth="4" className="stroke-line" />
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r="14"
-                      fill="none"
-                      strokeWidth="4"
-                      strokeLinecap="round"
-                      transform="rotate(-90 18 18)"
-                      pathLength="100"
-                      strokeDasharray={Math.max(0, Math.min(l.used_percent, 100)) + " 100"}
-                      className={l.used_percent >= 100 ? "stroke-fail" : "stroke-accent"}
-                    />
-                  </svg>
-                )}
-                {elapsed
-                  ? t("{limit} reset time has passed. Check again for current usage.", {
-                      limit: name,
-                    })
-                  : reset
-                    ? t("{limit}: {used} used, starts again {when}", {
-                        limit: name,
-                        used: amount,
-                        when: resetTime(reset),
-                      })
-                    : [
-                        t("{limit}: {used} used", { limit: name, used: amount }),
-                        t("Reset time not reported"),
-                      ].join(" · ")}
-              </li>
-            );
-          })}
+          {p.limits.map((limit, i) => (
+            <li key={i}>
+              <WindowReading limit={limit} recent={recent && reported} now={now} timezone={timezone} />
+            </li>
+          ))}
         </ul>
       ) : (
         <p className="text-sm text-fg2">{t("Usage not reported")}</p>

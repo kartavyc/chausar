@@ -625,7 +625,7 @@
         "id": "OB-providers-012",
         "status": "partial",
         "file": "ui/tests/e2e/settings-accounts.spec.ts",
-        "note": "Distinguish accounts with the same name and review the business, model and connection before changing the default. Tests include stale choices, expired logins, usage, conversation summaries and optional Claude caching. Other program downloads, live readings and uniform controls remain open."
+        "note": "Distinguish accounts with the same name and review the business, model and connection before changing the default. Tests include stale choices, expired logins, usage, conversation summaries and optional Claude caching. Settings, Usage and the sidebar show the same remaining allowance and workspace reset time. Other program downloads and live readings remain unverified."
       },
       {
         "id": "OB-providers-013",

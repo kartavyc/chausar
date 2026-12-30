@@ -1,3 +1,5 @@
+import type { Limit } from "@/contracts";
+import { planWindow, resetTime, windowReading } from "./plan-window";
 import { t } from "@/i18n";
 import { percent } from "@/kit/format";
 
@@ -32,5 +34,44 @@ export function PlanRing({ name, left, small = false }: { name: string; left: nu
         strokeDasharray={left + " 100"}
       />
     </svg>
+  );
+}
+
+export function WindowReading({
+  limit,
+  now,
+  recent,
+  timezone,
+}: {
+  limit: Limit;
+  now: number;
+  recent: boolean;
+  timezone: string;
+}) {
+  const name = planWindow(limit);
+  const { reset, elapsed, valid } = windowReading(limit, now);
+  if (elapsed) {
+    return (
+      <p className="text-fg2">
+        {t("{limit} reset time has passed. Check again for current usage.", { limit: name })}
+      </p>
+    );
+  }
+  const left = valid && recent ? 100 - limit.used_percent : null;
+  const amount = left == null ? (valid ? t("Out of date") : t("Usage not reported")) : remainingAmount(left);
+  return (
+    <div className="flex items-center gap-2 nums">
+      {left != null && <PlanRing name={name} left={left} />}
+      <div className="min-w-0">
+        <p>
+          <bdi>{name}</bdi> · <strong className="font-medium">{amount}</strong>
+        </p>
+        <p className="text-xs text-fg2">
+          {reset != null
+            ? t("Starts again {when}", { when: resetTime(reset, timezone) })
+            : t("Reset time not reported")}
+        </p>
+      </div>
+    </div>
   );
 }

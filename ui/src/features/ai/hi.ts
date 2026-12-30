@@ -332,8 +332,6 @@ export const hi = {
   "Checked {when}": "जाँच हुई {when}",
   "Testing sends one short message and may cost money.":
     "जाँच के लिए एक छोटा संदेश भेजा जाएगा। इसका शुल्क लग सकता है।",
-  "Over 99.99%": "99.99% से ज़्यादा",
-  "Less than 0.01%": "0.01% से कम",
   "Over 99.99% left": "99.99% से ज़्यादा बाकी",
   "Refresh limits": "सीमाएँ फिर जाँचें",
   "Only {name} can use this connection at first. Teammates and agents there can use it too. One short test may cost money.":
@@ -461,8 +459,6 @@ export const hi = {
   Addresses: "पते",
   "Let it work for this business": "इसे इस कारोबार का काम करने दें",
   "Plan limits": "प्लान की सीमाएँ",
-  "{limit}: {used} used, starts again {when}": "{limit}: {used} इस्तेमाल हो गया, {when} फिर से मिलेगा",
-  "{limit}: {used} used": "{limit}: {used} इस्तेमाल हो गया",
   "{name} does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first. It does no work for a business until you allow that.":
     "{name} अपना काम अपनी अलग बैकग्राउंड सर्विस में करता है, जिसके अपने टूल, याददाश्त और इजाज़तें हैं। वहाँ वह जो करता है, Chausar न उसे पूरी तरह रोक सकता है, न सब देख सकता है, और वह आपसे पहले पूछे बिना भी कर सकता है। जब तक आप इजाज़त न दें, यह किसी कारोबार का काम नहीं करता।",
   "{name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service. It does no work for a business until you allow that.":

@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Limit, Workspace } from "@/contracts";
+import type { Workspace } from "@/contracts";
 import { PlanRefresh, reportsLimits } from "@/features/ai/plan";
 import { isCodexAccount } from "@/features/ai/plan-credits";
-import { accountCheck, planWindow, windowReading } from "@/features/ai/plan-window";
+import { accountCheck } from "@/features/ai/plan-window";
 import { locale, t } from "@/i18n";
-import { PlanRing, remainingAmount } from "@/features/ai/plan-ring";
+import { WindowReading } from "@/features/ai/plan-ring";
 import { useNow } from "@/kit";
 import type { usageAccounts } from "./usage-accounts";
 
@@ -67,7 +67,7 @@ export function UsagePlans({
                       limit={limit}
                       now={now}
                       recent={recent && reportsLimits(p)}
-                      date={date}
+                      timezone={ws.timezone}
                     />
                   ))}
                 </div>
@@ -112,44 +112,5 @@ export function UsagePlans({
         </>
       )}
     </section>
-  );
-}
-
-function WindowReading({
-  limit,
-  now,
-  recent,
-  date,
-}: {
-  limit: Limit;
-  now: number;
-  recent: boolean;
-  date: Intl.DateTimeFormat;
-}) {
-  const name = planWindow(limit);
-  const { reset, elapsed, valid } = windowReading(limit, now);
-  if (elapsed) {
-    return (
-      <p className="text-fg2">
-        {t("{limit} reset time has passed. Check again for current usage.", { limit: name })}
-      </p>
-    );
-  }
-  const left = valid && recent ? 100 - limit.used_percent : null;
-  const amount = left == null ? (valid ? t("Out of date") : t("Usage not reported")) : remainingAmount(left);
-  return (
-    <div className="flex items-center gap-2 nums">
-      {left != null && <PlanRing name={name} left={left} />}
-      <div className="min-w-0">
-        <p>
-          <bdi>{name}</bdi> · <strong className="font-medium">{amount}</strong>
-        </p>
-        <p className="text-xs text-fg2">
-          {reset != null
-            ? t("Starts again {when}", { when: date.format(reset) })
-            : t("Reset time not reported")}
-        </p>
-      </div>
-    </div>
   );
 }

@@ -167,6 +167,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
         id: string;
       }
     ).id;
+    await app.call("workspaces.update", { id: ws, timezone: "America/New_York" }, ws);
     const getCodex = async () => {
       const list = (await app.call("providers.list", {}, ws)) as Provider[];
       const codex = list.find((provider) => provider.id === "codex");
@@ -247,6 +248,9 @@ test("Codex owner refreshes plan limits from the local program without making mo
       page.evaluate(
         (resetMs) =>
           new Intl.DateTimeFormat("en-IN", {
+            timeZone: "America/New_York",
+            year: "numeric",
+            second: "2-digit",
             day: "numeric",
             month: "short",
             hour: "numeric",
@@ -268,9 +272,15 @@ test("Codex owner refreshes plan limits from the local program without making mo
     const limitsList = codexRow.getByRole("list", { name: "Plan limits", exact: true });
     const refresh = codexRow.getByRole("button", { name: "Refresh limits", exact: true });
 
-    await expect(limitsList).toContainText(`5 hours: 24% used, starts again ${firstPrimaryReset}`);
+    await expect(limitsList.getByRole("meter", { name: "5 hours remaining" })).toHaveAttribute(
+      "aria-valuenow",
+      "76",
+    );
+    await expect(limitsList.getByRole("listitem").filter({ hasText: "5 hours" })).toContainText(
+      `Starts again ${firstPrimaryReset}`,
+    );
     await expect(limitsList).toContainText("Weekly reset time has passed. Check again for current usage.");
-    await expect(limitsList).not.toContainText("88%");
+    await expect(limitsList).not.toContainText("12%");
     await expect(refresh).toBeVisible();
 
     const rateReadsBefore = countMethod("account/rateLimits/read");
@@ -283,7 +293,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
     await refresh.press("Enter");
     await expect(codexRow.getByRole("alert")).toContainText("Synthetic interruption");
     await expect(codexRow.getByRole("meter")).toHaveCount(0);
-    await expect(codexRow).not.toContainText("24%");
+    await expect(codexRow).not.toContainText("76%");
     expect(countMethod("account/rateLimits/read")).toBe(rateReadsBefore);
     writeLimits({ rateLimits: {} });
     await codexRow.getByRole("button", { name: "Try again", exact: true }).press("Enter");
@@ -301,9 +311,21 @@ test("Codex owner refreshes plan limits from the local program without making mo
 
     await refresh.click();
 
-    await expect(limitsList).toContainText(`5 hours: 67% used, starts again ${nextPrimaryReset}`);
-    await expect(limitsList).toContainText(`Weekly: 12% used, starts again ${nextWeeklyReset}`);
-    await expect(limitsList).not.toContainText("24%");
+    await expect(limitsList.getByRole("meter", { name: "5 hours remaining" })).toHaveAttribute(
+      "aria-valuenow",
+      "33",
+    );
+    await expect(limitsList.getByRole("listitem").filter({ hasText: "5 hours" })).toContainText(
+      `Starts again ${nextPrimaryReset}`,
+    );
+    await expect(limitsList.getByRole("meter", { name: "Weekly remaining" })).toHaveAttribute(
+      "aria-valuenow",
+      "88",
+    );
+    await expect(limitsList.getByRole("listitem").filter({ hasText: "Weekly" })).toContainText(
+      `Starts again ${nextWeeklyReset}`,
+    );
+    await expect(limitsList).not.toContainText("76%");
     await expect(limitsList).not.toContainText(firstPrimaryReset);
     await expect(limitsList).not.toContainText("reset time has passed");
 
@@ -341,8 +363,8 @@ test("Codex owner refreshes plan limits from the local program without making mo
       .getByRole("listitem")
       .filter({ has: page.getByRole("button", { name: "Codex के लिए और", exact: true }) });
     const check = row.getByRole("button", { name: "सीमाएँ फिर जाँचें" });
-    await expect(row).toContainText("5 घंटे: 67%");
-    await expect(row).toContainText("हफ़्ते भर: 12%");
+    await expect(row).toContainText("5 घंटे · 33% बाकी");
+    await expect(row).toContainText("हफ़्ते भर · 88% बाकी");
     hold = true;
     writeLimits({
       rateLimits: {
@@ -353,7 +375,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
     await check.press("Enter");
     await expect.poll(() => !!release).toBe(true);
     hold = false;
-    await expect(row).toContainText("100%");
+    await expect(row).toContainText("5 घंटे · 0% बाकी");
     await expect(check).toBeDisabled();
     const previous = (await getCodex()).continuity?.account_revision;
     expect(previous).toBeTruthy();
@@ -367,7 +389,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
     release!();
     await expect.poll(() => reads).toBeGreaterThan(atSwitch);
     await expect(row).toContainText("खाता · meera@example.test");
-    await expect(row).not.toContainText(/asha@|100%|क्रेडिट/);
+    await expect(row).not.toContainText(/asha@|0% बाकी|क्रेडिट/);
     writeLimits({
       email: "meera@example.test",
       rateLimits: {
@@ -377,7 +399,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
       },
     });
     await check.press("Enter");
-    await expect(row).toContainText("5 घंटे: 39%");
+    await expect(row).toContainText("5 घंटे · 61% बाकी");
     await expect(row).toContainText("की सीमा फिर शुरू होने का समय बीत गया है");
     await expect(row).not.toContainText(/asha@|100%|क्रेडिट|Buy credits/);
     expect(await row.evaluate((e) => e.getBoundingClientRect().left + e.scrollWidth <= innerWidth)).toBe(
@@ -399,7 +421,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
     await expect(row.getByRole("meter")).toHaveCount(0);
     report();
     await row.getByRole("button", { name: /^फिर जाँचें.*Codex/ }).press("Enter");
-    await expect(row).toContainText("5 घंटे: 46%");
+    await expect(row).toContainText("5 घंटे · 54% बाकी");
     await expect(row).toContainText("अभी किसी मॉडल ने जवाब नहीं दिया");
     report("expired");
     await check.press("Enter");

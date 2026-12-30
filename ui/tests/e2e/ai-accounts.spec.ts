@@ -86,10 +86,10 @@ test("plan windows are compared without guessing stale or unreported usage or ch
     const dialog = page.getByRole("dialog", { name: "AI for this chat" });
     await dialog.getByRole("button", { name: /Compare plan limits/ }).click();
     const rows = dialog.getByRole("list", { name: "Account usage" });
-    await expect(rows).toContainText("63%");
-    await expect(rows).toContainText("81%");
+    await expect(rows).toContainText("5 hours · 37% left");
+    await expect(rows).toContainText("Weekly · 19% left");
     await expect(rows).toContainText("reset time has passed");
-    await expect(rows).not.toContainText("99%");
+    await expect(rows).not.toContainText("1% left");
     await expect(rows).not.toContainText("Do not show this account");
     await expect(rows).toContainText("Usage not reported");
     await page.screenshot({ path: info.outputPath("limits.png"), animations: "disabled" });

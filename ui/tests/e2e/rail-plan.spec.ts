@@ -150,6 +150,13 @@ for (const language of ["en", "hi"]) {
           .first()
           .click();
         await expect(short).toHaveAttribute("aria-valuenow", "0");
+        // Reviewing this account must not switch the sidebar to the workspace default.
+        await main.getByRole("link", { name: /ira@example.test/ }).click();
+        await expect(page).toHaveURL(app.url + "/settings/ai?program=" + id);
+        await expect(card).toBeVisible();
+        await expect(short).toHaveAttribute("aria-valuenow", "0");
+        await page.goBack();
+        await expect(page).toHaveURL(app.url + "/settings/usage?provider=" + id);
         await app.call("providers.allow_work", { id, allowed: false }, ws);
         await expect(main.getByRole("alert")).toBeVisible();
         await expect(nav.getByRole("meter")).toHaveCount(0);
