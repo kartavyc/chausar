@@ -55,7 +55,10 @@ pub(super) fn failed(
     // Work that follows the usual AI goes on when the owner chooses the next one.
     let waits_for = if removal && run.choice.provider_id.is_none() { "default" } else { provider };
     let switchable = ProviderHub::worth_falling_back(&e);
-    let pinned = run.reply_account.is_some() || run.check_in == Some(Mode::Selected) || run.limited.is_some();
+    let pinned = crate::run::pool::bound(run)
+        || run.reply_account.is_some()
+        || run.check_in == Some(Mode::Selected)
+        || run.limited.is_some();
     let failures = run.failures + 1;
     let r = k.db().write(|tx| {
         let mut now = get(tx, &run.id)?;
@@ -147,6 +150,7 @@ pub(super) fn failed(
                 choice: now.choice.clone(),
                 backups: now.backups.clone(),
                 agent_choice: now.agent_choice.clone(),
+                pool: now.pool.clone(),
                 own: now.own_ai.clone(),
                 check_in: now.check_in,
                 reply_account: now.reply_account.clone(),

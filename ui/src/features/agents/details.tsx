@@ -23,6 +23,7 @@ import {
 } from "@/kit";
 import { works } from "@/features/ai/ask";
 import { backupRoute, useSwitchSettings } from "@/features/ai/backups";
+import { PrimaryPool } from "@/features/ai/primary-pool";
 import { ModelPick } from "@/features/ai/model-pick";
 import { useProviders } from "@/features/ai/use-providers";
 import { useAgentAccess, useMay, useOwner } from "@/shell/role";
@@ -59,6 +60,7 @@ export function Details({ a: given }: { a: Agent }) {
       <Look a={a} save={save} owner={owner} />
       <Place a={a} save={save} owner={owner} />
       {owner && <Folders a={a} save={save} error={update.error?.message} />}
+      {owner && <PrimaryPool id={a.id} />}
       {owner && <Away a={a} save={save} />}
       {owner && <AgentNotifications agent={given} />}
       {owner && (

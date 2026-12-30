@@ -181,6 +181,7 @@ pub fn start(tx: &Tx, ws: &str, mut n: NewRun) -> Result<String> {
         && override_ai.is_none()
         && backups.is_none()
         && n.choice == Choice::default();
+    let follows_chat = override_ai.is_some();
     let choice = override_ai.unwrap_or(Choice {
         provider_id: n.choice.provider_id.or(a.profile.provider_id),
         model: n.choice.model.or(a.profile.model),
@@ -192,7 +193,10 @@ pub fn start(tx: &Tx, ws: &str, mut n: NewRun) -> Result<String> {
     if let Some(cap) = a.profile.budget.tool_calls {
         n.budget.tool_calls = Some(n.budget.tool_calls.unwrap_or(cap).min(cap));
     }
-    let selection = super::check_in::Saved { choice, backups, agent_choice, ..Default::default() };
+    let mut selection = super::check_in::Saved { choice, backups, agent_choice, ..Default::default() };
+    if n.kind == RunKind::Chat && !model_chat && (inherits_agent || follows_chat) {
+        super::pool::admit(tx, ws, &n.conversation_id, &n.agent_id, &mut selection)?;
+    }
     tx.execute(
         "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,channel_request_id,automatic_handoff,people)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22,?23,?24,?25)",

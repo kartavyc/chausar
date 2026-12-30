@@ -1,6 +1,8 @@
 //! Where the agent harness gets something to think with: `k.ext::<ProviderHub>()`.
 
 mod backup;
+mod pool;
+pub use pool::PoolMember;
 
 use crate::backend::Backend;
 use crate::fault;

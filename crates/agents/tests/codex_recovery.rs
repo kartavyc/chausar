@@ -15,6 +15,8 @@ mod accounts;
 mod grouped;
 #[path = "codex_recovery/limits.rs"]
 mod limits;
+#[path = "codex_recovery/pool.rs"]
+mod pool;
 #[path = "codex_recovery/program.rs"]
 mod program;
 

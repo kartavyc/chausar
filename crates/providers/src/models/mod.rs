@@ -504,6 +504,9 @@ impl Backend for Api {
         }
         Some(Arc::new(Self { workspace: Some(workspace.into()), ..self.clone() }))
     }
+    fn quota_service(&self) -> Option<Kind> {
+        self.reports_quota().then_some(self.kind)
+    }
     fn fallback_quota(&self, workspace: &str, model: &str) -> Option<(Kind, u16)> {
         Some((self.kind, self.quota.remaining(workspace, model, now())?))
     }

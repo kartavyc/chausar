@@ -8,6 +8,16 @@ export const hi: Words = {
   "Change local script access": "स्थानीय स्क्रिप्ट की पहुँच बदलें",
   "Only the owner on this computer can change local script access.":
     "इस कंप्यूटर पर सिर्फ़ मालिक स्थानीय स्क्रिप्ट की पहुँच बदल सकते हैं।",
+  "Only the owner on this computer can review AI accounts for new chats.":
+    "इस कंप्यूटर पर सिर्फ़ मालिक नई चैट के लिए AI खाते जाँच सकते हैं।",
+  "Review accounts for new chats": "नई चैट के लिए खाते जाँचें",
+  "Choose accounts for new chats": "नई चैट के लिए खाते चुनें",
+  "Review the accounts in the agent’s settings or choose an AI in this chat.":
+    "एजेंट की सेटिंग में खाते जाँचें या इस चैट में कोई AI चुनें।",
+  "No approved AI account has a current limit with room left.":
+    "किसी भी मंज़ूर किए गए AI खाते की मौजूदा जानकारी में सीमा बची नहीं दिख रही है।",
+  "Refresh the limits in AI settings and start a new chat, or choose an AI here.":
+    "AI सेटिंग में सीमाएँ दोबारा जाँचकर नई चैट शुरू करें या यहीं कोई AI चुनें।",
   "Change opening plan preferences": "काम शुरू करने से पहले योजना दिखाने की पसंद बदलें",
   "See opening plan preferences": "काम शुरू करने से पहले योजना दिखाने की पसंद देखें",
   "Allow the reviewed increase in agent access": "एजेंट की जाँची गई अतिरिक्त पहुँच की अनुमति दें",

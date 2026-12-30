@@ -155,7 +155,9 @@ impl Backend for Codex {
                 );
             }
         }
-        if self.named.is_some() {
+        // Bind the plan reading to the same personal login, including the
+        // built-in account when it competes with a named login.
+        if self.named.is_some() || super::recovery::can_continue(&account) {
             let same = s.call("account/read", json!({"refreshToken":false})).await.is_ok_and(|now| {
                 now["account"] == account["account"] && self.check_login(&now, true).is_ok()
             });

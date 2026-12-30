@@ -126,6 +126,20 @@ struct TurnTools {
 
 #[async_trait::async_trait]
 impl ToolHost for TurnTools {
+    fn check_codex_login(&self, digest: Option<&str>) -> Result<()> {
+        if !super::pool::bound(&self.run) {
+            return Ok(());
+        }
+        let hub = self.ctx.k.ext::<ProviderHub>().ok_or_else(super::pool::changed)?;
+        self.ctx.read(|db| {
+            if digest.is_some_and(|d| hub.matches_personal_login(db, &self.provider.provider_id, d)) {
+                Ok(())
+            } else {
+                Err(super::pool::changed())
+            }
+        })
+    }
+
     fn conversation_scope(&self) -> Option<(&str, &str)> {
         self.chat_scope.then_some((&self.run.conversation_id, &self.run.agent_id))
     }
@@ -225,6 +239,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         }
     };
 
+    if super::pool::bound(&run) {
+        k.db().read(|db| super::pool::check(db, &hub, &run, &r, true))?;
+    }
     // A grant or the client itself may have changed again since the timer ran.
     // A deadline alone never proves a replacement can receive the conversation.
     if let Some(old) = &run.limited
@@ -274,7 +291,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
+    // Native compaction and a separate summary cannot verify the live login.
     if independent.is_none()
+        && !super::pool::bound(&run)
         && !answer_only
         && (s.id.is_none()
             || s.shared_memory_only
@@ -442,6 +461,23 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         prompt_guard = Some(guard);
     }
     super::reply_recovery::guard(&ctx, &run, &mut prompt_guard)?;
+    // Codex checks inside each native write transaction. HTTP can wait for
+    // a connection and must check again when the body actually leaves.
+    if super::pool::bound(&run) && !hub.is_codex(&r.provider_id) {
+        let prior = prompt_guard.take();
+        let (ctx, run, r, hub) = (ctx.clone(), run.clone(), r.clone(), hub.clone());
+        prompt_guard = Some(Arc::new(move || {
+            if let Some(check) = &prior {
+                check()?;
+            }
+            ctx.read(|db| {
+                if !super::holds(db, &run.id, run.turn)? {
+                    return Err(super::pool::changed());
+                }
+                super::pool::check(db, &hub, &run, &r, true)
+            })
+        }));
+    }
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
     let budget_stop = CancellationToken::new();
@@ -903,6 +939,10 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         return Ok(None); // taken again at once, on what the owner chose meanwhile
     }
     super::reply_recovery::check(ctx, tx, run)?;
+    if super::pool::bound(run) {
+        let hub = ctx.k.ext::<ProviderHub>().ok_or_else(super::pool::changed)?;
+        super::pool::check(tx, &hub, run, r, true)?;
+    }
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;
     let member_route = tx

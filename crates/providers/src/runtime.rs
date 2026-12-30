@@ -170,6 +170,11 @@ pub struct McpAddress {
 /// with tools of its own asks to use one.
 #[async_trait]
 pub trait ToolHost: Send + Sync {
+    /// Check a personal Codex login against the reviewed account before
+    /// opening a thread. Never pass a login name or account response to tools.
+    fn check_codex_login(&self, _label_digest: Option<&str>) -> Result<()> {
+        Ok(())
+    }
     /// Stable local chat and agent identity for routing. Absent for isolated requests.
     fn conversation_scope(&self) -> Option<(&str, &str)> {
         None

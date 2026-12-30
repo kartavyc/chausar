@@ -96,6 +96,13 @@ pub(super) fn run() {
                 "thread":{"id":thread}, "activePermissionProfile":{"id":p["config"]["default_permissions"]}, "model":"model-a"
             })),
             "thread/inject_items" if mode == "recovered" => ok(json!({})),
+            "thread/inject_items" if mode == "answer" => ok(json!({})),
+            "thread/resume" if mode == "answer" => {
+                assert!(thread.starts_with(&format!("thread-{account}")));
+                ok(
+                    json!({"thread":{"id":thread},"activePermissionProfile":{"id":p["config"]["default_permissions"]},"model":"model-a"}),
+                )
+            }
             "thread/start" => {
                 let cwd = p["cwd"].as_str().unwrap();
                 probe = !cwd.contains("/Agents/") && !cwd.contains("\\Agents\\");
@@ -129,6 +136,18 @@ pub(super) fn run() {
                         json!({"method":"turn/completed","params":{"threadId":thread,"turn":result}})
                     );
                     continue;
+                }
+                if mode == "answer" {
+                    println!(
+                        "{}",
+                        json!({"method":"thread/tokenUsage/updated","params":{"threadId":thread,"turnId":turn,
+                        "tokenUsage":{"last":{"totalTokens":14,"inputTokens":10,"outputTokens":4}}}})
+                    );
+                    println!(
+                        "{}",
+                        json!({"method":"turn/completed","params":{"threadId":thread,"turn":{
+                        "id":turn,"status":"completed","items":[{"id":"final","type":"agentMessage","text":format!("Reply for {name}")}]}}})
+                    );
                 }
                 if mode == "lost" {
                     std::io::stdout().flush().unwrap();

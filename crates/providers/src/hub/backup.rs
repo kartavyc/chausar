@@ -4,7 +4,7 @@ use super::{Connection, ProviderHub, Resolved, store};
 use crate::models::Kind;
 
 impl ProviderHub {
-    fn quota(&self, db: &Connection, resolved: &Resolved) -> Option<(Option<Kind>, String, u16)> {
+    pub(super) fn quota(&self, db: &Connection, resolved: &Resolved) -> Option<(Option<Kind>, String, u16)> {
         let entry = self.entry(&resolved.provider_id)?;
         if entry.client_id != resolved.client_id
             || !std::sync::Arc::ptr_eq(&entry.runtime, &resolved.base_runtime)

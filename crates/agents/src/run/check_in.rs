@@ -23,6 +23,8 @@ pub(super) struct Saved {
     /// The original agent preference for this run. Explicit chat and request choices omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_choice: Option<Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<super::pool::Route>,
     /// Set aside while the owner has one AI for every agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<super::required_ai::Own>,

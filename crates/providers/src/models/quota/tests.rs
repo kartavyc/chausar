@@ -109,6 +109,15 @@ async fn only_current_permitted_shared_backups_compete_after_the_owner_opts_in()
             })
             .unwrap();
     }
+    k.db()
+        .write(|tx| {
+            store::set_default(tx, &Choice { provider_id: Some("first".into()), ..Default::default() })
+        })
+        .unwrap();
+    let candidates = || k.db().read(|db| hub.primary_pool(db, ws)).unwrap();
+    let roster = candidates();
+    assert_eq!(roster.iter().map(|m| m.remaining).collect::<Vec<_>>(), [Some(1000), Some(8000), Some(9000)]);
+    let approved = roster[1].revision.clone();
     let select = |own: &[Choice], shared, tried: &[String]| {
         k.db().read(|db| hub.fallback_in(db, ws, own, shared, tried)).unwrap().map(|r| r.provider_id)
     };
@@ -151,16 +160,20 @@ async fn only_current_permitted_shared_backups_compete_after_the_owner_opts_in()
     second.observe_quota("sample", &headers(10), now());
     assert_eq!(select(&[], true, &[]).as_deref(), Some("first"));
     second.observe_quota("sample", &headers(80), now() - MINUTE);
+    assert_eq!(candidates()[1].remaining, None);
+    assert_eq!(candidates()[1].revision, approved);
     assert_eq!(select(&[], true, &[]).as_deref(), Some("first"));
     second.observe_quota("sample", &headers(80), now());
     let other = client("second", ws, Kind::Anthropic);
     other.observe_quota("sample", &anthropic("2099-01-01T00:00:00Z"), now());
     hub.add_backend("second", "second", "second", Arc::new(other));
+    assert!(!candidates().iter().any(|m| m.name == "second"));
     assert_eq!(select(&[], true, &[]).as_deref(), Some("first"));
     hub.add_backend("second", "second", "second", Arc::new(second));
     k.db().write(|tx| store::allow(tx, "second", ws, false)).unwrap();
     assert_eq!(select(&[], true, &[]).as_deref(), Some("first"));
     assert_eq!(select(&[], true, &["first".into()]), None);
+    assert!(!candidates().iter().any(|m| m.name == "second"));
     let removed =
         owner.call(op, json!({"providers":[{"id":"first","model":"sample"}],"previous":own})).await.unwrap();
     assert_eq!(removed["fallback"].as_array().unwrap().len(), 1);

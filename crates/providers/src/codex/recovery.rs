@@ -95,7 +95,7 @@ fn digest(bytes: impl AsRef<[u8]>) -> String {
 // The local protocol identifies a personal ChatGPT login by its email.
 // Never infer one from an API key, a plan label, or an organisation seat
 // (several workspaces can share that same email and plan).
-fn identity(response: &Value) -> Option<(String, String)> {
+pub(super) fn identity(response: &Value) -> Option<(String, String)> {
     let a = &response["account"];
     let email = a["email"].as_str()?;
     let (user, domain) = email.split_once('@')?;

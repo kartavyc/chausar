@@ -198,6 +198,9 @@ pub(super) fn bind(tx: &Tx, hub: &ProviderHub, run: Run) -> Result<Run> {
     if a.profile.wait_for_ai || *want != crate::agent::ai_choice(&a.profile) {
         return Ok(run);
     }
+    if let Some(bound) = super::pool::bind(tx, hub, &run, &a)? {
+        return Ok(bound);
+    }
     let Some(mut held) = saved(tx, &a.id)?.filter(|held| held.preference == *want) else { return Ok(run) };
     let primary = hub.resolve_in(tx, &run.workspace_id, want).ok();
     if let Some(primary) = &primary {

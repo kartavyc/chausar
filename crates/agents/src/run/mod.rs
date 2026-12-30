@@ -22,6 +22,7 @@ mod native;
 pub(crate) mod notices;
 pub(crate) mod outside;
 mod paid_media;
+mod pool;
 pub(crate) mod removed;
 mod reopen;
 mod reply_recovery;
@@ -150,6 +151,8 @@ pub struct Run {
     pub(crate) backups: Option<Vec<Choice>>,
     #[serde(skip)]
     pub(crate) agent_choice: Option<Choice>,
+    #[serde(skip)]
+    pool: Option<pool::Route>,
     /// What it would run on without the owner's one AI for every agent.
     #[serde(skip)]
     pub(crate) own_ai: Option<required_ai::Own>,
@@ -244,6 +247,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         choice: saved.choice,
         backups: saved.backups,
         agent_choice: saved.agent_choice,
+        pool: saved.pool,
         own_ai: saved.own,
         check_in: saved.check_in,
         limited: saved.limited,
@@ -375,6 +379,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.machine::<RunMachine>();
     s.machine::<waits::WaitMachine>();
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::AgentWaits(delays::current)));
+    pool::register(s);
     reply_recovery::register(s);
     waits::register(s);
     outside::register(s);

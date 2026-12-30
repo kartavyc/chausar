@@ -15,10 +15,12 @@ pub(crate) struct Own {
     backups: Option<Vec<Choice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_choice: Option<Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pool: Option<super::pool::Route>,
 }
 impl Own {
     pub(super) fn of(choice: Choice) -> Self {
-        Self { choice, backups: None, agent_choice: None }
+        Self { choice, backups: None, agent_choice: None, pool: None }
     }
 }
 
@@ -46,6 +48,7 @@ pub(super) fn bind(tx: &Tx, id: &str) -> Result<Run> {
                 choice: run.choice.clone(),
                 backups: run.backups.clone(),
                 agent_choice: run.agent_choice.clone(),
+                pool: run.pool.clone(),
             });
             Saved { choice: rule, own: Some(own), ..Default::default() }
         }
@@ -53,6 +56,7 @@ pub(super) fn bind(tx: &Tx, id: &str) -> Result<Run> {
             choice: own.choice.clone(),
             backups: own.backups.clone(),
             agent_choice: own.agent_choice.clone(),
+            pool: own.pool.clone(),
             ..Default::default()
         },
         _ => return Ok(run),

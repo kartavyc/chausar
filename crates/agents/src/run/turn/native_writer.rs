@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 impl TurnTools {
     pub(super) fn native_prompt(&self, writable: bool) -> Result<DispatchGuard> {
-        let check = self.native_authorization(writable, None)?;
+        let check = self.native_authorization(writable, None, true)?;
         let db = self.ctx.k.db().clone();
         let actor = self.ctx.actor.to_string();
         let (run, provider) = (self.run.clone(), self.provider.provider_id.clone());
@@ -41,7 +41,7 @@ impl TurnTools {
         let request_id = act
             .map(|act| act.request_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(stopped))
             .transpose()?;
-        let check = self.native_authorization(true, act.map(crate::permit::act_facts))?;
+        let check = self.native_authorization(true, act.map(crate::permit::act_facts), false)?;
         let db = self.ctx.k.db().clone();
         let actor = self.ctx.actor.to_string();
         db.write_as(&actor, |tx| {
@@ -67,6 +67,7 @@ impl TurnTools {
         &self,
         writable: bool,
         facts: Option<Facts>,
+        prompt: bool,
     ) -> Result<impl Fn(&Tx) -> Result<()> + use<>> {
         let ctx = self.ctx.clone();
         let hub = ctx.k.ext::<ProviderHub>().ok_or_else(stopped)?;
@@ -82,6 +83,7 @@ impl TurnTools {
             {
                 return Err(stopped());
             }
+            crate::run::pool::check(tx, &hub, &run, &provider, prompt)?;
             if writable
                 && (!native_ceiling
                     || !crate::toolbox::native_tools(tx, &run)?

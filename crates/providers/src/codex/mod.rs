@@ -535,6 +535,7 @@ impl Codex {
         let login = Login::read(s.clone(), self.changed.subscribe()).await?;
         let account = &login.account;
         self.check_login(account, false)?;
+        req.tools.check_codex_login(recovery::identity(account).as_ref().map(|(_, label)| label.as_str()))?;
         let reopen = match req.reopen.take() {
             Some(check) => match check.verified(account) {
                 Some(true) if req.session.as_deref().is_some_and(ours) => Some(Arc::new(check)),
