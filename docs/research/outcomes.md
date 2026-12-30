@@ -390,6 +390,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workspaces → Add on a paired computer | Create a workspace on a known host while keeping the current one open. Reopen it after restart and refuse a member in Hindi. | workspace-elsewhere | 2 | elsewhere.png reopened.png |
 | Permissions → Shared spending | Check precise currency amounts in two workspaces. Refuse stale changes and keep limits away from paired devices. | spending-limit | 2 | |
 | Permissions → Concurrent spending reviews | Settle a pending receipt between reviews. Remove a paired owner and archive an open workspace. | spending-limit-change | 2 | |
+| Settings → Local scripts | Turn off local scripts, enable one agent, restart and return to the server setting in Hindi. | script-defaults | 1 | |
 | Team → Delegate access | Give a member admin access to a shared workspace. End it while the Hindi history view is open and verify it stays closed after reload. | team-admin | 1 | team-history-hi.png |
 | Team → Owner devices | Review paired owners, cancel, handle a changed list and end only the selected access from the host. | team-owner-access | 1 | |
 | Mail → Member review | Grant and remove one device’s ability to review waiting mail without sending it. | member-mail-permission | 1 | |
