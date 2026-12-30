@@ -426,6 +426,9 @@ fn recover(k: &Kernel, w: &Work, c: &Call, summary: Option<&str>) -> Result<Opti
             {
                 return Ok(Some(unclear(&r.id, &r.summary)));
             }
+            if let Some(out) = receipts.iter().rev().find_map(|r| github_result(&w.run, &w.step, r)) {
+                return Ok(Some(Verdict::out(out)));
+            }
             // Asking again with the same key only returns what is already known. Without a key, the
             // receipt is the answer.
             if !c.keyed
@@ -437,6 +440,49 @@ fn recover(k: &Kernel, w: &Work, c: &Call, summary: Option<&str>) -> Result<Opti
         }
         Ok((!c.keyed).then(|| check(summary.unwrap_or(&c.spec.title))))
     })
+}
+
+/// A checked GitHub receipt is the result of this one connector step. A yes
+/// without a provider reply carries no invented issue number or comment ID.
+/// Never borrow an answer from a different run or another pass with a shared key.
+pub(super) fn github_result(run: &Run, step: &Step, r: &external::Receipt) -> Option<Value> {
+    let call = step.input.as_ref()?;
+    if r.state != ReceiptState::Confirmed
+        || !step.kind.is_tool()
+        || !matches!(
+            r.tool.as_str(),
+            "github.comment"
+                | "github.create_issue"
+                | "github.review"
+                | "github.add_labels"
+                | "github.remove_label"
+        )
+        || call["tool"] != r.tool
+        || r.workspace_id.as_ref() != Some(&run.workspace_id)
+        || r.run_id.as_ref() != Some(&run.id)
+        || r.step.as_deref() != Some(&step.tag())
+    {
+        return None;
+    }
+    let mut input = call["input"].clone();
+    if input["key"].as_str().is_none_or(|s| s.trim().is_empty()) {
+        input["key"] = json!(format!("wf:{}:{}", run.id, step.tag()));
+    }
+    if r.key != format!("{}:{}", r.tool, input["key"].as_str()?) {
+        return None;
+    }
+    let mut saved = r.request.clone();
+    let fields = saved.as_object_mut()?;
+    fields.remove("github");
+    if !input["connection_id"].is_string() {
+        fields.remove("connection_id");
+    }
+    if saved != input {
+        return None;
+    }
+    let mut out = r.response.clone().unwrap_or_else(|| json!({"result": null}));
+    out.as_object_mut()?.insert("receipt_id".into(), json!(r.id));
+    Some(out)
 }
 
 /// A confirmed HTTP write with no response was checked by the owner. The receipt

@@ -11,7 +11,7 @@ mod standard;
 pub(crate) use filters::{preview, valid};
 
 use crate::def::{HookCheck, HookFilter, Kind, TriggerConfig};
-use crate::engine::store::Source;
+use crate::engine::store::{Options, Source};
 use crate::hands::Hands;
 use crate::library;
 use crate::trigger::{self, Trigger};
@@ -385,7 +385,7 @@ pub(crate) fn local(tx: &Tx, t: &Trigger, key: &str, body: Value, starters: Hand
         return Ok(Delivery::Filtered);
     }
     // Only a signed delivery says which issue or pull request it is about.
-    fire(tx, t, key, input, starters, None)
+    fire(tx, t, key, input, starters, Options::default())
 }
 
 fn fire(
@@ -394,10 +394,32 @@ fn fire(
     key: &str,
     input: Value,
     starters: Hands,
-    item: Option<String>,
+    options: Options,
 ) -> Result<Delivery> {
-    let run = trigger::fire_about(tx, t, Source::Webhook, key, input, None, starters, item)?;
+    let run = trigger::fire_about(tx, t, Source::Webhook, key, input, None, starters, options)?;
     Ok(run.map_or(Delivery::Duplicate, Delivery::Started))
+}
+
+/// A delivery can have waited in line while the owner recovered a lost reply.
+/// Recheck immutable GitHub IDs before starting it. A later label decision
+/// cannot explain an earlier queued label event.
+pub(crate) fn confirmed_while_queued(tx: &Tx, run: &crate::engine::store::Run) -> Result<bool> {
+    if run.cause.source != Source::Webhook || run.options.item.is_none() || run.options.retry_of.is_some() {
+        return Ok(false);
+    }
+    let Some(change) = github::Event::read(&run.input["body"]).and_then(|e| e.change()) else {
+        return Ok(false);
+    };
+    if !matches!(change.what, own::What::New { .. }) {
+        return Ok(false);
+    }
+    let id: Option<String> =
+        tx.query_row("SELECT min(trigger_id) FROM workflow_fires WHERE run_id=?", [&run.id], |r| r.get(0))?;
+    let Some(id) = id else { return Ok(false) };
+    let Some(t) = trigger::get(tx, &id)? else { return Ok(false) };
+    Ok(t.workspace_id == run.workspace_id
+        && Some(&t.workflow_id) == run.workflow_id.as_ref()
+        && own::find(tx, &t, &change)?.is_some())
 }
 
 fn accept(
@@ -492,7 +514,12 @@ fn accept(
             Some(n) => format!("call:{}", n.chars().take(300).collect::<String>()),
             None => format!("call:{}", chausar_kernel::new_id("in")),
         };
-        Ok(Ok(Answer::Did(fire(tx, &current, &key, input, vec![], item)?)))
+        let github_receipt = match &change {
+            Some(change) if item.is_some() => own::pending(tx, &current, change, &input["body"])?,
+            _ => None,
+        };
+        let options = Options { item, github_receipt, ..Options::default() };
+        Ok(Ok(Answer::Did(fire(tx, &current, &key, input, vec![], options)?)))
     })
 }
 

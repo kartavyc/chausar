@@ -17,10 +17,13 @@ const AT_ONCE: u32 = 20;
 const IN_LINE: u32 = 1000;
 /// Whether run `q` has to let another run about the same issue or pull request go first. A run that
 /// waits, for an approval or anything else, still has its turn. One that failed has given it up.
-const BEHIND: &str = "EXISTS(SELECT 1 FROM workflow_runs o WHERE o.workflow_id=q.workflow_id AND o.id<>q.id
+const BEHIND: &str = "(EXISTS(SELECT 1 FROM receipts r
+     WHERE r.id=q.options->>'$.github_receipt[0]' AND r.workspace_id=q.workspace_id
+     AND r.attempts=q.options->>'$.github_receipt[1]' AND r.state IN ('sending','uncertain'))
+     OR EXISTS(SELECT 1 FROM workflow_runs o WHERE o.workflow_id=q.workflow_id AND o.id<>q.id
      AND o.parent_step_id IS NULL AND o.mode='live' AND o.state IN ('queued','running','waiting')
      AND o.options->>'$.item'=q.options->>'$.item'
-     AND (o.state<>'queued' OR (o.created_at,o.rowid)<(q.created_at,q.rowid)))";
+     AND (o.state<>'queued' OR (o.created_at,o.rowid)<(q.created_at,q.rowid))))";
 /// How deep workflows may start workflows.
 const DEPTH: u32 = 8;
 
@@ -149,6 +152,10 @@ pub fn admit(tx: &Tx, workflow_id: &str) -> Result<()> {
             .optional()?;
         let Some(id) = next else { break };
         let mut flow = Flow::open(tx, &id)?;
+        if crate::hooks::confirmed_while_queued(tx, &flow.run)? {
+            flow.cancel("GitHub confirmed this workflow made the change.")?;
+            continue;
+        }
         if !room(tx, &flow.run, &flow.plan)? {
             break;
         }

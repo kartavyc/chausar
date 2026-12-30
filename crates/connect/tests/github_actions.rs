@@ -66,6 +66,9 @@ async fn add(State(g): G, b: axum::Json<Value>) -> R {
             all.push(l);
         }
     }
+    if *g.lost.lock().unwrap() {
+        return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({})));
+    }
     g.labelled()
 }
 async fn remove(State(g): G, Path((n, label)): Path<(u64, String)>) -> R {
@@ -80,6 +83,9 @@ async fn remove(State(g): G, Path((n, label)): Path<(u64, String)>) -> R {
         all.retain(|l| *l != label);
         all.len() < before
     };
+    if *g.lost.lock().unwrap() {
+        return (StatusCode::OK, axum::Json(Value::Null));
+    }
     if had { g.labelled() } else { missing("Label does not exist") }
 }
 /// What GitHub does when no label is named. Nothing here may ever reach it.
@@ -265,5 +271,51 @@ async fn a_receipt_says_which_labels_really_changed_and_from_which_account() {
 
     let sent = owner.call("receipts.list", json!({})).await.unwrap();
     assert!(sent.to_string().contains("4242"), "kept with the receipt: {sent}");
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn current_labels_cannot_prove_which_request_changed_them() {
+    let (k, owner, g) = setup().await;
+    *g.lost.lock().unwrap() = true;
+    let remove = json!({"repo":"asha-weaves/shop","number":7,"label":"needs review","key":"take"});
+    for (tool, input, verb) in
+        [("github.add_labels", labels("put"), "add"), ("github.remove_label", remove, "remove")]
+    {
+        let lost = owner.call(tool, input.clone()).await.unwrap_err();
+        assert_eq!(lost.code, Code::Uncertain);
+        let id = &lost.data.unwrap()["receipt_id"];
+        owner.call("connections.check_github_action", json!({"id":id,"attempt":1})).await.unwrap_err();
+        assert_eq!(owner.call(tool, input.clone()).await.unwrap_err().code, Code::Uncertain);
+        let receipt =
+            owner.call("receipts.settle", json!({"id":id,"attempt":1,"happened":true})).await.unwrap();
+        assert!(receipt["response"].is_null());
+        let result = owner.call(tool, input).await.unwrap();
+        assert_eq!(result["receipt_id"], *id);
+        assert!(result["account_id"].is_null());
+        assert_eq!(g.seen(verb).len(), 1);
+    }
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replacement_account_with_the_same_name_needs_new_approval() {
+    let (k, owner, g) = setup().await;
+    let pending =
+        testkit::agent(&k, "agent_dev").call("github.review", approve("account")).await.unwrap_err();
+    let id = pending.data.unwrap()["approval_id"].as_str().unwrap().to_string();
+    let seen = testkit::seen(&id);
+    owner
+        .write(|tx| {
+            tx.execute(
+                "UPDATE connections SET account=json_set(account,'$.id','9001') WHERE connector='github'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let err = owner.call("approvals.answer", json!({"id":id,"seen":seen,"approve":true})).await.unwrap_err();
+    assert_eq!(err.code, Code::Conflict);
+    assert!(g.seen("review").is_empty());
     k.shutdown().await;
 }

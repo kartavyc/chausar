@@ -385,3 +385,112 @@ async fn work_it_hands_to_a_workflow_or_an_agent_is_its_own_too() {
     hook.starts(&b, &comment("created", 558)).await;
     b.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checked_approved_comment_finishes_once_and_only_its_queued_event_is_skipped() {
+    let (b, g) = bench().await;
+    let hook = Hook::live(&b, act("github.comment", json!({"body": "Thanks"}))).await;
+    g.lost.store(true, SeqCst);
+    let run = hook.post(&opened()).await.1["run_id"].as_str().unwrap().to_string();
+    let view = b.until(&run, &["waiting"]).await;
+    let id = view["waits"][0]["key"].as_str().unwrap().strip_prefix("approval:").unwrap().to_string();
+    b.op("approvals.answer", json!({"id":id,"seen":testkit::seen(&id),"approve":true})).await;
+    testkit::eventually("approval to give way to receipt review", || {
+        b.sql("SELECT state FROM receipts") == ["uncertain"]
+            && b.sql("SELECT state FROM approvals") == ["failed"]
+    })
+    .await;
+    let receipt = b.sql("SELECT id FROM receipts").pop().unwrap();
+    let echo = hook.post(&comment("created", 555)).await.1["run_id"].as_str().unwrap().to_string();
+    let other = hook.post(&comment("created", 900)).await.1["run_id"].as_str().unwrap().to_string();
+    assert_eq!(b.sql("SELECT count(*) FROM workflow_runs WHERE state='queued'"), ["2"]);
+    // Model the connector's successful read-back transaction, including the provider ID.
+    b.k.db()
+        .write(|tx| {
+            tx.execute(
+                "UPDATE receipts SET response=? WHERE id=?",
+                (json!({"id":"555","url":url(555)}).to_string(), &receipt),
+            )?;
+            chausar_kernel::external::settle(tx, &receipt, true, None)?;
+            Ok(())
+        })
+        .unwrap();
+    b.until(&run, &["done"]).await;
+    b.until(&echo, &["cancelled"]).await;
+    let waiting = b.until(&other, &["waiting"]).await;
+    assert!(waiting["waits"][0]["key"].as_str().unwrap().starts_with("approval:"));
+    assert_eq!(b.sql("SELECT count(*) FROM approvals"), ["2"], "only the unrelated event asks again");
+    assert_eq!(g.made.load(SeqCst), 1);
+    b.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_id_on_another_item_or_server_does_not_hide_an_event() {
+    let (b, _) = bench().await;
+    allowed(&b);
+    let hook = Hook::live(&b, act("github.comment", json!({"body":"Thanks"}))).await;
+    hook.starts(&b, &opened()).await;
+    let mut elsewhere = comment("created", 555);
+    elsewhere["issue"]["number"] = json!(8);
+    hook.starts(&b, &elsewhere).await;
+    let mut remote = comment("created", 555);
+    remote["comment"]["html_url"] = json!("https://elsewhere.invalid/sample/shop/issues/7#issuecomment-555");
+    hook.starts(&b, &remote).await;
+    hook.own(&comment("created", 555)).await;
+    b.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_issue_waits_for_the_exact_attempt_but_a_copied_reference_is_not_proof() {
+    use sha2::Digest;
+    let (b, _) = bench().await;
+    allowed(&b);
+    let hook = Hook::live(&b, act("github.comment", json!({"body":"Thanks"}))).await;
+    let run = hook.starts(&b, &opened()).await;
+    let ws = testkit::first_workspace(&b.k);
+    let ctx = b.k.ctx(
+        Actor::Workflow {
+            workflow_id: "sample".into(),
+            run_id: run,
+            step: Some("another".into()),
+            reach: None,
+        },
+        Some(&ws),
+    );
+    let words = json!("Check stock\n\n<!-- chausar:fixture -->");
+    let digest = hex::encode(Sha256::digest(words.to_string()));
+    let request =
+        json!({"repo":"sample/shop","title":"Stock","github":{"account":ASHA,"body_digest":digest}});
+    let lost = ctx
+        .external("github.create_issue", "github.create_issue:stock", "Stock", request, || async {
+            Dispatch::Unknown("No answer".into())
+        })
+        .await
+        .unwrap_err();
+    let id = lost.data.unwrap()["receipt_id"].as_str().unwrap().to_string();
+    let make = |number: u64| {
+        let mut e = event("opened", "issue", number, ASHA);
+        e["issue"]["title"] = json!("Stock");
+        e["issue"]["body"] = words.clone();
+        e["issue"]["html_url"] = json!(format!("https://github.com/sample/shop/issues/{number}"));
+        e
+    };
+    let queued = hook.post(&make(9)).await.1["run_id"].as_str().unwrap().to_string();
+    let copied = hook.post(&make(10)).await.1["run_id"].as_str().unwrap().to_string();
+    let mut different = make(11);
+    different["issue"]["body"] = json!("Check stock");
+    hook.starts(&b, &different).await;
+    assert_eq!(b.sql("SELECT count(*) FROM workflow_runs WHERE state='queued'"), ["2"]);
+    b.k.db()
+        .write(|tx| {
+            let result =
+                json!({"id":"7009","number":9,"url":make(9)["issue"]["html_url"],"account_id":"4242"});
+            tx.execute("UPDATE receipts SET response=? WHERE id=?", (result.to_string(), &id))?;
+            chausar_kernel::external::settle(tx, &id, true, None)?;
+            Ok(())
+        })
+        .unwrap();
+    b.until(&queued, &["cancelled"]).await;
+    b.until(&copied, &["done"]).await;
+    b.k.shutdown().await;
+}

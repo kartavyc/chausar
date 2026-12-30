@@ -280,7 +280,32 @@ impl Subscriber for Listener {
                     gone(k.db().write_as(ME, |tx| super::agent_approval::stop_late_agent(tx, &e.entity_id)))?;
                 }
             }
-            ("receipts", "state") => heard(k, &format!("receipt:{}", e.entity_id))?,
+            ("receipts", "state") => {
+                heard(k, &format!("receipt:{}", e.entity_id))?;
+                if !matches!(to, "sending" | "uncertain")
+                    && let Some(ws) = &e.workspace_id
+                {
+                    // A signed echo of a newly opened issue can be waiting in
+                    // another item's queue, even if the sending run was stopped.
+                    let waiting = k.db().read(|db| {
+                        let mut q = db.prepare_cached(
+                            "SELECT DISTINCT workflow_id FROM workflow_runs WHERE workspace_id=?1
+                             AND state='queued' AND options->>'$.github_receipt[0]'=?2
+                             AND EXISTS (SELECT 1 FROM receipts WHERE id=?2 AND tool LIKE 'github.%')",
+                        )?;
+                        Ok(q.query_map([ws, &e.entity_id], |r| r.get::<_, String>(0))?
+                            .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?)
+                    })?;
+                    for id in waiting {
+                        k.db().write_as(ME, |tx| {
+                            tx.enqueue(
+                                chausar_kernel::NewJob::new(ws, "workflows.admit", json!({"id":id}))
+                                    .attempts(10),
+                            )
+                        })?;
+                    }
+                }
+            }
             ("runs", "state") if !matches!(to, "queued" | "working" | "waiting" | "checking") => {
                 heard(k, &format!("agent_run:{}", e.entity_id))?;
             }

@@ -147,6 +147,8 @@ pub fn uncertain(r: &Receipt) -> Error {
         .data(serde_json::json!({ "receipt_id": r.id }))
 }
 
+pub type ReceiptCheck = fn(&Receipt, &Value) -> Result<()>;
+
 #[derive(Default)]
 pub struct ReceiptOptions {
     pub payment: Option<crate::policy::spending::Payment>,
@@ -208,6 +210,26 @@ impl Ctx {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Dispatch>,
     {
+        self.external_checked(tool, key, summary, request, options, None, f).await
+    }
+
+    /// A connector may bind a key to a specific request and account. Check the old
+    /// intent under the same lock as retry admission, including after owner review.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn external_checked<F, Fut>(
+        &self,
+        tool: &str,
+        key: &str,
+        summary: &str,
+        request: Value,
+        options: ReceiptOptions,
+        check: Option<ReceiptCheck>,
+        f: F,
+    ) -> Result<Receipt>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Dispatch>,
+    {
         let ReceiptOptions { payment, project } = options;
         let ws = self.workspace_opt();
         let prepared = self.k.db().write_as(&self.actor.to_string(), |tx| {
@@ -215,6 +237,9 @@ impl Ctx {
             let old = tx
                 .query_row("SELECT * FROM receipts WHERE coalesce(workspace_id,'')=coalesce(?,'') AND key=?", params![ws, key], load)
                 .optional()?;
+            if let (Some(check), Some(r)) = (check, &old) {
+                check(r, &request)?;
+            }
             match old {
                 Some(r) => match r.state {
                     ReceiptState::Confirmed if payment.is_some() && (r.tool != tool || r.request != request) => {
@@ -231,6 +256,10 @@ impl Ctx {
                             payment.reserve(tx, &r.id)?;
                         }
                         tx.execute("UPDATE receipts SET attempts=attempts+1, request=?, summary=?, error=NULL WHERE id=?", params![request.to_string(), summary, r.id])?;
+                        if check.is_some() {
+                            // Attribute an eventual provider event to the run making this attempt.
+                            tx.execute("UPDATE receipts SET run_id=?,step=? WHERE id=?", params![self.actor.run_id(), self.actor.step(), r.id])?;
+                        }
                         tx.advance::<ReceiptMachine>(&r.id, ReceiptEvent::TryAgain, None)?;
                         self.remember_call(tx, &r.id, r.attempts + 1)?;
                         Ok(Ok(r.id))

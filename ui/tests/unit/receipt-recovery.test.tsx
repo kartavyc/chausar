@@ -11,7 +11,7 @@ const { owner, mutate, panel, buttons } = vi.hoisted(() => ({
 }));
 vi.mock("@/shell/role", () => ({ useOwner: owner }));
 vi.mock("@/shell/panel", () => ({ openPanel: panel }));
-vi.mock("@/engine", () => ({ useAction: () => ({ mutate }) }));
+vi.mock("@/engine", () => ({ useAction: () => ({ mutate }), useHas: () => true }));
 vi.mock("@/i18n", () => ({ t: (s: string) => s }));
 vi.mock("@/kit", () => ({
   Button: ({ children, onClick }: { children: ReactNode; onClick: () => void }) => {
@@ -51,4 +51,22 @@ it("waits for owner permissions and binds manual decisions to the displayed atte
   buttons.get("No, it did not")!();
   expect(mutate).toHaveBeenCalledWith({ id: "r1", happened: false, attempt: 3 });
   expect(renderToStaticMarkup(<Settle receipt={{ ...receipt, key, state: "confirmed" }} />)).toBe("");
+});
+
+it("checks the displayed GitHub attempt and keeps uncertain label changes for manual review", () => {
+  const view = (tool: string, isOwner = true, request: unknown = {}) => {
+    owner.mockReturnValue(isOwner);
+    buttons.clear();
+    return renderToStaticMarkup(<Settle receipt={{ ...receipt, key: "test", tool, request }} />);
+  };
+  const marked = { github: { body_digest: "digest" } };
+  const check = "Check GitHub without sending again";
+  expect(view("github.review", true, marked)).toContain(check);
+  buttons.get(check)!();
+  expect(mutate).toHaveBeenLastCalledWith({ id: "r1", attempt: 3 });
+  expect(view("github.review", false, marked)).toContain("Only the owner");
+  expect(buttons.size).toBe(0);
+  expect(view("github.comment")).not.toContain(check);
+  expect(view("github.remove_label")).toContain("current labels alone");
+  expect(buttons.has(check)).toBe(false);
 });

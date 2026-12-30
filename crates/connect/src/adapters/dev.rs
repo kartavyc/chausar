@@ -4,6 +4,8 @@ use super::*;
 
 // ---------- GitHub ----------
 
+pub(crate) mod recovery;
+
 pub struct GitHub(Manifest);
 
 #[derive(Deserialize, JsonSchema)]
@@ -193,6 +195,9 @@ async fn gh(c: &Conn, r: impl Fn(&chausar_kernel::Secret) -> reqwest::RequestBui
 /// again when it runs, as the owner may have changed it.
 pub(crate) fn github_ready(verb: &str, input: &Value) -> Result<()> {
     match verb {
+        "comment" | "create_issue" => {
+            gh_repo(crate::connector::field(input, "repo")?)?;
+        }
         "review" => {
             let r: Review = parse(input.clone())?;
             gh_repo(&r.repo)?;
@@ -273,6 +278,9 @@ async fn labels_before(c: &Conn, repo: &str, number: &str) -> Result<Vec<String>
             e
         }
     })?;
+    recovery::check_labels(&v).map_err(|_| {
+        Error::unavailable("GitHub did not list the labels. Nothing was sent.").data(json!({"sent":false}))
+    })?;
     Ok(label_names(&v).into_iter().map(str::to_lowercase).collect())
 }
 /// Hold a review to the commit it is about. An approval may have waited while more was pushed.
@@ -338,27 +346,24 @@ impl Connector for GitHub {
             }
             "create_issue" => {
                 let i: NewIssue = parse(input)?;
-                let url = format!("{b}/repos/{}/issues", i.repo);
+                let url = gh_url(c, &i.repo, &["issues"])?;
                 let body = json!({ "title": i.title, "body": i.body, "labels": i.labels });
-                let v = gh(c, |t| c.http().post(&url).bearer_auth(t.expose()).json(&body)).await?;
-                // GitHub leaves out labels that this account may not set.
-                Ok(json!({
-                    "id": v["id"].to_string(), "number": v["number"], "url": v["html_url"],
-                    "added": label_names(&v["labels"]), "account_id": doer(c),
-                }))
+                let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
+                recovery::created(c, verb, &v, None)
             }
             "comment" => {
                 let i: Comment = parse(input)?;
-                let url = format!("{b}/repos/{}/issues/{}/comments", i.repo, i.number);
+                let url = gh_url(c, &i.repo, &["issues", &i.number.to_string(), "comments"])?;
                 let body = json!({ "body": i.body });
-                let v = gh(c, |t| c.http().post(&url).bearer_auth(t.expose()).json(&body)).await?;
-                Ok(json!({ "id": v["id"].to_string(), "url": v["html_url"] }))
+                let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
+                recovery::created(c, verb, &v, None)
             }
             "review" => {
                 let r: Review = parse(input)?;
                 let number = r.number.to_string();
                 let url = gh_url(c, &r.repo, &["pulls", &number, "reviews"])?;
                 still_at(c, &r, &number).await?;
+                recovery::still_connected(c)?;
                 let mut body = json!({
                     "commit_id": r.commit,
                     "event": match r.decision {
@@ -371,7 +376,7 @@ impl Connector for GitHub {
                     body["body"] = json!(w);
                 }
                 let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
-                Ok(json!({ "id": v["id"].to_string(), "url": v["html_url"], "state": v["state"] }))
+                recovery::created(c, verb, &v, Some(&r))
             }
             "add_labels" => {
                 let i: AddLabels = parse(input)?;
@@ -379,8 +384,10 @@ impl Connector for GitHub {
                 let number = i.number.to_string();
                 let url = gh_url(c, &i.repo, &["issues", &number, "labels"])?;
                 let before = labels_before(c, &i.repo, &number).await?;
+                recovery::still_connected(c)?;
                 let body = json!({ "labels": labels });
                 let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
+                recovery::check_labels(&v)?;
                 let now = label_names(&v);
                 let added: Vec<&str> = now
                     .iter()
@@ -396,7 +403,10 @@ impl Connector for GitHub {
                 let i: RemoveLabel = parse(input)?;
                 let url = gh_url(c, &i.repo, &["issues", &i.number.to_string(), "labels", i.label.trim()])?;
                 match gh(c, |t| c.http().delete(url.clone()).bearer_auth(t.expose())).await {
-                    Ok(v) => Ok(json!({ "labels": label_names(&v), "removed": true, "account_id": doer(c) })),
+                    Ok(v) => {
+                        recovery::check_labels(&v)?;
+                        Ok(json!({ "labels": label_names(&v), "removed": true, "account_id": doer(c) }))
+                    }
                     // The same answer code as for an issue that is not there, told apart by its words.
                     Err(e) if e.code == Code::NotFound && e.message.contains("Label does not exist") => {
                         Ok(json!({ "removed": false }))

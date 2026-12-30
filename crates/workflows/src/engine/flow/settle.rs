@@ -191,7 +191,11 @@ impl Flow<'_, '_> {
             (WaitKind::Retry, Signal::Timer) => self.put_back(s, Value::Null),
             (WaitKind::Receipt, Signal::Look) => {
                 let id = w.key.split_once(':').map_or("", |k| k.1);
-                match external::get(self.tx, id)?.state {
+                let receipt = external::get(self.tx, id)?;
+                if let Some(out) = perform::github_result(&self.run, &s, &receipt) {
+                    return self.settle(s, Verdict::out(out));
+                }
+                match receipt.state {
                     ReceiptState::Uncertain | ReceiptState::Sending => Ok(()),
                     // The owner can confirm the write, but cannot restore a lost HTTP
                     // reply. Keep that result null instead of requesting another send.

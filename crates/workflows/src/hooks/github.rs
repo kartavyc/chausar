@@ -180,7 +180,14 @@ impl<'a> Event<'a> {
             _ => return None,
         };
         let repo = b["repository"]["full_name"].as_str()?.to_string();
-        Some(Change { tools, repo, number: on["number"].as_u64()?, what })
+        Some(Change {
+            tools,
+            repo,
+            number: on["number"].as_u64()?,
+            what,
+            sender: b["sender"]["id"].as_u64(),
+            commit: b["review"]["commit_id"].as_str().map(str::to_string),
+        })
     }
 
     /// CI redeliveries can have new timestamps and new delivery IDs. Only runs and

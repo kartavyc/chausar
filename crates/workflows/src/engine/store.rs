@@ -121,6 +121,9 @@ pub struct Options {
     /// same item go one at a time, oldest first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// A signed delivery carrying a reference from a still unresolved write.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_receipt: Option<(String, u32)>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "WorkflowRunError")]

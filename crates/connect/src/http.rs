@@ -79,7 +79,7 @@ pub fn status(service: &str, connector: &str, code: u16, body: &str, retry_after
                 None => "Try again in a minute.".into(),
             })
             .data(json!({ "retry_after": retry_after, "connector": connector })),
-        503 => Error::unavailable(format!("{service} is unavailable right now."))
+        503 if connector != "github" => Error::unavailable(format!("{service} is unavailable right now."))
             .recovery("Try again later.")
             .data(json!({ "sent": false })),
         _ => Error::unavailable(format!("{service} had a problem ({code})."))

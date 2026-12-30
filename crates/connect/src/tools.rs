@@ -2,7 +2,7 @@
 
 mod api_delete;
 
-use crate::adapters::{email, mail::organize};
+use crate::adapters::{dev::recovery as github, email, mail::organize};
 use crate::connection::{self, Connection, ConnectionState};
 use crate::hub::Hub;
 use crate::manifest::{Manifest, SignInKind, Verb};
@@ -355,6 +355,16 @@ pub(crate) async fn send_shown(
     out.extend(chausar_kernel::shown::input_in_words(&rest));
     let content = if direct && let Some(row) = &row {
         email::content(row, input)
+    } else if m.id == "github"
+        && let Some(row) = &row
+    {
+        if github::marked(ctx, &verb.name) {
+            out.push(Shown::new(
+                "GitHub",
+                "Chausar adds a unique reference to the Markdown source to check delivery.",
+            ));
+        }
+        github::content(ctx, row, &verb.name, input)
     } else {
         crate::content_hash(&json!({ "input": input, "words": filled_words }))
     };
@@ -443,9 +453,19 @@ pub(crate) async fn run_checked(
             request["mailbox"] = json!(email::binding(&row));
             request["mail_delivery"] = json!(delivery.as_ref().map(email::Delivery::digest));
         }
+        let github = m.id == "github";
+        if github {
+            github::prepare(&conn, verb, &mut request, &mut input)?;
+            if let Some(id) = ctx.approval() {
+                request["github"]["approval"] = json!(id);
+            }
+        }
         let options = ReceiptOptions { payment: facts.payment, project: Some(connector_result) };
         let receipt = ctx
-            .external_with_options(&tool, &key, &summary, request.clone(), options, || async {
+            .external_checked(&tool, &key, &summary, request.clone(), options, github.then_some(github::same), || async {
+                if github && let Err(e) = github::check_account(&conn, &request) {
+                    return Dispatch::Rejected(e);
+                }
                 if direct && !crate::who::account(ctx, &row.id).is_some_and(|now| {
                     connection::works(&now) && !now.orphaned && email::binding(&now) == email::binding(&row)
                 }) {
@@ -463,7 +483,12 @@ pub(crate) async fn run_checked(
                     Ok(v) if calendar && verb=="create_event" && v["external_id"].as_str().is_none_or(|s|s.trim().is_empty()) =>
                         Dispatch::Unknown("The calendar did not return an event reference. Check the calendar before trying again.".into()),
                     Ok(v) => Dispatch::Confirmed(v),
-                    Err(e) if crate::http::maybe_happened(&e) => Dispatch::Unknown(e.message),
+                    Err(e) if crate::http::maybe_happened(&e) => {
+                        if github && let Ok(answer) = github::lookup(&conn, verb, &request).await {
+                            return Dispatch::Confirmed(answer);
+                        }
+                        Dispatch::Unknown(e.message)
+                    }
                     Err(e) => Dispatch::Rejected(e),
                 }
             })
@@ -477,11 +502,6 @@ pub(crate) async fn run_checked(
         }
         if direct && receipt.request != request {
             return Err(Error::conflict("This key was used for a different email or account."));
-        }
-        // An earlier answer about another issue, review or label is not an answer to this one.
-        if m.id == "github" && receipt.request != request {
-            return Err(Error::conflict("This key was used for a different GitHub action.")
-                .recovery("Use a new key. Nothing was sent this time."));
         }
         Ok(connector_result(&receipt.id, receipt.response.as_ref().unwrap_or(&Value::Null)))
     } else {
@@ -760,6 +780,13 @@ impl ToolSource for Tools {
             && agreed.content != Some(email::content(&row, &input))
         {
             return Err(Error::conflict("The message changed after it was agreed, so nothing was sent."));
+        }
+        if c == "github"
+            && verb.effect.leaves_chausar()
+            && let Some(agreed) = ctx.agreed()?
+            && agreed.content != Some(github::content(ctx, &row, v, &input))
+        {
+            return Err(Error::conflict("The GitHub account or action changed. Check the original receipt."));
         }
         let selected = row.id.clone();
         let mail = (name == "mail.send" && ctx.approval().is_some()).then(|| row.clone());

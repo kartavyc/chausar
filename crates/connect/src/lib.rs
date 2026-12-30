@@ -141,6 +141,7 @@ impl Module for Connect {
         meetings::register(s);
         directory::register(s);
         poll::register(s);
+        adapters::dev::recovery::register(s);
         adapters::mail::attachment::register(s);
         adapters::mail::folder_management::register(s);
         adapters::mail::filing::register(s);

@@ -5,7 +5,8 @@
 //! own comment has to count. A comment, review or issue has an ID, which its receipt keeps. A label
 //! has none, so a receipt that says a label really changed accounts for one such event, soon after.
 //!
-//! An action whose answer was lost proves nothing, so its event is let through.
+//! A matching workflow reference can hold a signed event in line until review.
+//! An uncertain receipt alone never discards it.
 
 use crate::trigger::Trigger;
 use chausar_kernel::external::{self, Receipt, ReceiptState};
@@ -29,6 +30,8 @@ pub(super) struct Change {
     pub repo: String,
     pub number: u64,
     pub what: What,
+    pub sender: Option<u64>,
+    pub commit: Option<String>,
 }
 #[derive(Debug, PartialEq)]
 pub(super) enum What {
@@ -60,7 +63,7 @@ pub(super) fn find(c: &Tx, t: &Trigger, change: &Change) -> Result<Option<Echo>>
     for tool in change.tools {
         match &change.what {
             What::New { id, url } => {
-                for run in made(c, &t.workspace_id, tool, id, url.as_deref(), &change.repo)? {
+                for run in made(c, &t.workspace_id, tool, id, url.as_deref(), change)? {
                     if ours(c, t, &run)? {
                         return Ok(Some(Echo { once: None }));
                     }
@@ -73,6 +76,44 @@ pub(super) fn find(c: &Tx, t: &Trigger, change: &Change) -> Result<Option<Echo>>
                         return Ok(Some(Echo { once: Some(key) }));
                     }
                 }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A new issue can be on a different item from the run that opened it.
+/// Queue its event while the original attempt is open. Even the exact body
+/// digest can only defer it. Only a confirmed provider ID can discard it.
+pub(super) fn pending(tx: &Tx, t: &Trigger, change: &Change, body: &Value) -> Result<Option<(String, u32)>> {
+    use sha2::{Digest, Sha256};
+    let What::New { .. } = change.what else { return Ok(None) };
+    let Some(by) = change.sender else { return Ok(None) };
+    let tool = change.tools[0];
+    let object = match tool {
+        "github.comment" => &body["comment"],
+        "github.review" => &body["review"],
+        "github.create_issue" => &body["issue"],
+        _ => return Ok(None),
+    };
+    let words = &object["body"];
+    if !words.as_str().is_some_and(|s| s.contains("<!-- chausar:")) {
+        return Ok(None);
+    }
+    let digest = hex::encode(Sha256::digest(words.to_string().as_bytes()));
+    for state in [ReceiptState::Sending, ReceiptState::Uncertain] {
+        for r in receipts(tx, &t.workspace_id, tool, state, 0)? {
+            let req = &r.request;
+            if req["github"]["body_digest"] == digest
+                && req["github"]["account"] == by
+                && named(&req["repo"], &change.repo)
+                && (tool == "github.create_issue" || req["number"] == change.number)
+                && (tool != "github.create_issue" || req["title"] == object["title"])
+                && (tool != "github.review"
+                    || named(&req["commit"], change.commit.as_deref().unwrap_or_default()))
+                && belongs(tx, t, &r)?
+            {
+                return Ok(Some((r.id, r.attempts)));
             }
         }
     }
@@ -114,15 +155,24 @@ fn made(
     tool: &str,
     id: &str,
     url: Option<&str>,
-    repo: &str,
+    change: &Change,
 ) -> Result<Vec<String>> {
     // `connect::tools::action_key` starts every key with the tool, which is what the index is on.
     let mut q = c.prepare_cached(
         "SELECT run_id FROM receipts WHERE coalesce(workspace_id,'')=?1 AND key>=?2||':' AND key<?2||';'
          AND tool=?2 AND state='confirmed' AND run_id IS NOT NULL AND response->>'$.id'=?3
-         AND (response->>'$.url'=?4 OR lower(request->>'$.repo')=lower(?5))",
+         AND coalesce(request->>'$.number',response->>'$.number')=?6
+         AND (response->>'$.url'=?4 OR
+              (lower(request->>'$.repo')=lower(?5) AND (?4 IS NULL OR response->>'$.url' IS NULL)))
+         AND (request->>'$.github.account' IS NULL OR
+              (request->>'$.github.account'=?7 AND response->>'$.url'=?4
+               AND (?2<>'github.review' OR lower(request->>'$.commit')=lower(?8))))",
     )?;
-    Ok(q.query_map(params![ws, tool, id, url, repo], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(q.query_map(
+        params![ws, tool, id, url, change.repo, change.number, change.sender, change.commit],
+        |r| r.get(0),
+    )?
+    .collect::<rusqlite::Result<_>>()?)
 }
 fn receipts(c: &Connection, ws: &str, tool: &str, state: ReceiptState, since: Ms) -> Result<Vec<Receipt>> {
     let mut q = c.prepare_cached(

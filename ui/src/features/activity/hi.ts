@@ -88,6 +88,14 @@ export const hi = {
   "{n} earlier updates": "पहले के {n} बदलाव",
   "1 to check": "1 जाँचना है",
   "{n} to check": "{n} जाँचने हैं",
+  "Did this happen on GitHub?": "क्या यह GitHub पर हुआ था?",
+  "Check the issue or pull request history. The current labels alone cannot tell who changed them.":
+    "इश्यू या पुल रिक्वेस्ट का इतिहास देखें। अभी लगे लेबल से पता नहीं चलता कि उन्हें किसने बदला।",
+  "Check the original account and the issue or pull request. A matching message alone is not enough.":
+    "मूल खाते और इश्यू या पुल रिक्वेस्ट को जाँचें। सिर्फ़ संदेश का मिलना काफ़ी नहीं है।",
+  "If you are unsure, leave this open. Choosing No may let the workflow try again.":
+    "अगर पक्का पता नहीं है, तो इसे खुला छोड़ दें। नहीं चुनने पर वर्कफ़्लो फिर कोशिश कर सकता है।",
+  "Check GitHub without sending again": "दोबारा भेजे बिना GitHub पर जाँचें",
   "Did this happen?": "क्या यह हुआ था?",
   "The connection dropped before an answer came. Chausar will not repeat it until you say.":
     "जवाब आने से पहले संपर्क टूट गया। आपके कहने तक Chausar इसे दोहराएगा नहीं।",
