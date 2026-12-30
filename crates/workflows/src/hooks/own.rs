@@ -168,11 +168,12 @@ fn made(
               (request->>'$.github.account'=?7 AND response->>'$.url'=?4
                AND (?2<>'github.review' OR lower(request->>'$.commit')=lower(?8))))",
     )?;
-    Ok(q.query_map(
-        params![ws, tool, id, url, change.repo, change.number, change.sender, change.commit],
-        |r| r.get(0),
-    )?
-    .collect::<rusqlite::Result<_>>()?)
+    // SQLite represents integers as signed 64-bit values. Never truncate an
+    // out-of-range delivery into a different issue or account.
+    let Ok(number) = i64::try_from(change.number) else { return Ok(Vec::new()) };
+    let Ok(sender) = change.sender.map(i64::try_from).transpose() else { return Ok(Vec::new()) };
+    Ok(q.query_map(params![ws, tool, id, url, change.repo, number, sender, change.commit], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
 }
 fn receipts(c: &Connection, ws: &str, tool: &str, state: ReceiptState, since: Ms) -> Result<Vec<Receipt>> {
     let mut q = c.prepare_cached(
