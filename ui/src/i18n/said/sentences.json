@@ -845,6 +845,14 @@
       "crate": "connect"
     },
     {
+      "text": "A reply may still be on its way. Check delivery in Inbox before preparing another answer.",
+      "crate": "connect"
+    },
+    {
+      "text": "A reply was already sent. Check the conversation in Inbox before following up.",
+      "crate": "connect"
+    },
+    {
       "text": "A report page cannot be revised from a comment.",
       "crate": "dashboards"
     },
@@ -927,6 +935,10 @@
     {
       "text": "A table needs between 1 and 30 columns.",
       "crate": "agents"
+    },
+    {
+      "text": "A team reply is already prepared. Review it in Inbox or discard it there before preparing another answer.",
+      "crate": "connect"
     },
     {
       "text": "A teammate ({id})",
@@ -25415,6 +25427,10 @@
     {
       "text": "This review email is out of date. Prepare it again.",
       "crate": "careers"
+    },
+    {
+      "text": "This review is out of date. Check the latest customer message in Inbox and review the team answer again.",
+      "crate": "connect"
     },
     {
       "text": "This role can no longer go ahead. {text}",
