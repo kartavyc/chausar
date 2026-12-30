@@ -27,6 +27,7 @@ import {
 import { useOwner } from "@/shell/role";
 import { reportOf } from "./report-data";
 import { StarterChoices } from "./report-requests";
+import { ReportInbox, useReportInbox, withInbox } from "./report-inbox";
 import { ReportBuilder } from "./report-builder";
 import { outlineFor, workspaceDay, type Notes, type Topic } from "./report-starters";
 import { ReportFrame } from "./report-view";
@@ -129,9 +130,11 @@ export function ReportEditor({
   const [format, choose] = useState<Format>(kind);
   const [manual, write] = useState(initial);
   // Keep the exact text reviewed, even if the workspace time zone changes while the preview is open.
-  const body = outline?.body ?? manual;
+  const inbox = useReportInbox();
+  const body = withInbox(outline?.body ?? manual, inbox.selected);
   // The first entry locks the choice so a new outline can't erase the owner's answers.
   const started = !!(
+    inbox.selected.length ||
     outline?.notes.amounts ||
     outline?.notes.records?.length ||
     Object.values(outline?.notes.answers ?? {}).some(Boolean)
@@ -167,6 +170,11 @@ export function ReportEditor({
     setBusy(true);
     fail(undefined);
     try {
+      if (!(await inbox.verify())) {
+        if (!guard.signal.aborted) review(undefined);
+        return;
+      }
+      if (guard.signal.aborted) return;
       if (preview === undefined) {
         const result = await call("dashboards.report_preview", { format, body }, guard.signal);
         if (!guard.signal.aborted) review(result.html);
@@ -220,7 +228,9 @@ export function ReportEditor({
             kind="primary"
             busy={busy}
             onClick={() => void next()}
-            disabled={!connected || stale || invalid || (preview !== undefined && (!dirty || !preview))}
+            disabled={
+              !connected || stale || inbox.stale || invalid || (preview !== undefined && (!dirty || !preview))
+            }
           >
             {preview !== undefined ? t("Save report") : t("Preview report")}
           </Button>
@@ -242,6 +252,11 @@ export function ReportEditor({
         ) : !connected ? (
           <p role="status">{t("Reconnect to preview or save.")}</p>
         ) : null}
+        {inbox.stale && (
+          <p role="alert" className="rounded-md bg-wait-soft p-3 text-sm">
+            {t("Check your Inbox choices before continuing. The report text hasn’t changed.")}
+          </p>
+        )}
         {preview !== undefined ? (
           <>
             <h3 className="text-lg font-semibold wrap-anywhere">{title.trim()}</h3>
@@ -285,6 +300,9 @@ export function ReportEditor({
                 }}
               />
             )}
+            {format === "markdown" && connected && !stale && !busy && (
+              <ReportInbox inbox={inbox} original={outline ? undefined : manual} />
+            )}
             <div className="flex flex-wrap items-end gap-3">
               <Field className="min-w-40 flex-1" label={t("Report title")}>
                 <Input
@@ -301,10 +319,10 @@ export function ReportEditor({
                 value={format}
                 options={[
                   { value: "markdown", label: "Markdown" },
-                  { value: "html", label: "HTML" },
+                  { value: "html", label: "HTML", disabled: !!inbox.selected.length },
                 ]}
                 onChange={(value) => {
-                  if (!busy) {
+                  if (!busy && !inbox.selected.length) {
                     fail(undefined);
                     choose(value);
                   }
@@ -314,6 +332,11 @@ export function ReportEditor({
             {[...title.trim()].length > 120 && (
               <p role="alert" className="text-sm">
                 {t("Use at most 120 characters for the title.")}
+              </p>
+            )}
+            {!!inbox.selected.length && (
+              <p className="text-sm text-fg2">
+                {t("Editing the source keeps these lines as text and stops Inbox checks.")}
               </p>
             )}
             <Field
@@ -332,6 +355,8 @@ export function ReportEditor({
                 onChange={(e) => {
                   fail(undefined);
                   pick(undefined);
+                  inbox.set([]);
+                  inbox.show(false);
                   write(e.target.value);
                 }}
                 spellCheck={false}

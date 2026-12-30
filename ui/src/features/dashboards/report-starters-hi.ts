@@ -98,4 +98,38 @@ export const reportStartersHi = {
   "Write on a dashboard": "डैशबोर्ड पर लिखें",
   "Pick records and write it yourself. No AI needed.": "रिकॉर्ड चुनकर खुद लिखें। AI की ज़रूरत नहीं है।",
   "Dashboard · {name}": "डैशबोर्ड · {name}",
+  "Inbox access is unavailable here. You can still write the report.":
+    "यहाँ इनबॉक्स देखने की अनुमति नहीं है। आप फिर भी रिपोर्ट लिख सकते हैं।",
+  "Check recent Inbox messages": "इनबॉक्स के हाल के संदेश देखें",
+  "Inbox evidence": "इनबॉक्स से सबूत",
+  "Refresh Inbox list": "इनबॉक्स की सूची फिर देखें",
+  "See up to five of the 25 most recent open conversations in this workspace. Only direct conversations where the last message came in are shown. This doesn’t sync your accounts.":
+    "इस कार्यस्थान की हाल की 25 खुली बातचीत में से पाँच तक देखें। सिर्फ़ वही निजी बातचीत दिखेगी जिसमें आखिरी संदेश सामने वाले ने भेजा। आपके खातों से नए संदेश नहीं मँगाए जाएँगे।",
+  "Only the channel, subject, date and your note go into the report. Check for private details before saving.":
+    "रिपोर्ट में सिर्फ़ माध्यम, विषय, तारीख और आपका नोट जुड़ेंगे। सहेजने से पहले निजी जानकारी जाँच लें।",
+  "Checking Inbox…": "इनबॉक्स देख रहे हैं…",
+  "List checked on {date}": "सूची {date} को देखी गई",
+  "The message changed. Review the latest one and check your note.":
+    "संदेश बदल गया है। नया संदेश पढ़ें और अपना नोट जाँच लें।",
+  "This conversation is no longer in the list. Remove the copy or refresh to check again.":
+    "यह बातचीत अब सूची में नहीं है। इसकी प्रति हटाएँ या सूची फिर देखें।",
+  "Use latest message": "नया संदेश चुनें",
+  "Message preview": "संदेश की झलक",
+  "Over three days old. Check if this is still relevant.":
+    "तीन दिन से ज़्यादा पुराना है। जाँचें कि यह अब भी काम का है या नहीं।",
+  "No text preview": "संदेश का पाठ नहीं दिख रहा है",
+  "Report note for {source}": "रिपोर्ट के लिए नोट · {source}",
+  "Add a line or replace a whole Inbox line": "नई पंक्ति जोड़ें या इनबॉक्स की पूरी पंक्ति बदलें",
+  "Add a new line": "नई पंक्ति जोड़ें",
+  "Line to replace": "बदली जाने वाली पंक्ति",
+  "Remove from report": "रिपोर्ट से हटाएँ",
+  "Five messages included. Remove one to choose another.": "पाँच संदेश जुड़ गए हैं। दूसरा चुनने के लिए एक हटाएँ।",
+  "Filter recent messages": "हाल के संदेश छाँटें",
+  "No matching incoming messages left in this list.": "इस सूची में कोई और ऐसा संदेश नहीं मिला।",
+  "Include source": "स्रोत जोड़ें",
+  "Showing five messages. Filter to find another.": "पाँच संदेश दिख रहे हैं। दूसरा ढूँढने के लिए सूची छाँटें।",
+  "Check your Inbox choices before continuing. The report text hasn’t changed.":
+    "आगे बढ़ने से पहले इनबॉक्स से चुने गए संदेश जाँचें। रिपोर्ट का पाठ नहीं बदला है।",
+  "Editing the source keeps these lines as text and stops Inbox checks.":
+    "मूल पाठ बदलने पर ये पंक्तियाँ रहेंगी, लेकिन इनबॉक्स की जाँच बंद हो जाएगी।",
 };

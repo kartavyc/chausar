@@ -1,8 +1,9 @@
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Dashboard, Query, Summary } from "@/contracts";
+import type { Dashboard, Query, Summary, ThreadRow } from "@/contracts";
 import { ReportEditor } from "@/features/dashboards/report-editor";
+import { candidates, withInbox } from "@/features/dashboards/report-inbox";
 import { ReportRequests } from "@/features/dashboards/report-requests";
 import { moneyCopy } from "@/features/dashboards/report-sources";
 import { outlineFor, requestFor, starter, topics, workspaceDay } from "@/features/dashboards/report-starters";
@@ -337,4 +338,78 @@ it("can still use due tasks when record access is missing, without reading other
   await click("Finish binding");
   expect(state.open).toHaveBeenCalledExactlyOnceWith("task", "ours");
   expect(state.offer).not.toHaveBeenCalled();
+});
+
+it("offers no Inbox read when the operation is unavailable", async () => {
+  state.denied.add("inbox.threads");
+  const base = {
+    id: "shop-report",
+    title: "Print shop",
+    version: 1,
+    pages: [],
+    published: false,
+    created_by: "owner",
+    created_at: 1,
+    updated_at: 1,
+  } satisfies Dashboard;
+  await act(async () =>
+    root.render(
+      <ReportEditor draft={{ base, topic: "day" }} current={base} close={vi.fn()} done={vi.fn()} />,
+    ),
+  );
+  expect(host.textContent).toContain("Inbox access is unavailable");
+  expect(host.textContent).not.toContain("Check recent Inbox messages");
+  expect(state.read.mock.calls.map(([op]) => op)).not.toContain("inbox.threads");
+  expect(state.call).not.toHaveBeenCalled();
+});
+
+it("uses only direct incoming previews in the workspace and never copies private message details", () => {
+  const at = Date.parse("2026-01-04T19:15:00Z");
+  const checkedAt = at + 60000;
+  const incoming = {
+    id: "thread-private",
+    workspace_id: "shop",
+    state: "open",
+    channel: "mail",
+    group_chat: false,
+    created_at: at,
+    updated_at: at,
+    last_inbound_at: at,
+    last_message_at: at,
+    preview_direction: "in",
+    subject: "Quote\n# [red](sample)\u202e",
+    preview: "Do not copy the body",
+    external_thread: "private-ref",
+    unread: 1,
+    person_name: "Private person",
+    has_files: false,
+    opted_out: false,
+  } satisfies ThreadRow;
+  const excluded: Partial<ThreadRow>[] = [
+    { workspace_id: "elsewhere" },
+    { state: "waiting" },
+    { state: "closed" },
+    { group_chat: true },
+    { opted_out: true },
+    { preview_direction: "out" },
+    { preview_direction: null },
+    { delivery: "uncertain" },
+    { last_inbound_at: null },
+    { last_message_at: at + 1 },
+    { last_inbound_at: at + 90000, last_message_at: at + 90000 },
+  ];
+  const rows = excluded.map((patch) => ({ ...incoming, ...patch }));
+  const messages = candidates([...rows, incoming], "shop", "Asia/Kolkata", checkedAt);
+  expect(messages).toHaveLength(1);
+  expect(
+    candidates([...Array<ThreadRow>(25).fill(rows[0]!), incoming], "shop", "Asia/Kolkata", checkedAt),
+  ).toEqual([]);
+  const picked = { ...messages[0]!, finding: "See <quote>\n# not a heading", heading: "Inbox evidence" };
+  const text = withInbox("## Estimates\n\nTwo days", [picked]);
+  expect(text).toContain("## Inbox evidence\n\n- Inbox · Email · Quote");
+  expect(text).toContain("5 January 2026");
+  expect(text).not.toMatch(/private|body|Private person|\u202e|<quote>|\n# |\]\(sample/);
+  expect(withInbox("First\n- Inbox · Old\nLast", [{ ...picked, replace: 1 }])).toBe(
+    "First\n" + text.split("\n").at(-1) + "\nLast",
+  );
 });
