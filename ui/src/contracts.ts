@@ -3624,6 +3624,7 @@ export type ComputerTaskStarted = {
 
 export type ComputerUse = {
   workspace_id: string;
+  revision?: number;
   reading_window?: boolean;
   workspace: string;
   state: ControlState;
@@ -24299,7 +24300,7 @@ export interface Ops {
   /** Computer control status (read) */
   "computer.status": { input: Empty3; output: Status6 };
   /** Stop computer control now (write) */
-  "computer.stop": { input: Empty3; output: Done3 };
+  "computer.stop": { input: ComputerReview; output: Done3 };
   /** Stop computer control in every workspace (write) */
   "computer.stop_all": { input: Empty3; output: Done };
   /** Read an app's controls (read) */

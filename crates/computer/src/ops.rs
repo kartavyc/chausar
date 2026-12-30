@@ -242,7 +242,9 @@ fn advance(c: &Ctx, ws: &str, ev: ControlEvent, reason: Option<&str>, expected: 
             [&id],
             |r| Ok((r.get(0)?, chausar_kernel::enum_col(r, "state")?, r.get(2)?, r.get(3)?)),
         )?;
-        if expected.is_some_and(|n| n != revision) {
+        if expected.is_some_and(|n| {
+            n != revision || (ev == ControlEvent::Stop && !matches!(state, ControlState::Agent | ControlState::Person))
+        }) {
             return Err(Error::new(Code::Conflict, "Computer access changed. Check Computer control in Settings."));
         }
         // Only a physical takeover has no review. It wins over a changed
@@ -1236,9 +1238,9 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("computer.stop", "Stop computer control now")
             .describe("Emergency stop. Anyone may use it; only the owner can allow control again."),
-        |c: Ctx, _: Empty| async move {
-            let ws = c.workspace()?.to_string();
-            stop(&c, &ws)?;
+        |c: Ctx, i: ComputerReview| async move {
+            let ws = c.workspace()?;
+            stop(&c, ws, i.expected_revision)?;
             Ok(Done { ok: true, state: ControlState::Stopped, seen: None })
         },
     );
@@ -1326,11 +1328,13 @@ pub(crate) fn inside(r: [f64; 4], b: [f64; 4]) -> bool {
         && r[1] + r[3] <= b[1] + b[3]
 }
 
-pub fn stop(c: &Ctx, ws: &str) -> Result<()> {
+fn stop(c: &Ctx, ws: &str, expected: Option<i64>) -> Result<()> {
     let n = native(c).ok();
     let (s, ..) = state(c, ws)?;
-    if s != ControlState::Stopped {
-        advance(c, ws, ControlEvent::Stop, Some("emergency stop"), None)?;
+    // An emergency stop is unconditional. A stop from a menu row applies only
+    // to that exact live session, checked inside the transition transaction.
+    if expected.is_some() || s != ControlState::Stopped {
+        advance(c, ws, ControlEvent::Stop, Some("emergency stop"), expected)?;
         history(c, ws, None, &json!({"do": "stop"}), "done");
     }
     if let Some(n) = n {

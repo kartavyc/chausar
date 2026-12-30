@@ -10,6 +10,29 @@ async fn status(owner: &Ctx) -> Value {
 }
 
 #[tokio::test]
+async fn a_tray_stop_follows_one_live_revision_and_never_a_replacement() {
+    let app = mail();
+    let (k, owner, agent) = fresh(&app, Autonomy::Autonomous).await;
+    let listed = owner.call("computer.sessions", json!({})).await.unwrap();
+    let revision = listed["active"][0]["revision"].as_i64().unwrap();
+    assert_eq!(status(&owner).await["revision"], revision);
+    agent.call("computer.release", json!({})).await.unwrap();
+    agent.call("computer.tree", json!({"pid":PID})).await.unwrap();
+    let stale = json!({"expected_revision":revision});
+    assert_eq!(owner.call("computer.stop", stale).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(status(&owner).await["state"], "agent");
+    let listed = owner.call("computer.sessions", json!({})).await.unwrap();
+    let current = json!({"expected_revision":listed["active"][0]["revision"].as_i64().unwrap()});
+    assert_eq!(owner.call("computer.stop", current.clone()).await.unwrap()["state"], "stopped");
+    assert_eq!(owner.call("computer.stop", current).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(owner.call("computer.stop", json!({})).await.unwrap()["state"], "stopped");
+    assert!(
+        owner.call("computer.sessions", json!({})).await.unwrap()["active"].as_array().unwrap().is_empty()
+    );
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn handoff_survives_restart_and_only_a_current_review_hands_it_back() {
     let app = mail();
     let (k, owner, agent) = fresh(&app, Autonomy::Autonomous).await;

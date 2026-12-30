@@ -35,6 +35,7 @@ const STEPS: [&[u8]; 4] = [
 /// 320 ms move plus a rest: about two steps a second.
 const STEP: Duration = Duration::from_millis(500);
 const SESSION_ITEM: &str = "tray-session-";
+const STOP_ITEM: &str = "tray-stop-session-";
 const REFRESH: &str = "tray-refresh-sessions";
 const MAX_AGE: Duration = Duration::from_secs(10);
 
@@ -120,6 +121,14 @@ impl ComputerMenu {
                 let id = format!("{SESSION_ITEM}{}-{index}", state.generation);
                 let item = MenuItem::with_id(app, id, session.label(index, state.hindi), true, None::<&str>)?;
                 self.list.append(&item)?;
+                let stop = MenuItem::with_id(
+                    app,
+                    format!("{STOP_ITEM}{}-{index}", state.generation),
+                    Session::stop_label(index, state.hindi),
+                    session.revision.is_some(),
+                    None::<&str>,
+                )?;
+                self.list.append(&stop)?;
             }
         }
         self.list.append(&self.refresh)?;
@@ -132,7 +141,8 @@ impl ComputerMenu {
     }
 
     fn selected(&self, app: &AppHandle, id: &str) -> Option<(Arc<Conn>, u64, Session)> {
-        let (generation, index) = id.strip_prefix(SESSION_ITEM)?.split_once('-')?;
+        let (generation, index) =
+            id.strip_prefix(SESSION_ITEM).or_else(|| id.strip_prefix(STOP_ITEM))?.split_once('-')?;
         let state = self.state.lock().ok()?;
         let snapshot = state.snapshot.as_ref()?;
         if generation.parse::<u64>().ok()? != state.generation || !snapshot.current(app) {
@@ -155,9 +165,12 @@ pub fn language(app: &AppHandle, hindi: bool) {
     let _ = menu.refresh.set_text(text(hindi, "Refresh sessions", "सत्र फिर से जाँचें"));
     menu.heading(&state);
     if let (Some(snapshot), Ok(items)) = (&state.snapshot, menu.list.items()) {
-        for (index, (row, item)) in snapshot.reading.sessions.iter().zip(items).enumerate() {
-            if let Some(item) = item.as_menuitem() {
+        for (index, (row, pair)) in snapshot.reading.sessions.iter().zip(items.chunks_exact(2)).enumerate() {
+            if let Some(item) = pair[0].as_menuitem() {
                 let _ = item.set_text(row.label(index, hindi));
+            }
+            if let Some(item) = pair[1].as_menuitem() {
+                let _ = item.set_text(Session::stop_label(index, hindi));
             }
         }
     }
@@ -209,17 +222,53 @@ fn expire(app: &AppHandle) {
 pub fn open_session(app: &AppHandle, id: &str) -> bool {
     if id == REFRESH {
         check(app, app.state::<Arc<Engine>>().connection(), Action::Refresh);
-    } else if id.starts_with(SESSION_ITEM) {
+    } else if id.starts_with(SESSION_ITEM) || id.starts_with(STOP_ITEM) {
         let menu = app.state::<ComputerMenu>();
         let Some((connection, starts, session)) = menu.selected(app, id) else {
             check(app, app.state::<Arc<Engine>>().connection(), Action::Stale);
             return true;
         };
-        check(app, Some(connection), Action::Session { id: id.into(), starts, session });
+        if id.starts_with(STOP_ITEM) {
+            stop_session(app, connection, starts, session);
+        } else {
+            check(app, Some(connection), Action::Session { id: id.into(), starts, session });
+        }
     } else {
         return false;
     }
     true
+}
+
+// Re-read the host's current list and send a conditional stop only. The
+// workspace revision protects the final gap between reading and writing.
+fn stop_session(app: &AppHandle, connection: Arc<Conn>, starts: u64, session: Session) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let engine = app.state::<Arc<Engine>>();
+        let checked = Instant::now();
+        let stopped = session.revision.is_some_and(|revision| {
+            let status = engine.call_on(&connection, "computer.sessions", json!({}), None);
+            let Some(active) = snapshot(&engine, Some(connection.clone()), status.as_ref(), checked) else {
+                return false;
+            };
+            active.current(&app)
+                && active.reading.contains(starts, &session)
+                && engine
+                    .call_on(
+                        &connection,
+                        "computer.stop",
+                        json!({"expected_revision":revision}),
+                        Some(&session.workspace),
+                    )
+                    .is_some_and(|r| r["ok"] == true && r["state"] == "stopped")
+        });
+        if !stopped {
+            crate::computer::stop_unconfirmed(&app);
+        }
+        let now = Instant::now();
+        let status = engine.call_on(&connection, "computer.sessions", json!({}), None);
+        observe(&app, Some(connection), status.as_ref(), now);
+    });
 }
 
 #[cfg(desktop)]

@@ -13,6 +13,7 @@ pub(super) struct Reading {
 pub(super) struct Session {
     pub workspace: String,
     person: bool,
+    pub revision: Option<i64>,
 }
 
 pub(super) enum Action {
@@ -64,7 +65,8 @@ impl Reading {
                 if !spaces.iter().any(|space| space["id"] == id && space["state"] == "active") {
                     continue;
                 }
-                sessions.push(Session { workspace: id.into(), person });
+                let revision = row["revision"].as_i64().filter(|n| *n >= 0);
+                sessions.push(Session { workspace: id.into(), person, revision });
                 if sessions.len() == LIMIT {
                     break;
                 }
@@ -79,6 +81,15 @@ impl Reading {
 }
 
 impl Session {
+    pub fn stop_label(index: usize, hindi: bool) -> String {
+        let number = index + 1;
+        if hindi {
+            format!("सत्र {number} रोकें")
+        } else {
+            format!("Stop session {number}")
+        }
+    }
+
     pub fn label(&self, index: usize, hindi: bool) -> String {
         let state = match (self.person, hindi) {
             (true, false) => "Handed to you",
@@ -239,6 +250,26 @@ mod tests {
         );
         let replacement = Reading { starts: 3, ..current };
         assert!(click.launch(&replacement, || true, |_| true).is_none());
+    }
+
+    #[test]
+    fn stop_is_bound_to_the_visible_revision_including_after_a_handover() {
+        let read = |rev: Value| {
+            Reading::read(
+                &json!({"view_role":"host","starts":3,"active":[{"workspace_id":"one","state":"agent","revision":rev}]}),
+                || Some(json!([{"id":"one","state":"active"}])),
+            )
+            .unwrap()
+        };
+        let initial = read(json!(7));
+        let original = &initial.sessions[0];
+        assert_eq!(original.revision, Some(7));
+        assert!(!read(json!(9)).contains(3, original));
+        for invalid in [json!(null), json!(-1), json!("7")] {
+            assert_eq!(read(invalid).sessions[0].revision, None);
+        }
+        assert_eq!(Session::stop_label(0, false), "Stop session 1");
+        assert_eq!(Session::stop_label(1, true), "सत्र 2 रोकें");
     }
 
     #[test]

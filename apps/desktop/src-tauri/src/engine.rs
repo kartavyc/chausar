@@ -243,7 +243,21 @@ impl Engine {
     }
     /// The same call in one workspace; `None` is the default one.
     pub fn call_in(&self, op: &str, input: Value, workspace: Option<&str>) -> Option<Value> {
-        let c = self.conn()?;
+        Self::request(&self.conn()?, op, input, workspace)
+    }
+    /// Use the connection that produced the reviewed row. Never follow a
+    /// reconnect to another instance, even if the workspace name matches.
+    pub(crate) fn call_on(
+        &self,
+        c: &Arc<Conn>,
+        op: &str,
+        input: Value,
+        workspace: Option<&str>,
+    ) -> Option<Value> {
+        self.while_connected(c, || ())?;
+        Self::request(c, op, input, workspace)
+    }
+    fn request(c: &Conn, op: &str, input: Value, workspace: Option<&str>) -> Option<Value> {
         let agent =
             ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().new_agent();
         let mut req = agent

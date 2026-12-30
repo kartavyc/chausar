@@ -138,13 +138,17 @@ static SInt32 fallback(__unused CFTimeInterval timeout, __unused CFOptionFlags f
                        CFStringRef title, CFStringRef message, CFStringRef button, CFStringRef other,
                        CFStringRef third, CFOptionFlags *answer) {
     @autoreleasepool {
-        require([(__bridge NSString *)title isEqual:@"Computer use"] &&
-                [(__bridge NSString *)message isEqual:@"This session changed or could not be opened. Check the tray again."] &&
-                [(__bridge NSString *)button isEqual:@"OK"] && !other && !third && answer, "wrong fallback dialog");
+        BOOL stop = [(__bridge NSString *)title isEqual:@"Check computer control"];
+        NSString *expected = stop
+            ? @"Could not confirm the stop. Check Computer control in Settings on this computer."
+            : @"This session changed or could not be opened. Check the tray again.";
+        require((stop || [(__bridge NSString *)title isEqual:@"Computer use"]) &&
+                [(__bridge NSString *)message isEqual:expected] && [(__bridge NSString *)button isEqual:@"OK"] &&
+                !other && !third && answer, "wrong fallback dialog");
         dispatch_async(dispatch_get_main_queue(), ^{
             require(stale, "unexpected session alert");
             stale = NO;
-            mark(@"dismissed");
+            mark(stop ? @"old-stop-refused" : @"dismissed");
         });
         *answer = kCFUserNotificationDefaultResponse;
         return 0;
@@ -194,7 +198,9 @@ static void inspect(NSUInteger index, void (^ready)(void)) {
 }
 
 static void step(void) {
-    static enum { Starting, Close, Hidden, Reopen, Opened, Session, Hold, Stale, Ask, Question, Verify, Quit } phase;
+    static enum { Starting, Close, Hidden, Reopen, Opened, Session, Hold, Stale, Ask, Question, Verify,
+                  HoldStop, StopOne, Stopped, Quit } phase;
+    static NSMenuItem *oldStop;
     static NSTimeInterval settled;
     static NSUInteger next;
     require(!NSApp.active, "unexpected activation");
@@ -235,7 +241,8 @@ static void step(void) {
             break;
         case Session:
             if (!sessions.enabled || ![sessions.submenu itemWithTitle:row]) return;
-            require(sessions.submenu.numberOfItems == 2, "unexpected sessions");
+            require(sessions.submenu.numberOfItems == 3, "unexpected sessions");
+            require([sessions.submenu itemWithTitle:@"Stop session 1"].enabled, "missing stop action");
             phase = Hold;
             click(sessions.submenu, row);
             break;
@@ -280,8 +287,32 @@ static void step(void) {
             // The released session no longer offers Hand back. Check the
             // same settings address and workspace in the final pass.
             inspect(next, ^{
-                if (++next == 3) { mark(@"routes-verified"); phase = Quit; }
+                if (++next == 3) { mark(@"routes-verified"); phase = HoldStop; }
             });
+            break;
+        case HoldStop:
+            if (!sessions.enabled || ![sessions.submenu itemWithTitle:row]) return;
+            oldStop = [sessions.submenu itemWithTitle:@"Stop session 1"];
+            require(oldStop.enabled, "missing stop for handover");
+            mark(@"stop-held");
+            // The menu looks identical after a replacement in the same workspace.
+            for (int n = 0; n < 500 && !exists(@"replaced"); n++) usleep(10000);
+            require(exists(@"replaced") && oldStop.menu == sessions.submenu, "replacement timeout");
+            stale = YES;
+            phase = StopOne;
+            click(oldStop.menu, @"Stop session 1");
+            break;
+        case StopOne:
+            if (!exists(@"stop-current") || !sessions.enabled || ![sessions.submenu itemWithTitle:row]) return;
+            if ([sessions.submenu itemWithTitle:@"Stop session 1"] == oldStop) return;
+            phase = Stopped;
+            click(sessions.submenu, @"Stop session 1");
+            break;
+        case Stopped:
+            if (!empty.enabled) return;
+            require(pages.count == 3 && empty.submenu.numberOfItems == 1, "stop opened a page or kept a row");
+            mark(@"session-stopped");
+            phase = Quit;
             break;
         case Quit:
             if (!exists(@"quit")) return;

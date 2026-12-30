@@ -97,18 +97,23 @@ pub fn stop(app: &AppHandle) {
                 "/settings/computer",
             );
         } else {
-            app.dialog()
-                .message(text(
-                    hindi,
-                    "Could not confirm the stop. Check Computer control in Settings on this computer.",
-                    "रुकने की पुष्टि नहीं हुई। इस कंप्यूटर पर सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
-                ))
-                .title(text(hindi, "Check computer control", "कंप्यूटर नियंत्रण जाँचें"))
-                .buttons(locale::ok(hindi))
-                .kind(MessageDialogKind::Error)
-                .show(|_| {});
+            stop_unconfirmed(&app);
         }
     });
+}
+
+pub(crate) fn stop_unconfirmed(app: &AppHandle) {
+    let hindi = locale::hindi(app);
+    app.dialog()
+        .message(text(
+            hindi,
+            "Could not confirm the stop. Check Computer control in Settings on this computer.",
+            "रुकने की पुष्टि नहीं हुई। इस कंप्यूटर पर सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
+        ))
+        .title(text(hindi, "Check computer control", "कंप्यूटर नियंत्रण जाँचें"))
+        .buttons(locale::ok(hindi))
+        .kind(MessageDialogKind::Error)
+        .show(|_| {});
 }
 
 #[cfg(test)]

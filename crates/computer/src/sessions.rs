@@ -17,6 +17,9 @@ struct Starts(AtomicU64);
 #[derive(Serialize, JsonSchema)]
 struct ComputerUse {
     workspace_id: String,
+    /// A native menu action can be bound to the session the owner saw.
+    #[serde(default)]
+    revision: i64,
     #[serde(default)]
     reading_window: bool,
     workspace: String,
@@ -341,6 +344,7 @@ pub(crate) fn register(s: &mut Setup) {
                             r.get(4)?,
                         ),
                         workspace_id: r.get(0)?,
+                        revision: r.get(4)?,
                         workspace: r.get(1)?,
                         state: chausar_kernel::enum_col(r, "state")?,
                         app: r
