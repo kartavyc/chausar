@@ -17,6 +17,15 @@ async fn moving_an_agent_table_retains_the_creator_until_only_the_owner_remains(
         "fields":[{"key":"name","title":"Name","kind":"text"}]});
     agent.call("objects.type_save", make.clone()).await.unwrap();
     me.call("objects.create", json!({"type":"sponsor","fields":{"name":"Cloud studio"}})).await.unwrap();
+    let desk = me.call("agents.create", json!({"name":"Desk","autonomy":"autonomous"})).await.unwrap();
+    let desk_id = desk["id"].as_str().unwrap();
+    me.call(
+        "objects.set_table_link",
+        json!({"workspace_id":ws,"creator_id":id,"creator_name":"Meera","recipient_name":"Desk",
+            "table":"sponsor","version":1,"revision":"","recipient_id":desk_id,"share":true}),
+    )
+    .await
+    .unwrap();
     let export = me.call("transfer.export", json!({"workspace_id":ws})).await.unwrap();
     let file =
         a.home().root().join("transfers").join(format!("{}.chausar", export["file_id"].as_str().unwrap()));
@@ -32,6 +41,16 @@ async fn moving_an_agent_table_retains_the_creator_until_only_the_owner_remains(
     change["version"] = json!(1);
     assert_eq!(maker.call("objects.type_save", change.clone()).await.unwrap_err().code, Code::NotAllowedNow);
     owner.call("transfer.wake", json!({"workspace_id":ws,"seen":loaded["waking"]["content"]})).await.unwrap();
+    let links = owner.call("objects.table_links", json!({})).await.unwrap();
+    assert_eq!(links["tables"]["sponsor"]["recipients"], json!([desk_id]));
+    let types = as_agent(desk_id).call("objects.types", json!({})).await.unwrap();
+    let kind = types.as_array().unwrap().iter().find(|v| v["name"] == "sponsor").unwrap();
+    assert_eq!(kind["shared_with_me"], true);
+    // A link survives the move without transferring control of the table.
+    assert_eq!(
+        as_agent(desk_id).call("objects.type_save", change.clone()).await.unwrap_err().code,
+        Code::Denied
+    );
     let updated = maker.call("objects.type_save", change.clone()).await.unwrap();
     assert_eq!(updated["schema_agent_id"], id);
     owner.call("agents.remove", json!({"id":id})).await.unwrap();
