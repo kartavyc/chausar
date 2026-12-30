@@ -21257,6 +21257,7 @@ export type TransferCandidate = {
   key: string;
   name: string;
   joined: number;
+  device_suffixes: string[];
 };
 
 export type TransferChoice = {
