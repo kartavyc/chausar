@@ -29,6 +29,7 @@ export const hi = {
   "Prepare customer reply": "ग्राहक के लिए जवाब तैयार करें",
   "Save draft in Inbox": "इनबॉक्स में ड्राफ़्ट सहेजें",
   "Reply from the team": "टीम का जवाब",
+  "Check the account and chat IDs": "खाते और चैट की आईडी देखें",
   "Choose a team chat": "टीम चैट चुनें",
   Sender: "भेजने वाला",
   "Everyone in this group can read the reply.": "इस ग्रुप के सभी लोग जवाब पढ़ सकते हैं।",

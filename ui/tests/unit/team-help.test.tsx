@@ -162,6 +162,9 @@ it("shows the exact audience and customer text before posting to the selected te
     "Asha",
     "Viewer",
     "Open invitation",
+    "Check the account and chat IDs",
+    "team-id",
+    "guild",
   ])
     expect(host.textContent).toContain(word);
   expect(fixture.write).not.toHaveBeenCalled();

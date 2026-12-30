@@ -103,6 +103,13 @@ function ReviewDialog({
   const rooms = data && "rooms" in data ? data.rooms : [];
   const room =
     data && "room" in data ? data.room : rooms.length === 1 ? rooms[0] : rooms.find((r) => r.id === selected);
+  // Keep similar names distinguishable without making everyone read IDs.
+  const same = (a: string, b: string) =>
+    a.trim().normalize("NFKC").toLowerCase() === b.trim().normalize("NFKC").toLowerCase();
+  const roomTitle = (r: { title: string; id: string }) =>
+    !r.title.trim() || rooms.some((other) => other.id !== r.id && same(other.title, r.title))
+      ? [r.title, r.id].filter(Boolean).join(" · ")
+      : r.title;
   const error = write.error ?? preview.error;
   function refresh() {
     choose("");
@@ -122,12 +129,7 @@ function ReviewDialog({
               [
                 t("Account"),
                 <bdi key="account">
-                  {[
-                    channelName(data.origin.channel),
-                    data.origin.account,
-                    data.origin.connection_id,
-                    data.origin.business,
-                  ]
+                  {[channelName(data.origin.channel), data.origin.account, data.origin.business]
                     .filter(Boolean)
                     .join(" · ")}
                 </bdi>,
@@ -146,17 +148,17 @@ function ReviewDialog({
                 value={selected}
                 onChange={choose}
                 placeholder={t("Choose a team chat")}
-                options={rooms.map((r) => ({ value: r.id, label: r.title + " · " + r.id }))}
+                options={rooms.map((r) => ({ value: r.id, label: roomTitle(r) }))}
               />
             </Field>
           )}
           {room && (
             <>
-              <p className="font-medium">
-                <bdi>
-                  {room.title} · {room.id}
-                </bdi>
-              </p>
+              {rooms.length < 2 && (
+                <p className="font-medium">
+                  {t("Team chat")} · <bdi>{roomTitle(room)}</bdi>
+                </p>
+              )}
               {"text" in data ? (
                 <>
                   <p className="font-medium">
@@ -176,13 +178,18 @@ function ReviewDialog({
               ) : (
                 <>
                   <p>{t("Owners and these people can read this post. New readers may see it later.")}</p>
-                  <ul>
+                  <ul className="divide-y divide-line rounded-lg border border-line">
                     {room.readers.map((p) => (
-                      <li key={p.device_id}>
+                      <li key={p.device_id} className="flex items-baseline justify-between gap-3 px-3 py-2">
                         <bdi>
-                          {p.name} · {p.device_id}
-                        </bdi>{" "}
-                        · {p.role === "member" ? t("Member") : p.role === "owner" ? t("Owner") : t("Viewer")}
+                          {p.name || p.device_id}
+                          {p.name &&
+                            room.readers.some((q) => q.device_id !== p.device_id && same(q.name, p.name)) &&
+                            " · " + p.device_id}
+                        </bdi>
+                        <span className="text-xs text-fg2">
+                          {p.role === "member" ? t("Member") : p.role === "owner" ? t("Owner") : t("Viewer")}
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -192,6 +199,25 @@ function ReviewDialog({
                   </p>
                 </>
               )}
+              <details className="text-xs text-fg2">
+                <summary className="cursor-pointer font-medium">
+                  {t("Check the account and chat IDs")}
+                </summary>
+                <ul className="mt-1 space-y-1">
+                  <li>
+                    {t("Account")} · <bdi>{data.origin.connection_id}</bdi>
+                  </li>
+                  <li>
+                    {t("Team chat")} · <bdi>{room.id}</bdi>
+                  </li>
+                  {!("text" in data) &&
+                    room.readers.map((p) => (
+                      <li key={p.device_id}>
+                        <bdi>{p.name}</bdi> · <bdi>{p.device_id}</bdi>
+                      </li>
+                    ))}
+                </ul>
+              </details>
             </>
           )}
           <div className="flex flex-wrap justify-end gap-2">
