@@ -1,3 +1,4 @@
+import { TeamAnswer } from "@/features/inbox/team-help";
 import type { LessonHint, McpServer } from "@/contracts";
 import { SuggestedSkill, Teach } from "./correction";
 import { ChatMeeting } from "./meetings";
@@ -296,6 +297,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             </div>
           </div>
         )}
+        {teamPost && <TeamAnswer message={m} />}
         {!!p.sideChats?.length && <MessageSideLinks sides={p.sideChats} mine={mine} />}
         {m.reactions.length > 0 && <Reactions message={m} mine={mine} self={p.self} canChat={p.canChat} />}
         {!writing && !editing && (

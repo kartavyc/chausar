@@ -188,6 +188,10 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
     Ok(Snapshot { revision, block, recent })
 }
 
+pub(super) fn help_revision(db: &rusqlite::Connection, t: &Thread, sending: Option<&str>) -> Result<String> {
+    Ok(snapshot(db, t, sending)?.revision)
+}
+
 pub(super) fn review(db: &rusqlite::Connection, t: &Thread) -> Result<(String, Option<DraftBlock>)> {
     let s = snapshot(db, t, None)?;
     Ok((s.revision, s.block))

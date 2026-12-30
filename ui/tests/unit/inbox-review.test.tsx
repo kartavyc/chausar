@@ -381,3 +381,27 @@ it("recovers only the words of a Cc reply whose reviewed files are no longer ava
   );
   expect(send).not.toHaveBeenCalled();
 });
+
+it("keeps a team draft tied to its group and withdraws review when the link expires", async () => {
+  const team = {
+    ...draft,
+    id: "msg_team_1",
+    meta: { ...(draft.meta as object), team_current: true },
+  };
+  const props = {
+    view: { ...view, thread: { ...view.thread, channel: "discord", group_chat: true } },
+    recipient: "401",
+    sender: "Store (900)",
+  };
+  await show({ ...props, saved: [team] });
+  expect(page.body.textContent).toContain("Reply from the team");
+  await click("Review draft");
+  expect(page.body.textContent).toContain("Everyone in this group can read the reply.");
+  expect(button("Edit a copy")).toBeUndefined();
+  expect(button("Send this reply")).toBeDefined();
+  await show({ ...props, saved: [{ ...team, meta: { ...team.meta, team_current: false } }] });
+  expect(page.body.textContent).toContain("This team reply is out of date");
+  expect(button("Use text in new reply")).toBeUndefined();
+  expect(button("Send this reply")).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+});

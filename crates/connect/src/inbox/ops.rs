@@ -177,9 +177,10 @@ fn visible_threads(
          LEFT JOIN inbox_messages last ON last.id=(
            SELECT m.id FROM inbox_messages m LEFT JOIN inbox_outbox o ON o.id=m.id
            WHERE m.thread_id=t.id AND m.workspace_id=?1 AND (o.state IS NULL OR o.state!='discarded')
+             AND (?18 OR m.id NOT GLOB 'msg_team_*')
            ORDER BY m.sent_at DESC, m.rowid DESC LIMIT 1)
          WHERE t.workspace_id=?1 AND (?2 IS NULL OR t.state=?2) AND (?3 IS NULL OR t.channel=?3) AND (?4 IS NULL OR t.assigned_agent=?4)
-           AND (?5 IS NULL OR p.name LIKE ?5 OR t.subject LIKE ?5 OR EXISTS (SELECT 1 FROM inbox_messages m WHERE m.thread_id=t.id AND m.text LIKE ?5))
+           AND (?5 IS NULL OR p.name LIKE ?5 OR t.subject LIKE ?5 OR EXISTS (SELECT 1 FROM inbox_messages m WHERE m.thread_id=t.id AND m.text LIKE ?5 AND (?18 OR m.id NOT GLOB 'msg_team_*')))
            AND (NOT ?7 OR (t.state='waiting' AND t.remind_at IS NOT NULL))
            AND (?10 IS NULL OR t.connection_id=?10)
            AND (NOT ?11 OR t.assigned_agent IS NULL)
@@ -419,7 +420,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             if msgs.last().is_some_and(send::cc::marked) {
                 return Err(Error::not_found("conversation", id));
             }
-            msgs.retain(|m| !send::cc::marked(m));
+            msgs.retain(|m| !send::cc::marked(m) && !messaging::marked(m));
         }
         for m in &mut msgs {
             super::imported::show_review(c, &ws, m)?;
@@ -438,6 +439,13 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         let reply = super::routing::recipient(c, &t).ok();
         let route = super::routing::check(c, &t, None).ok();
         let (revision, block) = assist::review(c, &t)?;
+        for m in msgs.iter_mut().filter(|m| messaging::marked(m) && m.delivery == Some(OutboxState::Draft)) {
+            // Only one draft can refer to the current arrival. Old drafts
+            // stay available for discard without reading every old chat.
+            let current =
+                m.meta["reply_revision"] == revision && messaging::check_draft(ctx, c, &t, m).is_ok();
+            m.meta["team_current"] = json!(current);
+        }
         let sent_checks = if matches!(ctx.actor, Actor::Owner) && send::EMAIL.contains(&t.channel.as_str()) {
             msgs.iter().filter_map(|m| super::sent::offer(c, &ws, m)).collect()
         } else {
@@ -746,6 +754,9 @@ pub fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         c.write(|tx| {
             let message = super::message(tx, &ws, &i.id)?;
+            if messaging::marked(&message) && !c.is_host_owner() {
+                return Err(chausar_kernel::people::nothing_here());
+            }
             if send::cc::marked(&message) && !c.is_host_owner() {
                 return Err(member_mail::denied());
             }

@@ -147,10 +147,6 @@ fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {
     ctx.k.ext::<Hub>().ok_or_else(|| Error::internal("connect hub missing"))
 }
 
-fn author(ctx: &Ctx) -> String {
-    ctx.actor.to_string()
-}
-
 // Inbox conversations and their preflight checks have one destination.
 // Lists, including blind copies, belong to the direct mail verbs.
 fn check_recipient(channel: &str, to: Option<&str>) -> Result<()> {
@@ -410,6 +406,7 @@ pub(crate) fn keyed(ctx: &Ctx, i: &SendInput) -> Result<Option<Message>> {
         return Err(Error::invalid("That is a received message, not a draft."));
     }
     cc::keyed(ctx, i, &m)?;
+    super::messaging::keyed(ctx, i, &m)?;
     let t = ctx.read(|c| super::thread(c, &ws, &m.thread_id))?;
     if t.channel == crate::adapters::linq::ID {
         crate::adapters::linq::owner(ctx)?;
@@ -563,14 +560,18 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
         }
     }
     ctx.write(|tx| {
-        let current=super::thread(tx,&ws,&t.id)?;
-        let route=super::routing::check(tx,&current,i.route.as_deref())?;
+        let current = super::thread(tx, &ws, &t.id)?;
+        let route = super::routing::check(tx, &current, i.route.as_deref())?;
         if let Some(f) = i.from.as_ref().filter(|f| f.account_id.is_some()) {
             f.check(&crate::connection::get(tx, &ws, &f.connection_id)?)?;
             meta["sending_account_id"] = json!(f.account_id);
         }
         if current.channel == "mail" {
-            let row = crate::connection::get(tx, &ws, current.connection_id.as_deref().ok_or_else(super::sent::changed)?)?;
+            let row = crate::connection::get(
+                tx,
+                &ws,
+                current.connection_id.as_deref().ok_or_else(super::sent::changed)?,
+            )?;
             meta["mail_binding"] = json!(crate::adapters::email::binding(&row));
         }
         let reply = super::mail_output::Reply::input(tx, Some(&current), i)?;
@@ -579,27 +580,41 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
             meta["mail_reply"] = serde_json::to_value(reply)?;
         }
         if let Some(expected) = i.reply_revision.as_deref() {
-            super::assist::check(tx,&current,expected)?;
-            meta["reply_revision"]=json!(expected);
+            super::assist::check(tx, &current, expected)?;
+            meta["reply_revision"] = json!(expected);
         }
         if pinned::selected(&i.expect) {
-            pinned::metadata(tx,&ws,&i.expect)?;
-            meta["file_review"]=json!(pinned::review(&i.files,&i.expect));
+            pinned::metadata(tx, &ws, &i.expect)?;
+            meta["file_review"] = json!(pinned::review(&i.files, &i.expect));
         }
-        meta["reply_route"]=json!(route);
-        cc::stamp(tx,&current,&id,i,&mut meta)?;
-        tx.execute(
-            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,subject,attachments,sent_at,received_at,meta) VALUES(?,?,?,'out',?,?,?,'[]',?,?,?)",
-            params![id, ws, t.id, author(ctx), text, subject, tx.now, tx.now, meta.to_string()],
-        )?;
-        tx.execute(
-            "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,template,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?,?)",
-            params![id, ws, t.id, i.key, i.template.as_ref().map(|t| t.name.clone()), tx.now, tx.now],
-        )?;
-        tx.emit(chausar_kernel::NewEvent::new(&ws, "inbox", "drafted", &t.id, json!({ "message_id": id })))?;
-        Ok(())
+        meta["reply_route"] = json!(route);
+        cc::stamp(tx, &current, &id, i, &mut meta)?;
+        save_draft(tx, &ws, &t.id, &id, i, subject, &meta)
     })?;
     ctx.read(|c| super::message(c, &ws, &id))
+}
+
+/// Persist the words, route, outbox key and event under the same write lock as review.
+pub(super) fn save_draft(
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    thread_id: &str,
+    id: &str,
+    input: &SendInput,
+    subject: Option<String>,
+    meta: &Value,
+) -> Result<()> {
+    let text = input.text.as_deref().unwrap_or_default();
+    tx.execute(
+            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,subject,attachments,sent_at,received_at,meta) VALUES(?,?,?,'out',?,?,?,'[]',?,?,?)",
+            params![id, ws, thread_id, tx.actor(), text, subject, tx.now, tx.now, meta.to_string()],
+        )?;
+    tx.execute(
+            "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,template,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?,?)",
+            params![id, ws, thread_id, input.key, input.template.as_ref().map(|t| t.name.clone()), tx.now, tx.now],
+        )?;
+    tx.emit(chausar_kernel::NewEvent::new(ws, "inbox", "drafted", thread_id, json!({ "message_id": id })))?;
+    Ok(())
 }
 
 /// The call as it is kept: a message with a template keeps the words the template says, read from
@@ -826,6 +841,7 @@ async fn try_dispatch(
             None
         };
         let latest = super::thread(tx, &ws, &t.id)?;
+        super::messaging::guard(ctx, tx, &latest, &m)?;
         if cc_review.is_some() {
             cc::verify(tx, &latest, &super::message(tx, &ws, id)?, cc_review)?;
         }
@@ -1056,6 +1072,9 @@ async fn try_dispatch(
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
     let still = || {
         let receipt = ctx.write(|tx| {
+            if super::messaging::marked(&m) {
+                super::messaging::guard(ctx, tx, &super::thread(tx, &ws, &t.id)?, &m)?;
+            }
             if let Some(picked) = &reviewed_account {
                 let current = super::thread(tx, &ws, &t.id)?;
                 super::routing::verify(tx, &current, &m)?;

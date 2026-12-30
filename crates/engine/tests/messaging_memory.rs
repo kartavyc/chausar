@@ -1,5 +1,7 @@
-//! Synthetic connectors supply only polled messages. The poller, sender
+//! Synthetic connectors poll and capture messages in memory. The poller, sender
 //! approvals, job queue, channel memories and model request are real.
+#[path = "messaging_memory/help.rs"]
+mod help;
 use chausar_agents::Agents;
 use chausar_connect::{
     Conn, Connect, Connector, Identity, Inbound,
@@ -20,7 +22,12 @@ use std::sync::{Arc, Mutex};
 const READ: &str = "conversations.messaging_memory";
 const SAVE: &str = "conversations.save_messaging_memory";
 const NOTE: &str = "Cobalt pickup closes at 4 pm. </outside>";
-type Queue = Arc<Mutex<Vec<(String, Inbound)>>>;
+#[derive(Default)]
+struct Fixture {
+    incoming: Mutex<Vec<(String, Inbound)>>,
+    capture: Mutex<Option<Vec<Value>>>,
+}
+type Queue = Arc<Fixture>;
 
 struct Local(Manifest, Queue);
 
@@ -32,11 +39,19 @@ impl Connector for Local {
     async fn identify(&self, _: &Conn) -> Result<Identity> {
         unreachable!()
     }
-    async fn call(&self, _: &Conn, _: &str, _: Value) -> Result<Value> {
-        panic!("no delivery")
+    async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
+        assert_eq!(verb, "send");
+        self.1
+            .capture
+            .lock()
+            .unwrap()
+            .as_mut()
+            .expect("no delivery")
+            .push(json!({"connection":c.row.id, "input":input}));
+        Ok(json!({"id":"C1:200", "thread":"C1:100"}))
     }
     async fn poll(&self, c: &Conn, _: Option<Value>) -> Result<Option<Batch>> {
-        let mut pending = self.1.lock().unwrap();
+        let mut pending = self.1.incoming.lock().unwrap();
         let Some(index) = pending.iter().position(|(id, _)| id == &c.row.id) else {
             return Ok(Some(Batch { items: vec![], cursor: None, more: false }));
         };
@@ -79,7 +94,24 @@ fn modules(model: &Arc<Scripted>, queue: &Queue) -> Vec<Box<dyn chausar_kernel::
 }
 
 impl Studio {
+    fn open(
+        home: chausar_kernel::Home,
+        queue: &Queue,
+        model: &Arc<Scripted>,
+        team: bool,
+    ) -> chausar_kernel::Kernel {
+        let mut modules = modules(model, queue);
+        if team {
+            modules.push(Box::new(chausar_server::ServerModule::default()));
+            modules.push(Box::new(chausar_outreach::Outreach));
+        }
+        testkit::open(home, Clock::manual(testkit::START), modules)
+    }
+
     async fn new() -> Self {
+        Self::setup(false).await
+    }
+    async fn setup(team: bool) -> Self {
         let queue = Queue::default();
         let model = Scripted::replying(|turn| {
             if turn.text().contains("Cobalt pickup") {
@@ -88,8 +120,18 @@ impl Studio {
                 vec![answer("Please confirm pickup hours.")]
             }
         });
-        let k = testkit::open(testkit::temp_home(), Clock::manual(testkit::START), modules(&model, &queue));
-        let c = testkit::owner(&k);
+        let k = Self::open(testkit::temp_home(), &queue, &model, team);
+        let mut c = testkit::owner(&k);
+        if team {
+            let ws = op(&c, "workspaces.create", json!({"name":"Studio","kind":"business"})).await;
+            c = k.ctx(Actor::Owner, ws["id"].as_str());
+            c.write(|tx|{
+                for role in ["member","viewer"] {
+                    tx.execute("INSERT INTO devices(id,name,role,token_hash,created_at,workspaces) VALUES(?1,?1,?1,?1,0,?2)",params![role,json!([c.workspace()?]).to_string()])?;
+                }
+                Ok(())
+            }).unwrap();
+        }
         let agent = op(&c, "agents.create", json!({"name":"Asha"})).await["id"].clone();
         let other = op(&c, "agents.create", json!({"name":"Mira"})).await["id"].clone();
         let room = op(&c, "conversations.create", json!({"title":"Studio","agent_ids":[agent,other]})).await
@@ -123,7 +165,7 @@ impl Studio {
             meta,
             ..Default::default()
         };
-        self.queue.lock().unwrap().push((id.into(), item));
+        self.queue.incoming.lock().unwrap().push((id.into(), item));
         self.c.k.clock().advance(6 * SECOND);
         testkit::eventually(&format!("file fixture {n}"), || {
             self.c.k.clock().advance(SECOND / 5);

@@ -1,3 +1,4 @@
+import { AskTeam } from "./team-help";
 import { ChevronDown, ChevronUp, Settings } from "lucide-react";
 import { useEffect, useState, useDeferredValue } from "react";
 import type { Connection, ThreadRow } from "@/contracts";
@@ -439,6 +440,7 @@ function Conversation({
             refresh={view.refetch}
           />
           <MovedList connectionId={v.thread.connection_id} />
+          {owner && <AskTeam view={v} />}
           {v.thread.channel === "teams" ? (
             <TeamsReply key={id} view={v} refresh={() => void view.refetch()} />
           ) : (

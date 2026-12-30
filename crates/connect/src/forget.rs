@@ -126,6 +126,16 @@ pub(crate) fn find(c: &impl Read, f: &Forget) -> Result<Them> {
             |r| r.get(0),
         )?
         .collect::<std::result::Result<_, _>>()?;
+    // A team answer in a group is about one customer. Follow its original
+    // incoming message even if the draft itself contains no identifying words.
+    let mut drafts = c.prepare_read(
+        "SELECT id FROM inbox_outbox WHERE workspace_id=?1 AND id GLOB 'msg_team_*'
+         AND key IN (SELECT 'team-help:' || value FROM json_each(?2))",
+    )?;
+    let linked = drafts.query_map(params![ws, list(&t.messages)?], |r| r.get::<_, String>(0))?;
+    t.messages.extend(linked.collect::<std::result::Result<Vec<_>, _>>()?);
+    t.messages.sort_unstable();
+    t.messages.dedup();
     let mut q =
         c.prepare_read("SELECT id FROM inbox_followups WHERE workspace_id=?1 AND thread_id IN (SELECT value FROM json_each(?2))")?;
     t.followups =

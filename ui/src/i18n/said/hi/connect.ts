@@ -14,6 +14,14 @@ export const hi: Words = {
   "Business notes and suggestions that mention you": "कारोबार के वे नोट और सुझाव जिनमें आपका ज़िक्र है",
   "These are internal business notes. If you are forgotten, matching notes are deleted.":
     "ये कारोबार के अपने नोट हैं। आपका डेटा हटाने पर आपसे जुड़े नोट भी हटा दिए जाते हैं।",
+  "Review a customer message for the team": "टीम को दिखाने से पहले ग्राहक का संदेश जाँचें",
+  "Ask the team about a customer message": "ग्राहक के संदेश के बारे में टीम से पूछें",
+  "Review a team answer for a customer": "ग्राहक के लिए टीम का जवाब जाँचें",
+  "Save a team answer as an Inbox draft": "टीम का जवाब इनबॉक्स में ड्राफ़्ट के रूप में सहेजें",
+  "Check the latest message and who has access. In a team chat with a member, choose Link messaging apps. Only new messages without files can be shared.":
+    "नया संदेश और अनुमति जाँचें। किसी सदस्य वाली टीम चैट में मैसेजिंग ऐप जोड़ें चुनें। सिर्फ़ बिना फ़ाइल वाले नए संदेश साझा कर सकते हैं।",
+  "This Telegram reply would go to the whole group. Reply in the original topic in Telegram.":
+    "यह जवाब पूरे Telegram ग्रुप में जाएगा। Telegram में उसी विषय में जवाब दें जहाँ संदेश आया था।",
   "Read formatted email from the original mailbox": "मूल मेल खाते से फ़ॉर्मैट सहित ईमेल पढ़ें",
   "Find mail servers": "मेल सर्वर खोजें",
   "Use at most 50 addresses, including To.": "मुख्य प्राप्तकर्ता सहित अधिकतम 50 पते डालें।",

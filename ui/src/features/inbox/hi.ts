@@ -10,6 +10,26 @@ import { voiceNoteHi } from "./voice-note-hi";
 export const hi = {
   ...businessNotesHi,
   ...discordAccessHi,
+  "This team reply is out of date. Check the conversation and the team link.":
+    "टीम का यह जवाब पुराना हो गया है। बातचीत और टीम का लिंक जाँचें।",
+  "Ask the team": "टीम से पूछें",
+  "Customer message": "ग्राहक का संदेश",
+  "What the team will see": "टीम को यह दिखेगा",
+  "Prepare customer reply": "ग्राहक के लिए जवाब तैयार करें",
+  "Save draft in Inbox": "इनबॉक्स में ड्राफ़्ट सहेजें",
+  "Reply from the team": "टीम का जवाब",
+  "Choose a team chat": "टीम चैट चुनें",
+  Sender: "भेजने वाला",
+  "Everyone in this group can read the reply.": "इस ग्रुप के सभी लोग जवाब पढ़ सकते हैं।",
+  "Only the original chat will receive the reply.": "जवाब सिर्फ़ उसी चैट में जाएगा जहाँ से संदेश आया था।",
+  "Check for private details. Only these words go into the draft. Review it in Inbox before sending.":
+    "देख लें कि कोई निजी जानकारी तो नहीं है। सिर्फ़ ये शब्द ड्राफ़्ट में जाएँगे। भेजने से पहले इनबॉक्स में जाँच लें।",
+  "Owners and these people can read this post. New readers may see it later.":
+    "मालिक और ये लोग पोस्ट पढ़ सकते हैं। बाद में जुड़ने वाले लोग भी इसे देख सकते हैं।",
+  "No files or notes are shared. This does not ask an agent or reply to the customer.":
+    "कोई फ़ाइल या नोट साझा नहीं होगा। एजेंट से कुछ नहीं पूछा जाएगा और ग्राहक को जवाब नहीं जाएगा।",
+  "Customer message. Choose Team post, then reply here with words the customer can read.":
+    "ग्राहक का संदेश। टीम पोस्ट चुनें और यहाँ वही जवाब लिखें जो ग्राहक पढ़ सकता है।",
   "To reuse team notes here, open the agent’s team chat settings and choose Link messaging apps.":
     "यहाँ टीम की यादें इस्तेमाल करने के लिए एजेंट की टीम चैट की सेटिंग्स खोलें और मैसेजिंग ऐप जोड़ें चुनें।",
   ...phoneAbandonHi,

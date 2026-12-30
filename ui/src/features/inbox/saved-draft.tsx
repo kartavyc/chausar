@@ -53,7 +53,9 @@ export function SavedDraft({
   const copies = savedCopies(draft);
   const hasCopies = !!copies || draft.id.startsWith("msg_cc_") || m.owner_cc != null || m.cc_review != null;
   const revision = typeof m.reply_revision === "string" ? m.reply_revision : undefined;
+  const team = draft.id.startsWith("msg_team_");
   const current =
+    (!team || m.team_current === true) &&
     (!hasCopies ||
       (!!copies &&
         !!sender &&
@@ -65,7 +67,11 @@ export function SavedDraft({
         view.thread.channel === "mail")) &&
     m.reply_route === route &&
     (m.reply_revision === undefined || revision === view.reply_revision);
-  const by = draft.author === "owner" ? t("Your draft") : t("Draft by {who}", { who: draft.author });
+  const by = team
+    ? t("Reply from the team")
+    : draft.author === "owner"
+      ? t("Your draft")
+      : t("Draft by {who}", { who: draft.author });
   // A live refresh must never replace the decision under the owner's pointer.
   const snapshot = () =>
     JSON.stringify([
@@ -84,6 +90,7 @@ export function SavedDraft({
       m.sending_account_id,
       m.reply_route,
       m.reply_revision,
+      m.team_current,
       parent,
       files,
     ]);
@@ -91,6 +98,7 @@ export function SavedDraft({
   const changed = review !== undefined && review !== snapshot();
   const label = files ? t("Review files") : t("Review draft");
   const copy = (withFiles?: Picked[]) => {
+    if (team) return null;
     if (hasCopies && (!copies?.reply_source || !current))
       return withFiles ? null : (
         <Button size="sm" onClick={() => show(undefined)}>
@@ -128,7 +136,11 @@ export function SavedDraft({
         </p>
         {draft.error && <p className="text-sm text-fail wrap-anywhere">{said(draft.error)}</p>}
         {!current && (
-          <p className="text-sm text-fg2">{t("Check the recipient and account before replying.")}</p>
+          <p className="text-sm text-fg2">
+            {team
+              ? t("This team reply is out of date. Check the conversation and the team link.")
+              : t("Check the recipient and account before replying.")}
+          </p>
         )}
       </div>
       {!current && !files && !hasCopies ? (
@@ -146,7 +158,7 @@ export function SavedDraft({
           {label}
         </Button>
       )}
-      {copies?.reply_source && discard && (
+      {(copies?.reply_source || team) && discard && (
         <Button
           size="sm"
           disabled={busy}
@@ -170,7 +182,7 @@ export function SavedDraft({
             }
           }}
         >
-          {changed || (hasCopies && !current) ? (
+          {changed || ((hasCopies || team) && !current) ? (
             <p role="status">{t("The conversation changed. Check it and review the reply again.")}</p>
           ) : (
             <div className="flex min-w-0 flex-col gap-3">
@@ -187,6 +199,9 @@ export function SavedDraft({
               <p className="whitespace-pre-wrap wrap-anywhere" dir="auto">
                 {draft.text}
               </p>
+              {team && view.thread.group_chat && (
+                <p className="font-medium">{t("Everyone in this group can read the reply.")}</p>
+              )}
               {draft.error && <p className="text-sm text-fail wrap-anywhere">{said(draft.error)}</p>}
               {files && (files === "review" || !revision || !current) ? (
                 <>

@@ -1,5 +1,6 @@
 //! Local owner opt-in. Keep only selected note versions and opaque review
 //! grants. No message, source excerpt or memory text travels with the link.
+mod help;
 use super::*;
 use chausar_kernel::kernel::{MessagingScope, MessagingScopes};
 use std::collections::{BTreeMap, BTreeSet};
@@ -138,6 +139,7 @@ fn save(c: &Ctx, i: SaveMessagingMemory) -> Result<MessagingMemory> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    help::register(s);
     s.ops.add(
         Op::read("conversations.messaging_memory", "Review memories for messaging apps")
             .ui_only()

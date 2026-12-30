@@ -1,11 +1,13 @@
 //! Only local, provider-verified arrivals can identify an audience. Message
 //! bodies never cross this boundary. A saved selection is a hash of one
 //! uninterrupted grant, account, sender, assignment and conversation.
+mod help;
 use super::*;
 use crate::adapters::chat::discord::Scope;
 use crate::connection;
 use chausar_kernel::kernel::{MessagingScope, MessagingScopes};
 use chausar_kernel::{Actor, Ctx};
+pub(super) use help::{check_draft, guard, keyed, marked};
 use rusqlite::Connection as Db;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -13,6 +15,7 @@ use std::sync::Arc;
 
 pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(MessagingScopes(scopes)));
+    help::register(s);
 }
 
 struct Review {
@@ -88,11 +91,22 @@ fn resolve(
     } else {
         None
     };
+    select(ctx, db, exact.as_ref(), None, account)
+}
+
+fn select(
+    ctx: &Ctx,
+    db: &Db,
+    exact: Option<&Review>,
+    source: Option<(&str, &str)>,
+    account: Option<&str>,
+) -> Result<Vec<MessagingScope>> {
+    let ws = ctx.workspace()?;
     // Use the provider-verified event, not the current thread's last sender,
     // a display name, or an import. Recheck the identity and contact as well.
     // A dispatch guard can run more than once per request. Never scan
     // the workspace event history to recheck a single recipient.
-    let (index, filter) = if exact.is_some() {
+    let (index, filter) = if exact.is_some() || source.is_some() {
         ("INDEXED BY events_entity", "AND m.id=?2 AND t.state='open' AND e.entity_id=?3")
     } else if account.is_some() {
         ("", "AND t.connection_id=?2 AND t.state='open'")
@@ -122,7 +136,7 @@ fn resolve(
                  AND e.data->>'$.sender_id'=e.entity_id))
          GROUP BY t.id,i.id,e.entity_id,discord_scope,group_topic"
     ))?;
-    let mut rows = match &exact {
+    let mut rows = match exact {
         Some(r) => {
             let entity: Option<String> = if r.channel == "telegram" {
                 Some(r.grant.clone())
@@ -136,8 +150,11 @@ fn resolve(
             };
             q.query(params![ws, r.message, entity])?
         }
-        None if account.is_some() => q.query(params![ws, account])?,
-        None => q.query([ws])?,
+        None => match source {
+            Some((id, entity)) => q.query(params![ws, id, entity])?,
+            None if account.is_some() => q.query(params![ws, account])?,
+            None => q.query([ws])?,
+        },
     };
     let mut out = BTreeMap::new();
     while let Some(row) = rows.next()? {
@@ -190,7 +207,7 @@ fn resolve(
             }
             _ => continue,
         };
-        if exact.as_ref().is_some_and(|r| r.channel != t.channel || r.grant != grant)
+        if exact.is_some_and(|r| r.channel != t.channel || r.grant != grant)
             || t.assigned_agent.as_ref().is_some_and(|a| *a != agent)
             || !db
                 .prepare_cached(

@@ -210,6 +210,11 @@ fn messages(tx: &Tx, ws: &str, who: &Who, tasks: &BTreeSet<String>) -> Result<BT
     };
     for (id, n, body, conversation, writing) in all {
         let part = match serde_json::from_str::<Part>(&body)? {
+            // The customer may never have signed their message. The exact
+            // Inbox source, even in a group, identifies this copy.
+            Part::TeamPost { .. } if id.strip_prefix("msg_help_").is_some_and(|source| who.is(source)) => {
+                Part::TeamPost { text: GONE.into(), attachments: vec![] }
+            }
             Part::Card { id, .. } if tasks.contains(&id) => Part::note(GONE),
             // Saved while it was being said, it may end in the middle of a name.
             Part::Text { text } if writing && who.is_in(&format!("{text}…")) => {

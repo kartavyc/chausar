@@ -32,6 +32,7 @@ pub mod saved_signins;
 pub mod schema_ts;
 mod shape;
 pub mod shown;
+pub mod team_help;
 pub mod testkit;
 pub mod tool_choice;
 pub mod vault;
