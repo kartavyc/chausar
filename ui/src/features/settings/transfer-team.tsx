@@ -54,18 +54,22 @@ function Author({
         <p role="status">{t("Matched with {name}", { name: label(matched) })}</p>
       ) : author.ended ? (
         <p>{t("This match ended. Review any remaining assignments on the Work board.")}</p>
+      ) : !author.tasks.length ? (
+        <p className="text-fg2">
+          {author.unavailable
+            ? t("Tasks that changed or were set aside will stay as they are · {n}", { n: author.unavailable })
+            : t("No open tasks to assign.")}
+        </p>
       ) : (
         <>
-          {author.tasks.length > 0 && (
-            <div>
-              <p>{t("Open tasks to assign")}</p>
-              <ul className="list-disc pl-5">
-                {author.tasks.map((title, i) => (
-                  <li key={i}>{title}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <div>
+            <p>{t("Open tasks to assign")}</p>
+            <ul className="list-disc pl-5">
+              {author.tasks.map((title, i) => (
+                <li key={i}>{title}</li>
+              ))}
+            </ul>
+          </div>
           {author.unavailable > 0 && (
             <p>
               {t("Tasks that changed or were set aside will stay as they are · {n}", {
@@ -115,7 +119,7 @@ function Author({
                     </select>
                   </label>
                   <Button disabled={!key} onClick={() => decide(key)}>
-                    {author.tasks.length ? t("Match and assign listed tasks") : t("Save match")}
+                    {t("Match and assign listed tasks")}
                   </Button>
                 </>
               )}
@@ -138,7 +142,7 @@ export function TransferredTeam({ name }: { name: string }) {
   const team = list.data;
   const refresh = () => void list.refetch();
   if (!team && !list.error) return null;
-  const used = new Set(team?.authors.map((a) => a.matched));
+  const used = new Set(team?.authors.filter((a) => a.assigned > 0).map((a) => a.matched));
   const candidates = team?.candidates.filter((p) => !used.has(p.key)) ?? [];
   return (
     <Section title={t("Review the team after moving {name}", { name })}>

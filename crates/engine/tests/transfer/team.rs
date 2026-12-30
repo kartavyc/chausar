@@ -196,6 +196,10 @@ async fn move_team_preserves_authorship_but_only_the_owner_can_match_untouched_w
     op(&dest, "transfer.wake", json!({"workspace_id":ws,"seen":imported["waking"]["content"]})).await;
     let local = member(&dest, "Lee");
     let review = op(&dest, REVIEW, json!({})).await;
+    // Picking a historical namesake first must leave the only local Lee available.
+    let history_only = choose(&review, source, &review["candidates"][0]);
+    assert_eq!(dest.call(MATCH, history_only).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(op(&dest, REVIEW, json!({})).await, review);
     op(&dest, MATCH, choose(&review, recipient, &review["candidates"][0])).await;
     let alerts = op(&local, "tasks.assigned", json!({})).await;
     assert_eq!(alerts.as_array().unwrap().len(), 1);

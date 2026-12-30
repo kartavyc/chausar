@@ -307,8 +307,11 @@ fn apply(c: &Ctx, tx: &Tx, input: MatchTransferAuthor) -> Result<TransferTeam> {
     let target = match input.choice {
         TransferChoice::Defer => None,
         TransferChoice::Match { key } => {
-            if !r.view.candidates.iter().any(|p| p.key == key)
-                || r.receipt.decisions.values().any(|d| d.target.as_ref() == Some(&key))
+            // An old message author can have the same name as the current assignee.
+            // Only a real assignment reserves a teammate, including on older receipts.
+            if ids.is_empty()
+                || !r.view.candidates.iter().any(|p| p.key == key)
+                || r.receipt.decisions.values().any(|d| d.assigned > 0 && d.target.as_ref() == Some(&key))
             {
                 return Err(changed());
             }

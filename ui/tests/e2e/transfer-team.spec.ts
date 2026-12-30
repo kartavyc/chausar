@@ -57,6 +57,8 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
     return { person: people.find((p) => p.mine)!, id: ok.device_id };
   }
   await pair(second, elsewhere, "Delivery only");
+  // A third Lee is on the old team but has no work to bring over.
+  await pair(fresh, ws, "Lee");
   for (const title of ["Red proof", "Blue proof"]) {
     const { person, id } = await pair(fresh, ws, "Lee", title === "Red proof" ? {} : undefined);
     if (title === "Red proof") {
@@ -96,7 +98,7 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
   expect(JSON.stringify(await second.call("workspaces.list"))).not.toContain("Private sketchbook");
   expect(JSON.stringify(await second.call("conversations.list", {}, ws))).not.toContain("Personal plans");
   const read = () => second.call("transfer.review_team", {}, ws) as Promise<TransferTeam>;
-  expect((await read()).authors).toHaveLength(2);
+  expect((await read()).authors).toHaveLength(3);
   expect((await read()).candidates).toEqual([]);
   expect(await second.call("transfer.review_team", {}, elsewhere)).toBeNull();
   await second.open(page, "/settings/data", ws);
@@ -148,6 +150,12 @@ test("a moved shop keeps namesakes separate across a restart and an invitation",
       await expect(row.getByText(name, { exact: true })).toBeVisible();
     }
     await page.goto(second.url + "/settings/data");
+    const history = review.locator("fieldset").filter({
+      hasText: hi ? "सौंपने के लिए कोई खुला काम नहीं है।" : "No open tasks to assign.",
+    });
+    await expect(history).toHaveCount(1);
+    await expect(history.getByRole("combobox")).toHaveCount(0);
+    await expect(history.getByRole("button")).toHaveCount(0);
     const field = review.locator("fieldset").filter({ hasText: "Red proof" });
     await expect(field).toContainText(hi ? "इस नाम के कई साथी हैं।" : "Several teammates have this name.");
     const select = field.getByRole("combobox", {

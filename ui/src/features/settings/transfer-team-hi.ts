@@ -32,7 +32,7 @@ export const transferTeamHi = {
   "Teammate in this business": "इस व्यवसाय में साथी",
 
   "Match and assign listed tasks": "मिलान करके सूची के काम सौंपें",
-  "Save match": "मिलान सहेजें",
+  "No open tasks to assign.": "सौंपने के लिए कोई खुला काम नहीं है।",
   "Decide later": "बाद में तय करें",
   "Review the team after moving {name}": "{name} को यहाँ लाने के बाद टीम जाँचें",
   "Brought in · {agents} agents · {files} files · {tasks} tasks · {messages} messages":
