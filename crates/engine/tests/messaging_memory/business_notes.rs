@@ -1,4 +1,5 @@
 use super::*;
+use chausar_kernel::rusqlite::OptionalExtension;
 use chausar_providers::testkit::call;
 
 const LIST: &str = "inbox.business_notes";
@@ -42,8 +43,23 @@ impl Studio {
             "text":format!("Suggest a public note for studio on Slack. {fact}")}),
         )
         .await;
-        let result =
-            || self.model.seen().into_iter().find(|s| s.run_id == turn["run_id"] && !s.results.is_empty());
+        // A second message can wait behind the previous answer. Its send
+        // receipt has no run ID yet. Follow the actual input when it starts.
+        let result = || {
+            let run = self
+                .c
+                .read(|db| {
+                    Ok(db
+                        .query_row(
+                            "SELECT run_id FROM run_inputs WHERE ref=?",
+                            [turn["message_id"].as_str().unwrap()],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()?)
+                })
+                .unwrap()?;
+            self.model.seen().into_iter().find(|s| s.run_id == run && !s.results.is_empty())
+        };
         testkit::eventually("note suggestion", || {
             self.c.k.clock().advance(SECOND / 5);
             result().is_some()

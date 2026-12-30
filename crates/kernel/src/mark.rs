@@ -105,8 +105,12 @@ pub const NEWEST: &[(&str, &str, &[&str])] = &[
 ];
 /// Rows the copy has but the database at the mark no longer had are removed: `(table, key)`.
 /// An account removed after the copy was made does not come back.
-pub const STILL: &[(&str, &str)] =
-    &[("connections", "id"), ("inbox_reply_facts", "id"), ("inbox_reply_library", "id")];
+pub const STILL: &[(&str, &str)] = &[
+    ("connections", "id"),
+    ("inbox_reply_facts", "id"),
+    ("inbox_reply_library", "id"),
+    ("inbox_business_notes", "id"),
+];
 
 /// Why a database was taken as put back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -447,6 +451,12 @@ fn put_back(
         if has(tx, "inbox_slack_reviews")? {
             tx.execute("DELETE FROM inbox_slack_reviews", [])?;
         }
+        // A restored copy cannot prove that note sharing is still allowed.
+        // Even while held, show retained notes as private. The mark contains
+        // IDs only and drops any note forgotten or replaced since the copy.
+        if has(tx, "inbox_business_notes")? {
+            tx.execute("UPDATE inbox_business_notes SET binding='' WHERE binding<>''", [])?;
+        }
         // An invitation pending in this copy may have been used or withdrawn
         // since. Requiring a new code preserves departures and revocations,
         // including if the clock moves back. Keep redemption history intact.
@@ -593,8 +603,9 @@ pub const ONLY_GROWS: &[&str] = &["consent_records", "forgotten_addresses", "pol
 pub const RESTORE_TRIGGERS: &[(&str, &str)] = &[
     // NEWEST writes the profile, so the archive trigger cannot run.
     ("agents", "channel_folders_agent_archived"),
-    // STILL only deletes removed connections. This trigger runs on updates.
+    // STILL only deletes removed connections. Both triggers run on updates.
     ("connections", "slack_review_account_changed"),
+    ("connections", "business_notes_account_changed"),
     // CARRIED keeps the resulting revision after the trigger runs on an update.
     ("devices", "device_handoff_revision"),
     // NEWEST restores opt-outs. The trigger can only revoke draft permissions,

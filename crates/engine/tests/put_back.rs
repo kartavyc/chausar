@@ -212,6 +212,10 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
         .unwrap()
         .to_owned();
     k.db().write(|tx|{
+        for (id, account) in [("revoked", &removed), ("forgotten", &kept), ("retained", &kept)] {
+            tx.execute("INSERT INTO inbox_business_notes(id,workspace_id,connection_id,binding,text,after_seq)
+                VALUES(?,?,?,'previous permission','Pickup at four',0)", rusqlite::params![id, ws, account])?;
+        }
         for id in [&removed,&kept] {
             tx.execute("INSERT INTO inbox_reply_library (id,workspace_id,account_key,replies,signature) VALUES(?,?,'fixture','[]','A retired signature')",[id,&ws])?;
             tx.execute("INSERT INTO inbox_reply_facts (id,workspace_id,account_key,facts) VALUES(?,?,'fixture','A retired offer')",[id,&ws])?;
@@ -229,6 +233,7 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
     me.call("connections.remove", json!({"id":removed})).await.unwrap();
     k.db()
         .write(|tx| {
+            tx.execute("DELETE FROM inbox_business_notes WHERE id='forgotten'", [])?;
             tx.execute("DELETE FROM inbox_reply_facts WHERE id=?", [&kept])?;
             tx.execute("DELETE FROM inbox_reply_library WHERE id=?", [&kept])?;
             Ok(())
@@ -271,6 +276,13 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
             };
             assert_eq!(count("connections", &removed)?, 0);
             assert_eq!(count("connections", &kept)?, 1);
+            assert_eq!(count("inbox_business_notes", "revoked")?, 0);
+            assert_eq!(count("inbox_business_notes", "forgotten")?, 0);
+            let note =
+                db.query_row("SELECT text,binding FROM inbox_business_notes WHERE id='retained'", [], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?;
+            assert_eq!(note, ("Pickup at four".into(), String::new()));
             assert_eq!(count("inbox_reply_facts", &removed)?, 0);
             assert_eq!(count("inbox_reply_facts", &kept)?, 0);
             assert_eq!(count("inbox_reply_library", &removed)?, 0);

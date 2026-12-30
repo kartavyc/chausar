@@ -22,6 +22,8 @@ const session = vi.hoisted(() => ({
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useHas: (name: string) => name !== session.missingOp,
+  // This fixture represents the older engine without account-scoped plan checks.
+  useOperations: () => ({ data: new Map([["providers.detect", { input_schema: { properties: {} } }]]) }),
   useStatus: () => ({ state: "online" }),
   useOp: (name: string) => ({ data: name === "providers.list" ? session.list : {}, isPending: false }),
   useCall: () => session.call,
