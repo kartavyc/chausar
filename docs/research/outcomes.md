@@ -15,7 +15,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Setup → Resume | Keep each computer’s plan choice across reloads. Return to the requested document, resume a download and separate testing from saving. | start-resume | 5 | |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
-| Settings → AI cache | Keep separate account and workspace choices across a restart. Refuse stale changes and paired writes. | provider-cache | 2 | |
+| Settings → AI cache and summaries | Keep account and workspace choices separate after restart. Refuse stale changes and paired writes. Restore the default for one AI in English and Hindi. | provider-cache | 4 | |
 | Browser → Supervised access | Assign a single site origin to a profile and revoke it after reload. Deny paired members and owners access to the controls. | browser-supervised | 3 | |
 | Settings → Integration inventory | Inspect provider totals for a saved team in English and Hindi. Refuse a paired member both the report and the action behind it. | integration-inventory | 2 | |
 | Settings → Member roles | Combine two roles within a linked device’s limits. Check the remaining access before removing one, then revoke the last role in English and Hindi. | device-custom-roles | 2 | |
@@ -439,6 +439,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Browser → Location | Revoke a reviewed request, switch sites and let the actual consent timer expire on a paired desktop. | browser-location | 7 | |
 | Tools → Installed apps | Change an installation from another window and check who can assign or remove each copy. | market-workspace | 6 | |
 | Mail → Setup and attachments | Recover from an empty lookup without submitting and search an invoice without opening a link. | mail-owner-proof | 2 | |
+| Mail → Read an attachment and resume a reply | Inspect a spreadsheet, switch mailboxes and return to the correct unsaved text, copies and file. | inbox-mail-inspection | 1 | |
 | Mail → Find settings | Check the domain disclosure in both languages. Ignore late results and preserve manual settings after a failed lookup. | mail-lookup | 2 | |
 | Work → Publish changes | Save narrower filters from another window before a delayed switch takes effect. | webhook-publish | 1 | |
 | Workflows → Schedule | Change the start time with a review open, check clock changes and look up a skipped run. | workflow-schedule | 4 | clock.png |
