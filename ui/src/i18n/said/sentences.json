@@ -4293,6 +4293,10 @@
       "crate": "files"
     },
     {
+      "text": "Check the teammate list and export this workspace again.",
+      "crate": "server"
+    },
+    {
       "text": "Check the time on this computer.",
       "crate": "business"
     },
@@ -11013,6 +11017,10 @@
       "crate": "browser"
     },
     {
+      "text": "Match a teammate’s transferred work",
+      "crate": "server"
+    },
+    {
       "text": "Match an employer's suggested times with a candidate's",
       "crate": "careers"
     },
@@ -16015,6 +16023,10 @@
     {
       "text": "Review team chat folders",
       "crate": "agents"
+    },
+    {
+      "text": "Review teammates after a workspace move",
+      "crate": "server"
     },
     {
       "text": "Review text and destination for memory sharing",
@@ -23267,6 +23279,10 @@
     {
       "text": "The team or its folders changed. Review them and try again.",
       "crate": "agents"
+    },
+    {
+      "text": "The team or the work changed. Review the move again.",
+      "crate": "server"
     },
     {
       "text": "The teammate can keep working after this reply. Follow the result in the chat’s background tasks.",

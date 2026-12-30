@@ -114,6 +114,7 @@ pub fn check(k: &Kernel, file: &Path, stage: &Path) -> Result<Checked> {
                 if !bytes::is_id(&h.workspace_id) || h.tables.len() > 10_000 {
                     return Err(refused("header names no workspace"));
                 }
+                super::team::validate(k, &h.authors)?;
                 header = Some(h);
                 Entry { name, size, sha256: hex::encode(Sha256::digest(&v)), rows: None }
             } else {
@@ -332,6 +333,7 @@ pub fn bring_in(
     let order: Vec<&str> = plan.arriving(moving).map(|t| t.table.as_str()).collect();
     let mut at = 0usize;
     let mut blanked = 0u64;
+    let mut senders = h.authors.iter().map(|a| (a.key.clone(), a.key.clone())).collect();
     let mut ar = tar::Archive::new(std::fs::File::open(file)?);
     for e in ar.entries()? {
         let e = e?;
@@ -471,7 +473,9 @@ pub fn bring_in(
             {
                 return Err(not_one_workspace(format!("a row of {table} belongs elsewhere")));
             }
-            if table == "content_generations" {
+            if table == "messages" {
+                super::team::portable_sender(&cols, &mut row, &mut senders);
+            } else if table == "content_generations" {
                 super::portable_generation(&cols, &mut row);
             } else if table == "inbox_outbox" && !moving {
                 super::portable_outbox(&cols, &mut row);

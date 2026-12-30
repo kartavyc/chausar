@@ -1430,3 +1430,6 @@ async fn legacy_email_drafts_need_a_reply_after_import() {
     }
     prior.shutdown().await;
 }
+
+#[path = "transfer/team.rs"]
+mod team;

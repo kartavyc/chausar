@@ -1,4 +1,4 @@
-//! Portable preferences are an allowlist: browser language and these two plain text fields.
+//! Server guidance is limited to these two plain text fields.
 //! Never serialize a settings row, even for a key we know. The agents module owns the saved
 //! shape and revision. A cleared value still has a revision, unlike an untouched server.
 

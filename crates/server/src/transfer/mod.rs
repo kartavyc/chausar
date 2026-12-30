@@ -13,6 +13,7 @@ pub mod http;
 pub mod instance;
 pub mod pack;
 pub mod plan;
+mod team;
 pub mod unpack;
 
 use chausar_kernel::hold::{Keep, Otherwise, WakeList, Waking, WakingKind};
@@ -207,6 +208,7 @@ pub fn import_file(k: &Kernel, actor: &str, id: &str) -> Result<unpack::Arrived>
         let r = k.db().write_as(actor, |tx| {
             let a = unpack::bring_in(k, tx, &file, &checked, &mut placed)?;
             record(tx, id, &a)?;
+            team::record(tx, id, &a.workspace_id, &checked.header.authors)?;
             Ok(a)
         });
         if r.is_err() {
@@ -379,6 +381,7 @@ pub(crate) fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
 
 pub fn register(s: &mut Setup) {
     instance::register(s);
+    team::register(s);
     s.ops.add(
         Op::read("transfer.plan", "What travels with a workspace").describe("Which records travel with a workspace, as data or as something that acts, and what stays with each engine.").ui_only(),
         |c: Ctx, _: chausar_kernel::Empty| async move {

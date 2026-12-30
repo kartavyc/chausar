@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review teammates after a workspace move": "कार्यक्षेत्र यहाँ लाने के बाद साथियों की जाँच करें",
+  "Match a teammate’s transferred work": "साथी के साथ यहाँ आए काम का मिलान करें",
+  "The team or the work changed. Review the move again.": "टीम या काम बदल गया। यहाँ आए काम की फिर जाँच करें।",
+  "Check the teammate list and export this workspace again.":
+    "साथियों की सूची जाँचकर इस कार्यक्षेत्र को फिर निर्यात करें।",
   "Reduce a teammate’s access to shared agents": "साझा एजेंटों तक साथी की पहुँच घटाएँ",
   "Review a teammate’s access to shared agents": "साझा एजेंटों तक साथी की पहुँच जाँचें",
   "Review changes to team access": "टीम की पहुँच में हुए बदलाव देखें",

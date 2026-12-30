@@ -1,3 +1,4 @@
+import { transferTeamHi } from "./transfer-team-hi";
 import { teamAdminHi } from "./team-admin-hi";
 import { googleAppsHi } from "./google-apps-hi";
 import { aiRecipientsHi } from "./ai-recipients-hi";
@@ -26,6 +27,7 @@ export const hi = {
   ...teamOwnerAccessHi,
   ...teamAgentLimitsHi,
   ...instanceTransferHi,
+  ...transferTeamHi,
   "Saved sign-ins and contacts": "सहेजे गए साइन-इन और संपर्क",
   "Current server": "मौजूदा सर्वर",
   "Workspace name": "कार्यक्षेत्र का नाम",

@@ -36,6 +36,8 @@ pub struct Header {
     /// Given by the receiving engine for one move; never in a file made for anyone else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) authors: Vec<super::team::Author>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
@@ -208,6 +210,9 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
     let mut wanted: BTreeMap<Store, BTreeSet<String>> = BTreeMap::new();
     let mut messages: Vec<String> = vec![];
     k.db().read(|c| {
+        // Read the roster, task references and streaming rows from a single snapshot.
+        let snapshot = c.unchecked_transaction()?;
+        let c = &*snapshot;
         let name: String = c
             .query_row("SELECT name FROM workspaces WHERE id=?", [ws], |r| r.get(0))
             .map_err(|_| Error::not_found("workspace", ws))?;
@@ -224,7 +229,9 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                   AND kind='deleted' AND data->>'$.model_client'=1",
             )?
             .exists([ws, &format!("{}*", crate::MODEL_CHAT_PREFIX)])?;
+        let (authors, mut senders) = super::team::collect(k, c, ws)?;
         let header = Header {
+            authors,
             format: FORMAT,
             workspace_id: ws.into(),
             name,
@@ -260,7 +267,9 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                 for i in 0..cols.len() {
                     line.push(if Some(i) == local_receipt { Value::Null } else { to_json(r.get_ref(i)?) });
                 }
-                if t.table == "content_generations" {
+                if t.table == "messages" {
+                    super::team::portable_sender(&cols, &mut line, &mut senders);
+                } else if t.table == "content_generations" {
                     super::portable_generation(&cols, &mut line);
                 } else if t.table == "inbox_outbox" && ticket.is_none() {
                     super::portable_outbox(&cols, &mut line);

@@ -1,7 +1,7 @@
 //! Copy selected profiles from a server into one existing workspace. Unlike workspace
 //! restoration this never imports database rows, identities, permissions or running work.
 
-mod archive;
+pub(super) mod archive;
 mod collect;
 mod guidance;
 mod routines;
@@ -43,6 +43,9 @@ struct InstanceExport {
     /// Separately opt in to server instructions and reply style.
     #[serde(default)]
     include_guidance: bool,
+    /// Separately opt in to the default for new messages during a reply.
+    #[serde(default)]
+    include_delivery: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -55,6 +58,8 @@ struct InstanceExported {
     settings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     server_guidance: Option<InstanceGuidance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    join_reply: Option<bool>,
     skipped: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     routines: Vec<InstanceRoutine>,
@@ -76,13 +81,20 @@ struct InstanceAgent {
 
 #[derive(Serialize, JsonSchema)]
 struct InstancePreview {
+    /// The last successful import of these exact bytes into this destination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous: Option<InstanceApplied>,
     seen: String,
     guidance_blocked: bool,
+    #[serde(default)]
+    delivery_blocked: bool,
     agents: Vec<InstanceAgent>,
     skills: Vec<String>,
     settings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     server_guidance: Option<InstanceGuidance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    join_reply: Option<bool>,
     skipped: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     routines: Vec<InstanceRoutine>,
@@ -93,6 +105,9 @@ struct InstancePreview {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct InstanceApply {
+    /// Only after reviewing the previous result for these bytes in this workspace.
+    #[serde(default)]
+    repeat: bool,
     file_id: String,
     seen: String,
     keys: Vec<String>,
@@ -104,9 +119,12 @@ struct InstanceApply {
     /// Separately opt in to server instructions and reply style.
     #[serde(default)]
     include_guidance: bool,
+    /// Separately opt in to the default for new messages during a reply.
+    #[serde(default)]
+    include_delivery: bool,
 }
 
-#[derive(Serialize, JsonSchema, Default)]
+#[derive(Serialize, Deserialize, JsonSchema, Default)]
 struct InstanceApplied {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     routines: Vec<String>,
@@ -132,7 +150,7 @@ pub(super) fn current_owner(db: &Connection, device: &str) -> Result<bool> {
         )?)
 }
 
-fn owner(c: &Ctx, db: &Connection) -> Result<()> {
+pub(super) fn owner(c: &Ctx, db: &Connection) -> Result<()> {
     if c.actor != Actor::Owner
         || c.approval().is_some()
         || c.is_local_script()
@@ -198,6 +216,7 @@ fn export(c: Ctx, input: InstanceExport) -> Result<InstanceExported> {
         routines: manifest.review_routines(),
         skipped_routines: manifest.skipped_routines,
         server_guidance: manifest.server_guidance,
+        join_reply: manifest.join_reply,
         skipped: manifest.skipped,
     })
 }
@@ -254,15 +273,27 @@ impl Received {
             return Err(stale());
         }
         let skip = self.doc.browser_language.is_some() && base::setting(db, LANGUAGE)?.is_some();
+        let delivery_blocked =
+            self.doc.join_reply.is_some() && base::setting(db, base::CHAT_DELIVERY)?.is_some();
         let saved = if self.doc.server_guidance.is_some() { guidance::read(db)? } else { None };
         let guidance_blocked = saved.as_ref().is_some_and(|g| !g.shared.blank());
+        let previous: Option<(String, InstanceApplied)> = db.query_row(
+            "SELECT bundle_id, counts FROM transfers WHERE direction='instance' AND workspace_id=? AND source=?
+             ORDER BY rowid DESC LIMIT 1",
+            params![c.workspace()?, self.hash],
+            |r| Ok((r.get(0)?, chausar_kernel::json_col(r, "counts")?)),
+        ).optional()?;
         let bound = serde_json::to_vec(&(
+            &previous,
             id,
             &self.hash,
             c.workspace()?,
+            base::workspace(db, c.workspace()?)?.name,
+            super::team::scope(c, db)?,
             c.authenticated_device(),
             skip,
             guidance_blocked,
+            delivery_blocked,
             saved.map(|g| g.revision),
         ))?;
         let agents = self
@@ -282,6 +313,7 @@ impl Received {
             })
             .collect();
         Ok(InstancePreview {
+            previous: previous.map(|(_, added)| added),
             seen: hex::encode(Sha256::digest(bound)),
             agents,
             skills: self.doc.skills.iter().map(|s| s.name.clone()).collect(),
@@ -290,7 +322,12 @@ impl Received {
             skipped_routines: self.doc.skipped_routines,
             server_guidance: self.doc.server_guidance.clone(),
             guidance_blocked,
-            skipped: self.doc.skipped + u32::from(skip) + u32::from(guidance_blocked),
+            delivery_blocked,
+            join_reply: self.doc.join_reply.filter(|_| !delivery_blocked),
+            skipped: self.doc.skipped
+                + u32::from(skip)
+                + u32::from(guidance_blocked)
+                + u32::from(delivery_blocked),
         })
     }
 }
@@ -311,7 +348,10 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
     }
     let result = c.write(|tx| {
         let preview = received.review(&c, tx, id)?;
-        if input.seen != preview.seen || keys.iter().any(|k| !preview.agents.iter().any(|a| &a.key == *k)) {
+        if input.seen != preview.seen
+            || input.repeat != preview.previous.is_some()
+            || keys.iter().any(|k| !preview.agents.iter().any(|a| &a.key == *k))
+        {
             return Err(stale());
         }
         let selected = preview
@@ -331,6 +371,11 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
                 preview.server_guidance.as_ref().filter(|_| !preview.guidance_blocked).ok_or_else(stale)?;
             guidance.add(tx)?;
             result.settings.push(base::SERVER_GUIDANCE.into());
+        }
+        if input.include_delivery {
+            let join = preview.join_reply.ok_or_else(stale)?;
+            base::set_setting(tx, base::CHAT_DELIVERY, &json!({"join":join,"revision":new_id("delivery")}))?;
+            result.settings.push(base::CHAT_DELIVERY.into());
         }
         let mut made = BTreeMap::new();
         let mut imported = BTreeMap::new();
@@ -367,6 +412,13 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
         if result.agents.is_empty() && result.settings.is_empty() {
             return Err(Error::invalid("Select an agent or a new setting to import."));
         }
+        // A lost reply can be recovered by reopening the ZIP, even after restart.
+        // A concurrent preview of a second upload is invalidated by this same receipt.
+        tx.execute(
+            "INSERT INTO transfers(bundle_id,direction,workspace_id,source,counts,at)
+             VALUES(?,'instance',?,?,?,?)",
+            params![id, ws, received.hash, serde_json::to_string(&result)?, tx.now],
+        )?;
         tx.execute("DELETE FROM transfer_files WHERE id=?", [id])?;
         Ok(result)
     })?;
@@ -391,7 +443,10 @@ pub(super) fn register(s: &mut Setup) {
             tokio::task::spawn_blocking(move || {
                 let bridge = bridge(&c)?;
                 let received = Received::load(&c, &bridge, &i.file_id)?;
-                c.read(|db| received.review(&c, db, &i.file_id))
+                c.read(|db| {
+                    let snapshot = db.unchecked_transaction()?;
+                    received.review(&c, &snapshot, &i.file_id)
+                })
             })
             .await
             .map_err(Error::internal)?

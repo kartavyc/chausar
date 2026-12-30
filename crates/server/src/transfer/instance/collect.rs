@@ -41,6 +41,7 @@ pub(super) fn collect(
         routines: vec![],
         skipped_routines: None,
         browser_language: None,
+        join_reply: None,
         server_guidance: None,
         skipped: 0,
     };
@@ -146,6 +147,17 @@ pub(super) fn collect(
         doc.version = 3;
         doc.routines = items;
         doc.skipped_routines = Some(skipped);
+    }
+    // A single preference, never a queue or an existing delivery revision.
+    if input.include_delivery
+        && let Some(saved) = base::setting(db, base::CHAT_DELIVERY)?
+    {
+        if let Some(join) = saved["join"].as_bool() {
+            doc.version = 4;
+            doc.join_reply = Some(join);
+        } else {
+            doc.skipped += 1;
+        }
     }
     Ok(doc)
 }

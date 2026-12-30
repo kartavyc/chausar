@@ -26,6 +26,8 @@ pub(super) struct Manifest {
     pub skipped_routines: Option<u32>,
     pub browser_language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub join_reply: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub server_guidance: Option<InstanceGuidance>,
     pub skipped: u32,
 }
@@ -95,7 +97,7 @@ pub(super) fn public_text(text: &str, bridge: &InstanceAgents) -> bool {
         })
 }
 
-pub(super) fn valid_business(name: &str, bridge: &InstanceAgents) -> bool {
+pub(in crate::transfer) fn valid_business(name: &str, bridge: &InstanceAgents) -> bool {
     !name.is_empty()
         && name.len() <= 512
         && name == name.trim()
@@ -162,6 +164,7 @@ impl Skill {
 impl Manifest {
     fn valid(&self, bridge: &InstanceAgents, workflows: Option<&InstanceRoutines>, now: Ms) -> bool {
         if self.format != FORMAT
+            || (self.version == 4) != self.join_reply.is_some()
             || match self.version {
                 1 | 2 => {
                     self.version != if self.server_guidance.is_some() { 2 } else { 1 }
@@ -169,14 +172,17 @@ impl Manifest {
                         || !self.routines.is_empty()
                         || self.skipped_routines.is_some()
                 }
-                3 => !self.routines.is_empty() && self.skipped_routines.is_none(),
+                3 | 4 => !self.routines.is_empty() && self.skipped_routines.is_none(),
                 _ => true,
             }
             || self.server_guidance.as_ref().is_some_and(|g| !g.valid(bridge))
             || self.skipped > 1_000_000
             || self.agents.len() > 500
             || self.skills.len() > 500
-            || (self.agents.is_empty() && self.browser_language.is_none() && self.server_guidance.is_none())
+            || (self.agents.is_empty()
+                && self.browser_language.is_none()
+                && self.server_guidance.is_none()
+                && self.join_reply.is_none())
             || !matches!(self.browser_language.as_deref(), None | Some("en" | "hi" | "system"))
         {
             return false;
@@ -201,7 +207,11 @@ impl Manifest {
     }
 
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
-        if self.agents.is_empty() && self.browser_language.is_none() && self.server_guidance.is_none() {
+        if self.agents.is_empty()
+            && self.browser_language.is_none()
+            && self.server_guidance.is_none()
+            && self.join_reply.is_none()
+        {
             return Err(Error::invalid("There are no eligible agents or settings to export."));
         }
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));

@@ -1,3 +1,4 @@
+import { MoveNotice } from "./transfer-team";
 import { ChatDeliverySetting } from "./chat-delivery";
 import { ReconnectServer } from "./server-reconnect";
 import { ServerStorage } from "./server-storage";
@@ -400,6 +401,7 @@ function Give({ server, onClose }: { server: Server; onClose: () => void }) {
           "Its agents, workflows and routines then work there, also while this computer is off. Here it is put away until you take it back. It is never awake in both places.",
         )}
       </p>
+      <MoveNotice />
       <Field label={t("Workspace")} className="mb-4">
         <Select
           value={chosen}

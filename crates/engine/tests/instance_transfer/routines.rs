@@ -156,6 +156,10 @@ async fn joined_owner_reviews_namesakes_and_schedules_and_imports_only_paused_co
     input["file_id"] = json!(another);
     input["seen"] = next["seen"].clone();
     input["routine_keys"] = json!([items[0]["key"]]);
+    assert_eq!(next["previous"], added);
+    assert_eq!(dest.call(APPLY, input.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(ok(&dest, "routines.list", json!({})).await, routines);
+    input["repeat"] = json!(true);
     assert_eq!(ok(&dest, APPLY, input).await["routines"], json!([items[0]["title"]]));
     assert_eq!(ok(&dest, "runs.list", json!({})).await, json!([]));
     let before = ok(&dest, "routines.list", json!({})).await;

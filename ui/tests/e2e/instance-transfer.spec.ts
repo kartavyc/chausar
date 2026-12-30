@@ -58,6 +58,7 @@ test("copies a selection from a server ZIP into the current workspace for review
   await fresh.call("agents.set_server_guidance", { revision: "", shared });
   const existing = (await second.call("agents.create", { name: "Proofreader" }, target)) as Agent;
 
+  await fresh.call("messages.set_delivery_default", { join: false, revision: "initial" }, source);
   await fresh.open(page, "/settings", source);
   const search = page.getByRole("searchbox", { name: "Search settings" });
   await search.fill("Transfer agents between servers");
@@ -67,6 +68,9 @@ test("copies a selection from a server ZIP into the current workspace for review
   const exportSettings = section.getByRole("checkbox", { name: "Include the server’s browser language" });
   await expect(exportSettings).not.toBeChecked();
   await exportSettings.check();
+  const delivery = section.getByRole("checkbox", { name: "Include when new messages reach a busy agent" });
+  await expect(delivery).not.toBeChecked();
+  await delivery.check();
   const exportGuidance = section.getByRole("checkbox", {
     name: "Include server instructions and reply style",
   });
@@ -123,6 +127,10 @@ test("copies a selection from a server ZIP into the current workspace for review
   await choose.check();
   await expect(routine).not.toBeChecked();
   await routine.check();
+  const wait = section.getByRole("checkbox", {
+    name: "For all workspaces, hold new messages until the next reply",
+  });
+  await expect(wait).not.toBeChecked();
   await includeSettings.check();
   await apply.click();
   await expect(section.getByText("Agents added · Proofreader 2")).toBeVisible();
@@ -157,9 +165,18 @@ test("copies a selection from a server ZIP into the current workspace for review
   await expect(apply).toBeDisabled();
   await expect(importGuidance).not.toBeChecked();
   expect(await second.call("agents.server_guidance", {})).toMatchObject({ revision: "" });
+  await expect(section.getByText("The last import from this ZIP finished here.")).toBeVisible();
+  await expect(section.getByText("Agents added · Proofreader 2")).toBeVisible();
+  expect(await second.call("messages.delivery_default", {}, target)).toMatchObject({ join: true });
+  await wait.check();
   await importGuidance.check();
+  await expect(apply).toBeDisabled();
+  await section.getByRole("checkbox", { name: /I want to import from this ZIP again/ }).check();
   await apply.click();
-  await expect(section.getByText("Settings added · Server instructions and style")).toBeVisible();
+  await expect(
+    section.getByText("Settings added · Server instructions and style, Messages while an agent is working"),
+  ).toBeVisible();
+  expect(await second.call("messages.delivery_default", {}, target)).toMatchObject({ join: false });
   expect(await second.call("agents.server_guidance", {})).toMatchObject({ shared });
   await page.setViewportSize({ width: 360, height: 780 });
   await input.setInputFiles(archive);
@@ -168,6 +185,8 @@ test("copies a selection from a server ZIP into the current workspace for review
   await expect(routine).toBeDisabled();
   expect(await section.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await expect(section.getByText(/Its text will stay unchanged/)).toBeVisible();
+  await expect(section.getByText(/already has a message delivery choice/)).toBeVisible();
+  await expect(wait).toHaveCount(0);
   await expect(importGuidance).toHaveCount(0);
   await expect(apply).toBeDisabled();
 });

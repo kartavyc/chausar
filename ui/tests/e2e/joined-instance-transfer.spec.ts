@@ -333,6 +333,13 @@ test("loopback server ZIP operations refuse stale, scoped and revoked access", a
   expect(((await second.call("agents.list", {}, target)) as Agent[]).filter((agent) => !agent.lead)).toEqual(
     [],
   );
+  // Pairing the two readers changed who can see the arriving agents.
+  expect((await operation(second, owner.token, target, "transfer.instance_apply", apply)).status).toBe(409);
+  const current = await ok<InstancePreview>(
+    operation(second, owner.token, target, "transfer.instance_preview", { file_id: id }),
+  );
+  expect(current.seen).not.toBe(preview.seen);
+  apply.seen = current.seen;
   await ok(operation(second, owner.token, target, "transfer.instance_apply", apply));
   expect((await operation(second, owner.token, target, "transfer.instance_apply", apply)).status).toBe(409);
   await assertImported(second, target, original);

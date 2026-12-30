@@ -361,3 +361,64 @@ async fn a_private_link_in_one_field_excludes_the_whole_preference() {
 
 #[path = "instance_transfer/routines.rs"]
 mod routines;
+
+#[tokio::test]
+async fn delivery_is_opt_in_and_a_second_upload_cannot_repeat_an_earlier_review() {
+    let from = engine();
+    let source = joined(&from);
+    let saved =
+        ok(&source, "messages.set_delivery_default", json!({"join":false,"revision":"initial"})).await;
+    let (_, path) = export_with(&source, json!({"include_settings":false,"include_delivery":true})).await;
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    assert!(text.contains("\"version\":4"));
+    assert!(!text.contains(saved["revision"].as_str().unwrap()));
+    let target = engine();
+    let dest = joined(&target);
+    let first = upload_to_desk(&target, &path);
+    let review = ok(&dest, PREVIEW, json!({"file_id":first})).await;
+    assert_eq!(review["join_reply"], false);
+    let mut input = json!({"file_id":first,"seen":review["seen"],"keys":[],"include_settings":false});
+    assert!(dest.call(APPLY, input.clone()).await.is_err());
+    assert_eq!(ok(&dest, "messages.delivery_default", json!({})).await["join"], true);
+    input["include_delivery"] = json!(true);
+    assert_eq!(ok(&dest, APPLY, input).await["settings"], json!(["messages.delivery_default"]));
+    let local = ok(&dest, "messages.delivery_default", json!({})).await;
+    assert_eq!(local["join"], false);
+    assert_ne!(local["revision"], saved["revision"]);
+    let next = upload_to_desk(&target, &path);
+    let review = ok(&dest, PREVIEW, json!({"file_id":next})).await;
+    assert!(review["join_reply"].is_null());
+    assert_eq!(review["previous"]["settings"], json!(["messages.delivery_default"]));
+    assert!(dest.call(APPLY,json!({"file_id":next,"seen":review["seen"],"keys":[],"include_settings":false,"include_delivery":true})).await.is_err());
+
+    setup(&source).await;
+    let (_, plain) = export(&source).await;
+    assert!(!String::from_utf8_lossy(&std::fs::read(&plain).unwrap()).contains("join_reply"));
+    let a = upload_to_desk(&target, &plain);
+    let b = upload_to_desk(&target, &plain);
+    let before = ok(&dest, PREVIEW, json!({"file_id":a})).await;
+    ok(
+        &dest,
+        "devices.pair_start",
+        json!({"role":"member","name":"Nila","workspaces":[dest.workspace().unwrap()]}),
+    )
+    .await;
+    assert_eq!(dest.call(APPLY, choice(&a, &before)).await.unwrap_err().code, Code::Conflict);
+    let current = ok(&dest, PREVIEW, json!({"file_id":a})).await;
+    let concurrent = ok(&dest, PREVIEW, json!({"file_id":b})).await;
+    let added = ok(&dest, APPLY, choice(&a, &current)).await;
+    assert_eq!(dest.call(APPLY, choice(&b, &concurrent)).await.unwrap_err().code, Code::Conflict);
+    let again = ok(&dest, PREVIEW, json!({"file_id":b})).await;
+    assert_eq!(again["previous"], added);
+    assert_eq!(dest.call(APPLY, choice(&b, &again)).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(
+        ok(&dest, "agents.list", json!({}))
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["name"] == "Writer")
+            .count(),
+        1
+    );
+}

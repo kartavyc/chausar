@@ -1,13 +1,14 @@
 import { Download, Upload } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { InstanceApplied, InstanceExported, InstanceGuidance, InstancePreview } from "@/contracts";
+import type { InstanceApplied, InstanceExported, InstancePreview } from "@/contracts";
 import { asError, useCall, useCurrentServer, useOperations, useWorkspace } from "@/engine";
 import type { EngineError } from "@/engine";
-import { t, tn } from "@/i18n";
+import { t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Section, bytes } from "@/kit";
 import { useInstanceTransferAccess } from "./instance-transfer-access";
 import { maxZipSize, useInstanceTransferFiles } from "./instance-transfer-files";
 import { RoutineNotice, RoutineText } from "./instance-transfer-routines";
+import { GuidanceText, ImportedNames, Names, Skipped, delivery } from "./instance-transfer-review";
 import { SettingTarget } from "./target";
 
 export function InstanceTransfer() {
@@ -57,30 +58,10 @@ function useTransferRequest<Step extends string>() {
   return { busy, error, setError, attempt };
 }
 
-function GuidanceText({ guidance }: { guidance: InstanceGuidance }) {
-  return (
-    <dl className="grid gap-2 border-l-2 border-line pl-3 text-sm">
-      {[
-        [t("Server instructions"), guidance.instructions],
-        [t("Server reply style"), guidance.personality],
-      ].map(
-        ([label, text]) =>
-          text && (
-            <div key={label}>
-              <dt className="font-medium">{label}</dt>
-              <dd dir="auto" className="whitespace-pre-wrap wrap-anywhere">
-                {text}
-              </dd>
-            </div>
-          ),
-      )}
-    </dl>
-  );
-}
-
 function ExportZip() {
   const schema = useOperations().data?.get("transfer.instance_export")?.input_schema as
     { properties?: Record<string, unknown> } | undefined;
+  const [includeDelivery, setIncludeDelivery] = useState(false);
   const [includeSettings, setIncludeSettings] = useState(false);
   const [includeGuidance, setIncludeGuidance] = useState(false);
   const [includeRoutines, setIncludeRoutines] = useState(false);
@@ -103,6 +84,7 @@ function ExportZip() {
         "transfer.instance_export",
         {
           include_settings: includeSettings,
+          ...(includeDelivery && { include_delivery: true }),
           ...(includeRoutines && { include_routines: true }),
           ...(includeGuidance && { include_guidance: true }),
         },
@@ -151,6 +133,17 @@ function ExportZip() {
           reset();
         }}
       />
+      {!!schema?.properties?.include_delivery && (
+        <Checkbox
+          label={t("Include when new messages reach a busy agent")}
+          checked={includeDelivery}
+          disabled={!!busy}
+          onChange={(checked) => {
+            setIncludeDelivery(checked);
+            reset();
+          }}
+        />
+      )}
       {!!schema?.properties?.include_routines && (
         <>
           <Checkbox
@@ -205,6 +198,13 @@ function ExportZip() {
             })}
           </p>
           <Names label={t("Settings in the ZIP")} names={archive.settings} />
+          {includeDelivery && (
+            <p>
+              {archive.join_reply == null
+                ? t("No saved message delivery choice was included.")
+                : delivery(archive.join_reply)}
+            </p>
+          )}
           <Skipped count={archive.skipped} />
           <RoutineNotice skipped={archive.skipped_routines} />
           {includeRoutines && !archive.routines?.length && <p>{t("No routines were included.")}</p>}
@@ -248,17 +248,21 @@ function ImportZip({ workspace }: { workspace: string }) {
   const [file, setFile] = useState<{ id: string; name: string; preview: InstancePreview }>();
   const [keys, setKeys] = useState<string[]>([]);
   const [routineKeys, setRoutineKeys] = useState<string[]>([]);
+  const [includeDelivery, setIncludeDelivery] = useState(false);
   const [includeSettings, setIncludeSettings] = useState(false);
+  const [again, setAgain] = useState(false);
   const [result, setResult] = useState<InstanceApplied>();
   const [includeGuidance, setIncludeGuidance] = useState(false);
 
   function preview(zip: File) {
     void attempt("preview", async (signal) => {
       setFile(undefined);
+      setAgain(false);
       setResult(undefined);
       setKeys([]);
       setRoutineKeys([]);
       setIncludeSettings(false);
+      setIncludeDelivery(false);
       setIncludeGuidance(false);
       if (!/\.zip$/i.test(zip.name) || zip.size === 0 || zip.size > maxZipSize) {
         setError({ message: t("Choose a Chausar ZIP file up to 8 MiB.") });
@@ -272,7 +276,9 @@ function ImportZip({ workspace }: { workspace: string }) {
   }
 
   const canImportGuidance = !!file?.preview.server_guidance && file.preview.guidance_blocked === false;
-  const ready = keys.length > 0 || includeSettings || (canImportGuidance && includeGuidance);
+  const ready =
+    (!file?.preview.previous || again) &&
+    (keys.length > 0 || includeSettings || includeDelivery || (canImportGuidance && includeGuidance));
   function apply() {
     if (!file || !ready) return;
     void attempt("apply", async (signal) => {
@@ -283,9 +289,11 @@ function ImportZip({ workspace }: { workspace: string }) {
         {
           file_id: id,
           seen: preview.seen,
+          ...(again && { repeat: true }),
           keys,
           ...(routineKeys.length > 0 && { routine_keys: routineKeys }),
           include_settings: includeSettings,
+          ...(includeDelivery && { include_delivery: true }),
           ...(canImportGuidance && includeGuidance && { include_guidance: true }),
         },
         signal,
@@ -334,6 +342,17 @@ function ImportZip({ workspace }: { workspace: string }) {
       {file && (
         <div className="grid min-w-0 gap-3 rounded-lg border border-line p-3">
           <h4 className="font-medium wrap-anywhere">{t("Review {name}", { name: file.name })}</h4>
+          {file.preview.previous && (
+            <div className="grid gap-1 rounded bg-fill p-3">
+              <p className="font-medium">{t("The last import from this ZIP finished here.")}</p>
+              <ImportedNames result={file.preview.previous} />
+              <Checkbox
+                label={t("I want to import from this ZIP again. Selected agents will get new copies.")}
+                checked={again}
+                onChange={setAgain}
+              />
+            </div>
+          )}
           <Skipped count={file.preview.skipped} />
           <RoutineNotice skipped={file.preview.skipped_routines} />
           {file.preview.agents.length > 0 && (
@@ -425,6 +444,18 @@ function ImportZip({ workspace }: { workspace: string }) {
               </p>
             </div>
           )}
+          {file.preview.delivery_blocked && (
+            <p className="text-sm text-fg2">
+              {t("This server already has a message delivery choice. It will stay unchanged.")}
+            </p>
+          )}
+          {file.preview.join_reply != null && (
+            <Checkbox
+              label={delivery(file.preview.join_reply)}
+              checked={includeDelivery}
+              onChange={setIncludeDelivery}
+            />
+          )}
           {file.preview.server_guidance && (
             <div className="grid gap-2">
               <h5 className="font-medium">{t("Server instructions and style")}</h5>
@@ -449,9 +480,12 @@ function ImportZip({ workspace }: { workspace: string }) {
               )}
             </div>
           )}
-          {!file.preview.agents.length && !file.preview.settings.length && !canImportGuidance && (
-            <p className="text-fg2">{t("This ZIP has nothing available to import here.")}</p>
-          )}
+          {!file.preview.agents.length &&
+            !file.preview.settings.length &&
+            file.preview.join_reply == null &&
+            !canImportGuidance && (
+              <p className="text-fg2">{t("This ZIP has nothing available to import here.")}</p>
+            )}
           <div>
             <Button kind="primary" disabled={!ready} onClick={apply}>
               {t("Import selection")}
@@ -463,31 +497,9 @@ function ImportZip({ workspace }: { workspace: string }) {
       {result && (
         <div role="status" className="grid gap-1">
           <p className="font-medium">{t("Import finished")}</p>
-          <Names label={t("Agents added")} names={result.agents} />
-          <Names label={t("Skills added")} names={result.skills} />
-          <Names label={t("Paused routines added")} names={result.routines ?? []} />
-          <Names
-            label={t("Settings added")}
-            names={result.settings.map((name) =>
-              name === "agents.server_guidance" ? t("Server instructions and style") : name,
-            )}
-          />
+          <ImportedNames result={result} />
         </div>
       )}
     </div>
   );
-}
-
-function Names({ label, names }: { label: string; names: string[] }) {
-  return names.length > 0 ? (
-    <p className="text-sm wrap-anywhere text-fg2">
-      {t("{label} · {names}", { label, names: names.join(", ") })}
-    </p>
-  ) : null;
-}
-
-function Skipped({ count }: { count: number }) {
-  return count > 0 ? (
-    <p className="text-sm text-fg2">{tn(count, "1 item was skipped.", "{n} items were skipped.")}</p>
-  ) : null;
 }

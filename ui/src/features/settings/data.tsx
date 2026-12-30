@@ -1,3 +1,4 @@
+import { MoveNotice, TransferredTeam } from "./transfer-team";
 import { Diagnostics } from "@/features/privacy/controls";
 import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
@@ -23,6 +24,7 @@ export function Data() {
   const owner = useOwner();
   const canExport = useHasAll(exportWorkspaceOps) && owner;
   const canImport = useHasAll(importWorkspaceOps) && owner;
+  const teamReview = useHasAll(["transfer.review_team", "transfer.match_author"]) && owner;
   const canWake = useHas("transfer.waking") && owner === true;
   const backup = useAction("system.backup");
   // Backups the owner can see and bring back, where the engine has them.
@@ -34,6 +36,7 @@ export function Data() {
       {(asleep.data?.hold?.why === "arrived" || asleep.data?.hold?.why === "put_back") && (
         <Arrival workspaceId={ws.id} name={ws.name} putBack={asleep.data.hold.why === "put_back"} />
       )}
+      {teamReview && <TransferredTeam key={ws.id} name={ws.name} />}
       <WorkspacePause />
       {listed ? (
         <SettingTarget name="backups" className="mb-10 last:mb-0">
@@ -97,6 +100,7 @@ function TakeAlong() {
           { name: ws.name },
         )}
       </p>
+      <MoveNotice />
       <Load query={plan} rows={3}>
         {(p) => (
           <>
