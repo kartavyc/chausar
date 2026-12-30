@@ -163,3 +163,43 @@ async fn customer_and_invoice_allocations_distinguish_installments_but_order_doe
     split.reverse();
     duplicate(&c, json!({"reference":"order-1","amount_minor":10000,"allocations":split})).await;
 }
+
+#[tokio::test]
+async fn a_manual_copy_of_a_receipt_with_proof_also_needs_review() {
+    let k = testkit::kernel(vec![Box::new(Business), Box::new(chausar_files::FilesModule::default())]).await;
+    let c = testkit::owner(&k);
+    let file =
+        call(&c, "files.write", json!({"path":"cedar.txt","text":"Synthetic receipt for 123.45"})).await;
+    let mut documented = entry();
+    documented["evidence"] = file["id"].clone();
+    let receipt = call(&c, RECORD, documented).await;
+    let conflict = duplicate(&c, entry()).await;
+    assert_eq!(conflict["matches"][0]["payment"], receipt["id"]);
+    assert_eq!(received(&c).await["minor"], 12345);
+    let mut separate = entry();
+    separate["reviewed_duplicate"] = conflict["review"].clone();
+    call(&c, RECORD, separate.clone()).await;
+    assert_eq!(duplicate(&c, separate).await["matches"].as_array().unwrap().len(), 2);
+    assert_eq!(received(&c).await["minor"], 24690);
+}
+
+#[tokio::test]
+async fn entering_an_already_matched_bank_transfer_manually_does_not_double_income() {
+    let k = testkit::kernel(vec![Box::new(Business)]).await;
+    let c = testkit::owner(&k);
+    let statement = call(
+        &c,
+        "money.bank_import",
+        json!({
+            "csv":"Txn Date,Narration,Ref No,Debit,Credit\n04/01/2026,Cedar shop,CT-102,,123.45\n"
+        }),
+    )
+    .await;
+    let manual = json!({"method":"bank_transfer","amount_minor":12345,"reference":"CT-102","currency":"INR"});
+    let mut linked = manual.clone();
+    linked["bank_line"] = statement["lines"][0]["id"].clone();
+    let receipt = call(&c, RECORD, linked).await;
+    let conflict = duplicate(&c, manual).await;
+    assert_eq!(conflict["matches"][0]["payment"], receipt["id"]);
+    assert_eq!(received(&c).await["minor"], 12345);
+}

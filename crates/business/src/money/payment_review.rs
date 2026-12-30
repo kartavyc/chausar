@@ -25,6 +25,7 @@ pub(super) fn reference(value: Option<&str>) -> Option<&str> {
 
 /// Compare the resolved payment under the same write lock as save. A link can cover
 /// several payments, and the date a person enters can differ from the original.
+/// Only the new entry is manual. An earlier receipt can already have bank or file proof.
 pub(super) fn check_manual(
     tx: &Tx,
     ws: &str,
@@ -43,7 +44,6 @@ pub(super) fn check_manual(
            AND p.merged_into IS NULL AND p.archived_at IS NULL
            AND json_extract(p.fields,'$.amount.minor')=?2 AND json_extract(p.fields,'$.amount.currency')=?3
            AND json_extract(p.fields,'$.customer') IS ?4 AND json_extract(p.fields,'$.method')=?5
-           AND json_extract(p.fields,'$.bank_line') IS NULL AND json_extract(p.fields,'$.evidence') IS NULL
            AND {} ORDER BY p.id",
         objects::COLS,
         objects::visible_sql("p")
